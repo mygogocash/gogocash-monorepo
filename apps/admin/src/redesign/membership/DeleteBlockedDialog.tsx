@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import Button from "../ui/Button";
 import Dialog from "../ui/Dialog";
 import Notice from "../ui/Notice";
@@ -32,8 +34,8 @@ type Props = {
    */
   canTurnOff: boolean;
   busy: boolean;
-  /** The turn-off's refusal, as it came. */
-  error: string | null;
+  /** The turn-off's kit line. Stays mounted, empty until a turn-off fails. */
+  failure: ReactNode;
   onTurnOff: () => void;
   onClose: () => void;
 };
@@ -51,7 +53,7 @@ export default function DeleteBlockedDialog({
   kind,
   canTurnOff,
   busy,
-  error,
+  failure,
   onTurnOff,
   onClose,
 }: Props) {
@@ -80,11 +82,7 @@ export default function DeleteBlockedDialog({
       <Notice tone="rule">
         {kind === "revenuecat" ? REVENUECAT_RULE : TURN_OFF_RULE}
       </Notice>
-      {error ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger-strong m-0">
-          {error}
-        </p>
-      ) : null}
+      {failure}
     </Dialog>
   );
 }

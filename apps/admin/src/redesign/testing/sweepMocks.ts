@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode } from "react";
 import { vi } from "vitest";
 
 /**
@@ -71,6 +71,11 @@ export const nextAuthMock = {
   signIn: vi.fn(),
   signOut: vi.fn(),
   SessionProvider: ({ children }: { children: ReactNode }) => children,
+  // The shell reads the session context itself (`useReportAdmin`, shared by
+  // "Report this problem" and the WebMCP root, #5710 E6), and a mock without
+  // the export throws on the first read. No provider: the admin reads as not
+  // known, which is all a sweep needs.
+  SessionContext: createContext<unknown>(undefined),
 };
 
 /** The role the swept pages' admin holds; every mock answer must be for it. */

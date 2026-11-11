@@ -17,6 +17,7 @@ import { SIGN_IN_PATH, signInHrefFor } from "@/lib/axios/sessionRedirect";
 import Button, { ButtonLink, buttonClasses } from "./Button";
 import { CopyButton } from "./IdCopy";
 import KeepFocus from "./KeepFocus";
+import { SLIDE_IN } from "./listMotion";
 import Notice from "./Notice";
 import RefusalLine from "./RefusalLine";
 import ReportProblem from "./ReportProblem";
@@ -453,7 +454,7 @@ function WaitLine({
     <div
       ref={ref}
       tabIndex={takesFocus ? -1 : undefined}
-      className={`rounded-ggc-lg ${FOCUS_RING}`}
+      className={`rounded-ggc-lg ${FOCUS_RING} ${SLIDE_IN}`}
     >
       <Notice tone="rule">
         <span className="flex flex-col gap-0.5">

@@ -57,6 +57,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## admin
 
 - **Admin MCP** — Cloudflare-hosted operator MCP — Access OAuth, Railway session exchange, no money-path tools by default. `knowledge/admin/admin-mcp.md`
+- **Admin agent contract** — The accessibility tree is the agent API. The four page rules every admin redesign page keeps, the axe rules behind them, and the two sweeps that hold every page to them. `knowledge/admin/agent-contract.md`
 - **App menu** — Per-country features and how they show on the mobile bar and desktop header. `knowledge/admin/app-menu.md`
 - **Fee Structure** — Admin FeeRate knobs — system cashback fee percent, withdraw mins/fees, and global Max cap fallback. `knowledge/admin/fee-structure.md`
 - **Admin form conventions** — 24-hour time, real API error messages, no generic failure toasts. `knowledge/admin/form-conventions.md`
@@ -162,7 +163,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **GA4 web telemetry** — Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, Admin Tasks posture, and the initial page_view race. `knowledge/platform/ga4-telemetry.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **PostHog telemetry** — Analytics-only PostHog rules — consent enforce, distinct preview project, replay/tracing/logs gates, startup-grant maximize. `knowledge/platform/posthog-telemetry.md`
-- **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it. `knowledge/platform/typescript.md`
+- **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it, and swc makes every declared DTO field an own property. `knowledge/platform/typescript.md`
 - **npm workspaces** — Hoisting is inconsistent. Install at root; resolve failures by changing cwd. `knowledge/platform/workspaces.md`
 
 ## practice
@@ -179,6 +180,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Latency budget** — Pillar 2 — sub-100ms backend, Core Web Vitals / TTFB, 120Hz motion. `knowledge/practice/latency-budget.md`
 - **The lock-in loop** — The five-step CTO workflow, from discovery to founder handoff. `knowledge/practice/lock-in-loop.md`
 - **Loop reconciliation** — How the CTO mandate squares with the TDD workrules, R-tiers, and commit policy. `knowledge/practice/loop-reconciliation.md`
+- **Model routing across AI tools** — Which AI tool and model does which work — Claude Code leads, Antigravity does bulk work, Cursor Auto is the fallback, Fable is a rare advisor. `knowledge/practice/model-routing.md`
 - **Role and voice** — Technical Co-Founder and CTO of GoGoCash. Owns the whole stack. Talks direct. `knowledge/practice/role.md`
 - **Scale baseline** — Pillar 3 — decoupled domains, real telemetry, stateless where we actually can be. `knowledge/practice/scale-baseline.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`

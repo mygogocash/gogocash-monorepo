@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getReferralPayouts } from "@/lib/api/adminModulesApi";
@@ -35,7 +35,19 @@ import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
 import { isRefusal, refusalWords } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
+import { useAddressView } from "../ui/useAddressView";
 import BonusPanel, { type OpenBonus } from "./BonusPanel";
+import {
+  parsePayoutPageSize,
+  parsePayoutRange,
+  parsePayoutReason,
+  parsePayoutView,
+  payoutListHref,
+  payoutRangePatch,
+  payoutReasonPatch,
+  payoutShowPatch,
+  payoutViewCorrection,
+} from "./payoutAddress";
 import {
   EXPORT_LIMIT,
   LIST_TEXT,
@@ -63,7 +75,6 @@ import {
   type PayoutView,
 } from "./referralPayoutsModel";
 import { getLiveReferralRules } from "./referralRulesApi";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_LABEL = "Search User ID or conversion ID";
@@ -310,35 +321,70 @@ function owedColumns(
  * friend's own ledger rows (for each purchase's currency), and the engine's
  * live rate and limit from GET /point/referral-programme. Nothing here pays
  * anyone.
+ *
+ * The view lives in the address (#5707 S13): the frame, the period, Why not
+ * paid, the Show size, the page and the open bonus. A link reproduces it and
+ * Back steps through frames. Search words stay out. The panel needs the list
+ * row, so an id that is not on the current page is dropped and never fetched
+ * on its own.
  */
 export default function ReferralPayoutsPage() {
+  const address = useAddressView();
+  const view = parsePayoutView(address.params) ?? "paid";
+  const range = parsePayoutRange(address.params);
+  const reason = parsePayoutReason(address.params);
+  const pageSize = parsePayoutPageSize(address.params);
+  const page = address.page;
+  const recordId = address.openId;
+  const { replace, dropRecord, openRecord, closeRecord, push } = address;
+
   const queryClient = useQueryClient();
   // Worked out again whenever a period is picked (`pickRange`).
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [view, setView] = useState<PayoutView>("paid");
-  const [range, setRange] = useState<FiledRange>("30D");
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [reason, setReason] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [selected, setSelected] = useState<OpenBonus | null>(null);
+  const inboundSearch = (address.params.get("search") ?? "").trim();
+  const [searchInput, setSearchInput] = useState(
+    () => address.params.get("search") ?? "",
+  );
+  /** The words last applied. An inbound `?search=` stays until these change. */
+  const appliedSearch = useRef(inboundSearch);
+  const [search, setSearch] = useState(inboundSearch);
   const [exporting, setExporting] = useState(false);
   const [exportNote, setExportNote] = useState<ExportNote | null>(null);
+  /**
+   * The bonus a click opened. It stands in only while that click's address
+   * has not landed (`recordId` is still null). Once the address names an id,
+   * the panel follows the row on this page.
+   */
+  const [picked, setPicked] = useState<OpenBonus | null>(null);
+  const [shownOpenId, setShownOpenId] = useState(recordId);
+  if (recordId !== shownOpenId) {
+    setShownOpenId(recordId);
+    if (picked !== null && picked.key !== recordId) setPicked(null);
+  }
 
   // One box, read after a pause in typing, from page 1. Not paid ignores the
   // search, so what is typed there waits for a ledger frame and re-reads
-  // nothing behind the owed list.
+  // nothing behind the owed list. The words themselves stay out of the address.
   useEffect(() => {
     if (view === "owed") return;
     const next = searchInput.trim();
-    if (next === search) return;
+    if (next === appliedSearch.current) return;
     const timer = setTimeout(() => {
+      appliedSearch.current = next;
       setSearch(next);
-      setPage(1);
+      replace({ search: null, page: null, open: null });
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [searchInput, search, view]);
+  }, [searchInput, view, replace]);
+
+  const correctionKey = JSON.stringify(payoutViewCorrection(address.params));
+  useEffect(() => {
+    const patch = JSON.parse(correctionKey) as Record<
+      string,
+      string | number | null
+    >;
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [correctionKey, replace]);
 
   const period = periodOf(range, nowMs);
   // The ledger and its summary share the period and the search; `state` is
@@ -404,30 +450,69 @@ export default function ReferralPayoutsPage() {
   });
   const rate = rulesQ.data?.rate ?? null;
 
+  const ledgerRows = ledgerQ.data?.data ?? [];
+  const owedRows = owedQ.data?.data ?? [];
+  const fromPage =
+    recordId === null
+      ? null
+      : view === "owed"
+        ? (() => {
+            const row = owedRows.find(
+              (candidate) => candidate._id === recordId,
+            );
+            return row ? owedBonus(row) : null;
+          })()
+        : (() => {
+            const row = ledgerRows.find(
+              (candidate) => candidate.id === recordId,
+            );
+            return row ? ledgerBonus(row) : null;
+          })();
+  // While the click's address has not landed, the picked bonus stands in.
+  // Once the address names an id, a row this page does not have closes the
+  // panel: the receipt is loaded for the friend's id on that row.
+  const openBonus =
+    fromPage ?? (recordId === null && picked !== null ? picked : null);
+  const listQ = view === "owed" ? owedQ : ledgerQ;
+  const pageRows = view === "owed" ? owedRows : ledgerRows;
+  const settled =
+    listQ.isSuccess === true &&
+    listQ.isPlaceholderData !== true &&
+    listQ.data != null;
+  const stalePage = settled && page > 1 && pageRows.length === 0;
+  const staleId =
+    settled && recordId !== null && openBonus === null ? recordId : null;
+  useEffect(() => {
+    if (stalePage) replace({ page: null, open: null });
+    else if (staleId !== null) dropRecord(staleId);
+  }, [stalePage, staleId, replace, dropRecord]);
+
   function pickView(next: PayoutView) {
     if (next === view) return;
-    setView(next);
-    setPage(1);
-    setSelected(null);
     setExportNote(null);
+    push(payoutListHref(next, range, reason, pageSize));
   }
 
   function pickRange(next: FiledRange) {
     // A page left open past midnight reads the new day's window.
     setNowMs(Date.now());
-    setRange(next);
-    setPage(1);
+    replace(payoutRangePatch(next));
   }
 
   function pickReason(next: string) {
-    setReason(next);
-    setPage(1);
+    replace(payoutReasonPatch(next));
   }
 
   function clearSearch() {
+    appliedSearch.current = "";
     setSearchInput("");
     setSearch("");
-    setPage(1);
+    replace({ search: null, page: null, open: null });
+  }
+
+  function openBonusRecord(bonus: OpenBonus) {
+    setPicked(bonus);
+    openRecord(bonus.key);
   }
 
   async function exportCsv() {
@@ -560,16 +645,12 @@ export default function ReferralPayoutsPage() {
     page,
     pageSize,
     total: total ?? 0,
-    onPageChange: setPage,
-    onPageSizeChange: (size: number) => {
-      setPageSize(size);
-      setPage(1);
-    },
+    onPageChange: (next: number) => replace({ page: next, open: null }),
+    onPageSizeChange: (size: number) => replace(payoutShowPatch(size)),
   };
 
   // The last list's answer stays on screen while this one loads; its
   // emptiness is not this list's (#5812 review r3, M1).
-  const listQ = view === "owed" ? owedQ : ledgerQ;
 
   let body;
   if (total === undefined || (listQ.isPlaceholderData && total === 0)) {
@@ -608,10 +689,10 @@ export default function ReferralPayoutsPage() {
     body = (
       <DataTable
         title={LIST_TEXT.owed.title}
-        columns={owedColumns(setSelected)}
+        columns={owedColumns(openBonusRecord)}
         rows={owedQ.data?.data ?? []}
         rowKey={(row) => row._id}
-        selectedKey={selected?.key ?? null}
+        selectedKey={recordId}
         minWidth={960}
         stacked={owedStacked(owedQ.data?.data ?? [])}
         pager={pager}
@@ -621,10 +702,10 @@ export default function ReferralPayoutsPage() {
     body = (
       <DataTable
         title={LIST_TEXT[view].title}
-        columns={ledgerColumns(setSelected)}
+        columns={ledgerColumns(openBonusRecord)}
         rows={ledgerQ.data?.data ?? []}
         rowKey={(row) => row.id}
-        selectedKey={selected?.key ?? null}
+        selectedKey={recordId}
         minWidth={860}
         stacked={ledgerStacked(ledgerQ.data?.data ?? [])}
         pager={pager}
@@ -739,9 +820,9 @@ export default function ReferralPayoutsPage() {
       </section>
       <DetailPanelDock>
         <BonusPanel
-          bonus={selected}
+          bonus={openBonus}
           rate={rate}
-          onClose={() => setSelected(null)}
+          onClose={() => closeRecord()}
         />
       </DetailPanelDock>
     </div>

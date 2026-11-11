@@ -36,6 +36,10 @@ const h = vi.hoisted(() => ({
 vi.mock("./useHeldConversions", () => ({
   useHeldConversions: h.useHeldConversions,
 }));
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/moneyOperationsApi")>()),
   listHeldConversions: h.listHeldConversions,
@@ -55,6 +59,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { formatDateTimeLine } from "../format";
+import { startAt } from "../testing/addressHistory";
 import HeldConversionsPage from "./HeldConversionsPage";
 import {
   BOARD_ROWS,
@@ -206,6 +211,7 @@ function escapeNow() {
 beforeEach(() => {
   signedInAs("admin", "approver");
   h.perms.isHq = true;
+  startAt("/conversion/held");
   h.previewHeldConversion.mockImplementation((id: string) =>
     Promise.resolve(heldPreview(board(id))),
   );

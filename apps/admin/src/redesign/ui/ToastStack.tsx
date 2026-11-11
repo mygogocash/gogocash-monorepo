@@ -20,6 +20,7 @@ import {
 } from "./ErrorLine";
 import { describeError, type ErrorCase, type ErrorOp } from "./errorCases";
 import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "./KeepFocus";
+import { SLIDE_IN } from "./listMotion";
 import ReportProblem from "./ReportProblem";
 import { ReportOutcomeSlot } from "./reportOutcomeSlot";
 
@@ -113,9 +114,8 @@ const subscribeNoop = () => () => {};
 const clientSnapshot = () => true;
 const serverSnapshot = () => false;
 
-/** The box every toast shares: the Toast card's own look. */
-const BOX =
-  "rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog font-ggc pointer-events-auto flex items-start gap-3 border py-3.5 pr-2.5 pl-4";
+/** The box every toast shares: the Toast card's own look, sliding in. */
+const BOX = `rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog font-ggc pointer-events-auto flex items-start gap-3 border py-3.5 pr-2.5 pl-4 ${SLIDE_IN}`;
 
 /**
  * Held while the pointer or focus is inside; when neither is, the time left
@@ -342,8 +342,8 @@ function caseOf(toast: Extract<StackToast, { tone: "error" }>): ErrorCase {
  * - At most 3 on screen (`pushToast`): info toasts make room, errors are never
  *   dropped, and errors beyond 3 wait behind the three with a line that says
  *   so; a held wait still runs its retry, then closes. Above the phone dock
- *   on a phone, top right under the frame's top bar on a desktop. No motion,
- *   in either colour scheme.
+ *   on a phone, top right under the frame's top bar on a desktop. A toast and
+ *   the waiting line slide in; reduced motion fades them instead.
  * - An error toast names what failed (`subject`) above its case's words, and
  *   ends with "Report this problem" (`ReportProblem`, #5710 E3), which opens
  *   its own panel and never closes the toast.
@@ -434,7 +434,9 @@ export default function ToastStack({
         <div role="alert" aria-atomic="false" className="flex flex-col gap-2">
           {urgent}
           {waiting > 0 ? (
-            <p className="rounded-ggc-xl border-ggc-line bg-ggc-surface font-ggc text-ggc-caption text-ggc-ink-muted shadow-ggc-dialog m-0 border px-4 py-2 tabular-nums">
+            <p
+              className={`rounded-ggc-xl border-ggc-line bg-ggc-surface font-ggc text-ggc-caption text-ggc-ink-muted shadow-ggc-dialog m-0 border px-4 py-2 tabular-nums ${SLIDE_IN}`}
+            >
               {waitingWords(waiting)}
             </p>
           ) : null}

@@ -86,7 +86,7 @@ afterEach(() => {
   favorites.brands = null;
 });
 
-describe("Home guide, My favorite shops (founder report 2026-11-08: four at most, and no swipe)", () => {
+describe("Home guide, My favorite brands (founder report 2026-11-08: four at most, and no swipe)", () => {
   it("seven saved shops > then all seven show, in order, with Add last, in a sideways scroller", () => {
     renderSheet(SEVEN);
     const row = screen.getByTestId("guide-home-favorite-shops");

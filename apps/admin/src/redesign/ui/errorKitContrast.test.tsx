@@ -68,7 +68,10 @@ function nearest(el: Element, prefix: "text" | "bg"): string | null {
 function wordPairs(root: Element): { words: string; fg: string; bg: string }[] {
   const out: { words: string; fg: string; bg: string }[] = [];
   for (const el of [root, ...root.querySelectorAll("*")]) {
-    if (el.closest("svg") || el.closest(".sr-only")) continue;
+    // A stylesheet sits beside the line. Its text is not a word of the line.
+    if (el.closest("svg") || el.closest(".sr-only") || el.closest("style")) {
+      continue;
+    }
     const own = [...el.childNodes]
       .filter((n) => n.nodeType === 3)
       .map((n) => n.textContent ?? "")

@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { webAccountSettingsPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { Text } from "@mobile/theme/AppText";
@@ -95,7 +96,11 @@ function NavigationOption({
       hoverLift={false}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
-      onPress={onSelect}
+      onPress={() => {
+        // Only a real change ticks: the density already on changes nothing.
+        if (!selected) playHaptic("segmentChange");
+        onSelect();
+      }}
       style={[
         styles.segment,
         selected ? styles.segmentSelected : null,

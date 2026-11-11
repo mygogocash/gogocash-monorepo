@@ -16,12 +16,12 @@ import {
   AppState,
   Image,
   Platform,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIntl } from "react-intl";
 
@@ -1964,7 +1964,10 @@ function ShopHeroSummaryCard({
     <MotionPressable
       accessibilityLabel={`Shop now at ${shop.brand}`}
       accessibilityRole="button"
-      onPress={onShopNow}
+      onPress={() => {
+        playHaptic("primaryPress");
+        onShopNow();
+      }}
       pressScale={0.98}
       style={StyleSheet.flatten([
         styles.shopNowButton,

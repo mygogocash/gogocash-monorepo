@@ -88,4 +88,5 @@ Inline SVG line icons on a 24×24 grid, stroke `currentColor` at 1.75–2px, rou
 
 - `status-language.md`: every pill on Pages 1–6, with its meaning.
 - `page-patterns.md`: the list page, the side panel, and the give-and-confirm flow.
+- `widths-and-themes.md`: what changes at each window width and in each theme, and how both are checked.
 - Each component card: its exact sizes and when to use it.

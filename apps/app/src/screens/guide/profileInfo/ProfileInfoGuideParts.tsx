@@ -8,6 +8,7 @@ import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { TextInput } from "@mobile/theme/AppText";
 import { AlertCircle, Check, ChevronRight, type IconComponent } from "@mobile/theme/icons";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
@@ -279,7 +280,11 @@ export function ChoiceSheet({
               accessibilityState={{ checked: on }}
               aria-checked={on}
               key={option.value}
-              onPress={() => setPicked(option.value)}
+              onPress={() => {
+                // Only a real change ticks: the row already picked changes nothing.
+                if (!on) playHaptic("segmentChange");
+                setPicked(option.value);
+              }}
               style={[styles.choiceRow, index > 0 ? styles.choiceRowLine : null]}
             >
               <GText size={16} style={styles.grow}>

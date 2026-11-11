@@ -45,6 +45,7 @@ const api = vi.hoisted(() => ({
   getInboxNotes: vi.fn(),
   addInboxNote: vi.fn(),
   deleteInboxNote: vi.fn(),
+  getSavedReplies: vi.fn(),
   getCustomerInboxSummary: vi.fn(),
   getFeatureStatus: vi.fn(),
   lookupMember: vi.fn(),
@@ -72,6 +73,7 @@ vi.mock("@/lib/api/adminV2SettingsInboxStoreApi", () => ({
   getInboxNotes: api.getInboxNotes,
   addInboxNote: api.addInboxNote,
   deleteInboxNote: api.deleteInboxNote,
+  getSavedReplies: api.getSavedReplies,
 }));
 
 vi.mock("@/lib/api/adminV2SharedApi", () => ({
@@ -205,6 +207,14 @@ const NOTE: AdminV2InboxNote = {
   authorLabel: "ploy.k",
 };
 
+const SAVED_REPLY = {
+  id: "reply_1",
+  title: "Ask for the order number",
+  body: "Send us the order number and the shop name, and we will check it.",
+  updatedAt: "2026-10-02T02:00:00.000Z",
+  updatedByLabel: "ploy.k",
+};
+
 function chatOn(enabled: boolean) {
   api.getFeatureStatus.mockResolvedValue({
     features: [
@@ -301,6 +311,7 @@ beforeEach(() => {
       return { ok: true };
     },
   );
+  api.getSavedReplies.mockResolvedValue({ items: [SAVED_REPLY] });
 });
 
 afterEach(() => {
@@ -570,12 +581,11 @@ describe("1A Customer inbox, all chats", () => {
     expect(
       within(pane).getByRole("textbox", { name: "Reply" }),
     ).toHaveAttribute("placeholder", "Reply in the app as GoGoCash Support…");
-    // Saved replies and photos have no server yet: drawn, greyed, not usable.
+    // Saved replies are on the server (#5597). Photos are not: that control
+    // stays greyed.
     expect(
-      within(pane).getByRole("button", {
-        name: "Saved replies (waiting on the server)",
-      }),
-    ).toBeDisabled();
+      within(pane).getByRole("button", { name: "Saved replies" }),
+    ).toBeEnabled();
     expect(
       within(pane).getByRole("button", {
         name: "Add a photo (waiting on the server)",
@@ -4000,25 +4010,53 @@ describe("notes for admins", () => {
 });
 
 describe("parts that wait on the server (#4273's later slices)", () => {
-  it("on the real API, notes and photos are greyed and never asked for", async () => {
+  it("on the real API, notes and saved replies render and photos still wait", async () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
     renderPage();
-    await openChat("nattaya.s");
+    const user = await openChat("nattaya.s");
     const card = member();
-    expect(card).toHaveTextContent("Waiting on the server");
+    expect(await within(card).findByText(NOTE.text)).toBeInTheDocument();
+    expect(within(card).queryByText("Waiting on the server")).toBeNull();
     expect(
-      within(card).queryByRole("button", { name: "Save note" }),
+      within(card).getByRole("button", { name: "Save note" }),
+    ).toBeInTheDocument();
+    expect(api.getInboxNotes).toHaveBeenCalledWith(NATTAYA_USER);
+
+    const pane = chat("nattaya.s");
+    expect(
+      within(pane).getByRole("button", { name: "Saved replies" }),
+    ).toBeEnabled();
+    expect(
+      within(pane).queryByRole("button", {
+        name: "Saved replies (waiting on the server)",
+      }),
     ).toBeNull();
-    expect(api.getInboxNotes).not.toHaveBeenCalled();
-    const log = within(chat("nattaya.s")).getByRole("log");
+    expect(api.getSavedReplies).toHaveBeenCalled();
+    await user.click(
+      within(pane).getByRole("button", { name: "Saved replies" }),
+    );
+    await user.click(
+      await within(pane).findByRole("button", { name: SAVED_REPLY.title }),
+    );
+    expect(within(pane).getByRole("textbox", { name: "Reply" })).toHaveValue(
+      SAVED_REPLY.body,
+    );
+
+    const log = within(pane).getByRole("log");
     expect(log).toHaveTextContent("Waiting on the server");
     expect(
       within(log).queryByRole("button", { name: "Open photo" }),
     ).toBeNull();
+    expect(
+      within(pane).getByRole("button", {
+        name: "Add a photo (waiting on the server)",
+      }),
+    ).toBeDisabled();
+    expect(api.getInboxPhotoLink).not.toHaveBeenCalled();
     expect(screen.queryByText("Sample data")).toBeNull();
   });
 
-  it("on the real API a viewer gets no note box at all, only the waiting line", async () => {
+  it("on the real API a viewer sees the notes and no note box", async () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
     perms.apiRole = "viewer";
     perms.granted = new Set(["inbox:view"]);
@@ -4026,8 +4064,8 @@ describe("parts that wait on the server (#4273's later slices)", () => {
     await openChat("nattaya.s");
     const card = member();
     expect(card).toHaveTextContent("Notes for admins");
-    expect(card).toHaveTextContent("Waiting on the server");
-    // The greyed box is inert, so role queries miss it: look for the element.
+    expect(await within(card).findByText(NOTE.text)).toBeInTheDocument();
+    expect(within(card).queryByText("Waiting on the server")).toBeNull();
     expect(card.querySelector("textarea")).toBeNull();
     expect(card).not.toHaveTextContent("Save note");
   });

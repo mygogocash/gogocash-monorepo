@@ -89,6 +89,12 @@ export type ProblemReportInput = {
   subject?: string;
   /** The request key's scope (`DescribeOptions.scope`), when `shown` is not given. */
   scope?: string;
+  /**
+   * How the report leaves the browser: `copy` (Copy for AI, the default) or
+   * `send` (Send to Super Admin, E7). Only the report's own sentence about
+   * that differs, so a report that was emailed never says it was only copied.
+   */
+  delivery?: "copy" | "send";
 };
 
 export type ProblemReport = {
@@ -208,7 +214,11 @@ export function buildProblemReport(
   const lines: string[] = [
     "## GoGoCash admin problem report",
     "",
-    "Personal data is removed (names the admin pages mark, emails, phones, member and user ids, tokens, cookies, amounts and query values). This report was only copied: nothing was sent.",
+    `Personal data is removed (names the admin pages mark, emails, phones, member and user ids, tokens, cookies, amounts and query values). ${
+      input.delivery === "send"
+        ? "It was sent by the admin who pressed Send to Super Admin."
+        : "This report was only copied: nothing was sent."
+    }`,
     "",
     "### The error",
   ];

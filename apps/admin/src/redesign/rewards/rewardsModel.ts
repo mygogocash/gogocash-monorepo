@@ -11,6 +11,7 @@ import {
   ADMIN_V2_REWARD_CAP_TEXT,
   ADMIN_V2_REWARD_COMPENSATION_MESSAGE,
   ADMIN_V2_REWARD_REFERENCE_MAX_LENGTH,
+  adminV2CompensationTicketProblem,
   adminV2RewardAmountMinor,
   adminV2RewardMinorText,
   bangkokDayKey,
@@ -159,12 +160,22 @@ type RewardDraft = {
   currency: RewardCurrency;
   amount: string;
   reason: string;
+  /** #4179: set when a compensation is marked not for an order. */
+  notForOrder?: boolean;
 };
 
 /** Why Review stays off for the settings, or null when they can be reviewed. */
 export function draftProblem(draft: RewardDraft): string | null {
   if (draft.kind === "") return "Choose a type.";
-  if (draft.kind === "compensation") return COMPENSATION_RULE;
+  // An order compensation still cannot be given here. A marked one names a
+  // ticket instead, checked with the server's rule.
+  if (draft.kind === "compensation" && !draft.notForOrder) {
+    return COMPENSATION_RULE;
+  }
+  if (draft.kind === "compensation" && draft.notForOrder) {
+    const ticket = adminV2CompensationTicketProblem(draft.reference);
+    if (ticket) return ticket.message;
+  }
   const amount = amountProblem(draft.amount, draft.currency);
   if (amount !== null) return amount;
   const reason = draft.reason.trim();
@@ -180,9 +191,10 @@ export function draftProblem(draft: RewardDraft): string | null {
 
 /**
  * What Review pinned. Give sends exactly this, never the live form. Review
- * pins only a giveaway or a prize; `compensation` comes only from a reward
- * the classic form left waiting, rebuilt by `pendingRewardOf` so its Retry
- * replays the stored intent with the stored key (#5377 item 1).
+ * pins a giveaway, a prize, or a compensation marked not for an order.
+ * An order compensation comes only from a reward the classic form left
+ * waiting, rebuilt by `pendingRewardOf` so its Retry replays the stored
+ * intent with the stored key (#5377 item 1).
  */
 export type RewardReview = {
   id: number;
@@ -193,6 +205,8 @@ export type RewardReview = {
   currency: RewardCurrency;
   amount: string;
   reason: string;
+  /** #4179: true when this compensation names a ticket and no order. */
+  notForOrder?: boolean;
 };
 
 /**
@@ -204,6 +218,7 @@ export type RewardReview = {
  * back as the same text.
  */
 export function rewardPayload(review: RewardReview): RewardGrantPayload {
+  const reference = review.reference.trim();
   return {
     reward_type: review.reason,
     reward_amount: Number(review.amount),
@@ -211,7 +226,8 @@ export function rewardPayload(review: RewardReview): RewardGrantPayload {
     user: review.memberId,
     reward_kind: review.kind,
     reason: review.reason,
-    ...(review.reference ? { reference: review.reference } : {}),
+    ...(reference ? { reference } : {}),
+    ...(review.notForOrder ? { not_for_order: true } : {}),
   };
 }
 
@@ -253,8 +269,9 @@ export type PendingReward = {
  * and 3), or null when it cannot be read. Only the member ID is kept, never
  * a name, an email or a phone. `review` rebuilds exactly that intent, so
  * Retry that exact reward reuses the stored key. A compensation is rebuilt
- * too (#5377 item 1): the classic form stages it in the same shape, and
- * this page only ever replays one, never stages a new one.
+ * too (#5377 item 1): the classic form stages an order compensation, and
+ * this page replays it. A compensation marked not for an order is staged
+ * here, and its mark rides in the intent so Retry sends the same body.
  */
 export function pendingRewardOf(intent: string): PendingReward | null {
   let parsed: unknown;
@@ -301,6 +318,7 @@ export function pendingRewardOf(intent: string): PendingReward | null {
           currency,
           amount,
           reason,
+          ...(value.not_for_order === true ? { notForOrder: true } : {}),
         }
       : null;
   return { memberId: user, amount, currency, kind, reference, reason, review };

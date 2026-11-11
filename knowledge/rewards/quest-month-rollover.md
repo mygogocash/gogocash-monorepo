@@ -147,6 +147,24 @@ constant stopped Sep.
 7. Verify: jobs completed or ingest path proven, projections >0,
    `GET /point/quest-leaderboard/<quest_id>` rows >0.
 
+## Prize payout on a provisional-score quest
+
+Paying a rank prize (`distributeQuestRank`) checks the frozen board, so it
+needs `QUEST_PROVISIONAL_SCORE_MODE=live`, the quest still on the allowlist and
+its `provisional_scoring.state` at `frozen` on the day you pay. Keep a quest on
+the allowlist until every one of its prizes is paid. Activating a later quest
+requires an empty allowlist, so add the unpaid quest back before paying it.
+Refusals, all 409 with nothing paid:
+
+- `QUEST_PRIZE_ORDERS_NOT_CONFIRMED`: an order scored for the rank holder is
+  not yet approved by the partner. Pay when it is. If the partner rejected it,
+  that rank stays unpaid; the board is not re-ranked (founder decision).
+- `QUEST_PRIZE_BOARD_NOT_FROZEN`: run the operator `freeze` first.
+- `QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE`: scoring is not live or the quest is
+  not on the allowlist.
+- `QUEST_PRIZE_CHECK_UNAVAILABLE`: the API was started without the check.
+  Escalate; do not work around it.
+
 ## UTC window (Bangkok, no DST)
 
 | Month | `window_start_at` | `window_end_exclusive_at` | `arrival_grace_end_at` |

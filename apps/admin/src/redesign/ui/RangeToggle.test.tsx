@@ -86,6 +86,17 @@ describe("RangeToggle", () => {
     expect(other.className).toContain("text-ggc-ink-muted");
     expect(other.className).toContain("font-medium");
     expect(other.className).not.toContain("shadow-ggc-selected");
+    // The fill eases on the small spring. The shadow snaps. Reduced motion
+    // drops the press scale (#5709 M3).
+    for (const option of [selected, other]) {
+      expect(option.className).toContain(
+        "transition-ggc duration-ggc-small ease-ggc-spring",
+      );
+      expect(option.className).toContain(
+        "motion-safe:not-disabled:active:scale-[0.98]",
+      );
+    }
+    expect(other.className).toContain("hover:text-ggc-ink");
   });
 
   it("makes each option 30px, so the whole control is 36px like the box beside it", () => {
@@ -231,6 +242,11 @@ describe("RangeToggle", () => {
       "focus-visible:outline-2",
       "focus-visible:outline-offset-2",
       "focus-visible:outline-ggc-focus",
+      // The small spring, and a press scale reduced motion drops (#5709 M3).
+      "transition-ggc",
+      "duration-ggc-small",
+      "ease-ggc-spring",
+      "motion-safe:not-disabled:active:scale-[0.98]",
     ];
     // The first window is selected; the selected look adds its own four.
     expect(tokens(screen.getByRole("radio", { name: "7D" }))).toEqual(
@@ -247,6 +263,7 @@ describe("RangeToggle", () => {
         [
           ...OPTION,
           "text-ggc-ink-muted",
+          "hover:text-ggc-ink",
           "bg-transparent",
           "font-medium",
         ].sort(),

@@ -132,6 +132,13 @@ describe("kit Tabs", () => {
     expect(one).toContain("border-ggc-ink");
     expect(one).toContain("font-bold");
     expect(two).toContain("border-transparent");
+    // A link and a button share the press. `not-disabled` matches the link;
+    // `motion-safe` drops the scale under reduced motion (#5709 M3).
+    for (const look of [one, two]) {
+      expect(look).toContain("transition-ggc duration-ggc-micro");
+      expect(look).toContain("motion-safe:not-disabled:active:scale-[0.98]");
+      expect(look).not.toContain("enabled:active:scale");
+    }
   });
 
   it("puts a trailing control after the tabs, inside the same row", () => {

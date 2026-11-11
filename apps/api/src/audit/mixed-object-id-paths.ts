@@ -39,28 +39,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     collection: 'creditscoreaudits',
   },
   {
-    file: 'admin/membership/schemas/membership.schema.ts',
-    declaredAt: 'MembershipEntitlementPeriod.tier_id',
-    schema: 'MembershipSchema',
-    path: 'provider_entitlement_periods.tier_id',
-    collection: 'memberships',
-    subdocumentArray: 'provider_entitlement_periods',
-  },
-  {
-    file: 'admin/membership/schemas/membership.schema.ts',
-    declaredAt: 'Membership.user_id',
-    schema: 'MembershipSchema',
-    path: 'user_id',
-    collection: 'memberships',
-  },
-  {
-    file: 'admin/membership/schemas/membership.schema.ts',
-    declaredAt: 'Membership.tier_id',
-    schema: 'MembershipSchema',
-    path: 'tier_id',
-    collection: 'memberships',
-  },
-  {
     file: 'admin/schemas/admin-token.schema.ts',
     declaredAt: 'AdminToken.adminId',
     schema: 'AdminTokenSchema',

@@ -118,7 +118,7 @@ export function HomeFavoriteShopsRow({
       <View style={homeStyles.sectionHeader}>
         <View style={homeStyles.titleRow}>
           <Text numberOfLines={1} style={[homeStyles.sectionTitle, DESIGN_MIX_BANK_SECTION_TITLE, iosTextWeight("sectionTitle")]}>
-            {tc("My favorite shops")}
+            {tc("My favorite brands")}
           </Text>
         </View>
         {chips.length > 0 ? (

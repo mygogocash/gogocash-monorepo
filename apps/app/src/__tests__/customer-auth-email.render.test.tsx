@@ -62,6 +62,13 @@ import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import { mobileSessionStorageKey } from "@mobile/auth/session";
 import { PASSWORD_RESET_COOLDOWN_SECONDS } from "@mobile/auth/otpSendCooldown";
 import { authEmailNoticeMessages } from "@mobile/i18n/toastMessages";
+import {
+  peekPendingAgeAttestation,
+  peekPendingPrivacyAcceptance,
+  resetPendingAgeAttestationForTests,
+  setPendingAgeAttestation,
+  setPendingPrivacyAcceptance,
+} from "@mobile/auth/pendingAgeAttestation";
 
 const RESET_PANEL_TEST_ID = "reset-email-sent-panel";
 const RESET_COOLDOWN_TIMER_TEST_ID = "reset-email-cooldown-timer";
@@ -138,6 +145,8 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
     window.localStorage.clear();
+    window.sessionStorage.clear();
+    resetPendingAgeAttestationForTests();
     routerReplace.mockClear();
     signInWithEmail.mockReset();
     registerWithEmail.mockReset();
@@ -148,6 +157,8 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     window.localStorage.clear();
+    window.sessionStorage.clear();
+    resetPendingAgeAttestationForTests();
   });
 
   it("phone step > offers a concise email entry that switches to the email form", () => {
@@ -206,6 +217,29 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
     expect(readStoredSession()).toBeNull();
     expect(routerReplace).not.toHaveBeenCalled();
+  });
+
+  // #5166 leftovers: email does not park the flags, but a refused attempt must
+  // still drop leftovers from an abandoned social redirect in this tab. Seed
+  // after the form is open so mount hydration does not change the path.
+  it("#5166 > given a refused email sign-in while pending consent flags are set > both flags are dropped", async () => {
+    signInWithEmail.mockRejectedValue(
+      Object.assign(new Error("bad"), { code: "auth/wrong-password" }),
+    );
+
+    openEmailForm();
+    fillEmailForm("user@example.com", "wrong");
+    setPendingAgeAttestation(true);
+    setPendingPrivacyAcceptance(true);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Email or password is incorrect/)).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(peekPendingAgeAttestation()).toBe(false);
+      expect(peekPendingPrivacyAcceptance()).toBe(false);
+    });
   });
 
   it("create-account mode > registers the account then exchanges and navigates", async () => {

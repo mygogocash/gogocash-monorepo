@@ -11,6 +11,7 @@ import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 import type { RegionPickerOption } from "@mobile/i18n/regionPickerOptions";
 import type { RegionSource } from "@mobile/i18n/regionTypes";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { Text } from "@mobile/theme/AppText";
 import { Check, Globe } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
@@ -155,7 +156,11 @@ function CountryRow({
       // RN Web does not turn accessibilityState into aria-checked (as PassGuide).
       aria-checked={selected}
       hoverLift={false}
-      onPress={onPress}
+      onPress={() => {
+        // Only a real change ticks: the current country on top changes nothing.
+        if (!selected) playHaptic("segmentChange");
+        onPress();
+      }}
       pressScale={motion.scale.subtlePress}
       pressedTint={g.surface}
       style={[

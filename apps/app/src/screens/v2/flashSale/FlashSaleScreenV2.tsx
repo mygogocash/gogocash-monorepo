@@ -4,12 +4,12 @@ import { StatusBar } from "expo-status-bar";
 import { memo, useCallback, useState } from "react";
 import {
   Platform,
-  RefreshControl,
   StyleSheet,
   View,
   useWindowDimensions,
   type LayoutChangeEvent,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import Animated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,

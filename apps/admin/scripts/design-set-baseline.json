@@ -3518,12 +3518,6 @@
     },
     {
       "file": "src/components/InternalMockBanner.tsx",
-      "rule": "color",
-      "token": "text-amber-50",
-      "count": 1
-    },
-    {
-      "file": "src/components/InternalMockBanner.tsx",
       "rule": "size",
       "token": "text-xs",
       "count": 1

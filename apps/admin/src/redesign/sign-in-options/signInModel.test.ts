@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { expectMutantsKilled } from "@/redesign/testing/mutationRunner";
 
 import {
   cellKey,
@@ -9,6 +11,7 @@ import {
   signInCountryOptions,
   switchLabel,
 } from "./signInModel";
+import * as signInModel from "./signInModel";
 
 describe("signInModel", () => {
   it("names each switch with the board platform label", () => {
@@ -47,5 +50,30 @@ describe("signInModel", () => {
     ]);
     const effective = effectiveAvailability({}, pending);
     expect(iosRowViolates(effective)).toBe(true);
+  });
+
+  it("the Apple-rule assertion dies when iosRowViolates stays quiet", async () => {
+    const pending = new Map([
+      [cellKey("ios", "apple"), false] as const,
+      [cellKey("ios", "google"), true] as const,
+    ]);
+    const effective = effectiveAvailability({}, pending);
+
+    await expectMutantsKilled({
+      mutants: [
+        {
+          name: "the Apple check stays quiet",
+          apply: () => {
+            const spy = vi
+              .spyOn(signInModel, "iosRowViolates")
+              .mockReturnValue(false);
+            return () => spy.mockRestore();
+          },
+        },
+      ],
+      assert: () => {
+        expect(signInModel.iosRowViolates(effective)).toBe(true);
+      },
+    });
   });
 });

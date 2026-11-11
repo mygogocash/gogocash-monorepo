@@ -122,12 +122,17 @@ update the value here deliberately.
   regression here shows up as a nameless duplicate account, not as an error. To
   repeat the first-run path, revoke via Settings > Apple ID > Sign-In & Security >
   Sign in with Apple > GoGoCash > Stop Using Apple ID.
-- The first-run consent prompt reads "We use in-app analytics to improve
-  GoGoCash" with Privacy settings / Essential only / Allow analytics, in EN and
-  TH. The word "cookie" must appear nowhere on that prompt, nor on the Privacy
-  center behind its settings link. `.maestro/flows/consent-prompt-no-cookie-language.yaml`
-  asserts exactly this on-device; run it against a fresh install, since the
-  prompt shows once per install and a dismissed one makes it pass vacuously.
+- On the phones, the first-run consent prompt is a system alert in builds and
+  OTAs that include #5954 (earlier binaries show the in-app sheet). It reads "We
+  use in-app analytics to improve GoGoCash." with Essential only / Allow
+  analytics, in EN, TH and VI. On iOS it appears about one second after the App
+  Tracking Transparency request is answered. The word "cookie" must appear
+  nowhere on the phone prompt, nor on the phone Privacy center. The web banner
+  is a separate surface: the web sets cookies, so its "Cookie settings / Reject
+  non-essential / Accept all cookies" wording stays.
+  `.maestro/flows/consent-prompt-no-cookie-language.yaml` asserts the alert
+  on-device; run it against a fresh install, since a saved choice makes it pass
+  vacuously.
 - Review Notes in App Store Connect carry the sign-in path from
   `apps/app/store/ios/DECLARATIONS.md`. Match the **binary in review**:
   0.7.0 (20) is email + phone only (tick both legal checkboxes first). Do

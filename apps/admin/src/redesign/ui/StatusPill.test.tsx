@@ -156,9 +156,10 @@ describe("redesign status tones", () => {
     expect(written).toEqual(names);
     expect(names).toEqual(expect.arrayContaining(Object.keys(CARD_4350_WORDS)));
     expect(names).toEqual(expect.arrayContaining(PAGES_1_TO_6_WORDS));
-    // The card's 20 words; Live was already a Brands (Page 6) pill.
-    expect(Object.keys(CARD_4350_WORDS)).toHaveLength(20);
-    expect(names).toHaveLength(PAGES_1_TO_6_WORDS.length + 19);
+    // The card's 20 words plus Incomplete (option A, 10 Nov 2026); Live was
+    // already a Brands (Page 6) pill.
+    expect(Object.keys(CARD_4350_WORDS)).toHaveLength(21);
+    expect(names).toHaveLength(PAGES_1_TO_6_WORDS.length + 20);
   });
 
   it("personRoleLabel puts the role word before the name (D4)", () => {
@@ -186,7 +187,7 @@ describe("redesign status tones", () => {
  * Every row is a test of its own above.
  */
 const CARD_4350_WORDS: Record<string, StatusTone> = {
-  Showing: "neutral",
+  Showing: "positive",
   "Starts later": "info",
   Ended: "neutral",
   "Needs a picture": "warning",
@@ -195,13 +196,14 @@ const CARD_4350_WORDS: Record<string, StatusTone> = {
   Draft: "neutral",
   Archived: "neutral",
   Running: "positive",
-  "Not final": "warning",
+  "Not final": "neutral",
+  Incomplete: "warning",
   Locked: "danger",
   "Prizes sent": "positive",
   "Free trial": "info",
-  "Payment failed": "danger",
-  "Waiting for approval": "warning",
-  "Waiting for payment": "info",
+  "Payment failed": "warning",
+  "Waiting for approval": "info",
+  "Waiting for payment": "warning",
   Waiting: "info",
   Following: "info",
   Muted: "neutral",

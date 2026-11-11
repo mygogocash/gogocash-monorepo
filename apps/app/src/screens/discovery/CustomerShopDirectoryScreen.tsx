@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "expo-router";
 import { designMixPageTitle } from "@mobile/design/designMixType";
 import {
-  RefreshControl,
   ScrollView,
   useWindowDimensions,
   View,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Search as SearchIcon } from "@mobile/theme/icons";
 import { Text, TextInput } from "@mobile/theme/AppText";
@@ -481,9 +481,11 @@ export function CustomerShopDirectoryScreen() {
                   <MotionPressable
                     accessibilityRole="button"
                     key={pill.value}
-                    onPress={() =>
-                      setSortBy(pill.value as WebShopDirectorySort)
-                    }
+                    onPress={() => {
+                      // Only a real change ticks: the sort already on changes nothing.
+                      if (sortBy !== pill.value) playHaptic("segmentChange");
+                      setSortBy(pill.value as WebShopDirectorySort);
+                    }}
                     pressScale={motion.scale.subtlePress}
                     style={[
                       styles.shopDirectoryPill,

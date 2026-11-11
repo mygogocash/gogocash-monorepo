@@ -1,5 +1,6 @@
 import { Link } from "expo-router";
-import { Image, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";

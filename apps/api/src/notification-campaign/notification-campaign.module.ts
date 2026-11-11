@@ -26,6 +26,10 @@ import {
   NotificationPreferenceSchema,
 } from 'src/notification/schemas/notification-preference.schema';
 import {
+  NotificationSkipCount,
+  NotificationSkipCountSchema,
+} from 'src/notification/schemas/notification-skip-count.schema';
+import {
   PushDevice,
   PushDeviceSchema,
 } from 'src/notification/schemas/push-device.schema';
@@ -106,6 +110,9 @@ import {
       // Transactional emails' 30-day counts (#5723 slice 2.3) read both
       // delivery ledgers; this module never writes the ops one.
       { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
+      // #5813: and the skip counter, by reason. Read only here: the counter
+      // is written by NotificationService and OpsAlertService.
+      { name: NotificationSkipCount.name, schema: NotificationSkipCountSchema },
     ]),
   ],
   controllers: [

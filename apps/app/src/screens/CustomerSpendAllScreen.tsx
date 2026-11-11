@@ -443,7 +443,8 @@ export function CustomerSpendAllScreen() {
                   key={m.month}
                   accessibilityRole="button"
                   onPress={() => {
-                    playHaptic("segmentChange");
+                    // Only a real change ticks: the month already shown changes nothing.
+                    if (!isSelected) playHaptic("segmentChange");
                     configureStageChange(reducedMotion);
                     setSelectedMonth(m.month);
                     setMonthDropdownOpen(false);
@@ -486,7 +487,8 @@ export function CustomerSpendAllScreen() {
             key={value}
             accessibilityRole="button"
             onPress={() => {
-              playHaptic("segmentChange");
+              // Only a real switch ticks: the segment already on changes nothing.
+              if (direction !== value) playHaptic("segmentChange");
               configureStageChange(reducedMotion);
               setDirection(value);
               setOpenId(null);
@@ -644,7 +646,8 @@ export function CustomerSpendAllScreen() {
                     accessibilityState={{ selected: picked }}
                     hitSlop={CHIP_HIT_SLOP}
                     onPress={() => {
-                      playHaptic("segmentChange");
+                      // Only a real change ticks: the category already picked changes nothing.
+                      if (!picked) playHaptic("segmentChange");
                       setNewCategory(name);
                     }}
                     onPressIn={() => setPressedChip(name)}
@@ -803,7 +806,22 @@ export function CustomerSpendAllScreen() {
                            * another.
                            */
                           <Text
+                            accessibilityActions={[
+                              {
+                                name: "copy",
+                                label: `${tc("Copy")} ${line.refMasked}`,
+                              },
+                            ]}
                             accessibilityLabel={`${tc("Copy")} ${line.refMasked}`}
+                            onAccessibilityAction={(event) => {
+                              if (event.nativeEvent.actionName === "copy") {
+                                void onCopyRef(row.id, line.ref!);
+                              }
+                            }}
+                            onLongPress={() => {
+                              playHaptic("longPressMenu");
+                              void onCopyRef(row.id, line.ref!);
+                            }}
                             onPress={() => void onCopyRef(row.id, line.ref!)}
                             style={styles.rowRef}
                             suppressHighlighting

@@ -1,0 +1,5 @@
+# A started redirect is thrown as an error: rule it out before a catch drops state the redirect needs
+
+- Lesson: Before a catch clears state that has to survive a page redirect (the pending age and privacy flags on the sign-in screen), list every error the provider throws once the page is leaving (Firebase `auth/redirect-pending`, LINE web `LineLoginRedirectStartedError`) and return before the clear; pin each guard with a test that fails when the guard is removed, and pin the return trip itself (flags in, the exchange carries `ageAttested`).
+- Why: `requestLineLogin()` navigates to LINE and then throws, so a clear at the top of the LINE catch wiped the attestation the callback screen reads on the way back and would have sent a new member to the API unattested. No screen test held that carry, so the first fix passed all its own tests. The new-design sheet is seeded from the same flags too, so a flag left set made the next person's tap skip the consent sheet.
+- Source: #5166 (the card; the LINE case was caught reviewing the first fix)

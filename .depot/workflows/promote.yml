@@ -4,9 +4,16 @@
 # force, no merge strategy, no branch that has its own commits. What changes
 # is who runs the mechanics:
 #
-#   main -> preview     AUTOMATIC on every main push, once release-readiness
-#                       evidence exists for the tip. Preview exists to absorb
-#                       risk; feeding it should not need a human.
+#   main -> preview     AUTOMATIC, batched HOURLY (Depot cost cut, 2026-11-11):
+#                       each run fast-forwards preview to the newest main
+#                       commit that already has strict release-readiness
+#                       evidence. Preview exists to absorb risk; feeding it
+#                       should not need a human. It used to run on every main
+#                       push, and each preview push starts the whole lane chain
+#                       (Images, Pre-deploy verify, DevSecOps, the advisory Playwright run), so
+#                       batching cuts that chain from ~50 runs a day to at most
+#                       24. Preview can now lag main by up to about an hour; run
+#                       the workflow by hand only for production (see below).
 #   preview -> production  HUMAN-TRIGGERED ONLY (workflow_dispatch with the
 #                       exact preview SHA). The founder reviews the running
 #                       preview first; this job only automates the mechanics
@@ -20,8 +27,8 @@
 name: Promote
 
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "17 * * * *" # hourly, off the top of the hour
   workflow_dispatch:
     inputs:
       production_from_preview_sha:
@@ -45,7 +52,7 @@ permissions:
 jobs:
   preview:
     name: Auto-promote main to preview
-    if: ${{ github.event_name == 'push' }}
+    if: ${{ github.event_name == 'schedule' }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -60,11 +67,10 @@ jobs:
         with:
           node-version: "26.5.1"
           package-manager-cache: false
-      - name: Fast-forward preview once release evidence exists
+      - name: Fast-forward preview to the newest release-ready main commit
         env:
           GH_TOKEN: ${{ github.token }}
           AUTOMATION_PAT: ${{ secrets.GH_AUTOMATION_PAT }}
-          COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           if [ -z "${AUTOMATION_PAT:-}" ]; then
@@ -77,51 +83,39 @@ jobs:
           git config --local credential.helper '!f() { printf "username=x-access-token\npassword=%s\n" "$AUTOMATION_PAT"; }; f'
           git fetch --quiet origin main preview
 
-          if [ "$(git rev-parse origin/main)" != "$COMMIT_SHA" ]; then
-            echo "main moved past $COMMIT_SHA; the newer push's run owns the promote."
-            exit 0
-          fi
-          if [ "$(git rev-parse origin/preview)" = "$COMMIT_SHA" ]; then
-            echo "preview already at $COMMIT_SHA."
-            exit 0
-          fi
           # promote.sh's safety rule verbatim: never touch a lane that has
           # its own commits. That state needs a human reconciliation.
           if ! git merge-base --is-ancestor origin/preview origin/main; then
             echo "::error::origin/preview is not an ancestor of origin/main — someone committed directly to preview. Reconcile by hand (scripts/promote.sh explains how); refusing to push."
             exit 1
           fi
+          PREVIEW_SHA="$(git rev-parse origin/preview)"
 
-          # CI on this very commit is still running while this job starts;
-          # poll release-readiness until the evidence lands or 20m passes.
-          ready=0
-          for attempt in $(seq 1 40); do
-            # Re-check before every attempt. A newer push owns the promote; waiting on
-            # this superseded commit (its CI may have been cancelled) is the stall.
-            # A failed fetch counts as this attempt and is retried.
-            if ! git fetch --quiet origin main; then
-              echo "fetch failed; retrying"
-              sleep 10
-              continue
-            fi
-            if [ "$(git rev-parse origin/main)" != "$COMMIT_SHA" ]; then
-              echo "main moved past $COMMIT_SHA while waiting; the newer push's run owns the promote."
-              exit 0
-            fi
-            if node scripts/release-readiness.mjs --strict --commit "$COMMIT_SHA"; then
-              ready=1
+          # Newest first along main's first-parent line, never older than
+          # preview. No waiting: a commit whose CI is still running is simply
+          # passed over, and the next hourly run picks it up. That removes the
+          # superseded-commit stall the old per-push loop had to guard against.
+          target=""
+          for COMMIT_SHA in $(git rev-list --first-parent --max-count=30 origin/main); do
+            if [ "$COMMIT_SHA" = "$PREVIEW_SHA" ]; then
               break
             fi
-            echo "readiness not met yet (attempt ${attempt}/40)"
-            if [ "$attempt" -le 6 ]; then sleep 10; else sleep 30; fi
+            if ! git merge-base --is-ancestor origin/preview "$COMMIT_SHA"; then
+              break
+            fi
+            if node scripts/release-readiness.mjs --strict --commit "$COMMIT_SHA"; then
+              target="$COMMIT_SHA"
+              break
+            fi
+            echo "readiness not met for $COMMIT_SHA; trying the previous main commit"
           done
-          if [ "$ready" -ne 1 ]; then
-            echo "::error::release-readiness never passed for $COMMIT_SHA; not promoting."
-            exit 1
-          fi
 
-          git push origin "refs/remotes/origin/main:refs/heads/preview"
-          echo "preview fast-forwarded to $COMMIT_SHA."
+          if [ -z "$target" ]; then
+            echo "No main commit newer than preview ($PREVIEW_SHA) has release evidence yet; preview stays put until the next hourly run."
+            exit 0
+          fi
+          git push origin "${target}:refs/heads/preview"
+          echo "preview fast-forwarded to $target."
 
   production:
     name: Promote preview to production (human-triggered)

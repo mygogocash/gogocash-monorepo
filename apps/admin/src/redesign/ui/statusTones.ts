@@ -113,8 +113,10 @@ export const STATUS_TONES = {
 
   // #4350 kit words (campaigns, inbox, banners, GoGoPass). Tones follow the
   // settled pairs above: info for waiting/scheduled, warning for needs-a-look,
-  // danger for stop/fail, positive for live/done, neutral otherwise.
-  Showing: "neutral",
+  // danger for stop/fail, positive for live/done, neutral otherwise. Showing,
+  // Not final, Payment failed and the two Waiting words follow the boards
+  // instead (founder, 10 Nov 2026, #4350 option A).
+  Showing: "positive",
   "Starts later": "info",
   Ended: "neutral",
   "Needs a picture": "warning",
@@ -122,13 +124,14 @@ export const STATUS_TONES = {
   Draft: "neutral",
   Archived: "neutral",
   Running: "positive",
-  "Not final": "warning",
+  "Not final": "neutral",
+  Incomplete: "warning",
   Locked: "danger",
   "Prizes sent": "positive",
   "Free trial": "info",
-  "Payment failed": "danger",
-  "Waiting for approval": "warning",
-  "Waiting for payment": "info",
+  "Payment failed": "warning",
+  "Waiting for approval": "info",
+  "Waiting for payment": "warning",
   Waiting: "info",
   Following: "info",
   Muted: "neutral",

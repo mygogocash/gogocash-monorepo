@@ -130,6 +130,24 @@ Three steps, all with the GoGoCash session in `Authorization`:
    with a compare-and-set on the old address. Another account's address or
    login is a 409; every proof failure is `400 CURRENT_EMAIL_PROOF_REQUIRED`.
 
+"Signs in with a password" means `id_password` is set, `provider` is
+`password`, or (#5169) a real Firebase main login carries a `provider` that
+MiniPay, LINE, Telegram or email-code sign-in wrote (`minipay`, `line`,
+`telegram`, `email`). None of those signs in through `id_firebase`: they only
+fill a blank `provider` (MiniPay overwrote it until #5169), so the main login
+may still be a password login, which the change retires. Without a new password
+the member would have no way in, so the answer is `400
+NEW_EMAIL_PASSWORD_REQUIRED` before the proof is spent, and the app shows its
+password box for it. An account whose main login is a stand-in (`minipay:`,
+`line_`, `telegram_`, `email_`) was made by that sign-in and is not asked.
+Open: the admin contact save's last-sign-in guard
+(`withoutRetiredPasswordSignUp`) still counts that retired main login as a way
+in, so an admin email change can still leave such a member with none.
+
+The member's answer comes back before the "email changed" alert is sent (#5179):
+the change ends every other session in its own write, and this device holds the
+old token until the fresh pair reaches it.
+
 `POST /auth/link/email-password` stays add-only: it still refuses to replace a
 verified email. A member with no verified email gets `NO_CURRENT_EMAIL` and adds
 one instead. Since #4400 the API no longer signs in the old address's password

@@ -191,6 +191,10 @@ function refusal(status: number, message: string) {
 }
 
 let uuid: MockInstance<Crypto["randomUUID"]>;
+// The offline test's spy on navigator.onLine. The afterEach restores it, so a
+// test that fails before its last line cannot leave the browser offline for
+// the tests after it.
+let online: MockInstance<() => boolean> | null = null;
 
 beforeEach(() => {
   // Only the timers: the lookup's typing pause and React Query's tick.
@@ -207,6 +211,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   uuid.mockRestore();
+  online?.mockRestore();
+  online = null;
   vi.useRealTimers();
   vi.unstubAllEnvs();
 });
@@ -336,6 +342,16 @@ describe("MemberMergePage > board 10A, Merge two accounts", () => {
     await find("ben.merge@example.com");
     expect(screen.getByText("Loading the two accounts")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+    // The last status is the kit line, already mounted and empty while the
+    // preview is still coming back. A line drawn only after the error
+    // arrives is the miss #5226 names. Ahead of it: the lookup result, the
+    // lookup field's own empty status, and the loading block.
+    expect(screen.getAllByRole("status").map((el) => el.textContent)).toEqual([
+      "Member found by email.",
+      "",
+      "Loading the two accounts",
+      "",
+    ]);
   });
 });
 
@@ -454,70 +470,178 @@ describe("MemberMergePage > board 10C, blocked", () => {
 });
 
 describe("MemberMergePage > a preview the server refuses or fails", () => {
-  it("500 > Could not load, the reason, and Try again reads it again", async () => {
+  it("500 > Could not load, and Try again reads it again", async () => {
     lookup.mockResolvedValue(found(HIT));
     previewCall.mockRejectedValueOnce(refusal(500, "Internal server error"));
     previewCall.mockResolvedValueOnce(sheet(BEN));
     renderPage();
     await find("ben.merge@example.com");
     const box = screen.getByRole("alert");
-    expect(
-      within(box).getByText("Could not load the two accounts"),
-    ).toBeTruthy();
-    expect(within(box).getByText("Internal server error")).toBeTruthy();
-    fireEvent.click(within(box).getByRole("button", { name: "Try again" }));
+    expect(box).toHaveTextContent("Could not load the two accounts.");
+    expect(box).toHaveTextContent("Could not load. The server had a problem.");
+    expect(box.textContent).not.toContain("Internal server error");
+    expect(within(box).queryByRole("button", { name: "Try again" })).toBeNull();
+    // The find succeeded: a failed compare leaves the other account in place.
+    expect(findBox().disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await flush();
     expect(previewCall).toHaveBeenCalledTimes(2);
     expect(compare()).toBeTruthy();
   });
 
-  it("404 > its message as sent", async () => {
+  it("404 > moved or removed, in the server's words, with no Try again", async () => {
     lookup.mockResolvedValue(found(HIT));
     previewCall.mockRejectedValue(
       refusal(404, ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE),
     );
     renderPage();
     await find("noname@example.com");
-    expect(screen.getByRole("alert").textContent).toBe(
-      ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
-    );
+    const box = screen.getByRole("alert");
+    expect(box).toHaveTextContent("Could not load the two accounts.");
+    expect(box).toHaveTextContent("It was moved or removed.");
+    expect(box).toHaveTextContent(ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Back to the list" })).toBeNull();
   });
 
-  it("403 > the server's sentence as sent", async () => {
+  it("403 > the server's sentence as sent, with no Try again", async () => {
     lookup.mockResolvedValue(found(HIT));
     previewCall.mockRejectedValue(
       refusal(403, ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE),
     );
     renderPage();
     await find("ben.merge@example.com");
-    expect(screen.getByRole("alert").textContent).toBe(
-      ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE,
-    );
+    const box = screen.getByRole("alert");
+    expect(box).toHaveTextContent("Could not load the two accounts.");
+    expect(box).toHaveTextContent(ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
-  it.each([
-    [408, "Request timed out"],
-    [429, "Too many requests. Wait a moment and try again."],
-  ])(
-    "%i > it clears on its own, so Could not load with Try again",
-    async (status, message) => {
-      lookup.mockResolvedValue(found(HIT));
-      previewCall.mockRejectedValueOnce(refusal(status, message));
-      previewCall.mockResolvedValueOnce(sheet(BEN));
-      renderPage();
-      await find("ben.merge@example.com");
-      const box = screen.getByRole("alert");
-      expect(
-        within(box).getByText("Could not load the two accounts"),
-      ).toBeTruthy();
-      expect(within(box).getByText(message)).toBeTruthy();
-      fireEvent.click(within(box).getByRole("button", { name: "Try again" }));
-      await flush();
-      expect(previewCall).toHaveBeenCalledTimes(2);
-      expect(compare()).toBeTruthy();
-    },
-  );
+  it("408 > no answer came back, and Try again reads it again", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockRejectedValueOnce(refusal(408, "Request timed out"));
+    previewCall.mockResolvedValueOnce(sheet(BEN));
+    renderPage();
+    await find("ben.merge@example.com");
+    const box = screen.getByRole("alert");
+    expect(box).toHaveTextContent("Could not load the two accounts.");
+    expect(box).toHaveTextContent("Could not load. No answer came back.");
+    expect(box.textContent).not.toContain("Request timed out");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+    expect(previewCall).toHaveBeenCalledTimes(2);
+    expect(compare()).toBeTruthy();
+  });
+
+  it("429 > the kit's wait, the find field stays, and nothing is read again on its own", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockRejectedValueOnce(
+      refusal(429, "Too many requests. Wait a moment and try again."),
+    );
+    renderPage();
+    await find("ben.merge@example.com");
+    expect(screen.getByText("Too many requests right now.")).toBeTruthy();
+    expect(screen.getByText("Could not load the two accounts.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(findBox().disabled).toBe(false);
+    await flush();
+    expect(previewCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("network down > no answer, the find field stays, and Try again reads it again", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockRejectedValueOnce(new Error("Failed to fetch"));
+    previewCall.mockResolvedValueOnce(sheet(BEN));
+    renderPage();
+    await find("ben.merge@example.com");
+    const box = screen.getByRole("alert");
+    expect(box).toHaveTextContent("Could not load the two accounts.");
+    expect(box).toHaveTextContent("Could not load. No answer came back.");
+    expect(findBox().disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+    expect(previewCall).toHaveBeenCalledTimes(2);
+    expect(compare()).toBeTruthy();
+  });
+
+  it("offline > You are offline, and the find field stays", async () => {
+    online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockRejectedValueOnce(new Error("Failed to fetch"));
+    renderPage();
+    await find("ben.merge@example.com");
+    expect(screen.getByText("You are offline.")).toBeTruthy();
+    expect(screen.getByText("Could not load the two accounts.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(findBox().disabled).toBe(false);
+    await flush();
+    expect(previewCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("401 > the session ended, in the kit's words, and the find field stays", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockRejectedValue(refusal(401, "jwt expired"));
+    renderPage();
+    await find("ben.merge@example.com");
+    const box = screen.getByRole("alert");
+    expect(box).toHaveTextContent("Could not load the two accounts.");
+    expect(box).toHaveTextContent("Your session ended.");
+    expect(box).toHaveTextContent("Sign in again.");
+    expect(box.textContent).not.toContain("jwt expired");
+    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+    expect(findBox().disabled).toBe(false);
+  });
+
+  it("409 > someone changed it, and Reload reads the pair again", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockRejectedValueOnce(
+      refusal(409, "The accounts changed. Look again."),
+    );
+    previewCall.mockResolvedValueOnce(sheet(BEN));
+    renderPage();
+    await find("ben.merge@example.com");
+    const box = screen.getByRole("alert");
+    expect(box).toHaveTextContent("Someone changed it since you opened it.");
+    expect(box).toHaveTextContent("The accounts changed. Look again.");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await flush();
+    expect(previewCall).toHaveBeenCalledTimes(2);
+    expect(compare()).toBeTruthy();
+  });
+
+  it("422 > the server did not accept the read, in its words", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockRejectedValue(
+      refusal(422, "memberId must be a mongodb id"),
+    );
+    renderPage();
+    await find("ben.merge@example.com");
+    const box = screen.getByRole("alert");
+    expect(box).toHaveTextContent(
+      "Could not load. The server did not accept the request.",
+    );
+    expect(box).toHaveTextContent("memberId must be a mongodb id");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(findBox().disabled).toBe(false);
+  });
+
+  it("500 with a reference > Ref sits under the alert", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockRejectedValueOnce({
+      status: 500,
+      data: { statusCode: 500, message: "Internal server error" },
+      headers: { "x-request-id": "11111111-1111-4111-8111-111111111111" },
+    });
+    renderPage();
+    await find("ben.merge@example.com");
+    const box = screen.getByRole("alert");
+    expect(within(box).queryByText(/Ref:/)).toBeNull();
+    expect(
+      screen.getByText("Ref: 11111111-1111-4111-8111-111111111111"),
+    ).toBeTruthy();
+  });
 });
 
 describe("MemberMergePage > one read per pair per visit (a logged personal-data read)", () => {
@@ -1255,13 +1379,26 @@ describe("MemberMergePage > the pair is read again just before the write (review
 
 describe("MemberMergePage > a refused write (AC 10)", () => {
   it.each([
-    [400, "reason should not be empty"],
-    [403, ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE],
-    [404, ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE],
-    [413, "request entity too large"],
+    [
+      400,
+      "reason should not be empty",
+      "Not done: the server did not accept what was sent.",
+    ],
+    [403, ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE, ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE],
+    [404, ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE, "It was moved or removed."],
+    [
+      413,
+      "request entity too large",
+      "Not done: the server did not accept what was sent.",
+    ],
+    [
+      422,
+      "reason must be longer than 1 character",
+      "Not done: the server did not accept what was sent.",
+    ],
   ])(
     "%i > stays on 10A with the server's sentence, and the tick clears so Merge accounts is off until ticked again",
-    async (status, message) => {
+    async (status, message, title) => {
       lookup.mockResolvedValue(found(HIT));
       previewCall.mockResolvedValue(sheet(BEN));
       writeCall.mockRejectedValueOnce(refusal(status, message));
@@ -1271,12 +1408,15 @@ describe("MemberMergePage > a refused write (AC 10)", () => {
       confirmMerge();
       await pressMerge();
 
-      expect(screen.getByRole("alert").textContent).toBe(message);
+      const box = screen.getByRole("alert");
+      expect(box).toHaveTextContent("Could not merge the accounts.");
+      expect(box).toHaveTextContent(title);
+      expect(box).toHaveTextContent(message);
       expect(compare()).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-      const box = tickBox() as HTMLInputElement;
-      expect(box.checked).toBe(false);
-      expect(box.disabled).toBe(false);
+      const tick = tickBox() as HTMLInputElement;
+      expect(tick.checked).toBe(false);
+      expect(tick.disabled).toBe(false);
       expect(mergeButton().disabled).toBe(true);
       expect((reasonBox() as HTMLTextAreaElement).value).toBe(REASON);
 
@@ -1323,23 +1463,26 @@ describe("MemberMergePage > a write that fails (AC 11)", () => {
       new Error(
         "Couldn't reach the server. Check your connection and try again.",
       ),
-      "Couldn't reach the server. Check your connection and try again.",
+      "No answer came back. It may have been saved.",
     ],
-    ["a 500", refusal(500, "Internal server error"), "Internal server error"],
-    ["a 408", refusal(408, "Request timed out"), "Request timed out"],
     [
-      "a 429",
-      refusal(429, "Too many requests. Wait a moment and try again."),
-      "Too many requests. Wait a moment and try again.",
+      "a 500",
+      refusal(500, "Internal server error"),
+      "The server had a problem. It may have been saved.",
+    ],
+    [
+      "a 408",
+      refusal(408, "Request timed out"),
+      "No answer came back. It may have been saved.",
     ],
     [
       "a 503",
       refusal(503, "The server is busy. Try again in a moment."),
-      "The server is busy. Try again in a moment.",
+      "The server had a problem. It may have been saved.",
     ],
   ])(
-    "%s > the message and Try again, which resends the same body with the same mergeId",
-    async (_name, error, message) => {
+    "%s > the kit's words and Try again, which resends the same body with the same mergeId",
+    async (_name, error, title) => {
       uuid.mockReturnValueOnce("cccccccc-0000-4000-8000-000000000003");
       lookup.mockResolvedValue(found(HIT));
       previewCall.mockResolvedValue(sheet(BEN));
@@ -1353,7 +1496,11 @@ describe("MemberMergePage > a write that fails (AC 11)", () => {
       await pressMerge();
 
       const box = screen.getByRole("alert");
-      expect(within(box).getByText(message)).toBeTruthy();
+      expect(box).toHaveTextContent("Could not merge the accounts.");
+      expect(box).toHaveTextContent(title);
+      expect(
+        within(box).queryByRole("button", { name: "Try again" }),
+      ).toBeNull();
       // What is on screen is what Try again sends: nothing can change it.
       expect(findBox().disabled).toBe(true);
       expect(mergeButton().disabled).toBe(true);
@@ -1368,7 +1515,7 @@ describe("MemberMergePage > a write that fails (AC 11)", () => {
         ).disabled,
       ).toBe(true);
 
-      fireEvent.click(within(box).getByRole("button", { name: "Try again" }));
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       await flush();
       const bodies = sentBodies();
       expect(bodies).toHaveLength(2);
@@ -1384,6 +1531,31 @@ describe("MemberMergePage > a write that fails (AC 11)", () => {
       ).toBeTruthy();
     },
   );
+
+  it("a 429 > the kit's wait, the form stays locked, and nothing is sent again on its own", async () => {
+    uuid.mockReturnValueOnce("cccccccc-0000-4000-8000-000000000003");
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockRejectedValueOnce(
+      refusal(429, "Too many requests. Wait a moment and try again."),
+    );
+    renderPage();
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+
+    expect(screen.getByText("Too many requests right now.")).toBeTruthy();
+    expect(screen.getByText("Could not merge the accounts.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(findBox().disabled).toBe(true);
+    expect((tickBox() as HTMLInputElement).disabled).toBe(true);
+    await flush();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+    expect(sentBodies()[0].mergeId).toBe(
+      "cccccccc-0000-4000-8000-000000000003",
+    );
+  });
 });
 
 /* ---------- Review round 1 on #5160 ---------- */
@@ -1475,11 +1647,7 @@ describe("MemberMergePage > one merge at a time (review M1 on #5160)", () => {
     expect(findBox().disabled).toBe(true);
 
     await find("BEN.merge@example.com");
-    fireEvent.click(
-      within(screen.getByRole("alert")).getByRole("button", {
-        name: "Try again",
-      }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await flush();
     const bodies = sentBodies();
     expect(bodies).toHaveLength(2);
@@ -1498,9 +1666,7 @@ describe("MemberMergePage > one merge at a time (review M1 on #5160)", () => {
     await find("ben.merge@example.com");
     confirmMerge();
     await pressMerge();
-    const again = within(screen.getByRole("alert")).getByRole("button", {
-      name: "Try again",
-    });
+    const again = screen.getByRole("button", { name: "Try again" });
     // No timer runs between the two clicks, as with a bouncy mouse.
     fireEvent.click(again);
     fireEvent.click(again);
@@ -1553,9 +1719,14 @@ describe("MemberMergePage > pictures (review L2 to L4, L6 on #5160)", () => {
     await pressMerge();
     // N2: the sheet stays; the failed re-read says so and clears the tick.
     expect(compare()).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toBe(
-      "Could not check the two accounts again, so nothing was sent. Internal server error",
+    const failedRead = screen.getByRole("alert");
+    expect(failedRead).toHaveTextContent(
+      "Could not check the two accounts again, so nothing was sent.",
     );
+    expect(failedRead).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(failedRead.textContent).not.toContain("Internal server error");
     expect((tickBox() as HTMLInputElement).checked).toBe(false);
     expect(writeCall).not.toHaveBeenCalled();
 
@@ -1851,18 +2022,14 @@ describe("MemberMergePage > one merge at a time across the app (review N1, N2 on
     await flush();
     expect(previewCall).toHaveBeenCalledTimes(3);
     expect(compare()).toBeTruthy();
-    expect(screen.queryByText("Could not load the two accounts")).toBeNull();
+    expect(screen.queryByText("Could not load the two accounts.")).toBeNull();
     expect(screen.getByRole("button", { name: "Merging…" })).toBeTruthy();
     expect((tickBox() as HTMLInputElement).disabled).toBe(true);
 
     await act(async () => first.reject(new Error(OFFLINE)));
     await flush();
     expect(findBox().disabled).toBe(true);
-    fireEvent.click(
-      within(screen.getByRole("alert")).getByRole("button", {
-        name: "Try again",
-      }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await flush();
     const bodies = sentBodies();
     expect(bodies).toHaveLength(2);
@@ -2198,9 +2365,7 @@ async function failThenTryAgain(
   await find("ben.merge@example.com");
   confirmMerge();
   await pressMerge();
-  const tryAgain = within(screen.getByRole("alert")).getByRole("button", {
-    name: "Try again",
-  });
+  const tryAgain = screen.getByRole("button", { name: "Try again" });
   tryAgain.focus();
   fireEvent.click(tryAgain);
   await flush();
@@ -2350,9 +2515,11 @@ describe("MemberMergePage > a refusal on Try again of a send that got no answer 
       // The first send may still have merged: the page says so inside the
       // focused alert, so a screen reader reads it with the server's words,
       // not "switched off" alone (review round 1 L2 on #5717).
-      expect(within(box).getByText(refused.data.message)).toBeTruthy();
-      expect(within(box).getByText(unanswered("Alice Smith"))).toBeTruthy();
-      expect(screen.getAllByText(unanswered("Alice Smith"))).toHaveLength(1);
+      expect(box).toHaveTextContent(refused.data.message);
+      expect(box).toHaveTextContent(unanswered("Alice Smith"));
+      expect(
+        screen.getAllByText(unanswered("Alice Smith"), { exact: false }),
+      ).toHaveLength(1);
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
       expect((tickBox() as HTMLInputElement).checked).toBe(false);
       expect(findBox().disabled).toBe(false);
@@ -2401,7 +2568,8 @@ describe("MemberMergePage > a refusal on Try again of a send that got no answer 
       await failThenTryAgain(refused);
 
       const box = screen.getByRole("alert");
-      expect(box.textContent).toBe(refused.data.message);
+      expect(box).toHaveTextContent("Could not merge the accounts.");
+      expect(box).toHaveTextContent(refused.data.message);
       expect(box.getAttribute("tabindex")).toBe("-1");
       expect(document.activeElement).toBe(box);
       expect(screen.queryByText(unanswered("Alice Smith"))).toBeNull();

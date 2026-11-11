@@ -52,7 +52,15 @@ import {
   type ClaimAnswer,
   type ClaimTab,
 } from "./inviteClaimsModel";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import { useAddressView } from "../ui/useAddressView";
+import {
+  inviteClaimCorrection,
+  invitePagePatch,
+  inviteSizePatch,
+  inviteTabPatch,
+  parseInvitePageSize,
+  parseInviteTab,
+} from "./inviteClaimAddress";
 
 const SUBTITLE =
   "Members who say a friend they invited was not counted. Approving sets the inviter on the friend's account, so the inviter earns from the friend's next approved purchases only.";
@@ -192,16 +200,54 @@ export default function InviteClaimsPage() {
   const canDecide = canDecideClaims(apiRole);
   const queryClient = useQueryClient();
   const [clock, setClock] = useState(() => Date.now());
-  const [tab, setTab] = useState<ClaimTab>("pending");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const address = useAddressView();
+  const tab = parseInviteTab(address.params);
+  const pageSize = parseInvitePageSize(address.params);
+  // The last page that still has claims, held until the address catches up.
+  // The write happens after this render, so a panel closed by the emptied
+  // page stays closed when the list steps back.
+  const [pageHold, setPageHold] = useState<number | null>(null);
+  const page = pageHold ?? address.page;
+  if (pageHold !== null && address.page === pageHold) setPageHold(null);
   const [selected, setSelected] = useState<ReferralClaim | null>(null);
+  // Set when this visit closes the claim, until the address names another.
+  // A click's first render still has the address from before the click, and
+  // the panel stays up on that render. State, adjusted while rendering when
+  // the address changes: a ref read here fails the react-hooks/refs gate.
+  const [suppressOpen, setSuppressOpen] = useState(false);
+  const [shownOpen, setShownOpen] = useState<string | null>(address.openId);
+  if (address.openId !== shownOpen) {
+    setShownOpen(address.openId);
+    if (address.openId === null && shownOpen !== null) {
+      setSuppressOpen(true);
+      if (selected) setSelected(null);
+    } else if (address.openId !== null) {
+      setSuppressOpen(false);
+    }
+  }
+  // An open claim the settled list cannot show. Remembered with the close,
+  // then dropped after the commit: the address must not change during render.
+  const [dropId, setDropId] = useState<string | null>(null);
+  if (dropId !== null && address.openId !== dropId) setDropId(null);
   // The open panel's claim, for an answer that lands after its panel closed
   // or another claim's panel opened.
   const openId = useRef<string | null>(null);
   useEffect(() => {
     openId.current = selected?.id ?? null;
   }, [selected]);
+  const { replace, openRecord, closeRecord, dropRecord } = address;
+  useEffect(() => {
+    const patch = inviteClaimCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+  useEffect(() => {
+    if (pageHold === null) return;
+    replace(invitePagePatch(pageHold));
+  }, [pageHold, replace]);
+  useEffect(() => {
+    if (dropId === null) return;
+    dropRecord(dropId);
+  }, [dropId, dropRecord]);
   const [said, setSaid] = useState<Said | null>(null);
   const [words, setWords] = useState<ClaimWords | null>(null);
   // Claims held after an answer (#5226). The decision itself holds them, in a
@@ -328,17 +374,29 @@ export default function InviteClaimsPage() {
     !listQ.isFetching &&
     page > lastPage
   ) {
-    setPage(lastPage);
+    setPageHold(lastPage);
   }
 
   // The open panel shows its claim as the list last read it (rule 3), and a
   // read that no longer lists the claim closes the panel, so no panel
-  // decides from a row read before an answer.
+  // decides from a row read before an answer. A deep link adopts a claim
+  // only from rows this read already sent. One the settled list does not
+  // have is dropped, with no "left the list" line, because it was never open
+  // here.
+  const fromAddress =
+    address.openId && listQ.data
+      ? (listQ.data.items.find((row) => row.id === address.openId) ?? null)
+      : null;
+  if (!suppressOpen && selected === null && fromAddress) {
+    setSelected(fromAddress);
+  }
   const listed =
     selected && listQ.data
       ? listQ.data.items.find((row) => row.id === selected.id)
       : undefined;
   if (selected && listQ.data && !listQ.isPlaceholderData && !listed) {
+    if (!suppressOpen) setSuppressOpen(true);
+    if (dropId !== selected.id) setDropId(selected.id);
     setSelected(null);
     const focus = focusLeavesWithPanel(listQ.data.items);
     setLeft((previous) => ({
@@ -346,6 +404,17 @@ export default function InviteClaimsPage() {
       focus,
       n: (previous?.n ?? 0) + 1,
     }));
+  } else if (
+    address.openId &&
+    selected === null &&
+    !suppressOpen &&
+    listQ.data &&
+    !listQ.isPlaceholderData &&
+    !listQ.isFetching &&
+    fromAddress === null &&
+    dropId !== address.openId
+  ) {
+    setDropId(address.openId);
   }
   // A held claim decides nothing until a list read sent after its answer
   // still lists it: a read sent before the answer keeps it off even when it
@@ -376,20 +445,29 @@ export default function InviteClaimsPage() {
 
   function pickTab(next: ClaimTab) {
     if (next === tab) return;
-    setTab(next);
-    setPage(1);
+    setSuppressOpen(true);
+    setPageHold(null);
     setSelected(null);
     setSaid(null);
     setLeft(null);
     clearMissed(queryClient);
+    replace(inviteTabPatch(next));
   }
 
   function open(claim: ReferralClaim) {
+    setSuppressOpen(false);
     setSaid(null);
     setLeft(null);
     setWords(null);
     clearMissed(queryClient);
     setSelected(claim);
+    openRecord(claim.id);
+  }
+
+  function closePanel() {
+    setSuppressOpen(true);
+    setSelected(null);
+    closeRecord();
   }
 
   function answered(claim: ReferralClaim, answer: ClaimAnswer) {
@@ -405,7 +483,9 @@ export default function InviteClaimsPage() {
     const named = (text: string) =>
       own ? text : `Claim from ${inviterWord(claim)}: ${text}`;
     if (answer.kind === "settled") {
+      if (own) setSuppressOpen(true);
       setSelected((current) => (current?.id === claim.id ? null : current));
+      if (own) closeRecord();
       setSaid((previous) => ({
         id: claim.id,
         text: named(
@@ -458,6 +538,19 @@ export default function InviteClaimsPage() {
   const quietDone = settled && !settled.focus ? settled : null;
   const focusLeft = left?.focus ? left : null;
   const quietLeft = left && !left.focus ? left : null;
+  // Behind the address on the render a click just set: the panel follows
+  // the claim the admin opened. Once the address catches up, it follows the
+  // row the list last read.
+  const addressBehind = selected !== null && selected.id !== address.openId;
+  const panelClaim = suppressOpen
+    ? null
+    : addressBehind
+      ? selected
+      : (fromAddress ?? selected);
+  const panelRow =
+    panelClaim && listQ.data
+      ? (listQ.data.items.find((row) => row.id === panelClaim.id) ?? panelClaim)
+      : panelClaim;
 
   let body;
   if (listRefused) {
@@ -507,7 +600,7 @@ export default function InviteClaimsPage() {
         columns={claimColumns({ canDecide, nowMs: clock, onOpen: open })}
         rows={listQ.data.items}
         rowKey={(claim) => claim.id}
-        selectedKey={selected?.id ?? null}
+        selectedKey={panelClaim?.id ?? null}
         minWidth={900}
         stacked={{
           title: claimCardTitle,
@@ -518,10 +611,13 @@ export default function InviteClaimsPage() {
           page,
           pageSize,
           total: listQ.data.total,
-          onPageChange: setPage,
+          onPageChange: (next) => {
+            setPageHold(null);
+            replace(invitePagePatch(next));
+          },
           onPageSizeChange: (size) => {
-            setPageSize(size);
-            setPage(1);
+            setPageHold(null);
+            replace(inviteSizePatch(size));
           },
         }}
       />
@@ -682,7 +778,7 @@ export default function InviteClaimsPage() {
         {/* Draws no box of its own: it only marks this page's panel. */}
         <div className="contents" {...CLAIM_PANEL}>
           <ClaimReviewPanel
-            claim={listed ?? selected}
+            claim={panelRow}
             canDecide={canDecide}
             nowMs={clock}
             words={words}
@@ -691,7 +787,7 @@ export default function InviteClaimsPage() {
                 ? { locked: holdLocked, outcome: openHold.outcome }
                 : null
             }
-            onClose={() => setSelected(null)}
+            onClose={closePanel}
           />
         </div>
       </DetailPanelDock>

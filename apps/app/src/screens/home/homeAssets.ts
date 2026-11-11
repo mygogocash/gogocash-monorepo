@@ -111,6 +111,16 @@ export const mobileTabletHeaderGradientStops = [
   ["1", "#20C7A1"],
 ] as const;
 
+/**
+ * The header gradient's colours along its top edge, left → right. The header
+ * paints `diagonal135` in its own box, so its top edge runs from the first
+ * stop to just past the 0.48 stop.
+ */
+export const mobileTabletHeaderTopEdgeStops = [
+  ["0", mobileTabletHeaderGradientStops[0][1]],
+  ["0.96", mobileTabletHeaderGradientStops[1][1]],
+] as const;
+
 export const homeGoLinkShopNowRoute = "/shop/brand-orbit-airways-1003?golinkContinue=1";
 
 export { ShoppingBagIcon, HomeIcon };

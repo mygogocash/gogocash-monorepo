@@ -137,7 +137,9 @@ export function readCompensationNotForOrder(
  */
 export function compensationNotForOrderOffRefusal(): ServiceUnavailableException {
   return new ServiceUnavailableException({
-    code: ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE,
+    // Written out so the error filter's allowlist pin finds it; `satisfies`
+    // keeps it equal to the contract's code.
+    code: 'COMPENSATION_NOT_FOR_ORDER_OFF' satisfies typeof ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE,
     message: ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
   });
 }

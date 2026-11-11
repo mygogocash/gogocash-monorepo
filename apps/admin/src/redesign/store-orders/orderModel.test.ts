@@ -17,11 +17,18 @@ import {
   matchesStatusFilter,
   memberDisplayName,
   orderHistoryOrWaiting,
+  orderListStatusTone,
   orderListStatusWord,
   panelActions,
   paymentFailedLine,
   paymentProviderLabel,
 } from "./orderModel";
+
+describe("orderListStatusTone", () => {
+  it("draws Waiting for payment amber, as the Store orders board does", () => {
+    expect(orderListStatusTone("Waiting for payment")).toBe("warning");
+  });
+});
 
 describe("orderListStatusWord", () => {
   it("maps stored statuses to board words", () => {

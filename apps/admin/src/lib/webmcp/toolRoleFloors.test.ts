@@ -15,17 +15,74 @@ import { describe, expect, it } from "vitest";
 import type { ApiRoleFloor } from "@/lib/rbac/roles";
 
 import { WEBMCP_CALLS_PER_TOOL_PER_MINUTE } from "./callBudget";
-import { WEBMCP_TOOL_ROLE_FLOORS, webMcpToolsForRole } from "./toolRoleFloors";
+import {
+  RECENT_PROBLEMS_TOOL,
+  WEBMCP_BROWSER_TOOLS,
+  WEBMCP_TOOL_ROLE_FLOORS,
+  webMcpToolsForRole,
+} from "./toolRoleFloors";
+
+/**
+ * Every tool the panel can offer: the catalog's API reads, then the tools that
+ * read this tab and have no API route (#5710 E6).
+ */
+const ALL_TOOLS = [...ADMIN_WEB_READ_TOOLS, ...WEBMCP_BROWSER_TOOLS];
 
 describe("webMcpToolsForRole", () => {
   it("gives every read tool a floor, and names no other tool", () => {
     expect(Object.keys(WEBMCP_TOOL_ROLE_FLOORS).sort()).toEqual(
-      [...ADMIN_WEB_READ_TOOLS].sort(),
+      [...ALL_TOOLS].sort(),
     );
   });
 
-  it("offers a viewer every viewer tool, in catalog order", () => {
-    expect(webMcpToolsForRole("viewer")).toEqual([...ADMIN_WEB_READ_TOOLS]);
+  it("offers a viewer every viewer tool, the catalog's in catalog order and then the browser-only ones", () => {
+    expect(webMcpToolsForRole("viewer")).toEqual(ALL_TOOLS);
+  });
+
+  it("keeps the browser-only tools out of the Admin MCP catalog, which holds only API reads", () => {
+    expect(WEBMCP_BROWSER_TOOLS).toEqual(["admin_recent_problems"]);
+    for (const name of WEBMCP_BROWSER_TOOLS) {
+      expect(ADMIN_WEB_READ_TOOLS, name).not.toContain(name);
+    }
+  });
+
+  it("offers admin_recent_problems to every built-in role and to no custom role", () => {
+    for (const role of [
+      "viewer",
+      "support",
+      "editor",
+      "accountant",
+      "approver",
+      "admin",
+      "superadmin",
+      "super_admin",
+    ]) {
+      expect(webMcpToolsForRole(role), role).toContain(RECENT_PROBLEMS_TOOL);
+    }
+    for (const role of ["marketing_ops", "finance_lead"]) {
+      expect(webMcpToolsForRole(role), role).toEqual([]);
+    }
+  });
+
+  it("refuses admin_recent_problems to a role below its floor", () => {
+    const floors = {
+      ...WEBMCP_TOOL_ROLE_FLOORS,
+      [RECENT_PROBLEMS_TOOL]: "approver",
+    } as const;
+
+    for (const role of ["viewer", "support", "editor", "accountant"]) {
+      expect(webMcpToolsForRole(role, floors), role).not.toContain(
+        RECENT_PROBLEMS_TOOL,
+      );
+    }
+    for (const role of ["approver", "admin", "superadmin"]) {
+      expect(webMcpToolsForRole(role, floors), role).toContain(
+        RECENT_PROBLEMS_TOOL,
+      );
+    }
+    expect(webMcpToolsForRole(undefined, floors)).not.toContain(
+      RECENT_PROBLEMS_TOOL,
+    );
   });
 
   it("offers a viewer no tool above viewer", () => {
@@ -40,7 +97,7 @@ describe("webMcpToolsForRole", () => {
     expect(offered).not.toContain("list_withdrawals");
     expect(offered).not.toContain("get_fee_rate");
     expect(offered).toContain("admin_whoami");
-    expect(offered).toHaveLength(ADMIN_WEB_READ_TOOLS.length - 2);
+    expect(offered).toHaveLength(ALL_TOOLS.length - 2);
   });
 
   it("ranks both role vocabularies the way the API does", () => {
@@ -62,7 +119,7 @@ describe("webMcpToolsForRole", () => {
   });
 
   it("counts a session with no role as a viewer, as the API does", () => {
-    expect(webMcpToolsForRole(undefined)).toEqual([...ADMIN_WEB_READ_TOOLS]);
+    expect(webMcpToolsForRole(undefined)).toEqual(ALL_TOOLS);
     expect(
       webMcpToolsForRole(undefined, {
         ...WEBMCP_TOOL_ROLE_FLOORS,
@@ -186,6 +243,20 @@ const BACKING_ROUTES: Record<
     file: "admin/dashboard/dashboard.controller.ts",
     controller: "@Controller('admin/dashboard')",
     get: "@Get('numbers')",
+  },
+  // #5708 S18 slice 2.
+  get_withdrawal_detail: {
+    request: "`/admin/withdrawals/${",
+    file: "admin/withdrawal-detail/withdrawal-detail.controller.ts",
+    controller: "@Controller('admin/withdrawals')",
+    get: "@Get(':id')",
+  },
+  // #5708 S18 slice 3.
+  get_member_summary: {
+    request: "`/admin/members/${",
+    file: "admin/member-summary/member-summary.controller.ts",
+    controller: "@Controller('admin/members')",
+    get: "@Get(':id/summary')",
   },
 };
 
@@ -311,6 +382,28 @@ describe("WebMCP tool floors match the API", () => {
       ]);
     },
   );
+
+  // #5710 E6: `admin_recent_problems` reads this tab, so no route backs it and
+  // no `@Roles(...)` can pin it. Its floor is the one the API gives the same
+  // redacted report when an admin sends it (`POST /admin/problem-reports`), so
+  // an agent never reads what the admin may not send. If the API raises that
+  // route's floor, raise the tool's with it.
+  it("admin_recent_problems holds the floor of the route that sends the same report", () => {
+    const source = read(
+      "apps/api/src/problem-report/admin-problem-reports.controller.ts",
+    );
+    expect(count(source, "\n@Controller('admin/problem-reports')\n")).toBe(1);
+
+    const decorators = routeDecorators(source, "@Post()");
+
+    expect(decorators.filter((line) => line.startsWith("@Roles("))).toEqual([
+      `@Roles('${WEBMCP_TOOL_ROLE_FLOORS[RECENT_PROBLEMS_TOOL]}')`,
+    ]);
+  });
+
+  it("admin_recent_problems has no backing route, so the budget rows below never name it", () => {
+    expect(Object.keys(BACKING_ROUTES)).not.toContain(RECENT_PROBLEMS_TOOL);
+  });
 });
 
 /**
@@ -466,6 +559,10 @@ describe("the WebMCP call budget leaves the page at least half of each route's r
       list_missing_orders: 60,
       // #5708 S18 slice 1.
       get_dashboard_numbers: 60,
+      // #5708 S18 slice 2.
+      get_withdrawal_detail: 60,
+      // #5708 S18 slice 3.
+      get_member_summary: 60,
     });
   });
 });

@@ -114,7 +114,9 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
-vi.mock("next-auth/react", () => ({
+// ErrorLine draws "Report this problem", which reads SessionContext (#5790).
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-auth/react")>()),
   useSession: () => ({ data: null, status: "authenticated" }),
 }));
 
@@ -950,15 +952,17 @@ describe("MemberRoute > a member the server refuses (#5363)", () => {
     };
     renderRoute();
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe(OUT_OF_SCOPE);
+    expect(alert.textContent).toContain(OUT_OF_SCOPE);
+    expect(alert.textContent?.startsWith("Could not load this member.")).toBe(
+      true,
+    );
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    // One grey line, as page 46 draws a refusal, never the danger colour of
-    // Could not load.
+    // One grey line, as page 46 draws a refusal, never the danger colour.
     expect(alert.classList.contains("text-ggc-ink-muted")).toBe(true);
     expect(alert.classList.contains("text-ggc-danger")).toBe(false);
   });
 
-  it("given a 403 with no words of its own > then the plain no-permission line, never Could not load this member", () => {
+  it("given a 403 with no words of its own > then the plain no-permission line, with no Try again", () => {
     h.record = {
       phase: "error",
       message: "Could not load this member.",
@@ -966,14 +970,17 @@ describe("MemberRoute > a member the server refuses (#5363)", () => {
       retry: vi.fn(),
     };
     renderRoute();
-    expect(screen.getByRole("alert").textContent).toBe(
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
       "You don't have permission to do that. Ask an administrator if you need access.",
     );
-    expect(screen.queryByText("Could not load this member.")).toBeNull();
+    expect(alert.textContent?.startsWith("Could not load this member.")).toBe(
+      true,
+    );
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
-  it("given a 500 > then its words and Try again, which reads again", () => {
+  it("given a 500 the server wrote > then the kit's read line and Try again, which reads again", () => {
     const retry = vi.fn();
     h.record = {
       phase: "error",
@@ -985,7 +992,11 @@ describe("MemberRoute > a member the server refuses (#5363)", () => {
       retry,
     };
     renderRoute();
-    expect(screen.getByText("Internal server error")).toBeTruthy();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not load. The server had a problem.",
+    );
+    expect(screen.queryByText("Internal server error")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
@@ -1024,9 +1035,13 @@ describe("MemberRoute > a member the server refuses (#5363)", () => {
     h.record = failed(403, OUT_OF_SCOPE);
     redraw();
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe(OUT_OF_SCOPE);
+    expect(alert.textContent).toContain(OUT_OF_SCOPE);
+    expect(alert.textContent?.startsWith("Could not load this member.")).toBe(
+      true,
+    );
     expect(alert).toHaveAttribute("tabindex", "-1");
     expect(document.activeElement).toBe(alert);
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("given a 500, then Try again answers 403 after the admin moved on > then focus stays where they put it", () => {
@@ -1037,8 +1052,164 @@ describe("MemberRoute > a member the server refuses (#5363)", () => {
     search.focus();
     h.record = failed(403, OUT_OF_SCOPE);
     redraw();
-    expect(screen.getByRole("alert").textContent).toBe(OUT_OF_SCOPE);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(OUT_OF_SCOPE);
+    expect(alert.textContent?.startsWith("Could not load this member.")).toBe(
+      true,
+    );
     expect(document.activeElement).toBe(search);
+  });
+
+  const REF_ID = "11111111-1111-4111-8111-111111111111";
+
+  it("given a described 5xx > then the Ref sits outside the alert", () => {
+    h.record = {
+      phase: "error",
+      message: "Counting timed out",
+      error: {
+        status: 503,
+        data: { statusCode: 503, message: "Counting timed out" },
+        headers: { "x-request-id": REF_ID },
+      },
+      retry: vi.fn(),
+    };
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert.textContent).toContain("Counting timed out");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(screen.getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+  });
+
+  it("given a 404 > then it was moved or removed, with Back to the list and no Try again", () => {
+    h.record = failed(404, "User user-1 not found");
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("It was moved or removed.");
+    expect(alert.textContent).toContain("User user-1 not found");
+    expect(
+      screen
+        .getByRole("link", { name: "Back to the list" })
+        .getAttribute("href"),
+    ).toBe("/users");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("given a 409 > then Reload and no Try again", () => {
+    const retry = vi.fn();
+    h.record = { ...failed(409, "The member changed."), retry };
+    renderRoute();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Someone changed it since you opened it.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("given a 422 > then the validation read, with the server's words and no Try again", () => {
+    h.record = failed(422, "userId must be a mongo id");
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not load. The server did not accept the request.",
+    );
+    expect(alert.textContent).toContain("userId must be a mongo id");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("given a 401 > then the session ended, with Sign in", () => {
+    h.record = failed(401, "jwt expired");
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Your session ended.");
+    expect(alert.textContent).toContain("Sign in again.");
+    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+    expect(alert.textContent).not.toContain("jwt expired");
+  });
+
+  it("given a 504 with an empty body > then a read with no answer", () => {
+    h.record = {
+      phase: "error",
+      message: "Request failed",
+      error: { status: 504, data: "" },
+      retry: vi.fn(),
+    };
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Could not load. No answer came back.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("given no answer at all > then a read with no answer", () => {
+    h.record = {
+      phase: "error",
+      message: "Network Error",
+      error: new Error("Network Error"),
+      retry: vi.fn(),
+    };
+    renderRoute();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Could not load. No answer came back.",
+    );
+    expect(screen.queryByText("Network Error")).toBeNull();
+  });
+
+  it("given the member is still loading, then a 429 > then the wait stays in the status region that was already there", () => {
+    h.record = { phase: "loading" };
+    const redraw = renderRouteAgain();
+    const search = screen.getByRole("searchbox", { name: "Search the admin" });
+    search.focus();
+    const before = screen.getAllByRole("status");
+    h.record = {
+      phase: "error",
+      message: "",
+      error: { status: 429, data: { statusCode: 429, message: "" } },
+      retry: vi.fn(),
+    };
+    redraw();
+    expect(
+      before.some((node) =>
+        node.textContent?.includes("Too many requests right now."),
+      ),
+    ).toBe(true);
+    expect(before.every((node) => node.isConnected)).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("given the member is still loading, then the network drops > then offline stays in the status region", () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    h.record = { phase: "loading" };
+    const redraw = renderRouteAgain();
+    screen.getByRole("searchbox", { name: "Search the admin" }).focus();
+    const before = screen.getAllByRole("status");
+    h.record = {
+      phase: "error",
+      message: "Network Error",
+      error: new Error("Network Error"),
+      retry: vi.fn(),
+    };
+    redraw();
+    expect(
+      before.some((node) => node.textContent?.includes("You are offline.")),
+    ).toBe(true);
+    expect(before.every((node) => node.isConnected)).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("given no id > then the plain sentence, not an HTTP line", () => {
+    h.record = {
+      phase: "error",
+      message: "This member could not be opened.",
+      error: null,
+      retry: vi.fn(),
+    };
+    renderRoute();
+    expect(screen.getByText("This member could not be opened.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

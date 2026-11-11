@@ -33,6 +33,16 @@ describe("floating widget model", () => {
     ).toBe("Starts later");
   });
 
+  it("calls an unfinished widget Incomplete, not the quest word Not final", () => {
+    expect(
+      widgetStatusForItem(
+        { ...FIXTURE_DRAFT, startsAt: "" },
+        "Asia/Bangkok",
+        Date.parse("2026-05-01"),
+      ),
+    ).toBe("Incomplete");
+  });
+
   it("assigns falling priorities from drag order", () => {
     expect(prioritiesFromOrder(3)).toEqual([100, 99, 98]);
     const ordered = withOrderPriorities([

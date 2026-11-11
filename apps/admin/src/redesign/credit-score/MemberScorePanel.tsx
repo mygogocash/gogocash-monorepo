@@ -9,6 +9,7 @@ import {
 import {
   useCallback,
   useId,
+  useRef,
   useState,
   type ChangeEvent,
   type ReactNode,
@@ -18,12 +19,13 @@ import {
   getCreditScoreAudit,
   putCreditScoreOverride,
 } from "@/lib/api/adminModulesApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { memberLinks } from "../member/memberLinks";
 import Button, { ButtonLink } from "../ui/Button";
 import DetailPanel from "../ui/DetailPanel";
+import ErrorLine from "../ui/ErrorLine";
+import { focusLabeled } from "../ui/focusLabeled";
 import FormField from "../ui/FormField";
 import IdCopy from "../ui/IdCopy";
 import KeyValueList from "../ui/KeyValueList";
@@ -256,23 +258,25 @@ function MadeOf({
   detailQ: UseQueryResult<ScoreDetail | null>;
   config: ScoringConfig | null;
 }) {
-  if (detailQ.isPending) {
+  if (detailQ.isPending || detailQ.isError) {
     return (
-      <StateBlock
-        variant="loading"
-        shape="lines"
-        label="Loading what the score is made of"
-      />
-    );
-  }
-  if (detailQ.isError) {
-    return (
-      <StateBlock
-        variant="error"
-        what="what the score is made of"
-        reason={getApiErrorMessage(detailQ.error, "The server did not answer.")}
-        onRetry={() => void detailQ.refetch()}
-      />
+      <>
+        {detailQ.isError ? null : (
+          <StateBlock
+            variant="loading"
+            shape="lines"
+            label="Loading what the score is made of"
+          />
+        )}
+        <ErrorLine
+          error={detailQ.isError ? detailQ.error : null}
+          op="read"
+          about="Could not load what the score is made of."
+          onRetry={() => void detailQ.refetch()}
+          onReload={() => void detailQ.refetch()}
+          listHref="/credit-score"
+        />
+      </>
     );
   }
   const parts =
@@ -331,19 +335,25 @@ function PartLine({
 }
 
 function History({ auditQ }: { auditQ: UseQueryResult<ScoreAuditRow[]> }) {
-  if (auditQ.isPending) {
+  if (auditQ.isPending || auditQ.isError) {
     return (
-      <StateBlock variant="loading" shape="lines" label="Loading the history" />
-    );
-  }
-  if (auditQ.isError) {
-    return (
-      <StateBlock
-        variant="error"
-        what="the history"
-        reason={getApiErrorMessage(auditQ.error, "The server did not answer.")}
-        onRetry={() => void auditQ.refetch()}
-      />
+      <>
+        {auditQ.isError ? null : (
+          <StateBlock
+            variant="loading"
+            shape="lines"
+            label="Loading the history"
+          />
+        )}
+        <ErrorLine
+          error={auditQ.isError ? auditQ.error : null}
+          op="read"
+          about="Could not load the history."
+          onRetry={() => void auditQ.refetch()}
+          onReload={() => void auditQ.refetch()}
+          listHref="/credit-score"
+        />
+      </>
     );
   }
   const lines = historyLines(auditQ.data);
@@ -386,16 +396,15 @@ function ChangeScore({
   const queryClient = useQueryClient();
   const [scoreText, setScoreText] = useState("");
   const [reason, setReason] = useState("");
-  const [refusal, setRefusal] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const pendingChange = useRef<ScoreChange | null>(null);
   const off = maxScore === null;
   const check = off
     ? { value: null, error: null }
     : newScoreCheck(scoreText, maxScore);
 
   const change = useMutation({
-    mutationFn: (body: { newScore: number; reason: string }) =>
-      putCreditScoreOverride(userId, body),
+    mutationFn: (body: ScoreChange) => putCreditScoreOverride(userId, body),
     onSuccess: (_answer, body) => {
       setDone(
         `Score changed from ${formatCount(currentScore)} to ${formatCount(body.newScore)}.`,
@@ -404,12 +413,16 @@ function ChangeScore({
       setReason("");
       void queryClient.invalidateQueries({ queryKey: CREDIT_QUERY_ROOT });
     },
-    onError: (error) => {
-      setRefusal(
-        `Not changed. ${getApiErrorMessage(error, "The server did not answer.")}`,
-      );
-    },
   });
+  function sendChange(body: ScoreChange) {
+    pendingChange.current = body;
+    change.mutate(body);
+  }
+  function replayChange() {
+    const body = pendingChange.current;
+    if (!body || change.isPending) return;
+    change.mutate(body);
+  }
 
   const ready =
     !off && check.value !== null && reason !== "" && !change.isPending;
@@ -469,16 +482,22 @@ function ChangeScore({
           readOnly
         />
       </StateBlock>
-      {refusal ? (
-        <p
-          ref={focusOnShow}
-          role="alert"
-          tabIndex={-1}
-          className="text-ggc-body text-ggc-danger m-0"
-        >
-          {refusal}
-        </p>
-      ) : null}
+      <ErrorLine
+        error={change.error}
+        op="write"
+        about="Could not change this score."
+        fields={CHANGE_FIELDS}
+        onFixField={(field) => {
+          const label = CHANGE_FIELDS[field as keyof typeof CHANGE_FIELDS];
+          if (label) focusLabeled(label);
+        }}
+        onRetry={replayChange}
+        onReload={replayChange}
+        onCheck={() => {
+          void queryClient.invalidateQueries({ queryKey: CREDIT_QUERY_ROOT });
+        }}
+        listHref="/credit-score"
+      />
       {done ? (
         <Notice ref={focusOnShow} tabIndex={-1} tone="confirmation">
           {done}
@@ -489,8 +508,7 @@ function ChangeScore({
           disabled={!ready}
           onClick={() => {
             if (!ready || check.value === null) return;
-            setRefusal(null);
-            change.mutate({ newScore: check.value, reason });
+            sendChange({ newScore: check.value, reason });
           }}
         >
           Change score
@@ -499,3 +517,10 @@ function ChangeScore({
     </div>
   );
 }
+
+type ScoreChange = { newScore: number; reason: string };
+
+const CHANGE_FIELDS = {
+  newScore: "New score",
+  reason: "Reason",
+} as const;

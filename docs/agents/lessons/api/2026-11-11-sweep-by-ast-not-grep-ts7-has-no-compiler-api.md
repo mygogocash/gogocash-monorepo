@@ -1,0 +1,5 @@
+# Sweep apps/api for a code pattern with a parser, not grep; TypeScript 7 has no JS compiler API
+
+- Lesson: To count or list every use of a pattern (`in`, `hasOwnProperty`, `Object.keys`, a spread), parse the source with `oxc-parser` (resolve it with `createRequire` from the repo root: it arrives through knip, it is not a declared dependency) and walk the AST; `require('typescript').createProgram` is `undefined` under TypeScript 7, so there is no type checker to ask. Grep also matches prose and comments. To find which of the hits sees a DTO, seed a small taint pass from the `@Body()`, `@Query()` and `@Param()` parameters, follow the call into the Nest-injected service by its constructor type, and also list the spreads of a member expression (`...data.weights`), which a taint on the parameter name does not reach.
+- Why: In #5247 `\bin [a-z]` matched 3,751 lines and the AST found 153 `in` checks and 467 presence or enumeration checks in all; the member-expression pass is what surfaced the credit-score `weights` merge, a nested DTO the parameter taint cannot see.
+- Source: #5247

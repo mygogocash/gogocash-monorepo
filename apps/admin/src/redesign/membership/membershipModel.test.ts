@@ -66,8 +66,10 @@ function member(over: Partial<UserMembership> = {}): UserMembership {
     email: "somchai@example.com",
     tierId: PLUS_ID,
     tierName: "GoGoPass Plus",
-    startDate: "2026-10-14T02:12:00.000Z",
-    expiryDate: "2026-11-14T02:12:00.000Z",
+    // 12:12 UTC is the same calendar day in Bangkok, UTC and Los Angeles; the
+    // kit draws an instant in the viewer's own zone (`npm run test:redesign:tz`).
+    startDate: "2026-10-14T12:12:00.000Z",
+    expiryDate: "2026-11-14T12:12:00.000Z",
     autoRenew: true,
     status: "active",
     ...over,
@@ -413,7 +415,7 @@ describe("members", () => {
     ).toBe("Ends 14/11/2026");
     expect(
       memberPeriodLine(
-        member({ status: "expired", expiryDate: "2026-09-20T00:00:00.000Z" }),
+        member({ status: "expired", expiryDate: "2026-09-20T12:00:00.000Z" }),
         now,
       ),
     ).toBe("Ended 20/09/2026");
@@ -421,7 +423,7 @@ describe("members", () => {
     // Active and auto-renewing, but the date has passed (a late sync): never
     // "Renews" a past date.
     expect(
-      memberPeriodLine(member({ expiryDate: "2026-10-01T00:00:00.000Z" }), now),
+      memberPeriodLine(member({ expiryDate: "2026-10-01T12:00:00.000Z" }), now),
     ).toBe("Ended 01/10/2026");
     expect(autoRenewWords(true)).toBe("Auto-renew on");
     expect(autoRenewWords(false)).toBe("Auto-renew off");

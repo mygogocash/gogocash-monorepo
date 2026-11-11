@@ -188,7 +188,10 @@ export default function SignInOptionsPage() {
           </p>
         ) : null}
 
-        <div className="border-ggc-line rounded-ggc-xl overflow-x-auto border">
+        <div
+          tabIndex={0}
+          className="border-ggc-line rounded-ggc-xl overflow-x-auto border"
+        >
           <table className="font-ggc text-ggc-body text-ggc-ink min-w-full">
             <thead>
               <tr className="border-ggc-line bg-ggc-subtle border-b">

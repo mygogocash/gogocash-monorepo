@@ -12,12 +12,19 @@
  * channels to the catalog mock and the ops kinds to the API's list. Sent
  * times are a few hours to days before the request, inside the window.
  *
+ * #5813: by default it answers as an API whose skip counter is set up:
+ * `skips_recorded: true`, `skips_since` a Bangkok day inside the window, and
+ * `skipped_by_reason` on every row (`[]` for none, most first then by reason,
+ * never on the Activity row). `skips-off` answers as the API before the
+ * counter's migration has run: `skips_recorded: false` and no skip field.
+ *
  * Fixture switch: NEXT_PUBLIC_ADMIN_V2_MOCK, read on every request, a comma
- * list of <key>:<state>: `empty` (every row zero: nothing sent in 30 days),
- * `error` (500 "Internal server error"), `refused` (403
- * EMAIL_COUNTS_COUNTRY_SCOPED, what a region lead or a country team gets) or
+ * list of <key>:<state>: `empty` (every row zero: nothing sent or skipped in
+ * 30 days), `error` (500 "Internal server error"), `refused` (403
+ * EMAIL_COUNTS_COUNTRY_SCOPED, what a region lead or a country team gets),
  * `not-ready` (503 EMAIL_COUNTS_INDEX_NOT_READY, before the count index is
- * built). "*" applies to every key; an exact key wins. Example:
+ * built) or `skips-off` (the counter is not set up). "*" applies to every
+ * key; an exact key wins. Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="email-counts:not-ready" npm run dev
  *
  * Roles, as the API: `viewer` and up, or a custom role with
@@ -33,9 +40,11 @@ import {
   ADMIN_V2_EMAIL_COUNTS_DAYS,
   ADMIN_V2_EMAIL_COUNTS_INDEX_NOT_READY_CODE,
   adminV2EmailCountsWindowStart,
+  bangkokDayKey,
   type AdminV2EmailCountChannel,
   type AdminV2EmailCountFailure,
   type AdminV2EmailCountRow,
+  type AdminV2EmailCountSkip,
   type AdminV2EmailCountsLedger,
   type AdminV2EmailCountsResponse,
 } from "@gogocash/contracts";
@@ -53,12 +62,13 @@ type MockApiInput = {
   role?: string;
 };
 type MockApiResult = { status: number; body: unknown };
-type MockState = "empty" | "error" | "refused" | "not-ready";
+type MockState = "empty" | "error" | "refused" | "not-ready" | "skips-off";
 const MOCK_STATES: readonly MockState[] = [
   "empty",
   "error",
   "refused",
   "not-ready",
+  "skips-off",
 ];
 const MOCK_KEY = "email-counts";
 
@@ -72,6 +82,9 @@ export const MOCK_EMAIL_COUNTS_INDEX_NOT_READY =
   "Email counts are not set up yet: the count index has not been built. Ask an engineer to run npm run migrate:email-count-index.";
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+/** The fixture's skip counter started this many days before the request, inside the window. */
+const SKIPS_COUNTED_DAYS_AGO = 12;
 
 /** The catalog's messages and channels, in its order (pinned to the catalog mock). */
 const EMAIL_AND_LINE: readonly AdminV2EmailCountChannel[] = ["email", "line"];
@@ -151,17 +164,38 @@ type Tally = {
   noOutcome?: number;
   /** Hours before the request of the newest send. */
   lastSentHoursAgo?: number;
+  /** #5813: skips by reason, in any order (the row sorts them as the API does). */
+  skipped?: readonly AdminV2EmailCountSkip[];
 };
 
 /** The fixture's non-zero numbers: `<ledger>:<event>:<channel>`. */
 const TALLIES: Readonly<Record<string, Tally>> = {
-  "member:cashback.tracked:email": { sent: 128, lastSentHoursAgo: 2 },
-  "member:cashback.tracked:line": { sent: 31, lastSentHoursAgo: 3 },
+  "member:cashback.tracked:email": {
+    sent: 128,
+    lastSentHoursAgo: 2,
+    skipped: [
+      { reason: "no_verified_email", count: 96 },
+      { reason: "opted_out", count: 1204 },
+      { reason: "duplicate", count: 7 },
+    ],
+  },
+  "member:cashback.tracked:line": {
+    sent: 31,
+    lastSentHoursAgo: 3,
+    skipped: [
+      { reason: "opted_out", count: 1390 },
+      { reason: "no_line_account", count: 211 },
+    ],
+  },
   "member:cashback.tracked:in_app": { sent: 164, lastSentHoursAgo: 2 },
   "member:withdrawal.requested:email": {
     sent: 54,
     failed: [{ kind: "rate_limited", count: 1 }],
     lastSentHoursAgo: 5,
+    skipped: [
+      { reason: "opted_out", count: 310 },
+      { reason: "no_verified_email", count: 12 },
+    ],
   },
   "member:withdrawal.requested:line": { sent: 12, lastSentHoursAgo: 6 },
   "member:withdrawal.requested:in_app": { sent: 61, lastSentHoursAgo: 5 },
@@ -173,26 +207,48 @@ const TALLIES: Readonly<Record<string, Tally>> = {
     ],
     noOutcome: 1,
     lastSentHoursAgo: 20,
+    skipped: [
+      { reason: "opted_out", count: 288 },
+      { reason: "duplicate", count: 3 },
+    ],
   },
   "member:withdrawal.paid:push": {
     sent: 40,
     failed: [{ kind: "unknown", count: 1 }],
     lastSentHoursAgo: 21,
+    skipped: [
+      { reason: "opted_out", count: 22 },
+      { reason: "not_in_rollout", count: 9 },
+    ],
   },
-  "member:withdrawal.paid:line": { sent: 9, lastSentHoursAgo: 26 },
+  "member:withdrawal.paid:line": {
+    sent: 9,
+    lastSentHoursAgo: 26,
+    skipped: [{ reason: "opted_out", count: 41 }],
+  },
   "member:withdrawal.paid:in_app": { sent: 46, lastSentHoursAgo: 20 },
   "member:security.new_sign_in:email": {
     sent: 15,
     failed: [{ kind: "rejected", count: 1 }],
     lastSentHoursAgo: 30,
   },
+  "member:security.new_sign_in:line": {
+    sent: 0,
+    skipped: [{ reason: "opted_out", count: 51 }],
+  },
   "member:security.new_sign_in:in_app": { sent: 16, lastSentHoursAgo: 30 },
   "ops:ops.withdrawal.requested:email": {
     sent: 48,
     failed: [{ kind: "provider_error", count: 1 }],
     lastSentHoursAgo: 5,
+    skipped: [{ reason: "duplicate", count: 4 }],
   },
   "ops:ops.daily.report:email": { sent: 30, lastSentHoursAgo: 9 },
+  // An alert that sent nothing but was skipped: its row stays in the table.
+  "ops:ops.scheduler.heartbeat_stale:email": {
+    sent: 0,
+    skipped: [{ reason: "not_configured", count: 12 }],
+  },
 };
 
 function isMockState(value: string | undefined): value is MockState {
@@ -233,10 +289,15 @@ function row(
   channel: AdminV2EmailCountChannel,
   now: number,
   empty: boolean,
+  skipsRecorded: boolean,
 ): AdminV2EmailCountRow {
   const tally = empty ? undefined : TALLIES[`${ledger}:${eventKey}:${channel}`];
   const failedByKind = [...(tally?.failed ?? [])].sort(
     (a, b) => b.count - a.count || (a.kind < b.kind ? -1 : 1),
+  );
+  // As the API folds them: most first, then by reason name.
+  const skipped = [...(tally?.skipped ?? [])].sort(
+    (a, b) => b.count - a.count || (a.reason < b.reason ? -1 : 1),
   );
   const sent = tally?.sent ?? 0;
   return {
@@ -251,13 +312,19 @@ function row(
       sent > 0 && tally?.lastSentHoursAgo !== undefined
         ? new Date(now - tally.lastSentHoursAgo * HOUR_MS).toISOString()
         : null,
+    // Absent, not empty, while the counter is not set up.
+    ...(skipsRecorded ? { skipped_by_reason: skipped } : {}),
   };
 }
 
-/** The answer the API gives head office at `now`. */
+/**
+ * The answer the API gives head office at `now`: with its skip counter set up
+ * unless `skipsRecorded` is false (#5813).
+ */
 export function mockEmailCounts(
   now: number,
   empty = false,
+  skipsRecorded = true,
 ): AdminV2EmailCountsResponse {
   const from = adminV2EmailCountsWindowStart(now) ?? now;
   return {
@@ -270,12 +337,21 @@ export function mockEmailCounts(
     rows: [
       ...MOCK_EMAIL_COUNT_MESSAGES.flatMap((message) =>
         [...message.channels, "in_app" as const].map((channel) =>
-          row("member", message.key, channel, now, empty),
+          row("member", message.key, channel, now, empty, skipsRecorded),
         ),
       ),
-      ...MOCK_OPS_ALERT_KEYS.map((key) => row("ops", key, "email", now, empty)),
+      ...MOCK_OPS_ALERT_KEYS.map((key) =>
+        row("ops", key, "email", now, empty, skipsRecorded),
+      ),
     ],
-    skips_recorded: false,
+    skips_recorded: skipsRecorded,
+    ...(skipsRecorded
+      ? {
+          skips_since: empty
+            ? null
+            : bangkokDayKey(now - SKIPS_COUNTED_DAYS_AGO * DAY_MS),
+        }
+      : {}),
   };
 }
 
@@ -318,5 +394,8 @@ export function tryMockEmailCountsRequest(
       ADMIN_V2_EMAIL_COUNTS_INDEX_NOT_READY_CODE,
     );
   }
-  return { status: 200, body: mockEmailCounts(Date.now(), state === "empty") };
+  return {
+    status: 200,
+    body: mockEmailCounts(Date.now(), state === "empty", state !== "skips-off"),
+  };
 }

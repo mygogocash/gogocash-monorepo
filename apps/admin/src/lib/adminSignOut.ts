@@ -1,3 +1,5 @@
+import { clearAllRecentRecords } from "@/redesign/frame/recentPaletteRecords";
+
 export type AdminSignOutDependencies = {
   directApi: boolean;
   revokeDirectSession(): Promise<void>;
@@ -34,11 +36,13 @@ export async function performAdminSignOut(
   if (dependencies.directApi) {
     await dependencies.revokeDirectSession();
     clearMockSessionSafely(dependencies);
+    clearAllRecentRecords();
     dependencies.redirectToSignIn();
     return;
   }
 
   await dependencies.revokeBffSession();
   clearMockSessionSafely(dependencies);
+  clearAllRecentRecords();
   await dependencies.nextAuthSignOut();
 }

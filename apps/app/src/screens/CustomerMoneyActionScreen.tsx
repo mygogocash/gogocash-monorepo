@@ -496,6 +496,8 @@ function MoneyActionSelect({
                 accessibilityRole="button"
                 key={option.value}
                 onPress={() => {
+                  // Only a real change ticks: the option already chosen changes nothing.
+                  if (option.value !== value) playHaptic("segmentChange");
                   onSelect(option.value);
                   setOpen(false);
                 }}

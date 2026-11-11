@@ -1,16 +1,19 @@
+"use client";
+
 import type { ReactNode } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
 import Button from "./Button";
 import ErrorLine from "./ErrorLine";
 import { focusFilterRow } from "./focusFilterRow";
+import { SHIMMER } from "./listMotion";
 
 /** `rows` for a table or list, `frames` for summary frames, `lines` for a text block or a panel section. */
 export type StateBlockShape = "rows" | "frames" | "lines";
 
 export type StateBlockProps =
   | {
-      /** Grey blocks in the shape of the content while it loads. They do not move. The page puts `aria-busy` on its own list container, not here. */
+      /** Grey blocks in the shape of the content while it loads. One sheen sweeps the block and stops when the block unmounts. Reduced motion keeps the block still. The page puts `aria-busy` on its own list container, not here. */
       variant: "loading";
       shape: StateBlockShape;
       /** How many rows, frames or lines. Default 5 rows, 4 frames, 3 lines. */
@@ -105,11 +108,12 @@ function Loading({
   label: string;
 }) {
   const keys = Array.from({ length: count }, (_, index) => index);
+  const sheen = <span aria-hidden="true" data-shimmer="" className={SHIMMER} />;
   return (
     <div role="status" className="font-ggc">
       <span className="sr-only">{label}</span>
       {shape === "rows" ? (
-        <div className="rounded-ggc-xl border-ggc-line overflow-hidden border">
+        <div className="rounded-ggc-xl border-ggc-line relative overflow-hidden border">
           <div className="bg-ggc-subtle h-9" />
           {keys.map((key) => (
             <div
@@ -124,9 +128,10 @@ function Loading({
               </span>
             </div>
           ))}
+          {sheen}
         </div>
       ) : shape === "frames" ? (
-        <div className="flex flex-wrap gap-3">
+        <div className="relative flex flex-wrap gap-3">
           {keys.map((key) => (
             <div
               key={key}
@@ -137,9 +142,10 @@ function Loading({
               <span className="rounded-ggc-pill bg-ggc-subtle h-6 w-2/3" />
             </div>
           ))}
+          {sheen}
         </div>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="relative flex flex-col gap-2">
           {keys.map((key) => (
             <span
               key={key}
@@ -147,6 +153,7 @@ function Loading({
               className={`rounded-ggc-pill bg-ggc-line block h-3 ${LINE_WIDTHS[key % LINE_WIDTHS.length]}`}
             />
           ))}
+          {sheen}
         </div>
       )}
     </div>

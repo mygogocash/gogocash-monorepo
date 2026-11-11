@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import {
   ADMIN_AGENT_HEADER,
   ADMIN_V2_DASHBOARD_NUMBERS_READ_ACTION,
+  ADMIN_V2_WITHDRAWAL_DETAIL_READ_ACTION,
   ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
   ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
@@ -365,6 +366,15 @@ describe('admin-activity-read', () => {
     );
     // The dashboard pages' own reads stay unlogged.
     expect(isAdminReadAction('dashboard.insights_viewed')).toBe(false);
+  });
+
+  it('isAdminReadAction > registers the withdrawal detail read under the contract name (#5708)', () => {
+    expect(ADMIN_V2_WITHDRAWAL_DETAIL_READ_ACTION).toBe(
+      'withdraw.detail_viewed',
+    );
+    expect(isAdminReadAction(ADMIN_V2_WITHDRAWAL_DETAIL_READ_ACTION)).toBe(
+      true,
+    );
   });
 
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {

@@ -21,6 +21,7 @@ import {
 } from "./alertRoutingModel";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import PageContainer from "../ui/PageContainer";
+import ProblemReportEmailCard from "./ProblemReportEmailCard";
 
 type AlertRow = AdminOpsRoutingResponse["events"][number];
 
@@ -64,6 +65,10 @@ const COLUMNS: readonly DataTableColumn<AlertRow>[] = [
  *
  * Read only: who gets each alert lives on the server (D1). The shared mailbox
  * address is never returned or shown — only whether it is configured.
+ *
+ * The one setting here is the problem report email (#5710 E7,
+ * `ProblemReportEmailCard`): where Send to Super Admin goes. Head office
+ * changes it; everyone else reads it or only whether it is set.
  */
 export default function AlertRoutingPage() {
   const [page, setPage] = useState(1);
@@ -111,7 +116,8 @@ export default function AlertRoutingPage() {
         <Notice tone="rule">
           Shared mailbox stays in environment config and is never shown here.
           Role copies use the admin emails on file. Who gets each alert is set
-          on the server — this page is read only.
+          on the server, so the alert list is read only. The problem report
+          email above is the one setting you can change here.
         </Notice>
 
         <p className="text-ggc-body text-ggc-ink-muted m-0">
@@ -194,6 +200,7 @@ export default function AlertRoutingPage() {
         icon="bellAlert"
         subtitle="Which team alerts go out by email, and which admins get a copy. Changes are made on the server."
       />
+      <ProblemReportEmailCard />
       {body}
     </PageContainer>
   );

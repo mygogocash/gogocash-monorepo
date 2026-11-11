@@ -44,6 +44,7 @@ import { AppChromeModule } from './app-chrome/app-chrome.module';
 import { CountriesModule } from './countries/countries.module';
 import { HomeLayoutModule } from './home-layout/home-layout.module';
 import { MarketAvailabilityModule } from './market-availability/market-availability.module';
+import { ProblemReportModule } from './problem-report/problem-report.module';
 import { ProductAccessModule } from './product-access/product-access.module';
 import { SpendModule } from './spend/spend.module';
 import { SupportInboxModule } from './support-inbox/support-inbox.module';
@@ -72,6 +73,7 @@ import { ShutdownModule } from './common/shutdown/shutdown.module';
     CatalogModule,
     PdpaModule,
     ProductAccessModule,
+    ProblemReportModule,
     SpendModule,
     SupportInboxModule,
     CompareModule,

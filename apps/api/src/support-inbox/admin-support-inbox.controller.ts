@@ -28,6 +28,8 @@ import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
 import type { AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { RateLimit } from '../auth/rate-limit.decorator';
+import { RateLimitGuard } from '../auth/rate-limit.guard';
 
 import { GetSupportThreadQueryDto } from './dto/get-support-thread-query.dto';
 import { LinkSupportThreadDto } from './dto/link-support-thread.dto';
@@ -57,6 +59,18 @@ const queryPipe = new ValidationPipe({
   whitelist: true,
   forbidNonWhitelisted: true,
 });
+
+/**
+ * #4273: the inbox list and its side-menu counts. 60 a minute per signed-in
+ * admin, and 240 a minute from one address, so colleagues behind the admin
+ * server do not share the smaller budget. Auth stays on the class, ahead of
+ * this guard.
+ */
+const INBOX_LIST_RATE_LIMIT = {
+  windowMs: 60_000,
+  max: 60,
+  authenticatedPrincipal: { maxPerClient: 240 },
+} as const;
 
 /**
  * Customer Inbox (LINE OA, Messenger, and — from S10 — in-app chat).
@@ -91,6 +105,8 @@ export class AdminSupportInboxController {
   @Get()
   @Roles('viewer')
   @RequirePermission('inbox:view')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(INBOX_LIST_RATE_LIMIT)
   async list(
     @Query(queryPipe) query: ListSupportThreadsQueryDto,
     @Req() req: Request,
@@ -152,6 +168,8 @@ export class AdminSupportInboxController {
   @Get('summary')
   @Roles('viewer')
   @RequirePermission('inbox:view')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(INBOX_LIST_RATE_LIMIT)
   async summary(
     @Query(queryPipe) query: ListSupportThreadsQueryDto,
     @Req() req: Request,

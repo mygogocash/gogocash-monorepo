@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
 import {
-  RefreshControl,
   ScrollView,
   useWindowDimensions,
   View,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Search as SearchIcon } from "@mobile/theme/icons";
@@ -148,6 +148,7 @@ export function CustomerProductDiscoveryScreen() {
     setCurrentPage(1);
   };
   const updateCashbackMin = (value: WebProductDiscoveryCashbackMin) => {
+    if (value !== selectedCashbackMin) playHaptic("segmentChange");
     setSelectedCashbackMin(value);
     setCurrentPage(1);
   };
@@ -275,7 +276,11 @@ export function CustomerProductDiscoveryScreen() {
                 <MotionPressable
                   accessibilityRole="button"
                   key={pill.value}
-                  onPress={() => setSortBy(pill.value as WebProductDiscoverySort)}
+                  onPress={() => {
+                    // Only a real change ticks: the sort already on changes nothing.
+                    if (sortBy !== pill.value) playHaptic("segmentChange");
+                    setSortBy(pill.value as WebProductDiscoverySort);
+                  }}
                   pressScale={motion.scale.subtlePress}
                   style={[
                     styles.productDiscoveryPill,

@@ -332,10 +332,16 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
       apiError(403, "This record is outside your assigned markets."),
     );
     renderPage();
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
       "This record is outside your assigned markets.",
     );
+    expect(alert.textContent?.startsWith("Could not load the sign-ins.")).toBe(
+      true,
+    );
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("HTTP 403")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
     expect(h.getMemberSignIns).toHaveBeenCalledTimes(1);
   });
 
@@ -357,8 +363,15 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
       screen.getByRole("searchbox", { name: "Search user log" }),
       { target: { value: "203.0.113.x" } },
     );
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server did not accept the request.",
+    );
+    expect(alert).toHaveTextContent(
       "Search by an IP address or its start, for example 203.0.113.",
+    );
+    expect(alert.textContent?.startsWith("Could not load the sign-ins.")).toBe(
+      true,
     );
     expect(screen.queryByRole("table", { name: "User log" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
@@ -369,9 +382,14 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
       apiError(500, "Internal server error"),
     );
     renderPage();
-    expect(
-      await screen.findByText("Could not load the sign-ins."),
-    ).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert.textContent?.startsWith("Could not load the sign-ins.")).toBe(
+      true,
+    );
+    expect(screen.queryByText("Internal server error")).toBeNull();
     // Never retried behind the admin's back: one read until Try again.
     expect(h.getMemberSignIns).toHaveBeenCalledTimes(1);
     h.getMemberSignIns.mockResolvedValue(PAGE_ONE);
@@ -423,8 +441,12 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
       apiError(403, "This record is outside your assigned markets."),
     );
     renderPage(client);
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
       "This record is outside your assigned markets.",
+    );
+    expect(alert.textContent?.startsWith("Could not load the sign-ins.")).toBe(
+      true,
     );
     expect(screen.queryByText("45 sign-ins, newest first")).toBeNull();
     expect(screen.queryByRole("table", { name: "User log" })).toBeNull();
@@ -455,15 +477,17 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
         name: "Tracking links from offers, shops & brands",
       })
       .closest("section") as HTMLElement;
-    expect((await within(block).findByRole("alert")).textContent).toBe(
+    const alert = await within(block).findByRole("alert");
+    expect(alert.textContent).toContain(
       "This record is outside your assigned markets.",
     );
     expect(
+      alert.textContent?.startsWith("Could not load the tracking links."),
+    ).toBe(true);
+    expect(
       within(block).queryByRole("button", { name: "Try again" }),
     ).toBeNull();
-    expect(
-      within(block).queryByText("Could not load the tracking links."),
-    ).toBeNull();
+    expect(within(block).getByText("HTTP 403")).toBeTruthy();
   });
 
   it("tracking refused after Try again > focus moves from the gone Try again to the server's words, never the page body (#5363)", async () => {
@@ -484,9 +508,12 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
       await within(block).findByRole("button", { name: "Try again" }),
     );
     const alert = await within(block).findByRole("alert");
-    expect(alert.textContent).toBe(
+    expect(alert.textContent).toContain(
       "This record is outside your assigned markets.",
     );
+    expect(
+      alert.textContent?.startsWith("Could not load the tracking links."),
+    ).toBe(true);
     expect(alert).toHaveAttribute("tabindex", "-1");
     expect(document.activeElement).toBe(alert);
   });
@@ -681,5 +708,211 @@ describe("MemberLoginPage: a page or size change never drops focus to the page b
       }),
     );
     expect(document.activeElement).toBe(heading);
+  });
+});
+
+const REF_ID = "11111111-1111-4111-8111-111111111111";
+
+describe("MemberLoginPage: the kit's read cases (#5710)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function hangSignIns() {
+    let fail: (error: unknown) => void = () => {};
+    h.getMemberSignIns.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    return (error: unknown) => fail(error);
+  }
+
+  function hangTracking() {
+    let fail: (error: unknown) => void = () => {};
+    h.getTrackingLinks.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    return (error: unknown) => fail(error);
+  }
+
+  function logSection() {
+    return screen
+      .getByRole("heading", { name: "User log" })
+      .closest("section") as HTMLElement;
+  }
+
+  function trackingSection() {
+    return screen
+      .getByRole("heading", {
+        name: "Tracking links from offers, shops & brands",
+      })
+      .closest("section") as HTMLElement;
+  }
+
+  it("sign-ins offline > You are offline, in the status region that was already there", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const fail = hangSignIns();
+    renderPage(makeTestQueryClient());
+    await screen.findByRole("heading", { name: "User log" });
+    const region = within(logSection()).getAllByRole("status").at(-1)!;
+    screen.getByRole("searchbox", { name: "Search user log" }).focus();
+    fail(new Error("Network Error"));
+    await waitFor(() => expect(region).toHaveTextContent("You are offline."));
+    expect(region.isConnected).toBe(true);
+    expect(region.textContent?.startsWith("Could not load the sign-ins.")).toBe(
+      true,
+    );
+    expect(within(logSection()).queryByRole("alert")).toBeNull();
+  });
+
+  it("sign-ins 401 > the session ended, with Sign in", async () => {
+    h.getMemberSignIns.mockRejectedValue(
+      apiError(401, "Sign in again to continue."),
+    );
+    renderPage(makeTestQueryClient());
+    const alert = await within(logSection()).findByRole("alert");
+    expect(alert).toHaveTextContent("Your session ended.");
+    expect(alert).toHaveTextContent("Sign in again.");
+    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("sign-ins 404 > moved or removed, and Back to the list, with no Try again", async () => {
+    h.getMemberSignIns.mockRejectedValue(apiError(404, "No such member."));
+    renderPage(makeTestQueryClient());
+    const alert = await within(logSection()).findByRole("alert");
+    expect(alert).toHaveTextContent("It was moved or removed.");
+    expect(alert).toHaveTextContent("No such member.");
+    expect(
+      within(logSection()).getByRole("link", { name: "Back to the list" }),
+    ).toBeTruthy();
+    expect(
+      within(logSection()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("sign-ins 409 > someone changed it, and Reload, with no Try again", async () => {
+    h.getMemberSignIns.mockRejectedValue(
+      apiError(409, "The sign-in log changed."),
+    );
+    renderPage(makeTestQueryClient());
+    const alert = await within(logSection()).findByRole("alert");
+    expect(alert).toHaveTextContent("Someone changed it since you opened it.");
+    expect(alert).toHaveTextContent("The sign-in log changed.");
+    expect(
+      within(logSection()).getByRole("button", { name: "Reload" }),
+    ).toBeTruthy();
+    expect(
+      within(logSection()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("sign-ins 422 > the server did not accept the request, with no Try again", async () => {
+    h.getMemberSignIns.mockRejectedValue(
+      apiError(422, "The date range is not valid."),
+    );
+    renderPage(makeTestQueryClient());
+    const alert = await within(logSection()).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server did not accept the request.",
+    );
+    expect(alert).toHaveTextContent("The date range is not valid.");
+    expect(
+      within(logSection()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("sign-ins 429 > too many requests, in the status region, with no alert", async () => {
+    const fail = hangSignIns();
+    renderPage(makeTestQueryClient());
+    await screen.findByRole("heading", { name: "User log" });
+    const region = within(logSection()).getAllByRole("status").at(-1)!;
+    screen.getByRole("searchbox", { name: "Search user log" }).focus();
+    fail({
+      ...apiError(429, "Slow down."),
+      headers: { "retry-after": "3" },
+    });
+    await waitFor(() =>
+      expect(region).toHaveTextContent("Too many requests right now."),
+    );
+    expect(region.isConnected).toBe(true);
+    expect(region.textContent?.startsWith("Could not load the sign-ins.")).toBe(
+      true,
+    );
+    expect(within(logSection()).queryByRole("alert")).toBeNull();
+  });
+
+  it("sign-ins 5xx > the server had a problem, and the Ref sits outside the alert", async () => {
+    h.getMemberSignIns.mockRejectedValue({
+      ...apiError(503, "Counting timed out"),
+      headers: { "x-request-id": REF_ID },
+    });
+    renderPage(makeTestQueryClient());
+    const alert = await within(logSection()).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Counting timed out");
+    expect(screen.getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+    expect(alert.textContent).not.toContain(REF_ID);
+  });
+
+  it("tracking 404 > the user log stays, and this block has Back to the list", async () => {
+    h.getTrackingLinks.mockRejectedValue(apiError(404, "No such member."));
+    renderPage(makeTestQueryClient());
+    expect(await screen.findByRole("table", { name: "User log" })).toBeTruthy();
+    const block = trackingSection();
+    const alert = await within(block).findByRole("alert");
+    expect(alert).toHaveTextContent("It was moved or removed.");
+    expect(
+      alert.textContent?.startsWith("Could not load the tracking links."),
+    ).toBe(true);
+    expect(
+      within(block).getByRole("link", { name: "Back to the list" }),
+    ).toBeTruthy();
+    expect(
+      within(block).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("tracking 5xx > one error in this block, the user log stays, and the Ref is outside the alert", async () => {
+    h.getTrackingLinks.mockRejectedValue({
+      ...apiError(503, "Counting timed out"),
+      headers: { "x-request-id": REF_ID },
+    });
+    renderPage(makeTestQueryClient());
+    expect(await screen.findByRole("table", { name: "User log" })).toBeTruthy();
+    const block = trackingSection();
+    const alert = await within(block).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Counting timed out");
+    expect(within(block).getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+    expect(alert.textContent).not.toContain(REF_ID);
+  });
+
+  it("tracking 429 > too many requests in this block's status region, and the user log stays", async () => {
+    const fail = hangTracking();
+    renderPage(makeTestQueryClient());
+    await screen.findByRole("table", { name: "User log" });
+    const region = within(trackingSection()).getAllByRole("status").at(-1)!;
+    screen.getByRole("searchbox", { name: "Search user log" }).focus();
+    fail({
+      ...apiError(429, "Slow down."),
+      headers: { "retry-after": "3" },
+    });
+    await waitFor(() =>
+      expect(region).toHaveTextContent("Too many requests right now."),
+    );
+    expect(region.isConnected).toBe(true);
+    expect(
+      region.textContent?.startsWith("Could not load the tracking links."),
+    ).toBe(true);
+    expect(within(trackingSection()).queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("table", { name: "User log" })).toBeTruthy();
   });
 });

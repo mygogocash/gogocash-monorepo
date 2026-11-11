@@ -46,6 +46,18 @@ vi.mock("@/lib/api/universalSearchApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/universalSearchApi")>()),
   universalSearch: h.universalSearch,
 }));
+// The palette's typed lookup (#5796, slice 2b) is CommandPalette.lookup.test.tsx's
+// to prove; here it finds nothing, so no test makes a real request.
+vi.mock("@/lib/api/adminV2SharedApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/adminV2SharedApi")>()),
+  lookupMembersAndRecords: vi.fn(async () => ({
+    members: [],
+    membersMore: false,
+    records: [],
+    recordsMore: false,
+    orderNumbersUnavailable: false,
+  })),
+}));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
     data: { user: { name: "Admin", email: "admin@gogocash.co" } },
@@ -792,7 +804,7 @@ describe("admin frame > the section menu", () => {
     const menu = pane().getByRole("navigation", { name: "Money pages" });
     expect(menu.textContent).toBe(
       "MoneyMoney outWithdraw requestsReferral payoutsGive rewardsMyCashback contested" +
-        "Records and feesCash flowTransactionsFee structure",
+        "Records and feesTransactionsFee structure",
     );
   });
 });
@@ -866,6 +878,14 @@ describe("admin frame > the rail", () => {
     );
     expect(classes("Members")).not.toContain("bg-ggc-accent-soft");
     expect(classes("Money")).not.toContain("bg-ggc-accent");
+    // A press scales on the micro utility. The indicator is this fill, so it
+    // changes colour and does not slide (#5709 M3).
+    expect(classes("Members")).toContain(
+      "motion-safe:not-disabled:active:scale-[0.98]",
+    );
+    expect(classes("Members")).toContain("transition-ggc");
+    expect(classes("Members")).toContain("duration-ggc-micro");
+    expect(classes("Money")).toContain("hover:bg-ggc-line");
   });
 
   it("given a rail pick > then that section's menu shows and nothing navigates", () => {
@@ -1051,11 +1071,22 @@ describe("admin frame > the phone dock (#5707)", () => {
       .getAllByRole("button")
       .filter((button) => button.getAttribute("aria-current") === "page");
     expect(current.map((button) => button.textContent)).toEqual(["Money"]);
-    const indicator = current[0].querySelector("span");
-    expect(classesOf(indicator)).toContain("bg-ggc-accent-soft");
+    // Until motion has loaded, the pill is painted on the current button.
+    // Once it has, one glide carries the same fill (#5709 M3).
+    const glide = dock().queryByTestId("frame-dock-indicator");
+    const onButton = current[0].querySelector("span");
+    if (glide) {
+      expect(classesOf(glide)).toContain("bg-ggc-accent-soft");
+      expect(classesOf(onButton)).not.toContain("bg-ggc-accent-soft");
+    } else {
+      expect(classesOf(onButton)).toContain("bg-ggc-accent-soft");
+    }
     const idle = dock().getByRole("button", { name: "Home" });
     expect(classesOf(idle.querySelector("span"))).not.toContain(
       "bg-ggc-accent-soft",
+    );
+    expect(classesOf(current[0])).toContain(
+      "motion-safe:not-disabled:active:scale-[0.98]",
     );
   });
 

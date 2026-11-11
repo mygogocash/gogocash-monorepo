@@ -2,8 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
-import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -37,7 +36,17 @@ import SummaryFrames, {
   type SummaryType,
 } from "../ui/SummaryFrames";
 import { useDebouncedState } from "../member/useDebounced";
+import { useAddressView } from "../ui/useAddressView";
 import ClaimPanel, { CLAIM_QUERY_ROOT } from "./ClaimPanel";
+import {
+  claimListHref,
+  claimPageSizeParam,
+  claimViewCorrection,
+  PAGE_SIZE_KEY,
+  parseClaimListView,
+  parseClaimPageSize,
+  parseLegacyClaimId,
+} from "./claimAddress";
 import {
   PARTNER_FILTER_OPTIONS,
   STAGE_FILTER_OPTIONS,
@@ -53,7 +62,6 @@ import {
   type PartnerFilter,
   type StageFilter,
 } from "./claimView";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const RANGE_PRESET = {
   "7D": "7d",
@@ -63,7 +71,6 @@ const RANGE_PRESET = {
 } as const satisfies Record<FiledRange, string>;
 
 const SEARCH_DEBOUNCE_MS = 300;
-const CLAIM_ID = /^[0-9a-f]{24}$/i;
 
 function claims(count: number) {
   return count === 1 ? "claim" : "claims";
@@ -91,8 +98,25 @@ export default function MissingConversionsRoute() {
  * write besides notes is the one-way submit tick in the claim panel, and
  * both need `brands:manage` (the API's submit and note routes), so a viewer
  * reads only.
+ *
+ * The list view lives in the address (#5707 S13): Status, Partner, Filed
+ * in, Show, the page and the open claim. A link reproduces that view, and
+ * Back closes a claim the admin opened. Search words stay out of the
+ * address. An inbound `?search=` is kept until the applied words change,
+ * and an inbound `?claim=<id>` is rewritten to `open` (#3132).
  */
 function MissingConversionsPage() {
+  const address = useAddressView();
+  const view = parseClaimListView(address.params);
+  const pageSize = parseClaimPageSize(address.params);
+  const legacyClaim = parseLegacyClaimId(address.params.get("claim"));
+  // `open` wins. A legacy `?claim=` opens on this render, before the effect
+  // moves it to `open`. A claim that is not on this page stays open: the
+  // panel loads it by id.
+  const claimId = address.openId ?? legacyClaim;
+  const { stage, partner, range } = view;
+  const page = address.page;
+
   const { countrySet = "all", can } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const canWrite = can("brands:manage");
@@ -100,31 +124,32 @@ function MissingConversionsPage() {
   const adminName =
     session?.user?.name?.trim() || session?.user?.email?.trim() || null;
 
-  // #3132: `?claim=<id>` (from the linked search) opens that claim.
-  const searchParams = useSearchParams();
-  const [claimId, setClaimId] = useState<string | null>(() => {
-    const linked = searchParams?.get("claim")?.trim() ?? "";
-    return CLAIM_ID.test(linked) ? linked : null;
-  });
-  const [searchInput, setSearchInput] = useState(
-    () => searchParams?.get("search")?.trim() ?? "",
-  );
+  const inboundSearch = address.params.get("search")?.trim() ?? "";
+  const [searchInput, setSearchInput] = useState(inboundSearch);
   const [search, settleSearch] = useDebouncedState(
     searchInput.trim(),
     SEARCH_DEBOUNCE_MS,
   );
-  const [stage, setStage] = useState<StageFilter>("");
-  const [partner, setPartner] = useState<PartnerFilter>("");
-  const [range, setRange] = useState<FiledRange>("All");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const appliedSearch = useRef(inboundSearch);
+  const { replace, openRecord, closeRecord } = address;
 
-  // A new search starts at page 1.
-  const [searched, setSearched] = useState(search);
-  if (searched !== search) {
-    setSearched(search);
-    setPage(1);
-  }
+  // One rewrite for a sloppy or unknown filter, the default Show size, and
+  // a legacy `claim` (moved to `open` only when nothing is open yet).
+  useEffect(() => {
+    const patch: Record<string, string | number | null> = {
+      ...claimViewCorrection(address.params),
+    };
+    if (!address.openId && legacyClaim) patch.open = legacyClaim;
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, address.openId, legacyClaim, replace]);
+
+  // A new applied search drops the page and the open claim, and any inbound
+  // `?search=`. The words themselves are never written.
+  useEffect(() => {
+    if (search === appliedSearch.current) return;
+    appliedSearch.current = search;
+    replace({ search: null, page: null, open: null });
+  }, [search, replace]);
 
   const { from, to } = presetRangeDates(RANGE_PRESET[range], new Date());
   const ranged = range !== "All";
@@ -166,6 +191,13 @@ function MissingConversionsPage() {
   const rows = listQ.data?.data ?? [];
   const total = listQ.data?.total ?? 0;
   const row = rows.find((claim) => claim.id === claimId);
+  // A page past the end falls back once this list's own empty answer is in.
+  // A read that is still out is not empty, so a loading page 2 stays page 2.
+  const settled = canFetch && listQ.isSuccess && !listQ.isPlaceholderData;
+  const stalePage = settled && page > 1 && rows.length === 0;
+  useEffect(() => {
+    if (stalePage) replace({ page: null, open: null });
+  }, [stalePage, replace]);
   const noAnswer = statsQ.data ? stageCounts(statsQ.data).noAnswer : null;
   const stageOptions = STAGE_FILTER_OPTIONS.map((option) =>
     option.value === "no_answer" && noAnswer != null
@@ -173,10 +205,24 @@ function MissingConversionsPage() {
       : option,
   );
 
-  const pickStage = (next: StageFilter) => {
-    setStage(next);
-    setPage(1);
+  const applyView = (next: {
+    stage: StageFilter;
+    partner: PartnerFilter;
+    range: FiledRange;
+  }) => {
+    // A full address keeps stage, partner, filed, size in that order. An
+    // inbound `?search=` is copied across; the new words are still not written.
+    const base = claimListHref(next, pageSize);
+    const inbound = address.params.get("search");
+    if (inbound == null || inbound === "") {
+      replace(base);
+      return;
+    }
+    const params = new URLSearchParams(base.split("?")[1] ?? "");
+    params.set("search", inbound);
+    replace(`/missing-orders?${params.toString()}`);
   };
+  const pickStage = (next: StageFilter) => applyView({ ...view, stage: next });
 
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
@@ -219,10 +265,7 @@ function MissingConversionsPage() {
               label="Filed in"
               options={FILED_RANGES}
               value={range}
-              onChange={(next) => {
-                setRange(next);
-                setPage(1);
-              }}
+              onChange={(next) => applyView({ ...view, range: next })}
             />
           </div>
         </div>
@@ -249,10 +292,8 @@ function MissingConversionsPage() {
               label: "Partner",
               value: partner,
               options: PARTNER_FILTER_OPTIONS,
-              onChange: (value) => {
-                setPartner(value as PartnerFilter);
-                setPage(1);
-              },
+              onChange: (value) =>
+                applyView({ ...view, partner: value as PartnerFilter }),
             },
           ]}
         />
@@ -290,10 +331,13 @@ function MissingConversionsPage() {
                 setSearchInput("");
                 // No read goes out with the old search a typing pause later.
                 settleSearch("");
-                setStage("");
-                setPartner("");
-                setRange("All");
-                setPage(1);
+                appliedSearch.current = "";
+                replace(
+                  claimListHref(
+                    { stage: "", partner: "", range: "All" },
+                    pageSize,
+                  ),
+                );
               }}
             />
           ) : (
@@ -304,7 +348,7 @@ function MissingConversionsPage() {
         ) : (
           <DataTable
             title="Claims"
-            columns={columns((id) => setClaimId(id))}
+            columns={columns((id) => openRecord(id))}
             rows={rows}
             rowKey={(claim) => claim.id}
             selectedKey={claimId}
@@ -314,11 +358,13 @@ function MissingConversionsPage() {
               page,
               pageSize,
               total,
-              onPageChange: setPage,
-              onPageSizeChange: (size) => {
-                setPageSize(size);
-                setPage(1);
-              },
+              onPageChange: (next) => replace({ page: next, open: null }),
+              onPageSizeChange: (size) =>
+                replace({
+                  [PAGE_SIZE_KEY]: claimPageSizeParam(size),
+                  page: null,
+                  open: null,
+                }),
             }}
           />
         )}
@@ -332,7 +378,7 @@ function MissingConversionsPage() {
           canFetch={canFetch}
           canWrite={canWrite}
           adminName={adminName}
-          onClose={() => setClaimId(null)}
+          onClose={() => closeRecord()}
         />
       </DetailPanelDock>
     </div>

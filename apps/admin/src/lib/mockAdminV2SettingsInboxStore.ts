@@ -1566,6 +1566,14 @@ const SYSTEM_EMAILS: AdminV2EmailSystemEmail[] = [
     languages: ["en"],
     sent_by_code: true,
   },
+  {
+    key: "admin.problem_report",
+    label: "Problem report",
+    audience: "admin",
+    when: "An admin presses Send to Super Admin in Report this problem; it goes to the address a head-office Super Admin set on Alert routing.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
 ];
 
 /** The API's `OPS_ALERT_EVENT_KEYS.length`; the parity test pins it. */

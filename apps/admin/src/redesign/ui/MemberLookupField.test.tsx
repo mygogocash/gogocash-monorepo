@@ -35,7 +35,9 @@ const NOK: AdminV2MemberLookupHit = {
   name: { displayName: "nok.p", source: "username" },
   status: "active",
   walletFrozen: true,
-  walletFrozenAt: "2026-10-20T04:00:00.000Z",
+  // 12:00 UTC reads as 20/10/2026 in Bangkok, UTC and Los Angeles alike; the kit
+  // draws an instant in the viewer's own zone (`npm run test:redesign:tz`).
+  walletFrozenAt: "2026-10-20T12:00:00.000Z",
   matchedBy: "phone",
 };
 const NO_NAME: AdminV2MemberLookupHit = {

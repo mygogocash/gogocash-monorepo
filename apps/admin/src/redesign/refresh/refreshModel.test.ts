@@ -4,6 +4,8 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { describeRoleMatrix } from "@/redesign/testing/roleMatrix";
+
 import { EMPTY_VALUE } from "../format";
 import {
   FIXTURE_APPLY_DONE,
@@ -519,6 +521,64 @@ describe("refreshModel: who may do what (#4207)", () => {
       }),
     ).toEqual({ mayPreview: false, mayApply: false });
   });
+});
+
+const roleMatrixGates: { current: ReturnType<typeof refreshGates> } = {
+  current: { mayPreview: false, mayApply: false },
+};
+
+describeRoleMatrix("refreshGates on the role matrix (#5307 C4)", {
+  render(persona) {
+    roleMatrixGates.current = refreshGates({
+      isHq: persona.isHq,
+      apiRole: persona.apiRole,
+      can: (permission) => persona.can(permission),
+    });
+  },
+  expect: {
+    hqSuperAdmin(persona) {
+      expect(persona.mayChangeGlobalSetting).toBe(true);
+      expect(roleMatrixGates.current).toEqual({
+        mayPreview: true,
+        mayApply: true,
+      });
+    },
+    countrySuperAdmin(persona) {
+      expect(persona.apiRole).toBe("superadmin");
+      expect(persona.isHq).toBe(false);
+      expect(roleMatrixGates.current).toEqual({
+        mayPreview: false,
+        mayApply: false,
+      });
+    },
+    regionLead(persona) {
+      expect(persona.scope.kind).toBe("region");
+      expect(roleMatrixGates.current).toEqual({
+        mayPreview: false,
+        mayApply: false,
+      });
+    },
+    countryAdmin(persona) {
+      expect(persona.scope.kind).toBe("country");
+      expect(roleMatrixGates.current).toEqual({
+        mayPreview: false,
+        mayApply: false,
+      });
+    },
+    viewer() {
+      expect(roleMatrixGates.current).toEqual({
+        mayPreview: false,
+        mayApply: false,
+      });
+    },
+    customRole(persona) {
+      expect(persona.apiRole).toBe("night_shift");
+      expect(roleMatrixGates.current).toEqual({
+        mayPreview: false,
+        mayApply: false,
+      });
+    },
+  },
 });
 
 describe("refreshModel: the confirm step (#4207)", () => {

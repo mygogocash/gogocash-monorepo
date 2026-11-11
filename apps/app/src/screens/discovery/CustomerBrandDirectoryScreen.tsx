@@ -2,11 +2,11 @@ import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "expo-router";
 import { designMixPageTitle } from "@mobile/design/designMixType";
 import {
-  RefreshControl,
   ScrollView,
   useWindowDimensions,
   View,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { useSpecificPageBanner } from "@mobile/account/specificPageBannerResource";
@@ -280,7 +280,11 @@ export function CustomerBrandDirectoryScreen() {
           <DirectorySearchPanel
             activeSort={sortBy}
             onSearchChange={updateSearchQuery}
-            onSelectSort={(value) => setSortBy(value as WebBrandDirectorySort)}
+            onSelectSort={(value) => {
+              // Only a real change ticks: the sort already on changes nothing.
+              if (value !== sortBy) playHaptic("segmentChange");
+              setSortBy(value as WebBrandDirectorySort);
+            }}
             resultsLabel={resultsLabel}
             searchLabel={tc(webBrandDirectory.searchLabel)}
             searchPlaceholder={tc(webBrandDirectory.searchPlaceholder)}

@@ -35,6 +35,7 @@ import {
 } from "../testing/agentContract";
 import type { BuiltPage } from "../testing/builtPages";
 import { renderBuiltPage } from "../testing/renderBuiltPage";
+import { sweepMockOverride } from "../testing/sweepMocks";
 
 const REWARD: BuiltPage = {
   file: "(admin)/(others-pages)/reward/page.tsx",
@@ -72,6 +73,7 @@ async function openPalette(): Promise<HTMLElement> {
 }
 
 afterEach(() => {
+  sweepMockOverride.answer = undefined;
   cleanup();
 });
 
@@ -122,5 +124,138 @@ describe("the command palette keeps the agent contract", () => {
         expect.stringMatching(/^axe aria-valid-attr-value: /),
       ]),
     );
+  });
+});
+
+/** The text goes into the combobox, as typing does. */
+function typeInto(dialog: HTMLElement, value: string) {
+  act(() => {
+    fireEvent.change(within(dialog).getByRole("combobox"), {
+      target: { value },
+    });
+  });
+}
+
+/** The lookup runs on the real clock here, after its 250 ms rest. */
+const LOOKUP_WAIT = { timeout: 8000 };
+
+/** The contract and axe, on the palette as it stands. */
+async function expectClean() {
+  expect(agentContractFindings(document.body)).toEqual([]);
+  expect(withoutFrameGap(await axeViolations(document))).toEqual([]);
+}
+
+describe("the palette's member and record lookup keeps the agent contract (#5796, slice 2b)", () => {
+  it("while the lookup is out, the loading block keeps the contract and passes axe", async () => {
+    const dialog = await openPalette();
+    typeInto(dialog, "somchai");
+    expect(
+      within(dialog).getByText("Searching members and records"),
+    ).toBeTruthy();
+    expect(within(dialog).getByRole("listbox")).not.toHaveAttribute(
+      "aria-busy",
+    );
+    await expectClean();
+  });
+
+  it("with a member row from the mock lookup, it keeps the contract and passes axe", async () => {
+    const dialog = await openPalette();
+    typeInto(dialog, "somchai");
+    const row = await within(dialog).findByRole(
+      "option",
+      { name: "somchai.k" },
+      LOOKUP_WAIT,
+    );
+    // Masked as the API masks it; never the full email or phone.
+    expect(row).toHaveAccessibleDescription(
+      "Member · s***@example.com · ***5678 · TH · Active",
+    );
+    expect(dialog.textContent).not.toContain("somchai@example.com");
+    await expectClean();
+  });
+
+  it("with record rows from the mock lookup, it keeps the contract and passes axe", async () => {
+    const dialog = await openPalette();
+    typeInto(dialog, "LZD-555");
+    const rows = await within(dialog).findAllByRole(
+      "option",
+      { name: "LZD-555" },
+      LOOKUP_WAIT,
+    );
+    expect(rows).toHaveLength(2);
+    await expectClean();
+  });
+
+  it("with nothing found, the empty line keeps the contract and passes axe", async () => {
+    const dialog = await openPalette();
+    typeInto(dialog, "zzzz");
+    await within(dialog).findByText(
+      "No member or record matches.",
+      {},
+      LOOKUP_WAIT,
+    );
+    await expectClean();
+  });
+
+  it.each([
+    [
+      "a server failure",
+      500,
+      "Lookup backend unavailable",
+      async (dialog: HTMLElement) =>
+        within(dialog).findByText(
+          /Lookup backend unavailable/,
+          {},
+          LOOKUP_WAIT,
+        ),
+    ],
+    [
+      "a refusal",
+      403,
+      "Your role cannot look members up",
+      async (dialog: HTMLElement) =>
+        within(dialog).findByText(
+          /Your role cannot look members up/,
+          {},
+          LOOKUP_WAIT,
+        ),
+    ],
+    [
+      "a rate limit",
+      429,
+      "Too many lookups",
+      async (dialog: HTMLElement) =>
+        within(dialog).findByText(
+          "Too many requests right now.",
+          {},
+          LOOKUP_WAIT,
+        ),
+    ],
+  ] as const)(
+    "with %s, the error kit's line keeps the contract and passes axe",
+    async (_name, status, message, seen) => {
+      sweepMockOverride.answer = (input) =>
+        input.path.join("/") === "admin/lookup"
+          ? { status, body: { statusCode: status, message } }
+          : undefined;
+      const dialog = await openPalette();
+      typeInto(dialog, "somchai");
+      await seen(dialog);
+      await expectClean();
+    },
+  );
+
+  it("a planted unnamed result row fails the contract, so the check reads the rows", async () => {
+    const dialog = await openPalette();
+    typeInto(dialog, "somchai");
+    const row = await within(dialog).findByRole(
+      "option",
+      { name: "somchai.k" },
+      LOOKUP_WAIT,
+    );
+    const label = row.querySelector("[data-part='label']");
+    expect(label).not.toBeNull();
+    (label as HTMLElement).textContent = "";
+    expect(agentContractFindings(document.body).join("\n")).toMatch(/option/i);
   });
 });

@@ -860,14 +860,19 @@ export class AuthController {
       reauthProof: body.reauth_proof,
       firebaseIdToken: body.idToken,
     });
-    await this.notifyEmailChanged(id);
+    // #5179: the change ended every other session in its own write, so this
+    // device holds a token the guard refuses until the answer reaches it. The
+    // alert starts here but is not awaited: a slow mailer or LINE push must not
+    // widen the window in which this device's next request is refused.
+    void this.notifyEmailChanged(id);
     return result;
   }
 
   /**
    * #3664 — tell the member their verified email changed (`alwaysSend`
    * security event: email to the new address, and LINE when linked). Keyed per
-   * change, without the address. Never throws: the change has already landed.
+   * change, without the address. Never throws, so the caller may leave it
+   * running after the answer (#5179): the change has already landed.
    */
   private async notifyEmailChanged(userId: string): Promise<void> {
     const now = new Date().toISOString();

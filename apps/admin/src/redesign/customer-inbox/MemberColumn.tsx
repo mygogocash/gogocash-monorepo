@@ -132,8 +132,8 @@ function NoteForm({
 
 /**
  * Notes for admins (boards 1A to 1E): seen in all the member's chats, newest
- * first, each with a bin to delete it. Notes are #4273's next slice: on the
- * real API they are drawn greyed "Waiting on the server" and never asked for.
+ * first, each with a bin to delete it. The server has them (#5597), so the
+ * page asks for them on the real API.
  */
 function Notes({
   userId,

@@ -314,6 +314,19 @@ function ShopCouponCard({
     });
   };
 
+  const handleLongPressCode = () => {
+    playHaptic("longPressMenu");
+    handleCopyCode();
+  };
+
+  const handleCodeAccessibilityAction = (event: {
+    nativeEvent: { actionName: string };
+  }) => {
+    if (event.nativeEvent.actionName === "copy") {
+      handleCopyCode();
+    }
+  };
+
   const handleUseCoupon = () => {
     trackCouponCopied(null, {
       couponId: coupon.id,
@@ -373,8 +386,16 @@ function ShopCouponCard({
         </View>
         {hasVisibleCode ? (
           <MotionPressable
+            accessibilityActions={[
+              {
+                name: "copy",
+                label: `${tc("Copy code")} ${coupon.code}`,
+              },
+            ]}
             accessibilityLabel={`${tc("Copy code")} ${coupon.code}`}
             accessibilityRole="button"
+            onAccessibilityAction={handleCodeAccessibilityAction}
+            onLongPress={handleLongPressCode}
             onPress={handleCopyCode}
             pressScale={motion.scale.subtlePress}
             style={styles.actionPill}

@@ -514,6 +514,57 @@ describe("trackingPromptOnLaunchSettled", () => {
     await settle();
     expect(settled).toHaveBeenCalledTimes(1);
   });
+
+  it("given the first ask is not shown (undetermined) > then the settle stays pending through the retry wait, and resolves after the retry is answered", async () => {
+    const answers: TrackingPromptStatus[] = ["undetermined", "denied"];
+    const gate = gatedWait();
+    const fake = fakeDeps({
+      wait: gate.wait,
+      requestPrompt: vi.fn(
+        async (): Promise<TrackingPromptStatus> => answers.shift() ?? "granted",
+      ),
+    });
+    const settled = vi.fn();
+    void trackingPromptOnLaunchSettled("ios", true).then(settled);
+
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+
+    gate.release(); // the first settle wait ends and the first ask is not shown
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
+    expect(settled).not.toHaveBeenCalled(); // the retry can still show the prompt
+
+    gate.release(); // the retry wait ends and the second ask is answered
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(2);
+    expect(settled).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("given the app leaves active during the settle wait > then the settle stays pending, and resolves after the next active event's ask is answered", async () => {
+    const gate = gatedWait();
+    const fake = fakeDeps({ wait: gate.wait });
+    const settled = vi.fn();
+    void trackingPromptOnLaunchSettled("ios", true).then(settled);
+
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+
+    fake.emit("background");
+    gate.release(); // the attempt sees the app is not active and waits for "active"
+    await settle();
+    expect(fake.deps.requestPrompt).not.toHaveBeenCalled();
+    expect(settled).not.toHaveBeenCalled(); // the next active event will still ask
+
+    fake.emit("active");
+    await settle();
+    gate.release();
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
+    expect(settled).toHaveBeenCalledTimes(1);
+    stop();
+  });
 });
 
 describe("toTrackingPromptStatus", () => {

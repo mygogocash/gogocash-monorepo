@@ -1,5 +1,10 @@
 "use client";
 
+import * as m from "motion/react-m";
+
+import { PRESS } from "../ui/interactiveMotion";
+import { useKitMotion } from "../ui/MotionRoot";
+import { KIT_SPRING } from "../ui/motionTokens";
 import { FrameIcon, type FrameIconName } from "./frameIcons";
 import type { FrameNavSection, FrameSectionKey } from "./frameNav";
 
@@ -8,16 +13,24 @@ export type FrameSheetKey = FrameSectionKey | "more";
 
 /** A fifth of the dock, at least 48px tall (64px as drawn). */
 // control-ok: the phone dock's 48px touch target, the mobile standard on #5707.
-const DOCK_BUTTON =
-  "rounded-ggc-lg focus-visible:outline-ggc-accent flex min-h-12 w-full min-w-0 flex-col items-center justify-center gap-1 px-1 py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2";
+const DOCK_BUTTON = `rounded-ggc-lg focus-visible:outline-ggc-accent flex min-h-12 w-full min-w-0 flex-col items-center justify-center gap-1 px-1 py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 ${PRESS}`;
 /** The active indicator: a pill behind the icon, as on the rail. */
 const INDICATOR =
   "rounded-ggc-pill flex h-8 w-14 shrink-0 items-center justify-center";
+/** Colour only. The pill's place is a transform, owned by the glide below. */
+const INDICATOR_COLOR = "transition-ggc duration-ggc-micro";
 const INDICATOR_ON = "bg-ggc-accent-soft text-ggc-accent-strong";
-const INDICATOR_OFF = "text-ggc-ink-muted";
+const INDICATOR_OFF = "text-ggc-ink-muted hover:bg-ggc-line";
 const LABEL = "text-ggc-caption max-w-full truncate";
 const LABEL_ON = "text-ggc-ink font-bold";
 const LABEL_OFF = "text-ggc-ink-muted font-medium";
+
+type DockEntry = {
+  key: FrameSheetKey;
+  label: string;
+  icon: FrameIconName;
+  current: boolean;
+};
 
 type Props = {
   /** The sections on the dock, in rail order (`dockSections`). */
@@ -41,6 +54,13 @@ type Props = {
  * section (or More, when it is under More) carries the indicator and
  * `aria-current="page"`. The dock is hidden while the on-screen keyboard is
  * open, so it never rides up over the field being typed in.
+ *
+ * Once the frame's motion has loaded, one pill glides between the equal slots
+ * on `KIT_SPRING` (transform only). Its width is a static share of the dock,
+ * never a transition. Until motion loads, and whenever the device asks for
+ * reduced motion, the current button draws the pill itself, in place.
+ * `MotionConfig` drops a transform while reduced motion is on, so a
+ * duration-0 glide would stay on the first slot.
  */
 export default function FrameDock({
   primary,
@@ -50,36 +70,27 @@ export default function FrameDock({
   hidden,
   onOpen,
 }: Props) {
-  const item = (
-    key: FrameSheetKey,
-    label: string,
-    icon: FrameIconName,
-    current: boolean,
-  ) => (
-    <li key={key} className="flex min-w-0 flex-1">
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={openSheet === key}
-        aria-current={current ? "page" : undefined}
-        onClick={(event) => onOpen(key, event.currentTarget)}
-        className={DOCK_BUTTON}
-      >
-        <span
-          className={`${INDICATOR} ${current ? INDICATOR_ON : INDICATOR_OFF}`}
-        >
-          <FrameIcon
-            name={icon}
-            size={22}
-            strokeWidth={key === "more" ? 3 : 1.75}
-          />
-        </span>
-        <span className={`${LABEL} ${current ? LABEL_ON : LABEL_OFF}`}>
-          {label}
-        </span>
-      </button>
-    </li>
-  );
+  const { ready, reduced } = useKitMotion();
+  const entries: DockEntry[] = [
+    ...primary.map((section) => ({
+      key: section.key,
+      label: section.label,
+      icon: section.icon,
+      current: section.key === currentSection,
+    })),
+    ...(more.length > 0
+      ? [
+          {
+            key: "more" as const,
+            label: "More",
+            icon: "more" as const,
+            current: more.some((section) => section.key === currentSection),
+          },
+        ]
+      : []),
+  ];
+  const currentIndex = entries.findIndex((entry) => entry.current);
+  const glide = ready && !reduced && currentIndex >= 0;
 
   return (
     <nav
@@ -88,24 +99,58 @@ export default function FrameDock({
       hidden={hidden}
       className="border-ggc-line bg-ggc-surface fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom,0px)] md:hidden"
     >
-      <ul className="m-0 flex list-none p-0">
-        {primary.map((section) =>
-          item(
-            section.key,
-            section.label,
-            section.icon,
-            section.key === currentSection,
-          ),
-        )}
-        {more.length > 0
-          ? item(
-              "more",
-              "More",
-              "more",
-              more.some((section) => section.key === currentSection),
-            )
-          : null}
-      </ul>
+      <div className="relative">
+        {glide ? (
+          <m.span
+            aria-hidden
+            className="pointer-events-none absolute top-1.5 left-0 flex justify-center"
+            style={{ width: `${100 / entries.length}%` }}
+            initial={false}
+            animate={{ x: `${currentIndex * 100}%` }}
+            transition={KIT_SPRING}
+          >
+            <span
+              data-testid="frame-dock-indicator"
+              className={`${INDICATOR} bg-ggc-accent-soft`}
+            />
+          </m.span>
+        ) : null}
+        <ul className="relative m-0 flex list-none p-0">
+          {entries.map((entry) => (
+            <li key={entry.key} className="flex min-w-0 flex-1">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={openSheet === entry.key}
+                aria-current={entry.current ? "page" : undefined}
+                onClick={(event) => onOpen(entry.key, event.currentTarget)}
+                className={DOCK_BUTTON}
+              >
+                <span
+                  className={`${INDICATOR} ${INDICATOR_COLOR} ${
+                    entry.current
+                      ? glide
+                        ? "text-ggc-accent-strong"
+                        : INDICATOR_ON
+                      : INDICATOR_OFF
+                  }`}
+                >
+                  <FrameIcon
+                    name={entry.icon}
+                    size={22}
+                    strokeWidth={entry.key === "more" ? 3 : 1.75}
+                  />
+                </span>
+                <span
+                  className={`${LABEL} ${entry.current ? LABEL_ON : LABEL_OFF}`}
+                >
+                  {entry.label}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
     </nav>
   );
 }

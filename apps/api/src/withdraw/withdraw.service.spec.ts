@@ -68,6 +68,7 @@ import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-ind
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import { ReauthProofService } from 'src/auth/reauth-proof.service';
+import { QuestPrizeConfirmationService } from 'src/quest-provisional-score/quest-prize-confirmation.service';
 import {
   RewardKeyRefusal,
   RewardKeyRelease,
@@ -203,6 +204,7 @@ interface Mocks {
   legacyManifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
   reauthProofModel: ReturnType<typeof makeReauthProofModel>;
   reauthProofs: ReauthProofService;
+  prizeConfirmation: { check: jest.Mock };
 }
 
 async function buildService(): Promise<Mocks> {
@@ -341,6 +343,9 @@ async function buildService(): Promise<Mocks> {
   const rewardKeys = fakeRewardKeyStore();
   const reauthProofModel = makeReauthProofModel();
   const reauthProofs = new ReauthProofService(reauthProofModel as never);
+  const prizeConfirmation = {
+    check: jest.fn().mockResolvedValue({ confirmed: true }),
+  };
 
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
@@ -409,6 +414,7 @@ async function buildService(): Promise<Mocks> {
         useValue: marketAvailability,
       },
       { provide: ReauthProofService, useValue: reauthProofs },
+      { provide: QuestPrizeConfirmationService, useValue: prizeConfirmation },
     ],
   }).compile();
 
@@ -439,6 +445,7 @@ async function buildService(): Promise<Mocks> {
     legacyManifestCollection,
     reauthProofModel,
     reauthProofs,
+    prizeConfirmation,
   };
 }
 
@@ -2163,6 +2170,151 @@ describe('WithdrawService', () => {
         response: { code: 'QUEST_WINNERS_NOT_FINAL' },
       });
       expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+    });
+
+    describe('on a provisional-score quest, the prize waits for confirmed orders', () => {
+      const provisionalQuest = {
+        ...closedQuest,
+        provisional_scoring: {
+          policy: 'tracked_pending_v1',
+          state: 'frozen',
+          projection_version: 1,
+          arrival_grace_end_at: new Date('2026-09-05T17:00:00.000Z'),
+        },
+      };
+
+      beforeEach(() => {
+        mocks.questModel.findById.mockReturnValue(
+          queryResult(provisionalQuest),
+        );
+        mocks.conversionModel.create.mockImplementation(
+          async ([value]: [Record<string, unknown>]) => [
+            { _id: new Types.ObjectId(), ...value },
+          ],
+        );
+        mocks.questModel.findOneAndUpdate.mockReturnValue(
+          queryResult({ ...provisionalQuest, reward_status: true }),
+        );
+      });
+
+      it('given an order behind the rank is still pending > then 409 QUEST_PRIZE_ORDERS_NOT_CONFIRMED and nothing is minted', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({
+          confirmed: false,
+          reason: 'orders_not_confirmed',
+          unconfirmedOrders: 3,
+        });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: {
+            code: 'QUEST_PRIZE_ORDERS_NOT_CONFIRMED',
+            unconfirmed_orders: 3,
+          },
+        });
+        expect(mocks.prizeConfirmation.check).toHaveBeenCalledWith(
+          expect.objectContaining({ _id: questId }),
+          1,
+          body.user,
+        );
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+
+      it('given the board moved between the holder read and the order check > then 409 QUEST_RANK_HOLDER_CHANGED and nothing is minted', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({
+          confirmed: false,
+          reason: 'holder_changed',
+        });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'QUEST_RANK_HOLDER_CHANGED' },
+        });
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+
+      it('given the board is not served from the projection > then 409 QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE and nothing is minted', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({
+          confirmed: false,
+          reason: 'projection_not_served',
+        });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE' },
+        });
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+
+      it('given the board is served but not yet frozen > then 409 QUEST_PRIZE_BOARD_NOT_FROZEN and nothing is minted', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({
+          confirmed: false,
+          reason: 'board_not_frozen',
+        });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'QUEST_PRIZE_BOARD_NOT_FROZEN' },
+        });
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+
+      it('given every order is confirmed > then the prize is paid as before', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({ confirmed: true });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).resolves.toEqual(
+          expect.objectContaining({ conversion_status: 'approved' }),
+        );
+        expect(mocks.conversionModel.create).toHaveBeenCalled();
+      });
+
+      it('given the rank was already paid > then the existing prize replays without a new check', async () => {
+        const existing = {
+          _id: new Types.ObjectId(),
+          user_id: winnerId,
+          payout: 1200,
+          currency: 'THB',
+          adv_sub3: questId,
+          adv_sub5: '1',
+          offer_name: 'reward_conversion_quest',
+        };
+        mocks.conversionModel.findOne.mockReturnValue(queryResult(existing));
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).resolves.toBe(existing);
+        expect(mocks.prizeConfirmation.check).not.toHaveBeenCalled();
+      });
+
+      it('given the confirmation service is not wired > then it fails closed and nothing is minted', async () => {
+        (
+          mocks.service as unknown as { prizeConfirmation?: unknown }
+        ).prizeConfirmation = undefined;
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'QUEST_PRIZE_CHECK_UNAVAILABLE' },
+        });
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+    });
+
+    it('given a quest without provisional scoring > then the confirmation check is not consulted', async () => {
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => [
+          { _id: new Types.ObjectId(), ...value },
+        ],
+      );
+      mocks.questModel.findOneAndUpdate.mockReturnValue(
+        queryResult({ ...closedQuest, reward_status: true }),
+      );
+      await mocks.service.distributeQuestRank(body, commandKey, actor);
+      expect(mocks.prizeConfirmation.check).not.toHaveBeenCalled();
+      expect(mocks.conversionModel.create).toHaveBeenCalled();
     });
 
     it('credits an approved fee-exempt quest conversion into the winner wallet', async () => {

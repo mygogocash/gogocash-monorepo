@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { PRESS } from "./interactiveMotion";
+
 export type TabItem = {
   key: string;
   label: string;
@@ -35,7 +37,7 @@ export function tabLook(current: boolean): string {
     current
       ? "border-ggc-ink text-ggc-ink font-bold"
       : "text-ggc-ink-muted hover:text-ggc-ink border-transparent font-medium"
-  } ${FOCUS}`;
+  } ${PRESS} ${FOCUS}`;
 }
 
 /** Pulls a tab 1px down so its underline covers the row's line. */

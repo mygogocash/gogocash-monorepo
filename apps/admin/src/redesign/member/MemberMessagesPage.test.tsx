@@ -16,6 +16,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   PHONE_WIDTH,
   stubViewportWidth,
@@ -268,22 +269,33 @@ describe("MemberMessagesPage, the member's Messages tab (#5723 slice 2.4)", () =
       apiError(403, "This record is outside your assigned markets."),
     );
     renderPage();
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
       "This record is outside your assigned markets.",
+    );
+    expect(alert.textContent?.startsWith("Could not load the messages.")).toBe(
+      true,
     );
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.queryByText(/newest first/)).toBeNull();
+    expect(screen.getByText("HTTP 403")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
     expect(h.getMemberMessages).toHaveBeenCalledTimes(1);
   });
 
-  it("error > says it could not load, never retried behind the admin's back, and Try again reads again", async () => {
+  it("error > a 500 the server wrote says the server had a problem, and Try again reads again", async () => {
     h.getMemberMessages.mockRejectedValue(
       apiError(500, "Internal server error"),
     );
     renderPage();
-    expect(
-      await screen.findByText("Could not load the messages."),
-    ).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert.textContent?.startsWith("Could not load the messages.")).toBe(
+      true,
+    );
+    expect(screen.queryByText("Internal server error")).toBeNull();
     expect(h.getMemberMessages).toHaveBeenCalledTimes(1);
     h.getMemberMessages.mockResolvedValue(PAGE_ONE);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -350,5 +362,117 @@ describe("MemberMessagesPage, the member's Messages tab (#5723 slice 2.4)", () =
     renderPage();
     await screen.findByRole("table", { name: "Message log" });
     expect(screen.queryByRole("list", { name: "Message log" })).toBeNull();
+  });
+});
+
+const REF_ID = "11111111-1111-4111-8111-111111111111";
+
+describe("MemberMessagesPage: the kit's read cases (#5710)", () => {
+  function hang() {
+    let fail: (error: unknown) => void = () => {};
+    h.getMemberMessages.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    return (error: unknown) => fail(error);
+  }
+
+  it("offline > says you are offline, in the status region that was there while it loaded", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const fail = hang();
+    renderPage(makeTestQueryClient());
+    const region = screen.getAllByRole("status").at(-1)!;
+    screen.getByRole("combobox", { name: "Channel" }).focus();
+    fail(new Error("Network Error"));
+    await waitFor(() => {
+      expect(region).toHaveTextContent("You are offline.");
+    });
+    expect(region.isConnected).toBe(true);
+    expect(region.textContent?.startsWith("Could not load the messages.")).toBe(
+      true,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("401 > says the session ended and offers Sign in", async () => {
+    h.getMemberMessages.mockRejectedValue(
+      apiError(401, "Sign in again to continue."),
+    );
+    renderPage(makeTestQueryClient());
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Your session ended.");
+    expect(alert).toHaveTextContent("Sign in again.");
+    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("404 > says it was moved or removed, offers Back to the list, and no Try again", async () => {
+    h.getMemberMessages.mockRejectedValue(apiError(404, "No such member."));
+    renderPage(makeTestQueryClient());
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("It was moved or removed.");
+    expect(alert).toHaveTextContent("No such member.");
+    expect(screen.getByRole("link", { name: "Back to the list" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("409 > says someone changed it, and offers Reload", async () => {
+    h.getMemberMessages.mockRejectedValue(
+      apiError(409, "The message log changed."),
+    );
+    renderPage(makeTestQueryClient());
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Someone changed it since you opened it.");
+    expect(alert).toHaveTextContent("The message log changed.");
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("422 > says the server did not accept the request, and shows the server's words", async () => {
+    h.getMemberMessages.mockRejectedValue(
+      apiError(422, "The channel is not valid."),
+    );
+    renderPage(makeTestQueryClient());
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server did not accept the request.",
+    );
+    expect(alert).toHaveTextContent("The channel is not valid.");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("429 > counts down in the status region that was there while it loaded, with no alert", async () => {
+    const fail = hang();
+    renderPage(makeTestQueryClient());
+    const region = screen.getAllByRole("status").at(-1)!;
+    screen.getByRole("combobox", { name: "Channel" }).focus();
+    fail({
+      ...apiError(429, "Slow down."),
+      headers: { "retry-after": "3" },
+    });
+    await waitFor(() => {
+      expect(region).toHaveTextContent("Too many requests right now.");
+    });
+    expect(region.isConnected).toBe(true);
+    expect(region.textContent?.startsWith("Could not load the messages.")).toBe(
+      true,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("5xx with a request id > shows Ref under the line", async () => {
+    h.getMemberMessages.mockRejectedValue({
+      ...apiError(503, "Counting timed out"),
+      headers: { "x-request-id": REF_ID },
+    });
+    renderPage(makeTestQueryClient());
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Counting timed out");
+    expect(screen.getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+    expect(alert.textContent).not.toContain(REF_ID);
   });
 });

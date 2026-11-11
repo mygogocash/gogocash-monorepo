@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
@@ -38,6 +39,7 @@ import {
   type AdminGeoAccess,
   type AdminGeoScope,
 } from './scope/admin-geo-scope';
+import { AdminScopeService } from './scope/admin-scope.service';
 
 const BCRYPT_ROUNDS = 10;
 const INVITE_TTL_DAYS = 7;
@@ -90,6 +92,10 @@ export class AdminInviteService {
     // Provided by AdminModule; optional only so unit tests can build the
     // service positionally.
     private readonly loginLockout?: AdminLoginLockout,
+    // #5650: lists the regions a region scope is checked against. Provided by
+    // AdminModule. Without it no region id is known, so a region invite is
+    // refused (400); head office and country invites name no region.
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
   private appUrl(): string {
@@ -216,8 +222,14 @@ export class AdminInviteService {
     if (scope === undefined && !isHqCountrySet(access.countrySet)) {
       throw new BadRequestException('Invite scope is required');
     }
+    // #5650: each region id is lower-cased and must name a region that exists.
     const assignedScope: AdminGeoScope =
-      scope === undefined ? HQ_SCOPE : requireInviteAdminGeoScope(scope);
+      scope === undefined
+        ? HQ_SCOPE
+        : requireInviteAdminGeoScope(
+            scope,
+            await this.adminScope?.listRegions(),
+          );
     assertActorCanInvite(access, assignedScope);
 
     const { leaseOwner, previousActiveTokenHash } =

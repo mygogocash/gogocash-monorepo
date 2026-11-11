@@ -86,6 +86,26 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
     if (copied) playHaptic("valueCopied");
   };
 
+  const handleLongPressUserId = () => {
+    playHaptic("longPressMenu");
+    void copyValue(userId, webProfileHeroCard.userIdCopiedToast);
+  };
+
+  const handleUserIdAccessibilityAction = (event: {
+    nativeEvent: { actionName: string };
+  }) => {
+    if (event.nativeEvent.actionName === "copy") {
+      void copyValue(userId, webProfileHeroCard.userIdCopiedToast);
+    }
+  };
+
+  const userIdCopyAction = [
+    {
+      name: "copy",
+      label: tc(webProfileHeroCard.userIdCopyAria),
+    },
+  ] as const;
+
   // Copy glyph sits on the solid #376C63 button in dark (6.0:1) and on the mint
   // wash in light, where the dark green reads instead.
   const foregrounds = resolveProfileHeroForegroundColors(colors);
@@ -183,17 +203,27 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
             <Text style={[styles.rowLabel, isCompact ? null : styles.rowLabelWide]}>
               {tc(webProfileHeroCard.userIdLabel)}
             </Text>
-            <Text numberOfLines={1} style={[styles.rowValue, isCompact ? null : styles.rowValueWide]}>
-              {userId}
-            </Text>
+            <Pressable
+              accessibilityActions={userIdCopyAction}
+              accessibilityLabel={`${tc(webProfileHeroCard.userIdLabel)}: ${userId}`}
+              onAccessibilityAction={handleUserIdAccessibilityAction}
+              onLongPress={handleLongPressUserId}
+            >
+              <Text numberOfLines={1} style={[styles.rowValue, isCompact ? null : styles.rowValueWide]}>
+                {userId}
+              </Text>
+            </Pressable>
           </View>
           <Pressable
+            accessibilityActions={userIdCopyAction}
             accessibilityLabel={tc(webProfileHeroCard.userIdCopyAria)}
             accessibilityRole="button"
             // 28pt painted box clears WCAG 2.2 SC 2.5.8 (24pt) on web, where
             // react-native-web 0.21 ignores hitSlop; +8 either side restores the
             // 44pt Apple HIG target on native.
             hitSlop={8}
+            onAccessibilityAction={handleUserIdAccessibilityAction}
+            onLongPress={handleLongPressUserId}
             onPress={() => void copyValue(userId, webProfileHeroCard.userIdCopiedToast)}
             style={[styles.iconButton, isCompact ? null : styles.iconButtonWide]}
           >

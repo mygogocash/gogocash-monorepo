@@ -4,6 +4,8 @@ import { useId } from "react";
 
 import Button from "../ui/Button";
 import Dialog from "../ui/Dialog";
+import ErrorLine from "../ui/ErrorLine";
+import { focusLabeled } from "../ui/focusLabeled";
 import FormField from "../ui/FormField";
 import {
   PLAN_STATUS_OPTIONS,
@@ -26,11 +28,23 @@ export type PlanDialogProps = {
   /** Something differs from the plan as it opened: Save plan turns on. */
   changed: boolean;
   busy: boolean;
-  /** The server's refusal, shown as it came. */
-  error: string | null;
+  /** The save's rejection, or null while it has not failed. */
+  failure: unknown;
+  onRetry: () => void;
+  onReload: () => void;
+  onCheck: () => void;
   onSave: () => void;
   /** Close, Cancel and Escape. */
   onClose: () => void;
+};
+
+const SAVE_FIELDS: Record<string, string> = {
+  name: "Plan name",
+  description: "Description",
+  billingCycle: "Billing",
+  price: "Price",
+  trialDays: "Free trial",
+  status: "Status",
 };
 
 const STATUS_MEANING =
@@ -54,7 +68,10 @@ export default function PlanDialog({
   problems,
   changed,
   busy,
-  error,
+  failure,
+  onRetry,
+  onReload,
+  onCheck,
   onSave,
   onClose,
 }: PlanDialogProps) {
@@ -168,14 +185,19 @@ export default function PlanDialog({
           {STATUS_MEANING}
         </p>
 
-        {error ? (
-          <p
-            role="alert"
-            className="text-ggc-body text-ggc-danger m-0 sm:col-span-2"
-          >
-            {error}
-          </p>
-        ) : null}
+        <div className="sm:col-span-2">
+          <ErrorLine
+            error={failure}
+            op="write"
+            about="Could not save this plan."
+            fields={SAVE_FIELDS}
+            onFixField={(field) => focusLabeled(SAVE_FIELDS[field] ?? field)}
+            onRetry={onRetry}
+            onReload={onReload}
+            onCheck={onCheck}
+            listHref="/subscription"
+          />
+        </div>
       </div>
     </Dialog>
   );

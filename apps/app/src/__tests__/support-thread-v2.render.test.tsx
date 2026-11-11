@@ -53,7 +53,9 @@ vi.mock("@mobile/navigation/CustomerShellProvider", () => ({
 vi.mock("@mobile/analytics/bus", () => ({
   trackClientEvent: (event: string, payload: unknown) => state.track(event, payload),
 }));
-vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic: () => {} }));
+// #6058: a spy rather than a no-op, so the context pick below can pin its moment.
+const playHaptic = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic }));
 vi.mock("@mobile/quest/useQuestRouteRefreshActive", async () => {
   const React = await import("react");
   return {
@@ -369,7 +371,10 @@ describe("/wallet/support — thread", () => {
     const option = await screen.findByTestId(`support-picker-option-${CLAIM}`);
     expect(within(option).getByText("Shopee")).toBeTruthy();
     expect(within(option).getByText("Reviewing")).toBeTruthy();
+    playHaptic.mockClear();
     fireEvent.click(option);
+    // A pick from the list (nothing is pre-selected): the first thing felt is the selection tick.
+    expect(playHaptic.mock.calls[0]).toEqual(["segmentChange"]);
     await waitFor(() => expect(sends()).toHaveLength(2));
     expect(sends()[1]).toEqual({
       client_message_id: expect.stringMatching(UUID_V4),

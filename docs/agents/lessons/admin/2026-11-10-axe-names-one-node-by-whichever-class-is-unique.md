@@ -1,0 +1,5 @@
+# axe names one node by whichever class is unique
+
+- Lesson: In the admin Playwright axe sweep, allowlist the node you mean. axe-core's CSS target for one element changes per page to whichever class is unique there. The dark mock banner's contrast hit was `.right-0`, `.left-0`, `.z-\[9999\]` or `.pointer-events-none` depending on the route, so an entry on a utility class also excuses a later, different node axe happens to name the same way. Do not copy the vitest agent-contract skips: that suite turns `color-contrast` and `html-has-lang` off because the test DOM has no stylesheet and no html lang (`AXE_NOT_JUDGED`), and this browser run keeps both rules on.
+- Why: A collect of all 105 redesign routes at 390 and 1280 in both themes showed one dark contrast node, the mock banner, split across those four selectors. Allowing `.right-0` would also have excused any later contrast failure axe named that way, so the banner's dark colours were fixed instead and no contrast entry remains.
+- Source: #5708

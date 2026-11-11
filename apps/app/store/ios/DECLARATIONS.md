@@ -160,6 +160,21 @@ name and email and fully supports Hide My Email: an account created from a
 private relay address works normally.
 ```
 
+### Pending: the first build that includes the phone consent alert (#5954)
+
+Builds 1.0.12 (50) and 1.0.13 (51) show PDPA consent as the in-app notice, so
+the Active block above stays as it is for them. Do not publish the #5954 OTA to
+runtime 1.0.13 while 1.0.13 is in review. For the first build whose binary
+includes #5954, change the Active block's reviewer notes as follows:
+
+- In item 2, replace the first sentence ("The notice at the bottom of Home is
+  Thailand PDPA consent for first-party in-app analytics.") with: "About one
+  second after the tracking request is answered, a system alert asks for
+  Thailand PDPA consent for first-party in-app analytics (Essential only /
+  Allow analytics)." Keep the rest of item 2.
+- In SIGN-IN step 1, replace "then may show the analytics notice" with "then
+  may show the analytics consent alert".
+
 ### Historical: 1.0.8 (AdMob + ATT)
 
 Kept for the review history. Its step 1 is wrong for 1.0.12 and later: the app

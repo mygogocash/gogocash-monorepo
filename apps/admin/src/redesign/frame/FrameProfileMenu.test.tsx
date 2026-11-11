@@ -20,7 +20,13 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
-    data: { user: { name: "Admin", email: "admin@gogocash.co" } },
+    data: {
+      user: {
+        id: "profile-admin",
+        name: "Admin",
+        email: "admin@gogocash.co",
+      },
+    },
   }),
   signOut: h.signOut,
 }));
@@ -35,6 +41,10 @@ vi.mock("@/lib/adminDirectApi", () => ({
 }));
 
 import FrameProfileMenu from "./FrameProfileMenu";
+import {
+  readRecentRecords,
+  rememberRecentRecord,
+} from "./recentPaletteRecords";
 
 const opener = () => screen.getByRole("button", { name: "Open account menu" });
 
@@ -42,11 +52,13 @@ beforeEach(() => {
   h.pathname = "/withdraw";
   h.signOut.mockResolvedValue(undefined);
   h.revokeBff.mockResolvedValue(undefined);
+  localStorage.clear();
 });
 
 // vitest globals are off, so RTL's auto-cleanup never registers.
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.clearAllMocks();
 });
 
@@ -195,6 +207,38 @@ describe("FrameProfileMenu, page 80 · 1D (owner, 28 Oct 2026; #4354)", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Sign-out could not be confirmed. Your session is still active; try again.",
     );
+    expect(h.signOut).not.toHaveBeenCalled();
+  });
+
+  it("given Sign out > then every admin's recent record ids in this browser are cleared", async () => {
+    const id = "665f1c2e9b1d4a0012345678";
+    rememberRecentRecord("profile-admin", {
+      id,
+      name: "Ada Lovelace",
+      email: "ada@example.com",
+      phone: "0812345678",
+    });
+    rememberRecentRecord("other-admin", id);
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    });
+    expect(readRecentRecords("profile-admin")).toEqual([]);
+    expect(readRecentRecords("other-admin")).toEqual([]);
+    expect(h.signOut).toHaveBeenCalledWith({ callbackUrl: "/signin" });
+  });
+
+  it("given the sign-out cannot be confirmed > then recent record ids stay", async () => {
+    const id = "665f1c2e9b1d4a0012345678";
+    rememberRecentRecord("profile-admin", id);
+    h.revokeBff.mockRejectedValue(new Error("network"));
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    });
+    expect(readRecentRecords("profile-admin")).toEqual([id]);
     expect(h.signOut).not.toHaveBeenCalled();
   });
 });

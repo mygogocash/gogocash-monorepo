@@ -229,6 +229,7 @@ describe('AdminEmailsService', () => {
         ['beta.invite', 'member', ['en', 'th']],
         ['admin.invite', 'admin', ['en']],
         ['admin.password_reset', 'admin', ['en']],
+        ['admin.problem_report', 'admin', ['en']],
       ]);
       for (const email of system) {
         expect(email.label.trim().length).toBeGreaterThan(0);
@@ -269,7 +270,7 @@ describe('AdminEmailsService', () => {
         ...catalog.system_emails.map((email) => email.key),
       ];
       expect(new Set(keys).size).toBe(keys.length);
-      expect(keys).toHaveLength(17 + 9);
+      expect(keys).toHaveLength(17 + 10);
     });
 
     it('returns a fresh copy each time, so a caller cannot change the catalog', () => {
@@ -278,7 +279,7 @@ describe('AdminEmailsService', () => {
       first.system_emails[0].languages.push('vi');
       first.system_emails.pop();
       const second = service.catalog();
-      expect(second.system_emails).toHaveLength(9);
+      expect(second.system_emails).toHaveLength(10);
       expect(second.system_emails[0].languages).toEqual(['en']);
     });
   });

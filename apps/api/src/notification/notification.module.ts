@@ -8,6 +8,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { NotificationActivityService } from './notification-activity.service';
 import { NotificationController } from './notification.controller';
 import { NotificationPreferenceService } from './notification-preference.service';
+import { NotificationSkipCounterModule } from './notification-skip-counter.module';
 import { NotificationService } from './notification.service';
 import { ExpoPushAdapter } from './expo-push.adapter';
 import { ExpoReceiptReconcilerService } from './expo-receipt-reconciler.service';
@@ -35,6 +36,9 @@ import {
   imports: [
     // Reuses the single Resend transport (EmailService) — no second mailer.
     EmailModule,
+    // #5813: counts the sends this module's service skips. `@Optional()` in
+    // the service, so this import is load-bearing and its spec asserts it.
+    NotificationSkipCounterModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },

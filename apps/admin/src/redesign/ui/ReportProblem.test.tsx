@@ -28,7 +28,13 @@ import {
 import DetailPanel from "./DetailPanel";
 import Dialog from "./Dialog";
 import ErrorLine from "./ErrorLine";
+import {
+  fetchProblemReportAvailability,
+  postProblemReport,
+} from "@/lib/problemReportsApi";
+
 import { resetBuildShaForTests } from "./problemReport";
+import { resetProblemReportSendForTests } from "./problemReportSend";
 import ReportProblem from "./ReportProblem";
 import ToastStack, { type StackToast } from "./ToastStack";
 import { describeError } from "./errorCases";
@@ -138,6 +144,7 @@ function withSession(children: ReactNode) {
 beforeEach(() => {
   clearProblemLog();
   resetBuildShaForTests();
+  resetProblemReportSendForTests();
   stubBrowser();
 });
 
@@ -624,6 +631,7 @@ describe("Copy for AI: redaction and nothing sent", () => {
 
   it("sends nothing: no beacon, no request, only a read of the admin's own build manifest", async () => {
     const opened = vi.spyOn(XMLHttpRequest.prototype, "open");
+    vi.mocked(fetchProblemReportAvailability).mockClear();
     render(<ErrorLine error={conflict} />);
     await openAndCopy();
     expect(writeText).toHaveBeenCalledTimes(1);
@@ -634,6 +642,13 @@ describe("Copy for AI: redaction and nothing sent", () => {
       expect(url).toBe("/env-manifest.json");
       expect(init).toEqual({ method: "GET", credentials: "same-origin" });
     }
+    // E7: opening the panel also asks whether Send to Super Admin is offered,
+    // a read with no data in it. It goes through `fetchProblemReportAvailability`,
+    // which `vitest.setup.ts` stubs, so no request is made here (the `opened`
+    // check above is what pins that the stub is in place). Copy for AI sends
+    // no report.
+    expect(fetchProblemReportAvailability).toHaveBeenCalledTimes(1);
+    expect(postProblemReport).not.toHaveBeenCalled();
   });
 });
 

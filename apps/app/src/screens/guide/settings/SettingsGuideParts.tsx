@@ -11,6 +11,7 @@ import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { ArrowLeft, Check, ChevronRight, type IconComponent } from "@mobile/theme/icons";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
@@ -255,7 +256,11 @@ export function LookTiles({ onPick, value }: { onPick: (value: LookValue) => voi
             accessibilityState={{ checked: on }}
             aria-checked={on}
             key={tile.value}
-            onPress={() => onPick(tile.value)}
+            onPress={() => {
+              // Only a real change ticks: the look already on changes nothing.
+              if (!on) playHaptic("segmentChange");
+              onPick(tile.value);
+            }}
             style={[styles.tile, styles.tileOff]}
           >
             {/* The chosen tile's tint and 2 point green edge fade in over its line edge. */}
@@ -324,7 +329,11 @@ export function PickSheet({
               accessibilityState={{ checked: on }}
               aria-checked={on}
               key={option.value}
-              onPress={() => onPick(option.value)}
+              onPress={() => {
+                // Only a real change ticks: the language or country already on changes nothing.
+                if (!on) playHaptic("segmentChange");
+                onPick(option.value);
+              }}
               style={[styles.choice, styles.choiceOff]}
             >
               <GuideSelectedFill borderColor={g.green} color={g.tint} edgeWidth={2} outset={1} radius={16} selected={on} />

@@ -14,8 +14,22 @@ import {
   type RefObject,
 } from "react";
 
+import * as m from "motion/react-m";
+
 import { FrameIcon } from "../frame/frameIcons";
 import IdCopy from "./IdCopy";
+import {
+  ROW_COLOR,
+  ROW_GROUP,
+  ROW_HOVER,
+  ROW_HOVER_PIN,
+} from "./interactiveMotion";
+import {
+  CONTENT_IN,
+  LoadingCover,
+  useRowMotion,
+  type RowMotion,
+} from "./listMotion";
 import Pager, { type PagerProps } from "./Pager";
 
 export type DataTableColumn<Row> = {
@@ -143,7 +157,25 @@ type Props<Row> = {
    * report table: that table keeps its minimum width and scrolls sideways.
    */
   stacked?: DataTableStacked<Row>;
+  /**
+   * The list is still loading. With no rows, grey rows stand in and then the
+   * real rows fade in over them. With rows already shown, a sheen covers them
+   * and their height stays. A page that swaps a StateBlock for this table
+   * leaves this off: the rows still fade in on their own.
+   */
+  pending?: boolean;
+  /** Grey rows while `pending` and the list is empty. Default 5. */
+  pendingRows?: number;
+  /** Read while those grey rows stand in. Default "Loading". */
+  pendingLabel?: string;
 };
+
+/** Motion props for one row. `contentIn` is not a DOM attribute. */
+function motionProps(motion: RowMotion) {
+  if (motion.contentIn) return { initial: false as const };
+  const { contentIn: _contentIn, ...enter } = motion;
+  return enter;
+}
 
 const STACK = "flex min-w-0 flex-col gap-2.5";
 /** Card mode only: every control under it scrolls clear of the phone dock. */
@@ -615,6 +647,9 @@ export default function DataTable<Row>({
   pagerPlacement = "below",
   radius = "xl",
   stacked,
+  pending = false,
+  pendingRows = 5,
+  pendingLabel = "Loading",
 }: Props<Row>) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const spotRef = useRef<FocusSpot | null>(null);
@@ -630,6 +665,10 @@ export default function DataTable<Row>({
   const cards = !tableMode && stacked !== undefined && parts !== null;
   const names = cards ? cardNames(rows, stacked) : [];
   const inside = pagerPlacement === "inside";
+  const showSkeleton = pending && rows.length === 0;
+  const rowMotion = useRowMotion(
+    showSkeleton ? [] : rows.map((row) => rowKey(row)),
+  );
 
   useLayoutEffect(() => {
     const spot = spotRef.current;
@@ -662,30 +701,51 @@ export default function DataTable<Row>({
         .filter(Boolean)
         .join(" ")}
     >
+      {showSkeleton ? (
+        <span role="status" className="sr-only">
+          {pendingLabel}
+        </span>
+      ) : null}
       {cards ? (
         <ul
           role="list"
           aria-label={title}
           // The swap's landing spot when focus sat on the table's region.
           data-list-frame=""
-          className={`m-0 flex list-none flex-col gap-2.5 p-0 ${FOCUS_RING}`}
+          className={`relative m-0 flex list-none flex-col gap-2.5 p-0 ${FOCUS_RING}`}
         >
-          {rows.map((row, index) => {
-            const key = rowKey(row);
-            const selected = selectedKey !== null && key === selectedKey;
-            return (
-              <StackedCard
-                key={key}
-                row={row}
-                rowId={key}
-                name={names[index]}
-                headingLevel={stacked.headingLevel ?? 3}
-                parts={parts}
-                selected={selected}
-                tinted={selected || (isHighlighted?.(row) ?? false)}
-              />
-            );
-          })}
+          {showSkeleton
+            ? Array.from({ length: pendingRows }, (_, index) => (
+                <li
+                  key={`ggc-loading-${index}`}
+                  aria-hidden="true"
+                  data-loading-row=""
+                  className="border-ggc-line rounded-ggc-xl border p-4"
+                >
+                  <span className="rounded-ggc-pill bg-ggc-subtle block h-3 w-2/5" />
+                </li>
+              ))
+            : rows.map((row, index) => {
+                const key = rowKey(row);
+                const selected = selectedKey !== null && key === selectedKey;
+                return (
+                  <StackedCard
+                    key={key}
+                    row={row}
+                    rowId={key}
+                    name={names[index] ?? ""}
+                    headingLevel={stacked.headingLevel ?? 3}
+                    parts={parts}
+                    selected={selected}
+                    tinted={selected || (isHighlighted?.(row) ?? false)}
+                    motion={rowMotion(key, index)}
+                  />
+                );
+              })}
+          <LoadingCover
+            active={pending}
+            barCount={showSkeleton ? pendingRows : 0}
+          />
         </ul>
       ) : (
         <TableFrame
@@ -703,6 +763,9 @@ export default function DataTable<Row>({
           insidePager={inside ? pager : undefined}
           page={pager?.page}
           pagerRef={pagerRef}
+          rowMotion={rowMotion}
+          pending={pending}
+          skeletonCount={pendingRows}
         />
       )}
       {cards && pager && inside ? (
@@ -740,6 +803,9 @@ type TableFrameProps<Row> = Pick<
   page?: number;
   /** The pager's `nav`, inside or below, so the region leaves it room. */
   pagerRef: RefObject<HTMLElement | null>;
+  rowMotion: (key: string, index: number) => RowMotion;
+  pending: boolean;
+  skeletonCount: number;
 };
 
 /**
@@ -987,6 +1053,9 @@ function TableFrame<Row>({
   insidePager,
   page,
   pagerRef,
+  rowMotion,
+  pending,
+  skeletonCount,
 }: TableFrameProps<Row>) {
   const { scrollerRef, measure, sideways } = useSideways(pagerRef);
   useTopOnNewList(scrollerRef, page, rows.length > 0 ? rowKey(rows[0]) : null);
@@ -1086,47 +1155,69 @@ function TableFrame<Row>({
         </tr>
       </thead>
       <tbody role="rowgroup" className="block">
-        {rows.map((row) => {
-          const key = rowKey(row);
-          const selected = selectedKey !== null && key === selectedKey;
-          const tinted = selected || (isHighlighted?.(row) ?? false);
-          const ground = tinted ? "bg-ggc-accent-tint" : "bg-ggc-surface";
-          return (
-            <tr
-              key={key}
-              role="row"
-              data-row-key={key}
-              aria-current={selected ? "true" : undefined}
-              className={[
-                `border-ggc-line grid gap-3 border-t px-4 ${ROW_RING} ${ROW_DENSITY[density]} ${
-                  tinted ? "bg-ggc-accent-tint" : "bg-transparent"
-                }`,
-                rowLayout.className,
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              style={rowLayout.style}
-            >
-              {columns.map((column, index) => (
-                <td
-                  key={column.key}
-                  role="cell"
-                  data-column-key={column.key}
-                  data-pin={column.pin}
+        {pending && rows.length === 0
+          ? Array.from({ length: skeletonCount }, (_, index) => (
+              <tr
+                key={`ggc-loading-${index}`}
+                aria-hidden="true"
+                data-loading-row=""
+                className={`border-ggc-line grid gap-3 border-t px-4 ${ROW_DENSITY[density]}`}
+                style={rowLayout.style}
+              >
+                <td role="cell" style={{ gridColumn: "1 / -1" }}>
+                  <span className="rounded-ggc-pill bg-ggc-subtle block h-3 w-2/5" />
+                </td>
+              </tr>
+            ))
+          : rows.map((row, index) => {
+              const key = rowKey(row);
+              const selected = selectedKey !== null && key === selectedKey;
+              const tinted = selected || (isHighlighted?.(row) ?? false);
+              const ground = tinted
+                ? "bg-ggc-accent-tint"
+                : `bg-ggc-surface ${ROW_HOVER_PIN}`;
+              const motion = rowMotion(key, index);
+              return (
+                <m.tr
+                  key={key}
+                  {...motionProps(motion)}
+                  role="row"
+                  data-row-key={key}
+                  aria-current={selected ? "true" : undefined}
                   className={[
-                    cellClasses(column, density),
-                    column.priority === "low" ? LOW_PRIORITY : null,
-                    ...pinned(column, index, ground),
+                    `border-ggc-line grid gap-3 border-t px-4 ${ROW_RING} ${ROW_DENSITY[density]} ${ROW_GROUP} ${ROW_COLOR} ${
+                      tinted
+                        ? "bg-ggc-accent-tint"
+                        : `bg-transparent ${ROW_HOVER}`
+                    }`,
+                    rowLayout.className,
+                    motion.contentIn ? CONTENT_IN : null,
                   ]
                     .filter(Boolean)
                     .join(" ")}
+                  style={rowLayout.style}
                 >
-                  {column.cell(row)}
-                </td>
-              ))}
-            </tr>
-          );
-        })}
+                  {columns.map((column, columnIndex) => (
+                    <td
+                      key={column.key}
+                      role="cell"
+                      data-column-key={column.key}
+                      data-pin={column.pin}
+                      className={[
+                        cellClasses(column, density),
+                        ROW_COLOR,
+                        column.priority === "low" ? LOW_PRIORITY : null,
+                        ...pinned(column, columnIndex, ground),
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      {column.cell(row)}
+                    </td>
+                  ))}
+                </m.tr>
+              );
+            })}
       </tbody>
     </table>
   );
@@ -1153,10 +1244,10 @@ function TableFrame<Row>({
       onFocus={onFocus}
       onBlur={onBlur}
       className={(inside
-        ? [SCROLLER]
+        ? [SCROLLER, "relative"]
         : // Without the pager inside, the scroller is the card itself: its
           // ring sits outside the border, where no fade covers it.
-          [...card, SCROLLER, FOCUS_RING]
+          [...card, SCROLLER, FOCUS_RING, "relative"]
       )
         .filter(Boolean)
         .join(" ")}
@@ -1176,6 +1267,10 @@ function TableFrame<Row>({
           className={`${FADE} right-0 justify-self-end bg-linear-to-l`}
         />
       ) : null}
+      <LoadingCover
+        active={pending}
+        barCount={pending && rows.length === 0 ? skeletonCount : 0}
+      />
     </div>
   );
   if (!inside) return scroller;
@@ -1210,6 +1305,7 @@ type StackedCardProps<Row> = {
   parts: ReturnType<typeof stackedColumns<Row>>;
   selected: boolean;
   tinted: boolean;
+  motion: RowMotion;
 };
 
 /** What React draws as nothing: null, undefined, a boolean or "". */
@@ -1297,6 +1393,7 @@ function StackedCard<Row>({
   parts,
   selected,
   tinted,
+  motion,
 }: StackedCardProps<Row>) {
   const Heading = HEADING[headingLevel];
   const [status] = parts.status ? drawCells(row, [parts.status]) : [];
@@ -1304,12 +1401,13 @@ function StackedCard<Row>({
   const more = drawCells(row, parts.more);
   const [action] = parts.action ? drawCells(row, [parts.action]) : [];
   return (
-    <li
+    <m.li
+      {...motionProps(motion)}
       data-row-key={rowId}
       aria-current={selected ? "true" : undefined}
-      className={`border-ggc-line rounded-ggc-xl flex min-w-0 flex-col gap-3 border p-4 ${
-        tinted ? "bg-ggc-accent-tint" : "bg-ggc-surface"
-      }`}
+      className={`border-ggc-line rounded-ggc-xl flex min-w-0 flex-col gap-3 border p-4 ${ROW_COLOR} ${
+        tinted ? "bg-ggc-accent-tint" : `bg-ggc-surface ${ROW_HOVER}`
+      } ${motion.contentIn ? CONTENT_IN : ""}`}
     >
       <div className="flex min-w-0 items-start justify-between gap-3">
         {/* The swap's landing spot when the focused column is not on the card. */}
@@ -1366,7 +1464,7 @@ function StackedCard<Row>({
           {action.node}
         </div>
       ) : null}
-    </li>
+    </m.li>
   );
 }
 

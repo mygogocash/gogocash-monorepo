@@ -12,6 +12,11 @@ import {
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import {
+  assertInScope,
+  requireAdminGeoAccess,
+  type AdminGeoAccess,
+} from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
 import { ReplaceHomeLayoutDto } from './dto/replace-home-layout.dto';
 import {
@@ -94,11 +99,21 @@ export class HomeLayoutService {
    * Replace-set. The posted array IS the new layout; missing catalog
    * members are refused rather than silently filled, so a half-save cannot
    * drop a module the operator did not mean to hide.
+   *
+   * #5650: rank is not scope. The layout is one country's own record, so an
+   * admin replaces it only in the countries assigned to them (a region lead
+   * in the region's; head office in every country). Checked first, before the
+   * registry or any row is read, saved or logged: a missing or malformed scope
+   * is refused, never read as head office, and a country outside the admin's
+   * is refused with the shared out-of-scope 403.
    */
   async replace(
     dto: ReplaceHomeLayoutDto,
     actor: AdminActor,
+    access: AdminGeoAccess,
   ): Promise<HomeLayoutView> {
+    requireAdminGeoAccess(access);
+    assertInScope([dto.market], access.countrySet);
     await this.countries.assertRegistered(dto.market);
     if (!isCompleteHomeLayout(dto.modules)) {
       throw new BadRequestException(HOME_LAYOUT_MUST_NAME_EVERY_MODULE_MESSAGE);

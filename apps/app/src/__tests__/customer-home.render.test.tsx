@@ -99,6 +99,7 @@ vi.mock("@mobile/auth/useAuthGuardSession", async (importOriginal) => {
 import { router } from "expo-router";
 
 import { readHomeSources } from "../test-support/homeSource";
+import { getOnlyRefreshControl } from "../test-support/refreshControls";
 
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
 import { ToastProvider } from "@mobile/components/Toast";
@@ -260,6 +261,28 @@ describe("CustomerHomeScreen — pull-to-refresh (source signals)", () => {
     expect(homeSource).toContain("RefreshControl");
     expect(homeSource).toContain("usePublicCatalogPullToRefresh");
     expect(homeSource).toContain("refreshControl={homeRefreshControl}");
+  });
+});
+
+describe("CustomerHomeScreen — pull-to-refresh looks like Quest's", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("given the phone layout > when the member pulls > then the spinner is white and sits below the status bar", () => {
+    setViewportWidth(390);
+    const { container } = renderHome();
+    const control = getOnlyRefreshControl(container);
+    expect(control.tintColor).toBe("#FFFFFF");
+    expect(control.progressViewOffset).toBeTypeOf("number");
+  });
+
+  it("given the phone layout > when a pull drags past the top > then the header's green runs up behind the spinner", async () => {
+    setViewportWidth(390);
+    renderHome();
+    const fill = await screen.findByTestId("home-header-overscroll");
+    expect(getComputedStyle(fill).position).toBe("absolute");
+    expect(getComputedStyle(fill).bottom).toBe("100%");
   });
 });
 

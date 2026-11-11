@@ -25,6 +25,7 @@ For large multi-workspace or monorepo tasks, split into parallel subagents —
 e.g. an `apps/api` (backend) agent, an `apps/app` (customer) agent, an
 `apps/admin` (internal-tools) agent — to keep each context clean and accelerate
 delivery. This is a **standing authorization**; no need to ask per task.
+Which model each subagent runs on follows [model-routing](./model-routing.md).
 
 ## When fan-out is the wrong call
 

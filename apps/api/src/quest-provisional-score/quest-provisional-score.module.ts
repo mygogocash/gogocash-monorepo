@@ -13,6 +13,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { QuestPrizeConfirmationService } from './quest-prize-confirmation.service';
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import { QuestProvisionalScoreReadService } from './quest-provisional-score.read.service';
 import { QuestProvisionalScoreService } from './quest-provisional-score.service';
@@ -82,11 +83,13 @@ import {
     QuestProvisionalScoreWorker,
     QuestProvisionalScorePointRefresh,
     QuestProvisionalScoreStartupGuard,
+    QuestPrizeConfirmationService,
   ],
   exports: [
     QuestProvisionalScoreCoordinator,
     QuestProvisionalScoreService,
     QuestProvisionalScoreReadService,
+    QuestPrizeConfirmationService,
   ],
 })
 export class QuestProvisionalScoreModule {}

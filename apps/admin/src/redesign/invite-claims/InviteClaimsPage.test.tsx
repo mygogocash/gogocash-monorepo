@@ -8,6 +8,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -43,9 +44,15 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({ apiRole: h.perms.apiRole }),
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
 import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { EMPTY_VALUE } from "../format";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import InviteClaimsPage from "./InviteClaimsPage";
 import { CLAIMS_QUERY_ROOT } from "./inviteClaimsModel";
 
@@ -217,6 +224,7 @@ async function openClaim(
 }
 
 beforeEach(() => {
+  startAt("/invite-claims");
   h.getReferralClaims.mockReset();
   h.decideReferralClaim.mockReset();
   h.lookupMember.mockReset();
@@ -1094,6 +1102,9 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     unmount();
     decision.answer();
     await waitFor(() => expect(client.isMutating()).toBe(0));
+    // A menu return lands on the path. The open entry is a deep link only
+    // while the address still names it.
+    startAt("/invite-claims");
     // Back on the page, which reads the list on every visit; that read is slow.
     reads.hold();
     const before = listReads();
@@ -1259,8 +1270,9 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     await waitFor(() => expect(screen.queryByText(UNKNOWN_LINE)).toBeNull());
   });
 
-  /** The page again on the same query client, as when the admin comes back to it. */
+  /** The page again on the same query client, as when the admin comes back from the menu. */
   function mountAgain(client: ReturnType<typeof makeQueryClient>) {
+    startAt("/invite-claims");
     return render(
       <QueryClientProvider client={client}>
         <InviteClaimsPage />
@@ -1989,6 +2001,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expectReadByFocusOnly(line);
     expect(document.activeElement).not.toBe(document.body);
     expect(pager().getByRole("button", { name: "Previous" })).toBeDisabled();
+    await waitFor(() => expect(address()).toBe("/invite-claims"));
   });
 
   it("a read that closes the open panel leaves focus in a modal dialog the frame opened, such as the Admin menu drawer, and its line takes none", async () => {
@@ -3038,6 +3051,268 @@ describe("Invite claims on a phone, below 768px (#5707)", () => {
     renderPage();
     expect(
       await screen.findByRole("table", { name: "Invite claims" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("Invite claims: the view in the address (#5707 S13)", () => {
+  function claimPages() {
+    return within(
+      screen.getByRole("navigation", { name: "Invite claims pages" }),
+    );
+  }
+
+  it("a deep link opens that list, Show size and claim", async () => {
+    serve({ pending: WAITING, approved: [APPROVED], rejected: [REJECTED] });
+    startAt(`/invite-claims?tab=approved&page=1&size=50&open=${APPROVED.id}`);
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Claim from arthit.s" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Approved/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await waitFor(() =>
+      expect(h.getReferralClaims).toHaveBeenCalledWith({
+        status: "approved",
+        page: "1",
+        limit: "50",
+      }),
+    );
+    await waitFor(() =>
+      expect(address()).toBe(
+        `/invite-claims?tab=approved&size=50&open=${APPROVED.id}`,
+      ),
+    );
+  });
+
+  it("Approved rewrites this entry, and an open claim closes without the left-the-list line", async () => {
+    serve({ pending: WAITING, approved: [APPROVED] });
+    const user = userEvent.setup();
+    renderPage();
+    await openClaim(user, "Review claim from somchai.j");
+    const before = window.history.length;
+    await user.click(screen.getByRole("button", { name: /^Approved/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/no longer on this page/)).toBeNull();
+    expect(address()).toBe("/invite-claims?tab=approved");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("Approved hides the open claim before the address catches the click", async () => {
+    serve({ pending: WAITING, approved: [APPROVED] });
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Review claim from somchai.j",
+      }),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe(`/invite-claims?open=${OLDEST.id}`);
+    lagAddress();
+    fireEvent.click(screen.getByRole("button", { name: /^Approved/ }));
+    // The address the page reads is still Waiting. The panel is already gone.
+    expect(screen.getByRole("button", { name: /^Waiting/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/no longer on this page/)).toBeNull();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/invite-claims?tab=approved");
+    expect(screen.getByRole("button", { name: /^Approved/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Next and Show rewrite this entry, and 25 is never written", async () => {
+    serve({ pending: manyWaiting(26) });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("button", { name: "Review claim from invite.1" });
+    const before = window.history.length;
+    await user.click(claimPages().getByRole("button", { name: "Next" }));
+    expect(address()).toBe("/invite-claims?page=2");
+    expect(window.history.length).toBe(before);
+    await user.selectOptions(claimPages().getByRole("combobox"), "50");
+    expect(address()).toBe("/invite-claims?size=50");
+    expect(window.history.length).toBe(before);
+    await user.selectOptions(claimPages().getByRole("combobox"), "25");
+    expect(address()).toBe("/invite-claims");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("opening a claim adds one entry, and Back closes it", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("button", { name: "Review claim from somchai.j" });
+    const before = window.history.length;
+    await openClaim(user, "Review claim from somchai.j");
+    expect(address()).toBe(`/invite-claims?open=${OLDEST.id}`);
+    expect(window.history.length).toBe(before + 1);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(address()).toBe("/invite-claims");
+    // history.back() keeps the entry for Forward. Length staying put is not proof.
+    act(() => window.history.forward());
+    expect(address()).toBe(`/invite-claims?open=${OLDEST.id}`);
+    expect(
+      screen.getByRole("dialog", { name: "Claim from somchai.j" }),
+    ).toBeInTheDocument();
+  });
+
+  it("the panel is open on the render before the address catches the click", async () => {
+    serve({ pending: WAITING });
+    lagAddress();
+    renderPage();
+    const review = await screen.findByRole("button", {
+      name: "Review claim from somchai.j",
+    });
+    fireEvent.click(review);
+    expect(
+      screen.getByRole("dialog", { name: "Claim from somchai.j" }),
+    ).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe(`/invite-claims?open=${OLDEST.id}`);
+    expect(
+      screen.getByRole("dialog", { name: "Claim from somchai.j" }),
+    ).toBeInTheDocument();
+  });
+
+  it("switching claims shows the new one before the address catches the click", async () => {
+    serve({ pending: WAITING });
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Review claim from somchai.j",
+      }),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    lagAddress();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review claim from niran.k" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Claim from niran.k" }),
+    ).toBeInTheDocument();
+  });
+
+  it("approving a deep-linked claim closes it in the address", async () => {
+    serve({ pending: WAITING });
+    h.decideReferralClaim.mockResolvedValue({
+      settled: true,
+      status: "approved",
+    });
+    startAt(`/invite-claims?open=${OLDEST.id}`);
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await screen.findByRole("dialog", {
+      name: "Claim from somchai.j",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(address()).toBe("/invite-claims"));
+  });
+
+  it("a bad tab, Show size, page and claim id read as the defaults and leave the address", async () => {
+    serve({ pending: WAITING });
+    startAt("/invite-claims?tab=Approved&size=15&open=rsv_longest&page=0");
+    renderPage();
+    expect(await screen.findByText("somchai.j")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(address()).toBe("/invite-claims"));
+    expect(h.getReferralClaims).toHaveBeenCalledWith({
+      status: "pending",
+      page: "1",
+      limit: "25",
+    });
+  });
+
+  it("a claim id that is not on the settled page drops out, with no left-the-list line", async () => {
+    serve({ pending: WAITING });
+    startAt(`/invite-claims?open=${APPROVED.id}`);
+    renderPage();
+    await screen.findByText("somchai.j");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/no longer on this page/)).toBeNull();
+    await waitFor(() => expect(address()).toBe("/invite-claims"));
+  });
+
+  it("a slow list keeps a deep-linked claim until its row arrives", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    h.getReferralClaims.mockImplementation(async (params: Params) => {
+      if (params.limit !== "1") await gate;
+      return pageOf(params.status === "pending" ? WAITING : [], params);
+    });
+    startAt(`/invite-claims?open=${OLDEST.id}`);
+    renderPage();
+    await waitFor(() => expect(h.getReferralClaims).toHaveBeenCalled());
+    expect(address()).toBe(`/invite-claims?open=${OLDEST.id}`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    release();
+    expect(
+      await screen.findByRole("dialog", { name: "Claim from somchai.j" }),
+    ).toBeInTheDocument();
+    expect(address()).toBe(`/invite-claims?open=${OLDEST.id}`);
+  });
+
+  it("a cached list keeps a deep-linked claim until the fresh read arrives", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let listCalls = 0;
+    h.getReferralClaims.mockImplementation(async (params: Params) => {
+      if (params.limit === "1") return pageOf(WAITING, params);
+      listCalls += 1;
+      if (listCalls > 1) await gate;
+      const rows =
+        listCalls === 1
+          ? WAITING.filter((row) => row.id !== OLDEST.id)
+          : WAITING;
+      return pageOf(rows, params);
+    });
+    const { client, unmount } = renderOnAppClient();
+    await screen.findByText("niran.k");
+    expect(screen.queryByText("somchai.j")).toBeNull();
+    unmount();
+    startAt(`/invite-claims?open=${OLDEST.id}`);
+    render(
+      <QueryClientProvider client={client}>
+        <InviteClaimsPage />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(listCalls).toBe(2));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(address()).toBe(`/invite-claims?open=${OLDEST.id}`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    release();
+    expect(
+      await screen.findByRole("dialog", { name: "Claim from somchai.j" }),
+    ).toBeInTheDocument();
+    expect(address()).toBe(`/invite-claims?open=${OLDEST.id}`);
+  });
+
+  it("Show 10 while a claim is open keeps the claim in this entry", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderPage();
+    await openClaim(user, "Review claim from somchai.j");
+    const before = window.history.length;
+    await user.selectOptions(claimPages().getByRole("combobox"), "10");
+    expect(address()).toBe(`/invite-claims?open=${OLDEST.id}&size=10`);
+    expect(window.history.length).toBe(before);
+    expect(
+      screen.getByRole("dialog", { name: "Claim from somchai.j" }),
     ).toBeInTheDocument();
   });
 });

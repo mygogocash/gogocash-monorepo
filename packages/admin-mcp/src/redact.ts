@@ -273,3 +273,260 @@ export function redactDashboardNumbers(body: unknown): unknown {
     last_updated: scalar(body.last_updated),
   };
 }
+
+/**
+ * Same lists as `packages/contracts/src/admin-v2-withdrawal-detail.ts`.
+ * This redactor does not call that projector: the API answer is already
+ * projected, and this pass only keeps the named fields. A digit payout
+ * string is not a status, a method, or a rejection code.
+ */
+const WITHDRAWAL_DETAIL_STATUSES = new Set([
+  "pending",
+  "awaiting_payout_details",
+  "approved",
+  "paid",
+  "completed",
+  "rejected",
+  "returned",
+]);
+const WITHDRAWAL_DETAIL_METHODS = new Set([
+  "bank_transfer",
+  "minipay_manual",
+  "on_chain",
+  "on_chain_signature",
+  "bank",
+  "crypto",
+  "metamask",
+  "coinbase",
+  "minipay",
+  "minipay_auto",
+]);
+/** `packages/contracts/src/withdraw-rejection-code.ts` `WITHDRAW_REJECTION_CODES`. */
+const WITHDRAWAL_DETAIL_REJECTION_CODES = new Set(["payout_details_expired"]);
+const WITHDRAWAL_DETAIL_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const WITHDRAWAL_DETAIL_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const WITHDRAWAL_DETAIL_ID = /^[a-f0-9]{24}$/;
+const WITHDRAWAL_DETAIL_FIELDS = new Set([
+  "account_number",
+  "account_name",
+  "bank_name",
+]);
+
+function detailKnown(
+  value: unknown,
+  allowed: ReadonlySet<string>,
+  fallback: string,
+): string {
+  return typeof value === "string" && allowed.has(value) ? value : fallback;
+}
+
+function detailId(value: unknown): string | null {
+  if (typeof value === "string" && WITHDRAWAL_DETAIL_ID.test(value))
+    return value;
+  if (!value || typeof value !== "object") return null;
+  const record = value as { _id?: unknown; id?: unknown };
+  const nested = record._id ?? record.id;
+  return nested && nested !== value ? detailId(nested) : null;
+}
+
+function detailDay(value: unknown): string | null {
+  return typeof value === "string" && WITHDRAWAL_DETAIL_DAY.test(value)
+    ? value
+    : null;
+}
+
+function detailTime(value: unknown): string | null {
+  return typeof value === "string" && WITHDRAWAL_DETAIL_TIME.test(value)
+    ? value
+    : null;
+}
+
+/** The API cuts money to 2 decimals; anything finer is dropped, not shown. */
+function detailMoney(value: unknown): number | null {
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    Math.round(value * 100) / 100 === value
+    ? value
+    : null;
+}
+
+/**
+ * #5708 S18 slice 2: one withdrawal, allowlist only. The API already drops
+ * the account, name, phone, email, national id, address, slip and token;
+ * this keeps a field it adds later from reaching the model. A value that is
+ * not the shape the description names is left out, never passed through.
+ * A body that is not one object becomes null.
+ */
+export function redactWithdrawalDetail(body: unknown): unknown {
+  if (!isFields(body)) return null;
+  const id = detailId(body.id);
+  const userId = detailId(body.user_id);
+  const createdAt = detailTime(body.created_at);
+  const updatedAt = detailTime(body.updated_at);
+  const createdDay = detailDay(body.created_day);
+  const updatedDay = detailDay(body.updated_day);
+  const amountTotal = detailMoney(body.amount_total);
+  const amountNet = detailMoney(body.amount_net);
+  const fee = detailMoney(body.fee);
+  if (
+    !id ||
+    !userId ||
+    !createdAt ||
+    !updatedAt ||
+    !createdDay ||
+    !updatedDay ||
+    amountTotal === null ||
+    amountNet === null ||
+    fee === null
+  ) {
+    return null;
+  }
+  const correction = isFields(body.payout_correction)
+    ? body.payout_correction
+    : null;
+  const fields = Array.isArray(correction?.fields)
+    ? correction.fields.flatMap((field) =>
+        typeof field === "string" && WITHDRAWAL_DETAIL_FIELDS.has(field)
+          ? [field]
+          : [],
+      )
+    : [];
+  return {
+    id,
+    status: detailKnown(body.status, WITHDRAWAL_DETAIL_STATUSES, "unknown"),
+    market:
+      body.market === null
+        ? null
+        : typeof body.market === "string" && /^[A-Z]{2}$/.test(body.market)
+          ? body.market
+          : null,
+    method: detailKnown(body.method, WITHDRAWAL_DETAIL_METHODS, "unknown"),
+    currency:
+      typeof body.currency === "string" && /^[A-Z0-9]{2,8}$/.test(body.currency)
+        ? body.currency
+        : "unknown",
+    amount_total: amountTotal,
+    amount_net: amountNet,
+    fee,
+    mycashback_amount: detailMoney(body.mycashback_amount),
+    user_id: userId,
+    created_at: createdAt,
+    updated_at: updatedAt,
+    created_day: createdDay,
+    updated_day: updatedDay,
+    flagged: body.flagged === true,
+    rejection_code:
+      typeof body.rejection_code === "string" &&
+      WITHDRAWAL_DETAIL_REJECTION_CODES.has(body.rejection_code)
+        ? body.rejection_code
+        : null,
+    withdraw_mode: body.withdraw_mode === "manual" ? "manual" : "auto",
+    payout_correction:
+      fields.length > 0
+        ? { fields, expires_day: detailDay(correction?.expires_day) }
+        : null,
+  };
+}
+
+const MEMBER_SUMMARY_STATUSES = new Set([
+  "active",
+  "disabled",
+  "merged",
+  "anonymized",
+]);
+const MEMBER_SUMMARY_MEMBERSHIPS = new Set([
+  "none",
+  "gogopass",
+  "gogopass-pro",
+]);
+/**
+ * The same closed set the contracts projector names. Case is not folded
+ * here: the API already sends upper case, and a label or an account
+ * fragment becomes `unknown` without being echoed.
+ */
+const MEMBER_SUMMARY_CURRENCIES = new Set([
+  "THB",
+  "USD",
+  "VND",
+  "LAK",
+  "PHP",
+  "MYR",
+  "IDR",
+  "SGD",
+  "KHR",
+  "MMK",
+  "USDC",
+  "USDT",
+  "CUSD",
+  "ETH",
+  "BTC",
+]);
+
+/** A whole count. A fraction or a negative withholds the answer. */
+function wholeCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+/**
+ * #5708 S18 slice 3: one member, allowlist only. The API already drops the
+ * name, email, phone, national id, address, bank, account, wallet and
+ * token; this keeps a field it adds later from reaching the model. It does
+ * not call `adminV2MemberSummary`. A body that is not one object, or whose
+ * money or counts are not already cut, becomes null.
+ */
+export function redactMemberSummary(body: unknown): unknown {
+  if (!isFields(body)) return null;
+  const id = detailId(body.id);
+  const day = detailDay(body.member_since_day);
+  if (!id || !day) return null;
+  const counts = isFields(body.counts) ? body.counts : null;
+  const conversions = wholeCount(counts?.conversions);
+  const withdrawals = wholeCount(counts?.withdrawals);
+  if (conversions === null || withdrawals === null) return null;
+  const moneyIn = Array.isArray(body.money) ? body.money : [];
+  const money = [];
+  for (const line of moneyIn) {
+    if (!isFields(line)) return null;
+    const cash = detailMoney(line.cashback_total);
+    const withdrawn = detailMoney(line.withdrawn_total);
+    if (cash === null || withdrawn === null) return null;
+    money.push({
+      currency:
+        typeof line.currency === "string" &&
+        MEMBER_SUMMARY_CURRENCIES.has(line.currency)
+          ? line.currency
+          : "unknown",
+      cashback_total: cash,
+      withdrawn_total: withdrawn,
+    });
+  }
+  const flags = isFields(body.flags) ? body.flags : {};
+  return {
+    id,
+    market:
+      body.market === null
+        ? null
+        : typeof body.market === "string" && /^[A-Z]{2}$/.test(body.market)
+          ? body.market
+          : null,
+    member_since_day: day,
+    status: detailKnown(body.status, MEMBER_SUMMARY_STATUSES, "unknown"),
+    membership: detailKnown(
+      body.membership,
+      MEMBER_SUMMARY_MEMBERSHIPS,
+      "none",
+    ),
+    counts: { conversions, withdrawals },
+    money,
+    flags: {
+      wallet_frozen: flags.wallet_frozen === true,
+      deletion_scheduled: flags.deletion_scheduled === true,
+      email_verified: flags.email_verified === true,
+      phone_verified: flags.phone_verified === true,
+      linked_mycashback: flags.linked_mycashback === true,
+    },
+  };
+}

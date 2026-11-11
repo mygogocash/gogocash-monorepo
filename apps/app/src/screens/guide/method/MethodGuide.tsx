@@ -11,6 +11,7 @@ import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet"
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import {
   ArrowLeft,
   ChevronRight,
@@ -175,7 +176,12 @@ function KindCard({ kind, onPress }: { kind: MethodKind; onPress(): void }) {
       hoverLift={false}
       pressScale={motion.scale.tilePress}
       accessibilityRole="button"
-      onPress={onPress}
+      onPress={() => {
+        // The cards show no selected state: each tap is a fresh choice that
+        // swaps the panel below for that kind's form, like a tab.
+        playHaptic("segmentChange");
+        onPress();
+      }}
       pressedTint={g.surface}
       style={[styles.card]}
       testID={`method-kind-${kind}`}
@@ -305,6 +311,7 @@ function MethodForm(props: MethodGuideProps) {
       {/* Mounted only while open, so closing leaves nothing behind. */}
       <GuideSheetPresence>{banksOpen ? (
         <BankSheet
+          current={props.bank.name}
           onClose={() => setBanksOpen(false)}
           onPick={(savedName) => {
             props.bank.onPickBank(savedName);
@@ -339,9 +346,12 @@ function DefaultSwitch({ on, onToggle }: { on: boolean; onToggle(): void }) {
 }
 
 function BankSheet({
+  current,
   onClose,
   onPick,
 }: {
+  /** The bank on the form now (its saved English name), so choosing it again is silent. */
+  current: string;
   onClose(): void;
   onPick(savedName: string): void;
 }) {
@@ -371,7 +381,11 @@ function BankSheet({
             pressScale={motion.scale.subtlePress}
             accessibilityRole="button"
             key={bank.id}
-            onPress={() => onPick(bank.en)}
+            onPress={() => {
+              // Only a real change ticks: the bank already on the form changes nothing.
+              if (bank.en !== current) playHaptic("segmentChange");
+              onPick(bank.en);
+            }}
             pressedTint={g.surface}
             style={[styles.bankRow]}
             testID={`method-bank-${bank.id}`}

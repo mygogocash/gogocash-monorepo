@@ -382,10 +382,29 @@ function CouponCodeButton({
     });
   };
 
+  const handleLongPress = () => {
+    playHaptic("longPressMenu");
+    handleCopy();
+  };
+
+  const handleAccessibilityAction = (event: {
+    nativeEvent: { actionName: string };
+  }) => {
+    if (event.nativeEvent.actionName === "copy") {
+      handleCopy();
+    }
+  };
+
   const ActionIcon = copied ? Check : Copy;
   const stacked = code.length >= SHOP_V2_COUPON_CODE_STACK_AT;
   return (
     <SpringPressable
+      accessibilityActions={[
+        {
+          name: "copy",
+          label: `${tc("Copy code")} ${code}`,
+        },
+      ]}
       accessibilityLabel={copied ? tc("Copied") : `${tc("Copy code")} ${code}`}
       accessibilityRole="button"
       contentStyle={[
@@ -393,6 +412,8 @@ function CouponCodeButton({
         stacked ? styles.codeBoxStacked : null,
         { backgroundColor: tone.tint, borderColor: tone.fg },
       ]}
+      onAccessibilityAction={handleAccessibilityAction}
+      onLongPress={handleLongPress}
       onPress={handleCopy}
       pressScale={motion.scale.subtlePress}
       testID={`shop-v2-coupon-code-${couponId}`}

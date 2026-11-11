@@ -409,6 +409,31 @@ describe("visibleFrameSections > Quest tasks follows its piece (#5128)", () => {
   });
 });
 
+describe("visibleFrameSections > Cash flow and Quest home follow their pieces", () => {
+  const visiblePaths = () =>
+    framePaths(visibleFrameSections(allowAll, "superadmin"));
+
+  it("given the first production mix > then neither line shows, so no blank page opens", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,auth,errors,account");
+    expect(visiblePaths()).not.toContain("/transactions/cash-flow");
+    expect(visiblePaths()).not.toContain("/quest/home");
+    expect(visiblePaths()).toContain("/transactions");
+    expect(visiblePaths()).toContain("/quest");
+  });
+
+  it("given every piece on > then Cash flow stays hidden, because its route still renders nothing", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
+    expect(visiblePaths()).not.toContain("/transactions/cash-flow");
+    expect(visiblePaths()).toContain("/quest/home");
+  });
+
+  it("given quest-home on > then the Quest home line shows", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-home");
+    expect(visiblePaths()).toContain("/quest/home");
+    expect(visiblePaths()).not.toContain("/transactions/cash-flow");
+  });
+});
+
 describe("visibleFrameSections > Rank prizes follows its piece (#4252)", () => {
   const rankPrizesLine = () =>
     visibleFrameSections(allowAll, "superadmin")
@@ -671,7 +696,7 @@ describe("frameBreadcrumbTrail", () => {
 });
 
 describe("visibleFrameSections > uses the sidebar's own gates", () => {
-  it("given every permission and every piece on > then the whole menu shows", () => {
+  it("given every permission and every piece on > then the whole menu shows except unbuilt Cash flow", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
     // Every line, with Winners (#4251) and Rank prizes (#4252) on their
     // redesigned pages.
@@ -680,7 +705,9 @@ describe("visibleFrameSections > uses the sidebar's own gates", () => {
       "/quest?panel=rewards": "/quest/rank-prizes",
     };
     expect(framePaths(visibleFrameSections(allowAll, "superadmin"))).toEqual(
-      framePaths(FRAME_SECTIONS).map((path) => redesigned[path] ?? path),
+      framePaths(FRAME_SECTIONS)
+        .filter((path) => path !== "/transactions/cash-flow")
+        .map((path) => redesigned[path] ?? path),
     );
   });
 

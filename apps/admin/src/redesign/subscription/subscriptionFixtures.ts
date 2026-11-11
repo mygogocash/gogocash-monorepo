@@ -2,6 +2,12 @@
  * Fixtures for the Subscription redesign tests (#4213), in the shapes the
  * typed client in `@/lib/api/adminModulesApi` returns (#5286), plus the raw
  * shapes the Nest API serves, for the tests that run the real client.
+ *
+ * Every date is a full instant at 12:00 UTC, the shape the API serves (its
+ * dates are Mongo `Date`s). The kit draws an instant in the viewer's own zone,
+ * and 12:00 UTC is the same calendar day in Bangkok, UTC and Los Angeles. A
+ * date-only string or midnight UTC reads as the day before in Los Angeles
+ * (`npm run test:redesign:tz`, #5307 C4).
  */
 import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
@@ -75,7 +81,7 @@ function row(over: Partial<Subscription> & Pick<Subscription, "id">) {
     amount: 79,
     currency: "THB",
     startDate: "2026-09-02T13:11:00.000Z",
-    nextBillingDate: "2026-11-02",
+    nextBillingDate: "2026-11-02T12:00:00.000Z",
     pausedAt: null,
     cancelledAt: null,
     status: "active",
@@ -89,16 +95,16 @@ export const SUB_ACTIVE = row({
   planName: PLAN_YEARLY.name,
   billingCycle: "annual",
   amount: 790,
-  startDate: "2026-03-02",
-  nextBillingDate: "2027-03-02",
+  startDate: "2026-03-02T12:00:00.000Z",
+  nextBillingDate: "2027-03-02T12:00:00.000Z",
 });
 
 export const SUB_EXPIRED = row({
   id: "sub_somchai",
   userId: MEMBER_ID_SOMCHAI,
   userName: "somchai.j",
-  startDate: "2026-09-14",
-  nextBillingDate: "2026-10-14",
+  startDate: "2026-09-14T12:00:00.000Z",
+  nextBillingDate: "2026-10-14T12:00:00.000Z",
   status: "expired",
 });
 
@@ -106,9 +112,9 @@ export const SUB_CANCELLED = row({
   id: "sub_ploy",
   userId: MEMBER_ID_PLOY,
   userName: "ploy.k",
-  startDate: "2026-08-01",
-  nextBillingDate: "2026-11-01",
-  cancelledAt: "2026-10-20T04:30:00.000Z",
+  startDate: "2026-08-01T12:00:00.000Z",
+  nextBillingDate: "2026-11-01T12:00:00.000Z",
+  cancelledAt: "2026-10-20T12:00:00.000Z",
   status: "cancelled",
 });
 
@@ -116,9 +122,9 @@ export const SUB_PAUSED = row({
   id: "sub_anan",
   userId: MEMBER_ID_ANAN,
   userName: "",
-  startDate: "2026-07-20",
-  nextBillingDate: "2026-09-20",
-  pausedAt: "2026-08-15T02:00:00.000Z",
+  startDate: "2026-07-20T12:00:00.000Z",
+  nextBillingDate: "2026-09-20T12:00:00.000Z",
+  pausedAt: "2026-08-15T12:00:00.000Z",
   status: "paused",
 });
 
@@ -199,8 +205,8 @@ function apiRow(
       billing_cycle: "monthly",
     },
     status,
-    current_period_start: "2026-10-01T00:00:00.000Z",
-    current_period_end: "2026-11-01T00:00:00.000Z",
+    current_period_start: "2026-10-01T12:00:00.000Z",
+    current_period_end: "2026-11-01T12:00:00.000Z",
     paused_at: dates.paused_at ?? null,
     cancelled_at: dates.cancelled_at ?? null,
     createdAt: "2026-10-01T00:00:00.000Z",
@@ -218,7 +224,7 @@ export const API_ROW_PAUSED = apiRow(
   "6720f0c2a1b2c3d4e5f6079a",
   "paused",
   undefined,
-  { paused_at: "2026-10-15T03:00:00.000Z" },
+  { paused_at: "2026-10-15T12:00:00.000Z" },
 );
 
 export const SERVER_FORBIDDEN_MESSAGE =

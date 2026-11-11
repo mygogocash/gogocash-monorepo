@@ -18,6 +18,7 @@ jest.mock('./firebase-admin.provider', () => ({
 
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { verifyFirebaseIdToken } from './firebase-admin.provider';
 import {
   FirebaseAuthGuard,
   resetSessionVersionCacheForTests,
@@ -28,14 +29,15 @@ import {
  * ends every session of the account in the change's own write and hands the
  * device that made it a fresh pair, so only the other devices sign in again.
  * Real AuthService and AuthController; the member store and the proof store
- * are fakes. A Google member is used so no Firebase password token is needed.
+ * are fakes. A Google member is the default so no Firebase password token is
+ * needed; a password member (#5169) sends the new address's password token.
  */
 const SECRET = 'email-change-sessions-spec-secret';
 const MEMBER = new Types.ObjectId('64c0000000000000000000f6');
 const OLD_EMAIL = 'member.f@gmail.com';
 const NEW_EMAIL = 'fresh.f@gogocash.co';
 
-function makeHarness() {
+function makeHarness(overrides: Record<string, unknown> = {}) {
   const member = {
     _id: MEMBER,
     id_firebase: 'google-uid-f',
@@ -43,15 +45,28 @@ function makeHarness() {
     email: OLD_EMAIL,
     email_verified: true,
     session_version: 3,
+    ...overrides,
   };
   const findOne = jest.fn(async (filter: Record<string, unknown>) =>
     '_id' in filter ? member : null,
   );
-  const replaceVerifiedEmail = jest.fn(async (..._args: unknown[]) => ({
-    ...member,
-    email: NEW_EMAIL,
-    session_version: 4,
-  }));
+  // Mirrors the fields of UserService.replaceVerifiedEmail the fresh pair
+  // reads: the new address's password login becomes the account's id_password.
+  const replaceVerifiedEmail = jest.fn(
+    async (
+      _id: unknown,
+      _expectedEmail: unknown,
+      _newEmail: unknown,
+      passwordUid?: string,
+      _oldPasswordLogins?: unknown,
+      _endsSessionsAt?: unknown,
+    ) => ({
+      ...member,
+      ...(passwordUid ? { id_password: passwordUid } : {}),
+      email: NEW_EMAIL,
+      session_version: 4,
+    }),
+  );
   const userService = {
     findOne,
     firebaseLoginHeldByAnotherAccount: jest.fn(async () => false),
@@ -82,12 +97,13 @@ function makeHarness() {
     notifications as never,
     {} as never,
   );
-  const changeEmail = async () =>
+  const changeEmail = async (extra: Record<string, unknown> = {}) =>
     (await controller.changeEmail(
       { user: { sub: MEMBER.toHexString() } } as never,
       {
         temp_token: await service.generateTempToken(NEW_EMAIL),
         reauth_proof: 'proof-1',
+        ...extra,
       } as never,
     )) as Record<string, unknown>;
   return { changeEmail, notifications, replaceVerifiedEmail, service };
@@ -128,9 +144,11 @@ describe('POST /auth/email/change keeps this device and ends the others (#4430 i
     expect(result.user).toMatchObject({ email: NEW_EMAIL });
     const jwt = new JwtService({});
     const access = jwt.verify(String(result.token), { secret: SECRET });
+    // '' is the claim's "no password login" (#3664): present, not dropped.
     expect(access).toMatchObject({
       userId: MEMBER.toHexString(),
       firebaseId: 'google-uid-f',
+      passwordLoginId: '',
       session_version: 4,
     });
     expect(access.typ).toBeUndefined();
@@ -139,6 +157,7 @@ describe('POST /auth/email/change keeps this device and ends the others (#4430 i
     });
     expect(refresh).toMatchObject({
       userId: MEMBER.toHexString(),
+      passwordLoginId: '',
       session_version: 4,
       typ: 'refresh',
     });
@@ -151,6 +170,44 @@ describe('POST /auth/email/change keeps this device and ends the others (#4430 i
         event: 'security.email_changed',
       }),
     );
+  });
+
+  it("given a password member > then both tokens of the fresh pair carry the account's current password login, the one this change added (#5169)", async () => {
+    // The app offers Change password when its Firebase password user is this
+    // login or `firebaseId`. The API never reads the claim back, so only a
+    // test sees it: a member who changed email must not be offered the retired
+    // main login, and must not lose the new one.
+    (verifyFirebaseIdToken as jest.Mock).mockResolvedValueOnce({
+      uid: 'pw-uid-new',
+      email: NEW_EMAIL,
+      firebase: { sign_in_provider: 'password' },
+    });
+    const { changeEmail, replaceVerifiedEmail } = makeHarness({
+      id_firebase: 'pw-uid-f',
+      provider: 'password',
+    });
+
+    const result = await changeEmail({ idToken: 'new-pw' });
+
+    expect(replaceVerifiedEmail.mock.calls[0][3]).toBe('pw-uid-new');
+    expect(replaceVerifiedEmail.mock.calls[0][4]).toEqual({
+      remove: [],
+      retire: ['pw-uid-f'],
+    });
+    const jwt = new JwtService({});
+    expect(jwt.verify(String(result.token), { secret: SECRET })).toMatchObject({
+      firebaseId: 'pw-uid-f',
+      passwordLoginId: 'pw-uid-new',
+      session_version: 4,
+    });
+    expect(
+      jwt.verify(String(result.refresh_token), { secret: SECRET }),
+    ).toMatchObject({
+      firebaseId: 'pw-uid-f',
+      passwordLoginId: 'pw-uid-new',
+      session_version: 4,
+      typ: 'refresh',
+    });
   });
 
   it('given a process that cached the old version > then the fresh token is let in and a token from before the change is refused', async () => {

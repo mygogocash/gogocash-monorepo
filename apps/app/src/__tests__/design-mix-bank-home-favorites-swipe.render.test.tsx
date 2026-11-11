@@ -80,7 +80,7 @@ afterEach(() => {
   setViewportWidth(DEFAULT_WINDOW_WIDTH);
 });
 
-describe("bank Home, My favorite shops (founder report 2026-11-08: four at most, and no swipe)", () => {
+describe("bank Home, My favorite brands (founder report 2026-11-08: four at most, and no swipe)", () => {
   it("seven saved shops > then all seven show, in order, with Add last, in a sideways scroller", () => {
     renderHome(SEVEN);
     const row = screen.getByTestId("home-favorite-shops-row");

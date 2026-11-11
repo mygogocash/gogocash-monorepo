@@ -529,6 +529,15 @@ let viewportWidth = 1280;
 const listeners = new Set<Listener>();
 
 function fakeMatchMedia(media: string) {
+  // The row kit asks this on every table. It is not the width query.
+  if (media === "(prefers-reduced-motion)") {
+    return {
+      media,
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+  }
   if (media !== "(min-width: 768px)") {
     throw new Error(`unexpected media query ${media}`);
   }

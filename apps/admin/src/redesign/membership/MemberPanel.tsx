@@ -1,9 +1,8 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState, type ChangeEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState, type ChangeEvent } from "react";
 
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { UserMembership } from "@/types/adminModules";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
@@ -12,6 +11,8 @@ import { memberBillingQuery } from "../member/memberQueries";
 import Button, { ButtonLink } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
+import ErrorLine from "../ui/ErrorLine";
+import { focusLabeled } from "../ui/focusLabeled";
 import FormField from "../ui/FormField";
 import KeyValueList from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
@@ -28,7 +29,7 @@ import {
   type TierRow,
 } from "./membershipModel";
 
-const NO_ANSWER = "The server did not answer. Try again in a moment.";
+const LIST_HREF = "/membership";
 const CANCEL_CONSEQUENCE =
   "The membership is marked Cancelled now and does not renew. Your reason is saved with it.";
 const CANCEL_NOTE =
@@ -184,31 +185,9 @@ function PanelBody({
 
 function Payments({ userId }: { userId: string }) {
   const billingQ = useQuery(memberBillingQuery(userId));
+  const missing = billingQ.isError && errorStatus(billingQ.error) === 404;
   let body;
-  if (billingQ.isPending) {
-    body = (
-      <StateBlock
-        variant="loading"
-        shape="lines"
-        count={2}
-        label="Loading payments"
-      />
-    );
-  } else if (billingQ.isError) {
-    body =
-      errorStatus(billingQ.error) === 404 ? (
-        <StateBlock variant="waiting">
-          <p className="text-ggc-body text-ggc-ink-muted m-0">{EMPTY_VALUE}</p>
-        </StateBlock>
-      ) : (
-        <StateBlock
-          variant="error"
-          what="payments"
-          reason={getApiErrorMessage(billingQ.error, NO_ANSWER)}
-          onRetry={() => void billingQ.refetch()}
-        />
-      );
-  } else {
+  if (billingQ.isSuccess) {
     const lines = billingHistoryLines(billingQ.data.rows, {
       userId,
       anonymized: false,
@@ -227,6 +206,33 @@ function Payments({ userId }: { userId: string }) {
           }))}
         />
       );
+  } else {
+    body = (
+      <>
+        {billingQ.isPending ? (
+          <StateBlock
+            variant="loading"
+            shape="lines"
+            count={2}
+            label="Loading payments"
+          />
+        ) : missing ? (
+          <StateBlock variant="waiting">
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              {EMPTY_VALUE}
+            </p>
+          </StateBlock>
+        ) : null}
+        <ErrorLine
+          error={billingQ.isError && !missing ? billingQ.error : null}
+          op="read"
+          about="Could not load payments."
+          onRetry={() => void billingQ.refetch()}
+          onReload={() => void billingQ.refetch()}
+          listHref={LIST_HREF}
+        />
+      </>
+    );
   }
   return <DetailPanelSection title="Payments">{body}</DetailPanelSection>;
 }
@@ -242,22 +248,30 @@ function Changes({
   tiers: readonly TierRow[];
   onChanged: (change: MemberChange) => void;
 }) {
+  const qc = useQueryClient();
   const [moveTo, setMoveTo] = useState("");
-  const [changeError, setChangeError] = useState<string | null>(null);
+  const pendingTierId = useRef<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [cancelError, setCancelError] = useState<string | null>(null);
+  const pendingReason = useRef("");
 
   const others = tiers.filter((tier) => tier.id !== member.tierId);
   const target = others.find((tier) => tier.id === moveTo) ?? null;
 
   const change = useMutation({
-    mutationFn: (tier: TierRow) => changeMemberTier(member.userId, tier.id),
-    onSuccess: (_data, tier) => {
+    mutationFn: (tierId: string) => changeMemberTier(member.userId, tierId),
+    onSuccess: (_data, tierId) => {
+      const tier = tiers.find((row) => row.id === tierId);
+      if (!tier) return;
       setMoveTo("");
       onChanged({ kind: "tier", member, tier });
     },
-    onError: (error) => setChangeError(getApiErrorMessage(error, NO_ANSWER)),
   });
+
+  function replayChange() {
+    const tierId = pendingTierId.current;
+    if (!tierId || change.isPending) return;
+    change.mutate(tierId);
+  }
 
   const cancel = useMutation({
     mutationFn: (reason: string) => cancelMembership(member.userId, reason),
@@ -265,8 +279,16 @@ function Changes({
       setCancelOpen(false);
       onChanged({ kind: "cancelled", member });
     },
-    onError: (error) => setCancelError(getApiErrorMessage(error, NO_ANSWER)),
   });
+
+  function replayCancel() {
+    if (cancel.isPending || pendingReason.current === "") return;
+    cancel.mutate(pendingReason.current);
+  }
+
+  function reread() {
+    void qc.invalidateQueries({ queryKey: ["admin", "membership"] });
+  }
 
   return (
     <DetailPanelSection title="Change for this member">
@@ -285,7 +307,7 @@ function Changes({
           value={moveTo}
           disabled={change.isPending}
           onChange={(event: ChangeEvent<HTMLSelectElement>) => {
-            setChangeError(null);
+            change.reset();
             setMoveTo(event.target.value);
           }}
         />
@@ -295,8 +317,8 @@ function Changes({
             disabled={!target || change.isPending}
             onClick={() => {
               if (!target) return;
-              setChangeError(null);
-              change.mutate(target);
+              pendingTierId.current = target.id;
+              change.mutate(target.id);
             }}
           >
             Change tier
@@ -305,7 +327,7 @@ function Changes({
             variant="dangerOutline"
             disabled={change.isPending}
             onClick={() => {
-              setCancelError(null);
+              cancel.reset();
               setCancelOpen(true);
             }}
           >
@@ -313,11 +335,15 @@ function Changes({
           </Button>
         </div>
         <p className="text-ggc-caption text-ggc-ink-muted m-0">{CANCEL_NOTE}</p>
-        {changeError ? (
-          <p role="alert" className="text-ggc-body text-ggc-danger-strong m-0">
-            {changeError}
-          </p>
-        ) : null}
+        <ErrorLine
+          error={change.error}
+          op="write"
+          about="Could not change this tier."
+          onRetry={replayChange}
+          onReload={replayChange}
+          onCheck={reread}
+          listHref={LIST_HREF}
+        />
       </div>
       <ConfirmDialog
         open={cancelOpen}
@@ -327,9 +353,21 @@ function Changes({
         tone="danger"
         reason={{ required: true }}
         busy={cancel.isPending}
-        error={cancelError}
+        failure={
+          <ErrorLine
+            error={cancel.error}
+            op="write"
+            about="Could not cancel this membership."
+            fields={{ reason: "Reason" }}
+            onFixField={() => focusLabeled("Reason")}
+            onRetry={replayCancel}
+            onReload={replayCancel}
+            onCheck={reread}
+            listHref={LIST_HREF}
+          />
+        }
         onConfirm={(reason) => {
-          setCancelError(null);
+          pendingReason.current = reason;
           cancel.mutate(reason);
         }}
         onCancel={() => setCancelOpen(false)}

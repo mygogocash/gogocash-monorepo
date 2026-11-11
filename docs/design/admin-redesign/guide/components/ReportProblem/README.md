@@ -1,16 +1,26 @@
 # ReportProblem
 
-"Report this problem" under every error line and in every error toast: Copy for AI copies a report an AI can diagnose from, with personal data removed. Nothing is sent anywhere.
+"Report this problem" under every error line and in every error toast: Copy for AI copies a report an AI can diagnose from, with personal data removed. Copy sends nothing anywhere. Send to Super Admin (E7) emails the same report, only when the admin presses it, and only while an address is set.
 
 ## When to use
 
 - You do not place it yourself. ErrorLine and ToastStack draw it for every case, a refusal and a wait included.
-- To give an AI the same report from somewhere else (E7's Send to Super Admin), call `buildProblemReport(input, readReportEnvironment(admin))` from `redesign/ui/problemReport.ts`. Never build a second report.
+- To give the same report to anything else, call `buildProblemReport(input, readReportEnvironment(admin))` from `redesign/ui/problemReport.ts` (`delivery: "send"` for a report that is emailed, so its own sentence never says it was only copied). Never build a second report, and never write a second redaction.
 
 Not for:
 
 - Telling the admin what happened: that is the line's or the toast's own words.
-- Sending anything. E7 adds Send to Super Admin to this panel, and it sends only when the admin presses it.
+- Sending anything on its own. Nothing leaves the browser until the admin presses Send to Super Admin.
+
+## Send to Super Admin (E7)
+
+The button sits next to Copy for AI (`secondary` `sm`, 36px, the chat icon) and shows only while the server says an address is set.
+
+- **Whether it shows.** Each time the panel opens it asks `GET /admin/problem-reports/availability` (`{ available }`, never the address). Any failure, a refusal included, reads as not set: Send is hidden and Copy for AI still works, with its own caption. The answer before the first read is the last one, so Send does not flash. Saving the address on Alert routing makes the next open ask again.
+- **Where the address comes from.** The "Problem report email" setting on Alert routing (`alert-routing/ProblemReportEmailCard.tsx`): a head-office Super Admin reads, saves and removes it; a Super Admin who is a region lead or a country team reads it with a note and no controls; every other role sees only "An address is set." or "No address is set." The API stays the enforcement (403 `GLOBAL_SETTING_COUNTRY_SCOPED`).
+- **What it posts.** `POST /admin/problem-reports` with the report text and three facts: the page's route template, the API error code and the request id, each only in the shape the API checks. The API checks the redaction again and refuses a body that still holds an email, a phone number, a token or a member id (422 `PROBLEM_REPORT_NOT_REDACTED`), a body over 12,000 characters (413), and more than 5 an hour per admin or 50 a day for everyone (429). It keeps one minimal record (admin id, time, route template, error code, request id) and one Platform activity row, never the report.
+- **States.** _Sending_: the button says "Sending…", is `aria-disabled` (never `disabled`, so focus stays on it) and ignores presses; the status says "Sending to a Super Admin…". _Sent_: "Sent to a Super Admin."; the button stays focused and `aria-disabled`, so the same report is not sent twice. _Could not send_: "Could not send." and the server's own words, then the support code ("HTTP 503 · PROBLEM_REPORT_SEND_FAILED") and "Ref: <id>" of the failed call with the 36px "Copy reference" button; the button can be pressed again. A timeout, a gateway answer or an empty one says the report may have been sent, never "Nothing was sent" (`describeSendFailure` in `problemReportSend.ts`).
+- Starting Send clears "Copied." and Copy for AI after a send adds its words to "Sent to a Super Admin.". A new error on the line starts clean.
 
 ## What the report holds
 
@@ -34,14 +44,14 @@ Emails, phones, member and user ids, tokens, cookies, amounts, request bodies, q
 ## Anatomy and sizes
 
 - The toggle: a `text` Button with the 16px flag icon and a 36px target (`min-h-9`), under the line's buttons, or under a toast's words.
-- The panel opens under it in the flow, full width, so it fits a phone-width toast and a dialog: Copy for AI (`secondary` `sm`, 36px, the copy icon), one caption line in `ink-muted` ("Copies a report for an AI to read, with personal data removed. Nothing is sent."), and the outcome line.
+- The panel opens under it in the flow, full width, so it fits a phone-width toast and a dialog: Copy for AI (`secondary` `sm`, 36px, the copy icon) and, when an address is set, Send to Super Admin beside it (wrapping under it on a phone), one caption line in `ink-muted` ("Copies a report for an AI to read, with personal data removed. Nothing is sent." while no address is set; with one, it also says what Send does and that nothing is sent unless it is pressed), the outcome line, and a failed send's support code and Ref.
 - When the browser refuses the clipboard, a read-only box shows the report in `caption` mono, focused and selected, to copy by hand.
 - No motion.
 
 ## Keyboard and screen readers
 
 - The toggle is a disclosure button (`aria-expanded`, `aria-controls`); on a decision line it sits outside the line's alert, so the alert reads only the case.
-- The outcome ("Copied. Paste it into your AI chat." or "Could not copy. Select the report below and copy it.") is a `role="status"` that is on the page from when the panel opens. In a toast or a wait line, which sit in a live region, the part is `aria-live="off"` and its status sits outside the region (`ReportOutcomeSlot`), so opening the panel, its caption and a refused copy's report are never read as part of an alert, and no status nests in one.
+- The outcome ("Copied. Paste it into your AI chat.", "Could not copy. Select the report below and copy it.", "Sending to a Super Admin…", "Sent to a Super Admin." or "Could not send. <words>") is a `role="status"` that is on the page from when the panel opens. In a toast or a wait line, which sit in a live region, the part is `aria-live="off"` and its status sits outside the region (`ReportOutcomeSlot`), so opening the panel, its caption and a refused copy's report are never read as part of an alert, and no status nests in one.
 - Escape closes the panel and puts focus back on the toggle, inside a `Dialog` or a `DetailPanel` too: the open part carries `data-owns-escape` (`ownsEscape.ts`), which the dialog's Escape gives way to, so the next Escape closes the dialog and its draft is never lost. A press in a toast never closes the toast.
 - In the toast stack, the stack is never taller than the room above the dock and scrolls inside, so on a landscape phone or with the panel open, Close and Copy for AI stay reachable.
 - A new error in the same place (a toast replaced under its id) keeps the panel open and forgets "Copied".
@@ -49,3 +59,4 @@ Emails, phones, member and user ids, tokens, cookies, amounts, request bodies, q
 ## Source
 
 - `apps/admin/src/redesign/ui/ReportProblem.tsx`, `problemReport.ts` and their tests; `apps/admin/src/lib/diagnostics/redact.ts`, `problemLog.ts` and `installProblemLog.ts` (#5710 E3).
+- Send to Super Admin (#5710 E7): `redesign/ui/problemReportSend.ts`, `lib/problemReportsApi.ts`, `alert-routing/ProblemReportEmailCard.tsx`, the contract `packages/contracts/src/admin-v2-problem-reports.ts` (routes, limits, codes, words and `findProblemReportLeaks`), and the API's `apps/api/src/problem-report/`. `lib/diagnostics/reportLeaks.contract.test.ts` keeps the API's check and `redactForReport` agreeing.

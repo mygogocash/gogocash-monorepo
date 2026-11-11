@@ -53,6 +53,33 @@ describe("consent banner copy", () => {
     });
   }
 
+  it("the strings the two phone alerts show say nothing about cookies in th or vi", () => {
+    // The save-failed sentence is SAVE_FAILED_COPY in pdpa/nativeConsentAlert.ts. That
+    // module does not export it, so the same sentence is repeated here.
+    const alertStrings = [
+      nativeConsentBanner.title,
+      iosConsentBanner.bodyPart1,
+      iosConsentBanner.privacyNoticeLabel,
+      iosConsentBanner.bodyPart2,
+      nativeConsentBanner.bodyPart1,
+      nativeConsentBanner.privacyNoticeLabel,
+      nativeConsentBanner.bodyPart2,
+      nativeConsentBanner.rejectNonEssential,
+      nativeConsentBanner.allow,
+      "We could not save your choice. Check your connection and try again.",
+      "Try again",
+      "Not now",
+    ];
+    for (const locale of ["th", "vi"] as const) {
+      for (const english of alertStrings) {
+        expect(
+          translateCopy(english, locale),
+          `${locale}: ${english}`,
+        ).not.toMatch(/cookie|คุกกี้/i);
+      }
+    }
+  });
+
   it("android states the no-tracking denial Apple asked for, without a link", () => {
     expect(nativeConsentBanner.bodyPart1).toContain(
       "does not track you across other companies' apps or websites",

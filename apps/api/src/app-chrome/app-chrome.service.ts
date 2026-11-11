@@ -26,6 +26,11 @@ import {
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import {
+  assertInScope,
+  requireAdminGeoAccess,
+  type AdminGeoAccess,
+} from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
 import { UpdateAppChromeDto } from './dto/update-app-chrome.dto';
 import {
@@ -184,6 +189,13 @@ export class AppChromeService implements OnApplicationBootstrap {
   /**
    * Record one market's chrome. Named cells only.
    *
+   * #5650: rank is not scope. The change is one country's own record, so an
+   * admin makes it only in the countries assigned to them (a region lead in
+   * the region's; head office in every country). Checked first, before the
+   * registry or any row is read, saved or logged: a missing or malformed scope
+   * is refused, never read as head office, and a country outside the admin's
+   * is refused with the shared out-of-scope 403.
+   *
    * Refuses a Quest tab while GoGoQuest is off (409). An empty edit (no
    * tab, no feature, no density) is 400 — it would write an audit row for
    * nothing.
@@ -191,7 +203,10 @@ export class AppChromeService implements OnApplicationBootstrap {
   async applyPatch(
     dto: UpdateAppChromeDto,
     actor: AdminActor,
+    access: AdminGeoAccess,
   ): Promise<AppChromeView> {
+    requireAdminGeoAccess(access);
+    assertInScope([dto.market], access.countrySet);
     await this.countries.assertRegistered(dto.market);
     const previous = resolveAppChrome(await this.readRows(), dto.market);
     const cells = patchedCells(dto, previous);

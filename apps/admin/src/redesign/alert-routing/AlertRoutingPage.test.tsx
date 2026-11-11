@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * Alert routing (tab 78, #4270): one render check per drawn board. The page
- * is read only for every role.
+ * Alert routing (tab 78, #4270): one render check per drawn board. The alert
+ * list is read only for every role. The one setting on the page, the problem
+ * report email (#5710 E7), is `ProblemReportEmailCard.test.tsx`'s.
  */
 import React from "react";
 import {
@@ -20,6 +21,21 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/adminEmailsApi", () => api);
+
+// The problem report email card on this page (#5710 E7): a viewer, who learns
+// only whether an address is set. Its own flows are in its own test file.
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    apiRole: "viewer",
+    canChangeGlobalSetting: false,
+    ready: true,
+  }),
+}));
+vi.mock("@/lib/problemReportsApi", () => ({
+  fetchProblemReportAvailability: vi.fn(async () => ({ available: false })),
+  fetchProblemReportEmail: vi.fn(),
+  saveProblemReportEmail: vi.fn(),
+}));
 
 vi.mock("next/link", () => ({
   default: ({ children, href, ...props }: React.ComponentProps<"a">) => (

@@ -10,11 +10,11 @@ import { Text } from "@mobile/theme/AppText";
 import { useState } from "react";
 import {
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";

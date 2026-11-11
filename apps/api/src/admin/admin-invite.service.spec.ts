@@ -1,6 +1,9 @@
 import { createHash } from 'crypto';
 import * as bcrypt from 'bcrypt';
-import { ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import {
   emailServiceWithFakeResend,
   settleOnFakeClock,
@@ -41,6 +44,8 @@ function makeService(over: {
   connection?: Partial<Record<string, jest.Mock>>;
   adminAppUrl?: string | null;
   loginLockout?: { clearAccount: jest.Mock };
+  // The live regions a region scope is checked against (#5650).
+  adminScope?: { listRegions: jest.Mock };
 }) {
   const sendEmail = over.sendEmail ?? jest.fn().mockResolvedValue(undefined);
   const append = over.append ?? jest.fn().mockResolvedValue(undefined);
@@ -100,6 +105,7 @@ function makeService(over: {
       get: () => 'https://logo.test/gogocash-logo.png',
     } as never),
     over.loginLockout as never,
+    over.adminScope as never,
   );
   return {
     service,
@@ -343,6 +349,113 @@ describe('AdminInviteService', () => {
         ),
       ).rejects.toMatchObject({
         message: 'Country teams cannot invite admin users.',
+      });
+    });
+
+    // #5650: `admin_regions` slugs are stored lower case and an invite names a
+    // region that exists. An id typed 'SEA' used to be stored on the invite as
+    // typed, and the admin who accepted it resolved to no countries.
+    describe('region ids (#5650)', () => {
+      const regions = [
+        { slug: 'mekong', label: 'Mekong', countryCodes: ['VN', 'LA'] },
+        {
+          slug: 'sea',
+          label: 'Southeast Asia',
+          countryCodes: ['TH', 'VN', 'PH', 'LA'],
+        },
+      ];
+      const withRegions = () => {
+        const listRegions = jest.fn().mockResolvedValue(regions);
+        return { listRegions, ...makeService({ adminScope: { listRegions } }) };
+      };
+      const created = (tokenModel: unknown) =>
+        (tokenModel as { create: jest.Mock }).create;
+
+      it('stores a region id in lower case, as the region slug is stored', async () => {
+        const { service, tokenModel, sendEmail } = withRegions();
+
+        await service.invite('lead@gogocash.co', 'admin', actor, {
+          kind: 'region',
+          regionIds: ['SEA', ' Mekong '],
+        });
+
+        expect(created(tokenModel)).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scope: { kind: 'region', regionIds: ['sea', 'mekong'] },
+          }),
+        );
+        expect(sendEmail).toHaveBeenCalledTimes(1);
+      });
+
+      it('refuses a region that does not exist with 400, and stores and sends nothing', async () => {
+        const { service, tokenModel, inviteStateModel, sendEmail } =
+          withRegions();
+
+        const result = service.invite('lead@gogocash.co', 'admin', actor, {
+          kind: 'region',
+          regionIds: ['sea', 'EU'],
+        });
+
+        await expect(result).rejects.toBeInstanceOf(BadRequestException);
+        await expect(result).rejects.toThrow(/Unknown region: eu\./);
+        expect(created(tokenModel)).not.toHaveBeenCalled();
+        expect(
+          (inviteStateModel as unknown as { findOneAndUpdate: jest.Mock })
+            .findOneAndUpdate,
+        ).not.toHaveBeenCalled();
+        expect(sendEmail).not.toHaveBeenCalled();
+      });
+
+      it('refuses every region id when there is no scope service to list the regions: fail closed, nothing stored or sent', async () => {
+        const { service, tokenModel, sendEmail } = makeService({});
+
+        await expect(
+          service.invite('lead@gogocash.co', 'admin', actor, {
+            kind: 'region',
+            regionIds: ['sea'],
+          }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(created(tokenModel)).not.toHaveBeenCalled();
+        expect(sendEmail).not.toHaveBeenCalled();
+      });
+
+      it('does not let a failed region read through: the error surfaces and nothing is stored or sent', async () => {
+        const listRegions = jest
+          .fn()
+          .mockRejectedValue(new Error('read failed'));
+        const { service, tokenModel, sendEmail } = makeService({
+          adminScope: { listRegions },
+        });
+
+        await expect(
+          service.invite('lead@gogocash.co', 'admin', actor, {
+            kind: 'region',
+            regionIds: ['sea'],
+          }),
+        ).rejects.toThrow('read failed');
+        expect(created(tokenModel)).not.toHaveBeenCalled();
+        expect(sendEmail).not.toHaveBeenCalled();
+      });
+
+      it('still takes a country scope and an invite with no scope, which name no region', async () => {
+        const { service, tokenModel } = withRegions();
+
+        await service.invite('vn@gogocash.co', 'admin', actor, {
+          kind: 'country',
+          countryCodes: ['vn'],
+        });
+        await service.invite('hq@gogocash.co', 'admin', actor);
+
+        expect(created(tokenModel)).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({
+            scope: { kind: 'country', countryCodes: ['VN'] },
+          }),
+        );
+        expect(created(tokenModel)).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({ scope: { kind: 'hq' } }),
+        );
       });
     });
 

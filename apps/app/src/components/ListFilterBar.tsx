@@ -3,6 +3,7 @@ import { Modal, StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { configureStageChange } from "@mobile/theme/stageChange";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -134,6 +135,9 @@ export function ListFilterBar({
                 key={option.value}
                 label={option.label}
                 onSelect={() => {
+                  // Only a real change is felt: choosing the filter already on
+                  // changes nothing (the menu still closes).
+                  if (openFilter.selectedValue !== option.value) playHaptic("segmentChange");
                   // The select refilters the list this bar sits above — a layout
                   // reflow of every row below, so it rides one native transition.
                   configureStageChange(reducedMotion);

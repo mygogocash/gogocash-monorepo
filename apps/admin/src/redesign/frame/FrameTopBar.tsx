@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
 
@@ -23,9 +29,16 @@ import { FrameIcon } from "./frameIcons";
  * 5.44:1 and 6.03:1 (#5705). It says what the box finds, since "Search members,
  * orders" promised a name search it does not do: the server matches a whole
  * ID, email, phone number or order number (#5707, UX review P1-4). The
- * name-and-email search is the Cmd+K palette's later slice (#5796). The box is
- * drawn from 640px only: below that the bar's search icon is the palette's
- * door, so the ⌘K hint never shows on a phone, which has no ⌘ key.
+ * palette it opens also lists members and records by name, email or phone
+ * from three characters (#5796, slice 2b); the box's own words stay as drawn.
+ * The box is drawn from 640px only: below that the bar's search icon is the
+ * palette's door, so the ⌘K hint never shows on a phone, which has no ⌘ key.
+ *
+ * An input method (Japanese, Vietnamese) builds a word in the box before it
+ * commits it, so the door waits: it opens the palette when the word is done
+ * (`compositionend`), with the whole word, never part-way. Meanwhile the box
+ * keeps what the method put in it, since React would otherwise reset a
+ * controlled box and break the word (#5796 review L2).
  */
 const SEARCH_CLASSES = {
   // design-ok: pl-[38px] is the board's text start, past the 16px icon at 13px and its gap.
@@ -78,6 +91,15 @@ export default function FrameTopBar({
   onOpenPalette,
 }: Props) {
   const barRef = useRef<HTMLElement>(null);
+  // What is in the box: empty for good, but for a word an input method is
+  // still building.
+  const [draft, setDraft] = useState("");
+  const composing = useRef(false);
+  // The palette takes what was typed, and the box stays empty.
+  const handOver = (typed: string) => {
+    setDraft("");
+    if (typed !== "") onOpenPalette(typed);
+  };
   // Enter on the empty box opens the palette; Cmd+K and Ctrl+K are the
   // frame's own (AdminFrame), with or without this box, at every width.
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -141,16 +163,40 @@ export default function FrameTopBar({
               </span>
               <input
                 type="search"
-                name="q"
+                // No `name`: a pre-hydration GET must not put a typed email or
+                // phone into `?q=` (#5816 / #5887 address rule).
                 enterKeyHint="search"
                 autoComplete="off"
                 aria-label={SEARCH_NAME}
                 placeholder={SEARCH_PLACEHOLDER}
                 // Empty for good: what is typed goes to the palette.
-                value=""
-                onChange={(event) => onOpenPalette(event.target.value)}
+                value={draft}
+                onChange={(event) => {
+                  const typed = event.target.value;
+                  if (composing.current) {
+                    // The method is still building a word: the box keeps it.
+                    setDraft(typed);
+                    return;
+                  }
+                  handOver(typed);
+                }}
+                onCompositionStart={() => {
+                  composing.current = true;
+                }}
+                onCompositionEnd={(event) => {
+                  composing.current = false;
+                  handOver(event.currentTarget.value);
+                }}
                 onClick={() => onOpenPalette("")}
                 onKeyDown={(event) => {
+                  // Keys that steer an input method (its candidate list, the
+                  // Enter that confirms a word) are the method's. Safari has
+                  // ended the composition by that Enter, so its default,
+                  // submitting the form, is cancelled.
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                    if (event.key === "Enter") event.preventDefault();
+                    return;
+                  }
                   if (event.key !== "ArrowDown") return;
                   event.preventDefault();
                   onOpenPalette("");

@@ -797,15 +797,20 @@ export {
   ADMIN_V2_EMAIL_COUNTS_INDEX_NOT_READY_CODE,
   ADMIN_V2_EMAIL_COUNTS_LEDGERS,
   ADMIN_V2_EMAIL_COUNTS_PATH,
+  ADMIN_V2_EMAIL_SKIP_CHANNELS,
+  ADMIN_V2_EMAIL_SKIP_REASONS,
   adminV2EmailCountsWindowStart,
 } from "./admin-v2-email-counts.ts";
 export type {
   AdminV2EmailCountChannel,
   AdminV2EmailCountFailure,
   AdminV2EmailCountRow,
+  AdminV2EmailCountSkip,
   AdminV2EmailCountsLedger,
   AdminV2EmailCountsResponse,
   AdminV2EmailCountsWindow,
+  AdminV2EmailSkipChannel,
+  AdminV2EmailSkipReason,
 } from "./admin-v2-email-counts.ts";
 export {
   cutMoney2,
@@ -1159,6 +1164,22 @@ export type {
   AdminV2TransactionsResponse,
   AdminV2TransactionType,
 } from "./admin-v2-money-home.ts";
+export {
+  ADMIN_V2_WITHDRAWAL_DETAIL_ID_MESSAGE,
+  ADMIN_V2_WITHDRAWAL_DETAIL_NOT_FOUND_MESSAGE,
+  ADMIN_V2_WITHDRAWAL_DETAIL_PATH,
+  ADMIN_V2_WITHDRAWAL_DETAIL_READ_ACTION,
+  adminV2WithdrawalDetail,
+} from "./admin-v2-withdrawal-detail.ts";
+export type { AdminV2WithdrawalDetail } from "./admin-v2-withdrawal-detail.ts";
+export {
+  ADMIN_V2_MEMBER_SUMMARY_ID_MESSAGE,
+  ADMIN_V2_MEMBER_SUMMARY_NOT_FOUND_MESSAGE,
+  ADMIN_V2_MEMBER_SUMMARY_PATH,
+  ADMIN_V2_MEMBER_SUMMARY_READ_ACTION,
+  adminV2MemberSummary,
+} from "./admin-v2-member-summary.ts";
+export type { AdminV2MemberSummary } from "./admin-v2-member-summary.ts";
 export {
   ADMIN_V2_ADMIN_ROLE_CHANGED_CODE,
   ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE,
@@ -1737,6 +1758,38 @@ export {
   REQUEST_ID_LENGTH,
   normalizeRequestId,
 } from "./request-id.ts";
+// #5710 E7: Send to Super Admin. The routes, limits, error codes and the
+// shared checks (one email address, a route template, the personal data the
+// API still refuses in a report).
+export {
+  ADMIN_V2_PROBLEM_REPORTS_PATH,
+  ADMIN_V2_PROBLEM_REPORT_AVAILABILITY_PATH,
+  ADMIN_V2_PROBLEM_REPORT_DAILY_LIMIT_CODE,
+  ADMIN_V2_PROBLEM_REPORT_EMAIL_MAX_LENGTH,
+  ADMIN_V2_PROBLEM_REPORT_EMAIL_PATH,
+  ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
+  ADMIN_V2_PROBLEM_REPORT_MESSAGES,
+  ADMIN_V2_PROBLEM_REPORT_NOT_CONFIGURED_CODE,
+  ADMIN_V2_PROBLEM_REPORT_NOT_REDACTED_CODE,
+  ADMIN_V2_PROBLEM_REPORT_PER_ADMIN_PER_HOUR,
+  ADMIN_V2_PROBLEM_REPORT_PER_DAY,
+  ADMIN_V2_PROBLEM_REPORT_SEND_FAILED_CODE,
+  ADMIN_V2_PROBLEM_REPORT_SEND_UNCONFIRMED_CODE,
+  ADMIN_V2_PROBLEM_REPORT_TOO_LARGE_CODE,
+  findProblemReportLeaks,
+  isProblemReportEmail,
+  isProblemReportErrorCode,
+  isProblemReportRouteTemplate,
+  normalizeProblemReportRequestId,
+} from "./admin-v2-problem-reports.ts";
+export type {
+  AdminV2ProblemReportAvailability,
+  AdminV2ProblemReportEmailSetting,
+  AdminV2ProblemReportEmailUpdate,
+  AdminV2ProblemReportLeak,
+  AdminV2ProblemReportRequest,
+  AdminV2ProblemReportResponse,
+} from "./admin-v2-problem-reports.ts";
 // #5723 (email slice 2.4): the member record's Messages tab, the member's
 // deliveries from the member ledger (Super Admin, access-logged).
 export {

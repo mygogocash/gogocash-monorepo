@@ -11,16 +11,21 @@ import {
   redactConversionPage,
   redactDashboardNumbers,
   redactMissingOrderPage,
+  redactMemberSummary,
+  redactWithdrawalDetail,
   redactUserRow,
   redactWithdrawPage,
 } from "./redact.ts";
 import {
+  ACTIVITY_DATE_PATTERN,
+  ACTIVITY_FILTER_LIMITS,
   DASHBOARD_DEFAULT_RANGE,
   DASHBOARD_RANGES,
   INPUT_LIMITS,
   MARKET_CODE,
   READ_PAGE_SIZES,
   READ_STATUS_FILTERS,
+  activityInstant,
 } from "./tool-schemas.ts";
 
 export type JsonToolResult = {
@@ -108,6 +113,10 @@ const READ_TOOLS = [
   "list_activity",
   // #5708 S18 slice 1 (founder decision Q7, 7 Nov 2026): reads only.
   "get_dashboard_numbers",
+  // #5708 S18 slice 2: one withdrawal, redacted.
+  "get_withdrawal_detail",
+  // #5708 S18 slice 3: one member, redacted.
+  "get_member_summary",
 ] as const;
 
 type ToolHandler = (
@@ -239,9 +248,52 @@ const handlers: Record<string, ToolHandler> = {
   get_fee_rate: async (ctx) =>
     jsonResult(await ctx.client.request("/admin/get-fee-rate")),
 
+  // #5708 S18 slice 4: the Platform activity page's filters. Unknown keys,
+  // over-long text, a bad date and an inverted range fail before the API.
   list_activity: async (ctx, input) => {
-    const { page } = z.object({ page: pageInput }).parse(input ?? {});
-    const query = listQuery(page, READ_PAGE_SIZES.list_activity);
+    const activityDate = z
+      .string()
+      .max(ACTIVITY_FILTER_LIMITS.date)
+      .regex(ACTIVITY_DATE_PATTERN)
+      .refine((value) => activityInstant(value) !== undefined);
+    const parsed = z
+      .object({
+        page: pageInput,
+        search: z.string().max(ACTIVITY_FILTER_LIMITS.search).optional(),
+        action: z.string().max(ACTIVITY_FILTER_LIMITS.text).optional(),
+        actor_id: z.string().max(ACTIVITY_FILTER_LIMITS.text).optional(),
+        entity_id: z.string().max(ACTIVITY_FILTER_LIMITS.text).optional(),
+        from: activityDate.optional(),
+        to: activityDate.optional(),
+        include_reads: z.boolean().optional(),
+      })
+      .strict()
+      .superRefine((value, issueCtx) => {
+        if (!value.from || !value.to) return;
+        const from = activityInstant(value.from);
+        const to = activityInstant(value.to);
+        if (from !== undefined && to !== undefined && from > to) {
+          issueCtx.addIssue({
+            code: "custom",
+            message: "from must be before or equal to to",
+            path: ["from"],
+          });
+        }
+      })
+      .parse(input ?? {});
+    const text = (value: string | undefined) => {
+      const trimmed = value?.trim();
+      return trimmed ? trimmed : undefined;
+    };
+    const query = listQuery(parsed.page, READ_PAGE_SIZES.list_activity, {
+      search: text(parsed.search),
+      action: text(parsed.action),
+      actor_id: text(parsed.actor_id),
+      entity_id: text(parsed.entity_id),
+      from: parsed.from,
+      to: parsed.to,
+      include_reads: parsed.include_reads ? "true" : undefined,
+    });
     return jsonResult(
       redactActivityPage(await ctx.client.request(`/admin/activity?${query}`)),
     );
@@ -261,6 +313,32 @@ const handlers: Record<string, ToolHandler> = {
     if (market) params.set("market", market);
     const body = await ctx.client.request(`/admin/dashboard/numbers?${params}`);
     return jsonResult(redactDashboardNumbers(body));
+  },
+
+  // #5708 S18 slice 2: one parent withdrawal, redacted before it is returned.
+  get_withdrawal_detail: async (ctx, input) => {
+    const { id } = z
+      .object({
+        id: z.string().regex(/^[a-fA-F0-9]{24}$/),
+      })
+      .parse(input);
+    const body = await ctx.client.request(
+      `/admin/withdrawals/${encodeURIComponent(id)}`,
+    );
+    return jsonResult(redactWithdrawalDetail(body));
+  },
+
+  // #5708 S18 slice 3: one member, redacted before it is returned.
+  get_member_summary: async (ctx, input) => {
+    const { id } = z
+      .object({
+        id: z.string().regex(/^[a-fA-F0-9]{24}$/),
+      })
+      .parse(input);
+    const body = await ctx.client.request(
+      `/admin/members/${encodeURIComponent(id)}/summary`,
+    );
+    return jsonResult(redactMemberSummary(body));
   },
 
   update_offer_tracking: async (ctx, input) => {

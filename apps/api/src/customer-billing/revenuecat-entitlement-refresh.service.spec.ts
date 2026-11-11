@@ -1,3 +1,4 @@
+import mongoose, { Types } from 'mongoose';
 import type { RevenueCatOptions } from './revenuecat.types';
 import { MembershipSchema } from 'src/admin/membership/schemas/membership.schema';
 import { RevenueCatEntitlementRefreshService } from './revenuecat-entitlement-refresh.service';
@@ -216,6 +217,38 @@ describe('RevenueCatEntitlementRefreshService', () => {
 
   it('leaves membership index creation to the controlled GoGoPass migration', () => {
     expect(MembershipSchema.get('autoIndex')).toBe(false);
+  });
+
+  it('casts the scan tier filter to the configured tier ObjectId on the Membership schema (#2867)', async () => {
+    const membershipModel = { find: jest.fn().mockReturnValue(query([])) };
+    const service = new RevenueCatEntitlementRefreshService(
+      membershipModel as never,
+      noPendingPermits() as never,
+      {
+        reconcilePurchaseStartedAppUserId: jest.fn(),
+        syncByAppUserIds: jest.fn(),
+      } as never,
+      options,
+    );
+
+    await expect(service.runRefresh(now)).resolves.toEqual({
+      failed: 0,
+      scanned: 0,
+      succeeded: 0,
+    });
+
+    const [scan] = membershipModel.find.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    const model = (mongoose.models.RefreshScanCastSpec ??
+      mongoose.model(
+        'RefreshScanCastSpec',
+        MembershipSchema,
+        'memberships',
+      )) as unknown as mongoose.Model<Record<string, unknown>>;
+    const cast = model.find(scan).cast(model) as Record<string, unknown>;
+    expect(cast.tier_id).toBeInstanceOf(Types.ObjectId);
+    expect(String(cast.tier_id)).toBe(options.tierId);
   });
 
   it('skips provider and database work when the integration is disabled', async () => {

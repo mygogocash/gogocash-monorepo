@@ -14,6 +14,10 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// #6058: the moment each pick plays (pinned at the end of the file).
+const playHaptic = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic }));
+
 // The icon stub drops colour and size; these write them onto the element.
 vi.mock("@mobile/theme/icons", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
@@ -387,5 +391,22 @@ describe("Invite friends · your draft · status bar", () => {
     } finally {
       topInset.top = 0;
     }
+  });
+});
+
+/*
+ * #6058 task 4: the two tabs are a segmented control. Switching ticks
+ * `segmentChange`; the tab already on is silent.
+ */
+describe("Invite friends · tabs tick segmentChange", () => {
+  it("tabs > given the other tab > one tick, and the tab already on is silent", () => {
+    playHaptic.mockClear();
+    renderInvite();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Invite friends" }));
+    expect(playHaptic).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("tab", { name: "My friends" }));
+    expect(playHaptic.mock.calls).toEqual([["segmentChange"]]);
   });
 });

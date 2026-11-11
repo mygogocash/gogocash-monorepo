@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
-import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 import { BrandPagesService } from './brand-pages.service';
 
 function lean<T>(value: T) {
@@ -800,6 +804,37 @@ describe('BrandPagesService', () => {
       const page = await service.get(String(LAZADA), 'TH', HQ_ACCESS);
 
       expect(page.main_link?.offer_id).toBe(String(LAZ_AT));
+    });
+
+    // #6002 review L1: every page read works out Make main link's save, so a
+    // null stored in `program_orders` (which `savedOrderFor` skips) must not
+    // break the read.
+    it('given a null entry in the saved program orders > then the page still loads, reads the TH order and works out Make main link', async () => {
+      brandModel.findById.mockImplementation(() =>
+        lean({
+          ...BRANDS[1],
+          program_orders: [
+            null,
+            {
+              country: 'TH',
+              offer_ids: [LAZ_AT, LAZ_INV],
+              in_use_offer_id: null,
+              set_by: 'ops@gogocash.co',
+              set_at: new Date('2026-10-01T00:00:00.000Z'),
+            },
+          ],
+        }),
+      );
+
+      const page = await service.get(String(LAZADA), 'TH', HQ_ACCESS);
+
+      expect(page.program_order).toMatchObject({ country: 'TH', saved: true });
+      expect(
+        page.programmes.map((p) => [p.offer_id, p.place, p.can_make_main]),
+      ).toEqual([
+        [String(LAZ_AT), 0, true],
+        [String(LAZ_INV), 1, true],
+      ]);
     });
 
     it('given an admin limited to Singapore > then the page names no country outside Singapore', async () => {
@@ -1689,5 +1724,366 @@ describe('BrandPagesService', () => {
         ),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
+  });
+
+  // #2890 slice 3: the page says what this admin's markets let them save, by
+  // the saves' own checks: `can_edit_info` for Brand info and, per programme,
+  // `can_make_main` for Make main link. Each case reads the flag, then makes
+  // the save it stands for: a false flag is a 403 that writes nothing, and a
+  // true flag is a save that goes through.
+  describe('the page and the saves agree on markets (#2890)', () => {
+    const TH_TEAM: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const TH_SG_LEAD: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['th-sg'] },
+      countrySet: ['TH', 'SG'],
+    };
+
+    const CENTRAL = new Types.ObjectId();
+    const C_CPS = new Types.ObjectId();
+    const C_APP = new Types.ObjectId();
+    const UNIQLO = new Types.ObjectId();
+    const U_TH_SG = new Types.ObjectId();
+    const U_TH = new Types.ObjectId();
+    const U_SG = new Types.ObjectId();
+    const KKDAY = new Types.ObjectId();
+    const K_WORLD = new Types.ObjectId();
+    const K_TH = new Types.ObjectId();
+    const WATSONS = new Types.ObjectId();
+    const W_TH = new Types.ObjectId();
+    const W_SG = new Types.ObjectId();
+    const BOOTS = new Types.ObjectId();
+    const B_OLD = new Types.ObjectId();
+    const B_APP = new Types.ObjectId();
+    const B_TH_SG = new Types.ObjectId();
+
+    /** Live, "Partner allows cashback" answered Yes: only markets decide. */
+    const LIVE = { source: 'involve', cashback_allowed: true };
+    const MARKET_OFFERS = [
+      // Central works in Thailand only; its CPS link holds Top Brands.
+      {
+        _id: C_CPS,
+        brand_id: CENTRAL,
+        offer_name: 'Central TH - CPS',
+        countries_iso: ['TH'],
+        extra_store: true,
+        ...LIVE,
+      },
+      {
+        _id: C_APP,
+        brand_id: CENTRAL,
+        offer_name: 'Central TH - App',
+        countries_iso: ['TH'],
+        ...LIVE,
+      },
+      // Uniqlo's main link in Thailand also works in Singapore and holds Top
+      // Brands; Singapore has a main link of its own.
+      {
+        _id: U_TH_SG,
+        brand_id: UNIQLO,
+        offer_name: 'Uniqlo TH and SG - CPS',
+        countries_iso: ['TH', 'SG'],
+        extra_store: true,
+        ...LIVE,
+      },
+      {
+        _id: U_TH,
+        brand_id: UNIQLO,
+        offer_name: 'Uniqlo TH - App',
+        countries_iso: ['TH'],
+        ...LIVE,
+      },
+      {
+        _id: U_SG,
+        brand_id: UNIQLO,
+        offer_name: 'Uniqlo SG - CPS',
+        countries_iso: ['SG'],
+        ...LIVE,
+      },
+      // KKday has a worldwide link beside a Thai one, and no Top Brands.
+      {
+        _id: K_WORLD,
+        brand_id: KKDAY,
+        offer_name: 'KKday Global - CPS',
+        countries_iso: ['INTERNATIONAL'],
+        ...LIVE,
+      },
+      {
+        _id: K_TH,
+        brand_id: KKDAY,
+        offer_name: 'KKday TH - CPS',
+        countries_iso: ['TH'],
+        ...LIVE,
+      },
+      // Watsons has a Thai-only link and a separate Singapore-only link, so
+      // the TH tab shows only the Thai one (#6002 review M1).
+      {
+        _id: W_TH,
+        brand_id: WATSONS,
+        offer_name: 'Watsons TH - CPS',
+        countries_iso: ['TH'],
+        ...LIVE,
+      },
+      {
+        _id: W_SG,
+        brand_id: WATSONS,
+        offer_name: 'Watsons SG - CPS',
+        countries_iso: ['SG'],
+        ...LIVE,
+      },
+      // Boots' Thai order is the old holder (switched off, still in Top
+      // Brands), a Thai link whose taps fail, then a link that also works in
+      // Singapore. That last one is in use, so it is the link that would take
+      // Top Brands after the Thai link is picked (#6002 review M2).
+      {
+        _id: B_OLD,
+        brand_id: BOOTS,
+        offer_name: 'Boots TH - Old',
+        countries_iso: ['TH'],
+        disabled: true,
+        extra_store: true,
+        ...LIVE,
+      },
+      {
+        _id: B_APP,
+        brand_id: BOOTS,
+        offer_name: 'Boots TH - App',
+        countries_iso: ['TH'],
+        consecutive_mint_failures: 10,
+        ...LIVE,
+      },
+      {
+        _id: B_TH_SG,
+        brand_id: BOOTS,
+        offer_name: 'Boots TH and SG - CPS',
+        countries_iso: ['TH', 'SG'],
+        ...LIVE,
+      },
+    ];
+    const MARKET_BRANDS = [
+      { _id: CENTRAL, brand_name: 'Central', brand_slug: 'central' },
+      {
+        _id: UNIQLO,
+        brand_name: 'Uniqlo',
+        brand_slug: 'uniqlo',
+        main_links: [
+          { country: 'TH', offer_id: U_TH_SG, set_by: 'hq' },
+          { country: 'SG', offer_id: U_SG, set_by: 'hq' },
+        ],
+      },
+      { _id: KKDAY, brand_name: 'KKday', brand_slug: 'kkday' },
+      { _id: WATSONS, brand_name: 'Watsons', brand_slug: 'watsons' },
+      {
+        _id: BOOTS,
+        brand_name: 'Boots',
+        brand_slug: 'boots',
+        main_links: [{ country: 'TH', offer_id: B_OLD, set_by: 'hq' }],
+        program_orders: [
+          {
+            country: 'TH',
+            offer_ids: [B_OLD, B_APP, B_TH_SG],
+            in_use_offer_id: B_TH_SG,
+            set_by: 'hq',
+          },
+        ],
+      },
+    ];
+
+    beforeEach(() => {
+      offerModel.find.mockImplementation(
+        (filter: { brand_id?: Types.ObjectId }) =>
+          lean(
+            MARKET_OFFERS.filter(
+              (o) => String(o.brand_id) === String(filter?.brand_id),
+            ),
+          ),
+      );
+      brandModel.findById.mockImplementation((id: string) =>
+        lean(MARKET_BRANDS.find((b) => String(b._id) === String(id)) ?? null),
+      );
+    });
+
+    it.each<[string, AdminGeoAccess, Types.ObjectId]>([
+      [
+        'a Thailand team, on a brand with a link that also works in Singapore',
+        TH_TEAM,
+        UNIQLO,
+      ],
+      ['a Thailand team, on a brand with a worldwide link', TH_TEAM, KKDAY],
+    ])(
+      'given %s > then can_edit_info is false, and the Brand info save is refused with 403 and writes nothing',
+      async (_label, access, brand) => {
+        const page = await service.get(String(brand), 'TH', access);
+
+        const failure = await service
+          .updateInfo(String(brand), 'TH', { name: 'Renamed' }, access, ACTOR)
+          .catch((e: unknown) => e);
+
+        expect(page.can_edit_info).toBe(false);
+        expect(failure).toBeInstanceOf(ForbiddenException);
+        expect((failure as ForbiddenException).message).toBe(
+          ADMIN_GEO_OUT_OF_SCOPE,
+        );
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+        expect(adminService.updateOffer).not.toHaveBeenCalled();
+        expect(activity.append).not.toHaveBeenCalled();
+      },
+    );
+
+    // #6002 review M1: Brand info is written into every link of the brand,
+    // so a Singapore link the TH tab does not show still refuses the save.
+    it('given a Thailand team, on a brand whose Singapore link is not on the TH tab > then can_edit_info is false, and the Brand info save is refused with 403 and writes nothing', async () => {
+      const page = await service.get(String(WATSONS), 'TH', TH_TEAM);
+
+      const failure = await service
+        .updateInfo(String(WATSONS), 'TH', { name: 'Renamed' }, TH_TEAM, ACTOR)
+        .catch((e: unknown) => e);
+
+      expect(page.programmes.map((p) => p.offer_id)).toEqual([String(W_TH)]);
+      expect(page.can_edit_info).toBe(false);
+      expect(failure).toBeInstanceOf(ForbiddenException);
+      expect((failure as ForbiddenException).message).toBe(
+        ADMIN_GEO_OUT_OF_SCOPE,
+      );
+      expect(offerModel.updateMany).not.toHaveBeenCalled();
+      expect(adminService.updateOffer).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, AdminGeoAccess, Types.ObjectId]>([
+      [
+        'a Thailand team, on a brand whose links all work in Thailand only',
+        TH_TEAM,
+        CENTRAL,
+      ],
+      [
+        'a Thailand and Singapore region lead, on the brand with a Singapore link',
+        TH_SG_LEAD,
+        UNIQLO,
+      ],
+      [
+        'a Thailand and Singapore region lead, on the brand with a worldwide link',
+        TH_SG_LEAD,
+        KKDAY,
+      ],
+      ['head office, on the brand with a Singapore link', HQ_ACCESS, UNIQLO],
+    ])(
+      'given %s > then can_edit_info is true, and the Brand info save writes every link of the brand',
+      async (_label, access, brand) => {
+        const page = await service.get(String(brand), 'TH', access);
+
+        await service.updateInfo(
+          String(brand),
+          'TH',
+          { name: 'Renamed' },
+          access,
+          ACTOR,
+        );
+
+        expect(page.can_edit_info).toBe(true);
+        expect(offerModel.updateMany).toHaveBeenCalledTimes(1);
+        const [filter] = offerModel.updateMany.mock.calls[0];
+        expect((filter._id.$in as unknown[]).map(String).sort()).toEqual(
+          MARKET_OFFERS.filter((o) => String(o.brand_id) === String(brand))
+            .map((o) => String(o._id))
+            .sort(),
+        );
+      },
+    );
+
+    it.each<[string, AdminGeoAccess, Types.ObjectId, Types.ObjectId]>([
+      ['a Thailand team picks the worldwide link', TH_TEAM, KKDAY, K_WORLD],
+      [
+        'a Thailand team picks the link that also works in Singapore',
+        TH_TEAM,
+        UNIQLO,
+        U_TH_SG,
+      ],
+      [
+        'a Thailand team picks a Thai link, so Top Brands would leave the link that also works in Singapore',
+        TH_TEAM,
+        UNIQLO,
+        U_TH,
+      ],
+      [
+        'a Thailand team picks a Thai link whose taps fail, so Top Brands would go to the next link in the order, which also works in Singapore',
+        TH_TEAM,
+        BOOTS,
+        B_APP,
+      ],
+    ])(
+      'given %s > then that programme has can_make_main false, and Make main link is refused with 403 and saves or moves nothing',
+      async (_label, access, brand, offer) => {
+        const page = await service.get(String(brand), 'TH', access);
+
+        const failure = await service
+          .setMainLink(String(brand), 'TH', String(offer), access, ACTOR)
+          .catch((e: unknown) => e);
+
+        expect(
+          page.programmes.find((p) => p.offer_id === String(offer))
+            ?.can_make_main,
+        ).toBe(false);
+        expect(failure).toBeInstanceOf(ForbiddenException);
+        expect((failure as ForbiddenException).message).toBe(
+          ADMIN_GEO_OUT_OF_SCOPE,
+        );
+        expect(brandModel.updateOne).not.toHaveBeenCalled();
+        expect(adminService.updateOffer).not.toHaveBeenCalled();
+        expect(activity.append).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each<[string, AdminGeoAccess, Types.ObjectId, Types.ObjectId]>([
+      [
+        'a Thailand team picks a Thai link of a brand in Thailand only, Top Brands moving inside Thailand',
+        TH_TEAM,
+        CENTRAL,
+        C_APP,
+      ],
+      [
+        'a Thailand team picks the Thai link beside the worldwide one',
+        TH_TEAM,
+        KKDAY,
+        K_TH,
+      ],
+      [
+        'a Thailand and Singapore region lead makes the Top Brands pick',
+        TH_SG_LEAD,
+        UNIQLO,
+        U_TH,
+      ],
+      [
+        'a Thailand and Singapore region lead picks the worldwide link',
+        TH_SG_LEAD,
+        KKDAY,
+        K_WORLD,
+      ],
+      ['head office makes the Top Brands pick', HQ_ACCESS, UNIQLO, U_TH],
+    ])(
+      'given %s > then that programme has can_make_main true, and Make main link saves it',
+      async (_label, access, brand, offer) => {
+        const page = await service.get(String(brand), 'TH', access);
+
+        await service.setMainLink(
+          String(brand),
+          'TH',
+          String(offer),
+          access,
+          ACTOR,
+        );
+
+        expect(
+          page.programmes.find((p) => p.offer_id === String(offer))
+            ?.can_make_main,
+        ).toBe(true);
+        expect(brandModel.updateOne).toHaveBeenCalledTimes(1);
+        expect(activity.append).toHaveBeenCalledWith(
+          expect.objectContaining({ action: 'brand.main_link.set' }),
+        );
+      },
+    );
   });
 });

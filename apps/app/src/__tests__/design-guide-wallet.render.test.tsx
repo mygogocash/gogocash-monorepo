@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { VALUE_CHANGED_MIN_GAP_MS } from "@mobile/lib/hapticThrottle";
+
 // designMix.ts reads EXPO_PUBLIC_DESIGN_MIX on use, and only in a dev build.
 vi.hoisted(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "appTextRules,guideWallet";
@@ -108,7 +110,11 @@ describe("Wallet from the design guide (owner approved, 2026-10-08; flow 1 month
     fireEvent.click(screen.getByLabelText("Sep 2026"));
     fireEvent.click(screen.getByText("2026"));
     expect(haptics.moment).toHaveBeenCalledTimes(1);
+    // A second deliberate tap, not part of a burst the tick limit holds back.
+    const later = Date.now() + VALUE_CHANGED_MIN_GAP_MS;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
     fireEvent.click(screen.getByLabelText("All time, every month"));
+    clock.mockRestore();
     expect(haptics.moment.mock.calls).toEqual([["valueChanged"], ["valueChanged"]]);
   });
 

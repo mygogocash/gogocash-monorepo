@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, type ChangeEvent } from "react";
+import type { ChangeEvent } from "react";
 
 import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
 import Dialog from "../ui/Dialog";
+import ErrorLine from "../ui/ErrorLine";
+import { focusLabeled } from "../ui/focusLabeled";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -32,11 +34,23 @@ type Props = {
   onDraftChange: (next: TierDraft) => void;
   /** Our own checks after Save, by field. */
   errors: Partial<Record<TierDraftField, string>>;
-  /** The server's refusal, as it came. */
-  serverError: string | null;
+  /** The save's rejection, or null while it has not failed. */
+  failure: unknown;
   busy: boolean;
+  onRetry: () => void;
+  onReload: () => void;
+  onCheck: () => void;
   onSave: () => void;
   onClose: () => void;
+};
+
+/** The save's body keys, as the API names them, with the label each field wears. */
+const SAVE_FIELDS: Record<string, string> = {
+  name: "Tier name",
+  price: "Price a month",
+  cashback_bonus_percent: "Extra cashback",
+  is_active: "On or off",
+  benefits: "What it gives",
 };
 
 const NUMBER = new Intl.NumberFormat("en-US");
@@ -63,21 +77,17 @@ export default function TierDialog({
   draft,
   onDraftChange,
   errors,
-  serverError,
+  failure,
   busy,
+  onRetry,
+  onReload,
+  onCheck,
   onSave,
   onClose,
 }: Props) {
   function set<K extends keyof TierDraft>(key: K, value: TierDraft[K]) {
     onDraftChange({ ...draft, [key]: value });
   }
-
-  // #5535: the server's words take focus when they appear, so a keyboard or
-  // screen reader user lands on why the save failed, never on the page body.
-  const serverErrorRef = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    if (serverError) serverErrorRef.current?.focus();
-  }, [serverError]);
 
   return (
     <Dialog
@@ -170,16 +180,17 @@ export default function TierDialog({
         </StateBlock>
       </div>
       <Notice tone="rule">{TIER_PRICE_RULE}</Notice>
-      {serverError ? (
-        <p
-          ref={serverErrorRef}
-          tabIndex={-1}
-          role="alert"
-          className="text-ggc-body text-ggc-danger-strong m-0"
-        >
-          {serverError}
-        </p>
-      ) : null}
+      <ErrorLine
+        error={failure}
+        op="write"
+        about="Could not save this tier."
+        fields={SAVE_FIELDS}
+        onFixField={(field) => focusLabeled(SAVE_FIELDS[field] ?? field)}
+        onRetry={onRetry}
+        onReload={onReload}
+        onCheck={onCheck}
+        listHref="/membership"
+      />
     </Dialog>
   );
 }

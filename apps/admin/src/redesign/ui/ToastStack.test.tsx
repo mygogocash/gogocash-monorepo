@@ -1038,7 +1038,7 @@ describe("ToastStack: where and how it is drawn", () => {
     ).toEqual(["bottom-[var(--admin-dock-height,0px)]"]);
   });
 
-  it("no motion at all, so reduced motion has nothing to stop", () => {
+  it("a toast never enters with motion; a button may take the press recipe", () => {
     render(
       <ToastStack
         toasts={[
@@ -1055,9 +1055,22 @@ describe("ToastStack: where and how it is drawn", () => {
     );
     const stack = alerts().parentElement!;
     for (const el of [stack, ...stack.querySelectorAll("*")]) {
-      expect(String(el.getAttribute("class") ?? "")).not.toMatch(
-        /\b(?:transition|animate-|duration-)/,
-      );
+      const tokens = String(el.getAttribute("class") ?? "").split(/\s+/);
+      for (const token of tokens) {
+        expect(token).not.toMatch(/^animate-/);
+        expect(token).not.toMatch(
+          /transition-(?:all|transform|discrete|width|height)/,
+        );
+        if (token.startsWith("duration-")) {
+          expect(token).toBe("duration-ggc-micro");
+        }
+        if (token.startsWith("transition")) {
+          expect(token).toBe("transition-ggc");
+        }
+        if (token.includes("scale-")) {
+          expect(token).toBe("motion-safe:not-disabled:active:scale-[0.98]");
+        }
+      }
     }
   });
 

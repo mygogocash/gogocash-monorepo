@@ -1783,8 +1783,8 @@ test("runMongoTests > the tests fail > returns their exit code, still stops mong
 });
 
 test("runMongoTests > a run in which a test failed > still names a spec file that ran no test, and keeps jest's exit code", async (t) => {
-  // A change that makes a money spec skip, in a run that is red anyway: on
-  // main #5418 and #5419 fail every run with no paths.
+  // A change that makes a money spec skip, in a run that is red anyway (a
+  // spec already failing on main, as #5418 and #5419 did).
   const skipping = "src/rewards/list.mongo.spec.ts";
   const apiDir = writeTree(t, {
     [FIXTURE_SPEC]: "process.env.QA_LOCAL_MONGO_URI;\n",

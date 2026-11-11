@@ -12,12 +12,14 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { opsSearchIdHref } from "@/lib/globalDashboardSearch";
 import {
   LINKED_SEARCH_PARKED_MAX,
   linkedSearchHref,
@@ -26,12 +28,34 @@ import {
 import type { Permission } from "@/lib/rbac";
 
 const push = vi.fn();
+const lookup = vi.hoisted(() => ({ post: vi.fn() }));
+const session = vi.hoisted(() => ({
+  id: "palette-admin" as string | undefined,
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
+}));
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: {
+      user: {
+        id: session.id,
+        name: "Admin",
+        email: "admin@gogocash.co",
+      },
+    },
+  }),
+}));
+vi.mock("@/lib/axios/client", () => ({
+  default: { post: lookup.post },
 }));
 
 import CommandPalette from "./CommandPalette";
 import { visibleFrameSections, type FrameNavSection } from "./frameNav";
+import {
+  readRecentRecords,
+  rememberRecentRecord,
+} from "./recentPaletteRecords";
 
 const ALL = visibleFrameSections(() => true, "superadmin");
 
@@ -122,12 +146,50 @@ function active(): HTMLElement | null {
   return id ? document.getElementById(id) : null;
 }
 
+const ADMIN = "palette-admin";
+const RECORD_ID = "665f1c2e9b1d4a0012345678";
+
+function pageLabels(sections: readonly FrameNavSection[] = ALL): string[] {
+  return sections.flatMap((section) =>
+    section.groups.flatMap((group) => group.items.map((item) => item.label)),
+  );
+}
+
+/** The palette's own live region: the error kit mounts a status region of its own. */
+function statusLine(): HTMLElement {
+  const line = palette().querySelector<HTMLElement>("[data-part='status']");
+  if (!line) throw new Error("the palette's status line is missing");
+  return line;
+}
+
 beforeEach(() => {
+  session.id = ADMIN;
+  localStorage.clear();
   push.mockReset();
+  lookup.post.mockReset();
+  // One `client.post` serves two callers: the recents probe posts `{ q: id }`
+  // with no config, and the typed lookup posts with a signal (its own tests
+  // are in CommandPalette.lookup.test.tsx), so the typed lookup finds nothing
+  // here.
+  lookup.post.mockImplementation(
+    (_path: string, _body: unknown, config?: { signal?: AbortSignal }) =>
+      Promise.resolve({
+        data: config?.signal
+          ? {
+              members: [],
+              membersMore: false,
+              records: [],
+              recordsMore: false,
+              orderNumbersUnavailable: false,
+            }
+          : { members: [{ userId: RECORD_ID }], records: [] },
+      }),
+  );
 });
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
 });
 
 describe("command palette > opening", () => {
@@ -220,7 +282,7 @@ describe("command palette > typing narrows the pages", () => {
 
   it("given typing > then a status line says how many pages match, for a screen reader", async () => {
     const { user } = await openPalette({ canFindRecords: false });
-    const status = within(palette()).getByRole("status");
+    const status = statusLine();
     await user.type(box(), "payouts referral");
     expect(status).toHaveTextContent("1 page matches");
     await user.clear(box());
@@ -414,6 +476,48 @@ describe("command palette > Find linked records stays where it was (#4354)", () 
     ).toHaveAccessibleDescription("Conversions › All conversions");
   });
 
+  it("ID typed, answer arrived, Enter", async () => {
+    const payoutId = "665f0c0ffee00000000000d1";
+    const ownerId = "665f0c0ffee00000000000a1";
+    lookup.post.mockImplementation(
+      (_path: string, _body: unknown, config?: { signal?: AbortSignal }) =>
+        Promise.resolve({
+          data: config?.signal
+            ? {
+                members: [],
+                membersMore: false,
+                records: [
+                  {
+                    kind: "payout",
+                    id: payoutId,
+                    userId: ownerId,
+                    orderNumber: null,
+                    shopName: null,
+                    status: "pending",
+                    market: "TH",
+                    occurredAt: "2026-11-03T12:00:00.000Z",
+                    matchedBy: "record_id",
+                  },
+                ],
+                recordsMore: false,
+                orderNumbersUnavailable: false,
+              }
+            : { members: [{ userId: RECORD_ID }], records: [] },
+        }),
+    );
+    const { user } = await openPalette();
+    await user.type(box(), payoutId);
+    await waitFor(() => {
+      expect(optionNames()).toContain(payoutId);
+    });
+    expect(active()).toHaveAccessibleName(
+      `Find linked records for “${payoutId}”`,
+    );
+    await user.keyboard("{Enter}");
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith(`/ops-search?q=${payoutId}`);
+  });
+
   it("given an admin who cannot open Find linked records > then an ID matches nothing and Enter opens nothing", async () => {
     const { user } = await openPalette({ canFindRecords: false });
     await user.type(box(), "ORD-123456");
@@ -422,3 +526,92 @@ describe("command palette > Find linked records stays where it was (#4354)", () 
     expect(push).not.toHaveBeenCalled();
   });
 });
+
+describe("command palette > recent records (#5796 slice 3)", () => {
+  it("given stored record ids and an empty query > then Recent lists those ids ahead of the pages", async () => {
+    rememberRecentRecord(ADMIN, RECORD_ID);
+    await openPalette();
+    expect(within(palette()).getByText("Recent")).toBeTruthy();
+    expect(optionNames()).toEqual([RECORD_ID, ...pageLabels()]);
+  });
+
+  it("given a typed query > then Recent is hidden", async () => {
+    rememberRecentRecord(ADMIN, RECORD_ID);
+    const { user } = await openPalette();
+    await user.type(box(), "fee");
+    expect(within(palette()).queryByText("Recent")).toBeNull();
+    expect(optionNames()).not.toContain(RECORD_ID);
+  });
+
+  it("given Enter on a recent record > then that record opens", async () => {
+    rememberRecentRecord(ADMIN, RECORD_ID);
+    const { user } = await openPalette();
+    expect(optionNames()[0]).toBe(RECORD_ID);
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith(opsSearchIdHref(RECORD_ID));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("given Enter on Find linked records for an id > then that id is stored, and an email is not", async () => {
+    const { user } = await openPalette();
+    await user.type(box(), RECORD_ID);
+    await user.keyboard("{Enter}");
+    expect(readRecentRecords(ADMIN)).toEqual([RECORD_ID]);
+    expect(storedPaletteText()).not.toContain("ada@example.com");
+
+    push.mockReset();
+    await user.click(screen.getByRole("button", { name: "Open palette" }));
+    await user.type(box(), "ada@example.com");
+    await user.keyboard("{Enter}");
+    expect(readRecentRecords(ADMIN)).toEqual([RECORD_ID]);
+    expect(storedPaletteText()).not.toContain("ada@example.com");
+  });
+
+  it("given a recent record the admin can no longer open > then it leaves the list and the palette stays open", async () => {
+    rememberRecentRecord(ADMIN, RECORD_ID);
+    lookup.post.mockRejectedValueOnce({ status: 404 });
+    const { user } = await openPalette();
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This record is no longer available.",
+      );
+    });
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(readRecentRecords(ADMIN)).toEqual([]);
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("given a recent record the server refuses > then the server's words show, with no Try again, and the id is dropped", async () => {
+    rememberRecentRecord(ADMIN, RECORD_ID);
+    lookup.post.mockRejectedValueOnce({
+      status: 403,
+      message: "Outside your markets.",
+    });
+    const { user } = await openPalette();
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Outside your markets.",
+      );
+    });
+    expect(screen.getByRole("alert").textContent).not.toMatch(/try again/i);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+    expect(readRecentRecords(ADMIN)).toEqual([]);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+function storedPaletteText(): string {
+  const parts: string[] = [];
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index) ?? "";
+    parts.push(`${key}=${localStorage.getItem(key) ?? ""}`);
+  }
+  return parts.join("\n");
+}

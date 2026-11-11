@@ -1151,6 +1151,7 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
       "beta.invite",
       "admin.invite",
       "admin.password_reset",
+      "admin.problem_report",
     ]);
     expect(body.ops_alert_count).toBe(38);
   });

@@ -357,3 +357,54 @@ describe("Account Settings look A · page", () => {
     expect(scheduled.onKeep).toHaveBeenCalledTimes(1);
   });
 });
+
+/*
+ * #6058 task 4: every picker on the page ticks `segmentChange` when the choice
+ * really changes, and the option already on stays silent. A sheet opening is
+ * silent too: only the pick is felt.
+ */
+describe("Account Settings · pickers tick segmentChange", () => {
+  /** A pick closes its sheet, so each pick opens the row again first. */
+  function pick(row: string, sheetId: string, option: string) {
+    fireEvent.click(screen.getByRole("button", { name: row }));
+    fireEvent.click(within(screen.getByTestId(sheetId)).getByRole("radio", { name: option }));
+  }
+
+  it("display > given a different look > one tick, and the look already on is silent", () => {
+    events.length = 0;
+    render(createElement(SettingsGuide, props({ look: { onPick: vi.fn(), value: "light" } })));
+    fireEvent.click(screen.getByRole("radio", { name: "Light" }));
+    expect(events).toEqual([]);
+    fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    expect(events).toEqual(["haptic:segmentChange"]);
+  });
+
+  it("language > given the sheet opened then a pick > opening is silent, the language already on is silent, another ticks once", () => {
+    events.length = 0;
+    render(createElement(SettingsGuide, props({ language: { onPick: vi.fn(), picked: "th", value: "ไทย" } })));
+    fireEvent.click(screen.getByRole("button", { name: "Language" }));
+    expect(events).toEqual([]);
+    fireEvent.click(within(screen.getByTestId("settings-guide-language-sheet")).getByRole("radio", { name: "ไทย" }));
+    expect(events).toEqual([]);
+    pick("Language", "settings-guide-language-sheet", "English");
+    expect(events).toEqual(["haptic:segmentChange"]);
+  });
+
+  it("country > given the country already on then another > only the other ticks", () => {
+    events.length = 0;
+    render(createElement(SettingsGuide, props()));
+    pick("Country", "settings-guide-country-sheet", "Thailand");
+    expect(events).toEqual([]);
+    pick("Country", "settings-guide-country-sheet", "Vietnam");
+    expect(events).toEqual(["haptic:segmentChange"]);
+  });
+
+  it("navigation bar > given the density already on then another > only the other ticks", () => {
+    events.length = 0;
+    render(createElement(SettingsGuide, props()));
+    pick("Navigation bar", "settings-guide-navigation-sheet", "Country default");
+    expect(events).toEqual([]);
+    pick("Navigation bar", "settings-guide-navigation-sheet", "5 tabs");
+    expect(events).toEqual(["haptic:segmentChange"]);
+  });
+});

@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { Text } from "@mobile/theme/AppText";
 import { elevationCss } from "@mobile/theme/elevation";
 import { Check } from "@mobile/theme/icons";
@@ -33,8 +34,10 @@ import { AuthDecorative } from "./authV2Parts";
  * Country picker as a bottom sheet (modelled on the v2 SortSheet: radius 24
  * at the top, a 36x4 grabber, 52dp rows). Motion: spring.sheet in, a quick
  * timing out; Reduce Motion snaps both. Android back (onRequestClose) and a
- * tap on the scrim close it. No haptic: the sign-in flow keeps its existing
- * haptics as the only ones.
+ * tap on the scrim close it. Haptics (#6058): a row that changes the choice
+ * ticks `segmentChange` like every other picker. This sheet was silent before,
+ * so that the sign-in flow kept its own haptics as the only ones. Opening and
+ * closing the sheet stay silent.
  *
  * `panelRef` is the screen's existing country-menu ref. On web the screen
  * closes the menu on any pointerdown outside that node (and on Escape), so
@@ -188,7 +191,11 @@ export function AuthCountrySheetV2({
                       {...(Platform.OS === "web" ? ({ "aria-checked": selected } as const) : null)}
                       disabled={disabled}
                       key={country.code}
-                      onPress={() => onSelect(country)}
+                      onPress={() => {
+                        // Only a real change ticks: the country already in use changes nothing.
+                        if (!selected) playHaptic("segmentChange");
+                        onSelect(country);
+                      }}
                       style={[styles.row, disabled ? styles.dimmed : null]}
                       testID={`auth-v2-country-option-${country.code}`}
                     >

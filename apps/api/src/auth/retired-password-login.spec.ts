@@ -1,5 +1,6 @@
 import {
   currentPasswordLoginOf,
+  mainLoginHiddenByProvider,
   oldPasswordLoginsOf,
   passwordSignInRetired,
 } from './retired-password-login';
@@ -222,5 +223,69 @@ describe('currentPasswordLoginOf (#3664)', () => {
         provider: 'password',
       }),
     ).toBe('pw-c');
+  });
+});
+
+// #5169: MiniPay, LINE, Telegram and email-code sign-ins find an account some
+// other way than through its main Firebase login, so on an account that
+// already had one they only fill a blank `provider` (MiniPay used to
+// overwrite it). Such a value says nothing about what the main login is: it
+// may still be a password login, and an email change retires it.
+describe('mainLoginHiddenByProvider (#5169)', () => {
+  it.each(['minipay', 'line', 'telegram', 'email'])(
+    'is true for a real Firebase main login whose provider is %s',
+    (provider) => {
+      expect(
+        mainLoginHiddenByProvider({ id_firebase: 'pw-signup', provider }),
+      ).toBe(true);
+    },
+  );
+
+  it('reads the provider and the login trimmed, with the provider in any case', () => {
+    expect(
+      mainLoginHiddenByProvider({
+        id_firebase: ' pw-signup ',
+        provider: ' MiniPay ',
+      }),
+    ).toBe(true);
+  });
+
+  it.each(['password', 'google.com', 'facebook.com', 'apple.com', 'phone'])(
+    'is false when a sign-in through the main login writes the provider (%s)',
+    (provider) => {
+      expect(
+        mainLoginHiddenByProvider({ id_firebase: 'pw-signup', provider }),
+      ).toBe(false);
+    },
+  );
+
+  it.each([
+    ['minipay', `minipay:0x${'a'.repeat(40)}`],
+    ['line', 'line_U1234'],
+    ['telegram', 'telegram_42'],
+    ['email', 'email_abc'],
+    ['minipay', 'deleted:abc'],
+    // Padded: only the trimmed value starts with the stand-in prefix.
+    ['email', '  email_abc  '],
+    ['minipay', '  deleted:abc  '],
+    ['minipay', ''],
+    ['minipay', undefined],
+    ['minipay', 42],
+  ])(
+    'is false when the main login is no Firebase login (provider %s, id_firebase %s)',
+    (provider, id_firebase) => {
+      expect(mainLoginHiddenByProvider({ id_firebase, provider })).toBe(false);
+    },
+  );
+
+  it('is false for no recorded provider, a provider that is not text, and no account', () => {
+    for (const provider of [undefined, null, '', '   ', 42, ['minipay']]) {
+      expect(
+        mainLoginHiddenByProvider({ id_firebase: 'pw-signup', provider }),
+      ).toBe(false);
+    }
+    expect(mainLoginHiddenByProvider({})).toBe(false);
+    expect(mainLoginHiddenByProvider(null)).toBe(false);
+    expect(mainLoginHiddenByProvider(undefined)).toBe(false);
   });
 });

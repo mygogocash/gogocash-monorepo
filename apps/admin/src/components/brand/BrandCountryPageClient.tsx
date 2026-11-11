@@ -143,7 +143,10 @@ export default function BrandCountryPageClient({
               key={JSON.stringify(page.info)}
               page={page}
               onSave={saveInfo}
-              canEdit={canEditBrandPage}
+              // #2890: the role, then this admin's markets as the API decides
+              // them (`can_edit_info`); an older API without it keeps the role.
+              canEdit={canEditBrandPage && page.can_edit_info !== false}
+              outsideMarkets={canEditBrandPage && page.can_edit_info === false}
             />
             <ProgrammesCard
               page={page}

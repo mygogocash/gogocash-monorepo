@@ -3,6 +3,33 @@
 // (the previous manual `expect.extend(matchers)` only registered them at
 // runtime, leaving 85 TS2339s across the test suites).
 import "@testing-library/jest-dom/vitest";
+import { vi } from "vitest";
+
+// Send to Super Admin (#5710 E7): opening "Report this problem" asks the server
+// whether an address is set. A test that opens the panel must never reach a
+// network: happy-dom would try http://localhost:3000, print ECONNREFUSED, and a
+// reply that landed late made a test depend on timing (a pending request is
+// shared between tests). So every test gets the four routes stubbed, the
+// availability read answering "no address set", which is also what a new
+// database says. A test that needs another answer mocks the module itself
+// (ReportProblem.send.test.tsx, ProblemReportEmailCard.test.tsx) and the test of
+// the module itself un-mocks it (problemReportsApi.test.ts). The E3 test "sends
+// nothing" pins that this stub is in place.
+vi.mock("@/lib/problemReportsApi", () => ({
+  fetchProblemReportAvailability: vi.fn(async () => ({ available: false })),
+  fetchProblemReportEmail: vi.fn(async () => ({
+    email: null,
+    updated_at: null,
+  })),
+  saveProblemReportEmail: vi.fn(async (email: string | null) => ({
+    email,
+    updated_at: null,
+  })),
+  postProblemReport: vi.fn(async () => ({
+    ok: true,
+    report_id: "000000000000000000000000",
+  })),
+}));
 
 // Web Storage polyfill for the test realm. happy-dom DOES implement
 // localStorage/sessionStorage, but vitest never copies them onto the test

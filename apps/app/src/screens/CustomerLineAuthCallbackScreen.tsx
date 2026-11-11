@@ -16,7 +16,7 @@ import {
   resumeLineLogin,
 } from "@mobile/auth/lineLogin";
 import {
-  consumePendingAgeAttestation,
+  clearPendingConsent,
   peekPendingAgeAttestation,
 } from "@mobile/auth/pendingAgeAttestation";
 import {
@@ -142,6 +142,10 @@ export function CustomerLineAuthCallbackScreen() {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LineCallbackState>("pending");
   const completionRef = useRef<Promise<void> | null>(null);
+  // #6093: whether the member ticked the age box before leaving for LINE, read
+  // from the pending flag once, on the first attempt. Every end of an attempt
+  // drops that flag, so a "Try again" sends this value: storage no longer holds it.
+  const ageAttestedRef = useRef<boolean | null>(null);
   // #4417 s3d-2: this page's own "Confirm it's you" sheet, for a link the
   // server asks to confirm. The latest requester is used.
   const stepUp = useAddSignInStepUp();
@@ -171,7 +175,11 @@ export function CustomerLineAuthCallbackScreen() {
         ? completeLineLink(getMobileEnv().apiUrl, (request) =>
             requestProofRef.current(request),
           )
-        : completeLineCallback(getMobileEnv().apiUrl, registrationTermsEvidence));
+        : completeLineCallback(
+            getMobileEnv().apiUrl,
+            (ageAttestedRef.current ??= peekPendingAgeAttestation()),
+            registrationTermsEvidence,
+          ));
     completionRef.current = completion;
 
     void completion.then(
@@ -277,43 +285,60 @@ export function CustomerLineAuthCallbackScreen() {
   );
 }
 
+/**
+ * Sign-in path: trade the LINE credential for a GoGoCash session.
+ *
+ * The pending age and privacy flags only exist to cross the redirect to LINE
+ * (#1009), and this page is where that trip ends. Nothing here starts another
+ * redirect (`resumeLineLogin` never calls `liff.login()`), so every way out of
+ * this function is the end of the attempt and drops both flags; left set, they
+ * pre-tick the boxes for the next person to open sign-in in this tab (#6093).
+ * A reload in the middle never reaches the `finally`, so the flags survive it.
+ * A retry runs after they are gone, so the attestation arrives as `ageAttested`,
+ * read by the screen before the first attempt.
+ */
 async function completeLineCallback(
   apiUrl: string,
+  ageAttested: boolean,
   termsEvidence?: RegistrationTermsEvidence,
 ): Promise<void> {
-  const intentGeneration = captureMobileAuthIntent();
-  const { accessToken, profile } = await resumeLineLogin();
-  const ageAttested = peekPendingAgeAttestation();
-  // Web LINE login finishes here, not on the auth screen: `requestLineLogin()`
-  // navigated the document away, so the pending referral has to be re-read from
-  // storage on the way back or the whole web LINE route credits nobody.
-  const referralId = (await peekPendingReferralId()) ?? undefined;
-  const session = await exchangeLineAuth({
-    accessToken,
-    ...(ageAttested ? { ageAttested: true, termsEvidence } : {}),
-    apiUrl,
-    profile,
-    referralId,
-  });
-  consumePendingAgeAttestation();
-  if (referralId && session.is_new_user === true) {
-    await consumePendingReferralId();
-  }
-  // Prefer LINE profile fields when the API user row is still sparse.
-  if (!session.username && profile.displayName) {
-    session.username = profile.displayName;
-  }
-  if (!session.avatar_url && profile.pictureUrl) {
-    session.avatar_url = profile.pictureUrl;
-  }
-  await runMobileAuthTransition(async (transitionLease) => {
-    if (!isMobileAuthIntentCurrent(intentGeneration)) {
-      throw new Error("A newer authentication action superseded this callback.");
+  try {
+    const intentGeneration = captureMobileAuthIntent();
+    const { accessToken, profile } = await resumeLineLogin();
+    // Web LINE login finishes here, not on the auth screen: `requestLineLogin()`
+    // navigated the document away, so the pending referral has to be re-read from
+    // storage on the way back or the whole web LINE route credits nobody.
+    const referralId = (await peekPendingReferralId()) ?? undefined;
+    const session = await exchangeLineAuth({
+      accessToken,
+      ...(ageAttested ? { ageAttested: true, termsEvidence } : {}),
+      apiUrl,
+      profile,
+      referralId,
+    });
+    if (referralId && session.is_new_user === true) {
+      await consumePendingReferralId();
     }
-    if (!(await persistMobileSessionIfEmpty(session, transitionLease))) {
-      throw new Error("A newer signed-in session already owns this device.");
+    // Prefer LINE profile fields when the API user row is still sparse.
+    if (!session.username && profile.displayName) {
+      session.username = profile.displayName;
     }
-  });
+    if (!session.avatar_url && profile.pictureUrl) {
+      session.avatar_url = profile.pictureUrl;
+    }
+    await runMobileAuthTransition(async (transitionLease) => {
+      if (!isMobileAuthIntentCurrent(intentGeneration)) {
+        throw new Error(
+          "A newer authentication action superseded this callback.",
+        );
+      }
+      if (!(await persistMobileSessionIfEmpty(session, transitionLease))) {
+        throw new Error("A newer signed-in session already owns this device.");
+      }
+    });
+  } finally {
+    clearPendingConsent();
+  }
 }
 
 /**
