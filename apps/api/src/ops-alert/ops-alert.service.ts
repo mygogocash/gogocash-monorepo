@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -7,6 +7,8 @@ import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { EmailService } from 'src/email/email.service';
 import { emailFailureKind } from 'src/email/email-delivery-error';
+import { NotificationSkipCounterService } from 'src/notification/notification-skip-counter.service';
+import type { AdminV2EmailSkipReason } from '@gogocash/contracts';
 import {
   OPS_ALERT_EVENT_CATALOG,
   renderOpsAlertEvent,
@@ -86,8 +88,58 @@ export class OpsAlertService {
     private readonly branded: BrandedEmailRenderer,
     private readonly recipients: OpsAlertRecipientsService,
     config: ConfigService,
+    /**
+     * #5813: counts the alerts this service skips. Optional so a module that
+     * provides this service without it still boots and sends exactly as
+     * before (a missing provider is UnknownDependenciesException, a failed
+     * health check); `ops-alert.module.spec.ts` pins that `OpsAlertModule`
+     * does provide it.
+     */
+    @Optional()
+    private readonly skipCounter?: NotificationSkipCounterService,
   ) {
     this.recipient = (config.get<string>('env.OPS_ALERT_EMAIL') ?? '').trim();
+  }
+
+  /**
+   * #5813: counts one skip decision (always under email, the only channel ops
+   * alerts use) and moves on. Bookkeeping, never a gate: started and NOT
+   * awaited, so a slow or failing counter can neither change the alert's
+   * result nor delay it. `record` never throws and returns nothing; this
+   * wrapper is the second guard, for a counter that ever does (it also catches
+   * a rejected promise). Only the catalog key, the channel and the reason go
+   * in and reach the log: never the mailbox, an occurrence or the error text.
+   */
+  private noteSkip(
+    event: OpsAlertEventKey,
+    reason: AdminV2EmailSkipReason,
+  ): void {
+    const counter = this.skipCounter;
+    if (!counter) return;
+    try {
+      const returned: unknown = counter.record({
+        event_key: event,
+        channel: 'email',
+        reason,
+      });
+      void Promise.resolve(returned).catch((error: unknown) =>
+        this.logSkipCountFailure(event, reason, error),
+      );
+    } catch (error) {
+      this.logSkipCountFailure(event, reason, error);
+    }
+  }
+
+  private logSkipCountFailure(
+    event: OpsAlertEventKey,
+    reason: AdminV2EmailSkipReason,
+    error: unknown,
+  ): void {
+    this.logger.error(
+      `Skip count not recorded for ops alert ${event} (email, ${reason}): ${
+        error instanceof Error ? error.name : 'unknown error'
+      }`,
+    );
   }
 
   async dispatch(input: OpsAlertInput): Promise<OpsAlertResult> {
@@ -118,6 +170,7 @@ export class OpsAlertService {
       this.logger.warn(
         `OPS_ALERT_EMAIL is not a usable address; skipping ops alert ${input.event}.`,
       );
+      this.noteSkip(input.event, 'not_configured');
       return { status: 'skipped_not_configured' };
     }
 
@@ -145,6 +198,7 @@ export class OpsAlertService {
       });
     } catch (err) {
       if (isDuplicateKeyError(err)) {
+        this.noteSkip(input.event, 'duplicate');
         return { status: 'skipped_duplicate' };
       }
       throw err;

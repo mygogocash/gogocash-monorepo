@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { AdminV2EmailCountRow } from "@gogocash/contracts";
+import {
+  ADMIN_V2_EMAIL_SKIP_REASONS,
+  type AdminV2EmailCountRow,
+} from "@gogocash/contracts";
 
 import {
+  SKIP_REASONS,
   cellWords,
   countTable,
   failureKindWord,
+  skipReasonWord,
+  skipsNote,
   windowWords,
 } from "./emailCountsModel";
 
@@ -67,6 +73,7 @@ describe("countTable (#5723 slice 2.3)", () => {
       failedByKind: [{ kind: "network", count: 1 }],
       noOutcome: 2,
       lastSentAt: "2026-11-05T05:00:00.000Z",
+      skippedByReason: [],
     });
     expect(rows[0].cells.line).toBeUndefined();
     // The newest send by email, push or LINE; the Activity row is not a send.
@@ -151,6 +158,7 @@ describe("countTable (#5723 slice 2.3)", () => {
       failedByKind: [],
       noOutcome: 0,
       lastSentAt: null,
+      skippedByReason: [],
     });
     expect(countTable(undefined, EVENTS)).toEqual({
       rows: [],
@@ -171,11 +179,13 @@ describe("cellWords (#5723 slice 2.3)", () => {
         ],
         noOutcome: 1,
         lastSentAt: null,
+        skippedByReason: [],
       }),
     ).toEqual({
       sent: "1,290 sent",
       failed: "3 failed: 2 rate limited, 1 reason not recorded",
       noOutcome: "1 with no outcome yet",
+      skipped: null,
     });
   });
 
@@ -187,8 +197,14 @@ describe("cellWords (#5723 slice 2.3)", () => {
         failedByKind: [],
         noOutcome: 0,
         lastSentAt: null,
+        skippedByReason: [],
       }),
-    ).toEqual({ sent: "0 sent", failed: null, noOutcome: null });
+    ).toEqual({
+      sent: "0 sent",
+      failed: null,
+      noOutcome: null,
+      skipped: null,
+    });
   });
 
   it("words every provider error kind, and an unknown one by its own name", () => {
@@ -211,6 +227,200 @@ describe("windowWords (#5723 slice 2.3)", () => {
     expect(windowWords(undefined)).toBe("The last 30 days, Bangkok time.");
     expect(windowWords({ from: "nope" })).toBe(
       "The last 30 days, Bangkok time.",
+    );
+  });
+});
+
+/** #5813: skips by reason, from the server's skip counter. */
+describe("skips by reason (#5813)", () => {
+  it("words every reason the contract lists, and an unknown one by its own name", () => {
+    expect(
+      ADMIN_V2_EMAIL_SKIP_REASONS.map((reason) => skipReasonWord(reason)),
+    ).toEqual([
+      "opted out",
+      "no verified email",
+      "unknown member",
+      "address marked undeliverable",
+      "a repeat of a send",
+      "not in the push rollout",
+      "no LINE account linked",
+      "channel switched off",
+      "no ops mailbox set",
+    ]);
+    // A newer server may count a reason this page does not know yet.
+    expect(skipReasonWord("brand_new_reason")).toBe("brand new reason");
+  });
+
+  it("draws the waiting preview from the same list, one capitalised phrase per reason, in the contract's order", () => {
+    expect(SKIP_REASONS).toEqual([
+      "Opted out",
+      "No verified email",
+      "Unknown member",
+      "Address marked undeliverable",
+      "A repeat of a send",
+      "Not in the push rollout",
+      "No LINE account linked",
+      "Channel switched off",
+      "No ops mailbox set",
+    ]);
+  });
+
+  it("reads skipped_by_reason into each cell: zero, one or many, in the server's order", () => {
+    const table = countTable(
+      {
+        rows: [
+          row("member", "withdrawal.paid", "email", {
+            skipped_by_reason: [
+              { reason: "opted_out", count: 1204 },
+              { reason: "duplicate", count: 4 },
+            ],
+          }),
+          row("member", "withdrawal.paid", "push", { skipped_by_reason: [] }),
+          row("member", "withdrawal.paid", "line"),
+        ],
+      },
+      EVENTS,
+    );
+    const [only] = table.rows;
+    expect(only.cells.email?.skippedByReason).toEqual([
+      { reason: "opted_out", count: 1204 },
+      { reason: "duplicate", count: 4 },
+    ]);
+    expect(only.cells.push?.skippedByReason).toEqual([]);
+    // A server that does not count skips sends no field: absent is empty here,
+    // and the page asks `skips_recorded` before it says anything about skips.
+    expect(only.cells.line?.skippedByReason).toEqual([]);
+  });
+
+  it("reads broken skip entries as nothing: no reason, no count, a count that is not a positive number", () => {
+    const table = countTable(
+      {
+        rows: [
+          {
+            ...row("member", "withdrawal.paid", "email"),
+            skipped_by_reason: [
+              { reason: "opted_out", count: 3 },
+              { reason: "duplicate" },
+              { count: 5 },
+              { reason: "no_verified_email", count: -2 },
+              { reason: "unknown_user", count: "7" },
+              null,
+              "opted_out",
+            ],
+          } as never,
+          {
+            ...row("member", "withdrawal.paid", "push"),
+            skipped_by_reason: "lots",
+          } as never,
+        ],
+      },
+      EVENTS,
+    );
+    expect(table.rows[0].cells.email?.skippedByReason).toEqual([
+      { reason: "opted_out", count: 3 },
+    ]);
+    expect(table.rows[0].cells.push?.skippedByReason).toEqual([]);
+  });
+
+  it("keeps an ops alert that sent nothing but has skips in the table: a skip is not quiet", () => {
+    const table = countTable(
+      {
+        rows: [
+          row("ops", "ops.daily.report", "email"),
+          row("ops", "ops.fx.rate_fetch_failed", "email", {
+            skipped_by_reason: [{ reason: "not_configured", count: 12 }],
+          }),
+        ],
+      },
+      EVENTS,
+    );
+    expect(table.rows.map((r) => r.key)).toEqual(["ops.fx.rate_fetch_failed"]);
+    expect(table.quietOpsKinds).toBe(1);
+  });
+
+  it("says skipped with a total and each reason, most first as the server sends them", () => {
+    expect(
+      cellWords({
+        sent: 5,
+        failed: 0,
+        failedByKind: [],
+        noOutcome: 0,
+        lastSentAt: null,
+        skippedByReason: [
+          { reason: "opted_out", count: 1204 },
+          { reason: "no_verified_email", count: 46 },
+          { reason: "duplicate", count: 4 },
+        ],
+      }).skipped,
+    ).toBe(
+      "1,254 skipped: 1,204 opted out, 46 no verified email, 4 a repeat of a send",
+    );
+    expect(
+      cellWords({
+        sent: 0,
+        failed: 0,
+        failedByKind: [],
+        noOutcome: 0,
+        lastSentAt: null,
+        skippedByReason: [{ reason: "brand_new_reason" as never, count: 2 }],
+      }).skipped,
+    ).toBe("2 skipped: 2 brand new reason");
+  });
+});
+
+describe("skipsNote (#5813)", () => {
+  const window = {
+    days: 30 as const,
+    // Bangkok 00:00 on 9 Oct 2026.
+    from: "2026-10-08T17:00:00.000Z",
+    to: "2026-11-07T02:30:00.000Z",
+    time_zone: "Asia/Bangkok" as const,
+  };
+  const note = (extra: Record<string, unknown>) =>
+    skipsNote({ window, skips_recorded: true, ...extra } as never);
+
+  it("says nothing while the server does not count skips: the waiting block speaks then", () => {
+    expect(skipsNote({ window, skips_recorded: false })).toBeNull();
+    expect(skipsNote(undefined)).toBeNull();
+  });
+
+  it("says no skip was counted when the counter is set up and has none in the window", () => {
+    expect(note({ skips_since: null })).toBe(
+      "No skipped sends have been counted in these 30 days.",
+    );
+  });
+
+  it("says nothing when skips are counted from the window's first Bangkok day, or earlier", () => {
+    expect(note({ skips_since: "2026-10-09" })).toBeNull();
+    expect(note({ skips_since: "2026-10-01" })).toBeNull();
+  });
+
+  it("names the first counted day, on the Bangkok clock, when it is after the window's first day", () => {
+    expect(note({ skips_since: "2026-11-02" })).toBe(
+      "Skips are counted from 02/11/2026, Bangkok time. Earlier days show none.",
+    );
+    // The day is the server's own Bangkok date, written as it is: no viewer
+    // zone can move it.
+    expect(note({ skips_since: "2026-12-31" })).toBe(
+      "Skips are counted from 31/12/2026, Bangkok time. Earlier days show none.",
+    );
+  });
+
+  it("says nothing it cannot back: no field (an older server), or a day that is not YYYY-MM-DD", () => {
+    expect(note({})).toBeNull();
+    expect(note({ skips_since: "11/02/2026" })).toBeNull();
+    expect(note({ skips_since: 20261102 })).toBeNull();
+  });
+
+  it("still names the first counted day when the window's start is unreadable", () => {
+    expect(
+      skipsNote({
+        window: { ...window, from: "not a date" },
+        skips_recorded: true,
+        skips_since: "2026-11-02",
+      } as never),
+    ).toBe(
+      "Skips are counted from 02/11/2026, Bangkok time. Earlier days show none.",
     );
   });
 });
