@@ -64,6 +64,12 @@ counts as an access.
 A failed audit write fails the GET — a privileged read cannot succeed without
 its forensic record.
 
+A read whose client has already hung up is not an access (#6128). The command
+palette's lookup (`admin_lookup.viewed`) aborts the requests an admin types
+past; when the connection is gone by the time the results are ready, the API
+writes no row and answers no member. A `delivered: false` row was rejected: a
+subject lookup would still list the members of an answer nobody saw.
+
 ## Quest task activity purge (account deletion)
 
 `quest_task_activities` stores only HMAC `actor_key` values — never raw user

@@ -4,7 +4,9 @@ import { Reflector } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import type { Request } from 'express';
+import http, { type Server } from 'http';
 import { Types } from 'mongoose';
+import type { AddressInfo, Socket } from 'net';
 import request from 'supertest';
 
 import {
@@ -85,7 +87,13 @@ const signedIn = {
   },
 };
 
-function fakeModel(rows: { value: Record<string, unknown>[] }) {
+type Rows = {
+  value: Record<string, unknown>[];
+  /** When set, the read waits for it, so a test can drop the client mid-lookup. */
+  gate?: Promise<void>;
+};
+
+function fakeModel(rows: Rows) {
   const filters: unknown[] = [];
   const model = {
     find: jest.fn((filter: unknown) => {
@@ -97,7 +105,10 @@ function fakeModel(rows: { value: Record<string, unknown>[] }) {
         maxTimeMS: () => query,
         hint: () => query,
         lean: () => query,
-        exec: async () => rows.value,
+        exec: async () => {
+          await rows.gate;
+          return rows.value;
+        },
       };
       return query;
     }),
@@ -106,7 +117,7 @@ function fakeModel(rows: { value: Record<string, unknown>[] }) {
 }
 
 async function makeApp() {
-  const users = { value: [] as Record<string, unknown>[] };
+  const users: Rows = { value: [] };
   const withdraws = { value: [] as Record<string, unknown>[] };
   const empty = { value: [] as Record<string, unknown>[] };
   const userModel = fakeModel(users);
@@ -168,6 +179,7 @@ async function makeApp() {
     appendRead,
     reset() {
       users.value = [];
+      users.gate = undefined;
       withdraws.value = [];
       userModel.filters.length = 0;
       for (const m of [userModel, conversionModel, withdrawModel, claimModel]) {
@@ -203,6 +215,18 @@ afterAll(() => {
     else process.env[key] = value;
   }
 });
+
+async function waitFor(done: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 200 && !done(); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  expect(done()).toBe(true);
+}
+
+/** Lets the controller run on past the read (its awaits, then the reply). */
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 50));
+}
 
 function post(h: Harness, body: unknown, headers: Record<string, string> = {}) {
   let call = request(h.app.getHttpServer()).post(ADMIN_V2_LOOKUP_PATH);
@@ -407,6 +431,73 @@ describe('POST /admin/lookup on the wire (#5796)', () => {
     const response = await post(h, { q: 'somchai' });
     expect(response.status).toBe(500);
     expect(JSON.stringify(response.body)).not.toContain(SOMCHAI_ID);
+  });
+
+  describe('a lookup the admin typed past (#6128)', () => {
+    function hold(): { gate: Promise<void>; release: () => void } {
+      let release = () => undefined as void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { gate, release };
+    }
+
+    it('logs the members of a lookup that is delivered, after a slow read', async () => {
+      h.users.value = [SOMCHAI_DOC];
+      const read = hold();
+      h.users.gate = read.gate;
+      const pending = post(h, { q: 'somchai' }).then((r) => r);
+      await waitFor(() => h.userModel.find.mock.calls.length > 0);
+      read.release();
+      const response = await pending;
+      expect(response.status).toBe(200);
+      expect(response.body.members).toEqual([
+        expect.objectContaining({ userId: SOMCHAI_ID }),
+      ]);
+      expect(h.appendRead).toHaveBeenCalledTimes(1);
+      expect(h.appendRead.mock.calls[0][0].metadata.subject_ids).toEqual([
+        SOMCHAI_ID,
+      ]);
+    });
+
+    it('writes no viewed row naming members for a lookup whose client hung up before the answer', async () => {
+      h.users.value = [SOMCHAI_DOC];
+      const read = hold();
+      h.users.gate = read.gate;
+      const server = h.app.getHttpServer() as Server;
+      if (!server.listening) {
+        await new Promise<void>((resolve) =>
+          server.listen(0, '127.0.0.1', resolve),
+        );
+      }
+      const serverSocketClosed = new Promise<void>((resolve) => {
+        server.once('connection', (socket: Socket) =>
+          socket.once('close', () => resolve()),
+        );
+      });
+      const { port } = server.address() as AddressInfo;
+      const client = http.request({
+        host: '127.0.0.1',
+        port,
+        method: 'POST',
+        path: ADMIN_V2_LOOKUP_PATH,
+        headers: { 'content-type': 'application/json' },
+      });
+      client.on('error', () => undefined);
+      const delivered = jest.fn();
+      client.on('response', delivered);
+      client.end(JSON.stringify({ q: 'somchai' }));
+
+      await waitFor(() => h.userModel.find.mock.calls.length > 0);
+      // The palette aborts the fetch: the connection goes away mid-read.
+      client.destroy();
+      await serverSocketClosed;
+      read.release();
+      await settle();
+
+      expect(delivered).not.toHaveBeenCalled();
+      expect(h.appendRead).not.toHaveBeenCalled();
+    });
   });
 
   it('never writes the search to a log line', async () => {
