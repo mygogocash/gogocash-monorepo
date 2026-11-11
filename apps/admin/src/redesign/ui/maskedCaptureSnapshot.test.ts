@@ -15,11 +15,29 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PERSONAL_DATA_ATTRIBUTE } from "@/lib/diagnostics/redact";
+import {
+  PERSONAL_DATA_ATTRIBUTE,
+  personalValuePattern,
+} from "@/lib/diagnostics/redact";
 
 import IdCopy from "./IdCopy";
 import { CaptureError } from "./maskedCaptureError";
-import { snapshotPage, type DrawOp } from "./maskedCaptureSnapshot";
+import {
+  assertNoMarkedValues,
+  snapshotPage,
+  type DrawOp,
+} from "./maskedCaptureSnapshot";
+
+// The real function, except that one test makes it find nothing once, to see
+// the last check catch what the cover missed.
+vi.mock("@/lib/diagnostics/redact", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/diagnostics/redact")>();
+  return {
+    ...actual,
+    personalValuePattern: vi.fn(actual.personalValuePattern),
+  };
+});
 
 /** Pixels each letter is wide in the test layout. */
 const PAINT_STEP = 8;
@@ -107,6 +125,7 @@ const ofKind = <K extends DrawOp["kind"]>(ops: DrawOp[], kind: K) =>
 /** What each text op draws, letters joined. */
 const drawn = (ops: DrawOp[]) =>
   ofKind(ops, "text").map((op) => op.glyphs.map((g) => g.text).join(""));
+const everythingDrawn = (ops: DrawOp[]) => drawn(ops).join("\n");
 /**
  * Everything a reader of the list could see. A text run is its letters joined:
  * in JSON each letter is its own object, so a word would never match there
@@ -167,6 +186,24 @@ describe("the page", () => {
 });
 
 describe("personal data marked with data-personal", () => {
+  it("becomes one opaque block at the element's box, and its words are never read", () => {
+    mount(
+      `<div id="card"><p id="name" ${PERSONAL_DATA_ATTRIBUTE}>Somchai Jaidee</p><span id="ok">Order paid</span></div>`,
+    );
+    place(document.getElementById("card"), 0, 0, 400, 100);
+    place(document.getElementById("name"), 10, 10, 112, 20);
+    place(document.getElementById("ok"), 10, 40, 88, 20);
+
+    const { ops, coveredCount } = snapshotPage();
+
+    expect(ofKind(ops, "block")).toEqual([
+      expect.objectContaining({ rect: { x: 10, y: 10, w: 112, h: 20 } }),
+    ]);
+    expect(coveredCount).toBe(1);
+    expect(dump(ops)).not.toMatch(/Somchai|Jaidee/);
+    expect(everythingDrawn(ops)).toContain("Order paid");
+  });
+
   it("covers the whole element: nothing inside it is walked, drawn or read", () => {
     mount(
       `<div id="m" ${PERSONAL_DATA_ATTRIBUTE}><span id="in1" style="background-color:rgb(9,9,9)">Inner words</span><img src="x.png"><svg id="icon" width="16" height="16"><path d="M0 0L5 5"/></svg></div>`,
@@ -265,6 +302,91 @@ describe("personal data marked with data-personal", () => {
     expect(bar.rect.w).toBe("Somchai Jaidee".length * PAINT_STEP);
     expect(coveredCount).toBe(2);
   });
+
+  it("is covered across a line break or a double space inside the name", () => {
+    mount(
+      `<p id="p">Saved Somchai\n   Jaidee today</p><div id="cell" ${PERSONAL_DATA_ATTRIBUTE}>Somchai Jaidee</div>`,
+    );
+    place(document.getElementById("p"), 0, 0, 40 * PAINT_STEP, 16);
+    place(document.getElementById("cell"), 0, 40, 112, 20);
+
+    expect(dump(snapshotPage().ops)).not.toMatch(/Somchai|Jaidee/);
+  });
+
+  it("is still found by the last check when the cover misses it", () => {
+    mount(
+      `<h1 id="h">Member Somchai Jaidee updated</h1><div id="cell" ${PERSONAL_DATA_ATTRIBUTE}>Somchai Jaidee</div>`,
+    );
+    place(document.getElementById("h"), 10, 10, 31 * PAINT_STEP, 24);
+    place(document.getElementById("cell"), 10, 60, 112, 20);
+    // The cover finds nothing, as if its matching were broken; the check reads
+    // the list on its own and still sees the name.
+    vi.mocked(personalValuePattern).mockReturnValueOnce(null);
+
+    let refusal: unknown;
+    try {
+      snapshotPage();
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(refusal).toBeInstanceOf(CaptureError);
+    expect((refusal as CaptureError).code).toBe("maskFailed");
+  });
+
+  it("is found in any case, and only as a whole word", () => {
+    mount(
+      `<p id="p">SOMCHAI JAIDEE and Annabelle and Anna</p><i ${PERSONAL_DATA_ATTRIBUTE} id="a">Anna</i><b ${PERSONAL_DATA_ATTRIBUTE} id="b">somchai jaidee</b>`,
+    );
+    place(document.getElementById("p"), 0, 0, 40 * PAINT_STEP, 16);
+    place(document.getElementById("a"), 0, 30, 32, 16);
+    place(document.getElementById("b"), 0, 60, 112, 16);
+
+    const { ops } = snapshotPage();
+
+    const text = everythingDrawn(ops);
+    expect(text).toContain("Annabelle");
+    expect(text).not.toMatch(/SOMCHAI|JAIDEE/);
+    expect(text).not.toMatch(/\bAnna\b/);
+  });
+
+  it("is not covered elsewhere when it is only a role or route word", () => {
+    mount(
+      `<nav id="n">Admin menu</nav><span ${PERSONAL_DATA_ATTRIBUTE} id="who">Admin</span>`,
+    );
+    place(document.getElementById("n"), 0, 0, 88, 16);
+    place(document.getElementById("who"), 0, 30, 40, 16);
+
+    const { ops } = snapshotPage();
+
+    // The marked element is still blocked; the word in the nav is left alone.
+    expect(ofKind(ops, "block")).toHaveLength(1);
+    expect(everythingDrawn(ops)).toContain("Admin menu");
+  });
+
+  it("is covered when it is a Thai name, letter by letter with its marks", () => {
+    mount(
+      `<h2 id="t">คุณ สมชาย ใจดี ครับ</h2><div ${PERSONAL_DATA_ATTRIBUTE} id="c">สมชาย ใจดี</div>`,
+    );
+    place(document.getElementById("t"), 0, 0, 300, 24);
+    place(document.getElementById("c"), 0, 40, 100, 20);
+
+    const { ops } = snapshotPage();
+
+    expect(dump(ops)).not.toMatch(/สมชาย|ใจดี/);
+    expect(everythingDrawn(ops)).toMatch(/คุณ/);
+    expect(everythingDrawn(ops)).toMatch(/ครับ/);
+  });
+
+  it("keeps a combining mark with its letter instead of drawing it alone", () => {
+    mount(`<p id="t">น้ำ</p>`);
+    place(document.getElementById("t"), 0, 0, 40, 20);
+
+    const [text] = ofKind(snapshotPage().ops, "text");
+
+    // น + ้ + ำ is one cluster to a reader.
+    expect(text.glyphs.map((glyph) => glyph.text)).toEqual(["น้ำ"]);
+  });
 });
 
 describe("pictures and everything that is not text", () => {
@@ -342,6 +464,109 @@ describe("what is drawn, and in what order", () => {
     expect(ofKind(snapshotPage().ops, "fill")).toHaveLength(0);
   });
 
+  it("skips what is not shown: display none, opacity 0, a tag that never paints", () => {
+    mount(
+      `<p id="a" style="display:none">Hidden one</p><p id="b" style="opacity:0">Hidden two</p><script>var secret = "x";</script><style>.x{color:red}</style><template><p>Hidden three</p></template><noscript>Hidden four</noscript><p id="ok">Shown</p>`,
+    );
+    for (const id of ["a", "b", "ok"]) {
+      place(document.getElementById(id), 0, 0, 80, 16);
+    }
+
+    const text = dump(snapshotPage().ops);
+
+    expect(text).toContain("Shown");
+    expect(text).not.toMatch(/Hidden|secret/);
+  });
+
+  it("never paints a script or a style, even one a page forces to show", () => {
+    mount(
+      `<script id="a" style="display:block">var secret = "x";</script><style id="b" style="display:block">.x{content:"leak"}</style><p id="ok">Shown</p>`,
+    );
+    for (const id of ["a", "b", "ok"]) {
+      place(document.getElementById(id), 0, 0, 80, 16);
+    }
+
+    const text = dump(snapshotPage().ops);
+
+    expect(text).toContain("Shown");
+    expect(text).not.toMatch(/secret|leak/);
+  });
+
+  it("draws no text for an element with visibility hidden", () => {
+    mount(`<p id="a" style="visibility:hidden">Not visible</p>`);
+    place(document.getElementById("a"), 0, 0, 88, 16);
+
+    expect(dump(snapshotPage().ops)).not.toContain("Not visible");
+  });
+
+  it("multiplies opacity down the tree", () => {
+    mount(
+      `<div id="a" style="opacity:0.5"><p id="b" style="opacity:0.5">Dim</p></div>`,
+    );
+    place(document.getElementById("a"), 0, 0, 100, 30);
+    place(document.getElementById("b"), 0, 0, 24, 16);
+
+    const [text] = ofKind(snapshotPage().ops, "text");
+
+    expect(text.alpha).toBeCloseTo(0.25, 5);
+  });
+
+  it("puts positioned boxes over the flow by z-index, and behind it when negative", () => {
+    mount(
+      `<div id="root"><p id="under" style="position:relative;z-index:-1">Under</p><p id="flow">Flow</p><p id="top" style="position:absolute;z-index:5">Top</p><p id="mid" style="position:absolute;z-index:2">Mid</p></div>`,
+    );
+    for (const id of ["root", "under", "flow", "top", "mid"]) {
+      place(document.getElementById(id), 0, 0, 80, 16);
+    }
+
+    expect(drawn(snapshotPage().ops)).toEqual(["Under", "Flow", "Mid", "Top"]);
+  });
+
+  it("clips what a box with hidden overflow holds, and ends the clip after it", () => {
+    mount(
+      `<div id="c" style="overflow:hidden;border-top-left-radius:6px;border-top-right-radius:6px;border-bottom-right-radius:6px;border-bottom-left-radius:6px"><p id="in">Inside</p></div><p id="out">Outside</p>`,
+    );
+    place(document.getElementById("c"), 10, 10, 100, 50);
+    place(document.getElementById("in"), 10, 10, 48, 16);
+    place(document.getElementById("out"), 10, 100, 56, 16);
+
+    const { ops } = snapshotPage();
+
+    expect(kinds(ops)).toEqual(["clip", "text", "unclip", "text"]);
+    expect(ofKind(ops, "clip")[0].rect).toEqual({
+      x: 10,
+      y: 10,
+      w: 100,
+      h: 50,
+    });
+  });
+
+  it("leaves out a box that is wholly outside the window, with everything in it", () => {
+    mount(
+      `<ul id="list"><li id="a">Row one</li></ul><section id="below"><p id="deep">Row far below</p></section>`,
+    );
+    place(document.getElementById("list"), 0, 0, 200, 40);
+    place(document.getElementById("a"), 0, 0, 56, 16);
+    place(document.getElementById("below"), 0, 5000, 200, 40);
+    place(document.getElementById("deep"), 0, 5000, 104, 16);
+
+    const text = dump(snapshotPage().ops);
+
+    expect(text).toContain("Row one");
+    expect(text).not.toContain("far below");
+  });
+
+  it("still draws a fixed box that sits in the window inside a parent that does not", () => {
+    mount(
+      `<section id="below"><div id="toast" style="position:fixed"><p id="t">Saved</p></div></section>`,
+    );
+    place(document.getElementById("below"), 0, 5000, 200, 40);
+    place(document.getElementById("toast"), 20, 700, 200, 40);
+    place(document.getElementById("t"), 20, 700, 40, 16);
+
+    expect(everythingDrawn(snapshotPage().ops)).toContain("Saved");
+  });
+
   it("draws a letter at the box its own letter has, and skips one the layout gave none", () => {
     mount(`<p id="p">Hi   there</p>`);
     place(document.getElementById("p"), 40, 20, 96, 16);
@@ -357,6 +582,25 @@ describe("what is drawn, and in what order", () => {
       height: 16,
     });
     expect(text.glyphs[1].x).toBe(48);
+  });
+
+  it("draws text in the case the page shows", () => {
+    mount(`<p id="p" style="text-transform:uppercase">Paid out</p>`);
+    place(document.getElementById("p"), 0, 0, 64, 16);
+
+    expect(everythingDrawn(snapshotPage().ops)).toBe("PAID OUT");
+  });
+
+  it("describes the font and colour the page shows, so the canvas draws what the page does", () => {
+    mount(
+      `<p id="p" style="font-size:15px;font-weight:700;font-style:italic;font-family:Inter, sans-serif;color:rgb(34,48,43)">Bold</p>`,
+    );
+    place(document.getElementById("p"), 0, 0, 32, 16);
+
+    const [text] = ofKind(snapshotPage().ops, "text");
+
+    expect(text.font).toBe("italic 700 15px Inter, sans-serif");
+    expect(text.color).toBe("rgb(34, 48, 43)");
   });
 });
 
@@ -402,5 +646,64 @@ describe("limits and the window", () => {
     rows(0);
 
     expect(() => snapshotPage({ maxElements: 20 })).toThrow(CaptureError);
+  });
+});
+
+describe("assertNoMarkedValues: the list is checked once more before it is drawn", () => {
+  const text = (value: string): DrawOp => ({
+    kind: "text",
+    font: "16px Inter",
+    color: "rgb(0, 0, 0)",
+    alpha: 1,
+    letterSpacing: "normal",
+    baseline: "ascent",
+    glyphs: [...value].map((letter, i) => ({
+      text: letter,
+      x: i * 8,
+      top: 0,
+      height: 16,
+    })),
+  });
+
+  it("passes a list with none of the marked values", () => {
+    expect(() =>
+      assertNoMarkedValues([text("Order paid")], ["Somchai Jaidee"]),
+    ).not.toThrow();
+  });
+
+  it("refuses a list in which a marked value is drawn, in any case, across letters", () => {
+    for (const drawnText of [
+      "Somchai Jaidee",
+      "SOMCHAI JAIDEE saved",
+      "x somchai jaidee",
+    ]) {
+      let refusal: unknown;
+      try {
+        assertNoMarkedValues([text(drawnText)], ["Somchai Jaidee"]);
+      } catch (error) {
+        refusal = error;
+      }
+      expect(refusal).toBeInstanceOf(CaptureError);
+      expect((refusal as CaptureError).code).toBe("maskFailed");
+      // It names no value.
+      expect((refusal as CaptureError).message).not.toMatch(/Somchai/i);
+    }
+  });
+
+  it("looks in a svg's markup and a glyph run alike, and passes when nothing is marked", () => {
+    expect(() =>
+      assertNoMarkedValues(
+        [
+          {
+            kind: "svg",
+            rect: { x: 0, y: 0, w: 1, h: 1 },
+            markup: "<svg><title>Somchai Jaidee</title></svg>",
+            alpha: 1,
+          },
+        ],
+        ["Somchai Jaidee"],
+      ),
+    ).toThrow(CaptureError);
+    expect(() => assertNoMarkedValues([text("Anything")], [])).not.toThrow();
   });
 });

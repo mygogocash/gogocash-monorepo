@@ -630,7 +630,7 @@ function glyphsText(glyphs: readonly Glyph[]): string {
  * Refuses a list in which any of `values` is drawn: in a run of text (letters
  * joined, any case) or in an icon's markup. It names no value.
  */
-function assertNoMarkedValues(
+export function assertNoMarkedValues(
   ops: readonly DrawOp[],
   values: readonly string[],
 ): void {
