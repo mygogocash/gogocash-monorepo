@@ -435,6 +435,175 @@ describe('isPartnerTrackingUrl: links inside one value (#5143 F1)', () => {
   });
 });
 
+describe('isPartnerTrackingUrl: what counts toward the 16 links (#5143 M2)', () => {
+  const LAZADA = 'https://www.lazada.co.th/catalog/';
+  const pairs = (count: number, make: (index: number) => string) =>
+    Array.from({ length: count }, (_, index) => make(index)).join('&');
+
+  it.each([
+    [
+      'nine facets, each with a double-encoded space',
+      `${LAZADA}?${pairs(9, (i) => `f${i}=brand:b${i}%2520x`)}`,
+    ],
+    [
+      'seventeen brand facets',
+      `${LAZADA}?${pairs(17, (i) => `filter${i}=brand:b${i}`)}`,
+    ],
+    [
+      'seventeen times of day',
+      `https://shop.example.com/schedule?${pairs(17, (i) => `t${i}=10:${String(i).padStart(2, '0')}`)}`,
+    ],
+    ['a hundred facets', `${LAZADA}?${pairs(100, (i) => `f${i}=brand:b${i}`)}`],
+    [
+      'seventeen times with the colon encoded',
+      `https://shop.example.com/schedule?${pairs(17, (i) => `t${i}=10%3A${String(i).padStart(2, '0')}`)}`,
+    ],
+    [
+      'seventeen ratios and sizes (a digit after the colon)',
+      `https://shop.example.com/search?${pairs(17, (i) => `r${i}=${i + 1}:${i + 2}&size${i}=size:${40 + i}`)}`,
+    ],
+    [
+      'seventeen timestamps',
+      `https://shop.example.com/report?${pairs(17, (i) => `ts${i}=2026-11-11T10:${String(i).padStart(2, '0')}:00Z`)}`,
+    ],
+    [
+      'seventeen facets written as keys',
+      `${LAZADA}?${pairs(17, (i) => `brand:b${i}=1`)}`,
+    ],
+    [
+      'nested colons',
+      `${LAZADA}?${pairs(17, (i) => `ratio${i}=ratio:${i}:9`)}`,
+    ],
+  ])('allows %s, which the rule accepted before the cap', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(false);
+  });
+
+  it('still reads those texts: a partner link among 40 facets is named as one', () => {
+    const value = `${LAZADA}?${pairs(40, (i) => `f${i}=brand:b${i}`)}&go=https://invl.me/abc`;
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(PARTNER_TRACKING_URL_REFUSAL);
+  });
+
+  it.each([
+    ['a host and port', 'https://shop.example.com/?next=invl.me:443/abc'],
+    [
+      'a user:password@ part before a partner host',
+      'https://shop.example.com/?x=foo:bar@invl.me/abc',
+    ],
+    [
+      'a scheme with no slashes before a partner host',
+      'https://shop.example.com/?x=mailto:me@invl.me',
+    ],
+    [
+      'a host and port among facets',
+      `${LAZADA}?${pairs(30, (i) => `f${i}=brand:b${i}`)}&next=atth.me:443/abc`,
+    ],
+  ])(
+    'still refuses %s, though it does not count toward the 16',
+    (_label, value) => {
+      expect(isPartnerTrackingUrl(value)).toBe(true);
+      expect(partnerTrackingUrlRefusal(value)).toBe(
+        PARTNER_TRACKING_URL_REFUSAL,
+      );
+    },
+  );
+
+  it('counts a raw text once, however many of its decodings are links', () => {
+    // %252F leaves one escape after the query parser: each text is two links (…/%2Fp and …//p), counted as one.
+    const value = `https://shop.example.com/?${pairs(MAX_LINKS_IN_VALUE, (i) => `u${i}=https://shop${i}.example.org/%252Fp`)}`;
+    expect(isPartnerTrackingUrl(value)).toBe(false);
+  });
+
+  it.each([
+    ['a protocol-relative link', (i: number) => `//shop${i}.example.org/p`],
+    [
+      'an https link with two slashes',
+      (i: number) => `https://shop${i}.example.org/p`,
+    ],
+    [
+      'an http link with one slash',
+      (i: number) => `http:/shop${i}.example.org/p`,
+    ],
+    [
+      'an HTTP link with one slash, in upper case',
+      (i: number) => `HTTP:/shop${i}.example.org/p`,
+    ],
+    [
+      'an https link with backslashes',
+      (i: number) => `https:\\\\shop${i}.example.org\\p`,
+    ],
+    ['an app-scheme link', (i: number) => `x-app://shop${i}.example.org/p`],
+    [
+      'a link with a pair of backslashes',
+      (i: number) => `\\\\shop${i}.example.org\\p`,
+    ],
+  ])('counts %s: 16 are read, 17 are refused unread', (_label, make) => {
+    const withLinks = (count: number) =>
+      `https://shop.example.com/?${pairs(count, (i) => `k${i}=${make(i)}`)}`;
+    expect(isPartnerTrackingUrl(withLinks(MAX_LINKS_IN_VALUE))).toBe(false);
+    expect(partnerTrackingUrlRefusal(withLinks(MAX_LINKS_IN_VALUE + 1))).toBe(
+      TOO_MANY_LINKS_TEXT,
+    );
+  });
+
+  it('counts the different kinds of link together', () => {
+    const kinds = [
+      (i: number) => `//shop${i}.example.org/p`,
+      (i: number) => `https://shop${i}.example.org/p`,
+      (i: number) => `x-app://shop${i}.example.org/p`,
+    ];
+    const withLinks = (count: number) =>
+      `https://shop.example.com/?${pairs(count, (i) => `k${i}=${kinds[i % kinds.length](i)}`)}`;
+    expect(isPartnerTrackingUrl(withLinks(MAX_LINKS_IN_VALUE))).toBe(false);
+    expect(isPartnerTrackingUrl(withLinks(MAX_LINKS_IN_VALUE + 1))).toBe(true);
+  });
+});
+
+describe('isPartnerTrackingUrl: one answer per host in a value (#5143 M1)', () => {
+  const CLICK = 'https://example.org/c/6999675/123/456';
+  const PLAIN = 'https://example.org/x';
+
+  it.each([
+    ['a plain page first', `a=${PLAIN}&b=${CLICK}`],
+    ['the click link first', `a=${CLICK}&b=${PLAIN}`],
+    [
+      'the click link between two plain pages',
+      `a=${PLAIN}&b=${CLICK}&c=${PLAIN}/y`,
+    ],
+  ])(
+    'still refuses our Impact click path on a host the value also uses for a plain page: %s',
+    (_label, query) => {
+      // The click path is asked for every link: only the host answer is shared.
+      expect(isPartnerTrackingUrl(`https://shop.example.com/?${query}`)).toBe(
+        true,
+      );
+    },
+  );
+
+  it('allows the plain pages of that host when no link in the value is the click path', () => {
+    expect(
+      isPartnerTrackingUrl(
+        `https://shop.example.com/?a=${PLAIN}&b=${PLAIN}/y&c=https://example.org/c/1234567/1/2`,
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ['https://invl.me/a', 'https://invl.me/b?x=1'],
+    ['http://go.invl.me/a', 'https://go.invl.me:8443/b'],
+    ['https://INVL.ME/a', 'https://invl.me./b'],
+  ])(
+    'refuses a partner host however many differently written links carry it: %s and %s',
+    (first, second) => {
+      expect(
+        isPartnerTrackingUrl(
+          `https://shop.example.com/?a=${first}&b=${second}`,
+        ),
+      ).toBe(true);
+    },
+  );
+});
+
 describe('isPartnerTrackingUrl: Android intent fallback URLs (#5143 F2)', () => {
   const encodeTimes = (text: string, times: number): string =>
     Array.from({ length: times }).reduce<string>(
@@ -479,6 +648,29 @@ describe('isPartnerTrackingUrl: Android intent fallback URLs (#5143 F2)', () => 
       'an intent wrapped in a redirect',
       `https://www.google.com/url?q=${encodeURIComponent(intentWith('https%3A%2F%2Finvl.me%2Fabc'))}`,
     ],
+    [
+      // Chrome opens the fallback as the page itself, so its own query is read.
+      'a redirect inside the fallback',
+      intentWith('https://href.li/?https://invl.me/x'),
+    ],
+    [
+      'a redirect inside the fallback, encoded',
+      intentWith(encodeURIComponent('https://href.li/?https://invl.me/x')),
+    ],
+    [
+      'a google.com/url?q= redirect inside the fallback, encoded',
+      intentWith(
+        'https%3A%2F%2Fwww.google.com%2Furl%3Fq%3Dhttps%253A%252F%252Finvl.me%252Fx',
+      ),
+    ],
+    [
+      'a google.com/url?q= redirect inside the fallback, written out',
+      intentWith('https://www.google.com/url?q=https%3A%2F%2Finvl.me%2Fx'),
+    ],
+    [
+      'a redirect inside the fallback of an intent that only the query decoding reaches',
+      `https://www.google.com/url?q=${encodeTimes(intentWith(encodeURIComponent('https://href.li/?https://invl.me/x')), 4)}`,
+    ],
   ])('refuses %s', (_label, value) => {
     expect(isPartnerTrackingUrl(value)).toBe(true);
   });
@@ -496,8 +688,39 @@ describe('isPartnerTrackingUrl: Android intent fallback URLs (#5143 F2)', () => 
       'a bare host as the fallback (not written as a link, like utm_source=impact.com)',
       intentWith('invl.me'),
     ],
+    [
+      'a redirect to a merchant page inside the fallback',
+      intentWith(
+        'https%3A%2F%2Fwww.google.com%2Furl%3Fq%3Dhttps%253A%252F%252Fshopee.co.th%252Fflash_sale',
+      ),
+    ],
+    [
+      'a merchant page with tracking tags as the fallback',
+      intentWith(
+        'https%3A%2F%2Fshopee.co.th%2Fflash_sale%3Futm_source%3Dgogocash%26utm_medium%3Dbanner',
+      ),
+    ],
   ])('allows %s', (_label, value) => {
     expect(isPartnerTrackingUrl(value)).toBe(false);
+  });
+
+  it('reads a link as a page when an intent names it as the fallback, though a query holds the same link', () => {
+    const redirect = 'https://href.li/?https://invl.me/x';
+    // The link comes first, in a query, where its own query is not read; the intent then names the very same text as its fallback, which is.
+    const value = `https://shop.example.com/?q=${redirect}&r=${encodeURIComponent(intentWith(encodeURIComponent(redirect)))}`;
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+  });
+
+  it("counts the links in the fallback page's own query toward the 16", () => {
+    // The fallback is one link and its query holds the rest: 1 + 15 is 16, 1 + 16 is 17.
+    const fallbackWith = (count: number) =>
+      intentWith(encodeURIComponent(pageWithLinks(count)));
+    expect(isPartnerTrackingUrl(fallbackWith(MAX_LINKS_IN_VALUE - 1))).toBe(
+      false,
+    );
+    expect(partnerTrackingUrlRefusal(fallbackWith(MAX_LINKS_IN_VALUE))).toBe(
+      TOO_MANY_LINKS_TEXT,
+    );
   });
 
   it('still refuses an intent whose own host is a partner host', () => {

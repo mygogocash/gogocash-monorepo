@@ -39,19 +39,23 @@ import {
  * - inside each query key and value, whatever the scheme (a redirect or an SMS
  *   body wrapping the link, or a redirect service that takes the link as its
  *   whole query: `https://href.li/?https://invl.me/x` holds it in a key, #5143).
- *   There only a text written as a link counts: one with a scheme or two
+ *   There only a text written as a link is read: one with a scheme or two
  *   leading slashes. A bare host (`utm_source=impact.com`) is not a link, and
  *   no redirect follows it;
  * - inside the fallback of an Android intent link
  *   (`intent://...#Intent;S.browser_fallback_url=<link>;end`), which a browser
- *   opens when it cannot open the app (#5143). It is read like a query value.
+ *   opens when it cannot open the app (#5143). Chrome opens the fallback as the
+ *   page itself, so it is read like the value: its own query too.
  * An in-app path (`/brand`) or destination key (`quest`, `shop:<id>`) is never
  * a partner link. A value longer than 4096 characters, or with more than 16
- * distinct links inside it (in query keys, query values and intent fallbacks),
- * is refused unread, so the work for a value is bounded by those two limits and
- * not by what is packed into it. A short link or redirect service that hides
- * the partner host is not followed: that would mean fetching the link while the
- * admin saves.
+ * links inside it, is refused unread, so the work for a value is bounded by
+ * those two limits and not by what is packed into it. Only a link counts toward
+ * the 16: `https:`, two leading slashes, or `<scheme>://`, in a query key, a
+ * query value or an intent fallback, once per raw text however many decodings
+ * are links. A text such as `brand:nike` or `10:00` is read but not counted, so
+ * faceted and timetable URLs are not refused for their number of parameters. A
+ * short link or redirect service that hides the partner host is not followed:
+ * that would mean fetching the link while the admin saves.
  */
 
 /** The 400 message after the field name, for every refused field. */
@@ -59,15 +63,16 @@ export const PARTNER_TRACKING_URL_REFUSAL =
   "is a partner tracking link. Partner links reach members only through GoGoCash's own tracked links, so use the merchant's own page or an in-app destination instead.";
 
 /**
- * The longest value the rule reads. Reading a value costs at most about 5 ms of
- * CPU per KB (measured 11 Nov 2026 on an Apple-silicon laptop; the worst value
- * is a short one holding 16 tiny links, and a longer one is refused in about
- * 0.1 ms), so a longer value is refused unread. Before #5143 this said about
- * 8.5 ms per KB, but the worst value cost about 30: every query value was read
- * again for each candidate link of each decoding of the value. It is twice the
- * 2048 limit of the link fields and above the 2084 that `@IsUrl` allows, so it
- * never refuses a value a field accepts; on the sponsor destination, which has
- * no DTO, it is the only limit.
+ * The longest value the rule reads. Reading a value costs at most about 4 ms of
+ * CPU per KB (measured 11 Nov 2026 on an Apple-silicon laptop; the worst values
+ * are short ones holding 16 tiny links, about 0.7 to 0.85 s for a 256 KB body of
+ * them, and a longer one with more links is refused in about 0.1 ms), so a
+ * longer value is refused unread. Before #5143 this said about 8.5 ms per KB,
+ * but the worst value cost about 30: every query value was read again for each
+ * candidate link of each decoding of the value. It is twice the 2048 limit of
+ * the link fields and above the 2084 that `@IsUrl` allows, so it never refuses
+ * a value a field accepts; on the sponsor destination, which has no DTO, it is
+ * the only limit.
  */
 const MAX_CHECKED_LENGTH = 4096;
 
@@ -75,14 +80,14 @@ const MAX_CHECKED_LENGTH = 4096;
 const TOO_LONG_TO_CHECK = `is longer than ${MAX_CHECKED_LENGTH} characters, too long to check for a partner tracking link.`;
 
 /**
- * The most distinct links the rule reads inside one value: those written in its
- * query keys, query values and intent fallbacks, counted once however many keys
- * or decodings of the value carry them. One more refuses the value unread, like
- * one over 4096 characters, so the work for a value does not grow with what is
- * packed into it (each link read asks the partner predicates five questions).
- * Ignoring the extra links instead would let a partner link hide behind sixteen
- * decoys. A real link holds one or two: a redirect's target, a share link, a
- * tracking tag.
+ * The most distinct links the rule counts inside one value: those in its query
+ * keys, query values and intent fallbacks (see COUNTS_AS_LINK), once per raw
+ * text and once however many keys or decodings of the value carry the link. One
+ * more refuses the value unread, like one over 4096 characters, so the work for
+ * a value does not grow with what is packed into it (each host read asks the
+ * partner predicates four questions). Ignoring the extra links instead would
+ * let a partner link hide behind sixteen decoys. A real link holds one or two:
+ * a redirect's target, a share link, a tracking tag.
  */
 const MAX_LINKS_IN_VALUE = 16;
 
@@ -104,8 +109,19 @@ const WEB_SCHEME_AND_SLASHES = /^https?:\/\/$/i;
 /**
  * A query text written as a link: a scheme (`https:`, `googlechrome:`) or two
  * leading slashes (a browser reads `\` as `/`, as the Shop now rule notes).
+ * Every such text is read; COUNTS_AS_LINK says which of them are counted.
  */
 const WRITTEN_AS_LINK = /^(?:[\w+.-]+:|[\\/]{2})/;
+
+/**
+ * A text that is a link by itself, as the limit counts links: two leading
+ * slashes, `http:` or `https:` (a browser reads `https:/host` and `https:host`
+ * as web links too), or any scheme followed by two slashes (an app link, read
+ * as the same address over https). `brand:nike` and `10:00` are written like
+ * links (WRITTEN_AS_LINK) and are read, but they are not links: counting them
+ * refused faceted and timetable URLs the rule had accepted.
+ */
+const COUNTS_AS_LINK = /^(?:[\\/]{2}|https?:|[\w+.-]+:[\\/]{2})/i;
 
 /** An Android intent link's fallback: `#Intent;...;S.browser_fallback_url=<link>;end`. */
 const INTENT_FALLBACK = /S\.browser_fallback_url=([^;]*)/gi;
@@ -186,87 +202,137 @@ function linksOf(text: string): URL[] {
  * Only a web link can name a partner host. The partner predicates refuse a
  * link with user:password@, so they are asked without it.
  */
-function namesPartnerTrackingLink(url: URL): boolean {
+function namesPartnerTrackingLink(url: URL, reading: Reading): boolean {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
   const bare = new URL(url.href);
   bare.username = '';
   bare.password = '';
   const link = bare.href;
   return (
-    isTrustedInvolveTrackingLink(link) ||
-    isAccesstradeTrackingLink(link) ||
-    isTrustedImpactTrackingLink(link) ||
-    isImpactAccountClickUrl(link) ||
-    isTrustedOptimiseTrackingLink(link)
+    namesPartnerHost(link, bare.hostname, reading) ||
+    isImpactAccountClickUrl(link)
   );
 }
 
+/**
+ * Whether the link's host is a partner host. The four predicates answer by
+ * host alone (a listed host, or a subdomain of one), so a host is asked about
+ * once for the whole value, however many links, decodings or candidate
+ * readings carry it. Our Impact click path depends on the path as well, so
+ * `namesPartnerTrackingLink` asks it for every link.
+ */
+function namesPartnerHost(
+  link: string,
+  hostname: string,
+  reading: Reading,
+): boolean {
+  const known = reading.hosts.get(hostname);
+  if (known !== undefined) return known;
+  const partner =
+    isTrustedInvolveTrackingLink(link) ||
+    isAccesstradeTrackingLink(link) ||
+    isTrustedImpactTrackingLink(link) ||
+    isTrustedOptimiseTrackingLink(link);
+  reading.hosts.set(hostname, partner);
+  return partner;
+}
+
+/** A decoding written as a link, waiting to be read. */
+type Pending = {
+  readonly form: string;
+  /**
+   * Whether its own query is read too. The value itself is, and so is an
+   * intent's fallback, which a browser opens as the page itself; a link found
+   * in a query is not, since a redirect two deep is not followed.
+   */
+  readonly readsQuery: boolean;
+};
+
 /** What the reading of one value has covered so far. */
 type Reading = {
+  /** What is waiting to be read, in the order met. It grows while it is read: an intent link may name a fallback. */
+  readonly pending: Pending[];
+  /** What was queued, so each form is read once (as a page, or as a link). */
+  readonly queued: Set<string>;
   /**
-   * The distinct links the value holds in its query keys, query values and
-   * intent fallbacks, in the order met, waiting to be read: each decoding of
-   * such a text that is written as a link. A link is one however many keys or
-   * decodings of the value carry it. At most MAX_LINKS_IN_VALUE.
+   * The links counted against MAX_LINKS_IN_VALUE: one per raw query text, the
+   * last decoding of it that is a link. A link is one however many keys or
+   * decodings of the value carry it.
    */
-  readonly links: Set<string>;
+  readonly counted: Set<string>;
+  /** Whether each host met so far is a partner host: see namesPartnerHost. */
+  readonly hosts: Map<string, boolean>;
   /** Set when the value held one link more than the rule reads. */
   tooManyLinks: boolean;
 };
 
+function queue(form: string, readsQuery: boolean, reading: Reading): void {
+  const key = `${readsQuery ? 'page' : 'link'} ${form}`;
+  if (reading.queued.has(key)) return;
+  reading.queued.add(key);
+  reading.pending.push({ form, readsQuery });
+}
+
 /**
- * Notes the links in a query key, query value or intent fallback, to read
- * later. Only a decoding written as a link can hold a partner link. The link
- * after the last one the value may hold refuses the value (`tooManyLinks`),
- * whatever it is.
+ * Notes a query key, query value or intent fallback, to read later: every
+ * decoding written as a link, since any of them could hold a partner link. It
+ * counts toward the limit only when a decoding is a link (COUNTS_AS_LINK), and
+ * once, as the last such decoding. The link after the last one the value may
+ * hold refuses the value (`tooManyLinks`), whatever it is.
  */
-function noteQueryText(text: string, reading: Reading): void {
+function noteQueryText(
+  text: string,
+  readsQuery: boolean,
+  reading: Reading,
+): void {
+  let link: string | undefined;
   for (const form of decodedForms(text)) {
-    if (!WRITTEN_AS_LINK.test(form) || reading.links.has(form)) continue;
-    if (reading.links.size === MAX_LINKS_IN_VALUE) {
-      reading.tooManyLinks = true;
-      return;
-    }
-    reading.links.add(form);
+    if (!WRITTEN_AS_LINK.test(form)) continue;
+    queue(form, readsQuery, reading);
+    if (COUNTS_AS_LINK.test(form)) link = form;
   }
+  if (link === undefined || reading.counted.has(link)) return;
+  if (reading.counted.size === MAX_LINKS_IN_VALUE) {
+    reading.tooManyLinks = true;
+    return;
+  }
+  reading.counted.add(link);
 }
 
 /**
  * Whether one decoding of a value is refused: a link in it is a partner link,
- * or it holds more links than the rule reads. Its query keys and values, and
- * the fallback of an intent link, are only noted here. A link already read from
- * a query (`inQuery`) has its own query left unread: a redirect two deep is not
- * followed.
+ * or it holds more links than the rule reads. When `readsQuery`, its query keys
+ * and values are noted; its intent fallbacks always are, and are read as pages.
  */
 function formIsRefused(
   form: string,
-  inQuery: boolean,
+  readsQuery: boolean,
   reading: Reading,
 ): boolean {
   for (const url of linksOf(form)) {
-    if (namesPartnerTrackingLink(url)) return true;
-    if (inQuery) continue;
+    if (namesPartnerTrackingLink(url, reading)) return true;
+    if (!readsQuery) continue;
     for (const [key, value] of url.searchParams) {
-      noteQueryText(key, reading);
-      noteQueryText(value, reading);
+      noteQueryText(key, false, reading);
+      noteQueryText(value, false, reading);
       if (reading.tooManyLinks) return true;
     }
   }
   for (const match of form.matchAll(INTENT_FALLBACK)) {
-    noteQueryText(match[1], reading);
+    noteQueryText(match[1], true, reading);
     if (reading.tooManyLinks) return true;
   }
   return false;
 }
 
 /**
- * Whether reading the links noted so far, and any they note in turn, refuses
- * the value. An intent link read here may name a fallback, and a set visits
- * what is added to it while it is walked.
+ * Whether reading what was noted so far, and anything it notes in turn,
+ * refuses the value. The list is walked by index because it grows.
  */
-function linksAreRefused(reading: Reading): boolean {
-  for (const link of reading.links) {
-    if (formIsRefused(link, true, reading)) return true;
+function pendingAreRefused(reading: Reading): boolean {
+  for (let index = 0; index < reading.pending.length; index += 1) {
+    const { form, readsQuery } = reading.pending[index];
+    if (formIsRefused(form, readsQuery, reading)) return true;
   }
   return false;
 }
@@ -281,10 +347,16 @@ type Verdict = 'clear' | 'partner_link' | 'too_long' | 'too_many_links';
 function readValue(value: unknown): Verdict {
   if (typeof value !== 'string') return 'clear';
   if (value.length > MAX_CHECKED_LENGTH) return 'too_long';
-  const reading: Reading = { links: new Set(), tooManyLinks: false };
+  const reading: Reading = {
+    pending: [],
+    queued: new Set(),
+    counted: new Set(),
+    hosts: new Map(),
+    tooManyLinks: false,
+  };
   const refused =
-    decodedForms(value).some((form) => formIsRefused(form, false, reading)) ||
-    linksAreRefused(reading);
+    decodedForms(value).some((form) => formIsRefused(form, true, reading)) ||
+    pendingAreRefused(reading);
   if (!refused) return 'clear';
   return reading.tooManyLinks ? 'too_many_links' : 'partner_link';
 }
