@@ -194,13 +194,20 @@ describe("Admin guide keeps its view in the address (#5707)", () => {
     await user.click(
       screen.getByRole("button", { name: /Approve a withdraw request/ }),
     );
-    expect(address()).toBe("/support?open=approve-withdraw");
+    expect(
+      await screen.findByRole("dialog", { name: "Approve a withdraw request" }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(address()).toBe("/support?open=approve-withdraw"),
+    );
     expect(window.history.length).toBe(before + 1);
-    act(() => {
+    await act(async () => {
       window.history.back();
     });
-    expect(address()).toBe("/support");
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => {
+      expect(address()).toBe("/support");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 
   it("keeps a well-formed id until the catalog is read, then drops one the guide does not have", async () => {
