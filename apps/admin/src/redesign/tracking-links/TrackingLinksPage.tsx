@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { getTrackingLinks } from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -14,12 +14,18 @@ import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
+import { useAddressView } from "../ui/useAddressView";
 import TrackingLinkPanel from "./TrackingLinkPanel";
+import {
+  parseTrackingPageSize,
+  trackingLinksSizeCorrection,
+  trackingPagePatch,
+  trackingSizePatch,
+} from "./trackingLinksAddress";
 import {
   buildTrackingLinkListRow,
   type TrackingLinkListRow,
 } from "./trackingLinksModel";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /**
  * Page 40 · User tracking links (#4228).
@@ -32,19 +38,45 @@ export default function TrackingLinksPage() {
   // Viewer still loads; no write controls exist on this page.
   usePermissions();
 
+  // A user id, an email or a source stays in this component. Page, Show and
+  // the open link are in the address (#5707 S13). `tab=deeplink` is the
+  // router's key: every write patches the current href, so the board stays.
+  const address = useAddressView();
+  const { replace, openRecord, closeRecord, dropRecord } = address;
+  const pageSize = parseTrackingPageSize(address.params);
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => {
     const timeout = setTimeout(() => {
       setDebounced(search.trim());
-      setPage(1);
     }, 300);
     return () => clearTimeout(timeout);
   }, [search]);
+
+  // A search moves the list back to page 1 on this render, before the address
+  // write, so page 2 of the new search is never requested. The first render
+  // matches, so a deep link's page stays.
+  const [appliedSearch, setAppliedSearch] = useState(debounced);
+  const searchMoved = appliedSearch !== debounced;
+  if (searchMoved) setAppliedSearch(debounced);
+  const page = searchMoved ? 1 : address.page;
+
+  useEffect(() => {
+    const patch = trackingLinksSizeCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+
+  // The first run is the address the page opened on. A later search only
+  // drops the page. The typed words are not written.
+  const searchSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (searchSeen.current === debounced) return;
+    const first = searchSeen.current === null;
+    searchSeen.current = debounced;
+    if (first) return;
+    replace({ page: null });
+  }, [debounced, replace]);
 
   const listQ = useQuery({
     queryKey: [
@@ -71,7 +103,17 @@ export default function TrackingLinksPage() {
     [listQ.data?.data],
   );
   const total = listQ.data?.total ?? 0;
-  const openRow = rows.find((row) => row.id === openId) ?? null;
+  const openRow = rows.find((row) => row.id === address.openId) ?? null;
+  // Look the id up only in rows the server already sent. A bad `open` is
+  // stripped by `useAddressView`; a well-formed id the settled list does not
+  // have is dropped here, and not while the last page is still on screen.
+  const missingOpen =
+    settled && address.openId !== null && openRow === null
+      ? address.openId
+      : null;
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
 
   const columns: readonly DataTableColumn<TrackingLinkListRow>[] = [
     {
@@ -120,7 +162,7 @@ export default function TrackingLinksPage() {
           type="button"
           variant="text"
           size="sm"
-          onClick={() => setOpenId(row.id)}
+          onClick={() => openRecord(row.id)}
         >
           View
         </Button>
@@ -176,7 +218,6 @@ export default function TrackingLinksPage() {
               ? () => {
                   setSearch("");
                   setDebounced("");
-                  setPage(1);
                 }
               : undefined
           }
@@ -191,7 +232,7 @@ export default function TrackingLinksPage() {
           rowKey={(row) => row.id}
           density="list"
           minWidth={960}
-          selectedKey={openId}
+          selectedKey={address.openId}
           stacked={{
             title: (row) => `${row.shop} link by ${row.userId}`,
             // A member makes more than one link to a shop: when tells them apart.
@@ -207,20 +248,18 @@ export default function TrackingLinksPage() {
             page,
             pageSize: pageSize,
             total,
-            onPageChange: setPage,
-            onPageSizeChange: (size: number) => {
-              setPageSize(size);
-              setPage(1);
-            },
+            onPageChange: (next) => replace(trackingPagePatch(next)),
+            onPageSizeChange: (size: number) =>
+              replace(trackingSizePatch(size)),
           }}
         />
       ) : null}
 
       <DetailPanelDock>
         <TrackingLinkPanel
-          open={openId !== null}
+          open={address.openId !== null}
           row={openRow}
-          onClose={() => setOpenId(null)}
+          onClose={closeRecord}
         />
       </DetailPanelDock>
     </div>
