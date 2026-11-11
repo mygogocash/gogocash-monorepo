@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   getStoreOrders,
@@ -22,6 +22,8 @@ import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import { useAddressView } from "../ui/useAddressView";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import StoreOrdersPanel from "./StoreOrdersPanel";
 import {
   filterStoreOrders,
@@ -32,13 +34,19 @@ import {
   ORDER_STATUS_FILTERS,
   orderListStatusTone,
   orderListStatusWord,
-  pageCount,
   pageSlice,
   paymentFailedLine,
   type OrderNextAction,
   type OrderStatusFilter,
 } from "./orderModel";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import {
+  parseStoreOrderPageSize,
+  parseStoreOrderStatus,
+  storeOrderPagePatch,
+  storeOrderSizePatch,
+  storeOrderStatusPatch,
+  storeOrdersViewCorrection,
+} from "./storeOrdersAddress";
 
 const ORDERS_QUERY_KEY = ["catalog", "store-orders"] as const;
 
@@ -52,14 +60,50 @@ type PendingAction = {
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=store-orders.
  *
  * Boards: 1A list, 1B order opened, 1C mark as refunded, 1D empty, 1E fail.
- * Mark as refunded records status + restocks; Stripe money return stays manual
- * with the confirm tick. History greys until #4255 on live API.
+ * Status, page, Show and the open order are in the address (#5707 S13).
+ * A search stays in the page. Mark as refunded records status + restocks;
+ * Stripe money return stays manual with the confirm tick. History greys
+ * until #4255 on live API.
  */
 export default function StoreOrdersPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canManage = can("orders:manage");
   const canRefund = can("payments:refund");
+
+  // An order number or a member stays in this component. Status, page, Show
+  // and the open order are in the address (#5707 S13).
+  const address = useAddressView();
+  const { replace, openRecord, closeRecord, dropRecord } = address;
+  const statusFilter = parseStoreOrderStatus(address.params);
+  const pageSize = parseStoreOrderPageSize(address.params);
+  const [search, setSearch] = useState("");
+  // A search moves the list back to page 1 on this render, before the address
+  // write, so page 2 of the new search is never drawn. The first render
+  // matches, so a deep link's page stays.
+  const [appliedSearch, setAppliedSearch] = useState(search);
+  const searchMoved = appliedSearch !== search;
+  if (searchMoved) setAppliedSearch(search);
+  const page = searchMoved ? 1 : address.page;
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const patch = storeOrdersViewCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+
+  // The first run is the address the page opened on. A later search only
+  // drops the page. The typed words are not written.
+  const searchSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (searchSeen.current === search) return;
+    const first = searchSeen.current === null;
+    searchSeen.current = search;
+    if (first) return;
+    replace({ page: null });
+  }, [search, replace]);
 
   const listQ = useQuery({
     queryKey: ORDERS_QUERY_KEY,
@@ -68,28 +112,35 @@ export default function StoreOrdersPage() {
   });
 
   const orders = listQ.data ?? [];
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>("all");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [statusError, setStatusError] = useState<string | null>(null);
-  const [pending, setPending] = useState<PendingAction | null>(null);
-  const [confirmError, setConfirmError] = useState<string | null>(null);
 
   const filtered = useMemo(
     () => filterStoreOrders(orders, { status: statusFilter, search }),
     [orders, search, statusFilter],
   );
 
-  const pages = pageCount(filtered.length, pageSize);
-  const safePage = Math.min(page, pages);
+  // The address page is not clamped. A page the loaded list does not fill
+  // is dropped below, and the open order is kept: the panel follows the
+  // whole list, not the page on screen.
   const pageRows = useMemo(
-    () => pageSlice(filtered, safePage, pageSize),
-    [filtered, safePage, pageSize],
+    () => pageSlice(filtered, page, pageSize),
+    [filtered, page, pageSize],
   );
 
-  const selected = orders.find((row) => row._id === selectedId) ?? null;
+  const selected = orders.find((row) => row._id === address.openId) ?? null;
+  // A bad `open` is stripped by `useAddressView`. A well-formed id stays
+  // until this list answers, then leaves when that order is not in it.
+  const missingOpen =
+    listQ.isSuccess && address.openId !== null && selected === null
+      ? address.openId
+      : null;
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
+
+  const stalePage = listQ.isSuccess && page > 1 && pageRows.length === 0;
+  useEffect(() => {
+    if (stalePage) replace({ page: null });
+  }, [stalePage, replace]);
 
   const statusMutation = useMutation({
     mutationFn: async ({
@@ -101,7 +152,7 @@ export default function StoreOrdersPage() {
       setStatusError(null);
       setConfirmError(null);
       setPending(null);
-      setSelectedId(updated._id);
+      openRecord(updated._id);
       await queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
     },
     onError: (error) => {
@@ -126,10 +177,10 @@ export default function StoreOrdersPage() {
         setPending({ orderId, action });
         return;
       }
-      setSelectedId(orderId);
+      openRecord(orderId);
       statusMutation.mutate({ orderId, action });
     },
-    [statusMutation],
+    [openRecord, statusMutation],
   );
 
   const columns = useMemo<DataTableColumn<AdminV2CommerceOrder>[]>(
@@ -206,7 +257,7 @@ export default function StoreOrdersPage() {
                 aria-label={`Open ${row.order_number}`}
                 onClick={() => {
                   setStatusError(null);
-                  setSelectedId(row._id);
+                  openRecord(row._id);
                 }}
               >
                 Open
@@ -229,7 +280,7 @@ export default function StoreOrdersPage() {
         },
       },
     ],
-    [canManage, canRefund, runAction],
+    [canManage, canRefund, openRecord, runAction],
   );
 
   const pendingOrder =
@@ -251,10 +302,7 @@ export default function StoreOrdersPage() {
         searchLabel="Search orders"
         searchPlaceholder="Order number or member"
         searchValue={search}
-        onSearchChange={(value) => {
-          setSearch(value);
-          setPage(1);
-        }}
+        onSearchChange={setSearch}
         filters={[
           {
             label: "Status",
@@ -264,8 +312,7 @@ export default function StoreOrdersPage() {
               label: option.label,
             })),
             onChange: (value) => {
-              setStatusFilter(value as OrderStatusFilter);
-              setPage(1);
+              replace(storeOrderStatusPatch(value as OrderStatusFilter));
             },
           },
         ]}
@@ -313,8 +360,7 @@ export default function StoreOrdersPage() {
           text="Try another status, or clear the search."
           onClearFilters={() => {
             setSearch("");
-            setStatusFilter("all");
-            setPage(1);
+            replace({ status: null, page: null });
           }}
         />
       ) : null}
@@ -326,7 +372,7 @@ export default function StoreOrdersPage() {
             columns={columns}
             rows={pageRows}
             rowKey={(row) => row._id}
-            selectedKey={selectedId}
+            selectedKey={address.openId}
             density="list"
             minWidth={1080}
             stacked={{
@@ -340,14 +386,12 @@ export default function StoreOrdersPage() {
             pager={
               filtered.length > Math.min(pageSize, DEFAULT_PAGE_SIZE)
                 ? {
-                    page: safePage,
+                    page,
                     pageSize,
                     total: filtered.length,
-                    onPageChange: setPage,
-                    onPageSizeChange: (size: number) => {
-                      setPageSize(size);
-                      setPage(1);
-                    },
+                    onPageChange: (next) => replace(storeOrderPagePatch(next)),
+                    onPageSizeChange: (size: number) =>
+                      replace(storeOrderSizePatch(size)),
                   }
                 : undefined
             }
@@ -360,7 +404,7 @@ export default function StoreOrdersPage() {
           open={selected !== null}
           order={selected}
           onClose={() => {
-            setSelectedId(null);
+            closeRecord();
             setStatusError(null);
           }}
           canManage={canManage}
