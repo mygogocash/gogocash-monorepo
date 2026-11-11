@@ -1883,8 +1883,10 @@ describe("MyCashback users error kit (#5710 E5)", () => {
     await act(async () => {
       rejectRead?.(apiError(429, "Slow down", { "retry-after": "3" }));
     });
-    // Wait for the deferred reject to paint — a sync read races under CI load
-    // (same waitFor shape as ProductAccess / Membership / MemberWallet).
+    // The reject is deferred: React Query may settle after act. waitFor
+    // until the wait lands in a status region that was already mounted —
+    // that is the kit contract, not a remount. Same shape as ProductAccess /
+    // Membership / MemberWallet rate-limit waits.
     await waitFor(() =>
       expect(
         before.some((node) =>
