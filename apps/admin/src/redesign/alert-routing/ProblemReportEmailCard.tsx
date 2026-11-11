@@ -25,6 +25,8 @@ import { forgetProblemReportAvailability } from "../ui/problemReportSend";
 import StateBlock from "../ui/StateBlock";
 
 const QUERY_ROOT = ["admin", "problem-reports"] as const;
+const EMAIL_KEY = [...QUERY_ROOT, "email"] as const;
+const AVAILABILITY_KEY = [...QUERY_ROOT, "availability"] as const;
 const SAVE_KEY = [...QUERY_ROOT, "save"] as const;
 
 const INPUT_ID = "problem-report-email";
@@ -47,8 +49,9 @@ const HEAD_OFFICE_NOTE_ID = "problem-report-email-head-office";
  *   availability read never returns the address) and who changes it.
  *
  * A save re-reads before it says it worked, forgets what the panel knew about
- * Send being offered, and says so in a status. A refusal is drawn by the kit's
- * error line in the server's own words.
+ * Send being offered, and says so in a status. A failed re-read does not say
+ * it saved, and a second save stays off until a read succeeds. A refusal is
+ * drawn by the kit's error line in the server's own words.
  */
 export default function ProblemReportEmailCard() {
   const { apiRole, canChangeGlobalSetting, ready } = usePermissions();
@@ -66,29 +69,39 @@ export default function ProblemReportEmailCard() {
   const canEdit = superAdmin && canChangeGlobalSetting;
 
   const emailQuery = useQuery({
-    queryKey: [...QUERY_ROOT, "email"],
+    queryKey: EMAIL_KEY,
     queryFn: fetchProblemReportEmail,
     enabled: ready && superAdmin,
     refetchOnMount: "always",
   });
   const availabilityQuery = useQuery({
-    queryKey: [...QUERY_ROOT, "availability"],
+    queryKey: AVAILABILITY_KEY,
     queryFn: fetchProblemReportAvailability,
     enabled: ready && !superAdmin,
     refetchOnMount: "always",
   });
+  const readKey = superAdmin ? EMAIL_KEY : AVAILABILITY_KEY;
 
   const save = useMutation({
     mutationKey: SAVE_KEY,
     mutationFn: async (email: string | null) => {
+      if (queryClient.getQueryState(readKey)?.status === "error") {
+        throw new Error("Reload the problem report email before saving.");
+      }
       const saved = await saveProblemReportEmail(email);
       // Re-read before saying it worked, and let the next "Report this
-      // problem" ask again whether Send is offered.
-      await queryClient.invalidateQueries({ queryKey: QUERY_ROOT });
-      forgetProblemReportAvailability();
+      // problem" ask again whether Send is offered. A failed refetch must
+      // not be announced as saved.
+      try {
+        await queryClient.invalidateQueries({ queryKey: QUERY_ROOT });
+      } catch {
+        // The read line shows the failed refetch.
+      }
       return saved;
     },
     onSuccess: (saved) => {
+      if (queryClient.getQueryState(readKey)?.status === "error") return;
+      forgetProblemReportAvailability();
       setDraft(null);
       setInvalid(false);
       setSavedTick((tick) => tick + 1);
@@ -124,10 +137,13 @@ export default function ProblemReportEmailCard() {
     if (field && lost) field.focus();
   }, [savedTick]);
 
+  const readBlocked = emailQuery.isError;
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // One write at a time: a press or an Enter while a save runs is ignored.
-    if (!canSave || saving) return;
+    // A failed re-read blocks another write until a read succeeds.
+    if (!canSave || saving || readBlocked) return;
     if (!isProblemReportEmail(trimmed)) {
       setInvalid(true);
       // The field and how to fix it: focus goes to the field.
@@ -140,13 +156,21 @@ export default function ProblemReportEmailCard() {
   };
 
   const remove = () => {
-    if (saving) return;
+    if (saving || readBlocked) return;
     setNotice(null);
     lastSaved.current = null;
     save.mutate(null);
   };
 
-  let body;
+  const emailHasData = emailQuery.data != null;
+  const availabilityHasData = availabilityQuery.data != null;
+  const emailWaiting =
+    !emailHasData && (emailQuery.isPending || emailQuery.isLoading);
+  const availabilityWaiting =
+    !availabilityHasData &&
+    (availabilityQuery.isPending || availabilityQuery.isLoading);
+
+  let body = null;
   if (!ready) {
     body = (
       <StateBlock
@@ -157,7 +181,7 @@ export default function ProblemReportEmailCard() {
       />
     );
   } else if (superAdmin) {
-    if (emailQuery.isPending) {
+    if (emailWaiting) {
       body = (
         <StateBlock
           variant="loading"
@@ -166,16 +190,7 @@ export default function ProblemReportEmailCard() {
           label="Loading the problem report email"
         />
       );
-    } else if (emailQuery.isError) {
-      body = (
-        <ErrorLine
-          error={emailQuery.error}
-          op="read"
-          about="Could not load the problem report email."
-          onRetry={() => void emailQuery.refetch()}
-        />
-      );
-    } else if (!canEdit) {
+    } else if (!canEdit && emailHasData) {
       body = (
         <>
           <p className="text-ggc-body text-ggc-ink m-0">
@@ -195,7 +210,7 @@ export default function ProblemReportEmailCard() {
           </p>
         </>
       );
-    } else {
+    } else if (emailHasData) {
       body = (
         <form
           method="post"
@@ -231,9 +246,10 @@ export default function ProblemReportEmailCard() {
             <Button
               type="submit"
               disabled={!canSave}
-              // `aria-disabled`, not `disabled`, while a save runs: the pressed
-              // button keeps focus and the press is ignored in `submit`.
-              aria-disabled={saving || undefined}
+              // `aria-disabled`, not `disabled`, while a save runs or the
+              // re-read failed: the pressed button keeps focus and the press
+              // is ignored in `submit`.
+              aria-disabled={saving || readBlocked || undefined}
               aria-describedby={dirty ? undefined : NO_CHANGES_ID}
               className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
@@ -242,7 +258,7 @@ export default function ProblemReportEmailCard() {
             {stored && !dirty ? (
               <Button
                 variant="textDanger"
-                aria-disabled={saving || undefined}
+                aria-disabled={saving || readBlocked || undefined}
                 className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                 onClick={remove}
                 aria-label="Remove the problem report email"
@@ -262,7 +278,7 @@ export default function ProblemReportEmailCard() {
         </form>
       );
     }
-  } else if (availabilityQuery.isPending) {
+  } else if (availabilityWaiting) {
     body = (
       <StateBlock
         variant="loading"
@@ -271,16 +287,7 @@ export default function ProblemReportEmailCard() {
         label="Loading the problem report email"
       />
     );
-  } else if (availabilityQuery.isError) {
-    body = (
-      <ErrorLine
-        error={availabilityQuery.error}
-        op="read"
-        about="Could not load the problem report email."
-        onRetry={() => void availabilityQuery.refetch()}
-      />
-    );
-  } else {
+  } else if (availabilityHasData) {
     body = (
       <>
         <p className="text-ggc-body text-ggc-ink m-0">
@@ -320,6 +327,26 @@ export default function ProblemReportEmailCard() {
         op="write"
         about="Could not save the problem report email."
         onRetry={() => save.mutate(lastSaved.current)}
+      />
+      <ErrorLine
+        error={
+          ready && superAdmin && emailQuery.isError ? emailQuery.error : null
+        }
+        op="read"
+        about="Could not load the problem report email."
+        onRetry={() => void emailQuery.refetch()}
+        onReload={() => void emailQuery.refetch()}
+      />
+      <ErrorLine
+        error={
+          ready && !superAdmin && availabilityQuery.isError
+            ? availabilityQuery.error
+            : null
+        }
+        op="read"
+        about="Could not load the problem report email."
+        onRetry={() => void availabilityQuery.refetch()}
+        onReload={() => void availabilityQuery.refetch()}
       />
       {body}
     </section>
