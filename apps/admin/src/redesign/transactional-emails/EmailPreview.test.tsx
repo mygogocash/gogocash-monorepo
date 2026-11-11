@@ -29,9 +29,14 @@ vi.mock("@/lib/api/adminV2SettingsInboxStoreApi", () => ({
   getEmailCatalog: api.getEmailCatalog,
   getEmailPreview: api.getEmailPreview,
 }));
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
+import { startAt } from "../testing/addressHistory";
 import TransactionalEmailsPage from "./TransactionalEmailsPage";
 
 function words(locale: "en" | "th" | "vi", subject: string) {
@@ -112,6 +117,7 @@ function frameOf(dialog: HTMLElement): HTMLIFrameElement {
 }
 
 beforeEach(() => {
+  startAt("/notifications?tab=catalog");
   api.getEmailCatalog.mockResolvedValue({
     events: [PAID],
     system_emails: [],

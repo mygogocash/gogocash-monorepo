@@ -5,7 +5,14 @@
  */
 import type { ComponentProps } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -39,6 +46,12 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
+import { address, startAt } from "../testing/addressHistory";
 import TransactionalEmailsPage from "./TransactionalEmailsPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -292,7 +305,10 @@ function renderPage() {
   );
 }
 
+const CATALOG = "/notifications?tab=catalog";
+
 beforeEach(() => {
+  startAt(CATALOG);
   api.getEmailCatalog.mockResolvedValue(catalog(TWELVE));
   api.getEmailCounts.mockReturnValue(new Promise(() => {}));
 });
@@ -820,5 +836,108 @@ describe("TransactionalEmailsPage: 30-day counts (#5723 slice 2.3)", () => {
     ).toBeTruthy();
     expect(screen.getAllByText("Cashback tracked")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("Transactional emails keeps the open message in the address (#5707 S13)", () => {
+  it("a copied link opens that message and keeps the route tab", async () => {
+    startAt(`${CATALOG}&message=cashback.tracked`);
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Cashback tracked" }),
+    ).toBeTruthy();
+    expect(address()).toBe(`${CATALOG}&message=cashback.tracked`);
+  });
+
+  it("opening a message adds one entry, and Back closes it without dropping tab", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Cashback tracked");
+    const before = window.history.length;
+
+    await user.click(screen.getByRole("button", { name: /Cashback tracked/i }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "Cashback tracked" }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(address()).toBe(`${CATALOG}&message=cashback.tracked`),
+    );
+    expect(window.history.length).toBe(before + 1);
+
+    await act(async () => {
+      window.history.back();
+    });
+
+    await waitFor(() => {
+      expect(address()).toBe(CATALOG);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  it("opening a second message rewrites that entry, so one Back closes the panel", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Cashback tracked");
+    const before = window.history.length;
+
+    await user.click(screen.getByRole("button", { name: /Cashback tracked/i }));
+    await screen.findByRole("dialog", { name: "Cashback tracked" });
+    await user.click(screen.getByRole("button", { name: /New sign-in/i }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "New sign-in" }),
+    ).toBeTruthy();
+    expect(address()).toBe(`${CATALOG}&message=security.new_sign_in`);
+    expect(window.history.length).toBe(before + 1);
+
+    await act(async () => {
+      window.history.back();
+    });
+    await waitFor(() => {
+      expect(address()).toBe(CATALOG);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  it("Close on a copied link stays on the catalog and drops only the message", async () => {
+    const user = userEvent.setup();
+    startAt(`${CATALOG}&message=cashback.tracked`);
+    renderPage();
+    const before = window.history.length;
+    await user.click(
+      await screen.findByRole("button", { name: "Close message" }),
+    );
+    await waitFor(() => expect(address()).toBe(CATALOG));
+    expect(window.history.length).toBe(before);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not write the closed default into the address", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "Transactional emails" });
+    expect(address()).toBe(CATALOG);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("drops a message the catalog does not have and keeps tab", async () => {
+    startAt(`${CATALOG}&message=not-in-catalog`);
+    renderPage();
+    await screen.findByText("Cashback tracked");
+    await waitFor(() => expect(address()).toBe(CATALOG));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves a bad open to the address kit and keeps tab and the message", async () => {
+    startAt(
+      `${CATALOG}&message=cashback.tracked&open=${encodeURIComponent("ada@example.com")}`,
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Cashback tracked" }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(address()).toBe(`${CATALOG}&message=cashback.tracked`),
+    );
   });
 });

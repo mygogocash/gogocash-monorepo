@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   AdminV2EmailCatalogEvent,
   AdminV2EmailSystemEmail,
@@ -17,6 +17,8 @@ import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import { isRefusal } from "../ui/refusal";
+import { useAddressView } from "../ui/useAddressView";
+import { messageCorrection, messageHref } from "./catalogAddress";
 import {
   ALERT_ROUTING_PATH,
   audienceWord,
@@ -165,7 +167,22 @@ export default function TransactionalEmailsPage() {
     queryKey: ["admin", "emails", "catalog"],
     queryFn: getEmailCatalog,
   });
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // Catalog keys contain dots, so they are not legal `open` ids. The open
+  // message is `message` on the current address, and the route keeps `tab`.
+  const address = useAddressView();
+  const rawMessage = address.params.get("message");
+  const openedHere = useRef<string | null>(null);
+  const closing = useRef<string | null>(null);
+  const [closingKey, setClosingKey] = useState<string | null>(null);
+  const [seenMessage, setSeenMessage] = useState(rawMessage);
+  if (rawMessage !== seenMessage) {
+    setSeenMessage(rawMessage);
+    if (closingKey !== null && rawMessage !== closingKey) setClosingKey(null);
+  }
+  const messageKey =
+    rawMessage !== null && rawMessage !== "" && rawMessage !== closingKey
+      ? rawMessage
+      : null;
   const refused = catalog.isError && isRefusal(catalog.error);
   // A Try again that comes back refused takes the button away with it, so
   // focus goes to the refusal's words, never the page body (rule 8).
@@ -174,9 +191,53 @@ export default function TransactionalEmailsPage() {
   const events = catalog.data?.events ?? [];
   const systemEmails = systemEmailsOf(catalog.data);
   const selected =
-    events.find((event) => event.key === selectedKey) ??
+    events.find((event) => event.key === messageKey) ??
     (null as AdminV2EmailCatalogEvent | null);
   const groups = groupEvents(events);
+
+  useEffect(() => {
+    if (openedHere.current !== null && openedHere.current !== rawMessage) {
+      openedHere.current = null;
+    }
+    if (closing.current !== rawMessage) closing.current = null;
+  }, [rawMessage]);
+
+  useEffect(() => {
+    const known = catalog.data
+      ? catalog.data.events.map((event) => event.key)
+      : null;
+    const patch = messageCorrection(address.params, known);
+    if (Object.keys(patch).length > 0) address.replace(patch);
+  }, [address, catalog.data]);
+
+  function openMessage(key: string) {
+    const current = new URLSearchParams(window.location.search).get("message");
+    if (current === key) return;
+    const href = messageHref(key);
+    if (current === null || current === "") {
+      openedHere.current = key;
+      address.push(href);
+      return;
+    }
+    // One entry per open panel. A deep link has no mark, so it stays a rewrite.
+    if (openedHere.current !== null) openedHere.current = key;
+    address.replace(href);
+  }
+
+  function closeMessage() {
+    const current = new URLSearchParams(window.location.search).get("message");
+    if (current === null || current === "" || closing.current === current) {
+      return;
+    }
+    setClosingKey(current);
+    if (openedHere.current === current) {
+      closing.current = current;
+      openedHere.current = null;
+      window.history.back();
+      return;
+    }
+    address.replace({ message: null });
+  }
 
   let body: ReactNode;
   if (catalog.isPending) {
@@ -229,8 +290,8 @@ export default function TransactionalEmailsPage() {
                   <button
                     type="button"
                     className="font-ggc hover:bg-ggc-subtle focus-visible:outline-ggc-focus flex w-full flex-col gap-1 px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] sm:flex-row sm:items-start sm:justify-between sm:gap-4"
-                    onClick={() => setSelectedKey(event.key)}
-                    aria-pressed={selectedKey === event.key}
+                    onClick={() => openMessage(event.key)}
+                    aria-pressed={messageKey === event.key}
                   >
                     <div className="min-w-0">
                       <p className="text-ggc-body text-ggc-ink m-0 font-medium">
@@ -269,7 +330,7 @@ export default function TransactionalEmailsPage() {
       />
       {body}
       <DetailPanelDock>
-        <MessagePanel event={selected} onClose={() => setSelectedKey(null)} />
+        <MessagePanel event={selected} onClose={closeMessage} />
       </DetailPanelDock>
     </PageContainer>
   );
