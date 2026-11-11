@@ -233,13 +233,20 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
-/** Copy only allowlisted keys from an arbitrary (untrusted) body. */
+/**
+ * Copy only allowlisted keys from an arbitrary (untrusted) body.
+ *
+ * A value test, never presence (#5247): `dto` is the transformed UpdateUserDto,
+ * and swc gives it an own `undefined` for every field its class body declares
+ * (`consent` is one of them), which a presence test reads as "sent". A key sent
+ * as `null` or `''` is a value and is kept: that is how a member clears a field.
+ */
 function pickSelfEditableFields(
   dto: Record<string, unknown>,
 ): Record<string, unknown> {
   const safe: Record<string, unknown> = {};
   for (const key of SELF_EDITABLE_PROFILE_FIELDS) {
-    if (Object.prototype.hasOwnProperty.call(dto, key)) {
+    if (dto[key] !== undefined) {
       safe[key] = dto[key];
     }
   }
@@ -292,7 +299,7 @@ function validateCanonicalSelfEditableFields(
   for (const field of Object.keys(
     CANONICAL_PROFILE_PATTERNS,
   ) as (keyof typeof CANONICAL_PROFILE_PATTERNS)[]) {
-    if (!Object.prototype.hasOwnProperty.call(safe, field)) {
+    if (safe[field] === undefined) {
       continue;
     }
     if (typeof safe[field] !== 'string') {
@@ -305,7 +312,7 @@ function validateCanonicalSelfEditableFields(
     safe[field] = value;
   }
 
-  if (Object.prototype.hasOwnProperty.call(safe, 'birthdate')) {
+  if (safe.birthdate !== undefined) {
     if (typeof safe.birthdate !== 'string') {
       throw new BadRequestException('birthdate must be a string');
     }

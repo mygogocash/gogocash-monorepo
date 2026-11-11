@@ -10,7 +10,11 @@ import {
   ConflictException,
   Logger,
   UnauthorizedException,
+  ValidationPipe,
 } from '@nestjs/common';
+import { IsOptional, IsString } from 'class-validator';
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { UpdateUserDto } from './dto/update-user.dto';
 import { USER_LIST_PROJECTION, UserService } from './user.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { User } from './schemas/user.schema';
@@ -1466,6 +1470,79 @@ describe('UserService', () => {
         username: 'alice',
         city: 'Bangkok',
         zip: '10110',
+      });
+    });
+
+    // #5247: the specs above hand updateProfile a plain object. The controller
+    // hands it a transformed UpdateUserDto, and swc gives that instance an own
+    // `undefined` for every field its class body declares (consent, data,
+    // id_card, passport). A presence test reads each of them as "sent".
+    describe('given the body as the real ValidationPipe hands it over (#5247)', () => {
+      const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+      const asDto = <T extends UpdateUserDto>(
+        body: Record<string, unknown>,
+        metatype: new () => T,
+      ) =>
+        pipe.transform(body, {
+          type: 'body',
+          metatype,
+          data: '',
+        }) as Promise<T>;
+      const persistedUpdate = () =>
+        findByIdAndUpdate.mock.calls[0][1] as Record<string, unknown>;
+
+      it('updateProfile > given a body that sends only username > then the update names username alone', async () => {
+        await service.updateProfile(
+          id,
+          await asDto({ username: 'alice' }, UpdateUserDto),
+        );
+
+        expect(Object.keys(persistedUpdate())).toEqual(['username']);
+      });
+
+      it('updateProfile > given a body that sends consent > then consent is saved with it', async () => {
+        const consent = { marketing: true };
+
+        await service.updateProfile(
+          id,
+          await asDto({ username: 'alice', consent }, UpdateUserDto),
+        );
+
+        expect(persistedUpdate()).toEqual({ username: 'alice', consent });
+      });
+
+      it.each([
+        ['an empty string', ''],
+        ['null', null],
+      ])(
+        'updateProfile > given legal_address sent as %s > then it is still saved, because that is how a member clears it',
+        async (_label, cleared) => {
+          await service.updateProfile(
+            id,
+            await asDto({ legal_address: cleared }, UpdateUserDto),
+          );
+
+          expect(persistedUpdate()).toEqual({ legal_address: cleared });
+        },
+      );
+
+      // The trap the presence test sets: validateCanonicalSelfEditableFields
+      // 400s a zip that is not a string. Declare zip in the DTO class body
+      // instead of inheriting it, and every save that leaves zip out would
+      // answer "zip must be a string".
+      it('updateProfile > given a DTO that declares zip itself > when the body leaves zip out > then the save goes ahead', async () => {
+        class UpdateUserWithOwnZipDto extends UpdateUserDto {
+          @IsOptional()
+          @IsString()
+          zip?: string;
+        }
+
+        await service.updateProfile(
+          id,
+          await asDto({ username: 'alice' }, UpdateUserWithOwnZipDto),
+        );
+
+        expect(Object.keys(persistedUpdate())).toEqual(['username']);
       });
     });
 
