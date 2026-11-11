@@ -17,8 +17,15 @@
  *   `GLOBAL_SETTING_COUNTRY_SCOPED` for a region lead or a country team).
  *
  * The API stores no report body. It keeps one record per sent report (admin
- * id, time, route template, error code, correlation id) and one Platform
- * activity row that holds none of the body either.
+ * id, time, route template, error code, correlation id, and whether a
+ * screenshot went with it) and one Platform activity row that holds none of
+ * the body either.
+ *
+ * #5710 E4: the admin may add a masked screenshot (`screenshot`, a PNG data
+ * URL of at most 2 MiB, checked by its bytes with
+ * `checkProblemReportScreenshot`). The API attaches it to the email as a file
+ * and keeps only a yes or no that it was there: the picture is never stored,
+ * logged or put in the email's text.
  */
 import { normalizeRequestId } from "./request-id.ts";
 
@@ -58,6 +65,27 @@ export const ADMIN_V2_PROBLEM_REPORT_SEND_FAILED_CODE =
 /** 503: the email may have been delivered although the send did not finish. */
 export const ADMIN_V2_PROBLEM_REPORT_SEND_UNCONFIRMED_CODE =
   "PROBLEM_REPORT_SEND_UNCONFIRMED";
+/** 413: the screenshot decodes to more than `ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES`. */
+export const ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE =
+  "PROBLEM_REPORT_SCREENSHOT_TOO_LARGE";
+/** 400: the screenshot is not a PNG data URL (the bytes decide, not the prefix). */
+export const ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE =
+  "PROBLEM_REPORT_SCREENSHOT_INVALID";
+
+/** The screenshot, once decoded: 2 MiB at most. */
+export const ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * The only data URL the API takes: lower case, base64, no parameters. The
+ * admin's capture writes exactly this, so nothing else needs to be accepted.
+ */
+export const ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX =
+  "data:image/png;base64,";
+/**
+ * The longest side the PNG's header may declare: the largest canvas a browser
+ * draws. A header that declares more is a picture no screen made, and a small
+ * file can declare a size that only chokes the mail client that opens it.
+ */
+export const ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_SIDE = 16_384;
 
 /**
  * 12000 as "12,000". Plain JavaScript on purpose: this file is loaded by the
@@ -85,6 +113,9 @@ export const ADMIN_V2_PROBLEM_REPORT_MESSAGES = {
     "The report could not be sent. Nothing was sent. Try again later, or use Copy for AI.",
   sendUnconfirmed:
     "The email service did not confirm the send, so the report may have been sent. Check with the Super Admin before you send it again.",
+  screenshotTooLarge: `The screenshot is too large to send (over ${ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES / (1024 * 1024)} MB). Nothing was sent. Remove the screenshot and send the report without it.`,
+  screenshotInvalid:
+    "The screenshot is not a PNG image, so it was not sent. Nothing was sent. Remove it and capture it again.",
   empty: "The report is empty. Nothing was sent.",
   badFacts:
     "The report details are not in the expected form. Nothing was sent.",
@@ -102,6 +133,13 @@ export interface AdminV2ProblemReportRequest {
   error_code: string | null;
   /** The failing answer's `x-request-id`, or null when it carried none. */
   request_id: string | null;
+  /**
+   * The masked screenshot the admin added: a PNG data URL
+   * (`ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX`), at most
+   * `ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES` decoded. Left out when the
+   * admin added none.
+   */
+  screenshot?: string;
 }
 
 export interface AdminV2ProblemReportResponse {

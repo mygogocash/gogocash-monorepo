@@ -6,6 +6,11 @@ import {
   ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
   ADMIN_V2_PROBLEM_REPORT_MESSAGES,
   ADMIN_V2_PROBLEM_REPORT_PER_DAY,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_SIDE,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
   findProblemReportLeaks,
   isProblemReportEmail,
   isProblemReportErrorCode,
@@ -401,5 +406,45 @@ describe("ADMIN_V2_PROBLEM_REPORT_MESSAGES", () => {
       ADMIN_V2_PROBLEM_REPORT_MESSAGES.notAnEmail,
       /Nothing was saved\./,
     );
+  });
+});
+
+describe("the screenshot limits", () => {
+  it("allows 2 MiB once decoded, as a PNG data URL", () => {
+    assert.equal(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES, 2 * 1024 * 1024);
+    assert.equal(
+      ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX,
+      "data:image/png;base64,",
+    );
+    assert.equal(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_SIDE, 16_384);
+  });
+
+  it("has its own two codes, apart from the report's", () => {
+    assert.equal(
+      ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
+      "PROBLEM_REPORT_SCREENSHOT_TOO_LARGE",
+    );
+    assert.equal(
+      ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+      "PROBLEM_REPORT_SCREENSHOT_INVALID",
+    );
+  });
+});
+
+describe("the screenshot messages", () => {
+  it("say nothing was sent, and the size message names the real cap", () => {
+    assert.match(
+      ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotTooLarge,
+      /Nothing was sent\./,
+    );
+    assert.match(
+      ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotTooLarge,
+      /over 2 MB/,
+    );
+    assert.match(
+      ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotInvalid,
+      /Nothing was sent\./,
+    );
+    assert.match(ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotInvalid, /PNG/);
   });
 });
