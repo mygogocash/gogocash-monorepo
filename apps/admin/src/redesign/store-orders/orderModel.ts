@@ -274,11 +274,3 @@ export function pageSlice<T>(
   const start = Math.max(0, (page - 1) * pageSize);
   return rows.slice(start, start + pageSize);
 }
-
-export function pageCount(
-  total: number,
-  pageSize: number = DEFAULT_PAGE_SIZE,
-): number {
-  if (total <= 0) return 1;
-  return Math.ceil(total / pageSize);
-}
