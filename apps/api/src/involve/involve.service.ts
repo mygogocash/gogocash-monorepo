@@ -3428,7 +3428,22 @@ export class InvolveService implements OnModuleInit {
     provider_merchant_id: number;
   } | null> {
     if (!storedOffer?._id) return null;
-    const index = await this.loadOfferIndex();
+    // #6103: like the flag read below (#4414), a failed read of the partner
+    // catalogue returns null. The partner has already refused this mint for
+    // certain, so null keeps that refusal definite: the caller fences it and the
+    // member gets the partner's own answer. A read error that escaped would look
+    // like an uncertain partner failure instead, leaving the reservation
+    // provider_started and the member a 502. The cost is a relink that a later
+    // attempt might have made.
+    let index: Map<number, Record<string, unknown>>;
+    try {
+      index = await this.loadOfferIndex();
+    } catch (error) {
+      this.logger.warn(
+        `Involve relink skipped for offer ${storedOffer.offer_id}: the partner catalogue could not be read (${sanitizedIndexErrorContext(error)}), so the partner refusal stands.`,
+      );
+      return null;
+    }
     const already = liveInvolveGenerateIds(storedOffer);
     if (
       already &&
@@ -3472,7 +3487,25 @@ export class InvolveService implements OnModuleInit {
     // row. The shared builder also sets availability for the gated admin
     // relink, so it is dropped at this call site only.
     const { partner_availability: _availability, ...patch } = built;
-    await this.offerModel.updateOne({ _id: storedOffer._id }, { $set: patch });
+    // #6103: a failed write returns null too, for the same reason. It is one
+    // document and one fixed $set, so it landed whole or not at all, and making
+    // it again on a later attempt gives the same row. The mint never goes out on
+    // a claim that was not saved: a conversion on a programme the card does not
+    // point at cannot be matched back to its mint (relinkedInvolveMintIdentity
+    // in conversion-ingest.service.ts). If the write did land and only its
+    // acknowledgement was lost, the next attempt after the rejection cooldown
+    // mints on the saved programme directly.
+    try {
+      await this.offerModel.updateOne(
+        { _id: storedOffer._id },
+        { $set: patch },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Involve relink skipped for offer ${storedOffer.offer_id}: the repair of replacement programme ${patch.provider_offer_id} could not be saved (${sanitizedIndexErrorContext(error)}), so the partner refusal stands.`,
+      );
+      return null;
+    }
     return {
       provider_offer_id: patch.provider_offer_id,
       provider_merchant_id: patch.provider_merchant_id,
