@@ -686,6 +686,33 @@ describe("palette lookup > states", () => {
     await rest();
     expect(calls.map((call) => call.q)).toEqual(["withdraw", "withdraw fee"]);
   });
+
+  it("given Close has focus during a rate-limit countdown > then the countdown's own retry leaves focus on Close", async () => {
+    openPalette({ initialQuery: "withdraw" });
+    await rest();
+    await fail(0, httpFailure(429, "Too many lookups", { "retry-after": "5" }));
+    const close = within(palette()).getByRole("button", { name: "Close" });
+    act(() => {
+      close.focus();
+    });
+    expect(document.activeElement).toBe(close);
+
+    await advance(5000);
+    expect(document.activeElement).toBe(close);
+  });
+
+  it("given focus has fallen to the body during a rate-limit countdown > then the countdown's retry puts focus back in the combobox", async () => {
+    openPalette({ initialQuery: "withdraw" });
+    await rest();
+    await fail(0, httpFailure(429, "Too many lookups", { "retry-after": "5" }));
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    expect(document.activeElement).toBe(document.body);
+
+    await advance(5000);
+    expect(document.activeElement).toBe(box());
+  });
 });
 
 describe("palette lookup > closing and live announcements", () => {

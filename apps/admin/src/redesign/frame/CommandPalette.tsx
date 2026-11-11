@@ -40,6 +40,21 @@ import {
 import { usePaletteLookup } from "./usePaletteLookup";
 
 /**
+ * The error kit calls `onRetry` for a Try again press and again when a 429
+ * countdown ends. Focus belongs in the combobox only for that press (focus is
+ * on the line), or when focus has already fallen to the body. A control the
+ * admin moved to, such as Close, keeps it (#6140).
+ */
+function lookupRetryShouldFocusInput(
+  active: Element | null,
+  line: Element | null,
+): boolean {
+  if (typeof document === "undefined") return false;
+  if (active == null || active === document.body) return true;
+  return line != null && line.contains(active);
+}
+
+/**
  * The combobox: 36px, the top search's hairline box and `field` fill, its
  * search icon 12px inside the border (FrameTopBar's look).
  */
@@ -189,6 +204,7 @@ export default function CommandPalette({
   const [committed, setCommitted] = useState(initialQuery);
   const [openError, setOpenError] = useState<unknown>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const lookupErrorRef = useRef<HTMLDivElement>(null);
   const alertRef = useRef<HTMLParagraphElement>(null);
   // Set as an option is opened; the Dialog reads it as it closes.
   const followed = useRef(false);
@@ -548,17 +564,27 @@ export default function CommandPalette({
           object is a new line, and a copy would lose the server's words. A
           403 reads as a refusal with no Try again, a 429 counts down and asks
           again on its own, a 5xx offers Try again. */}
-      <ErrorLine
-        error={lookup.status === "error" ? lookup.error : null}
-        op="read"
-        about="Could not search members and records."
-        onRetry={() => {
-          // The button is about to go. Focus the combobox first, or KeepFocus
-          // parks on the dialog and the next keystroke types nowhere.
-          inputRef.current?.focus();
-          retry();
-        }}
-      />
+      <div ref={lookupErrorRef} className="contents">
+        <ErrorLine
+          error={lookup.status === "error" ? lookup.error : null}
+          op="read"
+          about="Could not search members and records."
+          onRetry={() => {
+            // The Try again button is about to go. Focus the combobox first,
+            // or KeepFocus parks on the dialog. A countdown calls this same
+            // handler, and must not pull focus off Close.
+            if (
+              lookupRetryShouldFocusInput(
+                document.activeElement,
+                lookupErrorRef.current,
+              )
+            ) {
+              inputRef.current?.focus();
+            }
+            retry();
+          }}
+        />
+      </div>
     </Dialog>
   );
 }

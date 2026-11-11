@@ -210,6 +210,17 @@ describe("mayLookUp: the menu's own sections decide, not a copy of the role rule
     expect(SCREENS.map(([permission]) => permission).sort()).toEqual(
       [...permissions].sort(),
     );
+    // The role floor sits on the same handler. Raising it (viewer -> a
+    // higher rank) still admits every built-in role above, so this is the
+    // pin that fails.
+    const handler = source.slice(
+      source.indexOf("@Post()"),
+      source.indexOf("async lookup("),
+    );
+    expect(handler).toContain("@Post()");
+    expect(
+      [...handler.matchAll(/@Roles\(([^)]*)\)/g)].map((hit) => hit[1]),
+    ).toEqual(["'viewer'"]);
   });
 
   it("reads the sections it is given: a menu without Withdraw requests is off whatever the role", () => {
