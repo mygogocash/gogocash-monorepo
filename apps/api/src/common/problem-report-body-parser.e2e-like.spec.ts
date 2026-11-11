@@ -84,6 +84,24 @@ const FORWARDER_ENV_KEYS = [
   'RAILWAY_PROJECT_ID',
 ] as const;
 
+/**
+ * The 3 MiB parser is off unless PROBLEM_REPORT_LARGE_BODY is exactly '1'.
+ * Specs that send a screenshot turn it on; the default-off spec deletes it.
+ */
+function useProblemReportLargeBody(on: boolean): void {
+  const key = 'PROBLEM_REPORT_LARGE_BODY';
+  let saved: string | undefined;
+  beforeEach(() => {
+    saved = process.env[key];
+    if (on) process.env[key] = '1';
+    else delete process.env[key];
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env[key];
+    else process.env[key] = saved;
+  });
+}
+
 /** Local development: no forwarder secret, not on Railway. The real values come back after. */
 function useLocalEnv(): void {
   const saved: Partial<Record<(typeof FORWARDER_ENV_KEYS)[number], string>> =
@@ -221,6 +239,7 @@ async function eventually(
 
 describe('POST /admin/problem-reports carries a screenshot (#5710 E4)', () => {
   useLocalEnv();
+  useProblemReportLargeBody(true);
   let app: NestExpressApplication;
   let port: number;
   let slots: ReturnType<typeof problemReportParseSlots>;
@@ -387,8 +406,44 @@ describe('POST /admin/problem-reports carries a screenshot (#5710 E4)', () => {
   });
 });
 
+describe('PROBLEM_REPORT_LARGE_BODY off keeps the 256 KB parser (#6098)', () => {
+  useLocalEnv();
+  useProblemReportLargeBody(false);
+  let app: NestExpressApplication;
+  let port: number;
+
+  beforeAll(async () => {
+    ({ app, port } = await createApp());
+  });
+  afterAll(async () => {
+    if (app) await app.close();
+  });
+
+  const base = () => `http://127.0.0.1:${port}`;
+
+  it('given a 300 KB JSON body on the exact send path > then the default limit answers 413 and the body is not accepted', async () => {
+    const res = await request(base())
+      .post(ADMIN_V2_PROBLEM_REPORTS_PATH)
+      .set('content-type', 'application/json')
+      .send(jsonOfBytes(300 * 1024));
+
+    expect(res.status).toBe(413);
+    expect(res.status).not.toBe(201);
+  });
+
+  it('given a small send > then the global parser still accepts it', async () => {
+    await request(base())
+      .post(ADMIN_V2_PROBLEM_REPORTS_PATH)
+      .set('content-type', 'application/json')
+      .send('{"report":"a"}')
+      .expect(201)
+      .expect({ screenshotChars: 0, rawBody: true });
+  });
+});
+
 describe('when the API has a forwarder secret (every deployed API)', () => {
   useLocalEnv();
+  useProblemReportLargeBody(true);
   let app: NestExpressApplication;
   let port: number;
 
@@ -449,6 +504,7 @@ describe('when the API has a forwarder secret (every deployed API)', () => {
 
 describe('at most two 3 MiB screenshot parses at once (#5710 E4)', () => {
   useLocalEnv();
+  useProblemReportLargeBody(true);
   let app: NestExpressApplication;
   let port: number;
   let slots: ReturnType<typeof problemReportParseSlots>;

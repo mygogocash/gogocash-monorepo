@@ -225,10 +225,14 @@ describe('problem-report JSON limit (#5710 E4)', () => {
     headers: {},
     ...overrides,
   });
-  const localEnv = { NODE_ENV: 'test' } as NodeJS.ProcessEnv;
+  const localEnv = {
+    NODE_ENV: 'test',
+    PROBLEM_REPORT_LARGE_BODY: '1',
+  } as NodeJS.ProcessEnv;
   const deployedEnv = {
     NODE_ENV: 'production',
     ADMIN_FORWARDER_SECRET: 'secret',
+    PROBLEM_REPORT_LARGE_BODY: '1',
   } as NodeJS.ProcessEnv;
 
   it('applies to the exact send only: one method, one spelling of the path', () => {
@@ -282,13 +286,33 @@ describe('problem-report JSON limit (#5710 E4)', () => {
     ).toBe(false);
   });
 
-  it('has no switch of its own: the screenshot is optional, and a send without one is small', () => {
-    // No `*_ENABLED` flag is read, so the kill-switch inventory has nothing new.
+  it('stays at the default limit unless PROBLEM_REPORT_LARGE_BODY is exactly 1', () => {
+    const off = { NODE_ENV: 'test' } as NodeJS.ProcessEnv;
+    expect(problemReportJsonLimitApplies(send(), off)).toBe(false);
+    for (const value of ['', '0', 'true', 'yes', '1 ']) {
+      expect(
+        problemReportJsonLimitApplies(send(), {
+          ...off,
+          PROBLEM_REPORT_LARGE_BODY: value,
+        }),
+      ).toBe(false);
+    }
+    // The forwarder header does not widen the body while the switch is off.
+    expect(
+      problemReportJsonLimitApplies(
+        send({ headers: { 'x-admin-forwarder': 'secret' } }),
+        {
+          NODE_ENV: 'production',
+          ADMIN_FORWARDER_SECRET: 'secret',
+        } as NodeJS.ProcessEnv,
+      ),
+    ).toBe(false);
     expect(
       problemReportJsonLimitApplies(send(), {
-        NODE_ENV: 'test',
+        ...off,
+        PROBLEM_REPORT_LARGE_BODY: '1',
         MEMBER_MERGE_ENABLED: '0',
-      } as NodeJS.ProcessEnv),
+      }),
     ).toBe(true);
   });
 });

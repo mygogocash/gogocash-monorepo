@@ -251,9 +251,11 @@ function parseInSlot(
  * The cost of a parse depends on the body's shape, not only its size (see
  * `MEMBER_MERGE_JSON_LIMIT_BYTES`): 3 MiB of `[{},..]` holds about 64 MB of
  * heap. So, like the merge, this limit applies only to the admin server's own
- * calls and is capped at PROBLEM_REPORT_MAX_CONCURRENT_PARSES at a time. It
- * has no switch of its own: an admin who never adds a screenshot sends a few
- * kilobytes, and turning the route off would turn off Send, not the size.
+ * calls and is capped at PROBLEM_REPORT_MAX_CONCURRENT_PARSES at a time.
+ * PROBLEM_REPORT_LARGE_BODY must be the literal '1' or the 256 KB parser
+ * applies: Express reads the body before Nest guards, and an unauthenticated
+ * caller must not be able to force a 3 MiB parse. A send with no screenshot
+ * is a few kilobytes and fits the default limit. Send itself stays on.
  */
 export const PROBLEM_REPORT_JSON_LIMIT_BYTES = 3 * 1024 * 1024;
 
@@ -290,12 +292,13 @@ export function problemReportParseSlots(
  *   router ignores case and a trailing slash, so those spellings reach the
  *   same handler through the 256 KB parser, and a screenshot sent that way is
  *   refused with a 413 rather than read.
- * - Guards run after the body is parsed, so this check is what stops a caller
- *   on the open internet from making the API read and parse 3 MiB. It is the
- *   merge's rule (`memberMergeJsonLimitApplies`): the admin server sends
- *   `x-admin-forwarder` on every call it proxies, a deployed API has the
- *   secret, and without it the larger limit applies only where the secret may
- *   be unset (local development, unit tests).
+ * - Guards run after the body is parsed. Copying AuthAdminGuard into this
+ *   middleware would drift from that order, so the large parse stays behind
+ *   PROBLEM_REPORT_LARGE_BODY, which is off unless it is exactly '1'. With
+ *   the switch on, the merge's forwarder rule still applies: the admin server
+ *   sends `x-admin-forwarder` on every call it proxies, a deployed API has
+ *   the secret, and without it the larger limit applies only where the secret
+ *   may be unset (local development, unit tests).
  */
 export function problemReportJsonLimitApplies(
   req: Pick<Request, 'method' | 'path' | 'headers'>,
@@ -304,6 +307,8 @@ export function problemReportJsonLimitApplies(
   if (req.method !== 'POST' || req.path !== ADMIN_V2_PROBLEM_REPORTS_PATH) {
     return false;
   }
+  // Literal '1' only. Unset, '0', 'true', 'yes' and '1 ' keep the 256 KB parser.
+  if (env.PROBLEM_REPORT_LARGE_BODY !== '1') return false;
   if (env.ADMIN_FORWARDER_SECRET?.trim()) {
     return presentsAdminForwarderSecret(req.headers, env);
   }
