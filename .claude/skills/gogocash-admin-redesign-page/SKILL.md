@@ -128,8 +128,12 @@ THB, unless the server itself stores a blank as THB.
   `1,234.57`. #5276 (High) printed a USD receipt as "3.50 THB" and summed it
   with THB.
 - **Pattern:** `formatMoney(amount, currency)` from
-  `apps/admin/src/redesign/format.ts`. `formatMoney(cutMoney2(amount))` prints
-  the same text; `cutMoney2` is from `@gogocash/contracts`. `money()` in
+  `apps/admin/src/redesign/format.ts`, always with the record's own
+  `currency` passed explicitly. Never call `formatMoney(amount)` with the
+  currency left out: the `"THB"` default is how #5276 happened. When the
+  currency can be blank, print no code (as `money()` below does) instead of
+  letting it fall back to THB. `formatMoney(cutMoney2(amount), currency)`
+  prints the same text; `cutMoney2` is from `@gogocash/contracts`. `money()` in
   `redesign/referral-payouts/referralPayoutsModel.ts` prints no code when the
   currency is blank. Totals: group by currency, then `sumMoneyLines(lines)` per
   group (`poolWords` in `redesign/rank-prizes/rankPrizesModel.ts`; its

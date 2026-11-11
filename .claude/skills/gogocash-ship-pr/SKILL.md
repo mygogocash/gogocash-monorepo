@@ -82,8 +82,11 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   with `FAILED: <command>`; run that command to see why.
 - **Bounded retries.** The hook does not retry. If the push fails because the
   agent's own command timed out, or because a test fails in the hook and passes
-  when run alone (or a different workspace fails on each try), push again at
-  most 3 times in total, waiting 2 minutes between attempts. Then stop. A
+  when run alone (or a different workspace fails on each try), retry the push
+  at most 3 times after the first attempt (4 attempts in all), waiting 2
+  minutes between attempts. Then stop. After a timeout, first run the
+  **Confirm it landed** check below: a push whose command timed out may still
+  have reached the remote, and that is done, not a retry. A
   subagent hands the branch, the SHA, the failing step and the failing test
   names to the main session; the main session reports the same to the founder.
   A test that also fails when run alone is a bug to fix, not a retry. An
