@@ -494,6 +494,18 @@ describe('isPartnerTrackingUrl: what counts toward the 16 links (#5143 M2)', () 
       'a Lazada page whose return url is another Lazada page',
       `${LAZADA}?return=https%3A%2F%2Fwww.lazada.co.th%2Fproducts%2Fx-i1.html%3Fspm%3Da%26ppath%3Dbrand%3Ab0%252520x`,
     ],
+    [
+      'a Shopee login whose next page is Shopee',
+      'https://shopee.co.th/buyer/login?next=https%3A%2F%2Fshopee.co.th%2F',
+    ],
+    [
+      'a Google account chooser whose continue page is a search',
+      'https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fwww.google.com%2Fsearch%3Fq%3Dshoes',
+    ],
+    [
+      'an Amazon sign-in whose return page is Amazon',
+      'https://www.amazon.com/ap/signin?openid.return_to=https%3A%2F%2Fwww.amazon.com%2Fgp%2Fyourstore&openid.identity=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select',
+    ],
   ])('allows %s, which the rule accepted before the cap', (_label, value) => {
     expect(isPartnerTrackingUrl(value)).toBe(false);
   });
@@ -690,6 +702,12 @@ describe('isPartnerTrackingUrl: Android intent fallback URLs (#5143 F2)', () => 
     [
       'a redirect inside the fallback of an intent that only the query decoding reaches',
       `https://www.google.com/url?q=${encodeTimes(intentWith(encodeURIComponent('https://href.li/?https://invl.me/x')), 4)}`,
+    ],
+    [
+      // Android splits the raw fragment on `;`, then decodes the key and the
+      // value once. Decoding first cuts the value at the encoded semicolon.
+      'a fallback key with the underscore encoded and a semicolon encoded in the value',
+      'intent://m.co/#Intent;scheme=https;package=com.example.none;S.browser%5Ffallback%5Furl=https%3A%2F%2Fa%3Bb%40invl.me%2Fabc;end',
     ],
   ])('refuses %s', (_label, value) => {
     expect(isPartnerTrackingUrl(value)).toBe(true);
@@ -987,6 +1005,36 @@ describe("isPartnerTrackingUrl: a nested link's own query is read, to any depth 
         `https://a.example/?https://b.example/?https://a.example/?${partner}`,
       ),
     ).toBe(true);
+  });
+});
+
+describe('isPartnerTrackingUrl: the raw whole query (#6139)', () => {
+  // href.li opens `url.search` as written. searchParams splits that text on
+  // the first `=` and on `&`, so the partner host stays in neither part.
+  it.each([
+    [
+      'a userinfo partner host after an equals sign',
+      'https://href.li/?https://a=b@invl.me/abc',
+    ],
+    [
+      'a userinfo partner host after an ampersand',
+      'https://href.li/?https://a&b@invl.me/abc',
+    ],
+    [
+      'a protocol-relative userinfo partner host',
+      'https://href.li/?//a=b@invl.me/abc',
+    ],
+    [
+      'an Impact click path hidden in userinfo',
+      'https://href.li/?https://a=b@brand.example/c/6999675/1/2',
+    ],
+    [
+      'the same userinfo partner host two hops down',
+      'https://href.li/?https://anonymz.com/?https://a=b@invl.me/abc',
+    ],
+  ])('refuses %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(PARTNER_TRACKING_URL_REFUSAL);
   });
 });
 
