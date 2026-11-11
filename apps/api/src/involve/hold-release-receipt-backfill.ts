@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { ObjectId, type Db } from 'mongodb';
 
 import {
@@ -304,8 +305,8 @@ export function receiptWriteFilter(
     _id: write.rowId,
     conversion_status: write.status,
     flag_reason: write.receipt.reason,
-    [HOLD_RELEASE_FIELD]: { $exists: false },
-    [PROGRAMME_HOLD_FIELD]: { $exists: false },
+    [HOLD_RELEASE_FIELD]: mongoose.trusted({ $exists: false }),
+    [PROGRAMME_HOLD_FIELD]: mongoose.trusted({ $exists: false }),
   };
 }
 
@@ -645,7 +646,7 @@ export function mongoHoldReleaseBackfillStore(
     rowsFor: async (conversionIds) =>
       (await conversions
         .find(
-          { conversion_id: { $in: conversionIds } },
+          { conversion_id: mongoose.trusted({ $in: conversionIds }) },
           { projection: ROW_PROJECTION, maxTimeMS },
         )
         .toArray()) as unknown as BackfillRow[],
@@ -656,7 +657,7 @@ export function mongoHoldReleaseBackfillStore(
       const users = await db
         .collection('users')
         .find(
-          { _id: { $in: ids.map((id) => new ObjectId(id)) } },
+          { _id: mongoose.trusted({ $in: ids.map((id) => new ObjectId(id)) }) },
           {
             projection: { _id: 1, anonymized_at: 1, deletion_requested_at: 1 },
             maxTimeMS,
@@ -683,9 +684,11 @@ export function mongoHoldReleaseBackfillStore(
       const rows = await conversions
         .find(
           {
-            conversion_status: { $ne: QUARANTINE_STATUS },
-            flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-            [HOLD_RELEASE_FIELD]: { $exists: false },
+            conversion_status: mongoose.trusted({ $ne: QUARANTINE_STATUS }),
+            flag_reason: mongoose.trusted({
+              $in: [...RELEASABLE_QUARANTINE_REASONS],
+            }),
+            [HOLD_RELEASE_FIELD]: mongoose.trusted({ $exists: false }),
           },
           {
             projection: { _id: 0, conversion_id: 1 },
@@ -721,14 +724,22 @@ export function mongoHoldReleaseBackfillStore(
       conversions.countDocuments(
         {
           conversion_status: QUARANTINE_STATUS,
-          flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-          [`${HOLD_RELEASE_FIELD}.at`]: { $lt: RECEIPTS_WRITTEN_FROM },
+          flag_reason: mongoose.trusted({
+            $in: [...RELEASABLE_QUARANTINE_REASONS],
+          }),
+          [`${HOLD_RELEASE_FIELD}.at`]: mongoose.trusted({
+            $lt: RECEIPTS_WRITTEN_FROM,
+          }),
         },
         { maxTimeMS },
       ),
     receiptsDatedBeforeCutoff: () =>
       conversions.countDocuments(
-        { [`${HOLD_RELEASE_FIELD}.at`]: { $lt: RECEIPTS_WRITTEN_FROM } },
+        {
+          [`${HOLD_RELEASE_FIELD}.at`]: mongoose.trusted({
+            $lt: RECEIPTS_WRITTEN_FROM,
+          }),
+        },
         { maxTimeMS },
       ),
   };

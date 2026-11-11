@@ -7,7 +7,7 @@ import {
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { PushDispatcherService } from './push-dispatcher.service';
@@ -155,11 +155,17 @@ export class PushOutboxConsumerService {
     const leased = await this.outboxModel.findOneAndUpdate(
       {
         $or: [
-          { status: 'retryable', available_at: { $lte: now } },
+          {
+            status: 'retryable',
+            available_at: mongoose.trusted({ $lte: now }),
+          },
           // A row whose lease expired: the previous drain died mid-flight. Safe
           // to re-lease, because the worst case is one duplicate push to one
           // device and the alternative is a permanently stuck row.
-          { status: 'leased', lease_expires_at: { $lte: now } },
+          {
+            status: 'leased',
+            lease_expires_at: mongoose.trusted({ $lte: now }),
+          },
         ],
       },
       {
@@ -278,7 +284,9 @@ export class PushOutboxConsumerService {
   private async pruneCompleted(): Promise<void> {
     await this.outboxModel.deleteMany({
       status: 'completed',
-      completed_at: { $lte: new Date(Date.now() - RETENTION_MS) },
+      completed_at: mongoose.trusted({
+        $lte: new Date(Date.now() - RETENTION_MS),
+      }),
     });
   }
 }

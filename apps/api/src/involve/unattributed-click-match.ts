@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { isReleasableOriginalConversionStatus } from 'src/common/conversion-status';
 import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
@@ -759,12 +759,12 @@ export function xtraClickQuery(offerId: number, clickTimes: Date[]): ReadQuery {
     filter: {
       source: XTRA_CLICK_SOURCE,
       offer_id: offerId,
-      click_date: {
+      click_date: mongoose.trusted({
         $elemMatch: {
           $gte: new Date(Math.min(...times) - NEARBY_CLICK_WINDOW_MS),
           $lte: new Date(Math.max(...times) + NEARBY_CLICK_WINDOW_MS),
         },
-      },
+      }),
     },
     projection: { ...CLICK_PROJECTION },
     limit: XTRA_CLICK_READ_LIMIT + 1,
@@ -781,13 +781,13 @@ export function memberClickQuery(order: TaggedOrder, clickAt: Date): ReadQuery {
     filter: {
       user_id: new Types.ObjectId(order.user_id),
       offer_id: order.offer_id,
-      source: { $in: [...INVOLVE_CLICK_SOURCES] },
-      click_date: {
+      source: mongoose.trusted({ $in: [...INVOLVE_CLICK_SOURCES] }),
+      click_date: mongoose.trusted({
         $elemMatch: {
           $gte: new Date(clickAt.getTime() - CALIBRATION_SEARCH_MS),
           $lte: new Date(clickAt.getTime() + CALIBRATION_SEARCH_MS),
         },
-      },
+      }),
     },
     projection: { ...CLICK_PROJECTION },
     limit: MEMBER_CLICK_READ_LIMIT,

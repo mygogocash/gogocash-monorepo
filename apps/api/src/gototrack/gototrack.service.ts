@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   requireObjectId,
   requireObjectIdHex,
@@ -1104,7 +1104,7 @@ export class GototrackService {
       .findOne({
         _id: validatedJobId,
         user_id: validatedUserId,
-        expires_at: { $gt: new Date() },
+        expires_at: mongoose.trusted({ $gt: new Date() }),
       })
       .lean();
   }

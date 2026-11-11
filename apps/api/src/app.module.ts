@@ -8,6 +8,7 @@ import { AuthProviderAvailabilityModule } from './auth-provider-availability/aut
 import { AdminModule } from './admin/admin.module';
 import envConfig from './config/env.config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { mongooseConnectionOptions } from './mongoose-connection-options';
 import { UserModule } from './user/user.module';
 import { OfferModule } from './offer/offer.module';
 import { BrandModule } from './brand/brand.module';
@@ -90,6 +91,7 @@ import { ShutdownModule } from './common/shutdown/shutdown.module';
       load: [envConfig],
     }),
     MongooseModule.forRoot(process.env.MONGO_URI!, {
+      ...mongooseConnectionOptions,
       // Cloud Run must bind PORT before the startup probe times out; do not block
       // bootstrap on the first Mongo handshake (connect continues in background).
       lazyConnection: true,

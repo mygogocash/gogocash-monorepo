@@ -11,7 +11,7 @@ import {
   LoginAdminDto,
   RegisterAdminDto,
 } from '../dto/create-admin.dto';
-import { Connection, Model } from 'mongoose';
+import mongoose, { Connection, Model } from 'mongoose';
 import { UserAdmin } from './schemas/user-admin.schema';
 import { UpdateAdminDto } from '../dto/update-admin.dto';
 import * as bcrypt from 'bcrypt';
@@ -72,7 +72,9 @@ export class UserAdminService {
     // wrong account (#374). $eq + String() pin the filter to literal string
     // equality so a crafted object payload can never become a Mongo operator.
     const user = await this.userAdmin
-      .findOne({ email: { $eq: String(createUserAdminDto.email) } })
+      .findOne({
+        email: mongoose.trusted({ $eq: String(createUserAdminDto.email) }),
+      })
       .select('+password')
       .exec();
 
@@ -247,7 +249,7 @@ export class UserAdminService {
     email: string,
   ): Promise<(Omit<UserAdmin, 'password'> & { _id: unknown }) | null> {
     const user = await this.userAdmin
-      .findOne({ email: { $eq: String(email) } })
+      .findOne({ email: mongoose.trusted({ $eq: String(email) }) })
       .select('-password')
       .exec();
     if (!user) return null;
@@ -343,7 +345,7 @@ export class UserAdminService {
         ? {
             $or: [
               { session_version: 0 },
-              { session_version: { $exists: false } },
+              { session_version: mongoose.trusted({ $exists: false }) },
             ],
           }
         : { session_version: sessionVersion };

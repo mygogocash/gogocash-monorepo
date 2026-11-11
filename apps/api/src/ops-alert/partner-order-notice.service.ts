@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import { OpsAlertService } from './ops-alert.service';
@@ -149,8 +149,13 @@ export class PartnerOrderNoticeService {
       _id: unknown;
       count: number;
     }>([
-      { $match: { partner, received_at: { $gte: from, $lt: to } } },
-      { $group: { _id: '$outcome', count: { $sum: 1 } } },
+      {
+        $match: {
+          partner,
+          received_at: mongoose.trusted({ $gte: from, $lt: to }),
+        },
+      },
+      { $group: { _id: '$outcome', count: mongoose.trusted({ $sum: 1 }) } },
     ]);
     const counts: Record<PartnerNoticeOutcome, number> = {
       saved: 0,
@@ -190,7 +195,7 @@ export class PartnerOrderNoticeService {
       {
         $match: {
           partner,
-          received_at: { $gte: from, $lt: to },
+          received_at: mongoose.trusted({ $gte: from, $lt: to }),
           outcome: 'dropped',
           reason: POSTBACK_AWAITS_PULL_NOTICE_REASON,
         },
@@ -198,8 +203,8 @@ export class PartnerOrderNoticeService {
       {
         $group: {
           _id: '$conversion_id',
-          count: { $sum: 1 },
-          latest_at: { $max: '$received_at' },
+          count: mongoose.trusted({ $sum: 1 }),
+          latest_at: mongoose.trusted({ $max: '$received_at' }),
         },
       },
     ]);

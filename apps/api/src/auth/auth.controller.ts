@@ -1,4 +1,5 @@
 /* eslint-disable prettier/prettier */
+import mongoose from 'mongoose';
 import {
   BadRequestException,
   Body,
@@ -197,7 +198,7 @@ export class AuthController {
       ? new Date().toISOString().slice(0, 10)
       : created.toISOString().slice(0, 10);
 
-    return {
+    return mongoose.trusted({
       $set: {
         locale: input.analyticsCtx.locale,
         region: input.analyticsCtx.region,
@@ -209,7 +210,7 @@ export class AuthController {
       $set_once: {
         signup_date: signupDate,
       },
-    };
+    });
   }
 
   /**

@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, QueryFilter, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 import {
   ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
   ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE,
@@ -185,7 +185,7 @@ export class BrandCountriesService {
     // that landed in between (and the markets it set) is never overwritten.
     const unchanged: QueryFilter<Brand> =
       brand.countries === undefined
-        ? { _id: brandId, countries: { $exists: false } }
+        ? { _id: brandId, countries: mongoose.trusted({ $exists: false }) }
         : ({ _id: brandId, countries: brand.countries } as QueryFilter<Brand>);
     const write = async (session?: ClientSession) => {
       // The event first: before integrity v2 there is no transaction, and a

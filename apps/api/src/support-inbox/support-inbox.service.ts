@@ -26,7 +26,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, PipelineStage, Types } from 'mongoose';
+import mongoose, { Model, PipelineStage, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -139,9 +139,9 @@ function supportRetainUntil(lastActivityAt: Date): Date {
 }
 
 /** Pre-S4 rows have no `last_message_at`; the inbox sorts them by `last_inbound_at`. */
-const THREAD_SORT_AT = {
+const THREAD_SORT_AT = mongoose.trusted({
   $ifNull: ['$last_message_at', '$last_inbound_at'],
-} as const;
+} as const);
 
 /** `@Schema({ collection })` of SupportThread; `$unionWith` names it. */
 const SUPPORT_THREADS_COLLECTION = 'support_threads';
@@ -153,7 +153,9 @@ type UnionWithPipeline = Extract<
 
 /** Legacy thread view: only delivered rows, exactly as before claim-first sends. */
 const UNDELIVERED_STATES: SupportDeliveryState[] = ['pending', 'failed'];
-const DELIVERED_ONLY = { delivery_state: { $nin: UNDELIVERED_STATES } };
+const DELIVERED_ONLY = {
+  delivery_state: mongoose.trusted({ $nin: UNDELIVERED_STATES }),
+};
 
 /** S14 staff mute: the longest a member's in-app sends can be paused (T7). */
 const SUPPORT_MUTE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
@@ -176,7 +178,7 @@ const LATEST_FIELD = '_latest';
 const MEMBER_TOPIC_TAP = {
   direction: 'inbound',
   kind: 'topic',
-  topic: { $ne: null },
+  topic: mongoose.trusted({ $ne: null }),
 };
 
 /**
@@ -190,7 +192,7 @@ function threadScopeStages(countrySet: AdminCountrySet): PipelineStage[] {
   const userScope = marketScopeFilter(countrySet);
   if (!userScope) return [];
   return [
-    { $match: { gogocash_user_id: { $ne: null } } },
+    { $match: { gogocash_user_id: mongoose.trusted({ $ne: null }) } },
     {
       $lookup: {
         from: 'users',
@@ -201,7 +203,11 @@ function threadScopeStages(countrySet: AdminCountrySet): PipelineStage[] {
       },
     },
     // $elemMatch: an empty join (the member no longer exists) never matches.
-    { $match: { [SCOPE_USER_FIELD]: { $elemMatch: userScope } } },
+    {
+      $match: {
+        [SCOPE_USER_FIELD]: mongoose.trusted({ $elemMatch: userScope }),
+      },
+    },
     { $project: { [SCOPE_USER_FIELD]: 0 } },
   ];
 }
@@ -216,7 +222,10 @@ function threadScopeStages(countrySet: AdminCountrySet): PipelineStage[] {
  * search text is never logged.
  */
 function threadSearchStages(search: string): PipelineStage[] {
-  const words = { $regex: escapeRegexLiteral(search), $options: 'i' };
+  const words = mongoose.trusted({
+    $regex: escapeRegexLiteral(search),
+    $options: 'i',
+  });
   return [
     {
       $lookup: {
@@ -243,7 +252,9 @@ function threadSearchStages(search: string): PipelineStage[] {
     },
     {
       $addFields: {
-        [SEARCH_USER_ID_FIELD]: { $toString: '$gogocash_user_id' },
+        [SEARCH_USER_ID_FIELD]: mongoose.trusted({
+          $toString: '$gogocash_user_id',
+        }),
       },
     },
     {
@@ -317,7 +328,7 @@ function threadListMatch(query: ThreadListFilters): Record<string, unknown> {
   const match: Record<string, unknown> = {};
   if (query.channel) match.channel = query.channel;
   const statuses = resolveStatusFilter(query.status, query.unanswered);
-  if (statuses) match.status = { $in: statuses };
+  if (statuses) match.status = mongoose.trusted({ $in: statuses });
   return match;
 }
 
@@ -1029,7 +1040,9 @@ export class SupportInboxService {
       { $limit: limit + 1 },
     ];
     const pipeline: PipelineStage[] = [
-      ...branch('last_message_at', { last_message_at: { $ne: null } }),
+      ...branch('last_message_at', {
+        last_message_at: mongoose.trusted({ $ne: null }),
+      }),
       {
         $unionWith: {
           coll: SUPPORT_THREADS_COLLECTION,
@@ -1144,7 +1157,7 @@ export class SupportInboxService {
       const frames = inboxSummaryFrames(query);
       const facet: Record<string, PipelineStage.FacetPipelineStage[]> = {
         [SEARCH_MEMBERS_FACET]: [
-          { $match: { gogocash_user_id: { $ne: null } } },
+          { $match: { gogocash_user_id: mongoose.trusted({ $ne: null }) } },
           { $group: { _id: '$gogocash_user_id' } },
           { $sort: { _id: -1 } },
           { $limit: SUPPORT_CHAT_PAGE_MAX },
@@ -1274,7 +1287,7 @@ export class SupportInboxService {
     const result = await this.threads.updateOne(
       {
         _id: thread._id,
-        channel: { $ne: 'in_app' },
+        channel: mongoose.trusted({ $ne: 'in_app' }),
         gogocash_user_id: null,
       },
       { $set: { gogocash_user_id: user._id, linked_how: 'admin' } },
@@ -1487,7 +1500,7 @@ export class SupportInboxService {
     }
     const inApp = thread.channel === 'in_app';
     const updated = await this.threads.findOneAndUpdate(
-      { _id: thread._id, status: { $ne: 'closed' } },
+      { _id: thread._id, status: mongoose.trusted({ $ne: 'closed' }) },
       {
         $set: {
           status: 'closed',
@@ -1622,7 +1635,7 @@ export class SupportInboxService {
     const thread = await this.requireThread(threadId);
     if (thread.channel !== 'in_app') throw threadBlockForbidden();
     const result = await this.threads.updateOne(
-      { _id: thread._id, support_block: { $ne: null } },
+      { _id: thread._id, support_block: mongoose.trusted({ $ne: null }) },
       { $set: { support_block: null } },
     );
     const changed = await this.matchedOrGone(thread._id, result.matchedCount);
@@ -1641,7 +1654,10 @@ export class SupportInboxService {
   ): Promise<SupportThreadFlagResult> {
     const thread = await this.requireThread(threadId);
     const result = await this.threads.updateOne(
-      { _id: thread._id, [field]: value ? { $ne: true } : true },
+      {
+        _id: thread._id,
+        [field]: value ? mongoose.trusted({ $ne: true }) : true,
+      },
       { $set: { [field]: value } },
     );
     return {
@@ -1778,7 +1794,7 @@ export class SupportInboxService {
     const ids = threads.map((row) => row._id);
     const messages = ids.length
       ? ((await this.messages
-          .find({ thread_id: { $in: ids } })
+          .find({ thread_id: mongoose.trusted({ $in: ids }) })
           .sort({ createdAt: 1, _id: 1 })
           .lean()) as Array<MessageRow & { channel?: string }>)
       : [];
@@ -1850,9 +1866,11 @@ export class SupportInboxService {
     let messagesDeleted = 0;
     if (ids.length > 0) {
       const messages = await this.messages.deleteMany({
-        thread_id: { $in: ids },
+        thread_id: mongoose.trusted({ $in: ids }),
       });
-      const removed = await this.threads.deleteMany({ _id: { $in: ids } });
+      const removed = await this.threads.deleteMany({
+        _id: mongoose.trusted({ $in: ids }),
+      });
       threadsDeleted = removed.deletedCount ?? 0;
       messagesDeleted = messages.deletedCount ?? 0;
       // A write that read a thread before the thread delete (LINE / Messenger
@@ -1860,14 +1878,14 @@ export class SupportInboxService {
       // Rows that now point at a deleted thread go too; a thread an inbound
       // write re-created (unlinked, same id) keeps its message for staff.
       const back = await this.threads
-        .find({ _id: { $in: ids } })
+        .find({ _id: mongoose.trusted({ $in: ids }) })
         .select({ _id: 1 })
         .lean();
       const recreated = new Set(back.map((row) => String(row._id)));
       const gone = ids.filter((id) => !recreated.has(String(id)));
       if (gone.length > 0) {
         const late = await this.messages.deleteMany({
-          thread_id: { $in: gone },
+          thread_id: mongoose.trusted({ $in: gone }),
         });
         messagesDeleted += late.deletedCount ?? 0;
       }
@@ -1877,7 +1895,9 @@ export class SupportInboxService {
     // id is hex only, so nothing in it is a regex character.
     const own = await this.messages.deleteMany({
       channel: 'in_app',
-      provider_message_id: { $regex: `^in_app:${oid.toHexString()}:` },
+      provider_message_id: mongoose.trusted({
+        $regex: `^in_app:${oid.toHexString()}:`,
+      }),
     });
     messagesDeleted += own.deletedCount ?? 0;
     const notesDeleted = await memberNotes.deleteForUser(oid);
@@ -2006,7 +2026,7 @@ export class SupportInboxService {
     const newest = new Map<string, LatestMessageRow>();
     if (threadIds.length === 0) return newest;
     const rows = (await this.threads.aggregate([
-      { $match: { _id: { $in: threadIds } } },
+      { $match: { _id: mongoose.trusted({ $in: threadIds }) } },
       {
         $lookup: {
           from: SUPPORT_MESSAGES_COLLECTION,
@@ -2047,7 +2067,7 @@ export class SupportInboxService {
     const map = new Map<string, string>();
     if (ids.length === 0) return map;
     const users = (await this.users
-      .find({ _id: { $in: ids } })
+      .find({ _id: mongoose.trusted({ $in: ids }) })
       .select({ username: 1 })
       .lean()) as Array<{ _id: unknown; username?: unknown }>;
     for (const user of users ?? []) {
@@ -2352,7 +2372,7 @@ export class SupportInboxService {
         .lean(),
       this.missingOrders.countDocuments({
         user_id: userId,
-        status: { $in: ['pending', 'under_review'] },
+        status: mongoose.trusted({ $in: ['pending', 'under_review'] }),
       }),
     ]);
     return {

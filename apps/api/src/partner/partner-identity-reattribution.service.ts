@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   QuestOutbox,
@@ -265,9 +265,9 @@ export class PartnerIdentityReattributionService {
     const legacy = await this.outboxModel
       .findOne({
         source_type: PARTNER_ACTION_SOURCE_TYPE,
-        source_event_id: {
+        source_event_id: mongoose.trusted({
           $regex: partnerActionLegacySourceEventIdRegex(partnerKey, eventId),
-        },
+        }),
       })
       .select('_id')
       .lean();

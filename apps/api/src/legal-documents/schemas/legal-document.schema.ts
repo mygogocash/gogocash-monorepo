@@ -58,7 +58,9 @@ LegalDocumentSchema.index(
   { singleton_key: 1, market: 1 },
   {
     unique: true,
-    partialFilterExpression: { singleton_key: { $exists: true } },
+    partialFilterExpression: {
+      singleton_key: { $exists: true },
+    },
     name: 'uniq_legal_document_singleton_market',
   },
 );

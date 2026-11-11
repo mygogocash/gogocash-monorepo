@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 import {
@@ -636,7 +637,9 @@ export function countrySetInClause(
   | { _id: { $in: never[] } }
   | null {
   if (isHqCountrySet(countrySet)) return null;
-  if (countrySet.length === 0) return { _id: { $in: [] } };
+  if (countrySet.length === 0) {
+    return { _id: mongoose.trusted({ $in: [] as never[] }) };
+  }
   return globalOrCountryIsoClause([...countrySet, 'INTERNATIONAL', 'GLOBAL']);
 }
 
@@ -671,9 +674,9 @@ export function marketScopeFilter(
   // isEmptyCountryAssignment check read every market.
   const codes = [...countrySet];
   return {
-    market: {
+    market: mongoose.trusted({
       $in: codes.includes(DEFAULT_MARKET) ? [...codes, null] : codes,
-    },
+    }),
   };
 }
 
@@ -703,17 +706,17 @@ export function adminRosterScopeFilter(
     .map((region) => region.slug);
 
   const clauses: Record<string, unknown>[] = [
-    { 'scope.kind': { $exists: false } },
-    { 'scope.kind': { $nin: ['region', 'country'] } },
+    { 'scope.kind': mongoose.trusted({ $exists: false }) },
+    { 'scope.kind': mongoose.trusted({ $nin: ['region', 'country'] }) },
     {
       'scope.kind': 'country',
-      'scope.countryCodes': { $in: codes },
+      'scope.countryCodes': mongoose.trusted({ $in: codes }),
     },
   ];
   if (matchingRegionSlugs.length > 0) {
     clauses.push({
       'scope.kind': 'region',
-      'scope.regionIds': { $in: matchingRegionSlugs },
+      'scope.regionIds': mongoose.trusted({ $in: matchingRegionSlugs }),
     });
   }
   return { kind: 'filter', filter: { $or: clauses } };
@@ -768,7 +771,7 @@ function memberMarketScopeFilter(
   countrySet: AdminCountrySet,
 ): { market: { $in: readonly string[] } } | null {
   if (isHqCountrySet(countrySet)) return null;
-  return { market: { $in: [...countrySet] } };
+  return { market: mongoose.trusted({ $in: [...countrySet] }) };
 }
 
 /** Users list, member lookup, and the owner check behind a claim. */

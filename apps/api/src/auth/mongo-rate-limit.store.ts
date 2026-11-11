@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
-import { Connection } from 'mongoose';
+import mongoose, { Connection } from 'mongoose';
 
 import {
   RATE_LIMIT_MAX_TRACKED_WINDOW_MS,
@@ -26,13 +26,13 @@ function isDuplicateKey(error: unknown): boolean {
 }
 
 function filteredHits(cutoff: number) {
-  return {
+  return mongoose.trusted({
     $filter: {
       input: { $ifNull: ['$hits', []] },
       as: 'h',
       cond: { $gt: ['$$h', cutoff] },
     },
-  };
+  });
 }
 
 /**
@@ -71,7 +71,7 @@ export class MongoRateLimitHitStore implements RateLimitHitStore {
     const pipeline = [
       {
         $set: {
-          hits: { $concatArrays: [windowed, [now]] },
+          hits: mongoose.trusted({ $concatArrays: [windowed, [now]] }),
           expiresAt: new Date(now + RATE_LIMIT_MAX_TRACKED_WINDOW_MS),
         },
       },

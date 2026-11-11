@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { Logger } from '@nestjs/common';
 import {
   isConfirmedConversion,
@@ -162,7 +163,7 @@ export async function lockConfirmedCashback(
   const result = (await deps.conversionModel.updateOne(
     {
       _id: row._id,
-      locked_cashback: { $exists: false },
+      locked_cashback: mongoose.trusted({ $exists: false }),
       payout,
       conversion_status: row.conversion_status,
     },

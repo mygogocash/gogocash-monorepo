@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';
 import { REWARD_CONVERSION_IDEMPOTENCY_INDEX } from './schemas/conversion.schema';
 
@@ -74,10 +75,10 @@ export async function auditRewardConversionIdempotencyIndex(
       {
         $group: {
           _id: '$reward_idempotency_key',
-          conversionIds: { $addToSet: '$_id' },
+          conversionIds: mongoose.trusted({ $addToSet: '$_id' }),
         },
       },
-      { $match: { 'conversionIds.1': { $exists: true } } },
+      { $match: { 'conversionIds.1': mongoose.trusted({ $exists: true }) } },
       { $sort: { _id: 1 } },
     ])
     .toArray();

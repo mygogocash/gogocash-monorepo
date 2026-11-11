@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   BadRequestException,
   ConflictException,
@@ -314,7 +315,7 @@ export class AdminRoleService implements OnModuleInit {
     const counts = new Map<string, number>();
     if (!this.userAdminModel) return counts;
     const rows = (await this.userAdminModel.aggregate([
-      { $group: { _id: '$role', count: { $sum: 1 } } },
+      { $group: { _id: '$role', count: mongoose.trusted({ $sum: 1 }) } },
     ])) as Array<{ _id?: string | null; count?: number }>;
     for (const row of rows) {
       const uiId = toUiRoleId(row._id);

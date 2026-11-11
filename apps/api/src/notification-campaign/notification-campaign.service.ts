@@ -34,7 +34,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   assertCanMutateGlobal,
@@ -460,7 +460,7 @@ export class NotificationCampaignService {
         {
           _id: campaignId,
           market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
+          status: mongoose.trusted({ $in: [...EDITABLE_STATUSES] }),
         },
         {
           $set: {
@@ -715,7 +715,7 @@ export class NotificationCampaignService {
         {
           _id: campaignId,
           market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
+          status: mongoose.trusted({ $in: [...EDITABLE_STATUSES] }),
           ...(existing.updatedAt instanceof Date
             ? { updatedAt: existing.updatedAt }
             : {}),
@@ -795,10 +795,10 @@ export class NotificationCampaignService {
       .findOneAndUpdate(
         {
           status: 'scheduled',
-          scheduled_at: { $lte: now },
+          scheduled_at: mongoose.trusted({ $lte: now }),
           $or: [
-            { schedule_lease_expires_at: { $lte: now } },
-            { schedule_lease_expires_at: { $exists: false } },
+            { schedule_lease_expires_at: mongoose.trusted({ $lte: now }) },
+            { schedule_lease_expires_at: mongoose.trusted({ $exists: false }) },
           ],
         },
         {
@@ -1002,7 +1002,7 @@ export class NotificationCampaignService {
         {
           _id: campaignId,
           market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
+          status: mongoose.trusted({ $in: [...EDITABLE_STATUSES] }),
         },
         {
           $set: {
@@ -1021,11 +1021,11 @@ export class NotificationCampaignService {
           {
             _id: campaignId,
             market: scope,
-            status: {
+            status: mongoose.trusted({
               $in: CANCELLABLE_STATUSES.filter(
                 (status) => !EDITABLE_STATUSES.includes(status),
               ),
-            },
+            }),
           },
           { $set: { status: 'cancelled', cancelled_at: cancelledAt } },
           { returnDocument: 'after' },
@@ -1040,7 +1040,10 @@ export class NotificationCampaignService {
     }
 
     await this.outboxModel.updateMany(
-      { campaign_id: campaignId, status: { $in: ['retryable', 'leased'] } },
+      {
+        campaign_id: campaignId,
+        status: mongoose.trusted({ $in: ['retryable', 'leased'] }),
+      },
       {
         $set: {
           status: 'completed',
@@ -1141,7 +1144,7 @@ export class NotificationCampaignService {
         {
           _id: campaignId,
           market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
+          status: mongoose.trusted({ $in: [...EDITABLE_STATUSES] }),
           // The version the approver was shown (equal to the one loaded, as
           // checked above), else the one this request loaded.
           ...(shownVersion
@@ -1268,7 +1271,7 @@ export class NotificationCampaignService {
         {
           _id: campaignId,
           market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
+          status: mongoose.trusted({ $in: [...EDITABLE_STATUSES] }),
           ...(shownVersion
             ? { updatedAt: shownVersion }
             : existing.updatedAt instanceof Date
@@ -1429,28 +1432,27 @@ export class NotificationCampaignService {
     promotional: boolean,
   ): Promise<{ push: number; email: number; inbox: number }> {
     const optOut = promoUpdatesConsentMode() === 'opt_out';
-    const preferenceLookup = (
-      enabledField: 'push_enabled' | 'email_enabled',
-    ) => ({
-      $lookup: {
-        from: 'notificationpreferences',
-        let: { userId: '$_id' },
-        pipeline: [
-          {
-            $match: {
-              $expr: {
-                $and: [
-                  { $eq: ['$user_id', '$$userId'] },
-                  { $eq: [`$${enabledField}`, true] },
-                ],
+    const preferenceLookup = (enabledField: 'push_enabled' | 'email_enabled') =>
+      mongoose.trusted({
+        $lookup: {
+          from: 'notificationpreferences',
+          let: { userId: '$_id' },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ['$user_id', '$$userId'] },
+                    { $eq: [`$${enabledField}`, true] },
+                  ],
+                },
               },
             },
-          },
-          { $limit: 1 },
-        ],
-        as: 'pref',
-      },
-    });
+            { $limit: 1 },
+          ],
+          as: 'pref',
+        },
+      });
 
     const [facet] = await this.userModel.aggregate<{
       push?: Array<{ count?: number }>;
@@ -1462,7 +1464,7 @@ export class NotificationCampaignService {
         $facet: {
           push: [
             preferenceLookup('push_enabled'),
-            { $match: { 'pref.0': { $exists: true } } },
+            { $match: { 'pref.0': mongoose.trusted({ $exists: true }) } },
             {
               $lookup: {
                 from: 'pushdevices',
@@ -1474,13 +1476,13 @@ export class NotificationCampaignService {
                 as: 'pushDevice',
               },
             },
-            { $match: { 'pushDevice.0': { $exists: true } } },
+            { $match: { 'pushDevice.0': mongoose.trusted({ $exists: true }) } },
             { $count: 'count' },
           ],
           email: [
             { $match: emailDeliverableUserMatch() },
             preferenceLookup('email_enabled'),
-            { $match: { 'pref.0': { $exists: true } } },
+            { $match: { 'pref.0': mongoose.trusted({ $exists: true }) } },
             { $count: 'count' },
           ],
           ...(promotional
@@ -1509,7 +1511,11 @@ export class NotificationCampaignService {
                       as: 'promoPref',
                     },
                   },
-                  { $match: { 'promoPref.0': { $exists: true } } },
+                  {
+                    $match: {
+                      'promoPref.0': mongoose.trusted({ $exists: true }),
+                    },
+                  },
                   { $count: 'count' },
                 ],
               }
@@ -1640,7 +1646,7 @@ export class NotificationCampaignService {
   }> {
     const after =
       cursor && Types.ObjectId.isValid(cursor)
-        ? { _id: { $gt: new Types.ObjectId(cursor) } }
+        ? { _id: mongoose.trusted({ $gt: new Types.ObjectId(cursor) }) }
         : {};
     const rows = (await this.userModel.aggregate<
       NotificationCampaignEmailRow & { _id: Types.ObjectId }
@@ -1666,7 +1672,7 @@ export class NotificationCampaignService {
           as: 'emailPreference',
         },
       },
-      { $match: { 'emailPreference.0': { $exists: true } } },
+      { $match: { 'emailPreference.0': mongoose.trusted({ $exists: true }) } },
       { $sort: { _id: 1 } },
       { $limit: pageSize + 1 },
       {

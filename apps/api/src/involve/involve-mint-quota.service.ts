@@ -4,7 +4,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
@@ -34,7 +34,7 @@ export type InvolveMintQuotaSnapshot = {
 
 /** Rows that spend Involve mint quota. Xtra clicks are not mints. */
 export const INVOLVE_MINT_QUOTA_MATCH = {
-  source: { $ne: XTRA_CLICK_SOURCE },
+  source: mongoose.trusted({ $ne: XTRA_CLICK_SOURCE }),
 } as const;
 
 @Injectable()
@@ -121,7 +121,7 @@ export class InvolveMintQuotaService {
       this.deeplinkModel
         .find({
           ...INVOLVE_MINT_QUOTA_MATCH,
-          createdAt: { $gte: since },
+          createdAt: mongoose.trusted({ $gte: since }),
         })
         .select('user_id')
         .lean(),
@@ -130,10 +130,10 @@ export class InvolveMintQuotaService {
         {
           $group: {
             _id: '$user_id',
-            merchants: { $addToSet: '$merchant_id' },
+            merchants: mongoose.trusted({ $addToSet: '$merchant_id' }),
           },
         },
-        { $project: { n: { $size: '$merchants' } } },
+        { $project: { n: mongoose.trusted({ $size: '$merchants' }) } },
       ]),
     ]);
 

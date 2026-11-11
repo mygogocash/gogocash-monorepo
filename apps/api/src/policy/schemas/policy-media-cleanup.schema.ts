@@ -102,6 +102,8 @@ PolicyMediaCleanupSchema.index(
   {
     name: 'request_key_1_payload_hash_1_attempt_token_1_reason_1_asset.object_key_1',
     unique: true,
-    partialFilterExpression: { 'asset.object_key': { $type: 'string' } },
+    partialFilterExpression: {
+      'asset.object_key': { $type: 'string' },
+    },
   },
 );

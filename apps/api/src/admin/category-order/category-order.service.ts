@@ -1,6 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import {
   ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
   type AdminV2CategoryOrderResponse,
@@ -23,7 +23,7 @@ import {
 const ACTIVE_CATEGORY_FILTER: Record<string, unknown> = {
   $or: [
     { lifecycle_status: 'active' },
-    { lifecycle_status: { $exists: false } },
+    { lifecycle_status: mongoose.trusted({ $exists: false }) },
   ],
 };
 
@@ -76,7 +76,7 @@ export class CategoryOrderService {
     const ops = ids.map((id, i) => ({
       updateOne: {
         filter: { _id: id },
-        update: { $set: { sort_order: i } },
+        update: mongoose.trusted({ $set: { sort_order: i } }),
       },
     }));
     await this.categoryModel.bulkWrite(ops);

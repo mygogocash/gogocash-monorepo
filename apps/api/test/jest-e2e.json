@@ -6,6 +6,9 @@
     "tsx"
   ],
   "rootDir": ".",
+  "setupFilesAfterEnv": [
+    "<rootDir>/../src/test-support/ignore-mongoose-trusted-mark.ts"
+  ],
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
   "transform": {

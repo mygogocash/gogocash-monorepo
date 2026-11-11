@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { ConflictException } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
 
@@ -106,7 +107,7 @@ export async function releaseWithdrawReservation(
         .updateOne(
           {
             _id: redemption.coupon_id,
-            quantity_used: { $gt: 0 },
+            quantity_used: mongoose.trusted({ $gt: 0 }),
           },
           { $inc: { quantity_used: -1 } },
           { session },

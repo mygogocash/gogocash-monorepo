@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import { CustomerEntitlementService } from './customer-entitlement.service';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import { GoGoPassIndexReadinessService } from './gogopass-index-readiness.service';
@@ -145,9 +145,9 @@ export class RevenueCatWebhookService {
         {
           event_id: event.eventId,
           $or: [
-            { status: { $in: ['received', 'failed'] } },
+            { status: mongoose.trusted({ $in: ['received', 'failed'] }) },
             {
-              processing_expires_at: { $lte: now },
+              processing_expires_at: mongoose.trusted({ $lte: now }),
               status: 'processing',
             },
           ],

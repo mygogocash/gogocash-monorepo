@@ -134,7 +134,9 @@ AttributionEventSchema.index(
     unique: true,
     name: 'uniq_attribution_saas_idempotency',
     partialFilterExpression: {
-      type: { $in: ['trial_started', 'activated', 'paid_converted'] },
+      type: {
+        $in: ['trial_started', 'activated', 'paid_converted'],
+      },
       idempotency_key: { $type: 'string' },
     },
   },

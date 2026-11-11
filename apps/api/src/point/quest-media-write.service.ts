@@ -9,7 +9,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ClientSession, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
@@ -361,13 +361,13 @@ export class QuestMediaWriteService implements OnModuleInit {
             payload_hash: input.payloadHash,
             attempt_token: attemptToken,
             status: 'uploading',
-            planned_assets: {
+            planned_assets: mongoose.trusted({
               $elemMatch: {
                 role: item.role,
                 upload_state: 'planned',
                 'asset.object_key': item.prepared.asset.object_key,
               },
-            },
+            }),
           },
           {
             $set: {
@@ -386,7 +386,9 @@ export class QuestMediaWriteService implements OnModuleInit {
           payload_hash: input.payloadHash,
           attempt_token: attemptToken,
           status: 'uploading',
-          'planned_assets.upload_state': { $not: { $eq: 'planned' } },
+          'planned_assets.upload_state': mongoose.trusted({
+            $not: { $eq: 'planned' },
+          }),
         },
         {
           $set: {
@@ -518,7 +520,7 @@ export class QuestMediaWriteService implements OnModuleInit {
     if (input.expectedRevision === 0) {
       orClauses.push([
         { campaign_revision: 0 },
-        { campaign_revision: { $exists: false } },
+        { campaign_revision: mongoose.trusted({ $exists: false }) },
       ]);
     } else {
       filter.campaign_revision = input.expectedRevision;
@@ -528,21 +530,21 @@ export class QuestMediaWriteService implements OnModuleInit {
       if (expectedConfigRevision === 0) {
         orClauses.push([
           { config_revision: 0 },
-          { config_revision: { $exists: false } },
+          { config_revision: mongoose.trusted({ $exists: false }) },
         ]);
       } else {
         filter.config_revision = expectedConfigRevision;
       }
     }
     if (input.economicChange) {
-      filter.start_date = { $gt: new Date() };
+      filter.start_date = mongoose.trusted({ $gt: new Date() });
     }
     if (input.requireDraftPublication) {
       filter.publication_status = 'draft';
     }
     if (input.taskV2EconomicChange) {
       orClauses.push([
-        { task_v2_state_frozen_at: { $exists: false } },
+        { task_v2_state_frozen_at: mongoose.trusted({ $exists: false }) },
         { task_v2_state_frozen_at: null },
       ]);
     }
@@ -693,7 +695,9 @@ export class QuestMediaWriteService implements OnModuleInit {
         request_key: command.request_key,
         payload_hash: command.payload_hash,
         attempt_token: command.attempt_token,
-        status: { $in: ['uploading', 'committing', 'compensating'] },
+        status: mongoose.trusted({
+          $in: ['uploading', 'committing', 'compensating'],
+        }),
       },
       {
         $set: {
@@ -740,10 +744,12 @@ export class QuestMediaWriteService implements OnModuleInit {
     await this.ensureIndexReady();
     const commands = (await this.commandModel
       .find({
-        status: { $in: ['uploading', 'committing', 'compensating'] },
+        status: mongoose.trusted({
+          $in: ['uploading', 'committing', 'compensating'],
+        }),
         $or: [
-          { lease_expires_at: { $lte: new Date() } },
-          { lease_expires_at: { $exists: false } },
+          { lease_expires_at: mongoose.trusted({ $lte: new Date() }) },
+          { lease_expires_at: mongoose.trusted({ $exists: false }) },
         ],
       })
       .sort({ _id: 1 })
@@ -777,8 +783,8 @@ export class QuestMediaWriteService implements OnModuleInit {
     const commands = (await this.commandModel
       .find({
         status: 'committed',
-        'superseded_assets.0': { $exists: true },
-        replacement_cleanup_completed_at: { $exists: false },
+        'superseded_assets.0': mongoose.trusted({ $exists: true }),
+        replacement_cleanup_completed_at: mongoose.trusted({ $exists: false }),
       })
       .sort({ _id: 1 })
       .limit(RECOVERY_BATCH_SIZE)

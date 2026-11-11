@@ -1,6 +1,6 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
@@ -155,7 +155,10 @@ export class ProgrammeAutoLiveService {
     const feed = feedById(feedRows);
     if (feed.size === 0) return;
     const rows = (await this.offerModel
-      .find({ ...WAITING_ROW, offer_id: { $in: [...feed.keys()] } } as never)
+      .find({
+        ...WAITING_ROW,
+        offer_id: mongoose.trusted({ $in: [...feed.keys()] }),
+      } as never)
       .select(CANDIDATE_FIELDS)
       .sort({ _id: 1 })
       .lean()
@@ -320,7 +323,7 @@ export class ProgrammeAutoLiveService {
     ];
     if (ids.length === 0) return brands;
     const found = (await this.brandModel
-      .find({ _id: { $in: ids } } as never)
+      .find({ _id: mongoose.trusted({ $in: ids }) } as never)
       .select(BRAND_LOGO_FIELDS)
       .lean()
       .exec()) as unknown as BrandLogoRow[];

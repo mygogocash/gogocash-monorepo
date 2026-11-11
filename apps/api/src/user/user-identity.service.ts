@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   PARTNER_REATTRIBUTOR,
@@ -260,7 +260,7 @@ export class UserIdentityService {
    */
   async purgeForUser(userId: Types.ObjectId): Promise<{ identities: number }> {
     const result = await this.identityModel.deleteMany({
-      user_id: { $in: [userId, userId.toHexString()] },
+      user_id: mongoose.trusted({ $in: [userId, userId.toHexString()] }),
     });
     return { identities: result.deletedCount ?? 0 };
   }

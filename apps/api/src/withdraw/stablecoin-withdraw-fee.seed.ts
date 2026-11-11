@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   STABLECOIN_MINIMUM_WITHDRAW_USD,
@@ -55,11 +55,11 @@ export class StablecoinWithdrawFeeSeed implements OnApplicationBootstrap {
         const result = await this.feeRateModel.updateOne(
           {
             _id: feeRateId,
-            withdraw_regions: {
+            withdraw_regions: mongoose.trusted({
               $not: {
                 $elemMatch: { countryCode: iso2, currency: 'USD' },
               },
-            },
+            }),
           },
           {
             $push: {

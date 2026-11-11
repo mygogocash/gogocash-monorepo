@@ -5,8 +5,9 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model } from 'mongoose';
+import mongoose, { ClientSession, Model } from 'mongoose';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { trustMongoOperators } from 'src/common/mongo-query';
 import {
   AdminActivityActorType,
   AdminActivityEvent,
@@ -312,7 +313,7 @@ export class AdminActivityService {
       Boolean(brandId) ||
       (typeof action === 'string' && isAdminReadAction(action));
     if (!includeReads) {
-      filter.access_kind = { $ne: 'read' };
+      filter.access_kind = mongoose.trusted({ $ne: 'read' });
     }
 
     const occurredRange: Record<string, Date> = {};
@@ -330,7 +331,7 @@ export class AdminActivityService {
       throw new BadRequestException('from must be before or equal to to');
     }
     if (Object.keys(occurredRange).length > 0) {
-      filter.occurred_at = occurredRange;
+      filter.occurred_at = trustMongoOperators(occurredRange);
     }
 
     const extra: Record<string, unknown>[] = [];
@@ -359,9 +360,9 @@ export class AdminActivityService {
       const q = escapeRegexLiteral(search);
       extra.push({
         $or: [
-          { summary: { $regex: q, $options: 'i' } },
-          { actor_label: { $regex: q, $options: 'i' } },
-          { action: { $regex: q, $options: 'i' } },
+          { summary: mongoose.trusted({ $regex: q, $options: 'i' }) },
+          { actor_label: mongoose.trusted({ $regex: q, $options: 'i' }) },
+          { action: mongoose.trusted({ $regex: q, $options: 'i' }) },
         ],
       });
     }
@@ -371,7 +372,9 @@ export class AdminActivityService {
       filter.$and = extra;
     }
     if (!isHqCountrySet(access.countrySet)) {
-      filter['metadata.market'] = { $in: [...access.countrySet] };
+      filter['metadata.market'] = mongoose.trusted({
+        $in: [...access.countrySet],
+      });
     }
     return filter;
   }
@@ -407,8 +410,8 @@ export class AdminActivityService {
     const filter: Record<string, unknown> = {
       entity_type: input.entity_type,
       entity_id: input.entity_id,
-      action: { $in: [...input.actions] },
-      access_kind: { $ne: 'read' },
+      action: mongoose.trusted({ $in: [...input.actions] }),
+      access_kind: mongoose.trusted({ $ne: 'read' }),
     };
     const [rows, total] = await Promise.all([
       this.activityModel
@@ -448,7 +451,7 @@ export class AdminActivityService {
     const rows = (await this.activityModel
       .find({
         entity_type: input.entity_type,
-        entity_id: { $in: ids },
+        entity_id: mongoose.trusted({ $in: ids }),
         action: input.action,
       })
       .select('entity_id actor_label')

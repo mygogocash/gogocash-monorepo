@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { ConflictException } from '@nestjs/common';
 
 export const POINT_IDEMPOTENCY_KEY_CONFLICT = 'POINT_IDEMPOTENCY_KEY_CONFLICT';
@@ -15,7 +16,9 @@ export const POINT_IDEMPOTENCY_KEY_CONFLICT = 'POINT_IDEMPOTENCY_KEY_CONFLICT';
  * existing PointService writers keep their current filters.
  */
 export function pointLedgerKeyFilter(key: string) {
-  return { idempotency_key: { $eq: key, $type: 'string' as const } };
+  return {
+    idempotency_key: mongoose.trusted({ $eq: key, $type: 'string' as const }),
+  };
 }
 
 export type PointLedgerEffect = {

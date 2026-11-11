@@ -33,6 +33,7 @@
  * `INVOLVE_REREAD_UNTIL_PAID_ENABLED=false`.
  */
 
+import mongoose from 'mongoose';
 import {
   isFinalConversionStatus,
   movesFinalConversionStatusBackwards,
@@ -409,22 +410,24 @@ export function awaitingPartnerPaymentMongoMatch(
 ): Record<string, unknown> {
   return {
     conversion_status: 'approved',
-    source: { $in: ['involve', null] },
-    conversion_id: { $gt: 0 },
+    source: mongoose.trusted({ $in: ['involve', null] }),
+    conversion_id: mongoose.trusted({ $gt: 0 }),
     partner_paid_at: null,
-    partner_status: { $ne: 'paid' },
-    datetime_conversion: { $type: 'date' },
+    partner_status: mongoose.trusted({ $ne: 'paid' }),
+    datetime_conversion: mongoose.trusted({ $type: 'date' }),
     // #3107 D3-B: no take-back, or one inside the re-read window. `$not`
     // also matches a missing, null or non-date marker, as `storedDate` reads
     // them.
-    partner_reversal_open_at: { $not: { $lt: takeBackRereadFrom(now) } },
+    partner_reversal_open_at: mongoose.trusted({
+      $not: { $lt: takeBackRereadFrom(now) },
+    }),
     ...notASyntheticPayoutFilter,
     $or: [
-      { partner_approved_at: { $type: 'date' } },
+      { partner_approved_at: mongoose.trusted({ $type: 'date' }) },
       {
-        datetime_conversion: {
+        datetime_conversion: mongoose.trusted({
           $gte: new Date(AWAITING_PAYMENT_PURCHASE_FLOOR_MS),
-        },
+        }),
       },
     ],
   };
@@ -442,18 +445,18 @@ export function partnerPaymentOverdueMongoMatch(
 ): Record<string, unknown> {
   return {
     conversion_status: 'approved',
-    source: { $in: ['involve', null] },
-    conversion_id: { $gt: 0 },
+    source: mongoose.trusted({ $in: ['involve', null] }),
+    conversion_id: mongoose.trusted({ $gt: 0 }),
     partner_paid_at: null,
-    partner_status: { $ne: 'paid' },
+    partner_status: mongoose.trusted({ $ne: 'paid' }),
     // #3107 D3-B (review r2 LOW 6): Involve reversed an order with an open
     // take-back line, so it will not pay it: never overdue.
-    partner_reversal_open_at: { $not: { $type: 'date' } },
+    partner_reversal_open_at: mongoose.trusted({ $not: { $type: 'date' } }),
     ...notASyntheticPayoutFilter,
-    partner_approved_at: {
+    partner_approved_at: mongoose.trusted({
       $type: 'date',
       $lte: new Date(approvedBy.getTime()),
-    },
+    }),
   };
 }
 
@@ -467,14 +470,18 @@ export function partnerPaymentOverdueMongoMatch(
  */
 export function openNotPendingConversionMongoMatch(): Record<string, unknown> {
   return {
-    source: { $in: ['involve', null] },
-    conversion_id: { $gt: 0 },
-    datetime_conversion: { $type: 'date' },
+    source: mongoose.trusted({ $in: ['involve', null] }),
+    conversion_id: mongoose.trusted({ $gt: 0 }),
+    datetime_conversion: mongoose.trusted({ $type: 'date' }),
     $or: [
-      { conversion_status: { $in: ['processing', '', null] } },
+      {
+        conversion_status: mongoose.trusted({ $in: ['processing', '', null] }),
+      },
       {
         conversion_status: QUARANTINE_STATUS,
-        flag_reason: { $in: [...POSTBACK_TRUST_QUARANTINE_REASONS] },
+        flag_reason: mongoose.trusted({
+          $in: [...POSTBACK_TRUST_QUARANTINE_REASONS],
+        }),
       },
     ],
   };

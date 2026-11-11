@@ -202,7 +202,9 @@ TrackingTapSchema.index(
   {
     name: TRACKING_TAP_TTL_INDEX,
     expireAfterSeconds: 0,
-    partialFilterExpression: { expires_at: { $exists: true } },
+    partialFilterExpression: {
+      expires_at: { $exists: true },
+    },
   },
 );
 

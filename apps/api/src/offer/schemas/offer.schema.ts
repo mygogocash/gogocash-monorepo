@@ -714,7 +714,9 @@ OfferSchema.index(
   {
     name: 'offer_source_provider_external_identity_unique',
     unique: true,
-    partialFilterExpression: { provider_external_id: { $type: 'string' } },
+    partialFilterExpression: {
+      provider_external_id: { $type: 'string' },
+    },
   },
 );
 OfferSchema.index(

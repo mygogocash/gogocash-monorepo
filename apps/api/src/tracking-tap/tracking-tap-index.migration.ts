@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -61,7 +62,9 @@ export const TRACKING_TAP_REQUIRED_INDEXES: readonly RequiredTrackingTapIndex[] 
       name: TRACKING_TAP_TTL_INDEX,
       key: { expires_at: 1 },
       expireAfterSeconds: 0,
-      partialFilterExpression: { expires_at: { $exists: true } },
+      partialFilterExpression: {
+        expires_at: { $exists: true },
+      },
     },
     {
       name: TRACKING_TAP_RESULT_TIME_INDEX,
@@ -83,9 +86,9 @@ const RETENTION_MS = TRACKING_TAP_RETENTION_SECONDS * 1000;
  */
 export function legacyRetentionStampFilter(): Record<string, unknown> {
   return {
-    expires_at: { $exists: false },
-    retention_orders: { $exists: false },
-    retention_hold: { $exists: false },
+    expires_at: mongoose.trusted({ $exists: false }),
+    retention_orders: mongoose.trusted({ $exists: false }),
+    retention_hold: mongoose.trusted({ $exists: false }),
   };
 }
 
@@ -98,9 +101,9 @@ export function buildLegacyRetentionStampPipeline(): Record<string, unknown>[] {
   return [
     {
       $set: {
-        expires_at: {
+        expires_at: mongoose.trusted({
           $add: [{ $ifNull: ['$occurred_at', '$$NOW'] }, RETENTION_MS],
-        },
+        }),
       },
     },
   ];
@@ -266,7 +269,9 @@ export async function migrateTrackingTapIndexes(
       ? 0
       : await collection.countDocuments({
           ...legacyRetentionStampFilter(),
-          occurred_at: { $lt: new Date(now.getTime() - RETENTION_MS) },
+          occurred_at: mongoose.trusted({
+            $lt: new Date(now.getTime() - RETENTION_MS),
+          }),
         });
   let legacyPresent = (await collectionIndexes(collection)).some(
     (index) => index.name === TRACKING_TAP_LEGACY_TTL_INDEX,

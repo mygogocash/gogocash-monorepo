@@ -316,6 +316,9 @@
     "setupFiles": [
       "<rootDir>/test-support/neutralize-dotenv.ts"
     ],
+    "setupFilesAfterEnv": [
+      "<rootDir>/test-support/ignore-mongoose-trusted-mark.ts"
+    ],
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
       "^.+\\.tsx$": [

@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   DEFAULT_SYSTEM_FEE_PERCENT,
   resolveMemberRateFeePercent,
@@ -85,8 +85,8 @@ function activeWindowClause(endField: string, now: Date): QueryFilter {
     active: true,
     $or: [
       { [endField]: null },
-      { [endField]: { $exists: false } },
-      { [endField]: { $gte: now } },
+      { [endField]: mongoose.trusted({ $exists: false }) },
+      { [endField]: mongoose.trusted({ $gte: now }) },
     ],
   };
 }
@@ -222,9 +222,9 @@ export class ExploreService {
       // `cashbackMin` is a member fraction. The stored field is the partner
       // fraction, so the bound is the lowest partner rate that still shows
       // at least that member rate.
-      filter.cashbackRate = {
+      filter.cashbackRate = mongoose.trusted({
         $gte: xtraPartnerFractionFloor(query.cashbackMin, feePercent),
-      };
+      });
     }
     if (query.search?.trim()) {
       filter.shopName = new RegExp(escapeRegex(query.search.trim()), 'i');
@@ -256,7 +256,7 @@ export class ExploreService {
     const feePercent = await this.memberRateFeePercent();
     const filter: QueryFilter = {
       ...this.shopFilter({ country }, now, feePercent),
-      shopId: { $in: [...shopIds] },
+      shopId: mongoose.trusted({ $in: [...shopIds] }),
     };
     const rows = (await this.shopModel
       .find(filter as never)

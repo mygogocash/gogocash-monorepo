@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
@@ -251,7 +251,7 @@ export class TapsVsConversionsWeeklyService {
   private async tapsCoverWeek(weekStart: Date): Promise<boolean> {
     const taps = this.offerModel.db.collection(TRACKING_TAPS_COLLECTION);
     const earlier = await taps.findOne(
-      { occurred_at: { $lt: weekStart } },
+      { occurred_at: mongoose.trusted({ $lt: weekStart }) },
       { projection: { _id: 1 } },
     );
     return Boolean(earlier);
@@ -264,14 +264,14 @@ export class TapsVsConversionsWeeklyService {
         {
           $match: {
             result: 'success',
-            occurred_at: { $gte: from, $lt: to },
-            offer_id: { $type: 'number' },
+            occurred_at: mongoose.trusted({ $gte: from, $lt: to }),
+            offer_id: mongoose.trusted({ $type: 'number' }),
           },
         },
         {
           $group: {
             _id: { source: '$partner', offer_id: '$offer_id' },
-            count: { $sum: 1 },
+            count: mongoose.trusted({ $sum: 1 }),
           },
         },
       ])
@@ -286,8 +286,8 @@ export class TapsVsConversionsWeeklyService {
     // GoGoCash minted, not purchases.
     const match: Record<string, unknown> = {
       ...notASyntheticPayoutFilter,
-      datetime_conversion: { $gte: from, $lt: to },
-      offer_id: { $type: 'number' },
+      datetime_conversion: mongoose.trusted({ $gte: from, $lt: to }),
+      offer_id: mongoose.trusted({ $type: 'number' }),
     };
     return (await this.conversionModel
       .aggregate([
@@ -300,8 +300,8 @@ export class TapsVsConversionsWeeklyService {
               catalog_offer_source: '$catalog_offer_source',
               catalog_offer_id: '$catalog_offer_id',
             },
-            count: { $sum: 1 },
-            offer_name: { $max: '$offer_name' },
+            count: mongoose.trusted({ $sum: 1 }),
+            offer_name: mongoose.trusted({ $max: '$offer_name' }),
           },
         },
       ])
@@ -322,7 +322,7 @@ export class TapsVsConversionsWeeklyService {
     const names = new Map<string, string>();
     if (ids.length === 0) return names;
     const offers = (await this.offerModel
-      .find({ offer_id: { $in: ids } })
+      .find({ offer_id: mongoose.trusted({ $in: ids }) })
       .select('offer_id source offer_name offer_name_display')
       .lean()
       .exec()) as unknown as OfferName[];

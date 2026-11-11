@@ -1,4 +1,4 @@
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import type { User } from 'src/user/schemas/user.schema';
 import {
   readMergedPointer,
@@ -542,7 +542,9 @@ export function buildReferralBonusHook(deps: {
         paidBonusCountForReferee: (refereeId, excludeConversionId) =>
           deps.referralPayoutModel.countDocuments({
             referee_id: new Types.ObjectId(refereeId),
-            source_conversion_id: { $ne: excludeConversionId },
+            source_conversion_id: mongoose.trusted({
+              $ne: excludeConversionId,
+            }),
             // A voided payout frees its slot in the friend's ten (#3484 S2a).
             voided_at: null,
           }),

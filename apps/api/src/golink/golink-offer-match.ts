@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { Model } from 'mongoose';
 import { getDomain } from 'tldts';
 
@@ -46,9 +47,14 @@ export async function findBrandTokenOffer<T extends NamedOffer>(
         ...countryClauses(options.country),
         {
           $or: [
-            { offer_name: { $regex: safe, $options: 'i' } },
-            { offer_name_display: { $regex: safe, $options: 'i' } },
-            { lookup_value: { $regex: safe, $options: 'i' } },
+            { offer_name: mongoose.trusted({ $regex: safe, $options: 'i' }) },
+            {
+              offer_name_display: mongoose.trusted({
+                $regex: safe,
+                $options: 'i',
+              }),
+            },
+            { lookup_value: mongoose.trusted({ $regex: safe, $options: 'i' }) },
           ],
         },
       ],
@@ -107,7 +113,7 @@ export async function findMerchantDomainOffer<T>(
   const rows = await offerModel
     .find({
       ...ACTIVE_OFFER_FILTER,
-      merchant_domains: { $in: candidates },
+      merchant_domains: mongoose.trusted({ $in: candidates }),
       ...(countryClauses(options.country).length
         ? { $and: countryClauses(options.country) }
         : {}),

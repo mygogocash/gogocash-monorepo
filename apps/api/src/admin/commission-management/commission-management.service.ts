@@ -5,7 +5,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
+import mongoose, { isValidObjectId, Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { fenceAffiliateSyncPatch } from 'src/affiliate/affiliate-commercial-sync';
@@ -93,13 +93,13 @@ export class CommissionManagementService {
     }
 
     const query: Record<string, unknown> = {
-      disabled: { $ne: true },
-      status: { $ne: 'rejected' },
+      disabled: mongoose.trusted({ $ne: true }),
+      status: mongoose.trusted({ $ne: 'rejected' }),
     };
     if (source) {
       query.source = source;
     } else {
-      query.source = { $in: ['involve', 'optimise'] };
+      query.source = mongoose.trusted({ $in: ['involve', 'optimise'] });
     }
     const countryClause = countrySetInClause(access.countrySet);
     if (countryClause) {

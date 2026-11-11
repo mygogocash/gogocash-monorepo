@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { isDeepStrictEqual } from 'node:util';
 
 /**
@@ -30,7 +31,9 @@ export const RETIRED_PASSWORD_UIDS_INDEX = {
    * not. The registration filter carries the same `$type: 'string'`, so the
    * planner can use this partial index.
    */
-  partialFilterExpression: { retired_password_uids: { $type: 'string' } },
+  partialFilterExpression: {
+    retired_password_uids: { $type: 'string' },
+  },
 } as const;
 
 /**
@@ -55,7 +58,10 @@ export function isRetiredPasswordUidsIndexReady(
  */
 export function retiredPasswordUidFilter(firebaseUid: string) {
   return {
-    retired_password_uids: { $eq: firebaseUid, $type: 'string' as const },
+    retired_password_uids: mongoose.trusted({
+      $eq: firebaseUid,
+      $type: 'string' as const,
+    }),
   };
 }
 

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import { randomInt } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import {
@@ -60,7 +60,7 @@ export class OtpService {
       .findOne({
         email,
         verified: false,
-        expiresAt: { $gt: new Date() },
+        expiresAt: mongoose.trusted({ $gt: new Date() }),
       })
       .exec();
   }
@@ -263,8 +263,8 @@ export class OtpService {
         {
           email,
           verified: false,
-          expiresAt: { $gt: new Date() },
-          attempts: { $lt: EMAIL_OTP_MAX_ATTEMPTS },
+          expiresAt: mongoose.trusted({ $gt: new Date() }),
+          attempts: mongoose.trusted({ $lt: EMAIL_OTP_MAX_ATTEMPTS }),
         },
         { $inc: { attempts: 1 } },
         { returnDocument: 'after' },

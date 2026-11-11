@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';
 
 import {
@@ -295,7 +296,7 @@ export function merchantOrderExistingOwnerFilter(
     return {
       merchant_id: identity.merchantId,
       adv_sub2: identity.normalizedOrderId,
-      provider_conversion_id: { $regex: '^admin-order:' },
+      provider_conversion_id: mongoose.trusted({ $regex: '^admin-order:' }),
     };
   }
   if (identity.lineItemKey !== null) return null;

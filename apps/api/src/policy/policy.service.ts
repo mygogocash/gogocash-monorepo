@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, QueryFilter, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 import { Category } from 'src/offer/schemas/category.schema';
 import {
   ALLOWED_POLICY_LOCALES,
@@ -27,7 +27,7 @@ function activeCategoryFilter(
     ...(categoryId ? { _id: categoryId } : {}),
     $or: [
       { lifecycle_status: 'active' },
-      { lifecycle_status: { $exists: false } },
+      { lifecycle_status: mongoose.trusted({ $exists: false }) },
     ],
   };
 }
@@ -68,7 +68,7 @@ export class PolicyService {
     const categoryIds = categories.map((category) => category._id);
     if (categoryIds.length === 0) return [];
     return this.policyModel
-      .find({ category_id: { $in: categoryIds } })
+      .find({ category_id: mongoose.trusted({ $in: categoryIds }) })
       .sort({ updatedAt: -1 })
       .lean();
   }
@@ -124,10 +124,10 @@ export class PolicyService {
     const $unset: { banner?: 1; terms?: 1 } = {};
     if (dto.clear_banner) $unset.banner = 1;
     if (dto.clear_terms) $unset.terms = 1;
-    const update = {
+    const update = mongoose.trusted({
       $set,
       ...(Object.keys($unset).length > 0 ? { $unset } : {}),
-    };
+    });
 
     return this.policyModel
       .findOneAndUpdate({ category_id: categoryId }, update, {

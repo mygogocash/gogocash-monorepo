@@ -7,7 +7,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -614,7 +614,11 @@ export class ProgrammeRulesService {
     for (const chunk of chunks(programmeIds, IN_CHUNK)) {
       rows.push(
         ...((await this.records
-          .find({ source, kind, programme_id: { $in: chunk } })
+          .find({
+            source,
+            kind,
+            programme_id: mongoose.trusted({ $in: chunk }),
+          })
           .sort({ programme_id: 1, sequence: -1 })
           .lean()
           .exec()) as ProgrammeRulesRow[]),

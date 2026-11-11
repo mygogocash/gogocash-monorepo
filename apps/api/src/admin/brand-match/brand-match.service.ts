@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import {
   ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
   ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE,
@@ -59,7 +59,7 @@ export const BRAND_MATCH_CLOSE_NAME_READ_LIMIT = 100;
 /** A live brand or a switched-off one; a deleted brand is left out (#3981). */
 const LIVE_OR_SWITCHED_OFF = [
   { disabled: false },
-  { disabled: true, switched_off: { $type: 'object' } },
+  { disabled: true, switched_off: mongoose.trusted({ $type: 'object' }) },
 ];
 
 export type BrandMatchRead = {
@@ -81,7 +81,7 @@ export function brandMatchReads(key: string): BrandMatchRead[] {
   if (!patterns) return [];
   const read = (pattern: string, limit: number): BrandMatchRead => ({
     filter: {
-      brand_name: { $regex: pattern, $options: 'i' },
+      brand_name: mongoose.trusted({ $regex: pattern, $options: 'i' }),
       $or: LIVE_OR_SWITCHED_OFF,
     },
     sort: { brand_name: 1, _id: 1 },
@@ -253,7 +253,9 @@ export class BrandMatchService {
     input: AdminV2BrandMatchRequest,
   ): Promise<StoredRow[]> {
     const source =
-      input.partner === 'involve' ? { $in: ['involve', null] } : input.partner;
+      input.partner === 'involve'
+        ? mongoose.trusted({ $in: ['involve', null] })
+        : input.partner;
     const rows = (await this.offerModel
       .find({ source, offer_id: Number(input.campaign_id) } as Record<
         string,
@@ -317,7 +319,9 @@ export class BrandMatchService {
 
     const programs = (await this.offerModel
       .find({
-        brand_id: { $in: named.map((entry) => entry.brand._id) },
+        brand_id: mongoose.trusted({
+          $in: named.map((entry) => entry.brand._id),
+        }),
       } as Record<string, unknown>)
       .select(PROGRAM_FIELDS)
       .lean()

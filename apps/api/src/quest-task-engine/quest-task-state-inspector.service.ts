@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, isValidObjectId, Model, Types } from 'mongoose';
+import mongoose, { Connection, isValidObjectId, Model, Types } from 'mongoose';
 import {
   QuestTaskCandidateWindow,
   QuestTaskStateInspection,
@@ -88,14 +88,17 @@ export class QuestTaskStateInspectorService implements QuestTaskStateInspector {
               { session },
             ),
             this.accountTransitionModel.findOne(
-              { occurred_at: { $gte: start, $lte: end } },
+              { occurred_at: mongoose.trusted({ $gte: start, $lte: end }) },
               '_id',
               { session },
             ),
             this.conversionTransitionModel.findOne(
               {
-                quarantined: { $ne: true },
-                'current.datetime_conversion': { $gte: start, $lte: end },
+                quarantined: mongoose.trusted({ $ne: true }),
+                'current.datetime_conversion': mongoose.trusted({
+                  $gte: start,
+                  $lte: end,
+                }),
               },
               '_id',
               { session },

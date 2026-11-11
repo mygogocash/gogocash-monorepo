@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import type { ClientSession, Connection, Model } from 'mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import {
   ADMIN_V2_REWARD_ACTIVITY_ACTIONS,
@@ -397,7 +397,11 @@ export class RewardListService {
     if (ids.length === 0) return;
     const members = (await this.userModel
       .find(
-        { _id: { $in: ids.map((id) => new Types.ObjectId(id)) } },
+        {
+          _id: mongoose.trusted({
+            $in: ids.map((id) => new Types.ObjectId(id)),
+          }),
+        },
         { _id: 1, email: 1 },
       )
       .lean()

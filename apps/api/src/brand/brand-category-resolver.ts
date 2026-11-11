@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   BadRequestException,
   Injectable,
@@ -68,7 +69,7 @@ export class BrandCategoryResolver {
         .find({
           $or: [
             { lifecycle_status: 'active' },
-            { lifecycle_status: { $exists: false } },
+            { lifecycle_status: mongoose.trusted({ $exists: false }) },
           ],
         })
         .select('_id name')

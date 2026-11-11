@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Connection, Model, Types } from 'mongoose';
+import mongoose, { Connection, Model, Types } from 'mongoose';
 import { Point } from 'src/point/schemas/point.schema';
 import { lockConfirmedCashbackAndLog } from 'src/withdraw/cashback-lock';
 import {
@@ -160,8 +160,8 @@ export class QuestReconciliationService {
     const rows = await this.quarantineModel
       .find({
         status: 'pending',
-        authoritative_payload: { $type: 'object' },
-        authoritative_verified_at: { $type: 'date' },
+        authoritative_payload: mongoose.trusted({ $type: 'object' }),
+        authoritative_verified_at: mongoose.trusted({ $type: 'date' }),
       })
       .sort({ createdAt: 1 })
       .limit(limit);
@@ -225,7 +225,10 @@ export class QuestReconciliationService {
       .select('_id');
     if (rows.length === 0) return 0;
     const result = await this.outboxModel.updateMany(
-      { _id: { $in: rows.map((row) => row._id) }, status: 'retryable' },
+      {
+        _id: mongoose.trusted({ $in: rows.map((row) => row._id) }),
+        status: 'retryable',
+      },
       { $set: { available_at: new Date() } },
     );
     return result.modifiedCount;
@@ -273,10 +276,10 @@ export class QuestReconciliationService {
     range: { after?: Types.ObjectId; before?: Types.ObjectId },
     size: number,
   ): Promise<TransitionCandidate[]> {
-    const idRange = {
+    const idRange = mongoose.trusted({
       ...(range.after ? { $gt: range.after } : {}),
       ...(range.before ? { $lt: range.before } : {}),
-    };
+    });
     const idFilter = Object.keys(idRange).length > 0 ? { _id: idRange } : {};
 
     if (sourceType === 'account_registration') {
@@ -307,7 +310,7 @@ export class QuestReconciliationService {
     }
 
     const rows = await this.conversionTransitionModel
-      .find({ quarantined: { $ne: true }, ...idFilter })
+      .find({ quarantined: mongoose.trusted({ $ne: true }), ...idFilter })
       .sort({ _id: 1 })
       .limit(size);
     return rows.map((transition) => ({
@@ -344,7 +347,9 @@ export class QuestReconciliationService {
         await this.outboxModel
           .find({
             source_type: sourceType,
-            source_event_id: { $in: page.map((row) => row.source_event_id) },
+            source_event_id: mongoose.trusted({
+              $in: page.map((row) => row.source_event_id),
+            }),
           })
           .select({ source_event_id: 1, _id: 0 })
           .lean()
@@ -389,8 +394,8 @@ export class QuestReconciliationService {
         {
           _id: OUTBOX_RECONCILIATION_CURSOR_ID,
           $or: [
-            { lease_expires_at: { $lte: now } },
-            { lease_expires_at: { $exists: false } },
+            { lease_expires_at: mongoose.trusted({ $lte: now }) },
+            { lease_expires_at: mongoose.trusted({ $exists: false }) },
           ],
         },
         {

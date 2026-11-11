@@ -30,6 +30,7 @@
  * decimals with the shared `cutMoney2`, never rounded.
  */
 
+import mongoose from 'mongoose';
 import { cutMoney2 } from '@gogocash/contracts';
 
 /** Only the literal `1` writes; `dry-run` reads, plans and logs, and writes nothing. */
@@ -53,7 +54,7 @@ export function impactCatalogueRefreshMode(
  */
 export const IMPACT_REFRESH_STORED_FILTER = {
   source: 'impact',
-  sync_mode: { $ne: 'manual' },
+  sync_mode: mongoose.trusted({ $ne: 'manual' as const }),
 } as const;
 
 export type ImpactTermsSkip =

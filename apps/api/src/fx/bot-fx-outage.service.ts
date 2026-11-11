@@ -5,7 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, type PipelineStage } from 'mongoose';
+import mongoose, { Model, type PipelineStage } from 'mongoose';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import { BOT_FX_SOURCE, configureBotFxOutcomeSink } from './bot-fx-rates';
@@ -45,9 +45,9 @@ function errorName(error: unknown): string {
  */
 export function outageRestartsAt(at: Date): Record<string, unknown> {
   const quietSince = new Date(at.getTime() - BOT_FX_OUTAGE_GAP_MS);
-  return {
+  return mongoose.trusted({
     $lt: [{ $ifNull: ['$last_failed_at', NO_FAILURE_YET] }, quietSince],
-  };
+  });
 }
 
 /**
@@ -60,18 +60,20 @@ export function outageRestartsAt(at: Date): Record<string, unknown> {
  * refused fallback currency's episode with the same update and gap (#5869 R7).
  */
 export function outageAfterFailure(at: Date): PipelineStage[] {
-  const lastFailed = { $ifNull: ['$last_failed_at', NO_FAILURE_YET] };
+  const lastFailed = mongoose.trusted({
+    $ifNull: ['$last_failed_at', NO_FAILURE_YET],
+  });
   return [
     {
       $set: {
-        failing_since: {
+        failing_since: mongoose.trusted({
           $cond: [
             outageRestartsAt(at),
             at,
             { $min: [{ $ifNull: ['$failing_since', at] }, at] },
           ],
-        },
-        last_failed_at: { $max: [lastFailed, at] },
+        }),
+        last_failed_at: mongoose.trusted({ $max: [lastFailed, at] }),
       },
     },
   ];

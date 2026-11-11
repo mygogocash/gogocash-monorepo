@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { BadRequestException } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
 
@@ -60,7 +61,7 @@ export async function writeAdjudicatedLink(
         deletion_requested_at: null,
         $or: [
           { mycashback_linked_ids: null },
-          { mycashback_linked_ids: { $size: 0 } },
+          { mycashback_linked_ids: mongoose.trusted({ $size: 0 }) },
         ],
       },
       {

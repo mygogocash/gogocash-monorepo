@@ -34,7 +34,7 @@ import { memberLogRef } from 'src/common/member-log-ref';
 import { lineProfileAvatarUrl } from './line-profile-avatar';
 import { validateMiniPaySiweMessage } from './minipay-siwe-message';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { Point, PointDocument } from 'src/point/schemas/point.schema';
 import {
   getAdminAuth,
@@ -2867,7 +2867,7 @@ export class AuthService {
         address,
         user_id: new Types.ObjectId(user._id.toString()),
         purpose,
-        createdAt: { $gte: oldestAcceptedNonce },
+        createdAt: mongoose.trusted({ $gte: oldestAcceptedNonce }),
       });
     } catch (error: unknown) {
       this.logger.error(
@@ -4043,9 +4043,9 @@ export class AuthService {
     const consumed = await this.siweNonceModel.findOneAndDelete({
       nonce,
       address: address.toLowerCase(),
-      createdAt: { $gte: oldestAcceptedNonce },
+      createdAt: mongoose.trusted({ $gte: oldestAcceptedNonce }),
       // #3670 slice 2c: never a nonce minted for a "prove it's you" proof.
-      purpose: { $exists: false },
+      purpose: mongoose.trusted({ $exists: false }),
     });
     if (!consumed) {
       throw new UnauthorizedException('Your wallet sign-in request expired.');
@@ -4783,7 +4783,7 @@ export class AuthService {
       code_hash: codeHash,
       code_challenge: codeChallenge,
       state_hash: stateHash,
-      createdAt: { $gte: createdAfter },
+      createdAt: mongoose.trusted({ $gte: createdAfter }),
     });
 
     if (!consumed) {
@@ -4945,9 +4945,9 @@ export class AuthService {
     const consumed = await this.siweNonceModel.findOneAndDelete({
       nonce,
       address: address.toLowerCase(),
-      createdAt: { $gte: oldestAcceptedNonce },
+      createdAt: mongoose.trusted({ $gte: oldestAcceptedNonce }),
       // #3670 slice 2c: never a nonce minted for a "prove it's you" proof.
-      purpose: { $exists: false },
+      purpose: mongoose.trusted({ $exists: false }),
     });
     if (!consumed) {
       throw new UnauthorizedException('Your wallet sign-in request expired.');

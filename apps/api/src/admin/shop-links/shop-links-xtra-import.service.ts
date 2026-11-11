@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   BadRequestException,
   ConflictException,
@@ -255,9 +256,9 @@ export class ShopLinksXtraImportService {
             source: 'involve_xtra',
             admin_edited_at: null,
           },
-          update: {
+          update: mongoose.trusted({
             $set: { ...row.set, imported_at: now, updated_by: actor.id },
-          },
+          }),
         },
       })),
     ];
@@ -317,7 +318,7 @@ export class ShopLinksXtraImportService {
     ];
     const programmes = offerIds.length
       ? ((await this.offerModel
-          .find({ _id: { $in: offerIds } }, PROGRAMME_FIELDS)
+          .find({ _id: mongoose.trusted({ $in: offerIds }) }, PROGRAMME_FIELDS)
           .lean()) as unknown as XtraImportProgramme[])
       : [];
 

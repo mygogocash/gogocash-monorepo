@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Connection, Model, Types } from 'mongoose';
 import {
   FLASH_SALE_MAX_WINDOW_HOURS,
   FLASH_SALE_MIN_WINDOW_HOURS,
@@ -219,7 +219,7 @@ export class FlashSaleAdminService {
       filter.market = code;
     } else if (!isHqCountrySet(access.countrySet)) {
       if (access.countrySet.length === 0) return { campaigns: [] };
-      filter.market = { $in: [...access.countrySet] };
+      filter.market = mongoose.trusted({ $in: [...access.countrySet] });
     }
 
     const rows = (await this.campaignModel
@@ -494,7 +494,10 @@ export class FlashSaleAdminService {
     const parentOf = new Map<string, string>();
     if (couponIds.length > 0) {
       const coupons = (await this.couponModel
-        .find({ _id: { $in: couponIds }, archived_at: { $exists: false } })
+        .find({
+          _id: mongoose.trusted({ $in: couponIds }),
+          archived_at: mongoose.trusted({ $exists: false }),
+        })
         .select('_id offer_id')
         .lean()
         .exec()) as unknown as { _id: unknown; offer_id?: unknown }[];
@@ -525,7 +528,9 @@ export class FlashSaleAdminService {
     const wanted = [...new Set([...parentOf.values(), ...brandIds])];
     const offers = (await this.offerModel
       .find({
-        _id: { $in: wanted.map((hex) => new Types.ObjectId(hex)) },
+        _id: mongoose.trusted({
+          $in: wanted.map((hex) => new Types.ObjectId(hex)),
+        }),
         $and: [marketClause],
       })
       .select('_id source offer_id merchant_id')
@@ -612,9 +617,9 @@ export class FlashSaleAdminService {
       .findOne({
         market: campaign.market,
         enabled: true,
-        starts_at: { $lt: campaign.ends_at },
-        ends_at: { $gt: campaign.starts_at },
-        ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+        starts_at: mongoose.trusted({ $lt: campaign.ends_at }),
+        ends_at: mongoose.trusted({ $gt: campaign.starts_at }),
+        ...(excludeId ? { _id: mongoose.trusted({ $ne: excludeId }) } : {}),
       })
       .select('_id title starts_at ends_at')
       .session(session)

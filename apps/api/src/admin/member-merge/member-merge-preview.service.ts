@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE,
@@ -227,7 +227,7 @@ export class MemberMergePreviewService {
     projection: Record<string, 1> = MEMBER_MERGE_USER_PROJECTION,
   ): Promise<MemberMergeUserRow | null> {
     const [row] = (await this.userModel
-      .find({ _id: { $in: [new Types.ObjectId(hex)] } })
+      .find({ _id: mongoose.trusted({ $in: [new Types.ObjectId(hex)] }) })
       .select(projection)
       .lean()
       .maxTimeMS(READ_MAX_TIME_MS)
@@ -373,7 +373,7 @@ export class MemberMergePreviewService {
     const rows = (await this.pointModel
       .find({
         user_id: memberMergeIdForms(id),
-        createdAt: { $gte: monthStart, $lt: nextMonthStart },
+        createdAt: mongoose.trusted({ $gte: monthStart, $lt: nextMonthStart }),
       })
       .select({ _id: 0, type: 1, point: 1 })
       .lean()

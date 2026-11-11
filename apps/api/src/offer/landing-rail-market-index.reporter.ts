@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 
@@ -40,7 +40,7 @@ export class LandingRailMarketIndexReporter implements OnApplicationBootstrap {
       await collection.updateMany(
         {
           $or: [
-            { market: { $exists: false } },
+            { market: mongoose.trusted({ $exists: false }) },
             { market: null },
             { market: '' },
           ],

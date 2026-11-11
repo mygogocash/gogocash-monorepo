@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { ShopLink } from 'src/admin/shop-links/schemas/shop-link.schema';
 import {
@@ -133,7 +133,12 @@ export class ShopLinksMemberService {
     // mint would refuse lists no shops.
     const sourceFilter: Record<string, unknown> =
       query.source === 'involve'
-        ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
+        ? {
+            $or: [
+              { source: 'involve' },
+              { source: mongoose.trusted({ $exists: false }) },
+            ],
+          }
         : { source: query.source };
     const programme = (await this.offerModel
       .findOne({

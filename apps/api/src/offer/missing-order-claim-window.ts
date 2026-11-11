@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * #3115 — the missing-order claim window, owner decision of 2 Oct 2026.
  *
@@ -79,13 +80,13 @@ export function missingOrderNoAnswerFilter(now: Date): {
   partner_record_status: null;
 } {
   return {
-    status: { $in: ['under_review', 'investigating'] },
-    partner_submitted_at: {
+    status: mongoose.trusted({ $in: ['under_review', 'investigating'] }),
+    partner_submitted_at: mongoose.trusted({
       $type: 'date',
       $lte: new Date(
         now.getTime() - MISSING_ORDER_PARTNER_ANSWER_DAYS * DAY_MS,
       ),
-    },
+    }),
     partner_record_status: null,
   };
 }

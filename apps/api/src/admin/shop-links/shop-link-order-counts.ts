@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * #2835 — orders per shop link over the last 30 days, for the admin Shops page.
  *
@@ -47,15 +48,15 @@ export function shopOrderCountsPipeline(
   return [
     {
       $match: {
-        provider_shop_id: { $in: [...shopIds] },
-        datetime_conversion: { $gte: since },
+        provider_shop_id: mongoose.trusted({ $in: [...shopIds] }),
+        datetime_conversion: mongoose.trusted({ $gte: since }),
       },
     },
     {
       $group: {
         _id: {
           shop: '$provider_shop_id',
-          order: {
+          order: mongoose.trusted({
             $cond: [
               {
                 $and: [
@@ -66,18 +67,18 @@ export function shopOrderCountsPipeline(
               '$adv_sub1',
               '$conversion_id',
             ],
-          },
+          }),
         },
-        same_shop: {
+        same_shop: mongoose.trusted({
           $max: { $cond: [{ $eq: ['$provider_same_shop', true] }, 1, 0] },
-        },
+        }),
       },
     },
     {
       $group: {
         _id: '$_id.shop',
-        orders: { $sum: 1 },
-        same_shop_orders: { $sum: '$same_shop' },
+        orders: mongoose.trusted({ $sum: 1 }),
+        same_shop_orders: mongoose.trusted({ $sum: '$same_shop' }),
       },
     },
   ];

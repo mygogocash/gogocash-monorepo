@@ -1,6 +1,6 @@
 import type { AnyBulkWriteOperation, Document, Filter } from 'mongodb';
 import type { ClientSession, Collection } from 'mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import {
   ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
@@ -307,7 +307,7 @@ async function moveOwnerField(
       ).map((row) => row._id);
       if (ids.length === 0) continue;
       const result = await collection.updateMany(
-        { ...filter, _id: { $in: ids as never[] } },
+        { ...filter, _id: mongoose.trusted({ $in: ids as never[] }) },
         { $set: { [field]: to } },
         { session: context.session },
       );
@@ -369,7 +369,7 @@ function opIds(ops: readonly AnyBulkWriteOperation<Document>[]): unknown[] {
 function memberMergeConversionScope(id: Types.ObjectId): Filter<Document> {
   return {
     $or: [
-      { user_id: { $in: memberMergeStoredForms(id) } },
+      { user_id: mongoose.trusted({ $in: memberMergeStoredForms(id) }) },
       { aff_sub1: affSub1ForUserId(id) },
     ],
   };
@@ -384,7 +384,7 @@ function memberMergeConversionScope(id: Types.ObjectId): Filter<Document> {
  */
 export function memberMergeConversionUnchanged(row: Row): Filter<Document> {
   const exact = (value: unknown) =>
-    value === undefined ? { $exists: false } : value;
+    value === undefined ? mongoose.trusted({ $exists: false }) : value;
   return {
     _id: row._id,
     user_id: exact(row.user_id),
@@ -469,7 +469,7 @@ async function moveConversions(
     ops.push({
       updateOne: {
         filter: memberMergeConversionUnchanged(row),
-        update: { $set: set },
+        update: mongoose.trusted({ $set: set }),
       },
     });
   }
@@ -568,7 +568,7 @@ function currencyOf(value: unknown, fallback: string): string {
 
 function ledgerSources(models: MemberMergeMoverModels): LedgerSource[] {
   const byUserId = (id: Types.ObjectId) => ({
-    user_id: { $in: memberMergeStoredForms(id) },
+    user_id: mongoose.trusted({ $in: memberMergeStoredForms(id) }),
   });
   return [
     {
@@ -737,7 +737,11 @@ const ledgerMover: MemberMergeMover = {
     trail?.moved('conversions', conversionIds);
     const withdrawRows = await findRows(
       models.withdraws.collection,
-      { user_id: { $in: memberMergeStoredForms(context.closedId) } },
+      {
+        user_id: mongoose.trusted({
+          $in: memberMergeStoredForms(context.closedId),
+        }),
+      },
       context.session,
       { _id: 1, status: 1 },
     );
@@ -879,7 +883,7 @@ async function moveLateWalletAdjustments(
 ): Promise<{ found: number; movedIds: unknown[] }> {
   const rows = (await collection
     .find(
-      { user_id: { $in: memberMergeStoredForms(closedId) } },
+      { user_id: mongoose.trusted({ $in: memberMergeStoredForms(closedId) }) },
       { projection: { _id: 1, user_id: 1 } },
     )
     .toArray()) as Row[];
@@ -920,7 +924,11 @@ async function moveMyCashbackLinks(
     );
     const added = await users.updateOne(
       { _id: context.keptId },
-      { $addToSet: { mycashback_linked_ids: { $each: links } } },
+      {
+        $addToSet: {
+          mycashback_linked_ids: mongoose.trusted({ $each: links }),
+        },
+      },
       { session: context.session },
     );
     if (added.matchedCount !== 1) {
@@ -989,13 +997,21 @@ const payoutMethodMover: MemberMergeMover = {
     const projection = { _id: 1, user_id: 1, account_no: 1, is_default: 1 };
     const kept = await findRows(
       collection,
-      { user_id: { $in: memberMergeStoredForms(context.keptId) } },
+      {
+        user_id: mongoose.trusted({
+          $in: memberMergeStoredForms(context.keptId),
+        }),
+      },
       context.session,
       projection,
     );
     const closed = await findRows(
       collection,
-      { user_id: { $in: memberMergeStoredForms(context.closedId) } },
+      {
+        user_id: mongoose.trusted({
+          $in: memberMergeStoredForms(context.closedId),
+        }),
+      },
       context.session,
       projection,
     );
@@ -1004,12 +1020,12 @@ const payoutMethodMover: MemberMergeMover = {
       ({ row, isDefault }) => ({
         updateOne: {
           filter: { _id: row._id, user_id: row.user_id },
-          update: {
+          update: mongoose.trusted({
             $set: {
               user_id: memberMergeKeptValueFor(row.user_id, context.keptId),
               ...(isDefault === undefined ? {} : { is_default: isDefault }),
             },
-          },
+          }),
         },
       }),
     );
@@ -1080,7 +1096,11 @@ const withdrawRecordsMover: MemberMergeMover = {
       (
         await findRows(
           benefits,
-          { user_id: { $in: memberMergeStoredForms(context.keptId) } },
+          {
+            user_id: mongoose.trusted({
+              $in: memberMergeStoredForms(context.keptId),
+            }),
+          },
           context.session,
           projection,
         )
@@ -1090,7 +1110,11 @@ const withdrawRecordsMover: MemberMergeMover = {
     const clashing: Row[] = [];
     for (const row of await findRows(
       benefits,
-      { user_id: { $in: memberMergeStoredForms(context.closedId) } },
+      {
+        user_id: mongoose.trusted({
+          $in: memberMergeStoredForms(context.closedId),
+        }),
+      },
       context.session,
       projection,
     )) {
@@ -1102,11 +1126,11 @@ const withdrawRecordsMover: MemberMergeMover = {
       ops.push({
         updateOne: {
           filter: { _id: row._id, user_id: row.user_id },
-          update: {
+          update: mongoose.trusted({
             $set: {
               user_id: memberMergeKeptValueFor(row.user_id, context.keptId),
             },
-          },
+          }),
         },
       });
     }
@@ -1124,12 +1148,12 @@ const withdrawRecordsMover: MemberMergeMover = {
       ops.push({
         updateOne: {
           filter: { _id: row._id, user_id: row.user_id, slot: row.slot },
-          update: {
+          update: mongoose.trusted({
             $set: {
               user_id: memberMergeKeptValueFor(row.user_id, context.keptId),
               slot: free,
             },
-          },
+          }),
         },
       });
     }
@@ -1171,12 +1195,16 @@ const questPointsMover: MemberMergeMover = {
   async move(context) {
     const collection = modelsOf(context).points.collection;
     const { monthStart, nextMonthStart } = bangkokRewardPeriods(context.now);
-    const thisMonth = { createdAt: { $gte: monthStart, $lt: nextMonthStart } };
+    const thisMonth = {
+      createdAt: mongoose.trusted({ $gte: monthStart, $lt: nextMonthStart }),
+    };
     const rows = await findRows(
       collection,
       {
         ...thisMonth,
-        user_id: { $in: memberMergeStoredForms(context.closedId) },
+        user_id: mongoose.trusted({
+          $in: memberMergeStoredForms(context.closedId),
+        }),
       },
       context.session,
       { _id: 1, type: 1, point: 1 },
@@ -1197,7 +1225,11 @@ const questPointsMover: MemberMergeMover = {
     context.trail?.left(
       'points',
       await collection.countDocuments(
-        { user_id: { $in: memberMergeStoredForms(context.closedId) } },
+        {
+          user_id: mongoose.trusted({
+            $in: memberMergeStoredForms(context.closedId),
+          }),
+        },
         { session: context.session },
       ),
     );
@@ -1244,7 +1276,11 @@ const socialRewardMover: MemberMergeMover = {
       (
         await findRows(
           collection,
-          { user_id: { $in: memberMergeStoredForms(context.keptId) } },
+          {
+            user_id: mongoose.trusted({
+              $in: memberMergeStoredForms(context.keptId),
+            }),
+          },
           context.session,
           projection,
         )
@@ -1256,7 +1292,11 @@ const socialRewardMover: MemberMergeMover = {
     let heldLeft = 0;
     for (const row of await findRows(
       collection,
-      { user_id: { $in: memberMergeStoredForms(context.closedId) } },
+      {
+        user_id: mongoose.trusted({
+          $in: memberMergeStoredForms(context.closedId),
+        }),
+      },
       context.session,
       projection,
     )) {
@@ -1274,12 +1314,12 @@ const socialRewardMover: MemberMergeMover = {
       ops.push({
         updateOne: {
           filter: { _id: row._id, user_id: row.user_id },
-          update: {
+          update: mongoose.trusted({
             $set: {
               user_id: memberMergeKeptValueFor(row.user_id, context.keptId),
               ...(rekey ? { legacy_payout_key: rekey } : {}),
             },
-          },
+          }),
         },
       });
     }
@@ -1352,8 +1392,8 @@ const friendsMover: MemberMergeMover = {
     for (const row of await findRows(
       users,
       {
-        _id: { $nin: [context.keptId, context.closedId] },
-        referred_by: { $in: closedForms },
+        _id: mongoose.trusted({ $nin: [context.keptId, context.closedId] }),
+        referred_by: mongoose.trusted({ $in: closedForms }),
       },
       context.session,
       { _id: 1 },
@@ -1370,7 +1410,10 @@ const friendsMover: MemberMergeMover = {
     }
     if (dropped.length > 0) {
       const result = await users.updateMany(
-        { _id: { $in: dropped as never[] }, referred_by: { $in: closedForms } },
+        {
+          _id: mongoose.trusted({ $in: dropped as never[] }),
+          referred_by: mongoose.trusted({ $in: closedForms }),
+        },
         { $unset: { referred_by: '' } },
         { session: context.session },
       );
@@ -1385,7 +1428,7 @@ const friendsMover: MemberMergeMover = {
       'users.referred_by',
       'referred_by',
       context,
-      { _id: { $nin: [context.keptId, context.closedId] } },
+      { _id: mongoose.trusted({ $nin: [context.keptId, context.closedId] }) },
     );
     context.trail?.moved('friends', friends);
     // Listed only when a link was dropped, so a merge with no loop keeps the
@@ -1428,7 +1471,11 @@ const missingOrderMover: MemberMergeMover = {
       (
         await findRows(
           collection,
-          { user_id: { $in: memberMergeStoredForms(context.keptId) } },
+          {
+            user_id: mongoose.trusted({
+              $in: memberMergeStoredForms(context.keptId),
+            }),
+          },
           context.session,
           projection,
         )
@@ -1440,7 +1487,11 @@ const missingOrderMover: MemberMergeMover = {
     let heldLeft = 0;
     for (const row of await findRows(
       collection,
-      { user_id: { $in: memberMergeStoredForms(context.closedId) } },
+      {
+        user_id: mongoose.trusted({
+          $in: memberMergeStoredForms(context.closedId),
+        }),
+      },
       context.session,
       projection,
     )) {
@@ -1457,12 +1508,12 @@ const missingOrderMover: MemberMergeMover = {
       ops.push({
         updateOne: {
           filter: { _id: row._id, user_id: row.user_id },
-          update: {
+          update: mongoose.trusted({
             $set: {
               user_id: memberMergeKeptValueFor(row.user_id, context.keptId),
               ...(rekey ? { dedupe_key: rekey } : {}),
             },
-          },
+          }),
         },
       });
     }
@@ -1502,7 +1553,7 @@ const pushDeviceMover: MemberMergeMover = {
       ).map((row) => row._id);
       if (ids.length === 0) continue;
       const result = await collection.deleteMany(
-        { user_id: form, _id: { $in: ids as never[] } },
+        { user_id: form, _id: mongoose.trusted({ $in: ids as never[] }) },
         { session: context.session },
       );
       if (result.deletedCount !== ids.length) {

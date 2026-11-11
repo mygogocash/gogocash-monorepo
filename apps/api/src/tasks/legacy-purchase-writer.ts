@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { conversionApprovedAt } from 'src/point/referral-bonus-launch';
 import { PURCHASE_BALANCE_ONLY_ACTION } from 'src/point/purchase-balance-only';
 import { legacyPurchasePointKey } from './legacy-reward-identity';
@@ -32,14 +33,20 @@ const LEGACY_PURCHASE_RECONCILIATION_VERSION = 1;
  */
 export function purchaseWindowOrHeld(window: Record<string, unknown>) {
   return {
-    $or: [window, { purchase_points_held_at: { $exists: true } }],
+    $or: [
+      window,
+      { purchase_points_held_at: mongoose.trusted({ $exists: true }) },
+    ],
   };
 }
 
 export const legacyPurchaseReadyFilter = {
   legacy_point_reconciliation_status: 'ready',
   legacy_point_reconciliation_version: LEGACY_PURCHASE_RECONCILIATION_VERSION,
-  legacy_point_payout_key: { $type: 'string', $gt: '' },
+  legacy_point_payout_key: mongoose.trusted({
+    $type: 'string' as const,
+    $gt: '' as const,
+  }),
   ...notASyntheticPayoutFilter,
 } as const;
 
@@ -320,7 +327,7 @@ export async function awardReconciledPurchaseConversion(
       await dependencies.conversionModel.updateOne(
         {
           _id: conversion._id,
-          add_point: { $ne: true },
+          add_point: mongoose.trusted({ $ne: true }),
           legacy_point_reconciliation_status: 'ready',
           legacy_point_payout_key: payoutKey,
         },
@@ -356,7 +363,7 @@ export async function awardReconciledPurchaseConversion(
         legacy_point_reconciliation_version:
           LEGACY_PURCHASE_RECONCILIATION_VERSION,
         legacy_point_payout_key: payoutKey,
-        legacy_point_amount: { $exists: false },
+        legacy_point_amount: mongoose.trusted({ $exists: false }),
       },
       { $set: { legacy_point_amount: computed } },
     );

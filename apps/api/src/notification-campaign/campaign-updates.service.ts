@@ -16,7 +16,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { User } from 'src/user/schemas/user.schema';
 
@@ -149,13 +149,13 @@ export class CampaignUpdatesService {
     const ops = userIds.map((userId) => ({
       updateOne: {
         filter: { campaign_id: campaignId, user_id: userId },
-        update: {
+        update: mongoose.trusted({
           $setOnInsert: {
             campaign_id: campaignId,
             user_id: userId,
             created_at: now,
           },
-        },
+        }),
         upsert: true,
       },
     }));
@@ -379,12 +379,15 @@ export class CampaignUpdatesService {
       const filter: Record<string, unknown> = { user_id: userId };
       if (resumeFrom) {
         filter.$or = [
-          { created_at: { $lt: resumeFrom.createdAt } },
-          { created_at: resumeFrom.createdAt, _id: { $lt: resumeFrom.id } },
+          { created_at: mongoose.trusted({ $lt: resumeFrom.createdAt }) },
+          {
+            created_at: resumeFrom.createdAt,
+            _id: mongoose.trusted({ $lt: resumeFrom.id }),
+          },
         ];
       }
       if (options.deliveredAfter) {
-        filter.created_at = { $gt: options.deliveredAfter };
+        filter.created_at = mongoose.trusted({ $gt: options.deliveredAfter });
       }
 
       const rows = (await this.itemModel
@@ -434,7 +437,7 @@ export class CampaignUpdatesService {
   ): Promise<Map<string, MemberCampaignProjection>> {
     const unique = [...new Map(ids.map((id) => [String(id), id])).values()];
     const rows = (await this.campaignModel
-      .find({ _id: { $in: unique } })
+      .find({ _id: mongoose.trusted({ $in: unique }) })
       .select(MEMBER_CAMPAIGN_FIELDS)
       .lean()) as unknown as MemberCampaignProjection[];
     return new Map((rows ?? []).map((row) => [String(row._id), row]));

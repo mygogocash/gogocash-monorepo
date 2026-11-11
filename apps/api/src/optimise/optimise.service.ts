@@ -9,7 +9,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { createHash, randomInt } from 'node:crypto';
 import { optimiseGeneralDestinationHash } from './optimise-general-destination';
 import axios from 'axios';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   buildManagedAffiliateSyncUpdate,
@@ -521,7 +521,10 @@ export class OptimiseService {
     const actor = catalogueSyncActor('optimise');
     const hidden = await hideProgrammesMissingFromFeed({
       offerModel: this.offerModel,
-      filter: { source: 'optimise', offer_id: { $nin: [...ids] } },
+      filter: {
+        source: 'optimise',
+        offer_id: mongoose.trusted({ $nin: [...ids] }),
+      },
       patch: unavailableAffiliateSyncPatch(now),
       actor,
       now,

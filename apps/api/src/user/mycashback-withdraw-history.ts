@@ -36,6 +36,7 @@
  * `maskTail` has already reduced, so it cannot print a full phone or email.
  */
 
+import mongoose from 'mongoose';
 import type { MyCashbackClaim } from './mycashback-backfill-claims';
 import { WITHDRAW_RESERVED_STATUSES } from 'src/withdraw/withdraw-status';
 
@@ -162,8 +163,8 @@ export function buildSettledMyCashbackWithdrawPipeline(): Record<
   return [
     {
       $match: {
-        status: { $in: [...SETTLED_WITHDRAW_STATUSES] },
-        'mycashback_id.0': { $exists: true },
+        status: mongoose.trusted({ $in: [...SETTLED_WITHDRAW_STATUSES] }),
+        'mycashback_id.0': mongoose.trusted({ $exists: true }),
       },
     },
     {
@@ -184,9 +185,9 @@ export function buildSettledMyCashbackWithdrawPipeline(): Record<
           mycashbackId: '$mycashback_id',
           currency: '$currency',
         },
-        statuses: { $addToSet: '$status' },
-        withdrawCount: { $sum: 1 },
-        amountNet: { $sum: '$amount_net' },
+        statuses: mongoose.trusted({ $addToSet: '$status' }),
+        withdrawCount: mongoose.trusted({ $sum: 1 }),
+        amountNet: mongoose.trusted({ $sum: '$amount_net' }),
       },
     },
     {

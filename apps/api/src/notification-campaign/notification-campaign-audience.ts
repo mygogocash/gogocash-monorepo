@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   DEFAULT_USER_LOCALE,
   NOTIFICATION_CAMPAIGN_CHANNELS,
@@ -58,10 +59,14 @@ export function buildCampaignAudienceFilter(
 
   return {
     market,
-    disabled: { $ne: true },
+    disabled: mongoose.trusted({ $ne: true }),
     anonymized_at: null,
-    ...(countries.length > 0 ? { country: { $in: countries } } : {}),
-    ...(tiers.length > 0 ? { membership_tier: { $in: tiers } } : {}),
+    ...(countries.length > 0
+      ? { country: mongoose.trusted({ $in: countries }) }
+      : {}),
+    ...(tiers.length > 0
+      ? { membership_tier: mongoose.trusted({ $in: tiers }) }
+      : {}),
   };
 }
 
@@ -177,7 +182,7 @@ export function campaignPushPayload(args: {
  */
 export function emailDeliverableUserMatch(): Record<string, unknown> {
   return {
-    email: { $type: 'string', $nin: [''] },
+    email: mongoose.trusted({ $type: 'string', $nin: [''] }),
     email_verified: true,
   };
 }

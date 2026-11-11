@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, type PipelineStage } from 'mongoose';
+import mongoose, { Model, type PipelineStage } from 'mongoose';
 import type {
   AdminV2MarketSummaryItem,
   AdminV2MarketsSummary,
@@ -60,7 +60,7 @@ function marketCountPipeline(
 ): PipelineStage[] {
   return [
     { $match: mongoFilter(mergeMarketScope(filter, countrySet)) },
-    { $group: { _id: '$market', count: { $sum: 1 } } },
+    { $group: { _id: '$market', count: mongoose.trusted({ $sum: 1 }) } },
   ];
 }
 
@@ -118,8 +118,10 @@ export class MarketsSummaryService {
       (code) => isHqCountrySet(countrySet) || countrySet.includes(code),
     );
     const since = new Date(now.getTime() - SIGNUP_WINDOW_MS);
-    const membersFilter = { disabled: { $ne: true } };
-    const signupsFilter = { createdAt: { $gte: since, $lte: now } };
+    const membersFilter = { disabled: mongoose.trusted({ $ne: true }) };
+    const signupsFilter = {
+      createdAt: mongoose.trusted({ $gte: since, $lte: now }),
+    };
     const inReviewFilter = { status: 'pending', parent_withdraw_id: null };
     const [members, signups, inReview] = await Promise.all([
       this.userModel

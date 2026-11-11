@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Db, ObjectId } from 'mongodb';
 import {
   legacyManifestResolutionCommandKey,
@@ -68,7 +69,12 @@ function sameAppliedManifests(
 
 function revisionClause(field: string, expected: number) {
   return expected === 0
-    ? { $or: [{ [field]: 0 }, { [field]: { $exists: false } }] }
+    ? {
+        $or: [
+          { [field]: 0 },
+          { [field]: mongoose.trusted({ $exists: false }) },
+        ],
+      }
     : { [field]: expected };
 }
 
@@ -83,7 +89,7 @@ export class MongoLegacyManifestResolutionStore implements LegacyManifestResolut
       this.db.collection('quests').findOne({ _id: id }),
       this.db
         .collection('legacyrewardmanifests')
-        .find({ quest_id: { $in: [id, questId] } })
+        .find({ quest_id: mongoose.trusted({ $in: [id, questId] }) })
         .toArray(),
     ]);
     return toEvidence({ quest, manifests }) as LegacyManifestResolutionSnapshot;
@@ -157,13 +163,17 @@ export class MongoLegacyManifestResolutionStore implements LegacyManifestResolut
               plan.expected_campaign_revision,
             ),
             {
-              legacy_payout_reconciliation_status: {
+              legacy_payout_reconciliation_status: mongoose.trusted({
                 $in: ['pending', 'quarantined'],
-              },
+              }),
             },
             {
               $or: [
-                { legacy_payout_resolution_command_key: { $exists: false } },
+                {
+                  legacy_payout_resolution_command_key: mongoose.trusted({
+                    $exists: false,
+                  }),
+                },
                 { legacy_payout_resolution_command_key: null },
               ],
             },
@@ -292,7 +302,7 @@ export class MongoLegacyManifestResolutionStore implements LegacyManifestResolut
 
     const persistedManifests = toEvidence(
       await manifests
-        .find({ quest_id: { $in: [questId, plan.quest_id] } })
+        .find({ quest_id: mongoose.trusted({ $in: [questId, plan.quest_id] }) })
         .toArray(),
     ) as ResolvedLegacyRewardManifest[];
     if (!sameAppliedManifests(persistedManifests, plan.manifests)) {
@@ -302,7 +312,7 @@ export class MongoLegacyManifestResolutionStore implements LegacyManifestResolut
       {
         command_key: commandKey,
         plan_checksum: plan.plan_checksum,
-        status: { $in: ['preparing', 'complete'] },
+        status: mongoose.trusted({ $in: ['preparing', 'complete'] }),
       },
       {
         $set: {

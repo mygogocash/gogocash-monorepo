@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
+import mongoose, { isValidObjectId, Model, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from './gogopass-billing-ledger.contract';
 import { parseRevenueCatBillingEvent } from './gogopass-billing-ledger.event';
@@ -125,7 +125,9 @@ export class GoGoPassBillingLedgerService {
     if (appUserIds.length === 0) return null;
     // Exactly one account must hold one of the event's ids, deletion or not.
     const users = (await this.userModel
-      .find({ revenuecat_app_user_id: { $in: [...appUserIds] } })
+      .find({
+        revenuecat_app_user_id: mongoose.trusted({ $in: [...appUserIds] }),
+      })
       .select('_id revenuecat_app_user_id deletion_requested_at anonymized_at')
       .limit(2)
       .lean()

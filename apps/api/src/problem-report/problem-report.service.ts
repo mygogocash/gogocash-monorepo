@@ -9,7 +9,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
@@ -223,7 +223,7 @@ export class ProblemReportService {
       Math.floor((Date.now() - DAY_MS) / 1000),
     );
     const sentToday = await this.recordModel
-      .countDocuments({ _id: { $gte: since } })
+      .countDocuments({ _id: mongoose.trusted({ $gte: since }) })
       .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
       .exec();
     if (sentToday >= ADMIN_V2_PROBLEM_REPORT_PER_DAY) {

@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types, type PipelineStage } from 'mongoose';
+import mongoose, { Model, Types, type PipelineStage } from 'mongoose';
 
 import {
   ADMIN_V2_GOGOPASS_BENEFIT_KEY,
@@ -330,7 +330,9 @@ export class AdminGoGoPassService {
       source: 'revenuecat',
       provider_entitlement_id: ADMIN_V2_GOGOPASS_ENTITLEMENT_ID,
       provider_environment: resolveGoGoPassBenefitEnvironment(env),
-      provider_status: { $in: [...ADMIN_V2_GOGOPASS_MEMBER_STATUSES] },
+      provider_status: mongoose.trusted({
+        $in: [...ADMIN_V2_GOGOPASS_MEMBER_STATUSES],
+      }),
     };
   }
 
@@ -418,7 +420,7 @@ export class AdminGoGoPassService {
     if (clauses.length === 0) return tallies;
 
     const rows = (await this.redemptionModel
-      .find({ $or: clauses, slot: { $in: WAIVER_SLOTS } })
+      .find({ $or: clauses, slot: mongoose.trusted({ $in: WAIVER_SLOTS }) })
       .select('user_id discount_amount')
       .lean()
       .maxTimeMS(GOGOPASS_READ_MAX_TIME_MS)
@@ -445,8 +447,8 @@ export class AdminGoGoPassService {
     if (userIds.length === 0) return net;
     const rows = (await this.pointModel
       .find({
-        user_id: { $in: [...userIds] },
-        type: { $in: ['add', 'remove'] },
+        user_id: mongoose.trusted({ $in: [...userIds] }),
+        type: mongoose.trusted({ $in: ['add', 'remove'] }),
         action: ADMIN_V2_GOGOPASS_BONUS_ACTION,
       })
       .select('user_id type point')

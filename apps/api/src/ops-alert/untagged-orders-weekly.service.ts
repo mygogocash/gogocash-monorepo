@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import {
   affiliateNetworkIdForSource,
@@ -184,7 +184,7 @@ export class UntaggedOrdersWeeklyService {
     const offerIds = [...new Set([...pairs.values()].map((p) => p.offer_id))];
     const offers = await this.offerModel
       .find(
-        { offer_id: { $in: offerIds } },
+        { offer_id: mongoose.trusted({ $in: offerIds }) },
         { offer_id: 1, source: 1, brand_id: 1 },
       )
       .lean()
@@ -218,7 +218,7 @@ export class UntaggedOrdersWeeklyService {
         {
           $match: {
             ...UNTAGGED_ORDER_MATCH,
-            datetime_conversion: { $gte: from, $lt: to },
+            datetime_conversion: mongoose.trusted({ $gte: from, $lt: to }),
           },
         },
         {
@@ -226,16 +226,16 @@ export class UntaggedOrdersWeeklyService {
             _id: {
               source: '$source',
               offer_id: '$offer_id',
-              day: {
+              day: mongoose.trusted({
                 $dateToString: {
                   format: '%Y-%m-%d',
                   date: '$datetime_conversion',
                   timezone: 'Asia/Bangkok',
                 },
-              },
+              }),
             },
-            count: { $sum: 1 },
-            offer_name: { $max: '$offer_name' },
+            count: mongoose.trusted({ $sum: 1 }),
+            offer_name: mongoose.trusted({ $max: '$offer_name' }),
           },
         },
       ])

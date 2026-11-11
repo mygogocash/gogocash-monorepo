@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { NotificationCampaignAudience } from '@gogocash/contracts';
 import { ObjectId } from 'mongodb';
 
@@ -81,8 +82,8 @@ export async function auditNotificationCampaignAudience(
           by_market: [
             {
               $group: {
-                _id: { $ifNull: ['$market', '(unset)'] },
-                count: { $sum: 1 },
+                _id: mongoose.trusted({ $ifNull: ['$market', '(unset)'] }),
+                count: mongoose.trusted({ $sum: 1 }),
               },
             },
             { $sort: { _id: 1 } },
@@ -90,8 +91,8 @@ export async function auditNotificationCampaignAudience(
           by_country: [
             {
               $group: {
-                _id: { $ifNull: ['$country', '(unset)'] },
-                count: { $sum: 1 },
+                _id: mongoose.trusted({ $ifNull: ['$country', '(unset)'] }),
+                count: mongoose.trusted({ $sum: 1 }),
               },
             },
             { $sort: { _id: 1 } },
@@ -99,8 +100,10 @@ export async function auditNotificationCampaignAudience(
           by_tier: [
             {
               $group: {
-                _id: { $ifNull: ['$membership_tier', '(unset)'] },
-                count: { $sum: 1 },
+                _id: mongoose.trusted({
+                  $ifNull: ['$membership_tier', '(unset)'],
+                }),
+                count: mongoose.trusted({ $sum: 1 }),
               },
             },
             { $sort: { _id: 1 } },

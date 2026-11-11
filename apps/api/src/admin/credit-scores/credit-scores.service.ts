@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_SCORE_HISTORY_MAX_MONTHS,
   ADMIN_V2_SCORE_HISTORY_MONTH_MESSAGE,
@@ -282,7 +282,7 @@ export class CreditScoresService {
       const tier = query.tier.trim();
       filter.credit_tier =
         tier === NO_CREDIT_TIER
-          ? { $in: [NO_CREDIT_TIER, null] }
+          ? mongoose.trusted({ $in: [NO_CREDIT_TIER, null] })
           : mongoEq(tier);
     }
 
@@ -296,11 +296,14 @@ export class CreditScoresService {
         : undefined;
 
     if (minScore !== undefined && maxScore !== undefined) {
-      filter.credit_score = { $gte: minScore, $lte: maxScore };
+      filter.credit_score = mongoose.trusted({
+        $gte: minScore,
+        $lte: maxScore,
+      });
     } else if (minScore !== undefined) {
-      filter.credit_score = { $gte: minScore };
+      filter.credit_score = mongoose.trusted({ $gte: minScore });
     } else if (maxScore !== undefined) {
-      filter.credit_score = { $lte: maxScore };
+      filter.credit_score = mongoose.trusted({ $lte: maxScore });
     }
 
     return mergeMarketScope(filter, access.countrySet);
@@ -327,7 +330,12 @@ export class CreditScoresService {
         .aggregate(
           [
             { $match: mongoFilter(filter) },
-            { $group: { _id: '$credit_tier', count: { $sum: 1 } } },
+            {
+              $group: {
+                _id: '$credit_tier',
+                count: mongoose.trusted({ $sum: 1 }),
+              },
+            },
           ],
           { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
         )
@@ -815,13 +823,19 @@ export class CreditScoresService {
     const rangeStart = bangkokMonthStart(shownFrom);
     const [before, rows] = await Promise.all([
       this.creditScoreAuditModel
-        .findOne({ user_id: userObjectId, createdAt: { $lt: rangeStart } })
+        .findOne({
+          user_id: userObjectId,
+          createdAt: mongoose.trusted({ $lt: rangeStart }),
+        })
         .sort({ createdAt: -1, _id: -1 })
         .select(SCORE_HISTORY_BEFORE_FIELDS)
         .lean<Pick<ScoreHistoryRow, 'new_score' | 'new_tier'> | null>()
         .exec(),
       this.creditScoreAuditModel
-        .find({ user_id: userObjectId, createdAt: { $gte: rangeStart } })
+        .find({
+          user_id: userObjectId,
+          createdAt: mongoose.trusted({ $gte: rangeStart }),
+        })
         .sort({ createdAt: 1, _id: 1 })
         .select(SCORE_HISTORY_ROW_FIELDS)
         .lean<ScoreHistoryRow[]>()
@@ -1085,7 +1099,7 @@ export class CreditScoresService {
       this.conversionModel
         .countDocuments({
           user_id: userObjectId,
-          createdAt: { $gte: monthStart },
+          createdAt: mongoose.trusted({ $gte: monthStart }),
         })
         .exec(),
       this.conversionModel
@@ -1093,10 +1107,15 @@ export class CreditScoresService {
           {
             $match: {
               user_id: userObjectId,
-              createdAt: { $gte: monthStart },
+              createdAt: mongoose.trusted({ $gte: monthStart }),
             },
           },
-          { $group: { _id: null, total: { $sum: '$sale_amount' } } },
+          {
+            $group: {
+              _id: null,
+              total: mongoose.trusted({ $sum: '$sale_amount' }),
+            },
+          },
         ])
         .exec(),
     ]);
@@ -1152,7 +1171,12 @@ export class CreditScoresService {
         this.conversionModel
           .aggregate([
             { $match: { user_id: objectId } },
-            { $group: { _id: null, total: { $sum: '$sale_amount' } } },
+            {
+              $group: {
+                _id: null,
+                total: mongoose.trusted({ $sum: '$sale_amount' }),
+              },
+            },
           ])
           .exec(),
         this.userModel.countDocuments({ referred_by: userId }).exec(),

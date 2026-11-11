@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Model, Types } from 'mongoose';
+import mongoose, { Connection, Model, Types } from 'mongoose';
 
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -137,9 +137,9 @@ export class AdminMemberErasureService {
         if (mergedAccountIds.length > 0) {
           await this.userModel.updateMany(
             {
-              _id: {
+              _id: mongoose.trusted({
                 $in: mergedAccountIds.map((id) => new Types.ObjectId(id)),
-              },
+              }),
               deletion_requested_at: null,
               anonymized_at: null,
             },
@@ -317,7 +317,11 @@ export class AdminMemberErasureService {
       account,
       async (ids) =>
         (await this.userModel
-          .find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, { lean: true })
+          .find(
+            { _id: mongoose.trusted({ $in: ids }) },
+            MERGED_LIST_PROJECTION,
+            { lean: true },
+          )
           .exec()) as unknown as MergedListRow[],
       (listedId, listedBy) =>
         this.logger.error(

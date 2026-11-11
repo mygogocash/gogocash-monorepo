@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, QueryFilter, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 
 import { Brand } from '../brand/schemas/brand.schema';
 import { projectBrandPresentation } from '../brand/brand-presentation';
@@ -93,11 +93,16 @@ export class CatalogService {
       $and: [
         {
           $or: [
-            { starts_at: { $exists: false } },
-            { starts_at: { $lte: now } },
+            { starts_at: mongoose.trusted({ $exists: false }) },
+            { starts_at: mongoose.trusted({ $lte: now }) },
           ],
         },
-        { $or: [{ ends_at: { $exists: false } }, { ends_at: { $gte: now } }] },
+        {
+          $or: [
+            { ends_at: mongoose.trusted({ $exists: false }) },
+            { ends_at: mongoose.trusted({ $gte: now }) },
+          ],
+        },
       ],
     };
     if (query.placement)
@@ -108,7 +113,7 @@ export class CatalogService {
         ['en', 'th', 'all'] as const,
         'locale',
       );
-      filter.locale = { $in: ['all', locale] };
+      filter.locale = mongoose.trusted({ $in: ['all', locale] });
     }
 
     const banners = await this.bannerModel
@@ -254,7 +259,7 @@ export class CatalogService {
     const brandScope = await this.scopedCatalogBrandIds(access);
     if (brandScope === 'empty') return [];
     if (brandScope !== 'all') {
-      filter.brand_id = { $in: brandScope };
+      filter.brand_id = mongoose.trusted({ $in: brandScope });
     }
     return this.productModel
       .find(mongoFilter(filter))
@@ -433,12 +438,15 @@ export class CatalogService {
     }
     if (options.shopsOnly) {
       // Non-empty shop link name — brands without a shop stay off page 67.
-      filter.shop_slug = { $gt: '' };
+      filter.shop_slug = mongoose.trusted({ $gt: '' });
     }
     const brandScope = await this.scopedCatalogBrandIds(access);
     if (brandScope === 'empty') return [];
     if (brandScope !== 'all') {
-      filter.$or = [{ is_global: true }, { _id: { $in: brandScope } }];
+      filter.$or = [
+        { is_global: true },
+        { _id: mongoose.trusted({ $in: brandScope }) },
+      ];
     }
     const shops = await this.brandModel
       .find(mongoFilter(filter))
@@ -469,7 +477,7 @@ export class CatalogService {
     const filter: QueryFilter<Brand> = { shop_slug: mongoEq(slug) };
     if (brandId) {
       this.assertObjectId(brandId);
-      filter._id = { $ne: requireObjectId(brandId) };
+      filter._id = mongoose.trusted({ $ne: requireObjectId(brandId) });
     }
     const existing = await this.brandModel
       .findOne(mongoFilter(filter))
@@ -503,7 +511,7 @@ export class CatalogService {
         .findOne(
           mongoFilter({
             shop_slug: mongoEq(this.normalizeSlug(dto.shop_slug)),
-            _id: { $ne: requireObjectId(brandId) },
+            _id: mongoose.trusted({ $ne: requireObjectId(brandId) }),
           }),
         )
         .lean()
@@ -636,7 +644,7 @@ export class CatalogService {
       slug: mongoEq(normalized),
     };
     if (exceptId) {
-      filter._id = { $ne: requireObjectId(exceptId) };
+      filter._id = mongoose.trusted({ $ne: requireObjectId(exceptId) });
     }
     let existingQuery = this.productModel.findOne(mongoFilter(filter));
     if (session) existingQuery = existingQuery.session(session);
@@ -689,14 +697,14 @@ export class CatalogService {
       $and: [
         {
           $or: [
-            { scheduled_start_at: { $exists: false } },
-            { scheduled_start_at: { $lte: now } },
+            { scheduled_start_at: mongoose.trusted({ $exists: false }) },
+            { scheduled_start_at: mongoose.trusted({ $lte: now }) },
           ],
         },
         {
           $or: [
-            { scheduled_end_at: { $exists: false } },
-            { scheduled_end_at: { $gte: now } },
+            { scheduled_end_at: mongoose.trusted({ $exists: false }) },
+            { scheduled_end_at: mongoose.trusted({ $gte: now }) },
           ],
         },
       ],

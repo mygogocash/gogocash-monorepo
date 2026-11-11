@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, PipelineStage } from 'mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import {
   ADMIN_V2_REWARD_HISTORY_STATUSES,
@@ -64,7 +64,7 @@ const UNPAID_PAYOUT_STATUSES = ADMIN_V2_REWARD_ROW_STATUSES.filter(
   (status) => status !== 'given',
 );
 /** Matches nothing: a list of payouts alone reads no record or conversion. */
-const NO_ROWS = { _id: { $in: [] } };
+const NO_ROWS = { _id: mongoose.trusted({ $in: [] }) };
 
 export type RewardHistoryQuery = {
   page?: string | number;
@@ -175,13 +175,13 @@ export class RewardsService {
     // #3107 D3-B: a partner restore line is a credit but not a reward.
     const adjustmentMatch: Record<string, unknown> = {
       type: 'credit',
-      partner_reversal: { $exists: false },
+      partner_reversal: mongoose.trusted({ $exists: false }),
     };
     const conversionMatch: Record<string, unknown> = {
       offer_name: REWARD_CONVERSION_OFFER_NAME,
       // #4177 review L1: a postback that names the reward is quarantined and
       // keeps the name (postback-attribution.ts). Held money is not a reward.
-      conversion_status: { $ne: QUARANTINE_STATUS },
+      conversion_status: mongoose.trusted({ $ne: QUARANTINE_STATUS }),
     };
     if (userId) {
       adjustmentMatch.user_id = new Types.ObjectId(userId);
@@ -203,16 +203,20 @@ export class RewardsService {
     // scheduled it and its pay_at.
     const withRecords = status === 'given' || status === 'all';
     const payoutMatch: Record<string, unknown> = {
-      status: status === 'all' ? { $in: [...UNPAID_PAYOUT_STATUSES] } : status,
+      status:
+        status === 'all'
+          ? mongoose.trusted({ $in: [...UNPAID_PAYOUT_STATUSES] })
+          : status,
     };
     if (userId) payoutMatch.user_id = new Types.ObjectId(userId);
     if (giverId) payoutMatch.admin_id = giverId;
     if (range) payoutMatch.pay_at = range;
 
     const scope = marketScopeFilter(access.countrySet);
-    const trimmedLower = (path: string) => ({
-      $toLower: { $trim: { input: { $ifNull: [path, ''] } } },
-    });
+    const trimmedLower = (path: string) =>
+      mongoose.trusted({
+        $toLower: { $trim: { input: { $ifNull: [path, ''] } } },
+      });
     const pipeline: PipelineStage[] = [
       { $match: withRecords ? adjustmentMatch : NO_ROWS },
       {
@@ -220,17 +224,17 @@ export class RewardsService {
           _id: 1,
           user_id: 1,
           amount: 1,
-          currency: { $ifNull: ['$currency', 'USD'] },
+          currency: mongoose.trusted({ $ifNull: ['$currency', 'USD'] }),
           reason: 1,
-          reference: { $ifNull: ['$reference', null] },
+          reference: mongoose.trusted({ $ifNull: ['$reference', null] }),
           given_by: '$admin_name',
           // #3504 S2b: set only on a record a later payout paid.
           scheduled_id: 1,
           pay_at: 1,
           late: 1,
           given_at: '$createdAt',
-          source: { $literal: 'wallet_adjustment' },
-          reward_kind: {
+          source: mongoose.trusted({ $literal: 'wallet_adjustment' }),
+          reward_kind: mongoose.trusted({
             $switch: {
               branches: [
                 {
@@ -248,7 +252,7 @@ export class RewardsService {
               ],
               default: null,
             },
-          },
+          }),
         },
       },
       {
@@ -261,19 +265,19 @@ export class RewardsService {
                 _id: 1,
                 user_id: 1,
                 amount: '$payout',
-                currency: { $ifNull: ['$currency', 'THB'] },
+                currency: mongoose.trusted({ $ifNull: ['$currency', 'THB'] }),
                 reason: '$adv_sub1',
-                reference: { $literal: null },
-                given_by: { $literal: null },
+                reference: mongoose.trusted({ $literal: null }),
+                given_by: mongoose.trusted({ $literal: null }),
                 given_at: '$datetime_conversion',
-                source: { $literal: 'reward_conversion' },
-                reward_kind: {
+                source: mongoose.trusted({ $literal: 'reward_conversion' }),
+                reward_kind: mongoose.trusted({
                   $cond: [
                     { $gt: [{ $strLenCP: { $ifNull: ['$adv_sub3', ''] } }, 0] },
                     'prize',
                     null,
                   ],
-                },
+                }),
               },
             },
           ],
@@ -294,10 +298,14 @@ export class RewardsService {
                       amount_minor: 1,
                       currency: 1,
                       reason: 1,
-                      reference: { $ifNull: ['$reference', null] },
+                      reference: mongoose.trusted({
+                        $ifNull: ['$reference', null],
+                      }),
                       admin_name: 1,
-                      given_at: { $literal: null },
-                      source: { $literal: 'scheduled_reward' },
+                      given_at: mongoose.trusted({ $literal: null }),
+                      source: mongoose.trusted({
+                        $literal: 'scheduled_reward',
+                      }),
                       reward_kind: 1,
                       status: 1,
                       pay_at: 1,
@@ -404,7 +412,12 @@ export class RewardsService {
     if (isEmptyCountryAssignment(access.countrySet)) return { data: [] };
     const giverScope = marketScopeFilter(access.countrySet);
     const giverPipeline: PipelineStage[] = [
-      { $match: { type: 'credit', partner_reversal: { $exists: false } } },
+      {
+        $match: {
+          type: 'credit',
+          partner_reversal: mongoose.trusted({ $exists: false }),
+        },
+      },
       { $project: { _id: 0, user_id: 1, giver_id: '$admin_id' } },
       {
         $unionWith: {
@@ -413,8 +426,10 @@ export class RewardsService {
             {
               $match: {
                 offer_name: REWARD_CONVERSION_OFFER_NAME,
-                conversion_status: { $ne: QUARANTINE_STATUS },
-                reward_idempotency_actor_id: { $type: 'string' },
+                conversion_status: mongoose.trusted({ $ne: QUARANTINE_STATUS }),
+                reward_idempotency_actor_id: mongoose.trusted({
+                  $type: 'string',
+                }),
               },
             },
             {
@@ -510,10 +525,10 @@ function optionalRange(
     throw new BadRequestException('from must be before or equal to to');
   }
   if (!fromDate && !toDate) return undefined;
-  return {
+  return mongoose.trusted({
     ...(fromDate ? { $gte: fromDate } : {}),
     ...(toDate ? { $lte: toDate } : {}),
-  };
+  });
 }
 
 /** Text a row shows: trimmed, or null when blank or not text. */
@@ -547,7 +562,11 @@ function historyOrder(status: AdminV2RewardHistoryStatus): PipelineStage[] {
   if (status === 'given') return [{ $sort: { given_at: -1, _id: -1 } }];
   if (status === 'scheduled') return [{ $sort: { pay_at: 1, _id: 1 } }];
   return [
-    { $addFields: { row_time: { $ifNull: ['$given_at', '$pay_at'] } } },
+    {
+      $addFields: {
+        row_time: mongoose.trusted({ $ifNull: ['$given_at', '$pay_at'] }),
+      },
+    },
     { $sort: { row_time: -1, _id: -1 } },
   ];
 }

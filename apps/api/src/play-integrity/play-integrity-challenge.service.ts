@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import type { PlayIntegrityActionName } from './play-integrity-actions';
 import {
@@ -90,7 +90,7 @@ export class PlayIntegrityChallengeService {
           user_id: new Types.ObjectId(input.userId),
           action: input.action,
           status: 'issued',
-          expires_at: { $gt: now },
+          expires_at: mongoose.trusted({ $gt: now }),
         },
         { $set: { status: 'consumed', consumed_at: now } },
         { returnDocument: 'after' },

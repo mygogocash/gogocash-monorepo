@@ -8,7 +8,12 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash, randomUUID } from 'node:crypto';
-import { isValidObjectId, Model, Types, type QueryFilter } from 'mongoose';
+import mongoose, {
+  isValidObjectId,
+  Model,
+  Types,
+  type QueryFilter,
+} from 'mongoose';
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -132,7 +137,10 @@ export class CustomerEntitlementService {
               slot,
               $or: [
                 { status: 'available' },
-                { status: 'reserved', reserved_until: { $lte: now } },
+                {
+                  status: 'reserved',
+                  reserved_until: mongoose.trusted({ $lte: now }),
+                },
               ],
             },
             {
@@ -234,7 +242,7 @@ export class CustomerEntitlementService {
         {
           app_user_id: String(user.revenuecat_app_user_id),
           reservation_attempt_id: attemptId,
-          reserved_until: { $gt: now },
+          reserved_until: mongoose.trusted({ $gt: now }),
           status: 'reserved',
           user_id: user._id,
         },
@@ -279,8 +287,8 @@ export class CustomerEntitlementService {
       .find({
         anonymized_at: null,
         deletion_requested_at: null,
-        disabled: { $ne: true },
-        revenuecat_app_user_id: { $in: appUserIds },
+        disabled: mongoose.trusted({ $ne: true }),
+        revenuecat_app_user_id: mongoose.trusted({ $in: appUserIds }),
       })
       .select('_id revenuecat_app_user_id')
       .lean()
@@ -386,9 +394,11 @@ export class CustomerEntitlementService {
               _id: objectId,
               anonymized_at: null,
               deletion_requested_at: null,
-              disabled: { $ne: true },
+              disabled: mongoose.trusted({ $ne: true }),
               $or: [
-                { revenuecat_app_user_id: { $exists: false } },
+                {
+                  revenuecat_app_user_id: mongoose.trusted({ $exists: false }),
+                },
                 { revenuecat_app_user_id: null },
                 { revenuecat_app_user_id: '' },
               ],
@@ -653,12 +663,14 @@ export class CustomerEntitlementService {
     providerObservedAt: Date,
   ): QueryFilter<Membership> {
     return {
-      benefits_terminated_at: { $exists: false },
+      benefits_terminated_at: mongoose.trusted({ $exists: false }),
       user_id: user._id,
       source: 'revenuecat',
       $or: [
-        { provider_observed_at: { $exists: false } },
-        { provider_observed_at: { $lte: providerObservedAt } },
+        { provider_observed_at: mongoose.trusted({ $exists: false }) },
+        {
+          provider_observed_at: mongoose.trusted({ $lte: providerObservedAt }),
+        },
       ],
     };
   }
@@ -704,7 +716,7 @@ export class CustomerEntitlementService {
           _id: user._id,
           anonymized_at: null,
           deletion_requested_at: null,
-          disabled: { $ne: true },
+          disabled: mongoose.trusted({ $ne: true }),
           revenuecat_app_user_id: user.revenuecat_app_user_id,
         },
         isActive
@@ -725,7 +737,10 @@ export class CustomerEntitlementService {
           $or: [
             { status: 'activated' },
             { status: 'purchase_started' },
-            { status: 'reserved', reserved_until: { $gt: now } },
+            {
+              status: 'reserved',
+              reserved_until: mongoose.trusted({ $gt: now }),
+            },
           ],
         })
         .exec(),
@@ -900,20 +915,24 @@ export class CustomerEntitlementService {
     }
     const incompatible = await this.questModel
       .countDocuments({
-        publication_status: { $ne: 'draft' },
-        status: { $ne: 'close' },
-        end_date: { $gte: now },
+        publication_status: mongoose.trusted({ $ne: 'draft' }),
+        status: mongoose.trusted({ $ne: 'close' }),
+        end_date: mongoose.trusted({ $gte: now }),
         $or: [
-          { reward_model: { $ne: 'task_v2' } },
-          { 'provisional_scoring.state': { $in: ['live', 'frozen'] } },
+          { reward_model: mongoose.trusted({ $ne: 'task_v2' }) },
           {
-            tasks: {
+            'provisional_scoring.state': mongoose.trusted({
+              $in: ['live', 'frozen'],
+            }),
+          },
+          {
+            tasks: mongoose.trusted({
               $elemMatch: {
                 enabled: { $ne: false },
                 task_type: 'brand_purchase',
                 $or: [{ points: { $gt: 0 } }, { extra_point: { $gt: 0 } }],
               },
-            },
+            }),
           },
         ],
       })
@@ -996,15 +1015,17 @@ export class CustomerEntitlementService {
       .findOneAndUpdate(
         {
           ...identity,
-          last_provider_inactive_at: { $lte: observationCutoff },
-          provider_inactive_observations: {
+          last_provider_inactive_at: mongoose.trusted({
+            $lte: observationCutoff,
+          }),
+          provider_inactive_observations: mongoose.trusted({
             $gte: GOGOPASS_PURCHASE_RECONCILIATION_PRIOR_NEGATIVES,
-          },
-          purchase_started_at: { $lte: eligibleAfter },
+          }),
+          purchase_started_at: mongoose.trusted({ $lte: eligibleAfter }),
         },
         {
           $push: {
-            reconciliation_history: {
+            reconciliation_history: mongoose.trusted({
               $each: [
                 {
                   action: 'released_after_provider_inactive',
@@ -1016,7 +1037,7 @@ export class CustomerEntitlementService {
                 },
               ],
               $slice: -20,
-            },
+            }),
           },
           $set: { status: 'available' },
           $unset: {
@@ -1042,9 +1063,13 @@ export class CustomerEntitlementService {
         {
           ...identity,
           $or: [
-            { last_provider_inactive_at: { $exists: false } },
+            { last_provider_inactive_at: mongoose.trusted({ $exists: false }) },
             { last_provider_inactive_at: null },
-            { last_provider_inactive_at: { $lte: observationCutoff } },
+            {
+              last_provider_inactive_at: mongoose.trusted({
+                $lte: observationCutoff,
+              }),
+            },
           ],
         },
         {

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * #3114: a compensation names the partner order it pays for.
  *
@@ -217,7 +218,10 @@ export async function resolveCompensationShop(
 ): Promise<CompensationOrderRecord> {
   const lookups: Record<string, unknown>[] = [
     { offer_id: input.shop_offer_id, source: 'involve' },
-    { offer_id: input.shop_offer_id, source: { $exists: false } },
+    {
+      offer_id: input.shop_offer_id,
+      source: mongoose.trusted({ $exists: false }),
+    },
   ];
   let offer: { merchant_id?: unknown; offer_name?: unknown } | null = null;
   for (const filter of lookups) {
@@ -357,7 +361,9 @@ export function orderCompensationKeysFilter(
     user_id: userId,
     type: 'credit' as const,
     reward_kind: 'compensation' as const,
-    'compensation_order.order_number_key': { $in: [...orderNumberKeys] },
+    'compensation_order.order_number_key': mongoose.trusted({
+      $in: [...orderNumberKeys],
+    }),
   };
 }
 

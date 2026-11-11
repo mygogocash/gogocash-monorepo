@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { canonicalConversionAddress } from 'src/quest-task-engine/conversion-provider-identity';
 import {
   Conversion,
@@ -108,7 +108,10 @@ export class QuestProvisionalScoreCoordinator {
             ? [
                 {
                   conversion_id: legacyId,
-                  $or: [{ source: 'involve' }, { source: { $exists: false } }],
+                  $or: [
+                    { source: 'involve' },
+                    { source: mongoose.trusted({ $exists: false }) },
+                  ],
                 },
               ]
             : []),
@@ -145,7 +148,7 @@ export class QuestProvisionalScoreCoordinator {
     );
     if (allowlist.length === 0) return 0;
     const existingQuestIds = await this.stateModel.distinct('quest_id', {
-      quest_id: { $in: allowlist },
+      quest_id: mongoose.trusted({ $in: allowlist }),
       conversion_id: new Types.ObjectId(conversionId),
     });
     if (!conversionAt && existingQuestIds.length === 0) return 0;
@@ -153,23 +156,29 @@ export class QuestProvisionalScoreCoordinator {
       ...(conversionAt
         ? [
             {
-              'provisional_scoring.window_start_at': { $lte: conversionAt },
-              'provisional_scoring.window_end_exclusive_at': {
+              'provisional_scoring.window_start_at': mongoose.trusted({
+                $lte: conversionAt,
+              }),
+              'provisional_scoring.window_end_exclusive_at': mongoose.trusted({
                 $gt: conversionAt,
-              },
+              }),
             },
           ]
         : []),
       ...(existingQuestIds.length > 0
-        ? [{ _id: { $in: existingQuestIds } }]
+        ? [{ _id: mongoose.trusted({ $in: existingQuestIds }) }]
         : []),
     ];
     const quests = await this.questModel
       .find({
-        _id: { $in: allowlist },
+        _id: mongoose.trusted({ $in: allowlist }),
         'provisional_scoring.policy': TRACKED_PENDING_POLICY,
-        'provisional_scoring.state': { $in: ['shadow', 'live'] },
-        'provisional_scoring.arrival_grace_end_at': { $gt: observedAt },
+        'provisional_scoring.state': mongoose.trusted({
+          $in: ['shadow', 'live'],
+        }),
+        'provisional_scoring.arrival_grace_end_at': mongoose.trusted({
+          $gt: observedAt,
+        }),
         $or: scopeFilters,
       })
       .select('_id provisional_scoring')
@@ -190,7 +199,7 @@ export class QuestProvisionalScoreCoordinator {
         return {
           updateOne: {
             filter: { job_key: jobKey },
-            update: {
+            update: mongoose.trusted({
               $setOnInsert: {
                 job_key: jobKey,
                 quest_id: new Types.ObjectId(questId),
@@ -210,7 +219,7 @@ export class QuestProvisionalScoreCoordinator {
                 attempts: 0,
                 available_at: observedAt,
               },
-            },
+            }),
             upsert: true,
           },
         };
@@ -236,9 +245,9 @@ export class QuestProvisionalScoreCoordinator {
         {
           lease_key: GAP_SCAN_LEASE_KEY,
           $or: [
-            { expires_at: { $lte: now } },
+            { expires_at: mongoose.trusted({ $lte: now }) },
             { owner_token: ownerToken },
-            { expires_at: { $exists: false } },
+            { expires_at: mongoose.trusted({ $exists: false }) },
           ],
         },
         {
@@ -295,14 +304,14 @@ export class QuestProvisionalScoreCoordinator {
       const cursorFilter = cursorId
         ? {
             $or: [
-              { updatedAt: { $gt: from, $lte: now } },
+              { updatedAt: mongoose.trusted({ $gt: from, $lte: now }) },
               {
                 updatedAt: from,
-                _id: { $gt: cursorId },
+                _id: mongoose.trusted({ $gt: cursorId }),
               },
             ],
           }
-        : { updatedAt: { $gt: from, $lte: now } };
+        : { updatedAt: mongoose.trusted({ $gt: from, $lte: now }) };
       const conversions = await this.conversionModel
         .find(cursorFilter)
         .sort({ updatedAt: 1, _id: 1 })

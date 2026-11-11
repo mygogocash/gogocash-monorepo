@@ -1,7 +1,7 @@
 import { DEFAULT_USER_LOCALE, type UserLocale } from '@gogocash/contracts';
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { resolveCampaignUpdateCopy } from './campaign-inbox-rules';
 import {
@@ -138,7 +138,7 @@ export class CampaignInboxMemberDataService {
     if (ids.length === 0) return new Map();
     const unique = [...new Map(ids.map((id) => [String(id), id])).values()];
     const rows = (await this.campaignModel
-      .find({ _id: { $in: unique } })
+      .find({ _id: mongoose.trusted({ $in: unique }) })
       .select({ category: 1, copy: 1 })
       .lean()) as unknown as CampaignRow[];
     return new Map((rows ?? []).map((row) => [String(row._id), row]));

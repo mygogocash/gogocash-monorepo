@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { buildReferralAttributionRepairedOutboxDoc } from '../quest-task-engine/referral-phone-verified-recovery';
 import {
@@ -181,8 +181,8 @@ export async function reconcileReferralAttribution(
    */
   const invitations = await deps.visitModel
     .find({
-      converted_user_id: { $ne: null },
-      referral_code: { $type: 'string', $gt: '' },
+      converted_user_id: mongoose.trusted({ $ne: null }),
+      referral_code: mongoose.trusted({ $type: 'string', $gt: '' }),
     })
     .limit(INVITATION_SCAN_LIMIT)
     .lean()
@@ -207,7 +207,10 @@ export async function reconcileReferralAttribution(
 
   const friends = candidateIds.length
     ? await deps.userModel
-        .find({ _id: { $in: candidateIds }, $or: NO_INVITER_YET })
+        .find({
+          _id: mongoose.trusted({ $in: candidateIds }),
+          $or: NO_INVITER_YET,
+        })
         .limit(input.limit ?? DEFAULT_LIMIT)
         .lean()
         .exec()

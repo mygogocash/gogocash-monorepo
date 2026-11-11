@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { XTRA_CLICK_SOURCE } from 'src/involve/schemas/deeplink.schema';
 
@@ -59,12 +59,14 @@ export function offerHistoryFilters(
   return {
     orders: {
       offer_id: offerId,
-      source: involve ? { $in: ['involve', null] } : source,
+      source: involve ? mongoose.trusted({ $in: ['involve', null] }) : source,
     },
     trackingTaps: { offer_id: offerId, partner: source },
     savedLinks: {
       offer_id: offerId,
-      source: involve ? { $in: ['involve', null, XTRA_CLICK_SOURCE] } : source,
+      source: involve
+        ? mongoose.trusted({ $in: ['involve', null, XTRA_CLICK_SOURCE] })
+        : source,
     },
     claims,
   };

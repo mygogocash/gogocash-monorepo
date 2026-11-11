@@ -1,6 +1,6 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, Model } from 'mongoose';
+import mongoose, { ClientSession, Connection, Model } from 'mongoose';
 
 import { Category } from 'src/offer/schemas/category.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -184,7 +184,7 @@ export class PolicyIntegrityFenceService {
         'policy_category_name_normalized_v2',
         { name_normalized: 1 },
         true,
-        { name_normalized: { $type: 'string' } },
+        { name_normalized: mongoose.trusted({ $type: 'string' }) },
       )
     )
       missing.push('categories.policy_category_name_normalized_v2');
@@ -272,7 +272,11 @@ export class PolicyIntegrityFenceService {
           'planned_assets.asset.object_key': 1,
         },
         false,
-        { 'planned_assets.asset.object_key': { $type: 'string' } },
+        {
+          'planned_assets.asset.object_key': mongoose.trusted({
+            $type: 'string',
+          }),
+        },
       )
     )
       missing.push(
@@ -290,7 +294,7 @@ export class PolicyIntegrityFenceService {
           'asset.object_key': 1,
         },
         true,
-        { 'asset.object_key': { $type: 'string' } },
+        { 'asset.object_key': mongoose.trusted({ $type: 'string' }) },
       )
     )
       missing.push('policy_media_cleanup.owner_asset_unique');

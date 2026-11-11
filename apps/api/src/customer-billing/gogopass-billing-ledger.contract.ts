@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { Types } from 'mongoose';
 import type { GoGoPassRequiredIndex } from './gogopass-index.contract';
 
@@ -117,13 +118,17 @@ export const GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES: readonly GoGoPassRequired
       collection: GOGOPASS_BILLING_LEDGER_COLLECTION,
       key: { user_id: 1, event_type: 1, observed_at: 1 },
       name: 'gogopass_billing_user_events',
-      partialFilterExpression: { user_id: { $type: 'objectId' } },
+      partialFilterExpression: {
+        user_id: { $type: 'objectId' },
+      },
     },
     {
       collection: GOGOPASS_BILLING_LEDGER_COLLECTION,
       key: { app_user_id: 1 },
       name: 'gogopass_billing_app_user',
-      partialFilterExpression: { app_user_id: { $type: 'string' } },
+      partialFilterExpression: {
+        app_user_id: { $type: 'string' },
+      },
     },
   ];
 
@@ -172,7 +177,7 @@ export function gogopassBillingMemberReadFilter(
   return {
     $and: [
       gogopassBillingMemberRowsFilter(userId, revenueCatAppUserId),
-      { user_id: { $in: [null, userId] } },
+      { user_id: mongoose.trusted({ $in: [null, userId] }) },
     ],
   };
 }

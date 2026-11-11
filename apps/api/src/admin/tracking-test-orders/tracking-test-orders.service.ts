@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import type { AdminActor } from '../activity/admin-activity.actor';
 import type {
@@ -193,7 +193,7 @@ export class TrackingTestOrdersService {
     if (conversionId) set.conversion_id = conversionId;
     const note = trimmed(input.note);
     if (note) set.note = note;
-    const update: Record<string, unknown> = { $set: set };
+    const update: Record<string, unknown> = mongoose.trusted({ $set: set });
     // A null clears the partner record link; an absent key leaves it as it is.
     if (input.conversion_id === null) update.$unset = { conversion_id: '' };
     const updated = (await this.model

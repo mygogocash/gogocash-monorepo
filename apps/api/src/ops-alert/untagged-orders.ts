@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { MEMBER_CLAIM_ATTRIBUTION_SOURCE } from 'src/involve/claim-attach-unattributed';
 
 /**
@@ -33,7 +34,7 @@ export const MEMBER_TAG_PATTERN = /^\s*user_id:[0-9a-fA-F]{24}\s*$/;
  * (`datetime_conversion_1`, docs/mongo-index-baseline.md).
  */
 export const UNTAGGED_ORDER_MATCH: Readonly<Record<string, unknown>> = {
-  aff_sub1: { $not: MEMBER_TAG_PATTERN },
+  aff_sub1: mongoose.trusted({ $not: MEMBER_TAG_PATTERN }),
   $or: [
     { user_id: null },
     { attribution_source: MEMBER_CLAIM_ATTRIBUTION_SOURCE },

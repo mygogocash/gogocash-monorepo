@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Types, type Model } from 'mongoose';
+import mongoose, { Types, type Model } from 'mongoose';
 
 import type { PartnerReversalLine } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import {
@@ -297,7 +297,10 @@ async function findOwnedLine(
 ): Promise<Doc | null> {
   return (await store
     .findOne({
-      user_id: owner.ids.length === 1 ? owner.ids[0] : { $in: owner.ids },
+      user_id:
+        owner.ids.length === 1
+          ? owner.ids[0]
+          : mongoose.trusted({ $in: owner.ids }),
       idempotency_key: key,
     })
     .lean()) as Doc | null;
@@ -346,8 +349,9 @@ async function openMarker(
   await deps.conversionModel.updateOne(
     {
       _id: rowId,
-      partner_reversal_open_at: { $exists: false },
-      partner_reversal_count: episode === 1 ? { $exists: false } : episode - 1,
+      partner_reversal_open_at: mongoose.trusted({ $exists: false }),
+      partner_reversal_count:
+        episode === 1 ? mongoose.trusted({ $exists: false }) : episode - 1,
     },
     {
       $set: {
@@ -368,7 +372,7 @@ async function closeMarker(
   await deps.conversionModel.updateOne(
     {
       _id: rowId,
-      partner_reversal_open_at: { $exists: true },
+      partner_reversal_open_at: mongoose.trusted({ $exists: true }),
       partner_reversal_count: episode,
     },
     { $unset: { partner_reversal_open_at: '' } },

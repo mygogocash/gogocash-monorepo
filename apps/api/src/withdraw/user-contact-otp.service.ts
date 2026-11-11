@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
 import {
   UNDELIVERABLE_MARK_UNSET,
@@ -176,7 +176,8 @@ function contactSaveFilter(
   const filter: Record<string, unknown> = { _id: userId };
   for (const field of CONTACT_SAVE_READ_FIELDS) {
     const value = user[field];
-    filter[field] = value === undefined ? { $exists: false } : value;
+    filter[field] =
+      value === undefined ? mongoose.trusted({ $exists: false }) : value;
   }
   return filter;
 }
@@ -458,12 +459,14 @@ export class UserContactOtpService {
     }
     const addToSet: Record<string, { $each: string[] }> = {};
     if (oldPasswordLogins.remove.length > 0) {
-      addToSet.firebase_uids_pending_delete = {
+      addToSet.firebase_uids_pending_delete = mongoose.trusted({
         $each: oldPasswordLogins.remove,
-      };
+      });
     }
     if (oldPasswordLogins.retire.length > 0) {
-      addToSet.retired_password_uids = { $each: oldPasswordLogins.retire };
+      addToSet.retired_password_uids = mongoose.trusted({
+        $each: oldPasswordLogins.retire,
+      });
     }
     const hasAddToSet = Object.keys(addToSet).length > 0;
     // #4430 item 2: end every session BEFORE the write, once every check above
@@ -604,7 +607,7 @@ export class UserContactOtpService {
         channel,
         target,
         verified: true,
-        expiresAt: { $gt: new Date() },
+        expiresAt: mongoose.trusted({ $gt: new Date() }),
       })
       .exec();
     if (!proof) {
@@ -621,7 +624,7 @@ export class UserContactOtpService {
     const taken = await this.userModel
       .findOne({
         email,
-        _id: { $ne: userId },
+        _id: mongoose.trusted({ $ne: userId }),
       })
       .select({ _id: 1 })
       .lean()

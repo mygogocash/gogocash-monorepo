@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { Model, Types } from 'mongoose';
 
 import { unavailableAffiliateSyncPatch } from 'src/affiliate/affiliate-commercial-sync';
@@ -77,7 +78,7 @@ export async function persistHopObservationAndMaybeHide(input: {
   const liveHide = await input.offerModel.updateOne(
     {
       _id: input.offerId,
-      tracking_liveness_skip_auto_hide: { $ne: true },
+      tracking_liveness_skip_auto_hide: mongoose.trusted({ $ne: true }),
       ...ACTIVE_OFFER_FILTER,
     },
     {
@@ -93,8 +94,8 @@ export async function persistHopObservationAndMaybeHide(input: {
     : await input.offerModel.updateOne(
         {
           _id: input.offerId,
-          tracking_liveness_skip_auto_hide: { $ne: true },
-          partner_availability: { $ne: 'unavailable' },
+          tracking_liveness_skip_auto_hide: mongoose.trusted({ $ne: true }),
+          partner_availability: mongoose.trusted({ $ne: 'unavailable' }),
         },
         {
           $set: {
@@ -129,7 +130,7 @@ export async function persistHopObservationAndMaybeHide(input: {
   const hide = await input.offerModel.updateOne(
     {
       _id: input.offerId,
-      tracking_liveness_skip_auto_hide: { $ne: true },
+      tracking_liveness_skip_auto_hide: mongoose.trusted({ $ne: true }),
     },
     { $set: hideSet },
   );

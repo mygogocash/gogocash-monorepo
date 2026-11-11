@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import {
   MAX_TOP_BRANDS,
   normalizeTopBrandEntries,
@@ -121,11 +121,14 @@ export async function mirrorTopBrandExtraStoreFlags(
   }
 
   await offerModel
-    .updateMany({ _id: { $in: objectIds } }, { $set: { extra_store: true } })
+    .updateMany(
+      { _id: mongoose.trusted({ $in: objectIds }) },
+      { $set: { extra_store: true } },
+    )
     .exec();
   await offerModel
     .updateMany(
-      { extra_store: true, _id: { $nin: objectIds } },
+      { extra_store: true, _id: mongoose.trusted({ $nin: objectIds }) },
       { $set: { extra_store: false } },
     )
     .exec();

@@ -1,6 +1,6 @@
 import { questTypeMatch } from '../point/quest-type';
 
-import { QueryFilter } from 'mongoose';
+import mongoose, { QueryFilter } from 'mongoose';
 import type { Quest } from '../point/schemas/quest.schema';
 import { createHash } from 'node:crypto';
 import { canonicalConversionIdentity } from '../quest-task-engine/conversion-provider-identity';
@@ -30,7 +30,10 @@ export function legacyQuestRewardFilter(): QueryFilter<Quest> {
     // would have changed the special-point round as a side effect of a decision
     // that was only ever about prizes.
     ...questTypeMatch('ggq'),
-    $or: [{ reward_model: { $exists: false } }, { reward_model: 'legacy_v1' }],
+    $or: [
+      { reward_model: mongoose.trusted({ $exists: false }) },
+      { reward_model: 'legacy_v1' },
+    ],
   } as QueryFilter<Quest>;
 }
 

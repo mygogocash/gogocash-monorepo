@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, type Model } from 'mongoose';
+import mongoose, { isValidObjectId, type Model } from 'mongoose';
 import type {
   AdminV2SearchRuleClash,
   AdminV2SearchRuleClashCheckResponse,
@@ -169,7 +169,7 @@ export class SearchService {
     const objectIdOfferIds = offerIds.filter((id) => isValidObjectId(id));
     const offers = objectIdOfferIds.length
       ? await this.offerModel
-          .find({ _id: { $in: objectIdOfferIds } })
+          .find({ _id: mongoose.trusted({ $in: objectIdOfferIds }) })
           .select('offer_name offer_name_display countries_iso countries')
           .lean()
       : [];
@@ -359,7 +359,7 @@ export class SearchService {
 
     const excludeId = data.rule_id?.trim() ?? '';
     const rows = await this.boostModel
-      .find({ is_active: { $ne: false } })
+      .find({ is_active: mongoose.trusted({ $ne: false }) })
       .lean();
     const peers = rows.filter(
       (row) => row.is_active !== false && String(row._id) !== excludeId,
@@ -375,7 +375,7 @@ export class SearchService {
     const objectIdOfferIds = offerIds.filter((id) => isValidObjectId(id));
     const offers = objectIdOfferIds.length
       ? await this.offerModel
-          .find({ _id: { $in: objectIdOfferIds } })
+          .find({ _id: mongoose.trusted({ $in: objectIdOfferIds }) })
           .select('offer_name offer_name_display')
           .lean()
       : [];
@@ -604,7 +604,7 @@ export class SearchService {
     const ops = order.map((id, i) => ({
       updateOne: {
         filter: { _id: requireObjectId(id, 'featured term id') },
-        update: { $set: { sort_order: i } },
+        update: mongoose.trusted({ $set: { sort_order: i } }),
       },
     }));
     await this.featuredModel.bulkWrite(ops);
@@ -627,7 +627,10 @@ export class SearchService {
   async getBoostRules(access: AdminGeoAccess = HQ_ACCESS) {
     const rows = await this.boostModel
       .find({
-        $or: [{ treatment: 'boost' }, { treatment: { $exists: false } }],
+        $or: [
+          { treatment: 'boost' },
+          { treatment: mongoose.trusted({ $exists: false }) },
+        ],
       })
       .sort({ boost_weight: -1 })
       .lean();
@@ -639,7 +642,7 @@ export class SearchService {
     ].filter((id) => isValidObjectId(id));
     const offers = offerIds.length
       ? await this.offerModel
-          .find({ _id: { $in: offerIds } })
+          .find({ _id: mongoose.trusted({ $in: offerIds }) })
           .select('countries_iso countries')
           .lean()
       : [];
@@ -780,7 +783,9 @@ export class SearchService {
     const ops = keywords.map((term) => ({
       updateOne: {
         filter: { term },
-        update: { $setOnInsert: { term, reason: 'bulk import' } },
+        update: mongoose.trusted({
+          $setOnInsert: { term, reason: 'bulk import' },
+        }),
         upsert: true,
       },
     }));

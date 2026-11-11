@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'node:crypto';
-import { Connection, Model, QueryFilter, Types } from 'mongoose';
+import mongoose, { Connection, Model, QueryFilter, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
@@ -229,7 +229,7 @@ export class CommerceService {
       .findOne(
         mongoFilter({
           idempotency_key: mongoEq(idempotencyKey),
-          user_id: { $ne: validatedUserId },
+          user_id: mongoose.trusted({ $ne: validatedUserId }),
         }),
       )
       .lean()
@@ -247,7 +247,7 @@ export class CommerceService {
     const pendingCount = await this.orderModel.countDocuments({
       user_id: validatedUserId,
       status: 'pending_payment',
-      payment_status: { $in: [...PENDING_PAYMENT_STATUSES] },
+      payment_status: mongoose.trusted({ $in: [...PENDING_PAYMENT_STATUSES] }),
     });
     if (pendingCount > 0) {
       throw new BadRequestException(
@@ -375,9 +375,9 @@ export class CommerceService {
         .select('_id')
         .lean()
         .exec();
-      filter.user_id = {
+      filter.user_id = mongoose.trusted({
         $in: matchingUsers.map((user) => String(user._id)),
-      };
+      });
     }
     const orders = await this.orderModel
       .find(mongoFilter(filter))
@@ -414,7 +414,9 @@ export class CommerceService {
         .updateMany(
           {
             order_id: order._id,
-            status: { $in: ['created', 'pending', 'succeeded'] },
+            status: mongoose.trusted({
+              $in: ['created', 'pending', 'succeeded'],
+            }),
           },
           { status: 'refunded' },
         )
@@ -563,7 +565,7 @@ export class CommerceService {
     const map = new Map<string, string>();
     if (!this.userModel || ids.length === 0) return map;
     const users = await this.userModel
-      .find({ _id: { $in: ids } })
+      .find({ _id: mongoose.trusted({ $in: ids }) })
       .select('username')
       .lean()
       .exec();
@@ -678,7 +680,9 @@ export class CommerceService {
       .findOne({
         user_id: userId,
         status: 'pending_payment',
-        payment_status: { $in: [...PENDING_PAYMENT_STATUSES] },
+        payment_status: mongoose.trusted({
+          $in: [...PENDING_PAYMENT_STATUSES],
+        }),
       })
       .sort({ createdAt: -1 })
       .lean()
@@ -689,8 +693,8 @@ export class CommerceService {
       .findOne({
         order_id: pendingOrder._id,
         user_id: userId,
-        status: { $in: ['created', 'pending'] },
-        checkout_url: { $exists: true, $ne: '' },
+        status: mongoose.trusted({ $in: ['created', 'pending'] }),
+        checkout_url: mongoose.trusted({ $exists: true, $ne: '' }),
       })
       .sort({ createdAt: -1 })
       .lean()
@@ -888,14 +892,16 @@ export class CommerceService {
     return {
       ...this.publishedProductFilter({
         _id: item.product_id,
-        variants: { $elemMatch: { sku: item.variant_sku, active: true } },
+        variants: mongoose.trusted({
+          $elemMatch: { sku: item.variant_sku, active: true },
+        }),
       }),
-      $expr: {
+      $expr: mongoose.trusted({
         $gte: [
           {
             $let: {
               vars: {
-                variant: {
+                variant: mongoose.trusted({
                   $first: {
                     $filter: {
                       input: '$variants',
@@ -908,19 +914,19 @@ export class CommerceService {
                       },
                     },
                   },
-                },
+                }),
               },
-              in: {
+              in: mongoose.trusted({
                 $subtract: [
                   { $ifNull: ['$$variant.inventory_quantity', 0] },
                   { $ifNull: ['$$variant.reserved_quantity', 0] },
                 ],
-              },
+              }),
             },
           },
           item.quantity,
         ],
-      },
+      }),
     } as QueryFilter<CatalogProduct>;
   }
 
@@ -929,11 +935,11 @@ export class CommerceService {
       ...this.publishedProductFilter({
         _id: item.product_id,
         default_sku: item.variant_sku,
-        variants: {
+        variants: mongoose.trusted({
           $not: { $elemMatch: { sku: item.variant_sku, active: true } },
-        },
+        }),
       }),
-      $expr: {
+      $expr: mongoose.trusted({
         $gte: [
           {
             $subtract: [
@@ -943,7 +949,7 @@ export class CommerceService {
           },
           item.quantity,
         ],
-      },
+      }),
     } as QueryFilter<CatalogProduct>;
   }
 
@@ -961,14 +967,14 @@ export class CommerceService {
       $and: [
         {
           $or: [
-            { scheduled_start_at: { $exists: false } },
-            { scheduled_start_at: { $lte: now } },
+            { scheduled_start_at: mongoose.trusted({ $exists: false }) },
+            { scheduled_start_at: mongoose.trusted({ $lte: now }) },
           ],
         },
         {
           $or: [
-            { scheduled_end_at: { $exists: false } },
-            { scheduled_end_at: { $gte: now } },
+            { scheduled_end_at: mongoose.trusted({ $exists: false }) },
+            { scheduled_end_at: mongoose.trusted({ $gte: now }) },
           ],
         },
       ],

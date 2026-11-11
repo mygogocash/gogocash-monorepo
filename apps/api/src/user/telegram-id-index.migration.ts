@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * Idempotent rollout of the "one Telegram identity → at most one user" unique
  * index (#620B).
@@ -29,7 +30,9 @@ export const TELEGRAM_ID_INDEX = {
   collection: 'users',
   name: 'uniq_user_id_telegram',
   key: { id_telegram: 1 },
-  partialFilterExpression: { id_telegram: { $type: 'string', $gt: '' } },
+  partialFilterExpression: {
+    id_telegram: { $type: 'string', $gt: '' },
+  },
 } as const;
 
 type IndexRow = {
@@ -117,8 +120,13 @@ export async function findTelegramIdConflicts(
     .collection(TELEGRAM_ID_INDEX.collection)
     .aggregate([
       { $match: TELEGRAM_ID_INDEX.partialFilterExpression },
-      { $group: { _id: '$id_telegram', userIds: { $addToSet: '$_id' } } },
-      { $match: { 'userIds.1': { $exists: true } } },
+      {
+        $group: {
+          _id: '$id_telegram',
+          userIds: mongoose.trusted({ $addToSet: '$_id' }),
+        },
+      },
+      { $match: { 'userIds.1': mongoose.trusted({ $exists: true }) } },
       { $sort: { _id: 1 } },
     ])
     .toArray();

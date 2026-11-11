@@ -11,12 +11,19 @@ import {
   mongoSetUpdate,
   mongoUpdate,
   normalizeSlugSegment,
+  trustMongoOperators,
   requireFiniteNumber,
   requireObjectId,
   requireObjectIdHex,
   requireOneOf,
   requireTrimmedString,
 } from './mongo-query';
+
+function hasTrustedMark(value: object): boolean {
+  return Object.getOwnPropertySymbols(value).some(
+    (symbol) => symbol.description === 'mongoose#trustedSymbol',
+  );
+}
 
 describe('mongo-query helpers', () => {
   it('requireObjectId > given invalid id > then throws', () => {
@@ -84,6 +91,44 @@ describe('mongo-query helpers', () => {
       expect(mongoNumberOrTextIn(value)).toEqual({ $in: [value] });
     },
   );
+
+  it('trustMongoOperators > given an operator-only object > then marks that object', () => {
+    const clause = trustMongoOperators({ $in: ['ok'] });
+    expect(clause).toEqual({ $in: ['ok'] });
+    expect(hasTrustedMark(clause)).toBe(true);
+  });
+
+  it('trustMongoOperators > given a spread copy > then an operator-only copy keeps the mark', () => {
+    const original = trustMongoOperators({ $gte: new Date(0) });
+    const copy = { ...original, $lte: new Date(1) };
+    expect(hasTrustedMark(copy)).toBe(true);
+    expect(hasTrustedMark(original)).toBe(true);
+    expect(trustMongoOperators(copy)).toBe(copy);
+    expect(hasTrustedMark(copy)).toBe(true);
+  });
+
+  it('trustMongoOperators > given a spread that adds a user key > then the mark is stripped', () => {
+    const original = trustMongoOperators({ $gte: new Date(0) });
+    const mixed = { ...original, status: 'ok' };
+    expect(hasTrustedMark(mixed)).toBe(true);
+    expect(trustMongoOperators(mixed)).toBe(mixed);
+    expect(hasTrustedMark(mixed)).toBe(false);
+    expect(hasTrustedMark(original)).toBe(true);
+  });
+
+  it('trustMongoOperators > given a mixed object, an id, or a scalar > then leaves it unmarked', () => {
+    const mixed = { status: 'ok', $gt: 1 };
+    const id = new Types.ObjectId();
+    expect(trustMongoOperators(mixed)).toBe(mixed);
+    expect(hasTrustedMark(mixed)).toBe(false);
+    expect(trustMongoOperators(id)).toBe(id);
+    expect(hasTrustedMark(id)).toBe(false);
+    const empty = {};
+    expect(trustMongoOperators(null)).toBeNull();
+    expect(trustMongoOperators(['$in'])).toEqual(['$in']);
+    expect(trustMongoOperators(empty)).toBe(empty);
+    expect(hasTrustedMark(empty)).toBe(false);
+  });
 
   it('mongoFilter > given validated filter > then returns same object', () => {
     const filter = { status: mongoEq('active') };

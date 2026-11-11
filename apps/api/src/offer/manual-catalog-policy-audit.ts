@@ -1,10 +1,11 @@
+import mongoose from 'mongoose';
 type MongoExpression = Record<string, unknown>;
 
 export function buildValidManualCatalogPolicyExpression(options?: {
   expectedCatalogOfferId?: number;
   compareConversionCurrency?: boolean;
 }): MongoExpression {
-  const validCatalogOfferId: MongoExpression = {
+  const validCatalogOfferId: MongoExpression = mongoose.trusted({
     $cond: [
       { $isNumber: '$catalog_offer_id' },
       {
@@ -23,8 +24,8 @@ export function buildValidManualCatalogPolicyExpression(options?: {
       },
       false,
     ],
-  };
-  const validMaxCap: MongoExpression = {
+  });
+  const validMaxCap: MongoExpression = mongoose.trusted({
     $cond: [
       { $isNumber: '$catalog_max_cap' },
       {
@@ -35,8 +36,8 @@ export function buildValidManualCatalogPolicyExpression(options?: {
       },
       false,
     ],
-  };
-  const validPolicyVersion: MongoExpression = {
+  });
+  const validPolicyVersion: MongoExpression = mongoose.trusted({
     $cond: [
       { $isNumber: '$catalog_policy_version' },
       {
@@ -48,8 +49,8 @@ export function buildValidManualCatalogPolicyExpression(options?: {
       },
       false,
     ],
-  };
-  const validCurrency: MongoExpression = {
+  });
+  const validCurrency: MongoExpression = mongoose.trusted({
     $cond: [
       { $eq: [{ $type: '$catalog_currency' }, 'string'] },
       {
@@ -74,7 +75,7 @@ export function buildValidManualCatalogPolicyExpression(options?: {
       },
       false,
     ],
-  };
+  });
 
   return {
     $and: [
@@ -91,7 +92,7 @@ export function buildInvalidManualCatalogPolicyExpression(options?: {
   expectedCatalogOfferId?: number;
   compareConversionCurrency?: boolean;
 }): MongoExpression {
-  return {
+  return mongoose.trusted({
     $not: [buildValidManualCatalogPolicyExpression(options)],
-  };
+  });
 }

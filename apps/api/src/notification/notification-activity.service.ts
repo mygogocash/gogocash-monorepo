@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 // mongoose 9 does not root-export FilterQuery; the codebase types query filters
 // as plain objects and casts at the model call sites (see involve-xtra/explore.service.ts).
@@ -112,7 +112,7 @@ export class NotificationActivityService {
       // Belt and braces. In-app rows are written `sent` and never updated, so
       // this excludes nothing today — but it means a future write path that
       // marks a row failed cannot surface a broken row on a member's screen.
-      status: { $ne: 'failed' },
+      status: mongoose.trusted({ $ne: 'failed' }),
     };
 
     const [total, rows, user] = await Promise.all([

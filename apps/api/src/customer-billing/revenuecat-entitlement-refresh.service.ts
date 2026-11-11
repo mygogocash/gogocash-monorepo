@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { CustomerEntitlementService } from './customer-entitlement.service';
@@ -68,18 +68,23 @@ export class RevenueCatEntitlementRefreshService {
         this.membershipModel
           .find({
             $or: [
-              { last_verified_at: { $exists: false } },
+              { last_verified_at: mongoose.trusted({ $exists: false }) },
               { last_verified_at: null },
               {
-                last_verified_at: {
+                last_verified_at: mongoose.trusted({
                   $lt: new Date(now.getTime() - REFRESH_AFTER_MS),
-                },
+                }),
               },
             ],
-            provider_app_user_id: { $type: 'string', $ne: '' },
+            provider_app_user_id: mongoose.trusted({
+              $type: 'string',
+              $ne: '',
+            }),
             provider_entitlement_id: this.options.entitlementId,
             provider_environment: this.options.acceptedEnvironment,
-            provider_product_id: { $in: this.options.productIds },
+            provider_product_id: mongoose.trusted({
+              $in: this.options.productIds,
+            }),
             source: 'revenuecat',
             tier_id: this.options.tierId,
           })
@@ -90,7 +95,7 @@ export class RevenueCatEntitlementRefreshService {
           .exec(),
         this.enrollmentPermitModel
           .find({
-            app_user_id: { $type: 'string', $ne: '' },
+            app_user_id: mongoose.trusted({ $type: 'string', $ne: '' }),
             status: 'purchase_started',
           })
           .select('app_user_id')

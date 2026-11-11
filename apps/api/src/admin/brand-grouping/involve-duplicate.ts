@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { ClientSession, Types } from 'mongoose';
 
 /**
@@ -71,9 +72,9 @@ export function involveDuplicateFilter(
   ];
   if (ids.length === 0) return null;
   return {
-    source: { $in: INVOLVE_SOURCES },
-    offer_id: { $in: ids },
-    _id: { $nin: rows.map((row) => row._id) },
+    source: mongoose.trusted({ $in: INVOLVE_SOURCES }),
+    offer_id: mongoose.trusted({ $in: ids }),
+    _id: mongoose.trusted({ $nin: rows.map((row) => row._id) }),
   };
 }
 
@@ -139,10 +140,10 @@ export async function holdInvolveDuplicates(
     .exec()) as unknown as Array<{ _id: Types.ObjectId }>;
   for (const duplicate of duplicates) {
     const res = await offerModel.updateOne(
-      { _id: duplicate._id, brand_id: { $in: [null, brandId] } } as Record<
-        string,
-        unknown
-      >,
+      {
+        _id: duplicate._id,
+        brand_id: mongoose.trusted({ $in: [null, brandId] }),
+      } as Record<string, unknown>,
       { $set: { updatedAt: new Date() } },
       session ? { session } : undefined,
     );

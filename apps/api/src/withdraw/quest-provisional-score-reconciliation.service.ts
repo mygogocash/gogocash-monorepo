@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   provisionalScoreConsumerEnabled,
   provisionalScoreMode,
@@ -214,7 +214,9 @@ export class QuestProvisionalScoreReconciliationService {
       .findOne({
         _id: new Types.ObjectId(CURRENT_QUEST_SCORE_SCOPE.quest_id),
         'provisional_scoring.policy': TRACKED_PENDING_POLICY,
-        'provisional_scoring.state': { $in: ['shadow', 'live'] },
+        'provisional_scoring.state': mongoose.trusted({
+          $in: ['shadow', 'live'],
+        }),
         'provisional_scoring.projection_version': 1,
         'provisional_scoring.window_start_at': new Date(
           CURRENT_QUEST_SCORE_SCOPE.window_start_at,
@@ -246,21 +248,31 @@ export class QuestProvisionalScoreReconciliationService {
           $and: [
             {
               $or: [
-                { expires_at: { $lte: now } },
-                { expires_at: { $exists: false } },
+                { expires_at: mongoose.trusted({ $lte: now }) },
+                { expires_at: mongoose.trusted({ $exists: false }) },
               ],
             },
             {
               $or: [
-                { backoff_until: { $lte: now } },
-                { backoff_until: { $exists: false } },
+                { backoff_until: mongoose.trusted({ $lte: now }) },
+                { backoff_until: mongoose.trusted({ $exists: false }) },
               ],
             },
             {
               $or: [
-                { reconciliation_high_water_id: { $exists: true } },
-                { last_reconciliation_at: { $lte: cycleCutoff } },
-                { last_reconciliation_at: { $exists: false } },
+                {
+                  reconciliation_high_water_id: mongoose.trusted({
+                    $exists: true,
+                  }),
+                },
+                {
+                  last_reconciliation_at: mongoose.trusted({
+                    $lte: cycleCutoff,
+                  }),
+                },
+                {
+                  last_reconciliation_at: mongoose.trusted({ $exists: false }),
+                },
               ],
             },
           ],
@@ -302,10 +314,10 @@ export class QuestProvisionalScoreReconciliationService {
     return this.conversionModel
       .find({
         ...this.candidateFilter(windowStart, windowEnd),
-        _id: {
+        _id: mongoose.trusted({
           ...(cursor ? { $gt: cursor } : {}),
           $lte: highWater,
-        },
+        }),
       })
       .sort({ _id: 1 })
       .limit(RECONCILIATION_BATCH_SIZE)
@@ -318,11 +330,14 @@ export class QuestProvisionalScoreReconciliationService {
     windowEnd: Date,
   ): Record<string, unknown> {
     return {
-      datetime_conversion: { $gte: windowStart, $lt: windowEnd },
-      conversion_id: { $type: 'number', $gte: 1 },
+      datetime_conversion: mongoose.trusted({
+        $gte: windowStart,
+        $lt: windowEnd,
+      }),
+      conversion_id: mongoose.trusted({ $type: 'number', $gte: 1 }),
       // Grace refresh is deliberately limited to unresolved provider states.
       // Approved/paid transitions keep using normal ingestion plus the gap scan.
-      conversion_status: {
+      conversion_status: mongoose.trusted({
         $in: [
           'pending',
           'yet_to_consume',
@@ -331,11 +346,11 @@ export class QuestProvisionalScoreReconciliationService {
           'yet_to_be_consumed',
           'yet to be consumed',
         ],
-      },
-      quest_synthetic_reward: { $ne: true },
+      }),
+      quest_synthetic_reward: mongoose.trusted({ $ne: true }),
       $or: [
         { source: 'involve' },
-        { source: { $exists: false } },
+        { source: mongoose.trusted({ $exists: false }) },
         { source: null },
       ],
     };
@@ -369,7 +384,7 @@ export class QuestProvisionalScoreReconciliationService {
       {
         lease_key: RECONCILIATION_LEASE_KEY,
         owner_token: ownerToken,
-        expires_at: { $gt: now },
+        expires_at: mongoose.trusted({ $gt: now }),
       },
       {
         $set: {

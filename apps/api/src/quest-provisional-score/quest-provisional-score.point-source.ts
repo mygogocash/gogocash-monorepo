@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { stableScorePayloadHash } from './quest-provisional-score.policy';
 
 export type QuestPointSourceRow = {
@@ -71,16 +72,16 @@ export function questReferralPointSourceFilter(
       {
         action: 'referral',
         type: 'add',
-        createdAt: {
+        createdAt: mongoose.trusted({
           $gte: config.window_start_at,
           $lt: config.window_end_exclusive_at,
-        },
+        }),
       },
       {
         action: QUEST_TASK_ACTION,
-        idempotency_key: {
+        idempotency_key: mongoose.trusted({
           $regex: `^quest:${questId}:task:.+?:referrer:`,
-        },
+        }),
       },
     ],
   };
@@ -101,15 +102,17 @@ export function questRefreshCandidateFilter<T>(
 ): Record<string, any> {
   if (awardQuestId) {
     return {
-      _id: {
+      _id: mongoose.trusted({
         $in: allowlist.filter((id) => String(id) === awardQuestId),
-      },
+      }),
     };
   }
   return {
-    _id: { $in: [...allowlist] },
-    'provisional_scoring.window_start_at': { $lte: sourceAt },
-    'provisional_scoring.window_end_exclusive_at': { $gt: sourceAt },
+    _id: mongoose.trusted({ $in: [...allowlist] }),
+    'provisional_scoring.window_start_at': mongoose.trusted({ $lte: sourceAt }),
+    'provisional_scoring.window_end_exclusive_at': mongoose.trusted({
+      $gt: sourceAt,
+    }),
   };
 }
 

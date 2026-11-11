@@ -42,7 +42,7 @@ import {
 } from './dto/update-admin.dto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
-import {
+import mongoose, {
   ClientSession,
   Connection,
   Model,
@@ -786,7 +786,11 @@ function adminRosterIdentityFilter(
   }
   return {
     _id: adminId,
-    $or: [{ role: { $exists: false } }, { role: null }, { role: '' }],
+    $or: [
+      { role: mongoose.trusted({ $exists: false }) },
+      { role: null },
+      { role: '' },
+    ],
   };
 }
 
@@ -989,8 +993,18 @@ export class AdminService {
     const searchFilter = search
       ? {
           $or: [
-            { username: { $regex: escapeRegexLiteral(search), $options: 'i' } },
-            { email: { $regex: escapeRegexLiteral(search), $options: 'i' } },
+            {
+              username: mongoose.trusted({
+                $regex: escapeRegexLiteral(search),
+                $options: 'i',
+              }),
+            },
+            {
+              email: mongoose.trusted({
+                $regex: escapeRegexLiteral(search),
+                $options: 'i',
+              }),
+            },
           ],
         }
       : null;
@@ -1396,7 +1410,7 @@ export class AdminService {
             .findOneAndUpdate(
               {
                 _id: existing.user_id,
-                wallet_frozen: { $ne: true },
+                wallet_frozen: mongoose.trusted({ $ne: true }),
               },
               { $inc: { withdraw_lock_seq: 1 } },
               { returnDocument: 'after', session },
@@ -1491,7 +1505,7 @@ export class AdminService {
             withdrawCas.slip_file = existing.slip_file;
           } else {
             withdrawCas.$or = [
-              { slip_file: { $exists: false } },
+              { slip_file: mongoose.trusted({ $exists: false }) },
               { slip_file: null },
               { slip_file: '' },
             ];
@@ -1710,7 +1724,10 @@ export class AdminService {
           if (methodIds.length > 0) {
             const flagged = await this.withdrawMethodModel
               .updateMany(
-                { _id: { $in: methodIds }, user_id: existing.user_id },
+                {
+                  _id: mongoose.trusted({ $in: methodIds }),
+                  user_id: existing.user_id,
+                },
                 {
                   $set: {
                     needs_update_at: new Date(),
@@ -2119,7 +2136,7 @@ export class AdminService {
     session: ClientSession,
   ): Promise<void> {
     const count = await this.userAdminModel
-      .countDocuments({ role: { $in: SUPERADMIN_ROLES } })
+      .countDocuments({ role: mongoose.trusted({ $in: SUPERADMIN_ROLES }) })
       .session(session)
       .exec();
     if (count <= 1) {
@@ -2183,7 +2200,10 @@ export class AdminService {
     search: string,
     scope: Record<string, unknown>,
   ): Promise<Record<string, unknown>[]> {
-    const like = { $regex: escapeRegexLiteral(search), $options: 'i' };
+    const like = mongoose.trusted({
+      $regex: escapeRegexLiteral(search),
+      $options: 'i',
+    });
     const clauses: Record<string, unknown>[] = [
       { method: like },
       { status: like },
@@ -2208,7 +2228,7 @@ export class AdminService {
 
     const matched = await this.userModel
       .find({
-        _id: { $in: withdrawerIds },
+        _id: mongoose.trusted({ $in: withdrawerIds }),
         $or: [{ email: like }, { username: like }],
       })
       .select('_id')
@@ -2217,7 +2237,9 @@ export class AdminService {
     // No match is not the same as no filter — an empty `$in` would match
     // nothing, but omitting the clause keeps the other six honest.
     if (matched.length) {
-      clauses.push({ user_id: { $in: matched.map((row) => row._id) } });
+      clauses.push({
+        user_id: mongoose.trusted({ $in: matched.map((row) => row._id) }),
+      });
     }
 
     return clauses;
@@ -2285,7 +2307,7 @@ export class AdminService {
       // missing or unrecognised status stay visible in the handled table. An
       // include-list would silently drop them — the admin badge renderer keeps
       // a neutral "unknown status" case precisely because such rows exist.
-      if (excluded.length) query.status = { $nin: excluded };
+      if (excluded.length) query.status = mongoose.trusted({ $nin: excluded });
     }
     if (method) {
       const normalizedMethod = String(method).trim().toLowerCase();
@@ -2300,9 +2322,9 @@ export class AdminService {
         normalizedMethod === 'bank_only'
       ) {
         query.method = 'bank_transfer';
-        query.bank_name = { $not: /^PromptPay/i };
+        query.bank_name = mongoose.trusted({ $not: /^PromptPay/i });
       } else if (normalizedMethod === 'crypto' || normalizedMethod === 'web3') {
-        query.method = {
+        query.method = mongoose.trusted({
           $in: [
             'minipay_manual',
             'minipay_auto',
@@ -2313,7 +2335,7 @@ export class AdminService {
             'metamask',
             'crypto',
           ],
-        };
+        });
       } else {
         query.method = String(method);
       }
@@ -2421,7 +2443,9 @@ export class AdminService {
     const requestedMarket = clamped.kind === 'value' ? clamped.value : market;
     const query: Record<string, unknown> = {
       parent_withdraw_id: null,
-      status: { $in: ['pending', ...WITHDRAW_SETTLED_STATUSES] },
+      status: mongoose.trusted({
+        $in: ['pending', ...WITHDRAW_SETTLED_STATUSES],
+      }),
     };
     const marketFilter = parseMarketListFilter(requestedMarket);
     if (marketFilter) query.market = marketListFilterMatch(marketFilter);
@@ -3805,7 +3829,7 @@ export class AdminService {
     if (unique.length === 0) return;
 
     const offers = await this.offerModel
-      .find({ _id: { $in: unique } })
+      .find({ _id: mongoose.trusted({ $in: unique }) })
       .select('_id disabled status countries_iso countries')
       .lean()
       .exec();
@@ -3852,7 +3876,7 @@ export class AdminService {
     ];
     if (offerIds.length === 0) return lists.map((list) => [...list]);
     const offers = await this.offerModel
-      .find({ _id: { $in: offerIds } })
+      .find({ _id: mongoose.trusted({ $in: offerIds }) })
       .select('_id brand_id')
       .lean()
       .exec();
@@ -3900,7 +3924,7 @@ export class AdminService {
     ];
     const offers = offerIds.length
       ? await this.offerModel
-          .find({ _id: { $in: offerIds } })
+          .find({ _id: mongoose.trusted({ $in: offerIds }) })
           .select('_id offer_name brand_id')
           .lean()
           .exec()
@@ -3917,7 +3941,7 @@ export class AdminService {
     ];
     const brands = brandIds.length
       ? await this.brandModel
-          .find({ _id: { $in: brandIds } })
+          .find({ _id: mongoose.trusted({ $in: brandIds }) })
           .select('_id brand_name')
           .lean()
           .exec()
@@ -4946,7 +4970,7 @@ export class AdminService {
             { $match: query },
             {
               $addFields: {
-                _balanceTotal: {
+                _balanceTotal: mongoose.trusted({
                   $sum: {
                     $map: {
                       input: { $ifNull: ['$balance', []] },
@@ -4954,7 +4978,7 @@ export class AdminService {
                       in: { $ifNull: ['$$b.amount', 0] },
                     },
                   },
-                },
+                }),
               },
             },
             { $sort: { _balanceTotal: -1, createdAt: -1 } },
@@ -5070,9 +5094,9 @@ export class AdminService {
     if (pageIds.length > 0) {
       const owners = await this.userModel
         .find({
-          mycashback_linked_ids: {
+          mycashback_linked_ids: mongoose.trusted({
             $in: pageIds.map((id) => new Types.ObjectId(id)),
-          },
+          }),
         })
         .select('mycashback_linked_ids')
         .lean()
@@ -5199,11 +5223,11 @@ export class AdminService {
     if (search) {
       const safe = escapeRegexLiteral(search);
       const or: Record<string, unknown>[] = [
-        { email: { $regex: safe, $options: 'i' } },
-        { phoneNumber: { $regex: safe, $options: 'i' } },
-        { buyerId: { $regex: safe, $options: 'i' } },
-        { firstName: { $regex: safe, $options: 'i' } },
-        { lastName: { $regex: safe, $options: 'i' } },
+        { email: mongoose.trusted({ $regex: safe, $options: 'i' }) },
+        { phoneNumber: mongoose.trusted({ $regex: safe, $options: 'i' }) },
+        { buyerId: mongoose.trusted({ $regex: safe, $options: 'i' }) },
+        { firstName: mongoose.trusted({ $regex: safe, $options: 'i' }) },
+        { lastName: mongoose.trusted({ $regex: safe, $options: 'i' }) },
       ];
       // Exact 24-char hex only — Types.ObjectId.isValid also accepts any
       // 12-char string, which would wrongly coerce free-text searches.
@@ -5215,15 +5239,15 @@ export class AdminService {
     }
     if (status === 'active') {
       // Treat missing `banned` as active (legacy rows).
-      query.banned = { $ne: true };
+      query.banned = mongoose.trusted({ $ne: true });
     } else if (status === 'banned') {
       query.banned = true;
     } else if (status === 'linked') {
       // An undefined `linkedIds` here would silently match everything, so treat
       // a missing set as "no links exist" rather than as "no filter".
-      query._id = { $in: linkedIds ?? [] };
+      query._id = mongoose.trusted({ $in: linkedIds ?? [] });
     } else if (status === 'unlinked') {
-      query._id = { $nin: linkedIds ?? [] };
+      query._id = mongoose.trusted({ $nin: linkedIds ?? [] });
     }
 
     // Independent of `status`, and applied AFTER it so an explicit ban filter
@@ -5231,7 +5255,7 @@ export class AdminService {
     // Ban state and link state are separate facts and compose with AND.
     if (bannedFilter === 'active') {
       // Treat missing `banned` as active (legacy rows).
-      query.banned = { $ne: true };
+      query.banned = mongoose.trusted({ $ne: true });
     } else if (bannedFilter === 'banned') {
       query.banned = true;
     }
@@ -5543,12 +5567,15 @@ export class AdminService {
       return { filter: { _id: namedTh._id }, identity: {} };
     }
     const untagged = await this.bannerModel
-      .findOne({ market: { $exists: false } })
+      .findOne({ market: mongoose.trusted({ $exists: false }) })
       .exec();
     if (untagged) {
       return { filter: { _id: untagged._id }, identity: {} };
     }
-    return { filter: { market: { $exists: false } }, identity: {} };
+    return {
+      filter: { market: mongoose.trusted({ $exists: false }) },
+      identity: {},
+    };
   }
 
   async updateBannerHome(
@@ -5665,13 +5692,13 @@ export class AdminService {
       return { filter: { _id: namedTh._id }, identity: { target } };
     }
     const untagged = await this.specificPageBannerModel
-      .findOne({ target, market: { $exists: false } })
+      .findOne({ target, market: mongoose.trusted({ $exists: false }) })
       .exec();
     if (untagged) {
       return { filter: { _id: untagged._id }, identity: { target } };
     }
     return {
-      filter: { target, market: { $exists: false } },
+      filter: { target, market: mongoose.trusted({ $exists: false }) },
       identity: { target },
     };
   }
@@ -5693,7 +5720,9 @@ export class AdminService {
     if (namedTh) {
       return namedTh;
     }
-    return this.bannerModel.findOne({ market: { $exists: false } }).exec();
+    return this.bannerModel
+      .findOne({ market: mongoose.trusted({ $exists: false }) })
+      .exec();
   }
 
   async getAllBrandBanner() {
@@ -5723,7 +5752,7 @@ export class AdminService {
       return namedTh;
     }
     const untagged = await this.specificPageBannerModel
-      .findOne({ target, market: { $exists: false } })
+      .findOne({ target, market: mongoose.trusted({ $exists: false }) })
       .exec();
     if (untagged || target !== 'all-brands') {
       return untagged;
@@ -5788,7 +5817,7 @@ export class AdminService {
           conversion_id: numericId,
           // Involve rows only, as the re-read stores them; legacy Involve
           // rows have no `source`.
-          source: { $in: ['involve', null] },
+          source: mongoose.trusted({ $in: ['involve', null] }),
         } as never,
         { market: 1, _id: 0 },
       )
@@ -5810,7 +5839,7 @@ export class AdminService {
           from: 'offers',
           let: {
             oid: '$offer_id',
-            src: { $ifNull: ['$source', 'involve'] },
+            src: mongoose.trusted({ $ifNull: ['$source', 'involve'] }),
           },
           pipeline: [
             {
@@ -5945,7 +5974,7 @@ export class AdminService {
     // `_doc`, which dropped `_id`, `commission_store` and `product_type`, so
     // every label was '' and `items` was empty (#3129).
     const offers = await this.offerModel
-      .find({ _id: { $in: unionIds } })
+      .find({ _id: mongoose.trusted({ $in: unionIds }) })
       .lean()
       .exec();
     const brandIds = [
@@ -5960,7 +5989,7 @@ export class AdminService {
     ];
     const brands = brandIds.length
       ? await this.brandModel
-          .find({ _id: { $in: brandIds } })
+          .find({ _id: mongoose.trusted({ $in: brandIds }) })
           .select(
             'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
           )
@@ -6233,7 +6262,9 @@ export class AdminService {
     const offers =
       unionIds.length === 0
         ? []
-        : await this.offerModel.find({ _id: { $in: unionIds } }).exec();
+        : await this.offerModel
+            .find({ _id: mongoose.trusted({ $in: unionIds }) })
+            .exec();
     const offerById = new Map(
       offers.map((offer) => [String(offer._id), offer]),
     );
@@ -6320,8 +6351,11 @@ export class AdminService {
     await this.landingRailConfigModel
       .deleteMany(
         resolved.kind === 'legacy'
-          ? { railId: { $nin: keepRailIds } }
-          : { market: resolved.market, railId: { $nin: keepRailIds } },
+          ? { railId: mongoose.trusted({ $nin: keepRailIds }) }
+          : {
+              market: resolved.market,
+              railId: mongoose.trusted({ $nin: keepRailIds }),
+            },
       )
       .exec();
 
@@ -6413,8 +6447,8 @@ export class AdminService {
 
     const update =
       input.op === 'add'
-        ? { $addToSet: { countries_iso: market } }
-        : { $pull: { countries_iso: market } };
+        ? mongoose.trusted({ $addToSet: { countries_iso: market } })
+        : mongoose.trusted({ $pull: { countries_iso: market } });
     const saved = await this.offerModel
       .findByIdAndUpdate(id, update, { returnDocument: 'after' })
       .select('countries_iso')
@@ -6478,7 +6512,7 @@ export class AdminService {
       // #3130 slice D: and a rules record that allows cashback.
       await this.programmeRules.assertGoLiveAllowed(offerId);
     }
-    const update = {
+    const update = mongoose.trusted({
       $set: {
         status: 'approved',
         reviewed_by: adminId,
@@ -6492,7 +6526,7 @@ export class AdminService {
         ...(answer !== undefined ? { cashback_allowed: answer } : {}),
       },
       $unset: { rejection_reason: '' },
-    };
+    });
     // Saving the answer matches only a row that is still unanswered (`null`
     // also matches a missing field), so an answer stored meanwhile wins.
     const updated =
@@ -6836,14 +6870,14 @@ export class AdminService {
             // legacy 'Paid' / '  PAID  ' rows before the backfill normalises
             // them. The exact matcher is for unscoped high-volume reads.
             anomalousApprovedConversionStatusMongoMatch()
-          : {
+          : mongoose.trusted({
               // Same shape for every other status: `\s*` mirrors the `.trim()`
               // in canonicalConversionStatus, so a padded '  pending  ' row is
               // still reachable from the filter that claims to list it.
               $in: [
                 new RegExp(`^\\s*${escapeRegexLiteral(canonical)}\\s*$`, 'i'),
               ],
-            };
+            });
     }
     return mongoFilter(filter);
   }
@@ -7116,7 +7150,7 @@ export class AdminService {
       // matching the live conversion-ingest catalogue contract.
       offer = await this.offerModel
         .findOne({
-          source: { $exists: false },
+          source: mongoose.trusted({ $exists: false }),
           offer_id: input.offer_id,
         })
         .select('offer_name merchant_id currency')

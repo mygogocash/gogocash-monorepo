@@ -5,6 +5,7 @@
  * to audit conversions stuck in `pending` status across historical monthly cohorts.
  */
 
+import mongoose from 'mongoose';
 import {
   cutMoney2,
   cutMoney2Expression,
@@ -136,24 +137,28 @@ export function buildCohortAggregationPipeline(filter?: {
   const pipeline: Array<Record<string, unknown>> = [
     {
       $match: {
-        $or: [{ source }, { source: { $exists: false } }, { source: null }],
-        datetime_conversion: { $exists: true, $ne: null },
+        $or: [
+          { source },
+          { source: mongoose.trusted({ $exists: false }) },
+          { source: null },
+        ],
+        datetime_conversion: mongoose.trusted({ $exists: true, $ne: null }),
         // A minted referral bonus carries a negative conversion id and is not an
         // Involve order, so it never counts in a cohort (#3484 S2a). The nightly
         // month discovery applies the same guard.
-        conversion_id: { $gt: 0 },
+        conversion_id: mongoose.trusted({ $gt: 0 }),
       },
     },
     {
       $project: {
-        cohort: {
+        cohort: mongoose.trusted({
           $dateToString: {
             format: '%Y-%m',
             date: '$datetime_conversion',
           },
-        },
+        }),
         conversion_status: 1,
-        payout: { $ifNull: ['$payout', 0] },
+        payout: mongoose.trusted({ $ifNull: ['$payout', 0] }),
         updatedAt: 1,
       },
     },
@@ -169,27 +174,27 @@ export function buildCohortAggregationPipeline(filter?: {
     {
       $group: {
         _id: '$cohort',
-        totalCount: { $sum: 1 },
-        pendingCount: {
+        totalCount: mongoose.trusted({ $sum: 1 }),
+        pendingCount: mongoose.trusted({
           $sum: { $cond: [{ $eq: ['$conversion_status', 'pending'] }, 1, 0] },
-        },
-        approvedCount: {
+        }),
+        approvedCount: mongoose.trusted({
           $sum: { $cond: [{ $eq: ['$conversion_status', 'approved'] }, 1, 0] },
-        },
-        paidCount: {
+        }),
+        paidCount: mongoose.trusted({
           $sum: { $cond: [{ $eq: ['$conversion_status', 'paid'] }, 1, 0] },
-        },
-        rejectedCount: {
+        }),
+        rejectedCount: mongoose.trusted({
           $sum: { $cond: [{ $eq: ['$conversion_status', 'rejected'] }, 1, 0] },
-        },
-        quarantinedCount: {
+        }),
+        quarantinedCount: mongoose.trusted({
           $sum: {
             $cond: [{ $eq: ['$conversion_status', 'quarantined'] }, 1, 0],
           },
-        },
+        }),
         // #3106: each pending payout is cut to 2 decimals before it is added.
         // A payout that is not a number adds nothing, as `$sum` would skip it.
-        pendingPayoutThb: {
+        pendingPayoutThb: mongoose.trusted({
           $sum: {
             $cond: [
               {
@@ -202,8 +207,8 @@ export function buildCohortAggregationPipeline(filter?: {
               0,
             ],
           },
-        },
-        newestUpdatedAt: {
+        }),
+        newestUpdatedAt: mongoose.trusted({
           $max: {
             $cond: [
               { $eq: ['$conversion_status', 'pending'] },
@@ -211,7 +216,7 @@ export function buildCohortAggregationPipeline(filter?: {
               null,
             ],
           },
-        },
+        }),
       },
     },
     { $sort: { _id: 1 } },

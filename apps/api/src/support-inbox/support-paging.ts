@@ -4,7 +4,7 @@ import {
   SUPPORT_CHAT_PAGE_MAX,
 } from '@gogocash/contracts';
 import { BadRequestException } from '@nestjs/common';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 /**
  * Opaque keyset cursors for support lists (plan §5.3 "Cursor"):
@@ -80,8 +80,8 @@ export function olderThanCursor(
 ): Record<string, unknown> {
   return {
     $or: [
-      { [field]: { $lt: cursor.at } },
-      { [field]: cursor.at, _id: { $lt: cursor.id } },
+      { [field]: mongoose.trusted({ $lt: cursor.at }) },
+      { [field]: cursor.at, _id: mongoose.trusted({ $lt: cursor.id }) },
     ],
   };
 }

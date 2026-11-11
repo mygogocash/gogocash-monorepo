@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   BadRequestException,
   UnprocessableEntityException,
@@ -61,7 +62,10 @@ export async function assertLegacyMintDestination(
     });
   }
   const sourceFilter: Record<string, unknown> = {
-    $or: [{ source: 'involve' }, { source: { $exists: false } }],
+    $or: [
+      { source: 'involve' },
+      { source: mongoose.trusted({ $exists: false }) },
+    ],
   };
   const offer = (await offerModel
     .findOne({

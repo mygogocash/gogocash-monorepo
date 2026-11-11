@@ -7,7 +7,7 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import { subjectIdsFrom } from '../activity/admin-activity-read';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_TRANSACTION_RANGES,
   ADMIN_V2_TRANSACTION_SYSTEM_HOLD_CODE,
@@ -233,7 +233,10 @@ function ownDataClauses(
   kind: 'conversion' | 'withdrawal',
   search: string,
 ): Record<string, unknown>[] | null {
-  const text = { $regex: escapeRegexLiteral(search), $options: 'i' };
+  const text = mongoose.trusted({
+    $regex: escapeRegexLiteral(search),
+    $options: 'i',
+  });
   if (kind === 'withdrawal') return [{ account_name: text }];
   return findsBuyerByPhone(search)
     ? [{ aff_sub1: text }, { aff_sub1: MYCASHBACK_PHONE_SUB }]
@@ -282,7 +285,10 @@ function memberIdClauses(
   const byUserId = { user_id: new Types.ObjectId(memberId) };
   return kind === 'conversion'
     ? // The id is 24 hex characters, so it is safe as a pattern as it is.
-      [byUserId, { aff_sub1: { $regex: memberId, $options: 'i' } }]
+      [
+        byUserId,
+        { aff_sub1: mongoose.trusted({ $regex: memberId, $options: 'i' }) },
+      ]
     : [byUserId];
 }
 
@@ -352,10 +358,10 @@ function narrowingClauses(
 ): Record<string, unknown> {
   const clauses: Record<string, unknown> = {};
   if (narrowing.window) {
-    clauses[dateField] = {
+    clauses[dateField] = mongoose.trusted({
       $gte: narrowing.window.from,
       $lte: narrowing.window.to,
-    };
+    });
   }
   if (narrowing.flaggedOnly) {
     clauses.flagged = true;
@@ -550,7 +556,10 @@ export class TransactionsService {
         ? this.conversionModel
             .find(
               {
-                $and: [{ _id: { $in: conversionIds } }, ...conversionClauses],
+                $and: [
+                  { _id: mongoose.trusted({ $in: conversionIds }) },
+                  ...conversionClauses,
+                ],
               },
               { user_id: 1, aff_sub1: 1 },
             )
@@ -561,7 +570,10 @@ export class TransactionsService {
         ? this.withdrawModel
             .find(
               {
-                $and: [{ _id: { $in: withdrawalIds } }, ...withdrawalClauses],
+                $and: [
+                  { _id: mongoose.trusted({ $in: withdrawalIds }) },
+                  ...withdrawalClauses,
+                ],
               },
               { user_id: 1 },
             )
@@ -782,17 +794,17 @@ export class TransactionsService {
     ];
     if (buyerIds.length === 0) return people;
     const accounts = await this.myCashbackModel
-      .find({ buyerId: { $in: buyerIds } }, { buyerId: 1 })
+      .find({ buyerId: mongoose.trusted({ $in: buyerIds }) }, { buyerId: 1 })
       .lean()
       .exec();
     if (accounts.length === 0) return people;
     const owners = await this.userModel
       .find(
         {
-          'mycashback_linked_ids.0': { $exists: true },
-          mycashback_linked_ids: {
+          'mycashback_linked_ids.0': mongoose.trusted({ $exists: true }),
+          mycashback_linked_ids: mongoose.trusted({
             $in: accounts.map((account) => account._id),
-          },
+          }),
         },
         { mycashback_linked_ids: 1 },
       )
@@ -903,7 +915,7 @@ export class TransactionsService {
       result =
         (await model
           .findOneAndUpdate(
-            { _id: objectId, flagged: { $ne: true } },
+            { _id: objectId, flagged: mongoose.trusted({ $ne: true }) },
             mongoSetUpdate({ ...note, flag_source: ADMIN_FLAG_SOURCE }),
             after,
           )
@@ -1054,7 +1066,7 @@ export class TransactionsService {
     if (search) {
       const safeSearch = escapeRegexLiteral(search);
       filter.$or = [
-        { offer_name: { $regex: safeSearch, $options: 'i' } },
+        { offer_name: mongoose.trusted({ $regex: safeSearch, $options: 'i' }) },
         // #5303 review: part of an affiliate sub finds a row only when that
         // sub names no member (a guest click, a MyCashback buyer). A sub that
         // names one is found by the whole User ID alone, which is logged, so
@@ -1062,8 +1074,10 @@ export class TransactionsService {
         // member's rows unlogged.
         {
           $and: [
-            { aff_sub1: { $regex: safeSearch, $options: 'i' } },
-            { aff_sub1: { $not: AFF_SUB_NAMES_A_MEMBER } },
+            {
+              aff_sub1: mongoose.trusted({ $regex: safeSearch, $options: 'i' }),
+            },
+            { aff_sub1: mongoose.trusted({ $not: AFF_SUB_NAMES_A_MEMBER }) },
           ],
         },
         ...memberIdClauses(search, 'conversion'),
@@ -1086,8 +1100,10 @@ export class TransactionsService {
     if (search) {
       const safeSearch = escapeRegexLiteral(search);
       filter.$or = [
-        { account_name: { $regex: safeSearch, $options: 'i' } },
-        { bank_name: { $regex: safeSearch, $options: 'i' } },
+        {
+          account_name: mongoose.trusted({ $regex: safeSearch, $options: 'i' }),
+        },
+        { bank_name: mongoose.trusted({ $regex: safeSearch, $options: 'i' }) },
         ...memberIdClauses(search, 'withdrawal'),
       ];
     }

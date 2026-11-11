@@ -8,7 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Connection, Model, Types } from 'mongoose';
 import {
   WithdrawFeeCoupon,
   WithdrawFeeDiscountMode,
@@ -110,8 +110,8 @@ function couponListFilter(search?: string): Record<string, unknown> {
   if (search?.trim()) {
     const q = escapeRegexLiteral(search.trim().slice(0, 100));
     filter.$or = [
-      { code: { $regex: q, $options: 'i' } },
-      { name: { $regex: q, $options: 'i' } },
+      { code: mongoose.trusted({ $regex: q, $options: 'i' }) },
+      { name: mongoose.trusted({ $regex: q, $options: 'i' }) },
     ];
   }
   return filter;
@@ -220,7 +220,11 @@ export class WithdrawFeeCouponsService {
         ? []
         : ((await redemptionModel
             .find(
-              { coupon_id: { $in: coupons.map((coupon) => coupon._id) } },
+              {
+                coupon_id: mongoose.trusted({
+                  $in: coupons.map((coupon) => coupon._id),
+                }),
+              },
               'coupon_id withdraw_id discount_amount createdAt',
             )
             .lean()
@@ -231,7 +235,11 @@ export class WithdrawFeeCouponsService {
         ? []
         : ((await withdrawModel
             .find(
-              { _id: { $in: uses.map((use) => use.withdraw_id) } },
+              {
+                _id: mongoose.trusted({
+                  $in: uses.map((use) => use.withdraw_id),
+                }),
+              },
               'currency',
             )
             .lean()

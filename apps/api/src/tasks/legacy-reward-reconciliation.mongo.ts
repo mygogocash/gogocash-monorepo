@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Collection, Db, ObjectId } from 'mongodb';
 import {
   LegacyRewardBackfillOperation,
@@ -72,10 +73,10 @@ export class MongoLegacyRewardReconciliationStore implements LegacyRewardReconci
         .find({
           type: 'add',
           $or: [
-            { action: { $in: [...PURCHASE_CREDIT_ACTIONS] } },
+            { action: mongoose.trusted({ $in: [...PURCHASE_CREDIT_ACTIONS] }) },
             { action: 'referral' },
             { action: 'special_point_quest' },
-            { action: { $regex: '^reward_quest_social:' } },
+            { action: mongoose.trusted({ $regex: '^reward_quest_social:' }) },
           ],
         })
         .toArray(),
@@ -84,7 +85,7 @@ export class MongoLegacyRewardReconciliationStore implements LegacyRewardReconci
         .find({
           $or: [
             { offer_name: 'reward_conversion_quest' },
-            { conversion_id: { $exists: true } },
+            { conversion_id: mongoose.trusted({ $exists: true }) },
           ],
         })
         .toArray(),
@@ -142,7 +143,10 @@ export class MongoLegacyRewardReconciliationStore implements LegacyRewardReconci
 
     const accounts = await this.db
       .collection('usermycashbacks')
-      .find({ buyerId: { $in: buyerIds } }, { projection: { buyerId: 1 } })
+      .find(
+        { buyerId: mongoose.trusted({ $in: buyerIds }) },
+        { projection: { buyerId: 1 } },
+      )
       .toArray();
     if (accounts.length === 0) return [];
 
@@ -153,9 +157,13 @@ export class MongoLegacyRewardReconciliationStore implements LegacyRewardReconci
       .collection('users')
       .find(
         {
-          mycashback_linked_ids: { $in: accounts.map((doc) => doc._id) },
+          mycashback_linked_ids: mongoose.trusted({
+            $in: accounts.map((doc) => doc._id),
+          }),
           $or: [
-            { mycashback_link_released_at: { $exists: false } },
+            {
+              mycashback_link_released_at: mongoose.trusted({ $exists: false }),
+            },
             { mycashback_link_released_at: null },
           ],
         },
@@ -179,7 +187,7 @@ export class MongoLegacyRewardReconciliationStore implements LegacyRewardReconci
     for (const [field, expected] of Object.entries(operation.expected)) {
       filter[field] =
         expected === undefined
-          ? { $exists: false }
+          ? mongoose.trusted({ $exists: false })
           : mongoFieldValue(operation.collection, field, expected);
     }
     const set: Record<string, unknown> = {};

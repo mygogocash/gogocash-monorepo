@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   REAUTH_PROOF_TTL_MS,
@@ -111,8 +111,10 @@ export class ReauthProofService {
           user_id: new Types.ObjectId(input.userId),
           purpose: input.purpose,
           status: 'issued',
-          expires_at: { $gt: now },
-          ...(issuedAfter ? { issued_at: { $gte: issuedAfter } } : {}),
+          expires_at: mongoose.trusted({ $gt: now }),
+          ...(issuedAfter
+            ? { issued_at: mongoose.trusted({ $gte: issuedAfter }) }
+            : {}),
         },
         { $set: { status: 'consumed', consumed_at: now } },
         { returnDocument: 'after' },

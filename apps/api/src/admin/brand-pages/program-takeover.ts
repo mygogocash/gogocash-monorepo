@@ -32,7 +32,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { Brand, type BrandProgramOrder } from 'src/brand/schemas/brand.schema';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
@@ -274,7 +274,10 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
     if (!isLegacyCronEnabled()) return;
     try {
       const brands = (await this.brandModel
-        .find({ 'program_orders.0': { $exists: true } }, '_id')
+        .find(
+          { 'program_orders.0': mongoose.trusted({ $exists: true }) },
+          '_id',
+        )
         .lean()) as unknown as Array<{ _id: unknown }>;
       for (const brand of brands) await this.schedule(String(brand._id));
     } catch (error) {
@@ -348,7 +351,7 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
               'o.set_at': saved.set_at ?? null,
               'o.in_use_offer_id': known
                 ? (saved.in_use_offer_id ?? null)
-                : { $exists: false },
+                : mongoose.trusted({ $exists: false }),
             },
           ],
         },
@@ -449,7 +452,7 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
         .map((id) => new Types.ObjectId(id));
       if (offerIds.length) {
         const back = (await this.offerModel
-          .find({ _id: { $in: offerIds } }, 'brand_id')
+          .find({ _id: mongoose.trusted({ $in: offerIds }) }, 'brand_id')
           .lean()) as unknown as Array<{ brand_id?: unknown }>;
         for (const offer of back) {
           if (offer.brand_id) ids.add(String(offer.brand_id));

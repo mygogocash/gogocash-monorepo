@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, Types } from 'mongoose';
 import {
   mongoCaseInsensitiveRegex,
   mongoFilter,
@@ -91,7 +91,7 @@ export class SubscriptionsService {
       this.subscriptionModel
         .aggregate([
           ...(scope ? [{ $match: scope }] : []),
-          { $group: { _id: '$status', count: { $sum: 1 } } },
+          { $group: { _id: '$status', count: mongoose.trusted({ $sum: 1 }) } },
         ])
         .exec(),
       this.subscriptionModel
@@ -109,7 +109,7 @@ export class SubscriptionsService {
           {
             $group: {
               _id: null,
-              total_revenue: { $sum: '$plan.price' },
+              total_revenue: mongoose.trusted({ $sum: '$plan.price' }),
             },
           },
         ])
@@ -146,7 +146,9 @@ export class SubscriptionsService {
         await this.subscriptionModel
           .aggregate([
             { $match: { status: 'active', ...scope } },
-            { $group: { _id: '$plan_id', count: { $sum: 1 } } },
+            {
+              $group: { _id: '$plan_id', count: mongoose.trusted({ $sum: 1 }) },
+            },
           ])
           .exec();
       // A plan stored once as an ObjectId and once as text groups twice, so
@@ -174,7 +176,9 @@ export class SubscriptionsService {
   ): Promise<{ user_id: { $in: unknown[] } } | null> {
     if (isHqCountrySet(access.countrySet)) return null;
     return {
-      user_id: { $in: await this.holdersWhere(subscriptions, {}, access) },
+      user_id: mongoose.trusted({
+        $in: await this.holdersWhere(subscriptions, {}, access),
+      }),
     };
   }
 
@@ -224,7 +228,7 @@ export class SubscriptionsService {
       .find(
         mongoFilter(
           mergeMarketScope(
-            { ...members, _id: { $in: holderIds } },
+            { ...members, _id: mongoose.trusted({ $in: holderIds }) },
             access.countrySet,
           ),
         ),
@@ -437,7 +441,9 @@ export class SubscriptionsService {
       if (!OBJECT_ID_HEX.test(query.userId)) {
         throw new BadRequestException('The user id you provided is not valid.');
       }
-      filter.user_id = { $in: storedForms(new Types.ObjectId(query.userId)) };
+      filter.user_id = mongoose.trusted({
+        $in: storedForms(new Types.ObjectId(query.userId)),
+      });
     }
 
     const needsUserScope =
@@ -448,9 +454,9 @@ export class SubscriptionsService {
         const searchRegex = mongoCaseInsensitiveRegex(query.search);
         userMatch.$or = [{ email: searchRegex }, { username: searchRegex }];
       }
-      filter.user_id = {
+      filter.user_id = mongoose.trusted({
         $in: await this.holdersWhere(filter, userMatch, access),
-      };
+      });
     }
 
     const [subscriptions, total] = await Promise.all([

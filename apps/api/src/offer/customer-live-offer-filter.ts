@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { countryEligibilityClause } from 'src/utils/country';
 
 import { CASHBACK_ALLOWED_CLAUSE } from './cashback-allowed';
@@ -9,11 +10,11 @@ import { CASHBACK_ALLOWED_CLAUSE } from './cashback-allowed';
  */
 export function customerLiveOfferClauses() {
   return {
-    disabled: { $ne: true },
+    disabled: mongoose.trusted({ $ne: true }),
     // Hide pending/rejected offers from the customer app. Legacy Involve docs
     // default to `status: 'approved'` via the Offer schema, so they remain visible.
-    status: { $nin: ['pending_review', 'rejected'] },
-    partner_availability: { $ne: 'unavailable' },
+    status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
+    partner_availability: mongoose.trusted({ $ne: 'unavailable' }),
     // #2874: the partner does not allow cashback on this programme.
     ...CASHBACK_ALLOWED_CLAUSE,
   };

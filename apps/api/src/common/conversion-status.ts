@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * The single canonical approved state for an affiliate conversion.
  *
@@ -61,7 +62,7 @@ const STORED_APPROVED_CONVERSION_STATUSES = ['approved', 'paid'] as const;
 export function approvedConversionStatusMongoMatch(): {
   $in: string[];
 } {
-  return { $in: [...STORED_APPROVED_CONVERSION_STATUSES] };
+  return mongoose.trusted({ $in: [...STORED_APPROVED_CONVERSION_STATUSES] });
 }
 
 /**
@@ -105,11 +106,11 @@ export function approvedConversionStatusMongoMatchUserScoped(): {
 export function anomalousApprovedConversionStatusMongoMatch(): {
   $in: RegExp[];
 } {
-  return {
+  return mongoose.trusted({
     $in: STORED_APPROVED_CONVERSION_STATUSES.map(
       (spelling) => new RegExp(`^\\s*${spelling}\\s*$`, 'i'),
     ),
-  };
+  });
 }
 
 /**

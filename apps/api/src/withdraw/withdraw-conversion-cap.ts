@@ -25,6 +25,7 @@
 // edit cannot re-price it. A purchase without them keeps the formula above,
 // uncut, so nothing already earned moves.
 
+import mongoose from 'mongoose';
 import { cutMoney2 } from './cut-money';
 
 /** #955 / PR #960 merge — Max cap first shown on customer shop detail. */
@@ -126,15 +127,16 @@ export function effectiveMaxCap(args: {
  * withdraw-conversion-cap.mongo.spec.ts.
  */
 export function conversionCapTimeExpression(): Record<string, unknown> {
-  const asDate = (field: string) => ({
-    $convert: { input: field, to: 'date', onError: null, onNull: null },
-  });
-  return {
+  const asDate = (field: string) =>
+    mongoose.trusted({
+      $convert: { input: field, to: 'date', onError: null, onNull: null },
+    });
+  return mongoose.trusted({
     $ifNull: [
       asDate('$datetime_conversion'),
       { $ifNull: [asDate('$createdAt'), '$$NOW'] },
     ],
-  };
+  });
 }
 
 export function cappedConversionNet(

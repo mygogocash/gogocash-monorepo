@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   COMPILED_COUNTRY_CODES,
   isMarketLaunched,
@@ -117,5 +118,7 @@ export function parseMarketListFilter(value: unknown): Market | undefined {
 export function marketListFilterMatch(
   market: Market,
 ): Market | { $in: (Market | null)[] } {
-  return market === DEFAULT_MARKET ? { $in: [DEFAULT_MARKET, null] } : market;
+  return market === DEFAULT_MARKET
+    ? mongoose.trusted({ $in: [DEFAULT_MARKET, null] })
+    : market;
 }

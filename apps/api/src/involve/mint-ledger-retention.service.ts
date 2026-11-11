@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { tapOrderStateForStatus } from 'src/tracking-tap/tap-retention';
@@ -123,10 +123,10 @@ export class MintLedgerRetentionService {
       .find(
         {
           status: 'committed',
-          expires_at: {
+          expires_at: mongoose.trusted({
             $gt: now,
             $lte: new Date(now.getTime() + MINT_LEDGER_RETENTION_WINDOW_MS),
-          },
+          }),
         },
         { _id: 1, user_id: 1, offer_id: 1, created_at: 1, expires_at: 1 },
       )
@@ -162,7 +162,7 @@ export class MintLedgerRetentionService {
     // their rows expire on the deadline they already have.
     const liveMembers = (await this.users
       .find({
-        _id: { $in: uniqueMembers(rows) },
+        _id: mongoose.trusted({ $in: uniqueMembers(rows) }),
         anonymized_at: null,
         deletion_requested_at: null,
       })
@@ -181,8 +181,8 @@ export class MintLedgerRetentionService {
     const offerIds = [...new Set(kept.map((row) => row.offer_id))];
     const cards = (await this.offers
       .find({
-        source: { $in: ['involve', null] },
-        offer_id: { $in: offerIds },
+        source: mongoose.trusted({ $in: ['involve', null] }),
+        offer_id: mongoose.trusted({ $in: offerIds }),
       })
       .select({
         offer_id: 1,
@@ -209,12 +209,12 @@ export class MintLedgerRetentionService {
     const orders = (await this.conversions
       .find(
         {
-          user_id: { $in: uniqueMembers(kept) },
-          offer_id: { $in: [...orderOfferIds] },
-          source: { $nin: OTHER_NETWORKS },
-          datetime_conversion: {
+          user_id: mongoose.trusted({ $in: uniqueMembers(kept) }),
+          offer_id: mongoose.trusted({ $in: [...orderOfferIds] }),
+          source: mongoose.trusted({ $nin: OTHER_NETWORKS }),
+          datetime_conversion: mongoose.trusted({
             $gte: new Date(Math.min(...madeTimes) - CLOCK_SKEW_MS),
-          },
+          }),
         },
         {
           user_id: 1,
@@ -298,7 +298,7 @@ export class MintLedgerRetentionService {
           {
             _id: row._id,
             status: 'committed',
-            expires_at: { $gt: new Date() },
+            expires_at: mongoose.trusted({ $gt: new Date() }),
           },
           { $max: { expires_at: next } },
         );
@@ -330,8 +330,8 @@ export class MintLedgerRetentionService {
       .find(
         {
           status: 'committed',
-          user_id: { $in: uniqueMembers(kept) },
-          offer_id: { $in: [...relinkedIds] },
+          user_id: mongoose.trusted({ $in: uniqueMembers(kept) }),
+          offer_id: mongoose.trusted({ $in: [...relinkedIds] }),
         },
         { user_id: 1, offer_id: 1, merchant_id: 1, created_at: 1 },
       )

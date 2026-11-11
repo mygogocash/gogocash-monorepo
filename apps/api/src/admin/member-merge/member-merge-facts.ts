@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import {
   ADMIN_V2_MEMBER_MERGE_ENTITLEMENT_ID,
@@ -44,7 +44,7 @@ export const MEMBER_MERGE_SCOPE_PROJECTION = { _id: 1, market: 1 } as const;
 export function memberMergeIdForms(id: Types.ObjectId): {
   $in: [Types.ObjectId, string];
 } {
-  return { $in: [id, id.toHexString()] };
+  return mongoose.trusted({ $in: [id, id.toHexString()] });
 }
 
 /**

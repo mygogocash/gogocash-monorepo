@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import {
   classifyRejectionReason,
@@ -207,15 +207,15 @@ export class RejectionReasonService {
     await this.unmappedModel.updateOne(
       {
         note_key: input.noteKey,
-        example_conversion_ids: { $ne: conversionId },
+        example_conversion_ids: mongoose.trusted({ $ne: conversionId }),
       },
       {
         $inc: { sightings: 1 },
         $push: {
-          example_conversion_ids: {
+          example_conversion_ids: mongoose.trusted({
             $each: [conversionId],
             $slice: -EXAMPLE_CONVERSION_LIMIT,
-          },
+          }),
         },
       },
     );
@@ -261,7 +261,7 @@ export class RejectionReasonService {
 
     const keys = maps.map((row) => String(row.note_key));
     const closed = await this.unmappedModel
-      .find({ note_key: { $in: keys } })
+      .find({ note_key: mongoose.trusted({ $in: keys }) })
       .lean()
       .exec();
     const byKey = new Map<

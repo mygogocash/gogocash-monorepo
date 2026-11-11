@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { digestOf } from './occurrence-digest';
@@ -53,7 +53,10 @@ export class OfferPendingReviewAlertService {
   }> {
     try {
       const rows = (await this.offerModel
-        .find({ status: 'pending_review', ops_alerted_at: { $exists: false } })
+        .find({
+          status: 'pending_review',
+          ops_alerted_at: mongoose.trusted({ $exists: false }),
+        })
         .select({ _id: 1, offer_name: 1, offer_name_display: 1 })
         .sort({ createdAt: -1 })
         .limit(MAX_BATCH)
@@ -108,7 +111,7 @@ export class OfferPendingReviewAlertService {
       }
 
       await this.offerModel.updateMany(
-        { _id: { $in: rows.map((row) => row._id) } },
+        { _id: mongoose.trusted({ $in: rows.map((row) => row._id) }) },
         { $set: { ops_alerted_at: new Date() } },
       );
 

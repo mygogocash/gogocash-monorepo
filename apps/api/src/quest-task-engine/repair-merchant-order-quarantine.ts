@@ -21,6 +21,7 @@
  * The receipt carries quarantine ids, provider conversion ids, merchant ids and
  * counts only: never an order number, a product name or a member.
  */
+import mongoose from 'mongoose';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 
 import {
@@ -149,7 +150,10 @@ async function currentConversion(
   // Pre-provider-identity Involve rows carry only the raw conversion id.
   return reader.findOne({
     conversion_id: payload.conversion_id,
-    $or: [{ source: 'involve' }, { source: { $exists: false } }],
+    $or: [
+      { source: 'involve' },
+      { source: mongoose.trusted({ $exists: false }) },
+    ],
   });
 }
 

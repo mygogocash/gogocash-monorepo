@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Logger } from '@nestjs/common';
 import type { ClientSession } from 'mongoose';
 
@@ -113,8 +114,8 @@ export function programHasCap(row: Record<string, unknown>): boolean {
 
 /** The compare-and-set's filter: neither cap is a number above 0. */
 const PROGRAM_HAS_NO_CAP_FILTER = {
-  max_cap: { $not: { $gt: 0 } },
-  upsize_max_cap: { $not: { $gt: 0 } },
+  max_cap: mongoose.trusted({ $not: { $gt: 0 } }),
+  upsize_max_cap: mongoose.trusted({ $not: { $gt: 0 } }),
 } as const;
 
 /** A partner write that would move a stored program across THB and other. */
@@ -415,7 +416,10 @@ async function recordCapCurrency(
   options: Record<string, unknown>,
 ): Promise<boolean> {
   const written = await offers.updateOne(
-    { _id: before._id, [CAP_CURRENCY_FIELD]: { $in: [null] } },
+    {
+      _id: before._id,
+      [CAP_CURRENCY_FIELD]: mongoose.trusted({ $in: [null] }),
+    },
     { $set: { [CAP_CURRENCY_FIELD]: change.capCurrency } },
     options,
   );
@@ -552,7 +556,9 @@ export async function capCurrencyMismatchFor(
     .find(
       {
         offer_id: offerId,
-        source: { $in: source === 'involve' ? ['involve', null] : [source] },
+        source: mongoose.trusted({
+          $in: source === 'involve' ? ['involve', null] : [source],
+        }),
       },
       { currency: 1, cap_currency: 1, max_cap: 1, upsize_max_cap: 1 },
     )
@@ -651,7 +657,9 @@ function heldMarks(offers: CapCurrencyWriter, now: Date) {
       const written = await offers.updateOne(
         {
           ...recordOf(entry),
-          [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: { $in: [null] },
+          [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: mongoose.trusted({
+            $in: [null],
+          }),
         },
         { $set: { [`${PARTNER_CURRENCY_HELD_FIELD}.${mark}`]: now } },
       );

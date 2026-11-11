@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { escapeRegexLiteral } from './escape-regex';
 
@@ -20,7 +20,10 @@ export function mongoCaseInsensitiveRegex(value: string): {
   $regex: string;
   $options: 'i';
 } {
-  return { $regex: escapeRegexLiteral(value.trim()), $options: 'i' };
+  return mongoose.trusted({
+    $regex: escapeRegexLiteral(value.trim()),
+    $options: 'i',
+  });
 }
 
 export function requireOneOf<T extends string>(
@@ -81,7 +84,7 @@ export function escapeJsStringLiteral(value: string): string {
 export function mongoIn<T extends string | number | Types.ObjectId>(
   values: readonly T[],
 ): { $in: readonly T[] } {
-  return { $in: values };
+  return mongoose.trusted({ $in: values });
 }
 
 /**
@@ -107,7 +110,37 @@ export function mongoNumberOrTextIn(value: string): {
 export function mongoEq<T extends string | number | boolean | Types.ObjectId>(
   value: T,
 ): { $eq: T } {
-  return { $eq: value };
+  return mongoose.trusted({ $eq: value });
+}
+
+const MONGOOSE_TRUSTED_MARK = 'mongoose#trustedSymbol';
+
+function mongooseTrustedMark(value: object): symbol | undefined {
+  return Object.getOwnPropertySymbols(value).find(
+    (symbol) => symbol.description === MONGOOSE_TRUSTED_MARK,
+  );
+}
+
+/**
+ * Leave an operator-only object alone under connection `sanitizeFilter`.
+ * Every own key must start with `$`. A mixed object, an empty object, an
+ * array, or a scalar is returned unmarked so user fields are never trusted.
+ * `mongoose.trusted` writes an enumerable symbol, so object spread copies the
+ * mark. A spread that adds a non-`$` key would keep that mixed object trusted
+ * and skip sanitizing; this strips the mark in that case. Call this on the
+ * object that reaches the filter.
+ */
+export function trustMongoOperators<T>(value: T): T {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  const keys = Object.keys(value);
+  if (keys.length === 0 || keys.some((key) => !key.startsWith('$'))) {
+    const mark = mongooseTrustedMark(value);
+    if (mark) delete (value as Record<symbol, unknown>)[mark];
+    return value;
+  }
+  return mongoose.trusted(value);
 }
 
 /**
@@ -130,5 +163,5 @@ export function mongoUpdate<T>(update: T): T {
 export function mongoSetUpdate<T extends Record<string, unknown>>(
   fields: T,
 ): { $set: T } {
-  return { $set: fields };
+  return mongoose.trusted({ $set: fields });
 }

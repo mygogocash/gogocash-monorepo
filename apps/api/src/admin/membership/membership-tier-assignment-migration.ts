@@ -12,7 +12,7 @@ export const MEMBERSHIP_TIER_ASSIGNMENT_APPLY_CONFIRMATION =
   'APPLY_ISSUE_353_MEMBERSHIP_TIER_ASSIGNMENT_BOUNDARY';
 
 export const MEMBERSHIP_TIER_ASSIGNMENT_MISSING_FILTER = Object.freeze({
-  tier_assignment_started_at: { $exists: false },
+  tier_assignment_started_at: mongoose.trusted({ $exists: false }),
 });
 
 type Target = 'development' | 'staging' | 'production';
@@ -272,7 +272,7 @@ function defaultRuntime(): MembershipTierAssignmentMigrationRuntime {
               MEMBERSHIP_TIER_ASSIGNMENT_MISSING_FILTER,
             ),
             membershipModel.countDocuments({
-              tier_assignment_started_at: { $type: 'date' },
+              tier_assignment_started_at: mongoose.trusted({ $type: 'date' }),
             }),
           ]);
           return {

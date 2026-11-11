@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 
 import { sameCategoryNameFilter } from './category-terms';
@@ -14,13 +15,13 @@ export function offerCategoryClause(category: string) {
   const safeCategory = escapeRegexLiteral(category);
   return {
     $or: [
-      { categories: { $regex: safeCategory, $options: 'i' } },
+      { categories: mongoose.trusted({ $regex: safeCategory, $options: 'i' }) },
       {
         'offer_display_tags.brand_category_enabled': true,
-        'offer_display_tags.brand_category_label': {
+        'offer_display_tags.brand_category_label': mongoose.trusted({
           $regex: safeCategory,
           $options: 'i',
-        },
+        }),
       },
     ],
   };
@@ -62,11 +63,13 @@ export function termsBrandsOfCategoryFilter(category: {
         $or: [
           { policy_category_id: category.id },
           {
-            policy_category_id: { $in: [null, ''] },
+            policy_category_id: mongoose.trusted({ $in: [null, ''] }),
             $or: [
               { 'offer_display_tags.brand_category_label': sameName },
               {
-                'offer_display_tags.brand_category_label': { $not: /\S/ },
+                'offer_display_tags.brand_category_label': mongoose.trusted({
+                  $not: /\S/,
+                }),
                 categories: sameName,
               },
             ],

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
 import { cutMoneyToMinor } from 'src/withdraw/cut-money';
@@ -181,7 +181,7 @@ export class SponsorAttributionService {
         type: 'click',
         user_id_internal: userId,
         billable_reason: 'click',
-        occurred_at: { $lte: conversionAt },
+        occurred_at: mongoose.trusted({ $lte: conversionAt }),
       })
       .sort({ occurred_at: -1 })
       .lean()

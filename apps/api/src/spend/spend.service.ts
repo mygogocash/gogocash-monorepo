@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
@@ -289,7 +289,7 @@ export class SpendService {
     const txs = await this.txModel
       .find({
         user_id: userOid,
-        occurred_on: { $gte: start, $lte: end },
+        occurred_on: mongoose.trusted({ $gte: start, $lte: end }),
       })
       .lean();
     const expense = txs
@@ -334,7 +334,9 @@ export class SpendService {
       (id) => new Types.ObjectId(id),
     );
     const categories = categoryIds.length
-      ? await this.categoryModel.find({ _id: { $in: categoryIds } }).lean()
+      ? await this.categoryModel
+          .find({ _id: mongoose.trusted({ $in: categoryIds }) })
+          .lean()
       : [];
     const nameById = new Map(
       categories.map((cat) => [String(cat._id), cat.name]),
@@ -423,7 +425,7 @@ export class SpendService {
     const txs = await this.txModel
       .find({
         user_id: userOid,
-        occurred_on: { $gte: start, $lte: end },
+        occurred_on: mongoose.trusted({ $gte: start, $lte: end }),
       })
       .sort({ occurred_on: -1, _id: -1 })
       .limit(200)
@@ -432,7 +434,9 @@ export class SpendService {
     const categories = categoryIds.length
       ? await this.categoryModel
           .find({
-            _id: { $in: categoryIds.map((id) => new Types.ObjectId(id)) },
+            _id: mongoose.trusted({
+              $in: categoryIds.map((id) => new Types.ObjectId(id)),
+            }),
           })
           .lean()
       : [];
@@ -460,7 +464,11 @@ export class SpendService {
     ].filter((id) => Types.ObjectId.isValid(id));
     const wallets = walletIds.length
       ? await this.walletModel
-          .find({ _id: { $in: walletIds.map((id) => new Types.ObjectId(id)) } })
+          .find({
+            _id: mongoose.trusted({
+              $in: walletIds.map((id) => new Types.ObjectId(id)),
+            }),
+          })
           .lean()
       : [];
     const walletById = new Map(
@@ -613,7 +621,7 @@ export class SpendService {
         user_id: userOid,
         occurred_on: occurredOn,
         amount_minor: amountMinor,
-        source: { $ne: 'autolog' },
+        source: mongoose.trusted({ $ne: 'autolog' }),
       })
       .lean();
     const needle = normalizeMerchant(merchant);

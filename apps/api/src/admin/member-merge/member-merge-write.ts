@@ -8,7 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { ClientSession, Connection, Model } from 'mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import {
   ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE,
@@ -466,7 +466,7 @@ async function releaseReplay(
   closedId: Types.ObjectId,
 ): Promise<void> {
   const rows = (await deps.userModel
-    .find({ _id: { $in: [keptId, closedId] } })
+    .find({ _id: mongoose.trusted({ $in: [keptId, closedId] }) })
     .select({ _id: 1, market: 1 })
     .lean()
     .exec()) as unknown as { _id: unknown; market?: unknown }[];
@@ -775,7 +775,7 @@ async function mergedIntoFacts(
     return { userId: '', name: ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME };
   }
   const [row] = (await deps.userModel
-    .find({ _id: { $in: [pointer.keptId] } })
+    .find({ _id: mongoose.trusted({ $in: [pointer.keptId] }) })
     .select({ _id: 1, username: 1, anonymized_at: 1, market: 1 })
     .session(session)
     .lean()

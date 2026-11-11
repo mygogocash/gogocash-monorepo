@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
@@ -323,7 +323,10 @@ export class ShopOrdersWatchService {
     const taps = this.offerModel.db.collection(TRACKING_TAPS_COLLECTION);
     try {
       const older = await taps.findOne(
-        { result: 'success', occurred_at: { $lt: windows.baselineStart } },
+        {
+          result: 'success',
+          occurred_at: mongoose.trusted({ $lt: windows.baselineStart }),
+        },
         {
           projection: { _id: 1 },
           hint: TRACKING_TAP_RESULT_TIME_INDEX,
@@ -337,17 +340,17 @@ export class ShopOrdersWatchService {
             {
               $match: {
                 result: 'success',
-                occurred_at: {
+                occurred_at: mongoose.trusted({
                   $gte: windows.baselineStart,
                   $lt: windows.recentEnd,
-                },
-                offer_id: { $type: 'number' },
+                }),
+                offer_id: mongoose.trusted({ $type: 'number' }),
               },
             },
             {
               $group: {
                 _id: { source: '$partner', offer_id: '$offer_id' },
-                baseline: {
+                baseline: mongoose.trusted({
                   $sum: {
                     $cond: [
                       { $lt: ['$occurred_at', windows.recentStart] },
@@ -355,8 +358,8 @@ export class ShopOrdersWatchService {
                       0,
                     ],
                   },
-                },
-                recent: {
+                }),
+                recent: mongoose.trusted({
                   $sum: {
                     $cond: [
                       { $gte: ['$occurred_at', windows.recentStart] },
@@ -364,7 +367,7 @@ export class ShopOrdersWatchService {
                       0,
                     ],
                   },
-                },
+                }),
               },
             },
           ],
@@ -399,11 +402,11 @@ export class ShopOrdersWatchService {
         {
           $match: {
             ...notASyntheticPayoutFilter,
-            datetime_conversion: {
+            datetime_conversion: mongoose.trusted({
               $gte: windows.baselineStart,
               $lt: windows.recentEnd,
-            },
-            offer_id: { $type: 'number' },
+            }),
+            offer_id: mongoose.trusted({ $type: 'number' }),
           },
         },
         {
@@ -414,7 +417,7 @@ export class ShopOrdersWatchService {
               catalog_offer_source: '$catalog_offer_source',
               catalog_offer_id: '$catalog_offer_id',
             },
-            baseline: {
+            baseline: mongoose.trusted({
               $sum: {
                 $cond: [
                   { $lt: ['$datetime_conversion', windows.recentStart] },
@@ -422,8 +425,8 @@ export class ShopOrdersWatchService {
                   0,
                 ],
               },
-            },
-            recent: {
+            }),
+            recent: mongoose.trusted({
               $sum: {
                 $cond: [
                   { $gte: ['$datetime_conversion', windows.recentStart] },
@@ -431,8 +434,8 @@ export class ShopOrdersWatchService {
                   0,
                 ],
               },
-            },
-            offer_name: { $max: '$offer_name' },
+            }),
+            offer_name: mongoose.trusted({ $max: '$offer_name' }),
           },
         },
       ])
@@ -466,7 +469,7 @@ export class ShopOrdersWatchService {
     const names = new Map<string, string>();
     if (ids.length === 0) return names;
     const offers = (await this.offerModel
-      .find({ offer_id: { $in: ids } })
+      .find({ offer_id: mongoose.trusted({ $in: ids }) })
       .select('offer_id source offer_name offer_name_display')
       .lean()
       .maxTimeMS(TAP_READ_MAX_MS)

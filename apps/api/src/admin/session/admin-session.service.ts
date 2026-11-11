@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { AdminRefreshChain } from './schemas/admin-refresh-chain.schema';
@@ -361,7 +361,7 @@ export class AdminSessionService {
         ? {
             $or: [
               { session_version: 0 },
-              { session_version: { $exists: false } },
+              { session_version: mongoose.trusted({ $exists: false }) },
             ],
           }
         : { session_version: presentedVersion };
@@ -537,7 +537,9 @@ export class AdminSessionService {
       chainId,
       chainPersisted: true,
     });
-    const currentMatches = { $eq: ['$current_jti', presentedJti] };
+    const currentMatches = mongoose.trusted({
+      $eq: ['$current_jti', presentedJti],
+    });
     const revokedAt = new Date();
 
     try {
@@ -552,19 +554,19 @@ export class AdminSessionService {
           [
             {
               $set: {
-                current_jti: {
+                current_jti: mongoose.trusted({
                   $cond: [currentMatches, tokens.jti, '$current_jti'],
-                },
-                expires_at: {
+                }),
+                expires_at: mongoose.trusted({
                   $cond: [
                     currentMatches,
                     this.refreshExpiry(tokens.refreshTtlSeconds),
                     '$expires_at',
                   ],
-                },
-                revoked_at: {
+                }),
+                revoked_at: mongoose.trusted({
                   $cond: [currentMatches, '$revoked_at', revokedAt],
-                },
+                }),
               },
             },
           ],

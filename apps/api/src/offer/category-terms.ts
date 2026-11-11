@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 
 /**
@@ -73,10 +74,10 @@ export function sameCategoryNameFilter(name: string): {
   $regex: string;
   $options: 'i';
 } {
-  return {
+  return mongoose.trusted({
     $regex: `^\\s*${escapeRegexLiteral(name.trim())}\\s*$`,
     $options: 'i',
-  };
+  });
 }
 
 /** The stored terms block of a category's policy (`Policy.terms`). */

@@ -6,7 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, Types } from 'mongoose';
 import {
   CONVERSION_ORDER_NUMBER_KEYS_FIELD,
   Conversion,
@@ -208,7 +208,7 @@ function mintSourceFilter(source: string): Record<string, unknown> | null {
     return {
       $or: [
         { source: 'involve' },
-        { source: { $exists: false } },
+        { source: mongoose.trusted({ $exists: false }) },
         { source: XTRA_CLICK_SOURCE },
       ],
     };
@@ -286,9 +286,9 @@ function releaseWriteGuard(
   return {
     conversion_status: QUARANTINE_STATUS,
     flag_reason: stored.flag_reason,
-    [HOLD_RELEASE_FIELD]: { $exists: false },
+    [HOLD_RELEASE_FIELD]: mongoose.trusted({ $exists: false }),
     'raw.original_conversion_status': originalStatus,
-    ingest_fx_pending: { $ne: true },
+    ingest_fx_pending: mongoose.trusted({ $ne: true }),
     ...unchangedMoneyFilter(stored),
   };
 }
@@ -309,9 +309,9 @@ function claimAttachWriteGuard(
     conversion_status: QUARANTINE_STATUS,
     flag_reason: UNATTRIBUTED_LINK_REASON,
     'raw.original_conversion_status': originalStatus,
-    'raw.original_flag_reason': { $exists: false },
-    ingest_fx_pending: { $ne: true },
-    add_point: { $ne: true },
+    'raw.original_flag_reason': mongoose.trusted({ $exists: false }),
+    ingest_fx_pending: mongoose.trusted({ $ne: true }),
+    add_point: mongoose.trusted({ $ne: true }),
     ...unchangedMoneyFilter(stored),
   };
 }
@@ -1371,7 +1371,10 @@ export class ConversionIngestService {
     }
 
     const legacy = await this.offerModel
-      .findOne({ offer_id: offerId, source: { $exists: false } })
+      .findOne({
+        offer_id: offerId,
+        source: mongoose.trusted({ $exists: false }),
+      })
       .select('merchant_id')
       .lean();
     return legacy?.merchant_id ?? 0;
@@ -1468,7 +1471,7 @@ export class ConversionIngestService {
   ): Promise<{ offer_id: number; merchant_id: number } | null> {
     const catalog = await this.offerModel
       .findOne({
-        source: { $in: ['involve', null] },
+        source: mongoose.trusted({ $in: ['involve', null] }),
         $or: [
           { provider_offer_id: offerId },
           { provider_merchant_id: offerId },
@@ -1837,11 +1840,11 @@ export class ConversionIngestService {
     const derived = networkConversionId(source, providerConversionId);
     const stored = await this.conversionModel
       .findOne({
-        conversion_id: {
+        conversion_id: mongoose.trusted({
           $in: isLegacyIdNetwork(source)
             ? [derived, legacyNetworkConversionId(source, providerConversionId)]
             : [derived],
-        },
+        }),
         source,
         provider_conversion_id: providerConversionId,
       } as never)
@@ -1882,7 +1885,10 @@ export class ConversionIngestService {
     return this.conversionModel
       .findOne({
         conversion_id: payload.conversion_id,
-        source: source === 'involve' ? { $in: ['involve', null] } : source,
+        source:
+          source === 'involve'
+            ? mongoose.trusted({ $in: ['involve', null] })
+            : source,
         ...providerConversionId,
       } as never)
       .select(
@@ -2505,7 +2511,7 @@ export class ConversionIngestService {
         user_id: userId,
         source: MANUAL_OFFER_ACTIVATION_SOURCE,
         provider_offer_id: providerOfferId,
-        expires_at: { $gt: new Date() },
+        expires_at: mongoose.trusted({ $gt: new Date() }),
       })
       .lean<ManualOfferActivationIdentity | null>();
     const policy = activation
@@ -3543,11 +3549,16 @@ export class ConversionIngestService {
     const involve = partner.network === 'involve';
     const identity = {
       conversion_id: stored.conversion_id,
-      source: involve ? { $in: ['involve', null] } : partner.network,
-      conversion_status: { $ne: QUARANTINE_STATUS },
+      source: involve
+        ? mongoose.trusted({ $in: ['involve', null] })
+        : partner.network,
+      conversion_status: mongoose.trusted({ $ne: QUARANTINE_STATUS }),
     };
     await this.conversionModel.updateOne(
-      { ...identity, partner_status: { $ne: partner.word } } as never,
+      {
+        ...identity,
+        partner_status: mongoose.trusted({ $ne: partner.word }),
+      } as never,
       { $set: { partner_status: partner.word } },
     );
     if (involve && partner.word === 'paid') {
@@ -3582,11 +3593,13 @@ export class ConversionIngestService {
         conversion_id: stored.conversion_id,
         source:
           partner.network === 'involve'
-            ? { $in: ['involve', null] }
+            ? mongoose.trusted({ $in: ['involve', null] })
             : partner.network,
         conversion_status: approvedConversionStatusMongoMatch(),
         partner_approved_at: null,
-        ...(firstStoredFrom ? { createdAt: { $gte: firstStoredFrom } } : {}),
+        ...(firstStoredFrom
+          ? { createdAt: mongoose.trusted({ $gte: firstStoredFrom }) }
+          : {}),
       } as never,
       { $set: { partner_approved_at: new Date() } },
     );
@@ -4299,7 +4312,10 @@ export class ConversionIngestService {
     const existing = await this.conversionModel
       .findOne({
         conversion_id: payload.conversion_id,
-        $or: [{ source: 'involve' }, { source: { $exists: false } }],
+        $or: [
+          { source: 'involve' },
+          { source: mongoose.trusted({ $exists: false }) },
+        ],
       })
       .select(
         'offer_id merchant_id user_id aff_sub1 activation_event_id attribution_source catalog_offer_id catalog_offer_source catalog_max_cap catalog_currency catalog_policy_version',
@@ -4729,8 +4745,10 @@ export class ConversionIngestService {
       {
         conversion_id: conversionId,
         conversion_status: QUARANTINE_STATUS,
-        flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-        [HOLD_RELEASE_FIELD]: { $exists: false },
+        flag_reason: mongoose.trusted({
+          $in: [...RELEASABLE_QUARANTINE_REASONS],
+        }),
+        [HOLD_RELEASE_FIELD]: mongoose.trusted({ $exists: false }),
         ...NOT_KEPT_FILTER,
       } as never,
       {
@@ -4782,17 +4800,19 @@ export class ConversionIngestService {
     const openHold = {
       conversion_id: conversionId,
       conversion_status: QUARANTINE_STATUS,
-      flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-      [HOLD_RELEASE_FIELD]: { $exists: false },
+      flag_reason: mongoose.trusted({
+        $in: [...RELEASABLE_QUARANTINE_REASONS],
+      }),
+      [HOLD_RELEASE_FIELD]: mongoose.trusted({ $exists: false }),
     };
     const write = change.legacy
       ? {
           filter: {
             ...openHold,
-            [HOLD_KEEP_FIELD]: { $exists: false },
-            'raw.hold_kept_at': { $exists: true },
+            [HOLD_KEEP_FIELD]: mongoose.trusted({ $exists: false }),
+            'raw.hold_kept_at': mongoose.trusted({ $exists: true }),
           },
-          update: {
+          update: mongoose.trusted({
             $set: {
               [HOLD_KEEP_FIELD]: {
                 ...change.legacy,
@@ -4800,21 +4820,23 @@ export class ConversionIngestService {
                 version: 1,
               },
             },
-          },
+          }),
         }
       : {
           filter: {
             ...openHold,
-            [HOLD_KEEP_FIELD]: { $type: 'object' },
+            [HOLD_KEEP_FIELD]: mongoose.trusted({ $type: 'object' }),
             [`${HOLD_KEEP_FIELD}.version`]:
-              change.version === 0 ? { $exists: false } : change.version,
+              change.version === 0
+                ? mongoose.trusted({ $exists: false })
+                : change.version,
           },
-          update: {
+          update: mongoose.trusted({
             $set: {
               [`${HOLD_KEEP_FIELD}.note_change`]: noteChange,
               [`${HOLD_KEEP_FIELD}.version`]: change.version + 1,
             },
-          },
+          }),
         };
     const result = await this.conversionModel.updateOne(
       write.filter as never,
@@ -5129,7 +5151,7 @@ export class ConversionIngestService {
     return (await this.conversionModel
       .findOne({
         conversion_id: conversionId,
-        source: { $in: ['involve', null] },
+        source: mongoose.trusted({ $in: ['involve', null] }),
       } as never)
       .lean()) as unknown as Record<string, unknown> | null;
   }
@@ -5339,7 +5361,7 @@ export class ConversionIngestService {
     const stored = await this.conversionModel
       .findOne({
         conversion_id: conversionId,
-        source: { $in: ['involve', null] },
+        source: mongoose.trusted({ $in: ['involve', null] }),
       } as never)
       .select(
         `attribution_source user_id ${CLAIM_ATTACH_RAW_FIELDS.map((field) => `raw.${field}`).join(' ')}`,

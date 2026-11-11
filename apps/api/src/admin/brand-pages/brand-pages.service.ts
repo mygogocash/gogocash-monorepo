@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_BRAND_LIST_WORLDWIDE,
   ADMIN_V2_PROGRAM_STATES,
@@ -384,7 +384,7 @@ function replaceCountryEntries(
   countries: readonly string[],
   entries: readonly unknown[],
 ) {
-  return {
+  return mongoose.trusted({
     $concatArrays: [
       {
         $filter: {
@@ -395,7 +395,7 @@ function replaceCountryEntries(
       // $literal: stored exactly as given, never read as a path.
       { $literal: entries },
     ],
-  };
+  });
 }
 
 /** Links that are the main link in at least one country of the brand. */
@@ -680,7 +680,7 @@ export class BrandPagesService {
     ];
     const brands = brandIds.length
       ? ((await this.brandModel
-          .find({ _id: { $in: brandIds } }, BRAND_FIELDS)
+          .find({ _id: mongoose.trusted({ $in: brandIds }) }, BRAND_FIELDS)
           .lean()) as unknown as PageBrand[])
       : [];
     const brandById = new Map(brands.map((b) => [String(b._id), b]));
@@ -967,7 +967,7 @@ export class BrandPagesService {
     ids: Types.ObjectId[],
     patch: Record<string, unknown>,
   ): Promise<void> {
-    const filter = { _id: { $in: ids } };
+    const filter = { _id: mongoose.trusted({ $in: ids }) };
     await this.categoryIntegrity.withNormalWrite({
       legacy: () =>
         this.offerModel.updateMany(filter, mongoSetUpdate(patch)).exec(),
@@ -1243,18 +1243,18 @@ export class BrandPagesService {
         // Nobody chose for the country since it was read: no pick of its
         // own, no saved order, no All-tab pick of a link that works here.
         {
-          'main_links.country': { $ne: country },
-          'program_orders.country': { $ne: country },
+          'main_links.country': mongoose.trusted({ $ne: country }),
+          'program_orders.country': mongoose.trusted({ $ne: country }),
           $nor: [
             {
-              main_links: {
+              main_links: mongoose.trusted({
                 $elemMatch: {
                   country: ALL_VIEW,
                   offer_id: {
                     $in: links.map((l) => offerById.get(l.offer_id)!._id),
                   },
                 },
-              },
+              }),
             },
           ],
         },
@@ -1323,15 +1323,16 @@ export class BrandPagesService {
     try {
       await this.followTopBrands(after.brand, after, [country], HQ_ACCESS);
     } catch (error) {
-      const same = (field: keyof BrandMainLink) => ({
-        $eq: [`$$this.${field}`, { $literal: entry[field] }],
-      });
+      const same = (field: keyof BrandMainLink) =>
+        mongoose.trusted({
+          $eq: [`$$this.${field}`, { $literal: entry[field] }],
+        });
       await this.brandModel.updateOne(
         { _id: ctx.brand._id },
         [
           {
             $set: {
-              main_links: {
+              main_links: mongoose.trusted({
                 $filter: {
                   input: { $ifNull: ['$main_links', []] },
                   cond: {
@@ -1347,7 +1348,7 @@ export class BrandPagesService {
                     ],
                   },
                 },
-              },
+              }),
             },
           },
         ],
@@ -1767,8 +1768,8 @@ export class BrandPagesService {
         ? []
         : ((await this.couponModel
             .find({
-              archived_at: { $exists: false },
-              offer_id: { $in: offerIds },
+              archived_at: mongoose.trusted({ $exists: false }),
+              offer_id: mongoose.trusted({ $in: offerIds }),
             })
             .lean()) as unknown as Record<string, unknown>[]);
     const offersById = new Map(

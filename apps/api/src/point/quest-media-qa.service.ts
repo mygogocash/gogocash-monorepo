@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import type { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
 import {
@@ -156,9 +156,9 @@ export class QuestMediaQaService {
       $or: [
         { cleanup_key: command.request_key },
         {
-          cleanup_key: {
+          cleanup_key: mongoose.trusted({
             $regex: `^qa-cleanup:${escapeRegex(command.request_key)}:`,
-          },
+          }),
         },
       ],
       status: 'pending',

@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, Types } from 'mongoose';
 
 import { requireObjectId } from 'src/common/mongo-query';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
@@ -119,8 +119,8 @@ export class ReferralAttributionRepairService {
             {
               $group: {
                 _id: null,
-                count: { $sum: 1 },
-                total: { $sum: '$bonus_amount' },
+                count: mongoose.trusted({ $sum: 1 }),
+                total: mongoose.trusted({ $sum: '$bonus_amount' }),
               },
             },
           ])
@@ -224,12 +224,12 @@ export class ReferralAttributionRepairService {
         const inviter = new Types.ObjectId(inviterId);
         const row = await this.questProgressModel
           .findOne({
-            progress_scope_key: {
+            progress_scope_key: mongoose.trusted({
               $in: [
                 referralScopeKey(inviter, friend, 'joined'),
                 referralScopeKey(inviter, friend, 'purchased'),
               ],
-            },
+            }),
             ...everAwardedProgressFilter(),
           })
           .select('_id')
@@ -243,7 +243,9 @@ export class ReferralAttributionRepairService {
           .findOne({
             source_type: 'account_registration',
             aggregate_id: friendId.toLowerCase(),
-            status: { $in: ['pending', 'leased', 'retryable'] },
+            status: mongoose.trusted({
+              $in: ['pending', 'leased', 'retryable'],
+            }),
           })
           .select('_id')
           .session(s(session))
@@ -395,7 +397,11 @@ export class ReferralAttributionRepairService {
     const people = (await this.userModel
       .find(
         mergeMarketScope(
-          { _id: { $in: ids.map((value) => new Types.ObjectId(value)) } },
+          {
+            _id: mongoose.trusted({
+              $in: ids.map((value) => new Types.ObjectId(value)),
+            }),
+          },
           access.countrySet,
         ),
       )

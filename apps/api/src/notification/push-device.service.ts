@@ -13,7 +13,7 @@ import {
 } from '@gogocash/contracts';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { refuseIfMerged } from 'src/user/merged-account-lock';
 import { User } from 'src/user/schemas/user.schema';
@@ -127,10 +127,10 @@ export class PushDeviceService {
     set: Record<string, unknown>;
     unset: Record<string, string>;
   }): Promise<{ _id: unknown }> {
-    const update = {
+    const update = mongoose.trusted({
       $set: args.set,
       ...(Object.keys(args.unset).length > 0 ? { $unset: args.unset } : {}),
-    };
+    });
 
     try {
       const created = await this.deviceModel.findOneAndUpdate(

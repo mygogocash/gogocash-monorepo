@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   QUEST_TASK_V2_REQUIRED_INDEXES,
   questTaskIndexMatches,
@@ -83,16 +84,16 @@ async function collectionIndexes(
 }
 
 const effectiveIdentityProjection = {
-  source: { $ifNull: ['$source', 'involve'] },
-  provider_account: {
+  source: mongoose.trusted({ $ifNull: ['$source', 'involve'] }),
+  provider_account: mongoose.trusted({
     $ifNull: [
       '$provider_account',
       { $ifNull: ['$network_account', 'default'] },
     ],
-  },
-  provider_conversion_id: {
+  }),
+  provider_conversion_id: mongoose.trusted({
     $ifNull: ['$provider_conversion_id', { $toString: '$conversion_id' }],
-  },
+  }),
 };
 
 const IDENTITY_FIELDS = [
@@ -113,9 +114,11 @@ const postBackfillIdentityPipeline = [
   {
     $addFields: {
       __needs_backfill: {
-        $or: IDENTITY_FIELDS.map((field) => ({
-          $eq: [{ $type: `$${field}` }, 'missing'],
-        })),
+        $or: IDENTITY_FIELDS.map((field) =>
+          mongoose.trusted({
+            $eq: [{ $type: `$${field}` }, 'missing'],
+          }),
+        ),
       },
     },
   },
@@ -151,10 +154,10 @@ async function duplicateIdentities(collection: ConversionMigrationCollection) {
             provider_account: '$provider_account',
             provider_conversion_id: '$provider_conversion_id',
           },
-          count: { $sum: 1 },
+          count: mongoose.trusted({ $sum: 1 }),
         },
       },
-      { $match: { count: { $gt: 1 } } },
+      { $match: { count: mongoose.trusted({ $gt: 1 }) } },
       // One past the sample size, so the report can tell "25" from "25+".
       { $limit: DUPLICATE_IDENTITY_SAMPLE_LIMIT + 1 },
     ])
@@ -167,9 +170,9 @@ export async function migrateConversionProviderIdentity(
 ): Promise<ConversionProviderIndexMigrationReport> {
   const missingFilter = {
     $or: [
-      { source: { $exists: false } },
-      { provider_account: { $exists: false } },
-      { provider_conversion_id: { $exists: false } },
+      { source: mongoose.trusted({ $exists: false }) },
+      { provider_account: mongoose.trusted({ $exists: false }) },
+      { provider_conversion_id: mongoose.trusted({ $exists: false }) },
     ],
   };
   const [total, needsBackfill, sampledDuplicates, initialIndexes] =

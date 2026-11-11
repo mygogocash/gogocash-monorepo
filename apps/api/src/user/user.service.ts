@@ -139,7 +139,7 @@ import {
   type MergeLinkRow,
   type MergedListRow,
 } from './merged-account';
-import { Model, Types, isValidObjectId } from 'mongoose';
+import mongoose, { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { UserIdentityService } from './user-identity.service';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
@@ -1197,7 +1197,7 @@ export class UserService {
   ): Promise<{ id: string; referredBy: string | null } | null> {
     const filter =
       query.by === 'email'
-        ? { email: { $in: query.candidates } }
+        ? { email: mongoose.trusted({ $in: query.candidates }) }
         : query.by === 'phone'
           ? { verified_phone_e164: query.e164 }
           : { _id: new Types.ObjectId(query.userId) };
@@ -1247,7 +1247,7 @@ export class UserService {
     const rows = await this.referralClaimModel
       .find({
         inviter_id: new Types.ObjectId(userId),
-        named_by: { $in: [...REFERRAL_CLAIM_METHODS] },
+        named_by: mongoose.trusted({ $in: [...REFERRAL_CLAIM_METHODS] }),
       })
       .sort({ createdAt: -1 })
       .limit(50)
@@ -1404,10 +1404,27 @@ export class UserService {
     const query: Record<string, unknown> = trimmedSearch
       ? {
           $or: [
-            { username: { $regex: escapedSearch, $options: 'i' } },
-            { email: { $regex: escapedSearch, $options: 'i' } },
-            { address: { $regex: escapedSearch, $options: 'i' } },
-            { mobile: { $regex: escapedSearch, $options: 'i' } },
+            {
+              username: mongoose.trusted({
+                $regex: escapedSearch,
+                $options: 'i',
+              }),
+            },
+            {
+              email: mongoose.trusted({ $regex: escapedSearch, $options: 'i' }),
+            },
+            {
+              address: mongoose.trusted({
+                $regex: escapedSearch,
+                $options: 'i',
+              }),
+            },
+            {
+              mobile: mongoose.trusted({
+                $regex: escapedSearch,
+                $options: 'i',
+              }),
+            },
             ...(EXACT_OBJECT_ID_HEX.test(trimmedSearch)
               ? [{ _id: new Types.ObjectId(trimmedSearch) }]
               : []),
@@ -1604,10 +1621,12 @@ export class UserService {
     const retire = listed(oldPasswordLogins.retire);
     const addToSet: Record<string, { $each: string[] }> = {};
     if (remove.length > 0) {
-      addToSet.firebase_uids_pending_delete = { $each: remove };
+      addToSet.firebase_uids_pending_delete = mongoose.trusted({
+        $each: remove,
+      });
     }
     if (retire.length > 0) {
-      addToSet.retired_password_uids = { $each: retire };
+      addToSet.retired_password_uids = mongoose.trusted({ $each: retire });
     }
     const provenAt = endSessionsAt ?? new Date();
     try {
@@ -1801,7 +1820,7 @@ export class UserService {
       throw new Error('A Firebase login lookup needs a non-empty uid.');
     }
     return fields.map((field) => ({
-      [field]: { $eq: firebaseUid, $type: 'string' as const },
+      [field]: mongoose.trusted({ $eq: firebaseUid, $type: 'string' as const }),
     }));
   }
 
@@ -1839,7 +1858,7 @@ export class UserService {
     fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
   ): Promise<boolean> {
     const holder = await this.userModel.exists({
-      _id: { $ne: userId },
+      _id: mongoose.trusted({ $ne: userId }),
       $or: UserService.firebaseLoginClauses(firebaseUid, fields),
     });
     if (holder) return true;
@@ -1848,7 +1867,7 @@ export class UserService {
     try {
       retiredHolder = await this.userModel
         .exists({
-          _id: { $ne: userId },
+          _id: mongoose.trusted({ $ne: userId }),
           ...retiredPasswordUidFilter(firebaseUid),
         })
         .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
@@ -2386,7 +2405,7 @@ export class UserService {
     firebaseUid: string,
   ): Promise<boolean> {
     const owner = await this.userModel.exists({
-      _id: { $ne: erasedUserId },
+      _id: mongoose.trusted({ $ne: erasedUserId }),
       anonymized_at: null,
       $or: UserService.firebaseLoginClauses(firebaseUid),
     });
@@ -2442,11 +2461,11 @@ export class UserService {
     phone: string,
   ): Promise<boolean> {
     const holder = await this.userModel.exists({
-      _id: { $ne: erasedUserId },
+      _id: mongoose.trusted({ $ne: erasedUserId }),
       anonymized_at: null,
       $or: [
         { verified_phone_e164: phone },
-        { mobile: { $in: UserService.mobileFormsOf(phone) } },
+        { mobile: mongoose.trusted({ $in: UserService.mobileFormsOf(phone) }) },
       ],
     });
     return Boolean(holder);
@@ -2656,10 +2675,22 @@ export class UserService {
       .find(
         {
           $or: [
-            { 'firebase_uids_pending_delete.0': { $exists: true } },
+            {
+              'firebase_uids_pending_delete.0': mongoose.trusted({
+                $exists: true,
+              }),
+            },
             // Queued by #2799 before the list existed.
-            { firebase_uid_pending_delete: { $type: 'string' } },
-            { 'firebase_phones_pending_lookup.0': { $exists: true } },
+            {
+              firebase_uid_pending_delete: mongoose.trusted({
+                $type: 'string',
+              }),
+            },
+            {
+              'firebase_phones_pending_lookup.0': mongoose.trusted({
+                $exists: true,
+              }),
+            },
           ],
         },
         {
@@ -2830,7 +2861,7 @@ export class UserService {
 
     const links = (await this.userModel
       .find(
-        { _id: { $in: due.map((user) => user._id) } },
+        { _id: mongoose.trusted({ $in: due.map((user) => user._id) }) },
         {
           _id: 1,
           merged_into_user_id: 1,
@@ -2856,7 +2887,9 @@ export class UserService {
     const dueIds = new Set(due.map((user) => String(user._id)));
     const readByIds = async (ids: Types.ObjectId[]) =>
       (await this.userModel
-        .find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, { lean: true })
+        .find({ _id: mongoose.trusted({ $in: ids }) }, MERGED_LIST_PROJECTION, {
+          lean: true,
+        })
         .exec()) as unknown as MergedListRow[];
 
     // Down the link: the closed accounts each due kept account lists.
@@ -2897,7 +2930,7 @@ export class UserService {
         }
         const accounts = (await this.userModel
           .find({
-            _id: { $in: closed.map((row) => row._id) },
+            _id: mongoose.trusted({ $in: closed.map((row) => row._id) }),
             anonymized_at: null,
           })
           .exec()) as UserDocument[];
@@ -3055,7 +3088,7 @@ export class UserService {
     if (ids.length === 0) return;
     await this.userModel.updateMany(
       {
-        _id: { $in: [...ids] },
+        _id: mongoose.trusted({ $in: [...ids] }),
         anonymized_at: null,
         deletion_follows_user_id: new Types.ObjectId(keptHex),
       },
@@ -3119,7 +3152,7 @@ export class UserService {
 
     const due = await this.userModel
       .find({
-        deletion_scheduled_for: { $lte: now, $ne: null },
+        deletion_scheduled_for: mongoose.trusted({ $lte: now, $ne: null }),
         anonymized_at: null,
       })
       .exec();
@@ -3407,7 +3440,7 @@ export class UserService {
           )
         ) {
           const shared = await this.userModel.exists({
-            _id: { $ne: user._id },
+            _id: mongoose.trusted({ $ne: user._id }),
             avatar_url: avatar,
           });
           if (shared) {
@@ -3979,7 +4012,7 @@ export class UserService {
     }
 
     const myCashbackDataList = await this.userMyCashbacksModel
-      .find({ _id: { $in: linkedMyCashbackIds } })
+      .find({ _id: mongoose.trusted({ $in: linkedMyCashbackIds }) })
       .lean();
 
     if (myCashbackDataList.length < 1) {

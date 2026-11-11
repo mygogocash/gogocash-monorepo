@@ -5,7 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { Cron } from '@nestjs/schedule';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
@@ -186,7 +186,10 @@ export class SpendImportService implements OnModuleInit {
       {
         $or: [
           { status: 'queued' },
-          { status: 'running', started_at: { $lte: staleBefore } },
+          {
+            status: 'running',
+            started_at: mongoose.trusted({ $lte: staleBefore }),
+          },
         ],
       },
       {
@@ -315,7 +318,10 @@ export class SpendImportService implements OnModuleInit {
   async purgeForUser(userId: Types.ObjectId): Promise<void> {
     await this.revokeSaltEdgeCustomers(userId);
     await this.jobModel.updateMany(
-      { user_id: userId, status: { $in: ['queued', 'running'] } },
+      {
+        user_id: userId,
+        status: mongoose.trusted({ $in: ['queued', 'running'] }),
+      },
       {
         $set: {
           status: 'failed',

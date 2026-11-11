@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   FLASH_SALE_MAX_ITEMS,
   FLASH_SALE_REF_KINDS,
@@ -248,8 +248,10 @@ export class FlashSaleService {
       .findOne({
         market,
         enabled: true,
-        ends_at: { $gt: now },
-        starts_at: { $lte: new Date(nowMs + UPCOMING_LEAD_MS) },
+        ends_at: mongoose.trusted({ $gt: now }),
+        starts_at: mongoose.trusted({
+          $lte: new Date(nowMs + UPCOMING_LEAD_MS),
+        }),
       })
       // Overlaps are refused on write; if a race ever let two through, the
       // earliest start wins deterministically.
@@ -334,7 +336,10 @@ export class FlashSaleService {
       .map((ref) => ref.id);
     const coupons = couponIds.length
       ? ((await this.couponModel
-          .find({ _id: { $in: couponIds }, archived_at: { $exists: false } })
+          .find({
+            _id: mongoose.trusted({ $in: couponIds }),
+            archived_at: mongoose.trusted({ $exists: false }),
+          })
           .select(FLASH_SALE_COUPON_SELECT)
           .lean()
           .exec()) as unknown as Row[])
@@ -358,7 +363,7 @@ export class FlashSaleService {
     const offers = offerIds.length
       ? ((await this.offerModel
           .find({
-            _id: { $in: offerIds },
+            _id: mongoose.trusted({ $in: offerIds }),
             ...ACTIVE_OFFER_FILTER,
             ...SHOP_DETAIL_GATE_FILTER,
             $and: [marketClause],
@@ -430,7 +435,10 @@ export class FlashSaleService {
     const brandById = new Map<string, Row>();
     if (brandIds.length === 0) return brandById;
     const brands = (await this.brandModel
-      .find({ _id: { $in: brandIds }, disabled: { $ne: true } })
+      .find({
+        _id: mongoose.trusted({ $in: brandIds }),
+        disabled: mongoose.trusted({ $ne: true }),
+      })
       .select(BRAND_PRESENTATION_SELECT)
       .lean()
       .exec()) as unknown as Row[];

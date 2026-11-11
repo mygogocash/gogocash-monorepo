@@ -598,7 +598,9 @@ UserSchema.index(
   { mycashback_linked_ids: 1 },
   {
     name: 'uniq_user_mycashback_linked_id',
-    partialFilterExpression: { 'mycashback_linked_ids.0': { $exists: true } },
+    partialFilterExpression: {
+      'mycashback_linked_ids.0': { $exists: true },
+    },
     unique: true,
   },
 );
@@ -615,7 +617,9 @@ UserSchema.index(
   { id_telegram: 1 },
   {
     name: 'uniq_user_id_telegram',
-    partialFilterExpression: { id_telegram: { $type: 'string', $gt: '' } },
+    partialFilterExpression: {
+      id_telegram: { $type: 'string', $gt: '' },
+    },
     unique: true,
   },
 );
@@ -643,7 +647,9 @@ for (const field of [
     { [field]: 1 },
     {
       name: `uniq_user_${field}`,
-      partialFilterExpression: { [field]: { $type: 'string', $gt: '' } },
+      partialFilterExpression: {
+        [field]: { $type: 'string', $gt: '' },
+      },
       unique: true,
     },
   );
@@ -659,7 +665,9 @@ UserSchema.index(
   { referral_code: 1 },
   {
     name: 'uniq_user_referral_code',
-    partialFilterExpression: { referral_code: { $type: 'string', $gt: '' } },
+    partialFilterExpression: {
+      referral_code: { $type: 'string', $gt: '' },
+    },
     unique: true,
   },
 );

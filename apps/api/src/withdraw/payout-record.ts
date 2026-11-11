@@ -10,7 +10,7 @@
  * (scripts/sync-payout-records.ts) and, behind PAYOUT_RECORD_DUAL_WRITE_ENABLED,
  * each payout write path (payout-record-dual-write.ts, #3114 S2b).
  */
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { REWARD_KINDS } from 'src/admin/rewards/reward-record';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
@@ -92,7 +92,9 @@ export type PayoutMapping =
 /** The conversions that are payouts: the two payout names or the quest flag. */
 export const PAYOUT_CONVERSION_FILTER = {
   $or: [
-    { offer_name: { $in: [...SYNTHETIC_PAYOUT_OFFER_NAMES] } },
+    {
+      offer_name: mongoose.trusted({ $in: [...SYNTHETIC_PAYOUT_OFFER_NAMES] }),
+    },
     { quest_synthetic_reward: true },
   ],
 };
@@ -337,9 +339,9 @@ export function payoutRecordInsert(draft: PayoutRecordDraft, now: Date) {
       origin_collection: draft.origin_collection,
       origin_id: draft.origin_id,
     },
-    update: {
+    update: mongoose.trusted({
       $setOnInsert: { ...draft, first_synced_at: now, last_synced_at: now },
-    },
+    }),
   };
 }
 
@@ -356,7 +358,7 @@ export function payoutRecordStatusMove(
       origin_id: origin.origin_id,
       status: from,
     },
-    update: { $set: { status: to, last_synced_at: now } },
+    update: mongoose.trusted({ $set: { status: to, last_synced_at: now } }),
   };
 }
 
@@ -373,7 +375,7 @@ export function payoutRecordKindMove(
       origin_id: origin.origin_id,
       kind: from,
     },
-    update: { $set: { kind: to, last_synced_at: now } },
+    update: mongoose.trusted({ $set: { kind: to, last_synced_at: now } }),
   };
 }
 

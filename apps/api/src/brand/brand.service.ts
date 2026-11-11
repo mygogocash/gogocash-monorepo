@@ -9,7 +9,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, QueryFilter, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, QueryFilter, Model, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   requireObjectId,
@@ -996,14 +996,14 @@ export class BrandService {
     let brandIdsWithOffers: Types.ObjectId[] | null = null;
     if (withoutOfferFilter !== null) {
       brandIdsWithOffers = (await this.offerModel.distinct('brand_id', {
-        brand_id: { $exists: true, $ne: null },
+        brand_id: mongoose.trusted({ $exists: true, $ne: null }),
       })) as Types.ObjectId[];
       if (withoutOfferFilter === true) {
-        filter._id = { $nin: brandIdsWithOffers };
+        filter._id = mongoose.trusted({ $nin: brandIdsWithOffers });
       } else if (brandIdsWithOffers.length === 0) {
         return { data: [], page, limit, total: 0, totalPages: 1 };
       } else {
-        filter._id = { $in: brandIdsWithOffers };
+        filter._id = mongoose.trusted({ $in: brandIdsWithOffers });
       }
     }
 
@@ -1049,9 +1049,9 @@ export class BrandService {
         if (intersection.length === 0) {
           return { data: [], page, limit, total: 0, totalPages: 1 };
         }
-        filter._id = { $in: intersection };
+        filter._id = mongoose.trusted({ $in: intersection });
       } else {
-        filter._id = { $in: eligibleBrandIds };
+        filter._id = mongoose.trusted({ $in: eligibleBrandIds });
       }
     } else if (!isHqCountrySet(access.countrySet)) {
       const scopeClause = countrySetInClause(access.countrySet);
@@ -1061,7 +1061,7 @@ export class BrandService {
       filter.$or = [
         { is_global: true },
         ...(eligibleBrandIds.length > 0
-          ? [{ _id: { $in: eligibleBrandIds } }]
+          ? [{ _id: mongoose.trusted({ $in: eligibleBrandIds }) }]
           : []),
       ];
     }
@@ -1077,7 +1077,9 @@ export class BrandService {
     ]);
 
     const ids = brandsRaw.map((b) => b._id);
-    const variantFilter: QueryFilter<Offer> = { brand_id: { $in: ids } };
+    const variantFilter: QueryFilter<Offer> = {
+      brand_id: mongoose.trusted({ $in: ids }),
+    };
     // Same OR as the eligibility pass above: filtering variants on
     // `countries_iso` alone would drop every variant of an un-backfilled brand,
     // leaving a brand card with no offers behind it.
@@ -1303,7 +1305,9 @@ export class BrandService {
 
     const integrations = (await this.offerModel
       .find({
-        _id: { $in: candidates.map((route) => route.integration_id) },
+        _id: mongoose.trusted({
+          $in: candidates.map((route) => route.integration_id),
+        }),
         brand_id: brand._id,
         ...ACTIVE_OFFER_FILTER,
       })
@@ -1619,10 +1623,10 @@ export class BrandService {
       {
         _id: integrationId,
         source: dto.source,
-        sync_mode: { $ne: 'manual' },
-        partner_availability: { $ne: 'unavailable' },
+        sync_mode: mongoose.trusted({ $ne: 'manual' }),
+        partner_availability: mongoose.trusted({ $ne: 'unavailable' }),
         $or: [
-          { brand_id: { $exists: false } },
+          { brand_id: mongoose.trusted({ $exists: false }) },
           { brand_id: null },
           { brand_id: brandId },
         ],
@@ -2100,7 +2104,10 @@ export class BrandService {
           let replaced = await this.offerModel
             .findOneAndUpdate(
               pinned
-                ? { ...integrationFilter, fee_mode: { $ne: 'manual' } }
+                ? {
+                    ...integrationFilter,
+                    fee_mode: mongoose.trusted({ $ne: 'manual' }),
+                  }
                 : integrationFilter,
               { $set: patch },
               { returnDocument: 'before', runValidators: true },
@@ -2274,7 +2281,7 @@ export class BrandService {
         : await this.brandModel
             .find({
               disabled: false,
-              brand_name: { $in: names },
+              brand_name: mongoose.trusted({ $in: names }),
             })
             .select('_id brand_name default_country shop_slug shop_visible')
             .lean();
@@ -2288,7 +2295,7 @@ export class BrandService {
         ? []
         : await this.offerModel
             .find({
-              brand_id: { $in: brandIds },
+              brand_id: mongoose.trusted({ $in: brandIds }),
               source: 'impact',
             })
             .select(
@@ -2472,7 +2479,7 @@ export class BrandService {
         const conflict = await this.brandModel
           .findOne({
             shop_slug: proposedSlug,
-            _id: { $ne: brand._id },
+            _id: mongoose.trusted({ $ne: brand._id }),
           })
           .select('_id')
           .lean();
@@ -3149,8 +3156,8 @@ export class BrandService {
       .find({
         brand_id: brandId,
         disabled: false,
-        status: { $nin: ['pending_review', 'rejected'] },
-        partner_availability: { $ne: 'unavailable' },
+        status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
+        partner_availability: mongoose.trusted({ $ne: 'unavailable' }),
       })
       .select('_id countries');
     if (session) variantsQuery = variantsQuery.session(session);
@@ -3287,13 +3294,20 @@ export class BrandService {
       throw new BadRequestException('Unknown managed affiliate source.');
     }
     const filter: QueryFilter<Offer> = {
-      $and: [{ $or: [{ brand_id: { $exists: false } }, { brand_id: null }] }],
+      $and: [
+        {
+          $or: [
+            { brand_id: mongoose.trusted({ $exists: false }) },
+            { brand_id: null },
+          ],
+        },
+      ],
       source: source
         ? (source as (typeof managedSources)[number])
-        : { $in: [...managedSources] },
-      sync_mode: { $ne: 'manual' },
+        : mongoose.trusted({ $in: [...managedSources] }),
+      sync_mode: mongoose.trusted({ $ne: 'manual' }),
       status: 'pending_review',
-      partner_availability: { $ne: 'unavailable' },
+      partner_availability: mongoose.trusted({ $ne: 'unavailable' }),
     };
     if (search?.trim()) {
       const matcher = mongoCaseInsensitiveRegex(search);
@@ -3929,7 +3943,11 @@ export class BrandService {
       const switchOff = async (session?: ClientSession) => {
         const options = session ? { session } : {};
         const live = (await this.offerModel
-          .find({ brand_id: brandId, disabled: { $ne: true } }, '_id', options)
+          .find(
+            { brand_id: brandId, disabled: mongoose.trusted({ $ne: true }) },
+            '_id',
+            options,
+          )
           .lean()) as unknown as Array<{ _id: Types.ObjectId }>;
         record.offer_ids = (live ?? []).map((row) => row._id);
         // The event first, as the forced delete does: before integrity v2
@@ -3956,8 +3974,8 @@ export class BrandService {
           .findOneAndUpdate(
             {
               _id: brandId,
-              disabled: { $ne: true },
-              switched_off: { $exists: false },
+              disabled: mongoose.trusted({ $ne: true }),
+              switched_off: mongoose.trusted({ $exists: false }),
             },
             { $set: { disabled: true, switched_off: record } },
             { returnDocument: 'after', ...options },
@@ -3967,9 +3985,9 @@ export class BrandService {
         if (record.offer_ids.length > 0) {
           await this.offerModel.updateMany(
             {
-              _id: { $in: record.offer_ids },
+              _id: mongoose.trusted({ $in: record.offer_ids }),
               brand_id: brandId,
-              disabled: { $ne: true },
+              disabled: mongoose.trusted({ $ne: true }),
             },
             { $set: { disabled: true } },
             options,
@@ -4021,7 +4039,11 @@ export class BrandService {
         hidden.length > 0
           ? ((await this.offerModel
               .find(
-                { _id: { $in: hidden }, brand_id: brandId, disabled: true },
+                {
+                  _id: mongoose.trusted({ $in: hidden }),
+                  brand_id: brandId,
+                  disabled: true,
+                },
                 '_id',
                 options,
               )
@@ -4052,7 +4074,11 @@ export class BrandService {
       // integrity v2, the record is still there and a retry restores the rest.
       if (ids.length > 0) {
         await this.offerModel.updateMany(
-          { _id: { $in: ids }, brand_id: brandId, disabled: true },
+          {
+            _id: mongoose.trusted({ $in: ids }),
+            brand_id: brandId,
+            disabled: true,
+          },
           { $set: { disabled: false } },
           options,
         );
@@ -4191,7 +4217,7 @@ export class BrandService {
     );
     const liveLinkedOffers = linkedOffers
       ? await this.offerModel.countDocuments(
-          { brand_id: brandId, disabled: { $ne: true } },
+          { brand_id: brandId, disabled: mongoose.trusted({ $ne: true }) },
           options,
         )
       : 0;

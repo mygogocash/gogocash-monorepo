@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { Point } from 'src/point/schemas/point.schema';
 
 import {
@@ -52,9 +52,9 @@ export class QuestProvisionalScorePointRefresh {
         {
           lease_key: QUEST_POINT_GAP_SCAN_LEASE_KEY,
           $or: [
-            { expires_at: { $lte: now } },
+            { expires_at: mongoose.trusted({ $lte: now }) },
             { owner_token: ownerToken },
-            { expires_at: { $exists: false } },
+            { expires_at: mongoose.trusted({ $exists: false }) },
           ],
         },
         {
@@ -115,11 +115,11 @@ export class QuestProvisionalScorePointRefresh {
       const cursorFilter = cursorId
         ? {
             $or: [
-              { updatedAt: { $gt: from, $lte: now } },
-              { updatedAt: from, _id: { $gt: cursorId } },
+              { updatedAt: mongoose.trusted({ $gt: from, $lte: now }) },
+              { updatedAt: from, _id: mongoose.trusted({ $gt: cursorId }) },
             ],
           }
-        : { updatedAt: { $gt: from, $lte: now } };
+        : { updatedAt: mongoose.trusted({ $gt: from, $lte: now }) };
       const points = await this.pointModel
         .find({
           $and: [
@@ -127,7 +127,7 @@ export class QuestProvisionalScorePointRefresh {
               $or: [
                 { action: 'referral', type: 'add' },
                 {
-                  action: { $regex: '^reward_quest_social' },
+                  action: mongoose.trusted({ $regex: '^reward_quest_social' }),
                   type: 'add',
                 },
                 // Quest task referral awards feed the board's referral column
@@ -139,8 +139,8 @@ export class QuestProvisionalScorePointRefresh {
                 // be rebuilt to give the points back.
                 {
                   action: 'quest_task_v2',
-                  type: { $in: ['add', 'remove'] },
-                  idempotency_key: { $regex: ':referrer:' },
+                  type: mongoose.trusted({ $in: ['add', 'remove'] }),
+                  idempotency_key: mongoose.trusted({ $regex: ':referrer:' }),
                 },
               ],
             },

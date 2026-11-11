@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { RevenueCatOptions } from './revenuecat.types';
 
 export const GOGOPASS_ENTITLEMENT_FRESHNESS_MS = 24 * 60 * 60 * 1000;
@@ -43,18 +44,18 @@ export function revenueCatBenefitMembershipFilter(
   at: Date,
 ): Record<string, unknown> {
   if (!options.tierId || options.productIds.length === 0) {
-    return { _id: { $exists: false } };
+    return { _id: mongoose.trusted({ $exists: false }) };
   }
   return {
-    end_date: { $gt: at },
-    last_verified_at: {
+    end_date: mongoose.trusted({ $gt: at }),
+    last_verified_at: mongoose.trusted({
       $gte: new Date(at.getTime() - GOGOPASS_ENTITLEMENT_FRESHNESS_MS),
-    },
+    }),
     provider_entitlement_id: options.entitlementId,
     provider_environment: options.acceptedEnvironment,
-    provider_product_id: { $in: [...options.productIds] },
+    provider_product_id: mongoose.trusted({ $in: [...options.productIds] }),
     source: 'revenuecat',
-    start_date: { $lte: at },
+    start_date: mongoose.trusted({ $lte: at }),
     status: 'active',
     tier_id: options.tierId,
   };

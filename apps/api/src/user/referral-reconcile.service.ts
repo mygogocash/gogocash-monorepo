@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Model, Types } from 'mongoose';
+import mongoose, { Connection, Model, Types } from 'mongoose';
 
 import { normalizeReferralCode } from '../common/referral-code';
 import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
@@ -177,11 +177,11 @@ export class ReferralReconcileService {
         .lean()
         .exec(),
       db.collection('affiliate_mint_reservations').findOne({
-        status: { $in: ['provider_succeeded', 'committed'] },
+        status: mongoose.trusted({ $in: ['provider_succeeded', 'committed'] }),
         user_id: friendId,
       }),
       db.collection('conversions').findOne({
-        conversion_status: { $in: ['approved', 'paid'] },
+        conversion_status: mongoose.trusted({ $in: ['approved', 'paid'] }),
         user_id: friendId,
       }),
     ]);

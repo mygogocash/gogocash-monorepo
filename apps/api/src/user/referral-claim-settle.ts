@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import {
   buildReferralAttributionRepairedOutboxDoc,
@@ -137,7 +137,7 @@ const ACCOUNT_ID = /^[a-f0-9]{24}$/i;
  * places to get the money wrong.
  */
 export const NO_INVITER_YET = [
-  { referred_by: { $exists: false } },
+  { referred_by: mongoose.trusted({ $exists: false }) },
   { referred_by: '' },
   { referred_by: null },
 ];

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -70,7 +70,7 @@ export class QuestPrizeConfirmationService {
         {
           quest_id: questId,
           projection_version: projectionVersion,
-          user_id: { $in: ranked },
+          user_id: mongoose.trusted({ $in: ranked }),
           score_active: true,
         },
         { user_id: 1, conversion_id: 1 },
@@ -78,7 +78,11 @@ export class QuestPrizeConfirmationService {
       .lean()) as Array<{ conversion_id: Types.ObjectId }>;
     const conversions = (await this.conversionModel
       .find(
-        { _id: { $in: states.map((state) => state.conversion_id) } },
+        {
+          _id: mongoose.trusted({
+            $in: states.map((state) => state.conversion_id),
+          }),
+        },
         { conversion_status: 1 },
       )
       .lean()) as Array<{ _id: Types.ObjectId; conversion_status?: unknown }>;

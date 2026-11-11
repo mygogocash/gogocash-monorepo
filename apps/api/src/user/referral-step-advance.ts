@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { Types } from 'mongoose';
 
 import {
@@ -103,7 +104,7 @@ export async function advanceReferralMemberSteps(
   const summary: ReferralStepAdvanceSummary = { examined: 0, stepsClaimed: 0 };
 
   const friendIds = (await deps.visitModel.distinct('converted_user_id', {
-    converted_user_id: { $exists: true },
+    converted_user_id: mongoose.trusted({ $exists: true }),
   })) as Types.ObjectId[];
 
   for (const friendId of friendIds ?? []) {

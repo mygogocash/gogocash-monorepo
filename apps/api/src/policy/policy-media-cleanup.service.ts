@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { createHash } from 'node:crypto';
-import { ClientSession, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { MEDIA_FOLDER, MediaFolder } from 'src/media/media-folders.config';
@@ -408,8 +408,8 @@ export class PolicyMediaCleanupService {
       .find({
         request_key: mongoEq(normalizedRequestKey),
         status: 'pending',
-        reconciliation_required: { $ne: true },
-        reason: { $in: AUTOMATIC_REASONS },
+        reconciliation_required: mongoose.trusted({ $ne: true }),
+        reason: mongoose.trusted({ $in: AUTOMATIC_REASONS }),
       })
       .lean()) as unknown as CleanupRow[];
     return this.processRows(rows);
@@ -420,8 +420,8 @@ export class PolicyMediaCleanupService {
     const rows = (await this.cleanupModel
       .find({
         status: 'pending',
-        reconciliation_required: { $ne: true },
-        reason: { $in: AUTOMATIC_REASONS },
+        reconciliation_required: mongoose.trusted({ $ne: true }),
+        reason: mongoose.trusted({ $in: AUTOMATIC_REASONS }),
       })
       .limit(Math.min(Math.max(limit, 1), 100))
       .lean()) as unknown as CleanupRow[];
@@ -734,7 +734,7 @@ export class PolicyMediaCleanupService {
   ) {
     const allowedStatus =
       row.reason === 'precommit-failure'
-        ? { $in: ['compensating', 'failed'] }
+        ? mongoose.trusted({ $in: ['compensating', 'failed'] })
         : 'committed';
     const lifecycle = await this.lifecycleCommandModel
       .findOne({
@@ -752,7 +752,7 @@ export class PolicyMediaCleanupService {
     const mediaWrite = await this.writeCommandModel
       .findOne({
         status: allowedStatus,
-        planned_assets: {
+        planned_assets: mongoose.trusted({
           $elemMatch: {
             'asset.owner_key': asset.owner_key,
             'asset.owner_attempt_token': asset.owner_attempt_token,
@@ -760,7 +760,7 @@ export class PolicyMediaCleanupService {
             'asset.url': asset.url,
             'asset.sha256': asset.sha256,
           },
-        },
+        }),
       } as never)
       .lean();
     return Boolean(mediaWrite);

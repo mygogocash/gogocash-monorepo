@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * #3106 — cut to 2 decimals, never round.
  *
@@ -21,7 +22,9 @@ export { cutMoney2, cutMoneyToMinor, sumMoneyLines } from '@gogocash/contracts';
 export function cutMoneyToMinorExpression(
   amountExpr: unknown,
 ): Record<string, unknown> {
-  return { $trunc: { $round: [{ $multiply: [amountExpr, 100] }, 6] } };
+  return mongoose.trusted({
+    $trunc: { $round: [{ $multiply: [amountExpr, 100] }, 6] },
+  });
 }
 
 /**
@@ -31,5 +34,7 @@ export function cutMoneyToMinorExpression(
 export function cutMoney2Expression(
   amountExpr: unknown,
 ): Record<string, unknown> {
-  return { $divide: [cutMoneyToMinorExpression(amountExpr), 100] };
+  return mongoose.trusted({
+    $divide: [cutMoneyToMinorExpression(amountExpr), 100],
+  });
 }

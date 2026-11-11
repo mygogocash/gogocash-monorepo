@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { approvedConversionStatusMongoMatch } from '../common/conversion-status';
 import { legacyPurchasePointKey } from '../tasks/legacy-reward-identity';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from '../withdraw/synthetic-payout-conversion';
@@ -79,11 +80,14 @@ export function purchaseAwardWindow(input: {
 }): Record<string, unknown> {
   const days = Math.max(1, Math.floor(input.windowDays));
   const cutoff = new Date(input.now.getTime() - days * 24 * 60 * 60 * 1000);
-  const span = { $gte: cutoff, $lt: input.now };
+  const span = mongoose.trusted({ $gte: cutoff, $lt: input.now });
   return {
     $or: [
       { lifecycle_occurred_at: span },
-      { lifecycle_occurred_at: { $exists: false }, datetime_conversion: span },
+      {
+        lifecycle_occurred_at: mongoose.trusted({ $exists: false }),
+        datetime_conversion: span,
+      },
     ],
   };
 }
@@ -96,8 +100,8 @@ export function purchaseAwardWindow(input: {
 export function purchasePointsUnpaidFilter(): Record<string, unknown> {
   return {
     conversion_status: approvedConversionStatusMongoMatch(),
-    add_point: { $ne: true },
-    payout: { $gt: 0 },
+    add_point: mongoose.trusted({ $ne: true }),
+    payout: mongoose.trusted({ $gt: 0 }),
   };
 }
 
@@ -110,13 +114,23 @@ export function memberPurchasePointsOwedFilter(): Record<string, unknown> {
   return {
     $and: [
       purchasePointsUnpaidFilter(),
-      { quest_synthetic_reward: { $ne: true } },
-      { offer_name: { $nin: [...SYNTHETIC_PAYOUT_OFFER_NAMES] } },
-      { legacy_point_reconciliation_status: { $ne: 'quarantined' } },
+      { quest_synthetic_reward: mongoose.trusted({ $ne: true }) },
+      {
+        offer_name: mongoose.trusted({
+          $nin: [...SYNTHETIC_PAYOUT_OFFER_NAMES],
+        }),
+      },
+      {
+        legacy_point_reconciliation_status: mongoose.trusted({
+          $ne: 'quarantined',
+        }),
+      },
       {
         $or: [
-          { user_id: { $exists: true, $ne: null } },
-          { aff_sub1: { $regex: '^user_id:[0-9a-fA-F]{24}$' } },
+          { user_id: mongoose.trusted({ $exists: true, $ne: null }) },
+          {
+            aff_sub1: mongoose.trusted({ $regex: '^user_id:[0-9a-fA-F]{24}$' }),
+          },
         ],
       },
     ],

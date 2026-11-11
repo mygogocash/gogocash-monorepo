@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   normalisePartnerDashes,
   parsePartnerTerms,
@@ -396,13 +397,13 @@ export function withIntakeAnswer(
   intake: ProgrammeIntake,
 ): ManagedAffiliateSyncUpdate {
   if (!intake.insert || intake.cashbackAllowed === null) return update;
-  return {
+  return mongoose.trusted({
     $set: update.$set,
     $setOnInsert: {
       ...update.$setOnInsert,
       cashback_allowed: intake.cashbackAllowed,
     },
-  };
+  });
 }
 
 /** #3884 slice 2: the slice 1 clean Yes, read on the partner's current terms. */

@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
@@ -190,8 +190,8 @@ export class QuestTaskInsightsService {
             actor_key: '$actor_key',
             actor_kind: '$actor_kind',
           },
-          task_type: { $first: '$task_type' },
-          occurrences: { $sum: '$occurrences' },
+          task_type: mongoose.trusted({ $first: '$task_type' }),
+          occurrences: mongoose.trusted({ $sum: '$occurrences' }),
         },
       },
       {
@@ -200,14 +200,14 @@ export class QuestTaskInsightsService {
             task_key: '$_id.task_key',
             event_type: '$_id.event_type',
           },
-          task_type: { $first: '$task_type' },
-          totalOccurrences: { $sum: '$occurrences' },
-          people: { $sum: 1 },
-          peopleAuthed: {
+          task_type: mongoose.trusted({ $first: '$task_type' }),
+          totalOccurrences: mongoose.trusted({ $sum: '$occurrences' }),
+          people: mongoose.trusted({ $sum: 1 }),
+          peopleAuthed: mongoose.trusted({
             $sum: {
               $cond: [{ $eq: ['$_id.actor_kind', 'user'] }, 1, 0],
             },
-          },
+          }),
         },
       },
     ])) as AggregationRow[];

@@ -73,7 +73,9 @@ SpendImportJobSchema.index(
   {
     name: SPEND_IMPORT_IN_FLIGHT_INDEX,
     unique: true,
-    partialFilterExpression: { status: { $in: ['queued', 'running'] } },
+    partialFilterExpression: {
+      status: { $in: ['queued', 'running'] },
+    },
   },
 );
 SpendImportJobSchema.index({ user_id: 1, import_hash: 1 }, { unique: true });

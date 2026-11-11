@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { PassThrough } from 'stream';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { EmailService } from 'src/email/email.service';
@@ -180,7 +180,9 @@ export class PdpaExportService {
       await this.claimModel.updateOne(
         {
           _id: memberId,
-          claimedAt: { $lt: new Date(now.getTime() - EXPORT_CLAIM_STALE_MS) },
+          claimedAt: mongoose.trusted({
+            $lt: new Date(now.getTime() - EXPORT_CLAIM_STALE_MS),
+          }),
         },
         { $set: { claimedAt: now, token } },
         { upsert: true },
@@ -337,7 +339,7 @@ export class PdpaExportService {
     const recent = await this.requestModel
       .findOne({
         userId: new Types.ObjectId(userId),
-        requestedAt: { $gte: since },
+        requestedAt: mongoose.trusted({ $gte: since }),
         $or: [{ status: 'sent' }, { mayHaveBeenDelivered: true }],
       })
       .sort({ requestedAt: -1 })

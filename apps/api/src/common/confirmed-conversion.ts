@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import {
   isPartnerPaidConversion,
@@ -139,18 +140,22 @@ export function confirmedAfterCutoverMongoMatch(paidOnlyFrom: Date): {
   return {
     $or: [
       // #3107 D3-B: an open take-back keeps its order counted (see isConfirmedConversion).
-      { partner_reversal_open_at: { $type: 'date' } },
-      { source: { $nin: ['involve', null] } },
+      { partner_reversal_open_at: mongoose.trusted({ $type: 'date' }) },
+      { source: mongoose.trusted({ $nin: ['involve', null] }) },
       { quest_synthetic_reward: true },
-      { offer_name: { $in: [...SYNTHETIC_PAYOUT_OFFER_NAMES] } },
-      { partner_approved_at: { $type: 'date', $lt: from } },
       {
-        partner_approved_at: { $not: { $type: 'date' } },
-        datetime_conversion: { $type: 'date', $lt: from },
+        offer_name: mongoose.trusted({
+          $in: [...SYNTHETIC_PAYOUT_OFFER_NAMES],
+        }),
+      },
+      { partner_approved_at: mongoose.trusted({ $type: 'date', $lt: from }) },
+      {
+        partner_approved_at: mongoose.trusted({ $not: { $type: 'date' } }),
+        datetime_conversion: mongoose.trusted({ $type: 'date', $lt: from }),
       },
       {
-        partner_approved_at: { $not: { $type: 'date' } },
-        datetime_conversion: { $not: { $type: 'date' } },
+        partner_approved_at: mongoose.trusted({ $not: { $type: 'date' } }),
+        datetime_conversion: mongoose.trusted({ $not: { $type: 'date' } }),
       },
       ...(partnerPaidConversionMongoMatch().$or as Record<string, unknown>[]),
     ],

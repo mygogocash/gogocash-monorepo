@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * #2845: the upsize event's Max cap (`offer.upsize_max_cap`) is what the app
  * shows as "Max cap" while the event is live (`resolveActiveShopMaxCap` in
@@ -251,13 +252,13 @@ export function resolveConversionUpsizeMaxCap(args: {
  */
 
 function mongoTrimmedString(field: string) {
-  return {
+  return mongoose.trusted({
     $cond: [
       { $eq: [{ $type: field }, 'string'] },
       { $trim: { input: field } },
       '',
     ],
-  };
+  });
 }
 
 /** `parseUpsizeBound` in aggregation form: a Date, or null for an open end. */
@@ -266,7 +267,7 @@ function mongoUpsizeBound(
   timeField: string,
   fallbackClock: string,
 ) {
-  return {
+  return mongoose.trusted({
     $let: {
       vars: {
         day: mongoTrimmedString(dateField),
@@ -345,7 +346,7 @@ function mongoUpsizeBound(
         ],
       },
     },
-  };
+  });
 }
 
 /**
@@ -354,7 +355,7 @@ function mongoUpsizeBound(
  */
 export function buildUpsizeMaxCapExpression(enforceFrom: Date) {
   const snapshot = '$upsize_max_cap_snapshot';
-  return {
+  return mongoose.trusted({
     $switch: {
       branches: [
         {
@@ -373,13 +374,13 @@ export function buildUpsizeMaxCapExpression(enforceFrom: Date) {
       ],
       default: buildLiveUpsizeMaxCapExpression(enforceFrom),
     },
-  };
+  });
 }
 
 function buildLiveUpsizeMaxCapExpression(enforceFrom: Date) {
   const cap = '$offer.upsize_max_cap';
   const at = '$datetime_conversion';
-  return {
+  return mongoose.trusted({
     // Cheap checks first; `$cond` only parses the window for rows that have
     // a positive upsize cap and a purchase time past the cutoff.
     $cond: [
@@ -431,5 +432,5 @@ function buildLiveUpsizeMaxCapExpression(enforceFrom: Date) {
       },
       null,
     ],
-  };
+  });
 }

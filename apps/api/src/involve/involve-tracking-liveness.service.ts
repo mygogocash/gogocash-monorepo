@@ -9,7 +9,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
+import mongoose, { isValidObjectId, Model, Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
@@ -223,7 +223,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         { $match: filter },
         {
           $addFields: {
-            _hop_rank: {
+            _hop_rank: mongoose.trusted({
               $switch: {
                 branches: [
                   {
@@ -253,7 +253,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
                 ],
                 default: 5,
               },
-            },
+            }),
           },
         },
         { $sort: { _hop_rank: 1, tracking_hop_probed_at: -1 } },
@@ -655,7 +655,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     const rows = await this.offerModel
       .find({
         ...trackingLivenessSourceFilter(),
-        tracking_link: { $type: 'string' },
+        tracking_link: mongoose.trusted({ $type: 'string' }),
         ...ACTIVE_OFFER_FILTER,
       })
       .select('_id source offer_id offer_name offer_name_display tracking_link')
@@ -765,7 +765,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     const rows = await this.offerModel
       .find({
         ...trackingLivenessSourceFilter(),
-        tracking_link: { $type: 'string' },
+        tracking_link: mongoose.trusted({ $type: 'string' }),
         ...this.jobGeoClause(run.country_set),
       })
       .select(
@@ -985,7 +985,10 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     } catch (error) {
       if (!isDuplicateKeyError(error)) throw error;
       const inflight = await this.runModel
-        .findOne({ kind, status: { $in: ['queued', 'running'] } })
+        .findOne({
+          kind,
+          status: mongoose.trusted({ $in: ['queued', 'running'] }),
+        })
         .lean();
       throwTrackingLivenessError('JOB_IN_PROGRESS', {
         run_id: inflight?._id ? String(inflight._id) : undefined,
@@ -999,7 +1002,9 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
   ): Promise<void> {
     const filter: Record<string, unknown> = {
       status: 'running',
-      started_at: { $lt: new Date(now.getTime() - JOB_STALE_MS) },
+      started_at: mongoose.trusted({
+        $lt: new Date(now.getTime() - JOB_STALE_MS),
+      }),
     };
     if (kind) filter.kind = kind;
     await this.runModel.updateMany(filter, {
@@ -1024,11 +1029,11 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
   ): Record<string, unknown> {
     const filter: Record<string, unknown> = {
       ...trackingLivenessSourceFilter(),
-      disabled: { $ne: true },
-      status: { $nin: ['pending_review', 'rejected'] },
+      disabled: mongoose.trusted({ $ne: true }),
+      status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
     };
     if (opts.trackingLinkRequired) {
-      filter.tracking_link = { $type: 'string' };
+      filter.tracking_link = mongoose.trusted({ $type: 'string' });
     }
     // The geo clause owns an `$or` (#2186) and the search box below assigns its
     // own, so the scope goes under `$and` instead of being spread. Assigning
@@ -1040,12 +1045,12 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     }
     const market = parseMarketListFilter(opts.market);
     if (market) {
-      filter.countries_iso = {
+      filter.countries_iso = mongoose.trusted({
         $in: [market, 'INTERNATIONAL', 'GLOBAL'],
-      };
+      });
     }
     if (opts.hopClass === 'never_probed') {
-      filter.tracking_hop_class = { $exists: false };
+      filter.tracking_hop_class = mongoose.trusted({ $exists: false });
     } else if (opts.hopClass) {
       filter.tracking_hop_class = opts.hopClass;
     }
@@ -1057,8 +1062,13 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       const escaped = escapeRegexLiteral(search);
       const asNumber = Number(search);
       const or: Record<string, unknown>[] = [
-        { offer_name: { $regex: escaped, $options: 'i' } },
-        { offer_name_display: { $regex: escaped, $options: 'i' } },
+        { offer_name: mongoose.trusted({ $regex: escaped, $options: 'i' }) },
+        {
+          offer_name_display: mongoose.trusted({
+            $regex: escaped,
+            $options: 'i',
+          }),
+        },
       ];
       if (Number.isSafeInteger(asNumber) && asNumber > 0) {
         or.push({ offer_id: asNumber }, { provider_offer_id: asNumber });
@@ -1072,10 +1082,10 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     countrySet: 'all' | string[],
   ): Record<string, unknown> {
     return {
-      source: { $in: ['involve', null] },
-      disabled: { $ne: true },
-      status: { $nin: ['pending_review', 'rejected'] },
-      tracking_link: { $type: 'string' },
+      source: mongoose.trusted({ $in: ['involve', null] }),
+      disabled: mongoose.trusted({ $ne: true }),
+      status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
+      tracking_link: mongoose.trusted({ $type: 'string' }),
       ...this.jobGeoClause(countrySet),
     };
   }
@@ -1084,7 +1094,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     countrySet: AdminGeoAccess['countrySet'],
   ): Record<string, unknown> {
     if (countrySet !== 'all' && countrySet.length === 0) {
-      return { _id: { $in: [] } };
+      return { _id: mongoose.trusted({ $in: [] }) };
     }
     return countrySetInClause(countrySet) ?? {};
   }
@@ -1092,7 +1102,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
   private jobGeoClause(countrySet: 'all' | string[]): Record<string, unknown> {
     if (countrySet === 'all') return {};
     if (!Array.isArray(countrySet) || countrySet.length === 0) {
-      return { _id: { $in: [] } };
+      return { _id: mongoose.trusted({ $in: [] }) };
     }
     return countrySetInClause(countrySet) ?? {};
   }
@@ -1281,7 +1291,12 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     const [classes, unavailable, lastProbe] = await Promise.all([
       this.offerModel.aggregate<{ _id: string | null; count: number }>([
         { $match: base },
-        { $group: { _id: '$tracking_hop_class', count: { $sum: 1 } } },
+        {
+          $group: {
+            _id: '$tracking_hop_class',
+            count: mongoose.trusted({ $sum: 1 }),
+          },
+        },
       ]),
       this.offerModel.countDocuments({
         ...base,

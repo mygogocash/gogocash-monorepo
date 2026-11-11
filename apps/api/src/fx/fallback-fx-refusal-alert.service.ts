@@ -5,7 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, type PipelineStage } from 'mongoose';
+import mongoose, { Model, type PipelineStage } from 'mongoose';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { outageAfterFailure, outageRestartsAt } from './bot-fx-outage.service';
 import {
@@ -49,7 +49,7 @@ function refusalUpdate(pairs: readonly string[], at: Date): PipelineStage[] {
   return [
     {
       $set: {
-        refused_pairs: {
+        refused_pairs: mongoose.trusted({
           $cond: [
             outageRestartsAt(at),
             { $literal: pairs },
@@ -60,7 +60,7 @@ function refusalUpdate(pairs: readonly string[], at: Date): PipelineStage[] {
               ],
             },
           ],
-        },
+        }),
       },
     },
     ...outageAfterFailure(at),
@@ -165,16 +165,19 @@ export class FallbackFxRefusalAlertService
     try {
       const cleared = await this.healthModel
         .updateMany(
-          { _id: { $in: ids }, refused_pairs: { $in: pairs } },
+          {
+            _id: mongoose.trusted({ $in: ids }),
+            refused_pairs: mongoose.trusted({ $in: pairs }),
+          },
           [
             {
               $set: {
-                refused_pairs: {
+                refused_pairs: mongoose.trusted({
                   $setDifference: [
                     { $ifNull: ['$refused_pairs', []] },
                     { $literal: pairs },
                   ],
-                },
+                }),
               },
             },
           ],
@@ -184,9 +187,9 @@ export class FallbackFxRefusalAlertService
       if (!cleared?.modifiedCount) return;
       await this.healthModel
         .deleteMany({
-          _id: { $in: ids },
-          refused_pairs: { $size: 0 },
-          last_failed_at: { $lte: at },
+          _id: mongoose.trusted({ $in: ids }),
+          refused_pairs: mongoose.trusted({ $size: 0 }),
+          last_failed_at: mongoose.trusted({ $lte: at }),
         })
         .exec();
     } catch (error) {

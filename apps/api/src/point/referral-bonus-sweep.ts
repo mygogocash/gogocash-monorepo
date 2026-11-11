@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 
 /**
@@ -57,27 +58,27 @@ export function planReferralBonusSweep(input: {
    * `false`, is a settlement and falls through below.)
    */
   if (input.outcome === 'disabled' || input.outcome === 'awaiting_stamp') {
-    return {
+    return mongoose.trusted({
       $set: {
         referral_bonus_dispatch_status: 'pending',
         referral_bonus_dispatch_next_attempt_at: new Date(
           input.now.getTime() + REFERRAL_DISPATCH_PAUSED_MS,
         ),
       },
-    };
+    });
   }
   if (input.failed) {
     const next = attempts + 1;
     if (next >= REFERRAL_DISPATCH_MAX_ATTEMPTS) {
-      return {
+      return mongoose.trusted({
         $set: {
           referral_bonus_dispatch_status: 'exhausted',
           referral_bonus_dispatch_last_error: input.errorKind ?? 'UnknownError',
         },
         $inc: { referral_bonus_dispatch_attempts: 1 },
-      };
+      });
     }
-    return {
+    return mongoose.trusted({
       $set: {
         referral_bonus_dispatch_status: 'failed',
         referral_bonus_dispatch_last_error: input.errorKind ?? 'UnknownError',
@@ -86,15 +87,15 @@ export function planReferralBonusSweep(input: {
         ),
       },
       $inc: { referral_bonus_dispatch_attempts: 1 },
-    };
+    });
   }
-  return {
+  return mongoose.trusted({
     $set: {
       referral_bonus_dispatch_status: 'settled',
       referral_bonus_dispatch_outcome: input.outcome ?? 'unknown',
       referral_bonus_dispatch_settled_at: input.now,
     },
-  };
+  });
 }
 
 /** Which completed purchases still owe their inviter, and are due another go. */
@@ -109,7 +110,7 @@ export function unsettledBonusFilter(
      * bonus the loop above tried seconds earlier — harmless, because the receipt
      * number makes a replay a no-op, but pointless work on a money path.
      */
-    ...(skip.size ? { _id: { $nin: [...skip] } } : {}),
+    ...(skip.size ? { _id: mongoose.trusted({ $nin: [...skip] }) } : {}),
     /*
      * The source fence. A cashback can be REVERSED between the failed attempt
      * and the retry, and without this a refunded purchase would quietly grow
@@ -128,7 +129,9 @@ export function unsettledBonusFilter(
     conversion_status: approvedConversionStatusMongoMatch(),
     add_point: true,
     legacy_point_reconciliation_status: 'completed',
-    referral_bonus_dispatch_status: { $in: ['pending', 'failed'] },
+    referral_bonus_dispatch_status: mongoose.trusted({
+      $in: ['pending', 'failed'],
+    }),
     /*
      * A range test never matches a field that is not there. The completion
      * write starts this counter at zero so it always exists — this clause
@@ -139,17 +142,29 @@ export function unsettledBonusFilter(
       {
         $or: [
           {
-            referral_bonus_dispatch_attempts: {
+            referral_bonus_dispatch_attempts: mongoose.trusted({
               $lt: REFERRAL_DISPATCH_MAX_ATTEMPTS,
-            },
+            }),
           },
-          { referral_bonus_dispatch_attempts: { $exists: false } },
+          {
+            referral_bonus_dispatch_attempts: mongoose.trusted({
+              $exists: false,
+            }),
+          },
         ],
       },
     ],
     $or: [
-      { referral_bonus_dispatch_next_attempt_at: { $lte: now } },
-      { referral_bonus_dispatch_next_attempt_at: { $exists: false } },
+      {
+        referral_bonus_dispatch_next_attempt_at: mongoose.trusted({
+          $lte: now,
+        }),
+      },
+      {
+        referral_bonus_dispatch_next_attempt_at: mongoose.trusted({
+          $exists: false,
+        }),
+      },
     ],
   };
 }

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { bangkokDayKey } from '../ads/rewarded-ads-day';
 import type { ReferralVisitDevice } from './referral-device';
 import type { ReferralLinkShape } from './referral-link-open';
@@ -188,7 +189,7 @@ export async function recordReferralVisitStep(
     let firstTimeAtThisStep = true;
 
     if (viewId) {
-      const update: VisitUpdate = {
+      const update: VisitUpdate = mongoose.trusted({
         // Idempotent by construction: a replayed beacon adds no second entry
         // and needs no read-then-write to be safe under concurrency.
         $addToSet: { steps_reached: input.step },
@@ -197,14 +198,14 @@ export async function recordReferralVisitStep(
           device: input.device,
           last_seen_at: now,
         },
-      };
+      });
 
       if (input.consentGranted) {
         update.$push = {
-          trail: {
+          trail: mongoose.trusted({
             $each: [{ at: now, step: input.step }],
             $slice: -REFERRAL_VISIT_TRAIL_CAP,
-          },
+          }),
         };
       }
 
@@ -291,7 +292,7 @@ async function writeVisit(
   // the visit, so a double count is permanent.
   const writeVisitorRecord = () =>
     deps.visitModel.findOneAndUpdate(
-      { ...key, converted_user_id: { $exists: false } },
+      { ...key, converted_user_id: mongoose.trusted({ $exists: false }) },
       {
         ...update,
         $set: { ...update.$set, expires_at: visitorOnly.expiresAt },
@@ -307,7 +308,7 @@ async function writeVisit(
   }
 
   const linked = await deps.visitModel.findOneAndUpdate(
-    { ...key, converted_user_id: { $exists: true } },
+    { ...key, converted_user_id: mongoose.trusted({ $exists: true }) },
     update,
     { returnDocument: 'before' },
   );

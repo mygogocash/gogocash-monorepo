@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Connection, Model, Types } from 'mongoose';
+import mongoose, { Connection, Model, Types } from 'mongoose';
 
 import { reverseQuestTaskAdDoubleIfAwardReversed } from 'src/ads/ad-double-reversal';
 import { parseQuestTaskAwardKey } from 'src/ads/rewarded-ads-double';
@@ -68,18 +68,21 @@ export class QuestOutboxConsumerService {
           {
             status: 'pending',
             $or: [
-              { available_at: { $lte: now } },
-              { available_at: { $exists: false } },
+              { available_at: mongoose.trusted({ $lte: now }) },
+              { available_at: mongoose.trusted({ $exists: false }) },
             ],
           },
           {
             status: 'retryable',
             $or: [
-              { available_at: { $lte: now } },
-              { available_at: { $exists: false } },
+              { available_at: mongoose.trusted({ $lte: now }) },
+              { available_at: mongoose.trusted({ $exists: false }) },
             ],
           },
-          { status: 'leased', lease_expires_at: { $lte: now } },
+          {
+            status: 'leased',
+            lease_expires_at: mongoose.trusted({ $lte: now }),
+          },
         ],
       },
       {
@@ -355,7 +358,9 @@ export class QuestOutboxConsumerService {
       await this.ingestionModel.updateOne(
         {
           _id: existing._id,
-          status: { $nin: ['completed', 'ignored', 'quarantined'] },
+          status: mongoose.trusted({
+            $nin: ['completed', 'ignored', 'quarantined'],
+          }),
         },
         { $set: { status: 'retryable', error_code: message } },
       );
@@ -380,7 +385,9 @@ export class QuestOutboxConsumerService {
         {
           source_type: sourceType,
           source_event_id: sourceEventId,
-          status: { $nin: ['completed', 'ignored', 'quarantined'] },
+          status: mongoose.trusted({
+            $nin: ['completed', 'ignored', 'quarantined'],
+          }),
         },
         { $set: { status: 'retryable', error_code: message } },
       );

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   BadRequestException,
   ConflictException,
@@ -281,7 +282,7 @@ export class PartnerListsService {
   /** Every partner the guard runs for. List sizes and dates only. */
   async status(): Promise<{ data: PartnerListStatus[] }> {
     const docs = (await this.baselines
-      .find({ _id: { $in: [...SOURCES] } })
+      .find({ _id: mongoose.trusted({ $in: [...SOURCES] }) })
       .lean<BaselineDoc[]>()
       .exec()) as BaselineDoc[] | null;
     const byId = new Map(
@@ -379,7 +380,10 @@ export class PartnerListsService {
           last_refused_at: pending.at,
           last_refused_count: pending.count,
           last_refused_why: 'short_list',
-          $or: [{ last_good_at: null }, { last_good_at: { $lt: pending.at } }],
+          $or: [
+            { last_good_at: null },
+            { last_good_at: mongoose.trusted({ $lt: pending.at }) },
+          ],
         },
         {
           $set: {

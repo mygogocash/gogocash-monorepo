@@ -243,7 +243,9 @@ MissionOrderSchema.index(
   {
     name: 'missionorder_dedupe_key_unique',
     unique: true,
-    partialFilterExpression: { dedupe_key: { $type: 'string' } },
+    partialFilterExpression: {
+      dedupe_key: { $type: 'string' },
+    },
   },
 );
 MissionOrderSchema.index(
@@ -251,6 +253,8 @@ MissionOrderSchema.index(
   {
     name: 'missionorder_seed_record_key_unique',
     unique: true,
-    partialFilterExpression: { seed_record_key: { $type: 'string' } },
+    partialFilterExpression: {
+      seed_record_key: { $type: 'string' },
+    },
   },
 );

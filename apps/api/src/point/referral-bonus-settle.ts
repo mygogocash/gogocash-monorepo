@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { Model, Types } from 'mongoose';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import type { ReferralPayout } from './schemas/referral-payout.schema';
@@ -145,12 +146,12 @@ export async function readFriendOrders(
   const rows = (await conversionModel
     .find(
       {
-        conversion_id: {
+        conversion_id: mongoose.trusted({
           $in: [...new Set(named.map((key) => key.conversionId))],
-        },
-        legacy_point_payout_key: {
+        }),
+        legacy_point_payout_key: mongoose.trusted({
           $in: [...new Set(named.map((key) => key.payoutKey))],
-        },
+        }),
       },
       {
         conversion_id: 1,
@@ -204,7 +205,7 @@ async function readPendingPage(
     // index when it exists. The index is built only by
     // `migrate:money-collection-indexes`; it was absent in production on
     // 28 Oct 2026 until that migration is applied.
-    referral_bonus_payout_key: { $type: 'string' },
+    referral_bonus_payout_key: mongoose.trusted({ $type: 'string' }),
     offer_name: REFERRAL_BONUS_OFFER_NAME,
     conversion_status: 'pending',
   };
@@ -214,10 +215,10 @@ async function readPendingPage(
       : {
           ...pending,
           $or: [
-            { datetime_conversion: { $gt: cursor.datetime } },
+            { datetime_conversion: mongoose.trusted({ $gt: cursor.datetime }) },
             {
               datetime_conversion: cursor.datetime,
-              _id: { $gt: cursor._id },
+              _id: mongoose.trusted({ $gt: cursor._id }),
             },
           ],
         };
@@ -439,8 +440,8 @@ async function repairVoidedSlots(
         {
           offer_name: REFERRAL_BONUS_OFFER_NAME,
           conversion_status: 'rejected',
-          referral_bonus_void_reason: { $type: 'string' },
-          referral_bonus_payout_key: { $type: 'string' },
+          referral_bonus_void_reason: mongoose.trusted({ $type: 'string' }),
+          referral_bonus_payout_key: mongoose.trusted({ $type: 'string' }),
           referral_bonus_slot_freed_at: null,
         },
         { _id: 1, referral_bonus_payout_key: 1 },
@@ -455,7 +456,7 @@ async function repairVoidedSlots(
     // is marked.
     const found = (await deps.referralPayoutModel
       .find(
-        { idempotency_key: { $in: keys } },
+        { idempotency_key: mongoose.trusted({ $in: keys }) },
         { idempotency_key: 1, voided_at: 1 },
       )
       .lean()) as unknown as Record<string, unknown>[];

@@ -13,7 +13,7 @@ import { CreatePointDto } from './dto/create-point.dto';
 import { UpdatePointDto } from './dto/update-point.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from 'src/user/schemas/user.schema';
-import { ClientSession, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, Types } from 'mongoose';
 import { Point } from './schemas/point.schema';
 import { conversionIdForms } from './conversion-id-forms';
 import {
@@ -205,8 +205,8 @@ import {
 // filter: the shared ACTIVE_OFFER_FILTER also adds partner_availability, which
 // the mint circuit flips, so pricing would follow circuit state.
 const ACTIVE_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
+  disabled: mongoose.trusted({ $ne: true }),
+  status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
   ...CASHBACK_ALLOWED_CLAUSE,
 };
 
@@ -520,10 +520,12 @@ export class PointService {
       {
         user_id: new Types.ObjectId(userId),
         type: 'add',
-        action: { $in: [...PURCHASE_CREDIT_ACTIONS] },
-        conversion_id: { $in: conversionIdForms(conversionId) },
+        action: mongoose.trusted({ $in: [...PURCHASE_CREDIT_ACTIONS] }),
+        conversion_id: mongoose.trusted({
+          $in: conversionIdForms(conversionId),
+        }),
         // `$ne` also matches a row with no idempotency_key: the retired job's row.
-        idempotency_key: { $ne: payoutKey },
+        idempotency_key: mongoose.trusted({ $ne: payoutKey }),
       },
       { projection: { _id: 1 } },
     );
@@ -885,7 +887,7 @@ export class PointService {
 
     const field = lookup.kind === 'email' ? 'email' : 'mobile';
     const rows = (await this.userModel
-      .find({ [field]: { $in: lookup.storedCandidates } })
+      .find({ [field]: mongoose.trusted({ $in: lookup.storedCandidates }) })
       .select(`_id ${field}`)
       .limit(ADMIN_POINT_RECIPIENT_MATCH_LIMIT)
       .lean()
@@ -1087,7 +1089,7 @@ export class PointService {
       {
         $group: {
           _id: null,
-          totalPoints: { $sum: '$point' },
+          totalPoints: mongoose.trusted({ $sum: '$point' }),
         },
       },
     ]);
@@ -1101,7 +1103,7 @@ export class PointService {
       {
         $group: {
           _id: null,
-          totalPoints: { $sum: '$point' },
+          totalPoints: mongoose.trusted({ $sum: '$point' }),
         },
       },
     ]);
@@ -1280,13 +1282,16 @@ export class PointService {
        * friend who never shopped would appear under "Shopped with Us".
        */
       this.conversionModel.distinct('user_id', {
-        user_id: { $in: friendIds },
+        user_id: mongoose.trusted({ $in: friendIds }),
         conversion_status: approvedConversionStatusMongoMatchUserScoped(),
         ...notASyntheticPayoutFilter,
       }),
       this.referralPayoutModel
         .find(
-          { referrer_id: referrerId, referee_id: { $in: friendIds } },
+          {
+            referrer_id: referrerId,
+            referee_id: mongoose.trusted({ $in: friendIds }),
+          },
           'referee_id bonus_amount idempotency_key voided_at createdAt',
         )
         .lean(),
@@ -1330,7 +1335,10 @@ export class PointService {
         : ((await this.conversionModel
             .find(
               {
-                referral_bonus_payout_key: { $in: payoutKeys, $type: 'string' },
+                referral_bonus_payout_key: mongoose.trusted({
+                  $in: payoutKeys,
+                  $type: 'string',
+                }),
               },
               'referral_bonus_payout_key conversion_status referral_bonus_settled_at referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
             )
@@ -1386,16 +1394,16 @@ export class PointService {
       // of approved so quest rank agrees with the withdrawable balance.
       filter = {
         conversion_status: approvedConversionStatusMongoMatch(),
-        user_id: { $exists: true, $ne: null },
+        user_id: mongoose.trusted({ $exists: true, $ne: null }),
       };
     }
     filter = mergeMarketScope(filter, access.countrySet);
 
     if (startDate && endDate) {
-      filter['datetime_conversion'] = {
+      filter['datetime_conversion'] = mongoose.trusted({
         $gte: new Date(startDate),
         $lte: new Date(endDate),
-      };
+      });
     }
     const groupedConversion = await this.conversionModel.aggregate([
       {
@@ -1409,7 +1417,7 @@ export class PointService {
       },
       {
         $project: {
-          user_id: { $substr: ['$_id', 8, -1] },
+          user_id: mongoose.trusted({ $substr: ['$_id', 8, -1] }),
         },
       },
       // {
@@ -1427,10 +1435,10 @@ export class PointService {
         const conversion = await this.conversionModel
           .find({
             ...buildApprovedUserConversionsFilter(userId),
-            datetime_conversion: {
+            datetime_conversion: mongoose.trusted({
               $gte: new Date(startDate),
               $lte: new Date(endDate),
-            },
+            }),
           })
           .lean();
         return {
@@ -1586,14 +1594,14 @@ export class PointService {
       filter = {
         user_id: new Types.ObjectId(userId),
         type: 'add',
-        conversion_id: { $ne: null },
-        action: { $ne: PURCHASE_BALANCE_ONLY_ACTION },
+        conversion_id: mongoose.trusted({ $ne: null }),
+        action: mongoose.trusted({ $ne: PURCHASE_BALANCE_ONLY_ACTION }),
       };
     } else {
       filter = {
         type: 'add',
-        conversion_id: { $ne: null },
-        action: { $ne: PURCHASE_BALANCE_ONLY_ACTION },
+        conversion_id: mongoose.trusted({ $ne: null }),
+        action: mongoose.trusted({ $ne: PURCHASE_BALANCE_ONLY_ACTION }),
       };
     }
     const extraOffer = await this.getQuestExtraPointTasksForRange(
@@ -1606,16 +1614,16 @@ export class PointService {
         $match: {
           action: 'referral',
           type: 'add',
-          createdAt: {
+          createdAt: mongoose.trusted({
             $gte: new Date(startDate),
             $lte: new Date(endDate),
-          },
+          }),
         },
       },
       {
         $group: {
           _id: '$user_id',
-          totalExtraPoints: { $sum: '$point' },
+          totalExtraPoints: mongoose.trusted({ $sum: '$point' }),
         },
       },
       {
@@ -1631,7 +1639,7 @@ export class PointService {
     // console.log('extraPointReference', extraPointReference);
     const extraPointsLogic =
       extraOffer.length > 0
-        ? {
+        ? mongoose.trusted({
             $sum: extraOffer.map((offer) => ({
               $cond: [
                 { $in: [offer.merchant_id, '$unique_merchants'] }, // ถ้า User เคยซื้อร้านนี้
@@ -1639,7 +1647,7 @@ export class PointService {
                 0, // ถ้าไม่เคย ให้ 0
               ],
             })),
-          }
+          })
         : 0;
 
     const pointsList = await this.pointModel.aggregate([
@@ -1675,10 +1683,10 @@ export class PointService {
         $match: {
           $or: [
             {
-              'conversion_id.datetime_conversion': {
+              'conversion_id.datetime_conversion': mongoose.trusted({
                 $gte: new Date(startDate),
                 $lte: new Date(endDate),
-              },
+              }),
             },
             // { conversion_id: { $eq: null } },
           ],
@@ -1687,13 +1695,15 @@ export class PointService {
       {
         $group: {
           _id: '$user_id._id',
-          user_id: { $first: '$user_id._id' },
-          username: { $first: '$user_id.username' },
-          email: { $first: '$user_id.email' },
-          point: { $sum: '$point' },
+          user_id: mongoose.trusted({ $first: '$user_id._id' }),
+          username: mongoose.trusted({ $first: '$user_id.username' }),
+          email: mongoose.trusted({ $first: '$user_id.email' }),
+          point: mongoose.trusted({ $sum: '$point' }),
           // 🟢 พระเอกอยู่ตรงนี้: เก็บ merchant_id ทั้งหมดที่ User เคยซื้อแบบไม่ซ้ำลง Array
-          unique_merchants: { $addToSet: '$conversion_id.merchant_id' },
-          conversion: {
+          unique_merchants: mongoose.trusted({
+            $addToSet: '$conversion_id.merchant_id',
+          }),
+          conversion: mongoose.trusted({
             $addToSet: {
               currencyOld: '$conversion_id.currency',
               currency: 'THB',
@@ -1703,7 +1713,7 @@ export class PointService {
               saleAmount: '$point',
               merchant_id: '$conversion_id.merchant_id',
             },
-          },
+          }),
           // conversion: { $push: '$conversion_id' },
         },
       },
@@ -1713,7 +1723,7 @@ export class PointService {
           extra_point_received: extraPointsLogic,
 
           // เอาแต้มพื้นฐาน + แต้มพิเศษ
-          point: { $add: ['$point', extraPointsLogic] },
+          point: mongoose.trusted({ $add: ['$point', extraPointsLogic] }),
         },
       },
       // -------------------------------------------------------------------
@@ -1721,21 +1731,21 @@ export class PointService {
       // -------------------------------------------------------------------
       {
         $addFields: {
-          point: {
+          point: mongoose.trusted({
             $cond: {
               if: { $gte: ['$point', 300] }, // เงื่อนไข: ถ้าแต้มรวมปัจจุบัน มากกว่าหรือเท่ากับ (>=) 300
               then: { $add: ['$point', 50] }, // ถ้าจริง: เอาแต้มปัจจุบัน + 50
               else: '$point', // ถ้าไม่จริง: ใช้แต้มเท่าเดิม ไม่ต้องบวก
             },
-          },
+          }),
           // แถม: สร้างฟิลด์ไว้บอกว่ารายการนี้ได้โบนัส 50 ด้วยไหม (เผื่อใช้ตรวจสอบหรือโชว์ในหน้าเว็บ)
-          bonus_over_300_received: {
+          bonus_over_300_received: mongoose.trusted({
             $cond: {
               if: { $gte: ['$point', 300] },
               then: 50,
               else: 0,
             },
-          },
+          }),
         },
       },
     ]);
@@ -1743,12 +1753,12 @@ export class PointService {
     const addPointSocial = await this.pointModel.aggregate([
       {
         $match: {
-          action: { $regex: '^reward_quest_social' }, // ตัวอย่าง: 'reward_quest_social',
+          action: mongoose.trusted({ $regex: '^reward_quest_social' }), // ตัวอย่าง: 'reward_quest_social',
           type: 'add',
-          updatedAt: {
+          updatedAt: mongoose.trusted({
             $gte: new Date(startDate),
             $lte: new Date(endDate),
-          },
+          }),
         },
       },
       {
@@ -1765,10 +1775,10 @@ export class PointService {
       {
         $group: {
           _id: '$user_id._id',
-          user_id: { $first: '$user_id._id' },
-          username: { $first: '$user_id.username' },
-          email: { $first: '$user_id.email' },
-          totalAddPointSocial: { $sum: '$point' },
+          user_id: mongoose.trusted({ $first: '$user_id._id' }),
+          username: mongoose.trusted({ $first: '$user_id.username' }),
+          email: mongoose.trusted({ $first: '$user_id.email' }),
+          totalAddPointSocial: mongoose.trusted({ $sum: '$point' }),
         },
       },
     ]);
@@ -2183,7 +2193,7 @@ export class PointService {
     );
     const rows = await this.membershipTierModel
       .find(
-        { _id: { $in: tierIds }, is_active: true },
+        { _id: mongoose.trusted({ $in: tierIds }), is_active: true },
         { _id: 1 },
         session ? { session } : {},
       )
@@ -2256,7 +2266,10 @@ export class PointService {
   ): Record<string, unknown> {
     return current === undefined && expected === 0
       ? {
-          $or: [{ [field]: 0 }, { [field]: { $exists: false } }],
+          $or: [
+            { [field]: 0 },
+            { [field]: mongoose.trusted({ $exists: false }) },
+          ],
         }
       : { [field]: expected };
   }
@@ -2428,7 +2441,7 @@ export class PointService {
         ? []
         : await this.offerModel
             .find({
-              _id: { $in: brandOfferIds },
+              _id: mongoose.trusted({ $in: brandOfferIds }),
               ...ACTIVE_OFFER_FILTER,
             } as any)
             .lean();
@@ -2750,7 +2763,7 @@ export class PointService {
       {
         $match: {
           type: 'add',
-          conversion_id: { $ne: null },
+          conversion_id: mongoose.trusted({ $ne: null }),
         },
       },
       {
@@ -2765,7 +2778,9 @@ export class PointService {
       {
         $group: {
           _id: null,
-          latestConversionDate: { $max: '$conversion.datetime_conversion' },
+          latestConversionDate: mongoose.trusted({
+            $max: '$conversion.datetime_conversion',
+          }),
         },
       },
     ]);
@@ -2822,7 +2837,7 @@ export class PointService {
     );
 
     await this.offerModel.updateMany(
-      { _id: { $in: resetOfferIds } },
+      { _id: mongoose.trusted({ $in: resetOfferIds }) },
       { $set: { extra_point: 1 } },
       session ? { session } : {},
     );
@@ -2832,7 +2847,7 @@ export class PointService {
       nextActiveTasks.map((task) => ({
         updateOne: {
           filter: { _id: task.offer },
-          update: { $set: { extra_point: task.extra_point } },
+          update: mongoose.trusted({ $set: { extra_point: task.extra_point } }),
         },
       })),
       session ? { session } : {},
@@ -2879,9 +2894,11 @@ export class PointService {
     );
     const offers = await this.offerModel
       .find({
-        extra_point: { $gt: 1 },
+        extra_point: mongoose.trusted({ $gt: 1 }),
         ...ACTIVE_OFFER_FILTER,
-        ...(hidden.length > 0 ? { _id: { $nin: hidden } } : {}),
+        ...(hidden.length > 0
+          ? { _id: mongoose.trusted({ $nin: hidden }) }
+          : {}),
       } as any)
       .select('merchant_id extra_point')
       .lean();
@@ -3183,7 +3200,7 @@ export class PointService {
           ? {
               $or: [
                 { config_revision: 0 },
-                { config_revision: { $exists: false } },
+                { config_revision: mongoose.trusted({ $exists: false }) },
               ],
             }
           : { config_revision: expectedRevision };
@@ -3205,9 +3222,9 @@ export class PointService {
         if (questStarted) {
           const openWindowFence = {
             $or: [
-              { end_date: { $exists: false } },
+              { end_date: mongoose.trusted({ $exists: false }) },
               { end_date: null },
-              { end_date: { $gt: now } },
+              { end_date: mongoose.trusted({ $gt: now }) },
             ],
           };
           if (Array.isArray(filter.$and)) {
@@ -3216,7 +3233,7 @@ export class PointService {
             filter.$and = [openWindowFence];
           }
         } else {
-          filter.start_date = { $gt: now };
+          filter.start_date = mongoose.trusted({ $gt: now });
         }
         if ((quest as any).revision_of) {
           filter.publication_status = 'draft';
@@ -3224,7 +3241,7 @@ export class PointService {
         if (rewardModel === 'task_v2') {
           const noStateFence = {
             $or: [
-              { task_v2_state_frozen_at: { $exists: false } },
+              { task_v2_state_frozen_at: mongoose.trusted({ $exists: false }) },
               { task_v2_state_frozen_at: null },
             ],
           };
@@ -3431,12 +3448,12 @@ export class PointService {
         rewardQuestStarted
           ? {
               $or: [
-                { end_date: { $exists: false } },
+                { end_date: mongoose.trusted({ $exists: false }) },
                 { end_date: null },
-                { end_date: { $gt: now } },
+                { end_date: mongoose.trusted({ $gt: now }) },
               ],
             }
-          : { start_date: { $gt: now } },
+          : { start_date: mongoose.trusted({ $gt: now }) },
       );
       if ((quest as any).revision_of) {
         clauses.push({ publication_status: 'draft' });
@@ -3444,7 +3461,7 @@ export class PointService {
       if (rewardModel === 'task_v2') {
         clauses.push({
           $or: [
-            { task_v2_state_frozen_at: { $exists: false } },
+            { task_v2_state_frozen_at: mongoose.trusted({ $exists: false }) },
             { task_v2_state_frozen_at: null },
           ],
         });
@@ -3671,7 +3688,7 @@ export class PointService {
         $or: [
           { adv_sub3: questId },
           ...(userObjectIds.length > 0
-            ? [{ user_id: { $in: userObjectIds } }]
+            ? [{ user_id: mongoose.trusted({ $in: userObjectIds }) }]
             : []),
         ],
       })
@@ -3747,7 +3764,7 @@ export class PointService {
           offer_id: 1,
           merchant_id: 1,
           deeplink: 1,
-          latest_click: { $max: '$click_date' },
+          latest_click: mongoose.trusted({ $max: '$click_date' }),
         },
       },
       {
@@ -3756,9 +3773,9 @@ export class PointService {
       {
         $group: {
           _id: { offer_id: '$offer_id', merchant_id: '$merchant_id' },
-          generated_count: { $sum: 1 },
-          latest_click: { $max: '$latest_click' },
-          sample_deeplink: { $first: '$deeplink' },
+          generated_count: mongoose.trusted({ $sum: 1 }),
+          latest_click: mongoose.trusted({ $max: '$latest_click' }),
+          sample_deeplink: mongoose.trusted({ $first: '$deeplink' }),
         },
       },
     ]);
@@ -4193,7 +4210,7 @@ export class PointService {
           );
         }
         if (campaignEconomicChange) {
-          clauses.push({ start_date: { $gt: now } });
+          clauses.push({ start_date: mongoose.trusted({ $gt: now }) });
           if (existingQuestRecord.revision_of) {
             clauses.push({ publication_status: 'draft' });
           }
@@ -4201,7 +4218,7 @@ export class PointService {
         if (taskV2EconomicChange) {
           clauses.push({
             $or: [
-              { task_v2_state_frozen_at: { $exists: false } },
+              { task_v2_state_frozen_at: mongoose.trusted({ $exists: false }) },
               { task_v2_state_frozen_at: null },
             ],
           });
@@ -4308,8 +4325,8 @@ export class PointService {
             expectedCampaignRevision,
             undefined,
           ),
-          { publication_status: { $ne: 'draft' } },
-          { status: { $ne: 'close' } },
+          { publication_status: mongoose.trusted({ $ne: 'draft' }) },
+          { status: mongoose.trusted({ $ne: 'close' }) },
         ]),
         {
           $set: { status: 'close' },
@@ -4507,7 +4524,7 @@ export class PointService {
           activeQuestFilter(new Date(), { questType: 'ggq' }),
           {
             $or: [
-              { reward_model: { $exists: false } },
+              { reward_model: mongoose.trusted({ $exists: false }) },
               { reward_model: 'legacy_v1' },
             ],
           },
@@ -4575,7 +4592,7 @@ export class PointService {
         legacy_payout_reconciliation_status: 'ready',
         legacy_payout_reconciliation_version: 1,
         $or: [
-          { reward_model: { $exists: false } },
+          { reward_model: mongoose.trusted({ $exists: false }) },
           { reward_model: 'legacy_v1' },
         ],
       })
@@ -4659,7 +4676,7 @@ export class PointService {
 
   async getQuestAll() {
     const quest = await this.questModel
-      .find({ publication_status: { $ne: 'draft' } })
+      .find({ publication_status: mongoose.trusted({ $ne: 'draft' }) })
       .lean();
     if (!quest || quest.length === 0) {
       throw new HttpException(
@@ -4707,7 +4724,7 @@ export class PointService {
 
   async getMyPointSumEveryMonth(userId: string) {
     const quest = await this.questModel
-      .find({ publication_status: { $ne: 'draft' } })
+      .find({ publication_status: mongoose.trusted({ $ne: 'draft' }) })
       .lean();
     const rangeDate = quest.map((item) => {
       const start = item.start_date.toISOString().split('T')[0];
@@ -4741,17 +4758,17 @@ export class PointService {
           $match: {
             $or: [
               {
-                'conversion.datetime_conversion': {
+                'conversion.datetime_conversion': mongoose.trusted({
                   $gte: new Date(item.start),
                   $lte: new Date(item.end),
-                },
+                }),
               },
               {
-                conversion: { $eq: null },
-                createdAt: {
+                conversion: mongoose.trusted({ $eq: null }),
+                createdAt: mongoose.trusted({
                   $gte: new Date(item.start),
                   $lte: new Date(item.end),
-                },
+                }),
               },
             ],
           },
@@ -4759,15 +4776,15 @@ export class PointService {
         {
           $group: {
             _id: null,
-            totalPoints: { $sum: '$point' },
-            list_of_point: {
+            totalPoints: mongoose.trusted({ $sum: '$point' }),
+            list_of_point: mongoose.trusted({
               $push: {
                 point: '$point',
                 conversion_id: '$conversion_id',
                 action: '$action',
                 createdAt: '$createdAt',
               },
-            },
+            }),
           },
         },
         {
@@ -4869,7 +4886,12 @@ export class PointService {
     ].map((id) => new Types.ObjectId(id));
     if (objectIds.length === 0) return new Set();
     const users = await this.userModel
-      .find(mergeMarketScope({ _id: { $in: objectIds } }, access.countrySet))
+      .find(
+        mergeMarketScope(
+          { _id: mongoose.trusted({ $in: objectIds }) },
+          access.countrySet,
+        ),
+      )
       .select('_id')
       .lean();
     return new Set(users.map((user) => String(user._id)));

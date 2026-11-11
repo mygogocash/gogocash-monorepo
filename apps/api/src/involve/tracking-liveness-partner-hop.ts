@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { probeAccesstradeTrackingHop } from 'src/accesstrade/accesstrade-tracking-hop';
 import { probeImpactTrackingHop } from 'src/impact/impact-tracking-hop';
 import { probeOptimiseTrackingHop } from 'src/optimise/optimise-tracking-hop';
@@ -35,7 +36,7 @@ export function isTrackingLivenessSource(
  */
 export function trackingLivenessSourceFilter(): Record<string, unknown> {
   return {
-    source: { $in: [...TRACKING_LIVENESS_SOURCES, null] },
+    source: mongoose.trusted({ $in: [...TRACKING_LIVENESS_SOURCES, null] }),
   };
 }
 

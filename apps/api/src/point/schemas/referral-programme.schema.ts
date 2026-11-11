@@ -212,6 +212,8 @@ ReferralProgrammeSchema.index(
   {
     name: 'uniq_referral_programme_singleton',
     unique: true,
-    partialFilterExpression: { singleton_key: { $type: 'string' } },
+    partialFilterExpression: {
+      singleton_key: { $type: 'string' },
+    },
   },
 );

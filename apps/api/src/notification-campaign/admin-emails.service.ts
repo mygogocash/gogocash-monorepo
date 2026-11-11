@@ -9,7 +9,7 @@ import type {
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   HQ_ACCESS,
@@ -132,7 +132,7 @@ export class AdminEmailsService {
           as: 'emailPreference',
         },
       },
-      { $match: { 'emailPreference.0': { $exists: true } } },
+      { $match: { 'emailPreference.0': mongoose.trusted({ $exists: true }) } },
       {
         $facet: {
           total: [{ $count: 'count' }],
@@ -202,7 +202,7 @@ export class AdminEmailsService {
     ).trim();
     const rows = (await this.adminModel
       .find({
-        role: {
+        role: mongoose.trusted({
           $in: [
             'superadmin',
             'super_admin',
@@ -211,7 +211,7 @@ export class AdminEmailsService {
             // #3113: the Accountant receives the withdrawal alerts.
             'accountant',
           ],
-        },
+        }),
       })
       .select({ _id: 0, email: 1, role: 1 })
       .lean()) as unknown as Array<{ email?: string; role?: string }>;

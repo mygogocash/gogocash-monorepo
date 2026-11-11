@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Collection } from 'mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -94,7 +94,7 @@ export class StuckMintReservationAlertService {
     const unique = [...new Set(offerIds)];
     if (unique.length === 0) return new Map();
     const rows = (await this.offerModel
-      .find({ offer_id: { $in: unique } })
+      .find({ offer_id: mongoose.trusted({ $in: unique }) })
       .select({ _id: 0, offer_id: 1, offer_name: 1, offer_name_display: 1 })
       .lean()) as unknown as OfferNameRow[];
     const byId = new Map<number, string>();
@@ -120,8 +120,8 @@ export class StuckMintReservationAlertService {
       const rows = (await this.reservations()
         .find({
           status: 'provider_started',
-          lease_expires_at: { $lte: cutoff },
-          ops_alerted_at: { $exists: false },
+          lease_expires_at: mongoose.trusted({ $lte: cutoff }),
+          ops_alerted_at: mongoose.trusted({ $exists: false }),
         })
         .project({ _id: 1, offer_id: 1, user_id: 1, lease_expires_at: 1 })
         .sort({ lease_expires_at: 1 })
@@ -174,7 +174,7 @@ export class StuckMintReservationAlertService {
       }
 
       await this.reservations().updateMany(
-        { _id: { $in: rows.map((r) => r._id) } },
+        { _id: mongoose.trusted({ $in: rows.map((r) => r._id) }) },
         { $set: { ops_alerted_at: new Date() } },
       );
 

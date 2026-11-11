@@ -554,7 +554,11 @@ WithdrawSchema.index(
     name: 'uniq_withdraw_authorization_request',
     unique: true,
     partialFilterExpression: {
-      authorization_request_hash: { $exists: true, $type: 'string', $gt: '' },
+      authorization_request_hash: {
+        $exists: true,
+        $type: 'string',
+        $gt: '',
+      },
     },
   },
 );
@@ -564,8 +568,15 @@ WithdrawSchema.index(
     name: 'uniq_withdraw_chain_broadcast_hash',
     unique: true,
     partialFilterExpression: {
-      chain_record_chain_id: { $exists: true, $type: 'number' },
-      chain_record_broadcast_hash: { $exists: true, $type: 'string', $gt: '' },
+      chain_record_chain_id: {
+        $exists: true,
+        $type: 'number',
+      },
+      chain_record_broadcast_hash: {
+        $exists: true,
+        $type: 'string',
+        $gt: '',
+      },
     },
   },
 );
@@ -594,7 +605,11 @@ WithdrawSchema.index(
     name: 'uniq_withdraw_user_idempotency_key',
     unique: true,
     partialFilterExpression: {
-      idempotency_key: { $exists: true, $type: 'string', $gt: '' },
+      idempotency_key: {
+        $exists: true,
+        $type: 'string',
+        $gt: '',
+      },
     },
   },
 );

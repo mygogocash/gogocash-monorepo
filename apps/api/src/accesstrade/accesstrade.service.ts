@@ -7,7 +7,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import axios from 'axios';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   CAP_CURRENCY_GUARD_SELECT,
@@ -421,8 +421,8 @@ export class AccesstradeService {
         {
           source: 'accesstrade',
           ...ACTIVE_OFFER_FILTER,
-          tracking_liveness_skip_auto_hide: { $ne: true },
-          offer_id: { $nin: [...feedIds] },
+          tracking_liveness_skip_auto_hide: mongoose.trusted({ $ne: true }),
+          offer_id: mongoose.trusted({ $nin: [...feedIds] }),
         },
         'offer_id',
       )
@@ -459,8 +459,8 @@ export class AccesstradeService {
       offerModel: this.offerModel,
       filter: {
         source: 'accesstrade',
-        offer_id: { $in: endedIds },
-        tracking_liveness_skip_auto_hide: { $ne: true },
+        offer_id: mongoose.trusted({ $in: endedIds }),
+        tracking_liveness_skip_auto_hide: mongoose.trusted({ $ne: true }),
       },
       patch: unavailableAffiliateSyncPatch(now),
       actor: ACCESSTRADE_ENDED_ACTOR,

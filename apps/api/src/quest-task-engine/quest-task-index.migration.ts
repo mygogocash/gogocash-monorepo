@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Db } from 'mongodb';
 
 import {
@@ -312,10 +313,10 @@ function uniqueKeyDuplicatePipeline(
             { $ifNull: [`$${field}`, null] },
           ]),
         ),
-        count: { $sum: 1 },
+        count: mongoose.trusted({ $sum: 1 }),
       },
     },
-    { $match: { count: { $gt: 1 } } },
+    { $match: { count: mongoose.trusted({ $gt: 1 }) } },
     // One past the sample size, so the report can tell "25" from "25+".
     { $limit: DUPLICATE_SAMPLE_LIMIT + 1 },
   ];

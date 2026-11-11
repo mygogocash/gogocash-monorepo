@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Model, QueryFilter, Types } from 'mongoose';
+import mongoose, { Model, QueryFilter, Types } from 'mongoose';
 import { InvolveService } from 'src/involve/involve.service';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
@@ -126,12 +126,12 @@ export class TasksService {
       status: 'close',
       legacy_payout_reconciliation_status: 'ready',
       legacy_payout_reconciliation_version: 1,
-      legacy_special_point_completed_at: { $exists: false },
+      legacy_special_point_completed_at: mongoose.trusted({ $exists: false }),
       $and: [
         legacyQuestRewardFilter(),
         {
           $or: [
-            { reward_distribution_mode: { $exists: false } },
+            { reward_distribution_mode: mongoose.trusted({ $exists: false }) },
             {
               reward_distribution_mode:
                 'campaign_end' as QuestRewardDistributionMode,
@@ -139,7 +139,7 @@ export class TasksService {
             {
               reward_distribution_mode:
                 'after_days' as QuestRewardDistributionMode,
-              reward_distribution_scheduled_at: { $lte: now },
+              reward_distribution_scheduled_at: mongoose.trusted({ $lte: now }),
             },
           ],
         },
@@ -312,20 +312,20 @@ export class TasksService {
         // Every stored spelling — see tasksService.handleCron. A legacy `paid`
         // row missed here never receives purchase points.
         conversion_status: approvedConversionStatusMongoMatch(),
-        add_point: { $ne: true },
-        payout: { $gt: 0 },
+        add_point: mongoose.trusted({ $ne: true }),
+        payout: mongoose.trusted({ $gt: 0 }),
         ...legacyPurchaseReadyFilter,
         $and: [
           {
             $or: [
-              { user_id: { $exists: true, $ne: null } },
-              { aff_sub1: { $regex: '^user_id:' } },
+              { user_id: mongoose.trusted({ $exists: true, $ne: null }) },
+              { aff_sub1: mongoose.trusted({ $regex: '^user_id:' }) },
             ],
           },
           // #5602: a purchase held for its member is scanned whatever its
           // age, so it is paid once the member is open again.
           purchaseWindowOrHeld({
-            datetime_conversion: { $gte: from, $lt: now },
+            datetime_conversion: mongoose.trusted({ $gte: from, $lt: now }),
           }),
         ],
       })
@@ -383,8 +383,8 @@ export class TasksService {
         .find(
           {
             conversion_status: 'pending',
-            source: { $in: ['involve', null] },
-            conversion_id: { $gt: 0 },
+            source: mongoose.trusted({ $in: ['involve', null] }),
+            conversion_id: mongoose.trusted({ $gt: 0 }),
           },
           { conversion_id: 1 },
         )
@@ -530,7 +530,7 @@ export class TasksService {
         manifest_key: manifest.manifest_key,
         manifest_hash: manifest.manifest_hash,
         quest_config_checksum: questConfigChecksum,
-        status: { $in: ['ready', 'completed'] },
+        status: mongoose.trusted({ $in: ['ready', 'completed'] }),
       },
       { $set: { status: 'completed', completed_at: new Date() } },
     );
@@ -545,7 +545,7 @@ export class TasksService {
         legacy_payout_reconciliation_status: 'ready',
         legacy_payout_reconciliation_version: 1,
         legacy_payout_config_checksum: questConfigChecksum,
-        legacy_special_point_completed_at: { $exists: false },
+        legacy_special_point_completed_at: mongoose.trusted({ $exists: false }),
       },
       { $set: { legacy_special_point_completed_at: new Date() } },
       { returnDocument: 'after' },

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   ADMIN_V2_LOOKUP_INVALID_MESSAGE,
@@ -377,7 +377,12 @@ function memberSearch(q: string): MemberSearch {
     kind: 'name_or_email',
     filter: {
       $or: [
-        { username: { $regex: escapeRegexLiteral(q), $options: 'i' } },
+        {
+          username: mongoose.trusted({
+            $regex: escapeRegexLiteral(q),
+            $options: 'i',
+          }),
+        },
         ...emailStartsWith(q),
       ],
     },
@@ -391,7 +396,7 @@ function memberSearch(q: string): MemberSearch {
  */
 function emailStartsWith(q: string): Row[] {
   return uniqueStrings([q, q.toLowerCase()]).map((form) => ({
-    email: { $regex: `^${escapeRegexLiteral(form)}` },
+    email: mongoose.trusted({ $regex: `^${escapeRegexLiteral(form)}` }),
   }));
 }
 
@@ -405,7 +410,7 @@ function phoneStartsWith(compact: string): Row[] {
   if (/^0\d/.test(compact)) forms.push(`+66${compact.slice(1)}`);
   if (compact.startsWith('+66')) forms.push(`0${compact.slice(3)}`);
   return uniqueStrings(forms).flatMap((form) => {
-    const prefix = { $regex: `^${escapeRegexLiteral(form)}` };
+    const prefix = mongoose.trusted({ $regex: `^${escapeRegexLiteral(form)}` });
     return form.startsWith('+')
       ? [{ mobile: prefix }, { verified_phone_e164: prefix }]
       : [{ mobile: prefix }];

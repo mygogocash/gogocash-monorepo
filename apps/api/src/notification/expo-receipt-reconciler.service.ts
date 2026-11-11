@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { ExpoPushAdapter } from './expo-push.adapter';
@@ -113,7 +113,7 @@ export class ExpoReceiptReconcilerService {
         rows.map(({ receiptId, deviceId }) => ({
           updateOne: {
             filter: { receipt_id: receiptId },
-            update: {
+            update: mongoose.trusted({
               $setOnInsert: {
                 receipt_id: receiptId,
                 device_id: deviceId,
@@ -121,7 +121,7 @@ export class ExpoReceiptReconcilerService {
                 attempts: 0,
                 available_at: new Date(now.getTime() + RECEIPT_DELAY_MS),
               },
-            },
+            }),
             upsert: true,
           },
         })),
@@ -217,9 +217,15 @@ export class ExpoReceiptReconcilerService {
     const row = (await this.receiptModel.findOneAndUpdate(
       {
         $or: [
-          { status: 'pending', available_at: { $lte: now } },
-          { status: 'retryable', available_at: { $lte: now } },
-          { status: 'leased', lease_expires_at: { $lte: now } },
+          { status: 'pending', available_at: mongoose.trusted({ $lte: now }) },
+          {
+            status: 'retryable',
+            available_at: mongoose.trusted({ $lte: now }),
+          },
+          {
+            status: 'leased',
+            lease_expires_at: mongoose.trusted({ $lte: now }),
+          },
         ],
       },
       {
@@ -312,9 +318,9 @@ export class ExpoReceiptReconcilerService {
   private async pruneCompleted(now: Date): Promise<void> {
     await this.receiptModel.deleteMany({
       status: 'completed',
-      completed_at: {
+      completed_at: mongoose.trusted({
         $lte: new Date(now.getTime() - RECEIPT_RETENTION_MS),
-      },
+      }),
     });
   }
 }

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * Server-side country canonicalisation. Mirrors `gogocash_app`'s
  * `lib/countries/canonical.ts` but lives outside any React/Next runtime
@@ -241,7 +242,10 @@ export function globalOrCountryIsoClause(tokens: readonly string[]): {
   $or: [{ is_global: true }, { countries_iso: { $in: readonly string[] } }];
 } {
   return {
-    $or: [{ is_global: true }, { countries_iso: { $in: tokens } }],
+    $or: [
+      { is_global: true },
+      { countries_iso: mongoose.trusted({ $in: tokens }) },
+    ],
   };
 }
 

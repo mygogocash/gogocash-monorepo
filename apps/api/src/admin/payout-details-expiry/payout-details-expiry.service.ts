@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Model, Types, type ClientSession } from 'mongoose';
+import mongoose, {
+  Connection,
+  Model,
+  Types,
+  type ClientSession,
+} from 'mongoose';
 
 import {
   NotificationService,
@@ -258,8 +263,8 @@ const STAMP_FILTER = {
  * with `canExpireOnDeadline`, which still gates every real write.
  */
 const GUARD_PASSES: Record<string, unknown> = {
-  payout_correction_noticed_at: { $ne: null },
-  $expr: {
+  payout_correction_noticed_at: mongoose.trusted({ $ne: null }),
+  $expr: mongoose.trusted({
     $gte: [
       '$payout_correction_expires_at',
       {
@@ -269,7 +274,7 @@ const GUARD_PASSES: Record<string, unknown> = {
         ],
       },
     ],
-  },
+  }),
 };
 
 /**
@@ -278,7 +283,7 @@ const GUARD_PASSES: Record<string, unknown> = {
  * requests can never fill the window of rows a pass reads (R2-M1).
  */
 function unheldMembers(held: HeldRequests): Record<string, unknown> {
-  return { user_id: { $nin: held.memberIds, $ne: null } };
+  return { user_id: mongoose.trusted({ $nin: held.memberIds, $ne: null }) };
 }
 
 /**
@@ -289,11 +294,11 @@ function unheldMembers(held: HeldRequests): Record<string, unknown> {
 function reminderDueFilter(now: Date): Record<string, unknown> {
   return {
     ...STAMP_FILTER,
-    payout_correction_expires_at: {
+    payout_correction_expires_at: mongoose.trusted({
       $gt: now,
       $lte: new Date(now.getTime() + PAYOUT_CORRECTION_REMINDER_LEAD_MS),
-    },
-    payout_correction_noticed_at: { $ne: null },
+    }),
+    payout_correction_noticed_at: mongoose.trusted({ $ne: null }),
     payout_correction_reminded_at: null,
   };
 }
@@ -530,7 +535,7 @@ export class PayoutDetailsExpiryService {
     const rows = await this.findRows(
       {
         ...STAMP_FILTER,
-        payout_correction_expires_at: { $ne: null },
+        payout_correction_expires_at: mongoose.trusted({ $ne: null }),
         payout_correction_noticed_at: null,
         ...unheldMembers(held),
       },
@@ -616,7 +621,7 @@ export class PayoutDetailsExpiryService {
               status: AWAITING_PAYOUT_DETAILS,
               method: 'bank_transfer',
               payout_correction_expires_at: expiresAt,
-              payout_correction_noticed_at: { $ne: null },
+              payout_correction_noticed_at: mongoose.trusted({ $ne: null }),
               payout_correction_reminded_at: null,
               payout_correction_requested_at:
                 row.payout_correction_requested_at ?? null,
@@ -679,7 +684,7 @@ export class PayoutDetailsExpiryService {
     const rows = await this.findRows(
       {
         ...STAMP_FILTER,
-        payout_correction_expires_at: { $lte: now },
+        payout_correction_expires_at: mongoose.trusted({ $lte: now }),
         ...unheldMembers(held),
       },
       { payout_correction_expires_at: 1 },
@@ -1164,7 +1169,9 @@ export class PayoutDetailsExpiryService {
     const groups = (await this.withdrawModel
       .aggregate([
         { $match: STAMP_FILTER },
-        { $group: { _id: '$user_id', requests: { $sum: 1 } } },
+        {
+          $group: { _id: '$user_id', requests: mongoose.trusted({ $sum: 1 }) },
+        },
       ])
       .exec()) as Array<{ _id: Types.ObjectId | null; requests: number }>;
     const reasons = await this.noChannelByMember(
@@ -1198,7 +1205,10 @@ export class PayoutDetailsExpiryService {
       const rows = await this.findRows(
         {
           ...STAMP_FILTER,
-          $or: [{ user_id: { $in: held.memberIds } }, { user_id: null }],
+          $or: [
+            { user_id: mongoose.trusted({ $in: held.memberIds }) },
+            { user_id: null },
+          ],
         },
         { createdAt: 1 },
         DIGEST_LIST_LIMIT,
@@ -1227,10 +1237,10 @@ export class PayoutDetailsExpiryService {
     const rows = await this.findRows(
       {
         ...STAMP_FILTER,
-        user_id: { $in: held.memberIds },
+        user_id: mongoose.trusted({ $in: held.memberIds }),
         $or: [
-          { payout_correction_expires_at: { $ne: null } },
-          { payout_correction_noticed_at: { $ne: null } },
+          { payout_correction_expires_at: mongoose.trusted({ $ne: null }) },
+          { payout_correction_noticed_at: mongoose.trusted({ $ne: null }) },
         ],
       },
       { createdAt: 1 },
@@ -1314,16 +1324,16 @@ export class PayoutDetailsExpiryService {
     const stampFilter = { ...STAMP_FILTER, payout_correction_expires_at: null };
     const retryFilter = {
       ...STAMP_FILTER,
-      payout_correction_expires_at: { $ne: null },
+      payout_correction_expires_at: mongoose.trusted({ $ne: null }),
       payout_correction_noticed_at: null,
     };
     const dueFilter = {
       ...STAMP_FILTER,
-      payout_correction_expires_at: { $lte: now },
+      payout_correction_expires_at: mongoose.trusted({ $lte: now }),
     };
     const dueNoticedFilter = {
       ...dueFilter,
-      payout_correction_noticed_at: { $ne: null },
+      payout_correction_noticed_at: mongoose.trusted({ $ne: null }),
     };
     const expireFilter = { ...dueFilter, ...GUARD_PASSES };
     const stamp = await this.count(stampFilter);
@@ -1345,10 +1355,10 @@ export class PayoutDetailsExpiryService {
     const { memberIds } = await this.heldRequests();
     const heldClocks = await this.count({
       ...STAMP_FILTER,
-      user_id: { $in: memberIds },
+      user_id: mongoose.trusted({ $in: memberIds }),
       $or: [
-        { payout_correction_expires_at: { $ne: null } },
-        { payout_correction_noticed_at: { $ne: null } },
+        { payout_correction_expires_at: mongoose.trusted({ $ne: null }) },
+        { payout_correction_noticed_at: mongoose.trusted({ $ne: null }) },
       ],
     });
     return {
@@ -1376,7 +1386,9 @@ export class PayoutDetailsExpiryService {
     const groups = (await this.withdrawModel
       .aggregate([
         { $match: filter },
-        { $group: { _id: '$user_id', requests: { $sum: 1 } } },
+        {
+          $group: { _id: '$user_id', requests: mongoose.trusted({ $sum: 1 }) },
+        },
       ])
       .exec()) as Array<{ _id: Types.ObjectId | null; requests: number }>;
     const byMember = await this.noChannelByMember(
@@ -1404,7 +1416,7 @@ export class PayoutDetailsExpiryService {
     const reasons = new Map<string, NoChannelOutcome>();
     if (members.size === 0) return reasons;
     const accounts = (await this.userModel
-      .find({ _id: { $in: [...members.values()] } })
+      .find({ _id: mongoose.trusted({ $in: [...members.values()] }) })
       .select({ email: 1, email_verified: 1 })
       .lean()
       .exec()) as unknown as AccountFields[];
@@ -1454,7 +1466,9 @@ export class PayoutDetailsExpiryService {
     if (rows.length === 0) return totals;
     const companions = (await this.withdrawModel
       .find({
-        parent_withdraw_id: { $in: rows.map((row) => row._id) },
+        parent_withdraw_id: mongoose.trusted({
+          $in: rows.map((row) => row._id),
+        }),
         mycashback_voided_at: null,
       })
       .lean()

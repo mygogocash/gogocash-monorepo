@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { ClientSession, Model, Types } from 'mongoose';
 
 import {
@@ -72,11 +73,11 @@ export async function currentQuestTaskAward(input: {
   const prefix = `${identity}:epoch:`;
   const rows = (await pointModel
     .find({
-      idempotency_key: {
+      idempotency_key: mongoose.trusted({
         $gte: prefix,
         $lt: `${prefix}￿`,
         $type: 'string',
-      },
+      }),
       user_id: member,
     })
     .lean()

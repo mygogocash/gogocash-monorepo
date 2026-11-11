@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { questTypeMatch, type QuestType } from './quest-type';
 
 /**
@@ -59,12 +60,16 @@ export function questCoveringRangeFilter(
   const endBounds = bangkokDayBounds(endDate);
   return {
     ...(options.questType ? questTypeMatch(options.questType) : {}),
-    publication_status: { $ne: 'draft' },
+    publication_status: mongoose.trusted({ $ne: 'draft' }),
     // Widen to the Bangkok day boundary at each end so a quest stored as
     // Bangkok-local midnight and one stored as UTC midnight both match the same
     // requested day. A quest on a genuinely different day still does not.
-    start_date: { $lte: startBounds ? startBounds.end : new Date(startDate) },
-    end_date: { $gte: endBounds ? endBounds.start : new Date(endDate) },
+    start_date: mongoose.trusted({
+      $lte: startBounds ? startBounds.end : new Date(startDate),
+    }),
+    end_date: mongoose.trusted({
+      $gte: endBounds ? endBounds.start : new Date(endDate),
+    }),
   };
 }
 

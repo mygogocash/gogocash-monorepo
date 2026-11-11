@@ -11,12 +11,13 @@ import type {
   Db,
   Document as MongoDocument,
 } from 'mongodb';
-import {
+import mongoose, {
   ClientSession as MongooseClientSession,
   Connection,
   Model,
   Types,
 } from 'mongoose';
+import { mongooseConnectionOptions } from 'src/mongoose-connection-options';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
@@ -1314,9 +1315,9 @@ export class QuestProvisionalScoreOperatorRuntime {
       .collection<QuestScoreFallbackOfferEvidenceRow>('offers')
       .find(
         {
-          extra_point: { $gt: 1 },
-          disabled: { $ne: true },
-          status: { $nin: ['pending_review', 'rejected'] },
+          extra_point: mongoose.trusted({ $gt: 1 }),
+          disabled: mongoose.trusted({ $ne: true }),
+          status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
         },
         {
           session,
@@ -1434,7 +1435,9 @@ export class QuestProvisionalScoreOperatorRuntime {
           .countDocuments(
             {
               quest_id: new Types.ObjectId(manifest.questId),
-              status: { $in: ['pending', 'leased', 'retryable'] },
+              status: mongoose.trusted({
+                $in: ['pending', 'leased', 'retryable'],
+              }),
             },
             { session },
           ),
@@ -1519,10 +1522,10 @@ export class QuestProvisionalScoreOperatorRuntime {
     if (!config) throw new Error('Quest provisional scoring is not activated.');
     const query = this.conversionModel
       .find({
-        datetime_conversion: {
+        datetime_conversion: mongoose.trusted({
           $gte: new Date(CURRENT_QUEST_SCORE_SCOPE.window_start_at),
           $lt: new Date(CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at),
-        },
+        }),
       })
       .select(
         '_id conversion_id provider_conversion_id provider_account source network_account user_id conversion_status datetime_conversion currency sale_amount payout merchant_id flagged flag_reason quest_synthetic_reward lifecycle_transition_version updatedAt',
@@ -1629,8 +1632,8 @@ export class QuestProvisionalScoreOperatorRuntime {
       .findOne(
         {
           quest_id: new Types.ObjectId(String(quest._id)),
-          action: { $in: ['backfill', 'resume'] },
-          rolled_back_at: { $exists: false },
+          action: mongoose.trusted({ $in: ['backfill', 'resume'] }),
+          rolled_back_at: mongoose.trusted({ $exists: false }),
         },
         { sort: { created_at: -1 }, session },
       );
@@ -1646,7 +1649,7 @@ export class QuestProvisionalScoreOperatorRuntime {
       {
         run_id: artifact.run_id,
         quest_id: new Types.ObjectId(artifact.quest_id),
-        rolled_back_at: { $exists: false },
+        rolled_back_at: mongoose.trusted({ $exists: false }),
       },
       { session },
     );
@@ -1658,7 +1661,7 @@ export class QuestProvisionalScoreOperatorRuntime {
     const latest = await collection.findOne(
       {
         quest_id: new Types.ObjectId(artifact.quest_id),
-        rolled_back_at: { $exists: false },
+        rolled_back_at: mongoose.trusted({ $exists: false }),
       },
       { sort: { created_at: -1 }, session },
     );
@@ -1670,7 +1673,7 @@ export class QuestProvisionalScoreOperatorRuntime {
     const cursorResult = await collection.updateOne(
       {
         _id: cursor._id,
-        rolled_back_at: { $exists: false },
+        rolled_back_at: mongoose.trusted({ $exists: false }),
       },
       {
         $set: {
@@ -1693,9 +1696,9 @@ export class QuestProvisionalScoreOperatorRuntime {
       .find({
         quest_id: new Types.ObjectId(String(quest._id)),
         projection_version: QUEST_SCORE_POLICY_VERSION,
-        conversion_id: {
+        conversion_id: mongoose.trusted({
           $in: candidates.map((candidate) => candidate.conversion._id),
-        },
+        }),
       })
       .select('conversion_id score_active')
       .lean();
@@ -1742,7 +1745,7 @@ export class QuestProvisionalScoreOperatorRuntime {
       }>('points')
       .find(
         {
-          conversion_id: { $in: conversionIds },
+          conversion_id: mongoose.trusted({ $in: conversionIds }),
           action: 'purchase',
           type: 'add',
         },
@@ -1847,7 +1850,7 @@ export class QuestProvisionalScoreOperatorRuntime {
         this.currentEventStateCounts(),
         db.collection('quest_provisional_score_jobs').countDocuments({
           quest_id: new Types.ObjectId(String(input.quest._id)),
-          status: { $in: ['pending', 'leased', 'retryable'] },
+          status: mongoose.trusted({ $in: ['pending', 'leased', 'retryable'] }),
         }),
         db.collection('quest_provisional_score_jobs').countDocuments({
           quest_id: new Types.ObjectId(String(input.quest._id)),
@@ -2433,7 +2436,7 @@ export class QuestProvisionalScoreOperatorRuntime {
         $match: {
           quest_id: new Types.ObjectId(CURRENT_QUEST_SCORE_SCOPE.quest_id),
           projection_version: QUEST_SCORE_POLICY_VERSION,
-          score: { $gt: 0 },
+          score: mongoose.trusted({ $gt: 0 }),
         },
       },
       {
@@ -2444,7 +2447,7 @@ export class QuestProvisionalScoreOperatorRuntime {
           as: '_operator_user',
         },
       },
-      { $match: { '_operator_user.0': { $exists: true } } },
+      { $match: { '_operator_user.0': mongoose.trusted({ $exists: true }) } },
       { $sort: { score: -1, user_id: 1 } },
       { $unset: '_operator_user' },
     ]);
@@ -2500,21 +2503,21 @@ export class QuestProvisionalScoreOperatorRuntime {
       .find(
         {
           type: 'add',
-          user_id: { $type: 'objectId' },
+          user_id: mongoose.trusted({ $type: 'objectId' }),
           $or: [
             {
               action: 'referral',
-              createdAt: {
+              createdAt: mongoose.trusted({
                 $gte: new Date(config.window_start_at),
                 $lt: new Date(config.window_end_exclusive_at),
-              },
+              }),
             },
             {
-              action: { $regex: '^reward_quest_social' },
-              updatedAt: {
+              action: mongoose.trusted({ $regex: '^reward_quest_social' }),
+              updatedAt: mongoose.trusted({
                 $gte: new Date(config.window_start_at),
                 $lt: new Date(config.window_end_exclusive_at),
-              },
+              }),
             },
           ],
         },
@@ -2559,7 +2562,10 @@ export class QuestProvisionalScoreOperatorRuntime {
     const [users, projections] = await Promise.all([
       this.db()
         .collection('users')
-        .find({ _id: { $in: userIds } }, { projection: { _id: 1 }, session })
+        .find(
+          { _id: mongoose.trusted({ $in: userIds }) },
+          { projection: { _id: 1 }, session },
+        )
         .toArray(),
       this.db()
         .collection<QuestPointProjectionSnapshot & { user_id: unknown }>(
@@ -2569,7 +2575,7 @@ export class QuestProvisionalScoreOperatorRuntime {
           {
             quest_id: new Types.ObjectId(String(quest._id)),
             projection_version: QUEST_SCORE_POLICY_VERSION,
-            user_id: { $in: userIds },
+            user_id: mongoose.trusted({ $in: userIds }),
           },
           {
             projection: {
@@ -2640,7 +2646,7 @@ export class QuestProvisionalScoreOperatorRuntime {
     const users = await db
       .collection('users')
       .find(
-        { _id: { $in: uniqueUsers } },
+        { _id: mongoose.trusted({ $in: uniqueUsers }) },
         {
           session,
           projection: {
@@ -2665,7 +2671,7 @@ export class QuestProvisionalScoreOperatorRuntime {
       db
         .collection('conversions')
         .find(
-          { _id: { $in: uniqueConversions } },
+          { _id: mongoose.trusted({ $in: uniqueConversions }) },
           {
             session,
             projection: {
@@ -2690,7 +2696,7 @@ export class QuestProvisionalScoreOperatorRuntime {
       db
         .collection('points')
         .find(
-          { user_id: { $in: uniqueUsers } },
+          { user_id: mongoose.trusted({ $in: uniqueUsers }) },
           {
             session,
             projection: {
@@ -2711,7 +2717,7 @@ export class QuestProvisionalScoreOperatorRuntime {
       db
         .collection('withdraws')
         .find(
-          { user_id: { $in: uniqueUsers } },
+          { user_id: mongoose.trusted({ $in: uniqueUsers }) },
           {
             session,
             projection: {
@@ -2733,7 +2739,7 @@ export class QuestProvisionalScoreOperatorRuntime {
       db
         .collection('usermycashbacks')
         .find(
-          { _id: { $in: linkedCashbackIds } },
+          { _id: mongoose.trusted({ $in: linkedCashbackIds }) },
           {
             session,
             projection: {
@@ -2765,6 +2771,7 @@ function operatorModule(uri: string): DynamicModule {
     module: QuestProvisionalScoreOperatorModule,
     imports: [
       MongooseModule.forRoot(uri, {
+        ...mongooseConnectionOptions,
         autoCreate: false,
         autoIndex: false,
       }),

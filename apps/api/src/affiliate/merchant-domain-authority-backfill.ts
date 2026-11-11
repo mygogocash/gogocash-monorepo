@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { getDomain } from 'tldts';
@@ -188,8 +189,12 @@ function authorityFilter() {
   return {
     ...ACTIVE_OFFER_FILTER,
     $or: [
-      { source: { $in: ['involve', 'optimise', 'accesstrade', 'impact'] } },
-      { source: { $exists: false } },
+      {
+        source: mongoose.trusted({
+          $in: ['involve', 'optimise', 'accesstrade', 'impact'],
+        }),
+      },
+      { source: mongoose.trusted({ $exists: false }) },
     ],
   };
 }
@@ -333,13 +338,18 @@ function expectedSecondReview(target: string, checksum: string): string {
 
 function sourceFilter(source: AuthoritySource) {
   return source === 'involve'
-    ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
+    ? {
+        $or: [
+          { source: 'involve' },
+          { source: mongoose.trusted({ $exists: false }) },
+        ],
+      }
     : { source };
 }
 
 function domainsStateFilter(state: CurrentDomainsState) {
   return state === 'absent'
-    ? { merchant_domains: { $exists: false } }
+    ? { merchant_domains: mongoose.trusted({ $exists: false }) }
     : { merchant_domains: [] };
 }
 

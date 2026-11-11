@@ -15,6 +15,7 @@
  * was. Writes go in unordered batches of 500. Idempotent: a finished run
  * selects nothing new on the next pass. The report holds counts only.
  */
+import mongoose from 'mongoose';
 import {
   INVOLVE_SHOPEE_TH_FILTER,
   providerShopFieldsOf,
@@ -153,7 +154,7 @@ export async function runProviderShopBackfill(
         ...INVOLVE_SHOPEE_TH_FILTER,
         // `null` matches a missing field too.
         provider_shop_id: null,
-        adv_sub5: { $type: 'string', $ne: '' },
+        adv_sub5: mongoose.trusted({ $type: 'string', $ne: '' }),
       },
       { _id: 1, source: 1, offer_id: 1, merchant_id: 1, adv_sub5: 1 },
     )
@@ -176,7 +177,7 @@ export async function runProviderShopBackfill(
     batch.push({
       updateOne: {
         filter: { _id: row._id, provider_shop_id: null },
-        update: { $set: fields },
+        update: mongoose.trusted({ $set: fields }),
       },
     });
     if (batch.length >= BATCH_SIZE) await flush();

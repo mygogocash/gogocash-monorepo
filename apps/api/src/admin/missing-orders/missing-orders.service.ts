@@ -8,7 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, Types } from 'mongoose';
 import {
   requireObjectId,
   mongoCaseInsensitiveRegex,
@@ -303,7 +303,9 @@ export class MissingOrdersService {
 
     const offers = await this.offerModel
       .find({
-        _id: { $in: missingIds.map((id) => new Types.ObjectId(id)) },
+        _id: mongoose.trusted({
+          $in: missingIds.map((id) => new Types.ObjectId(id)),
+        }),
       })
       .select('offer_name offer_name_display')
       .lean()
@@ -333,7 +335,8 @@ export class MissingOrdersService {
     if (userIds && userIds.length === 0) {
       return this.emptyStats();
     }
-    const userMatch = userIds === null ? {} : { user_id: { $in: userIds } };
+    const userMatch =
+      userIds === null ? {} : { user_id: mongoose.trusted({ $in: userIds }) };
     const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     // #3115 (D27): the same claims the list's no_answer frame shows.
     const noAnswerFilter: Record<string, any> = {
@@ -347,27 +350,32 @@ export class MissingOrdersService {
           {
             $group: {
               _id: '$status',
-              count: { $sum: 1 },
-              oldestCreatedAt: { $min: '$createdAt' },
+              count: mongoose.trusted({ $sum: 1 }),
+              oldestCreatedAt: mongoose.trusted({ $min: '$createdAt' }),
             },
           },
         ]),
         this.missingOrderModel.aggregate([
-          { $match: { ...userMatch, resolved_at: { $ne: null } } },
+          {
+            $match: {
+              ...userMatch,
+              resolved_at: mongoose.trusted({ $ne: null }),
+            },
+          },
           {
             $project: {
-              resolutionHours: {
+              resolutionHours: mongoose.trusted({
                 $divide: [
                   { $subtract: ['$resolved_at', '$createdAt'] },
                   1000 * 60 * 60,
                 ],
-              },
+              }),
             },
           },
           {
             $group: {
               _id: null,
-              avgHours: { $avg: '$resolutionHours' },
+              avgHours: mongoose.trusted({ $avg: '$resolutionHours' }),
             },
           },
         ]),
@@ -375,14 +383,14 @@ export class MissingOrdersService {
           .countDocuments({
             ...userMatch,
             status: 'approved',
-            resolved_at: { $gte: oneWeekAgo },
+            resolved_at: mongoose.trusted({ $gte: oneWeekAgo }),
           })
           .exec(),
         this.missingOrderModel
           .countDocuments({
             ...userMatch,
             status: 'rejected',
-            resolved_at: { $gte: oneWeekAgo },
+            resolved_at: mongoose.trusted({ $gte: oneWeekAgo }),
           })
           .exec(),
         this.missingOrderModel
@@ -475,7 +483,7 @@ export class MissingOrdersService {
       const userIds = await this.userIdsInScope(access);
       if (userIds && userIds.length === 0) return emptyPage;
       if (userIds) {
-        filter.user_id = { $in: userIds };
+        filter.user_id = mongoose.trusted({ $in: userIds });
       }
     }
     if (query.offerId) {
@@ -493,7 +501,9 @@ export class MissingOrdersService {
     if (statusValues === 'empty') return emptyPage;
     if (statusValues) {
       filter.status =
-        statusValues.length === 1 ? statusValues[0] : { $in: statusValues };
+        statusValues.length === 1
+          ? statusValues[0]
+          : mongoose.trusted({ $in: statusValues });
     }
     // #3115 (D27): the frame's status comes from STAGE_STORED_STATUS above;
     // the rest is the shared no-answer filter, so this list, its count in
@@ -1000,7 +1010,7 @@ function storedStatusFilter(raw: string): string | { $in: string[] } {
     for (const value of STORED_STATUSES_BY_FILTER[status]) stored.add(value);
   }
   const values = [...stored];
-  return values.length === 1 ? values[0] : { $in: values };
+  return values.length === 1 ? values[0] : mongoose.trusted({ $in: values });
 }
 
 /** The merchant order number as the claim shows it (canonical or legacy). */

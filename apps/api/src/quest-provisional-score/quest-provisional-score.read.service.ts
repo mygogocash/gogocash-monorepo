@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   Quest,
   QuestDocument,
@@ -97,7 +97,7 @@ export class QuestProvisionalScoreReadService {
     const match: Record<string, unknown> = {
       quest_id: new Types.ObjectId(String(quest._id)),
       projection_version: config.projection_version,
-      score: { $gt: 0 },
+      score: mongoose.trusted({ $gt: 0 }),
     };
     if (userId) {
       if (!Types.ObjectId.isValid(userId)) {
@@ -121,13 +121,13 @@ export class QuestProvisionalScoreReadService {
         $project: {
           _id: '$user_id',
           user_id: '$user_id',
-          username: { $ifNull: ['$user.username', ''] },
+          username: mongoose.trusted({ $ifNull: ['$user.username', ''] }),
           point: '$score',
           extra_point_received: '$merchant_bonus_points',
           extra_point_referral: '$referral_points',
           point_social_reward: '$social_points',
           bonus_over_300_received: '$threshold_bonus_points',
-          conversion: { $literal: [] },
+          conversion: mongoose.trusted({ $literal: [] }),
         },
       },
     ]);
@@ -187,12 +187,12 @@ export class QuestProvisionalScoreReadService {
     ] = await Promise.all([
       this.jobModel.aggregate([
         { $match: { quest_id: questObjectId } },
-        { $group: { _id: '$status', count: { $sum: 1 } } },
+        { $group: { _id: '$status', count: mongoose.trusted({ $sum: 1 }) } },
       ]),
       this.jobModel
         .findOne({
           quest_id: questObjectId,
-          status: { $in: ['pending', 'leased', 'retryable'] },
+          status: mongoose.trusted({ $in: ['pending', 'leased', 'retryable'] }),
         })
         .sort({ createdAt: 1 })
         .select('createdAt')
@@ -204,7 +204,7 @@ export class QuestProvisionalScoreReadService {
           $match: {
             quest_id: questObjectId,
             projection_version: metadata.projection_version,
-            score: { $gt: 0 },
+            score: mongoose.trusted({ $gt: 0 }),
           },
         },
         {
@@ -215,7 +215,7 @@ export class QuestProvisionalScoreReadService {
             as: '_admin_user',
           },
         },
-        { $match: { '_admin_user.0': { $exists: true } } },
+        { $match: { '_admin_user.0': mongoose.trusted({ $exists: true }) } },
         { $sort: { score: -1, user_id: 1 } },
         {
           $project: {

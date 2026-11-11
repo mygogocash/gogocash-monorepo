@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { UnprocessableEntityException } from '@nestjs/common';
 
 /**
@@ -132,12 +133,12 @@ export function mintOfferLookupAvailabilityFilter(): {
 } {
   return {
     $or: [
-      { partner_availability: { $ne: 'unavailable' } },
+      { partner_availability: mongoose.trusted({ $ne: 'unavailable' }) },
       {
         partner_hidden_reason: 'mint_failures',
-        consecutive_mint_failures: {
+        consecutive_mint_failures: mongoose.trusted({
           $gte: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
-        },
+        }),
       },
     ],
   };

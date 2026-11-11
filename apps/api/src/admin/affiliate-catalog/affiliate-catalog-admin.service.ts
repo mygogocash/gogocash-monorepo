@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { syncEnabledAffiliateProviders } from 'src/affiliate/affiliate-sync.util';
@@ -48,7 +48,7 @@ export class AffiliateCatalogAdminService {
     const grouped = (await this.offerModel.aggregate<CoverageAggRow>([
       {
         $group: {
-          _id: {
+          _id: mongoose.trusted({
             $cond: [
               {
                 $or: [{ $eq: ['$source', null] }, { $eq: ['$source', ''] }],
@@ -56,9 +56,9 @@ export class AffiliateCatalogAdminService {
               'involve',
               '$source',
             ],
-          },
-          total: { $sum: 1 },
-          approved: {
+          }),
+          total: mongoose.trusted({ $sum: 1 }),
+          approved: mongoose.trusted({
             $sum: {
               $cond: [
                 {
@@ -71,18 +71,18 @@ export class AffiliateCatalogAdminService {
                 0,
               ],
             },
-          },
-          pending_review: {
+          }),
+          pending_review: mongoose.trusted({
             $sum: {
               $cond: [{ $eq: ['$status', 'pending_review'] }, 1, 0],
             },
-          },
-          rejected: {
+          }),
+          rejected: mongoose.trusted({
             $sum: {
               $cond: [{ $eq: ['$status', 'rejected'] }, 1, 0],
             },
-          },
-          last_synced_at: { $max: '$partner_last_synced_at' },
+          }),
+          last_synced_at: mongoose.trusted({ $max: '$partner_last_synced_at' }),
         },
       },
     ])) as CoverageAggRow[];

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { gogopassBillingMemberRowsFilter } from 'src/customer-billing/gogopass-billing-ledger.contract';
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
@@ -72,10 +72,10 @@ export class GoGoPassAccountLifecycleService {
       { status: 'purchase_started', user_id: userId },
       {
         $push: {
-          reconciliation_history: {
+          reconciliation_history: mongoose.trusted({
             $each: [{ action: 'released_on_account_purge', at: now }],
             $slice: -20,
-          },
+          }),
         },
         $set: { status: 'available' },
         $unset: {

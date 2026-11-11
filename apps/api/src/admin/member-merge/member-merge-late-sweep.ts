@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Model } from 'mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import type { AdminActivityService } from '../activity/admin-activity.service';
 import {
@@ -114,12 +114,12 @@ export async function runMemberMergeLateSweep(
       {
         status: 'done',
         late_sweep_due: true,
-        merged_at: { $lte: settledBefore },
-        _id: { $nin: seen },
+        merged_at: mongoose.trusted({ $lte: settledBefore }),
+        _id: mongoose.trusted({ $nin: seen }),
         $or: [
-          { late_sweep_lease_until: { $exists: false } },
+          { late_sweep_lease_until: mongoose.trusted({ $exists: false }) },
           { late_sweep_lease_until: null },
-          { late_sweep_lease_until: { $lte: now } },
+          { late_sweep_lease_until: mongoose.trusted({ $lte: now }) },
         ],
       },
       {

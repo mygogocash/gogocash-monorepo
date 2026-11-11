@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import {
@@ -81,7 +81,7 @@ export class OpsAlertRecipientsService {
         (role) => ROLE_SPELLINGS[role],
       );
       const rows = (await this.adminModel
-        .find({ role: { $in: roles } })
+        .find({ role: mongoose.trusted({ $in: roles }) })
         .select({ _id: 0, email: 1, role: 1 })
         .lean()) as unknown as AdminRow[];
 

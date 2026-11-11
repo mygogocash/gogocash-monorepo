@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * #4430: how many members hold, in a field the admin contact save compares, a
  * value that is neither a string nor null.
@@ -92,8 +93,13 @@ function isTimeLimit(error: unknown): boolean {
  */
 function nonStringBranches(field: string): Array<Record<string, unknown>> {
   return [
-    { [field]: { $exists: true, $not: { $type: ['string', 'null'] } } },
-    { [field]: { $type: 'array' } },
+    {
+      [field]: mongoose.trusted({
+        $exists: true,
+        $not: { $type: ['string', 'null'] },
+      }),
+    },
+    { [field]: mongoose.trusted({ $type: 'array' }) },
   ];
 }
 

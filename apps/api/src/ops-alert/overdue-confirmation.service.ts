@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import {
@@ -122,11 +122,11 @@ export class OverdueConfirmationService {
           conversion_status: 'pending',
           // A minted referral bonus waits as pending for its friend's order. It
           // has no shop, so it is not a partner order to chase (#3484 S2a).
-          offer_name: { $ne: REFERRAL_BONUS_OFFER_NAME },
-          datetime_conversion: {
+          offer_name: mongoose.trusted({ $ne: REFERRAL_BONUS_OFFER_NAME }),
+          datetime_conversion: mongoose.trusted({
             $type: 'date',
             $lte: new Date(now.getTime() - MIN_WINDOW_DAYS * DAY_MS),
-          },
+          }),
         })
         .select({
           conversion_id: 1,
@@ -307,7 +307,7 @@ export class OverdueConfirmationService {
     const byId = new Map<number, OfferWindow>();
     if (offerIds.length === 0) return byId;
     const rows = (await this.offerModel
-      .find({ offer_id: { $in: offerIds } })
+      .find({ offer_id: mongoose.trusted({ $in: offerIds }) })
       .select({
         offer_id: 1,
         offer_name: 1,

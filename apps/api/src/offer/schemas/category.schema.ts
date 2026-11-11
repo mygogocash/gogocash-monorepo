@@ -153,6 +153,8 @@ CategorySchema.index(
   {
     name: 'policy_category_name_normalized_v2',
     unique: true,
-    partialFilterExpression: { name_normalized: { $type: 'string' } },
+    partialFilterExpression: {
+      name_normalized: { $type: 'string' },
+    },
   },
 );

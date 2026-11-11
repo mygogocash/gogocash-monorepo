@@ -13,7 +13,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsString, MaxLength, MinLength } from 'class-validator';
 import { Request } from 'express';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   CONVERSION_REJECTION_REASON_TYPES,
@@ -177,13 +177,16 @@ export class RejectionReasonsAdminController {
         objectIds.length > 0
           ? {
               $or: [
-                { _id: { $in: objectIds } },
-                { email: { $in: unique } },
-                { username: { $in: unique } },
+                { _id: mongoose.trusted({ $in: objectIds }) },
+                { email: mongoose.trusted({ $in: unique }) },
+                { username: mongoose.trusted({ $in: unique }) },
               ],
             }
           : {
-              $or: [{ email: { $in: unique } }, { username: { $in: unique } }],
+              $or: [
+                { email: mongoose.trusted({ $in: unique }) },
+                { username: mongoose.trusted({ $in: unique }) },
+              ],
             },
         { email: 1, username: 1 },
       )

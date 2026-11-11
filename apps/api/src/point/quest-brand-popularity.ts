@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 
 /**
@@ -47,12 +48,20 @@ export function mostConvertingMerchantsPipeline(
 
   const match: Record<string, unknown> = {
     conversion_status: approvedConversionStatusMongoMatch(),
-    merchant_id: excluded.length > 0 ? { $nin: excluded } : { $ne: null },
+    merchant_id:
+      excluded.length > 0
+        ? mongoose.trusted({ $nin: excluded })
+        : mongoose.trusted({ $ne: null }),
   };
 
   return [
     { $match: match },
-    { $group: { _id: '$merchant_id', conversions: { $sum: 1 } } },
+    {
+      $group: {
+        _id: '$merchant_id',
+        conversions: mongoose.trusted({ $sum: 1 }),
+      },
+    },
     // `_id` is the tie-break so two brands on equal counts keep a stable order
     // between requests. Without it Mongo may return either first and the quest
     // task list would shuffle for no visible reason.

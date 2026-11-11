@@ -7,7 +7,7 @@ import { ScheduledFlowHealthService } from 'src/ops-alert/scheduled-flow-health.
 import { PointService } from './point.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import { rateCurrencyUSD } from 'src/utils/helper';
 import {
   awardReconciledPurchaseConversion,
@@ -159,9 +159,11 @@ export class TasksService {
       const candidates = await this.conversionModel
         .find({
           conversion_status: approvedConversionStatusMongoMatch(),
-          add_point: { $ne: true },
-          payout: { $gt: 0 },
-          legacy_point_reconciliation_status: { $ne: 'ready' },
+          add_point: mongoose.trusted({ $ne: true }),
+          payout: mongoose.trusted({ $gt: 0 }),
+          legacy_point_reconciliation_status: mongoose.trusted({
+            $ne: 'ready',
+          }),
           ...purchaseAwardWindow({
             now,
             windowDays: PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
@@ -212,8 +214,10 @@ export class TasksService {
           await this.conversionModel.updateOne(
             {
               _id: (candidate as { _id: unknown })._id,
-              add_point: { $ne: true },
-              legacy_point_reconciliation_status: { $ne: 'quarantined' },
+              add_point: mongoose.trusted({ $ne: true }),
+              legacy_point_reconciliation_status: mongoose.trusted({
+                $ne: 'quarantined',
+              }),
             },
             { $set: plan.update },
           );
@@ -296,8 +300,8 @@ export class TasksService {
     }
 
     const identity = [
-      { user_id: { $exists: true, $ne: null } },
-      { aff_sub1: { $regex: '^user_id:' } },
+      { user_id: mongoose.trusted({ $exists: true, $ne: null }) },
+      { aff_sub1: mongoose.trusted({ $regex: '^user_id:' }) },
     ];
     /*
      * `off` reproduces the original filter: a top-level $or for identity and a
@@ -316,10 +320,10 @@ export class TasksService {
             $or: identity,
             $and: [
               purchaseWindowOrHeld({
-                datetime_conversion: {
+                datetime_conversion: mongoose.trusted({
                   $gte: new Date(new Date().setDate(new Date().getDate() - 10)),
                   $lt: now,
-                },
+                }),
               }),
             ],
           }
@@ -341,8 +345,8 @@ export class TasksService {
         // earned, and this scan is what grants their purchase points, referral
         // bonus and notification. Missing it here means they never receive them.
         conversion_status: approvedConversionStatusMongoMatch(),
-        add_point: { $ne: true },
-        payout: { $gt: 0 },
+        add_point: mongoose.trusted({ $ne: true }),
+        payout: mongoose.trusted({ $gt: 0 }),
         ...legacyPurchaseReadyFilter,
         ...scope,
       })

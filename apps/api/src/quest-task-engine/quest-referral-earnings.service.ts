@@ -5,7 +5,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   HQ_ACCESS,
@@ -154,7 +154,11 @@ export class QuestReferralEarningsService {
     const users = ids.size
       ? ((await this.userModel
           .find(
-            { _id: { $in: [...ids].map((id) => new Types.ObjectId(id)) } },
+            {
+              _id: mongoose.trusted({
+                $in: [...ids].map((id) => new Types.ObjectId(id)),
+              }),
+            },
             { username: 1 },
           )
           .lean()) as unknown as Array<{ _id: unknown; username?: unknown }>)
@@ -172,9 +176,12 @@ export class QuestReferralEarningsService {
       const questStart = new Date(quest.start_date);
       const from = startedAt > questStart ? startedAt : questStart;
       awaitingPhone = await this.userModel.countDocuments({
-        referred_by: { $exists: true, $nin: [null, ''] },
-        createdAt: { $gte: from, $lte: new Date(quest.end_date) },
-        verified_phone_e164: { $exists: false },
+        referred_by: mongoose.trusted({ $exists: true, $nin: [null, ''] }),
+        createdAt: mongoose.trusted({
+          $gte: from,
+          $lte: new Date(quest.end_date),
+        }),
+        verified_phone_e164: mongoose.trusted({ $exists: false }),
       });
     }
 

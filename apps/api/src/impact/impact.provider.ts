@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AffiliateNetworkProvider,
@@ -197,7 +197,7 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
           const writeFilter = {
             source: 'impact' as const,
             offer_id: update.offer_id,
-            sync_mode: { $ne: 'manual' as const },
+            sync_mode: mongoose.trusted({ $ne: 'manual' as const }),
           };
           // #4969: the Manual fee flag compares with the program as this
           // write finds it, read just before the write by its own filter,

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * One-time fix. The old "Assign me" set a claim to `under_review` without
  * sending it to the partner. `under_review` now means Submitted, so those
@@ -14,7 +15,7 @@
  * read-only post-release check (#2877) counts with this same filter.
  */
 export const UNSENT_SUBMITTED_FILTER = {
-  status: { $in: ['under_review', 'investigating'] },
+  status: mongoose.trusted({ $in: ['under_review', 'investigating'] }),
   partner_submitted_at: null,
 };
 
@@ -54,7 +55,10 @@ export async function moveUnsentSubmittedClaimsToNew(
 
   // The filter is repeated so a claim submitted since the count stays put.
   const result = await collection.updateMany(
-    { ...UNSENT_SUBMITTED_FILTER, _id: { $in: rows.map((row) => row._id) } },
+    {
+      ...UNSENT_SUBMITTED_FILTER,
+      _id: mongoose.trusted({ $in: rows.map((row) => row._id) }),
+    },
     { $set: { status: 'pending', updatedAt: options.now ?? new Date() } },
   );
   return {

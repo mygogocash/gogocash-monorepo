@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import {
@@ -95,8 +95,8 @@ export class MultiLinkRateRefreshService {
         // Live includes `cashback_allowed` (#2874): a link the partner does
         // not allow cashback on is never loaded, refreshed or counted.
         ...ACTIVE_OFFER_FILTER,
-        source: { $in: [...MULTI_LINK_PARTNER_SOURCES] },
-        brand_id: { $ne: null },
+        source: mongoose.trusted({ $in: [...MULTI_LINK_PARTNER_SOURCES] }),
+        brand_id: mongoose.trusted({ $ne: null }),
       })
       .lean()
       .exec()) as unknown as MultiLinkCandidate[];

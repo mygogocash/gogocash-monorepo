@@ -4,7 +4,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import {
   HOME_MARKET,
@@ -369,7 +369,7 @@ export class MarketAvailabilityService {
     const [feeRate, marketDocs] = await Promise.all([
       this.feeRateModel.findOne().lean().exec(),
       this.legalDocumentModel
-        .find({ market: { $ne: null } }, { market: 1 })
+        .find({ market: mongoose.trusted({ $ne: null }) }, { market: 1 })
         .lean()
         .exec(),
     ]);

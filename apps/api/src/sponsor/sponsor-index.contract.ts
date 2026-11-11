@@ -63,7 +63,9 @@ export const SPONSOR_REQUIRED_INDEXES: readonly RequiredSponsorIndex[] = [
     key: { idempotency_key: 1 },
     unique: true,
     partialFilterExpression: {
-      type: { $in: ['trial_started', 'activated', 'paid_converted'] },
+      type: {
+        $in: ['trial_started', 'activated', 'paid_converted'],
+      },
       idempotency_key: { $type: 'string' },
     },
   },

@@ -1,6 +1,11 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, isValidObjectId, Model, Types } from 'mongoose';
+import mongoose, {
+  ClientSession,
+  isValidObjectId,
+  Model,
+  Types,
+} from 'mongoose';
 import {
   CanonicalQuestTask,
   canonicalizeStoredQuestTask,
@@ -577,7 +582,7 @@ export function everAwardedProgressFilter() {
     $or: [
       { active_award: true },
       { completed: true },
-      { award_epoch: { $gt: 0 } },
+      { award_epoch: mongoose.trusted({ $gt: 0 }) },
     ],
   };
 }
@@ -875,10 +880,10 @@ export class QuestTaskProgressService {
     const candidates = await this.questModel.find(
       {
         reward_model: 'task_v2',
-        publication_status: { $ne: 'draft' },
+        publication_status: mongoose.trusted({ $ne: 'draft' }),
         $or: anchors.map((anchor) => ({
-          start_date: { $lte: anchor },
-          end_date: { $gte: anchor },
+          start_date: mongoose.trusted({ $lte: anchor }),
+          end_date: mongoose.trusted({ $gte: anchor }),
         })),
       },
       null,
@@ -977,10 +982,10 @@ export class QuestTaskProgressService {
         {
           _id: quest._id,
           reward_model: 'task_v2',
-          publication_status: { $ne: 'draft' },
+          publication_status: mongoose.trusted({ $ne: 'draft' }),
           config_revision: revision,
           $or: [
-            { task_v2_state_frozen_at: { $exists: false } },
+            { task_v2_state_frozen_at: mongoose.trusted({ $exists: false }) },
             { task_v2_state_frozen_at: null },
             { task_v2_state_frozen_revision: revision },
           ],
@@ -1093,7 +1098,7 @@ export class QuestTaskProgressService {
       const priorAward = await this.progressModel.findOne(
         {
           progress_scope_key: scopeKey,
-          quest_id: { $ne: quest._id },
+          quest_id: mongoose.trusted({ $ne: quest._id }),
           ...this.everAwardedFilter(),
         },
         null,
@@ -1296,7 +1301,7 @@ export class QuestTaskProgressService {
           await this.progressModel.findOne(
             {
               progress_scope_key: scopeKey,
-              quest_id: { $ne: quest._id },
+              quest_id: mongoose.trusted({ $ne: quest._id }),
               ...this.everAwardedFilter(),
             },
             null,
@@ -1431,7 +1436,11 @@ export class QuestTaskProgressService {
       { ...own, _id: inviterId },
       async (ids) =>
         (await this.userModel
-          .find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, { session })
+          .find(
+            { _id: mongoose.trusted({ $in: ids }) },
+            MERGED_LIST_PROJECTION,
+            { session },
+          )
           .lean()) as unknown as MergedListRow[],
     );
     return family.length > 0 ? family : [inviterId];
@@ -1455,7 +1464,10 @@ export class QuestTaskProgressService {
       .map((id) => referralScopeKey(id, refereeId, stage));
     if (keys.length === 0) return false;
     const paid = await this.progressModel.findOne(
-      { progress_scope_key: { $in: keys }, ...this.everAwardedFilter() },
+      {
+        progress_scope_key: mongoose.trusted({ $in: keys }),
+        ...this.everAwardedFilter(),
+      },
       null,
       { session },
     );
@@ -1556,7 +1568,7 @@ export class QuestTaskProgressService {
         {
           quest_id: quest._id,
           beneficiary_user_id: beneficiaryId,
-          task_type: { $ne: 'brand_purchase' },
+          task_type: mongoose.trusted({ $ne: 'brand_purchase' }),
           ...this.everAwardedFilter(),
         },
         { session },
@@ -1615,7 +1627,7 @@ export class QuestTaskProgressService {
         quest_id: quest._id,
         task_type: 'friend_referral',
         beneficiary_user_id: beneficiaryId,
-        referee_user_id: { $exists: true },
+        referee_user_id: mongoose.trusted({ $exists: true }),
         ...this.everAwardedFilter(),
       },
       { session },
@@ -1638,7 +1650,9 @@ export class QuestTaskProgressService {
     const membership = (await this.membershipModel.findOne(
       {
         user_id: userId,
-        tier_id: { $in: tierIds.map((tierId) => new Types.ObjectId(tierId)) },
+        tier_id: mongoose.trusted({
+          $in: tierIds.map((tierId) => new Types.ObjectId(tierId)),
+        }),
       },
       null,
       session ? { session } : {},
@@ -1717,7 +1731,7 @@ export class QuestTaskProgressService {
                 ...identity,
                 source_type: 'affiliate_conversion',
                 source_aggregate_id: context.sourceAggregateId,
-                delta_value: { $gt: 0 },
+                delta_value: mongoose.trusted({ $gt: 0 }),
               },
               { _id: 1 },
               { session },
@@ -2221,10 +2235,10 @@ export class QuestTaskProgressService {
     const quests = await this.questModel
       .find({
         reward_model: 'task_v2',
-        publication_status: { $ne: 'draft' },
-        status: { $ne: 'close' },
-        start_date: { $lte: at },
-        end_date: { $gte: at },
+        publication_status: mongoose.trusted({ $ne: 'draft' }),
+        status: mongoose.trusted({ $ne: 'close' }),
+        start_date: mongoose.trusted({ $lte: at }),
+        end_date: mongoose.trusted({ $gte: at }),
       })
       .sort({ start_date: 1 })
       .populate({

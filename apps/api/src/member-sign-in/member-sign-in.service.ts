@@ -2,7 +2,7 @@ import { isIP } from 'net';
 
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   ADMIN_V2_SIGN_INS_DEFAULT_LIMIT,
@@ -181,17 +181,20 @@ export class MemberSignInService {
     }
     const filter: Row = { user_id: userId };
     if (query.start || query.endExclusive) {
-      filter.at = {
+      filter.at = mongoose.trusted({
         ...(query.start ? { $gte: query.start } : {}),
         ...(query.endExclusive ? { $lt: query.endExclusive } : {}),
-      };
+      });
     }
     if (query.ip) {
       // The query DTO admits only 0-9, a-f, A-F, '.' and ':'. Searched the
       // way the writer stores an IP (#3478 review L7): lower case, and an
       // IPv4 address written as IPv6 (`::ffff:203.0.113.5`) as plain IPv4.
       const wanted = query.ip.toLowerCase().replace(/^::ffff:(?=\d)/, '');
-      filter.ip = { $regex: `^${escapeRegexLiteral(wanted)}`, $options: 'i' };
+      filter.ip = mongoose.trusted({
+        $regex: `^${escapeRegexLiteral(wanted)}`,
+        $options: 'i',
+      });
     }
     const [rows, total] = await Promise.all([
       this.signInModel

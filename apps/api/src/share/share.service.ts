@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { OfferService } from 'src/offer/offer.service';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -90,7 +90,10 @@ export class ShareService {
     if (!isObjectIdHex(questId)) return Promise.resolve(genericCard());
     return this.cached(`q:${questId.toLowerCase()}`, async () => {
       const quest = await this.questModel
-        .findOne({ _id: questId, publication_status: { $ne: 'draft' } })
+        .findOne({
+          _id: questId,
+          publication_status: mongoose.trusted({ $ne: 'draft' }),
+        })
         .select(SHARE_QUEST_SELECT)
         .lean();
       return questCard(

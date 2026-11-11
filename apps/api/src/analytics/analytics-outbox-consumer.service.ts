@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import {
@@ -78,9 +78,15 @@ export class AnalyticsOutboxConsumerService {
     const leased = await this.model.findOneAndUpdate(
       {
         $or: [
-          { status: 'pending', available_at: { $lte: now } },
-          { status: 'retryable', available_at: { $lte: now } },
-          { status: 'leased', lease_expires_at: { $lte: now } },
+          { status: 'pending', available_at: mongoose.trusted({ $lte: now }) },
+          {
+            status: 'retryable',
+            available_at: mongoose.trusted({ $lte: now }),
+          },
+          {
+            status: 'leased',
+            lease_expires_at: mongoose.trusted({ $lte: now }),
+          },
         ],
       },
       {

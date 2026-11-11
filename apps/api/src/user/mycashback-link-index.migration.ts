@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * Idempotent rollout of the "one MyCashback account → at most one user" unique
  * index (#810 follow-up).
@@ -27,7 +28,9 @@ export const MYCASHBACK_LINK_INDEX = {
   collection: 'users',
   name: 'uniq_user_mycashback_linked_id',
   key: { mycashback_linked_ids: 1 },
-  partialFilterExpression: { 'mycashback_linked_ids.0': { $exists: true } },
+  partialFilterExpression: {
+    'mycashback_linked_ids.0': { $exists: true },
+  },
 } as const;
 
 type IndexRow = {
@@ -114,15 +117,19 @@ export async function findMyCashbackLinkConflicts(
   const rows = await database
     .collection(MYCASHBACK_LINK_INDEX.collection)
     .aggregate([
-      { $match: { 'mycashback_linked_ids.0': { $exists: true } } },
+      {
+        $match: {
+          'mycashback_linked_ids.0': mongoose.trusted({ $exists: true }),
+        },
+      },
       { $unwind: '$mycashback_linked_ids' },
       {
         $group: {
           _id: '$mycashback_linked_ids',
-          userIds: { $addToSet: '$_id' },
+          userIds: mongoose.trusted({ $addToSet: '$_id' }),
         },
       },
-      { $match: { 'userIds.1': { $exists: true } } },
+      { $match: { 'userIds.1': mongoose.trusted({ $exists: true }) } },
       { $sort: { _id: 1 } },
     ])
     .toArray();

@@ -9,7 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
@@ -437,7 +437,7 @@ export class SponsorService {
     const missionIds = missions.map((m) => m._id);
     const links = await this.linkModel
       .find({
-        mission_id: { $in: missionIds },
+        mission_id: mongoose.trusted({ $in: missionIds }),
         is_active: true,
       })
       .exec();

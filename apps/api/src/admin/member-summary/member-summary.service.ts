@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_MEMBER_SUMMARY_ID_MESSAGE,
   ADMIN_V2_MEMBER_SUMMARY_NOT_FOUND_MESSAGE,
@@ -137,21 +137,23 @@ export class MemberSummaryService {
     }
     const heldMarket = scopeMarket(user.market);
     const objectId = new Types.ObjectId(id);
-    const userMatch = { $in: [objectId, id] };
+    const userMatch = mongoose.trusted({ $in: [objectId, id] });
     const [conversions, withdraws] = await Promise.all([
       this.conversionModel
         .aggregate<MoneyGroup>([
           {
             $match: {
               user_id: userMatch,
-              conversion_status: { $ne: 'rejected' },
+              conversion_status: mongoose.trusted({ $ne: 'rejected' }),
             },
           },
           {
             $group: {
-              _id: { $ifNull: ['$currency', 'THB'] },
-              count: { $sum: 1 },
-              cashback_total: { $sum: { $ifNull: ['$locked_cashback', 0] } },
+              _id: mongoose.trusted({ $ifNull: ['$currency', 'THB'] }),
+              count: mongoose.trusted({ $sum: 1 }),
+              cashback_total: mongoose.trusted({
+                $sum: { $ifNull: ['$locked_cashback', 0] },
+              }),
             },
           },
         ])
@@ -162,18 +164,20 @@ export class MemberSummaryService {
           {
             $match: {
               user_id: userMatch,
-              status: { $nin: ['rejected', 'returned'] },
+              status: mongoose.trusted({ $nin: ['rejected', 'returned'] }),
               $or: [
                 { parent_withdraw_id: null },
-                { parent_withdraw_id: { $exists: false } },
+                { parent_withdraw_id: mongoose.trusted({ $exists: false }) },
               ],
             },
           },
           {
             $group: {
-              _id: { $ifNull: ['$currency', 'THB'] },
-              count: { $sum: 1 },
-              withdrawn_total: { $sum: { $ifNull: ['$amount_net', 0] } },
+              _id: mongoose.trusted({ $ifNull: ['$currency', 'THB'] }),
+              count: mongoose.trusted({ $sum: 1 }),
+              withdrawn_total: mongoose.trusted({
+                $sum: { $ifNull: ['$amount_net', 0] },
+              }),
             },
           },
         ])

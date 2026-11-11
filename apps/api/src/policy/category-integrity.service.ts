@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomUUID } from 'node:crypto';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Connection, Model, Types } from 'mongoose';
 
 import {
   mongoEq,
@@ -260,12 +260,12 @@ export class CategoryIntegrityService {
       policy_category_id: String(categoryId),
     });
     let normalizedQuery = this.offerModel.distinct('_id', {
-      categories_normalized: {
+      categories_normalized: mongoose.trusted({
         $in:
           uniqueNormalizedKeys.length > 0
             ? uniqueNormalizedKeys
             : ['__missing-category-identity__'],
-      },
+      }),
     });
     if (session) {
       directQuery = directQuery.session(session);
@@ -403,7 +403,7 @@ export class CategoryIntegrityService {
         if (identity) {
           const duplicate = await this.categoryModel
             .findOne({
-              _id: { $ne: categoryId },
+              _id: mongoose.trusted({ $ne: categoryId }),
               name_normalized: identity.normalized,
             })
             .session(session)
@@ -425,7 +425,7 @@ export class CategoryIntegrityService {
           const reservedByAnotherCategory = await this.sourceModel
             .findOne({
               source_key: identity.normalized,
-              category_id: { $ne: categoryId },
+              category_id: mongoose.trusted({ $ne: categoryId }),
             })
             .session(session)
             .lean();
@@ -579,7 +579,7 @@ export class CategoryIntegrityService {
     const categoryId = new Types.ObjectId(categoryIdValue);
     const duplicate = await this.categoryModel
       .findOne({
-        _id: { $ne: categoryId },
+        _id: mongoose.trusted({ $ne: categoryId }),
         name_normalized: identity.normalized,
       })
       .session(session)
@@ -595,7 +595,7 @@ export class CategoryIntegrityService {
     const reservedByAnotherCategory = await this.sourceModel
       .findOne({
         source_key: identity.normalized,
-        category_id: { $ne: categoryId },
+        category_id: mongoose.trusted({ $ne: categoryId }),
       })
       .session(session)
       .lean();
@@ -675,7 +675,7 @@ export class CategoryIntegrityService {
               {
                 _id: categoryId,
                 lifecycle_status: 'active',
-                revision: { $gte: 1 },
+                revision: mongoose.trusted({ $gte: 1 }),
               },
               { $inc: { revision: 1 } },
               { returnDocument: 'after', session },
@@ -729,7 +729,7 @@ export class CategoryIntegrityService {
                       ? { _id: retainedAlias.category_id }
                       : { name_normalized: rawIdentity.normalized }),
                     lifecycle_status: 'active',
-                    revision: { $gte: 1 },
+                    revision: mongoose.trusted({ $gte: 1 }),
                   },
                   { $inc: { revision: 1 } },
                   { returnDocument: 'after', session },
@@ -790,7 +790,7 @@ export class CategoryIntegrityService {
           {
             _id: categoryId,
             lifecycle_status: 'active',
-            revision: { $gte: 1 },
+            revision: mongoose.trusted({ $gte: 1 }),
           },
           { $inc: { revision: 1 } },
           { returnDocument: 'after', session },
@@ -840,7 +840,7 @@ export class CategoryIntegrityService {
                   ? { _id: retainedAlias.category_id }
                   : { name_normalized: rawIdentity.normalized }),
                 lifecycle_status: 'active',
-                revision: { $gte: 1 },
+                revision: mongoose.trusted({ $gte: 1 }),
               },
               { $inc: { revision: 1 } },
               { returnDocument: 'after', session },
@@ -961,7 +961,7 @@ export class CategoryIntegrityService {
               {
                 _id: alias.category_id,
                 lifecycle_status: 'active',
-                revision: { $gte: 1 },
+                revision: mongoose.trusted({ $gte: 1 }),
               },
               { $inc: { revision: 1 } },
               { returnDocument: 'after', session },
@@ -1026,7 +1026,7 @@ export class CategoryIntegrityService {
               {
                 _id: categoryId,
                 lifecycle_status: 'active',
-                revision: { $gte: 1 },
+                revision: mongoose.trusted({ $gte: 1 }),
               },
               { $inc: { revision: 1 } },
               { returnDocument: 'after', session },
@@ -1281,7 +1281,7 @@ export class CategoryIntegrityService {
             _id: mongoEq(categoryId),
             lifecycle_status: 'retired',
             revision: mongoEq(expectedRevision),
-            purge_after: { $lte: new Date() },
+            purge_after: mongoose.trusted({ $lte: new Date() }),
           },
           { session },
         );

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   ORDER_NUMBER_KEY_FIELDS,
   orderNumberKeysOf,
@@ -44,7 +45,7 @@ export function parseOrderNumberKeysBackfillOptions(
 
 /** The rows no write has keyed yet. */
 export const ORDER_NUMBER_KEYS_BACKFILL_FILTER = {
-  order_number_keys: { $exists: false },
+  order_number_keys: mongoose.trusted({ $exists: false }),
 } as const;
 
 export type OrderNumberKeysBackfillRow = { _id: unknown } & Record<
@@ -110,7 +111,10 @@ export async function runOrderNumberKeysBackfill(
       // timestamps: false: a key is bookkeeping, so updatedAt keeps the row's
       // last real change (the schema sets timestamps on every update).
       const result = await deps.conversionModel.updateOne(
-        { _id: row._id, order_number_keys: { $exists: false } },
+        {
+          _id: row._id,
+          order_number_keys: mongoose.trusted({ $exists: false }),
+        },
         { $set: { order_number_keys: keys } },
         { timestamps: false },
       );

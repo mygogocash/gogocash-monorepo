@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { canonicalConversionAddress } from 'src/quest-task-engine/conversion-provider-identity';
 
 import {
@@ -430,7 +431,7 @@ export async function stampPurchaseTermsSnapshot(
     now: deps.now ? deps.now() : new Date(),
   });
   const result = (await deps.conversionModel.updateOne(
-    { _id: row._id, terms_fee_percent: { $exists: false } },
+    { _id: row._id, terms_fee_percent: mongoose.trusted({ $exists: false }) },
     { $set: snapshot },
   )) as { modifiedCount?: number } | null;
   return (result?.modifiedCount ?? 0) > 0 ? 'stamped' : 'already_decided';

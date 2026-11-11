@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { verifyFirebaseIdToken } from 'src/auth/firebase-admin.provider';
 import { EmailService } from 'src/email/email.service';
 import {
@@ -95,7 +95,7 @@ export class MyCashbackClaimService {
       const variants = storedPhoneVariants(provenContact);
       if (variants.length === 0) return [];
       docs = (await this.myCashbackModel
-        .find({ phoneNumber: { $in: variants } })
+        .find({ phoneNumber: mongoose.trusted({ $in: variants }) })
         .select({ phoneNumber: 1 })
         .limit(MAX_ACCOUNTS_PER_CLAIM + 1)
         .lean()
@@ -110,7 +110,7 @@ export class MyCashbackClaimService {
       const raw = String(provenContact).trim();
       const values = [...new Set([email, raw])];
       docs = (await this.myCashbackModel
-        .find({ email: { $in: values } })
+        .find({ email: mongoose.trusted({ $in: values }) })
         .select({ email: 1 })
         .limit(MAX_ACCOUNTS_PER_CLAIM + 1)
         .lean()

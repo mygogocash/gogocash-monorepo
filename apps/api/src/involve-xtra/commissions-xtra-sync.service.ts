@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import axios from 'axios';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { AnalyticsService } from '../analytics/analytics.service';
 import { InvolveService } from '../involve/involve.service';
@@ -217,7 +217,7 @@ export class CommissionsXtraSyncService {
     const res = await this.shopModel.updateMany(
       {
         source: INVOLVE_SHOP_SOURCE,
-        shopId: { $nin: seenShopIds },
+        shopId: mongoose.trusted({ $nin: seenShopIds }),
         active: true,
       },
       { $set: { active: false, syncedAt: now } },
@@ -238,7 +238,7 @@ export class CommissionsXtraSyncService {
     const res = await this.campaignModel.updateMany(
       {
         source: INVOLVE_CAMPAIGN_SOURCE,
-        campaignBannerId: { $nin: seenIds },
+        campaignBannerId: mongoose.trusted({ $nin: seenIds }),
         active: true,
       },
       { $set: { active: false, syncedAt: now } },

@@ -5,7 +5,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, PipelineStage, Types } from 'mongoose';
+import mongoose, { Model, PipelineStage, Types } from 'mongoose';
 import {
   HQ_ACCESS,
   isHqCountrySet,
@@ -60,8 +60,8 @@ import {
 // quest-task-seed-from-offers.ts, which price the same set. A brand the
 // partner forbids cashback on is not offered as a quest brand.
 const ACTIVE_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
+  disabled: mongoose.trusted({ $ne: true }),
+  status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
   ...CASHBACK_ALLOWED_CLAUSE,
 };
 
@@ -641,7 +641,10 @@ export class QuestTaskCatalogService {
     if (missingIds.length > 0) {
       const topUp = await this.presentOffers(
         (await this.offerModel
-          .find({ _id: { $in: missingIds }, ...ACTIVE_OFFER_FILTER } as any)
+          .find({
+            _id: mongoose.trusted({ $in: missingIds }),
+            ...ACTIVE_OFFER_FILTER,
+          } as any)
           .select(CATALOG_OFFER_SELECT)
           .lean()) as OfferRecord[],
         names.customerNames,
@@ -759,7 +762,10 @@ export class QuestTaskCatalogService {
   ): Promise<OfferRecord[]> {
     const offers = await this.presentOffers(
       (await this.offerModel
-        .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
+        .find({
+          extra_point: mongoose.trusted({ $gt: 1 }),
+          ...ACTIVE_OFFER_FILTER,
+        } as any)
         .select(CATALOG_OFFER_SELECT)
         .sort({ extra_point: -1, offer_name: 1, _id: 1 })
         .limit(LEGACY_CATALOG_TASK_LIMIT)

@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
@@ -98,7 +98,9 @@ export class MembershipService {
       access,
       ADMIN_V2_SUMMARY_MAX_TIME_MS,
     );
-    const members = memberIds ? { user_id: { $in: memberIds } } : {};
+    const members = memberIds
+      ? { user_id: mongoose.trusted({ $in: memberIds }) }
+      : {};
 
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -113,7 +115,7 @@ export class MembershipService {
           mongoFilter({
             ...members,
             status: 'active',
-            createdAt: { $gte: startOfMonth },
+            createdAt: mongoose.trusted({ $gte: startOfMonth }),
           }),
         )
         .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
@@ -395,7 +397,7 @@ export class MembershipService {
     if (query.autoRenew === 'true') {
       filter.will_renew = true;
     } else if (query.autoRenew === 'false') {
-      filter.will_renew = { $ne: true };
+      filter.will_renew = mongoose.trusted({ $ne: true });
     }
 
     if (query.tierId) {
@@ -404,7 +406,7 @@ export class MembershipService {
 
     const memberIds = await this.listMemberIds(query.search, access);
     if (memberIds) {
-      filter.user_id = { $in: memberIds };
+      filter.user_id = mongoose.trusted({ $in: memberIds });
     }
 
     const [memberships, total] = await Promise.all([
@@ -515,18 +517,21 @@ export class MembershipService {
 
         const membership = await this.membershipModel
           .findOneAndUpdate(
-            { user_id: userObjectId, source: { $in: ['admin', null] } },
+            {
+              user_id: userObjectId,
+              source: mongoose.trusted({ $in: ['admin', null] }),
+            },
             [
               {
                 $set: {
                   tier_id: tierObjectId,
-                  tier_assignment_started_at: {
+                  tier_assignment_started_at: mongoose.trusted({
                     $cond: [
                       { $eq: ['$tier_id', tierObjectId] },
                       '$tier_assignment_started_at',
                       '$$NOW',
                     ],
-                  },
+                  }),
                 },
               },
             ],
@@ -559,7 +564,10 @@ export class MembershipService {
 
     const membership = await this.membershipModel
       .findOneAndUpdate(
-        { user_id: userObjectId, source: { $in: ['admin', null] } },
+        {
+          user_id: userObjectId,
+          source: mongoose.trusted({ $in: ['admin', null] }),
+        },
         {
           $set: {
             status: 'cancelled',

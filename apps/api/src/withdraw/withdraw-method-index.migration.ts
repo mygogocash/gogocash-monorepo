@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { WITHDRAW_METHOD_IDENTITY_INDEX } from './schemas/withdrawMethod.schema';
 
 export { WITHDRAW_METHOD_IDENTITY_INDEX };
@@ -93,10 +94,10 @@ export async function findWithdrawMethodIdentityConflicts(
       {
         $group: {
           _id: { user_id: '$user_id', account_no: '$account_no' },
-          methodIds: { $addToSet: '$_id' },
+          methodIds: mongoose.trusted({ $addToSet: '$_id' }),
         },
       },
-      { $match: { 'methodIds.1': { $exists: true } } },
+      { $match: { 'methodIds.1': mongoose.trusted({ $exists: true }) } },
       { $sort: { '_id.user_id': 1, '_id.account_no': 1 } },
     ])
     .toArray();

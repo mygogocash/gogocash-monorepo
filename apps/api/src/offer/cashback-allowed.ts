@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   ConflictException,
   UnprocessableEntityException,
@@ -38,7 +39,7 @@ import type { Offer, OfferSource } from './schemas/offer.schema';
  */
 
 export const CASHBACK_ALLOWED_CLAUSE = {
-  cashback_allowed: { $ne: false as const },
+  cashback_allowed: mongoose.trusted({ $ne: false as const }),
 };
 
 /** In-memory twin of `CASHBACK_ALLOWED_CLAUSE`. Keep the two in step. */
@@ -87,7 +88,7 @@ export async function assertInvolveProgrammeAllowsCashback(
 ): Promise<void> {
   const flagged = await offerModel.exists({
     offer_id: offerId,
-    source: { $in: ['involve', null] },
+    source: mongoose.trusted({ $in: ['involve', null] }),
     cashback_allowed: false,
   });
   if (flagged === null) return;
@@ -115,7 +116,7 @@ export async function assertInvolveCardAllowsCashback(
   await assertInvolveProgrammeAllowsCashback(offerModel, offerId);
   const wrapped = await offerModel.distinct('provider_offer_id', {
     offer_id: offerId,
-    source: { $in: ['involve', null] },
+    source: mongoose.trusted({ $in: ['involve', null] }),
   });
   for (const programmeId of wrappedProgrammeIds(wrapped, offerId)) {
     await assertInvolveProgrammeAllowsCashback(offerModel, programmeId);
@@ -150,7 +151,7 @@ export async function involveProgrammeForbidsCashback(
   programmeId: number,
 ): Promise<boolean> {
   const flagged = await offerModel.exists({
-    source: { $in: ['involve', null] },
+    source: mongoose.trusted({ $in: ['involve', null] }),
     cashback_allowed: false,
     $or: [{ offer_id: programmeId }, { provider_offer_id: programmeId }],
   });
@@ -199,7 +200,9 @@ export async function programmeForbidsCashbackFor(
   if (!Number.isSafeInteger(id) || id <= 0) return false;
   const flagged = await offerModel.exists({
     offer_id: id,
-    source: { $in: source === 'involve' ? ['involve', null] : [source] },
+    source: mongoose.trusted({
+      $in: source === 'involve' ? ['involve', null] : [source],
+    }),
     cashback_allowed: false,
   });
   return flagged !== null;

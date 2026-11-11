@@ -2,7 +2,7 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import type { ClientSession, Connection, Model } from 'mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import {
   ADMIN_V2_REWARD_ACTIVITY_ACTIONS,
@@ -253,11 +253,11 @@ export class ScheduledRewardPayoutService {
       .findOneAndUpdate(
         {
           status: 'scheduled',
-          pay_at: { $lte: now },
-          _id: { $nin: tried },
+          pay_at: mongoose.trusted({ $lte: now }),
+          _id: mongoose.trusted({ $nin: tried }),
           $or: [
-            { lease_expires_at: { $exists: false } },
-            { lease_expires_at: { $lte: at } },
+            { lease_expires_at: mongoose.trusted({ $exists: false }) },
+            { lease_expires_at: mongoose.trusted({ $lte: at }) },
           ],
         },
         {

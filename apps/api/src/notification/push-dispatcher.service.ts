@@ -9,7 +9,7 @@ import type {
 import { normalizeUserLocale } from '@gogocash/contracts';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { ExpoPushAdapter } from './expo-push.adapter';
 import { ExpoReceiptReconcilerService } from './expo-receipt-reconciler.service';
@@ -351,9 +351,9 @@ export class PushDispatcherService implements PushDispatcher {
     try {
       const marked = await this.deviceModel.updateMany(
         {
-          _id: { $in: ids },
+          _id: mongoose.trusted({ $in: ids }),
           transport: 'web',
-          endpoint_refused_at: { $exists: false },
+          endpoint_refused_at: mongoose.trusted({ $exists: false }),
         },
         { $set: { endpoint_refused_at: new Date() } },
       );
@@ -393,10 +393,15 @@ export class PushDispatcherService implements PushDispatcher {
     if (ids.length === 0) return;
 
     try {
-      await this.deviceModel.deleteMany({ _id: { $in: ids } });
+      await this.deviceModel.deleteMany({
+        _id: mongoose.trusted({ $in: ids }),
+      });
       // Any retry already queued for a now-deleted device is dead work.
       await this.outboxModel.updateMany(
-        { device_id: { $in: ids }, status: { $in: ['retryable', 'leased'] } },
+        {
+          device_id: mongoose.trusted({ $in: ids }),
+          status: mongoose.trusted({ $in: ['retryable', 'leased'] }),
+        },
         {
           $set: {
             status: 'completed',

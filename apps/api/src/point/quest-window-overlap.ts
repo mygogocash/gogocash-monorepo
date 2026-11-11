@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { ConflictException } from '@nestjs/common';
 
 export const QUEST_WINDOW_OVERLAP = 'QUEST_WINDOW_OVERLAP';
@@ -33,13 +34,13 @@ export function overlappingQuestFilter(
   // start-only or end-only comparison would miss.
   const filter: Record<string, unknown> = {
     ...(options.scope ?? {}),
-    publication_status: { $ne: 'draft' },
-    status: { $ne: 'close' },
-    start_date: { $lte: endDate },
-    end_date: { $gte: startDate },
+    publication_status: mongoose.trusted({ $ne: 'draft' }),
+    status: mongoose.trusted({ $ne: 'close' }),
+    start_date: mongoose.trusted({ $lte: endDate }),
+    end_date: mongoose.trusted({ $gte: startDate }),
   };
   if (options.excludeQuestId) {
-    filter._id = { $ne: options.excludeQuestId };
+    filter._id = mongoose.trusted({ $ne: options.excludeQuestId });
   }
   return filter;
 }

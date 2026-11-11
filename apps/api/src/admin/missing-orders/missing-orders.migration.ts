@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';
 import { BSON } from 'mongodb';
 import {
@@ -124,10 +125,10 @@ function stableValue(value: unknown): unknown {
       return Number(value);
     }
     if (bsonType === 'Long') {
-      return { $numberLong: String(value) };
+      return mongoose.trusted({ $numberLong: String(value) });
     }
     if (bsonType === 'Decimal128') {
-      return { $numberDecimal: String(value) };
+      return mongoose.trusted({ $numberDecimal: String(value) });
     }
     return stableValue(BSON.EJSON.serialize(value, { relaxed: false }));
   }

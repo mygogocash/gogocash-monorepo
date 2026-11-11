@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
+
+import { trustMongoOperators } from '../common/mongo-query';
 
 import {
   CampaignInboxCursor,
@@ -200,12 +202,17 @@ export class SupportRetentionService {
       // at the front can never stall the run.
       const page = (await this.threads
         .find({
-          retain_until: { $lte: now },
+          retain_until: mongoose.trusted({ $lte: now }),
           ...(after
             ? {
                 $or: [
-                  { retain_until: { $gt: after.retain_until } },
-                  { retain_until: after.retain_until, _id: { $gt: after._id } },
+                  {
+                    retain_until: mongoose.trusted({ $gt: after.retain_until }),
+                  },
+                  {
+                    retain_until: after.retain_until,
+                    _id: mongoose.trusted({ $gt: after._id }),
+                  },
                 ],
               }
             : {}),
@@ -254,8 +261,8 @@ export class SupportRetentionService {
     const removedMessages = await this.messages.deleteMany({
       thread_id: thread._id,
       $or: [
-        { createdAt: { $lte: thread.retain_until } },
-        { createdAt: { $exists: false } },
+        { createdAt: mongoose.trusted({ $lte: thread.retain_until }) },
+        { createdAt: mongoose.trusted({ $exists: false }) },
       ],
     });
     report.messages_deleted += removedMessages.deletedCount ?? 0;
@@ -294,8 +301,8 @@ export class SupportRetentionService {
     // A plain filter: `investigating` is not in the schema enum, but legacy
     // rows carry it.
     const filter: Record<string, unknown> = {
-      user_id: { $in: members },
-      status: { $in: OPEN_DISPUTE_STATUSES },
+      user_id: mongoose.trusted({ $in: members }),
+      status: mongoose.trusted({ $in: OPEN_DISPUTE_STATUSES }),
     };
     const open = (await this.missingOrders
       .find(filter)
@@ -320,7 +327,7 @@ export class SupportRetentionService {
     // `created_at` clause keeps the rule exact.
     const items = await this.purgeInPages(
       this.campaignItems as unknown as Model<unknown>,
-      { created_at: { $lt: cutoff } },
+      { created_at: mongoose.trusted({ $lt: cutoff }) },
       {
         $lt: Types.ObjectId.createFromTime(Math.floor(cutoff.getTime() / 1000)),
       },
@@ -329,7 +336,10 @@ export class SupportRetentionService {
     // Paged on `_id` too: one pass over the collection per run, in order.
     const cursors = await this.purgeInPages(
       this.campaignCursors as unknown as Model<unknown>,
-      { read_through_at: { $lt: cutoff }, updatedAt: { $lt: cutoff } },
+      {
+        read_through_at: mongoose.trusted({ $lt: cutoff }),
+        updatedAt: mongoose.trusted({ $lt: cutoff }),
+      },
       {},
       limits,
     );
@@ -352,7 +362,9 @@ export class SupportRetentionService {
     limits: { dryRun: boolean; cap: number; pageSize: number },
   ): Promise<{ deleted: number; capped: boolean }> {
     const filterAfter = (after: Types.ObjectId | null) => {
-      const id = after ? { ...idBound, $gt: after } : idBound;
+      const id = trustMongoOperators(
+        after ? { ...idBound, $gt: after } : idBound,
+      );
       return Object.keys(id).length > 0 ? { ...rule, _id: id } : { ...rule };
     };
     if (limits.dryRun) {
@@ -380,7 +392,7 @@ export class SupportRetentionService {
       if (page.length === 0) return { deleted, capped: false };
       const removed = await model.deleteMany({
         ...rule,
-        _id: { $in: page.map((row) => row._id) },
+        _id: mongoose.trusted({ $in: page.map((row) => row._id) }),
       });
       deleted += removed.deletedCount ?? 0;
       after = page[page.length - 1]._id;

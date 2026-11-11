@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';
 import type { Model, Types } from 'mongoose';
 
@@ -199,12 +200,16 @@ export async function markEmailUndeliverable(
     {
       _id: input.userId,
       email,
-      email_undeliverable_fingerprint: { $ne: fingerprint },
+      email_undeliverable_fingerprint: mongoose.trusted({ $ne: fingerprint }),
       ...(input.sentAt
         ? {
             $or: [
               { email_undeliverable_cleared_at: null },
-              { email_undeliverable_cleared_at: { $lt: input.sentAt } },
+              {
+                email_undeliverable_cleared_at: mongoose.trusted({
+                  $lt: input.sentAt,
+                }),
+              },
             ],
           }
         : { email_undeliverable_cleared_at: null }),
@@ -243,7 +248,9 @@ export async function clearEmailUndeliverable(
   const typed = address.trim();
   const result = await users.updateMany(
     {
-      email: { $in: [...new Set([typed, typed.toLowerCase()])] },
+      email: mongoose.trusted({
+        $in: [...new Set([typed, typed.toLowerCase()])],
+      }),
       email_undeliverable_fingerprint: fingerprint,
     },
     {

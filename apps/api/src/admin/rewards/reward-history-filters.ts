@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { BadRequestException } from '@nestjs/common';
 import type { PipelineStage } from 'mongoose';
 
@@ -79,7 +80,7 @@ export function optionalSearchPattern(value: unknown): string | undefined {
  * member ID.
  */
 export function rewardSearchStage(pattern: string): PipelineStage {
-  const like = { $regex: pattern, $options: 'i' };
+  const like = mongoose.trusted({ $regex: pattern, $options: 'i' });
   const match: Record<string, unknown> = {
     $or: [
       { 'member.username': like },
@@ -88,14 +89,14 @@ export function rewardSearchStage(pattern: string): PipelineStage {
       {
         $expr: {
           $regexMatch: {
-            input: {
+            input: mongoose.trusted({
               $convert: {
                 input: '$user_id',
                 to: 'string',
                 onError: '',
                 onNull: '',
               },
-            },
+            }),
             regex: pattern,
             options: 'i',
           },
@@ -103,7 +104,7 @@ export function rewardSearchStage(pattern: string): PipelineStage {
       },
     ],
   };
-  return { $match: match };
+  return mongoose.trusted({ $match: match });
 }
 
 /**
@@ -114,19 +115,26 @@ export function rewardSearchStage(pattern: string): PipelineStage {
 export function rewardGiverStages(): PipelineStage[] {
   return [
     { $group: { _id: '$giver_id' } },
-    { $match: { _id: { $regex: ADMIN_ID_PATTERN.source, $options: 'i' } } },
+    {
+      $match: {
+        _id: mongoose.trusted({
+          $regex: ADMIN_ID_PATTERN.source,
+          $options: 'i',
+        }),
+      },
+    },
     {
       $lookup: {
         from: USER_ADMIN_COLLECTION,
         let: {
-          giver: {
+          giver: mongoose.trusted({
             $convert: {
               input: '$_id',
               to: 'objectId',
               onError: null,
               onNull: null,
             },
-          },
+          }),
         },
         pipeline: [
           { $match: { $expr: { $eq: ['$_id', '$$giver'] } } },
@@ -139,7 +147,7 @@ export function rewardGiverStages(): PipelineStage[] {
     {
       $project: {
         _id: 0,
-        id: { $toLower: '$_id' },
+        id: mongoose.trusted({ $toLower: '$_id' }),
         username: '$admin.username',
       },
     },

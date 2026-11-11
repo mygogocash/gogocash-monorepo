@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Connection, Model } from 'mongoose';
+import mongoose, { Connection, Model } from 'mongoose';
 
 import {
   provisionalScoreConsumerEnabled,
@@ -67,18 +67,21 @@ export class QuestProvisionalScoreWorker {
           {
             status: 'pending',
             $or: [
-              { available_at: { $lte: now } },
-              { available_at: { $exists: false } },
+              { available_at: mongoose.trusted({ $lte: now }) },
+              { available_at: mongoose.trusted({ $exists: false }) },
             ],
           },
           {
             status: 'retryable',
             $or: [
-              { available_at: { $lte: now } },
-              { available_at: { $exists: false } },
+              { available_at: mongoose.trusted({ $lte: now }) },
+              { available_at: mongoose.trusted({ $exists: false }) },
             ],
           },
-          { status: 'leased', lease_expires_at: { $lte: now } },
+          {
+            status: 'leased',
+            lease_expires_at: mongoose.trusted({ $lte: now }),
+          },
         ],
       },
       {

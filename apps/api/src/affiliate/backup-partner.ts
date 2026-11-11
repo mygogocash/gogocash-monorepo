@@ -1,6 +1,6 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   isWorldwideLink,
@@ -233,7 +233,12 @@ export class BackupPartnerResolver {
   ): Promise<BackupMintRequest | null> {
     const sourceFilter: Record<string, unknown> =
       primary.source === 'involve'
-        ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
+        ? {
+            $or: [
+              { source: 'involve' },
+              { source: mongoose.trusted({ $exists: false }) },
+            ],
+          }
         : { source: primary.source };
     const primaryRow = (await this.offerModel
       .findOne({
@@ -263,17 +268,17 @@ export class BackupPartnerResolver {
     const otherSources = MINTABLE_SOURCES.filter((s) => s !== primarySource);
     const candidateSource: Record<string, unknown> =
       primarySource === 'involve'
-        ? { source: { $in: otherSources } }
+        ? { source: mongoose.trusted({ $in: otherSources }) }
         : {
             $or: [
-              { source: { $in: otherSources } },
-              { source: { $exists: false } },
+              { source: mongoose.trusted({ $in: otherSources }) },
+              { source: mongoose.trusted({ $exists: false }) },
             ],
           };
     const rows = (await this.offerModel
       .find({
         brand_id: primaryRow.brand_id,
-        _id: { $ne: primaryRow._id },
+        _id: mongoose.trusted({ $ne: primaryRow._id }),
         ...candidateSource,
         ...ACTIVE_OFFER_FILTER,
       })
@@ -357,10 +362,10 @@ export class BackupPartnerResolver {
     }
     const flagged = await this.offerModel
       .exists({
-        source: {
+        source: mongoose.trusted({
           $in:
             primary.source === 'involve' ? ['involve', null] : [primary.source],
-        },
+        }),
         cashback_allowed: false,
         $or: programmeIds.flatMap((id) => [
           { offer_id: id },

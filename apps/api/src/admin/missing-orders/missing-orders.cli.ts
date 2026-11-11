@@ -612,7 +612,10 @@ export function createMongooseMissingOrdersCliRuntime(): MissingOrdersCliRuntime
         async readLegacy(collection: LegacyMissionOrderCollection) {
           return collection === 'missionorders'
             ? missionorders
-                .find({ schema_version: { $ne: 2 } }, PRESERVE_BSON_SUBTYPES)
+                .find(
+                  { schema_version: mongoose.trusted({ $ne: 2 }) },
+                  PRESERVE_BSON_SUBTYPES,
+                )
                 .toArray()
             : missingorders.find({}, PRESERVE_BSON_SUBTYPES).toArray();
         },

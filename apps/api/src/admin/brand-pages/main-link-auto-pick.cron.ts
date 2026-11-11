@@ -18,7 +18,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import {
   MULTI_LINK_PARTNER_SOURCES,
@@ -104,8 +104,8 @@ export class MainLinkAutoPickCron {
       .find(
         {
           ...ACTIVE_OFFER_FILTER,
-          source: { $in: [...MULTI_LINK_PARTNER_SOURCES] },
-          brand_id: { $ne: null },
+          source: mongoose.trusted({ $in: [...MULTI_LINK_PARTNER_SOURCES] }),
+          brand_id: mongoose.trusted({ $ne: null }),
         },
         CANDIDATE_FIELDS,
       )

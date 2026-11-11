@@ -23,6 +23,7 @@
  * rather than typed. It never reads or writes a status, an amount or a payout.
  * Idempotent: a finished run selects nothing new on the next pass.
  */
+import mongoose from 'mongoose';
 import {
   classifyRejectionReason,
   REJECTED_CONVERSION_STATUSES,
@@ -60,11 +61,13 @@ export function rejectionReasonBackfillFilter(
   options: Pick<RejectionReasonBackfillOptions, 'includeOther'>,
 ) {
   return {
-    conversion_status: { $in: [...REJECTED_CONVERSION_STATUSES] },
+    conversion_status: mongoose.trusted({
+      $in: [...REJECTED_CONVERSION_STATUSES],
+    }),
     ...notASyntheticPayoutFilter,
     // `null` matches a missing field too.
     rejection_reason_type: options.includeOther
-      ? { $in: [null, 'other'] }
+      ? mongoose.trusted({ $in: [null, 'other'] })
       : null,
   };
 }

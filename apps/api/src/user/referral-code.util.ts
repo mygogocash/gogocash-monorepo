@@ -1,4 +1,4 @@
-import { ClientSession, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, Types } from 'mongoose';
 import {
   generateReferralCode,
   normalizeReferralCode,
@@ -17,7 +17,7 @@ const ALLOCATION_ATTEMPTS = 5;
 /** Only match a user who has no code yet — never overwrite an existing one. */
 const NO_CODE_FILTER = {
   $or: [
-    { referral_code: { $exists: false } },
+    { referral_code: mongoose.trusted({ $exists: false }) },
     { referral_code: null },
     { referral_code: '' },
   ],

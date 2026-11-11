@@ -7,7 +7,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { createHash, randomUUID } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
@@ -168,7 +168,7 @@ export class QuestMediaCleanupService implements OnModuleInit {
         cleanup_key: cleanupKey,
         status: 'pending',
       };
-      if (afterId) filter._id = { $gt: afterId };
+      if (afterId) filter._id = mongoose.trusted({ $gt: afterId });
       const rows = (await this.cleanupModel
         .find(filter)
         .sort({ _id: 1 })
@@ -191,14 +191,14 @@ export class QuestMediaCleanupService implements OnModuleInit {
         $and: [
           {
             $or: [
-              { lease_expires_at: { $lte: now } },
-              { lease_expires_at: { $exists: false } },
+              { lease_expires_at: mongoose.trusted({ $lte: now }) },
+              { lease_expires_at: mongoose.trusted({ $exists: false }) },
             ],
           },
           {
             $or: [
-              { delete_confirm_after: { $lte: now } },
-              { delete_confirm_after: { $exists: false } },
+              { delete_confirm_after: mongoose.trusted({ $lte: now }) },
+              { delete_confirm_after: mongoose.trusted({ $exists: false }) },
             ],
           },
         ],
@@ -218,12 +218,12 @@ export class QuestMediaCleanupService implements OnModuleInit {
       .findOne({
         request_key: claimed.asset.owner_key,
         attempt_token: claimed.asset.owner_attempt_token,
-        planned_assets: {
+        planned_assets: mongoose.trusted({
           $elemMatch: {
             'asset.object_key': claimed.asset.object_key,
             'asset.url': claimed.asset.url,
           },
-        },
+        }),
       })
       .read('primary')
       .lean();
@@ -323,14 +323,14 @@ export class QuestMediaCleanupService implements OnModuleInit {
         $and: [
           {
             $or: [
-              { lease_expires_at: { $lte: new Date() } },
-              { lease_expires_at: { $exists: false } },
+              { lease_expires_at: mongoose.trusted({ $lte: new Date() }) },
+              { lease_expires_at: mongoose.trusted({ $exists: false }) },
             ],
           },
           {
             $or: [
-              { delete_confirm_after: { $lte: new Date() } },
-              { delete_confirm_after: { $exists: false } },
+              { delete_confirm_after: mongoose.trusted({ $lte: new Date() }) },
+              { delete_confirm_after: mongoose.trusted({ $exists: false }) },
             ],
           },
         ],

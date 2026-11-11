@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * #3094 — is this missing-order claim for an order we already tracked?
  *
@@ -80,10 +81,10 @@ export function trackedOrderFilter(
   userObjectId: Types.ObjectId,
   orderNumber: string,
 ): TrackedOrderFilter {
-  const pattern: CaseInsensitiveRegex = {
+  const pattern: CaseInsensitiveRegex = mongoose.trusted({
     $regex: `(^|\\|)\\s*${escapeRegexLiteral(orderNumber)}\\s*(\\||$)`,
     $options: 'i',
-  };
+  });
   return {
     user_id: userObjectId,
     $or: MERCHANT_ORDER_ADV_SUB_FIELDS.map((field) => ({ [field]: pattern })),
@@ -119,13 +120,13 @@ export function claimedOrderFilter(
   status: { $ne: 'rejected' };
   $or: Record<string, CaseInsensitiveRegex>[];
 } {
-  const pattern: CaseInsensitiveRegex = {
+  const pattern: CaseInsensitiveRegex = mongoose.trusted({
     $regex: `^\\s*${escapeRegexLiteral(orderNumber)}\\s*$`,
     $options: 'i',
-  };
+  });
   return {
     user_id: userObjectId,
-    status: { $ne: 'rejected' },
+    status: mongoose.trusted({ $ne: 'rejected' }),
     $or: [{ order_id: pattern }, { orderId: pattern }],
   };
 }

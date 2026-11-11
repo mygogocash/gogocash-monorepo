@@ -7,7 +7,7 @@
  * also match (to warn), who already drew money against it (to refuse), and who
  * currently holds the link.
  */
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { escapeRegexLiteral } from '../common/escape-regex';
 import { legacyPhoneVariants } from './mycashback-backfill-claims';
@@ -112,15 +112,17 @@ export async function observeMyCashbackAccount(
     typeof account.phoneNumber === 'string' ? account.phoneNumber : undefined,
   );
   if (phoneVariants.length > 0) {
-    contactFilters.push({ mobile: { $in: phoneVariants } });
-    contactFilters.push({ verified_phone_e164: { $in: phoneVariants } });
+    contactFilters.push({ mobile: mongoose.trusted({ $in: phoneVariants }) });
+    contactFilters.push({
+      verified_phone_e164: mongoose.trusted({ $in: phoneVariants }),
+    });
   }
   if (typeof account.email === 'string' && account.email.trim()) {
     contactFilters.push({
-      email: {
+      email: mongoose.trusted({
         $regex: `^${escapeRegexLiteral(account.email.trim())}$`,
         $options: 'i',
-      },
+      }),
     });
   }
   const claimants = contactFilters.length
@@ -129,7 +131,11 @@ export async function observeMyCashbackAccount(
 
   // Narrowed to this account first; the grouping and index are the script's.
   const settledRows = (await models.withdraws.aggregate([
-    { $match: { mycashback_id: { $in: [accountOid, accountId] } } },
+    {
+      $match: {
+        mycashback_id: mongoose.trusted({ $in: [accountOid, accountId] }),
+      },
+    },
     ...buildSettledMyCashbackWithdrawPipeline(),
   ])) as SettledMyCashbackWithdrawRow[];
   const settled = indexSettledMyCashbackWithdraws(settledRows);
@@ -140,12 +146,12 @@ export async function observeMyCashbackAccount(
   const erased = settledOwnerUserIds.length
     ? await models.users
         .find({
-          _id: {
+          _id: mongoose.trusted({
             $in: settledOwnerUserIds
               .filter((id) => MYCASHBACK_OBJECT_ID.test(id))
               .map((id) => new Types.ObjectId(id)),
-          },
-          anonymized_at: { $ne: null },
+          }),
+          anonymized_at: mongoose.trusted({ $ne: null }),
         })
         .select({ _id: 1 })
         .lean()

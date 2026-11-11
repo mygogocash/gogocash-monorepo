@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   adminV2ProgramCapCurrency,
   type AdminV2MaxCapCurrency,
@@ -260,7 +261,7 @@ export async function loadTermsReplacedAfter(
 }> {
   const projection = { before: 1 as const, effective_from: 1 as const };
   const options = { sort: { effective_from: 1 as const, _id: 1 as const } };
-  const tookEffectAfter = { $gt: args.purchasedAt };
+  const tookEffectAfter = mongoose.trusted({ $gt: args.purchasedAt });
   const fee = (await reader
     .findOne(
       { scope: 'fee_structure', effective_from: tookEffectAfter },

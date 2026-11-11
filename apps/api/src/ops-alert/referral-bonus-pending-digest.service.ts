@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { isPartnerPaidSource } from 'src/common/partner-paid';
 import {
@@ -87,8 +87,8 @@ export class ReferralBonusPendingDigestService {
           {
             offer_name: REFERRAL_BONUS_OFFER_NAME,
             conversion_status: 'pending',
-            referral_bonus_payout_key: { $type: 'string' },
-            datetime_conversion: { $lt: cutoff },
+            referral_bonus_payout_key: mongoose.trusted({ $type: 'string' }),
+            datetime_conversion: mongoose.trusted({ $lt: cutoff }),
           },
           {
             referral_bonus_payout_key: 1,

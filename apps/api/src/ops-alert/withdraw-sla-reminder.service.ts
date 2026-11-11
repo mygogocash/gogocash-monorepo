@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { sumMoneyLines } from 'src/withdraw/cut-money';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -130,7 +130,7 @@ export class WithdrawSlaReminderService {
         status: PENDING,
         method: 'bank_transfer',
         $or: [
-          { parent_withdraw_id: { $exists: false } },
+          { parent_withdraw_id: mongoose.trusted({ $exists: false }) },
           { parent_withdraw_id: null },
         ],
         // #4809: a row whose own MyCashback void stamp is set (#810) is never

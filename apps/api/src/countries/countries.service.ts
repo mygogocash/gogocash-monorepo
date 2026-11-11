@@ -6,7 +6,7 @@ import {
   OnApplicationBootstrap,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import {
   buildIso3166CountrySeed,
@@ -87,13 +87,13 @@ export class CountriesService implements OnApplicationBootstrap {
         seed.map((country) => ({
           updateOne: {
             filter: { iso2: country.iso2 },
-            update: {
+            update: mongoose.trusted({
               $setOnInsert: {
                 ...country,
                 updated_at: updatedAt,
                 updated_by: COUNTRY_SEED_ACTOR,
               },
-            },
+            }),
             upsert: true,
           },
         })),

@@ -166,7 +166,7 @@ import {
 import { ethers, keccak256, solidityPacked } from 'ethers';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
-import {
+import mongoose, {
   ClientSession,
   Connection,
   isValidObjectId,
@@ -1447,7 +1447,7 @@ export class WithdrawService {
             .find({
               user_id: new Types.ObjectId(authenticatedUserId),
               status: reservedWithdrawStatusMongoMatch(),
-              conversion_id: { $ne: [] },
+              conversion_id: mongoose.trusted({ $ne: [] }),
             })
             .select('conversion_id')
             .lean(),
@@ -1567,7 +1567,7 @@ export class WithdrawService {
         user_id: new Types.ObjectId(userId),
         method: SIGNATURE_RESERVATION_METHOD,
         status: 'pending',
-        authorization_expires_at: { $lte: cutoff },
+        authorization_expires_at: mongoose.trusted({ $lte: cutoff }),
       })
       .lean();
     if (expired.length === 0) return;
@@ -1631,7 +1631,7 @@ export class WithdrawService {
           method: SIGNATURE_RESERVATION_METHOD,
           status: 'pending',
           authorization_slot_active: true,
-          authorization_expires_at: { $lte: cutoff },
+          authorization_expires_at: mongoose.trusted({ $lte: cutoff }),
         };
         // #5305: each hold is the system's own flag (`systemFlag`), so the
         // admin cannot remove it as their own.
@@ -2637,12 +2637,12 @@ export class WithdrawService {
             offer_name: 1,
             // Admin Brands Management display name — wallet prefers this over
             // the Involve network title (e.g. "Klook Travel" vs "Klook Travel - CPS").
-            offer_name_display: {
+            offer_name_display: mongoose.trusted({
               $ifNull: [
                 '$offer.offer_name_display',
                 { $ifNull: ['$offer.offer_name', null] },
               ],
-            },
+            }),
             // Wallet history shows each brand's logo (owner, 2026-10-23). The
             // card-logo fields only; resolved to `offer_logo` below and never
             // returned raw.
@@ -3535,7 +3535,7 @@ export class WithdrawService {
       const linkedMyCashbackIds = resolveLinkedMyCashbackIds(user);
       if (linkedMyCashbackIds.length > 0) {
         myCashbackDataList = await this.userMyCashbackModel
-          .find({ _id: { $in: linkedMyCashbackIds } })
+          .find({ _id: mongoose.trusted({ $in: linkedMyCashbackIds }) })
           .lean();
       }
     }
@@ -3647,9 +3647,9 @@ export class WithdrawService {
     // contested to begin with.
     const withdrawListApproved = await this.withdrawModel
       .find({
-        mycashback_id: {
+        mycashback_id: mongoose.trusted({
           $in: myCashbackObjectIds,
-        },
+        }),
         // 'paid' included so settled MyCashback withdrawals stay deducted.
         status: reservedWithdrawStatusMongoMatch(),
         // #810 — a companion an operator has voided stops settling. `null`
@@ -4096,9 +4096,9 @@ export class WithdrawService {
           .findOne({
             user_id: new Types.ObjectId(user._id),
             authorization_slot_active: true,
-            authorization_state: {
+            authorization_state: mongoose.trusted({
               $in: ['issued', 'expired_unverified', 'executed_unclaimed'],
-            },
+            }),
             status: 'pending',
           })
           .session(session)
@@ -4151,8 +4151,11 @@ export class WithdrawService {
           }
           const reusedEvidence = await this.withdrawModel
             .findOne({
-              _id: { $ne: activeAuthorization._id },
-              tx_hash: { $regex: `^${transactionHash}$`, $options: 'i' },
+              _id: mongoose.trusted({ $ne: activeAuthorization._id }),
+              tx_hash: mongoose.trusted({
+                $regex: `^${transactionHash}$`,
+                $options: 'i',
+              }),
             })
             .session(session)
             .exec();
@@ -4274,7 +4277,7 @@ export class WithdrawService {
           .findOne({
             user_id: new Types.ObjectId(user._id),
             status: reservedWithdrawStatusMongoMatch(),
-            conversion_id: { $in: normalizedConversionIds },
+            conversion_id: mongoose.trusted({ $in: normalizedConversionIds }),
           })
           .session(session)
           .exec();
@@ -4286,7 +4289,10 @@ export class WithdrawService {
         if (transactionHash) {
           const reusedEvidence = await this.withdrawModel
             .findOne({
-              tx_hash: { $regex: `^${transactionHash}$`, $options: 'i' },
+              tx_hash: mongoose.trusted({
+                $regex: `^${transactionHash}$`,
+                $options: 'i',
+              }),
             })
             .session(session)
             .exec();
@@ -4413,7 +4419,7 @@ export class WithdrawService {
           _id: record._id,
           status: 'pending',
           idempotency_key: idempotencyKey,
-          chain_record_state: { $ne: 'failed' },
+          chain_record_state: mongoose.trusted({ $ne: 'failed' }),
         },
         {
           $set: {
@@ -4438,7 +4444,9 @@ export class WithdrawService {
             _id: record._id,
             status: 'pending',
             tx_hash: String(record.tx_hash),
-            chain_record_state: { $in: ['processing', 'broadcast'] },
+            chain_record_state: mongoose.trusted({
+              $in: ['processing', 'broadcast'],
+            }),
           },
           {
             $set: {
@@ -4479,8 +4487,10 @@ export class WithdrawService {
             {
               _id: record._id,
               status: 'pending',
-              tx_hash_record: { $in: ['', null] },
-              chain_record_state: { $in: ['processing', 'broadcast'] },
+              tx_hash_record: mongoose.trusted({ $in: ['', null] }),
+              chain_record_state: mongoose.trusted({
+                $in: ['processing', 'broadcast'],
+              }),
             },
             {
               $set: {
@@ -4628,7 +4638,9 @@ export class WithdrawService {
           _id: dt._id,
           status: 'pending',
           idempotency_key: idempotencyKey,
-          chain_record_state: { $in: ['processing', 'broadcast'] },
+          chain_record_state: mongoose.trusted({
+            $in: ['processing', 'broadcast'],
+          }),
         },
         {
           $set: {
@@ -4758,8 +4770,10 @@ export class WithdrawService {
       {
         _id: workRecord._id,
         status: 'pending',
-        tx_hash_record: { $in: ['', null] },
-        chain_record_state: { $in: ['processing', 'broadcast'] },
+        tx_hash_record: mongoose.trusted({ $in: ['', null] }),
+        chain_record_state: mongoose.trusted({
+          $in: ['processing', 'broadcast'],
+        }),
       },
       {
         $set: {
@@ -5411,8 +5425,11 @@ export class WithdrawService {
         async (session) => {
           const reusedEvidence = await this.withdrawModel
             .findOne({
-              _id: { $ne: withdrawObjectId },
-              tx_hash: { $regex: `^${canonicalTxHash}$`, $options: 'i' },
+              _id: mongoose.trusted({ $ne: withdrawObjectId }),
+              tx_hash: mongoose.trusted({
+                $regex: `^${canonicalTxHash}$`,
+                $options: 'i',
+              }),
             })
             .session(session)
             .exec();
@@ -5648,7 +5665,7 @@ export class WithdrawService {
             _id: withdrawObjectId,
             user_id: before.user_id,
             status: 'pending',
-            withdraw_mode: { $ne: 'manual' },
+            withdraw_mode: mongoose.trusted({ $ne: 'manual' }),
             tx_hash: payoutTxHash,
             // #4809: still unvoided, as the evidence check can take a while.
             ...notSelfVoidedMongoFilter(),
@@ -5772,7 +5789,11 @@ export class WithdrawService {
       await session.withTransaction(async () => {
         const userObjectId = new Types.ObjectId(userId);
         const user = await this.userModel.findOneAndUpdate(
-          { _id: userObjectId, wallet_frozen: { $ne: true }, ...NOT_MERGED },
+          {
+            _id: userObjectId,
+            wallet_frozen: mongoose.trusted({ $ne: true }),
+            ...NOT_MERGED,
+          },
           { $inc: { withdraw_lock_seq: 1 } },
           { session },
         );
@@ -5978,10 +5999,12 @@ export class WithdrawService {
                   idempotency_effect_hash: idempotencyEffectHash,
                   // A released command (rejected, or returned by the bank
                   // #3113) holds no money, so a fresh request is not its retry.
-                  status: { $nin: [...WITHDRAW_RELEASED_STATUSES] },
-                  createdAt: {
+                  status: mongoose.trusted({
+                    $nin: [...WITHDRAW_RELEASED_STATUSES],
+                  }),
+                  createdAt: mongoose.trusted({
                     $gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
-                  },
+                  }),
                 },
           )
           .session(session)
@@ -6181,10 +6204,10 @@ export class WithdrawService {
             .findOneAndUpdate(
               {
                 _id: couponDoc._id,
-                disabled: { $ne: true },
-                $expr: {
+                disabled: mongoose.trusted({ $ne: true }),
+                $expr: mongoose.trusted({
                   $lt: ['$quantity_used', { $ifNull: ['$quantity', 0] }],
-                },
+                }),
               },
               { $inc: { quantity_used: 1 } },
               { returnDocument: 'after', session },
@@ -6199,7 +6222,7 @@ export class WithdrawService {
         } else if (couponDoc) {
           const freshUnlimited = await this.withdrawFeeCouponModel
             .findOneAndUpdate(
-              { _id: couponDoc._id, disabled: { $ne: true } },
+              { _id: couponDoc._id, disabled: mongoose.trusted({ $ne: true }) },
               { $inc: { quantity_used: 1 } },
               { returnDocument: 'after', session },
             )
@@ -6449,10 +6472,10 @@ export class WithdrawService {
       // Matched literally: the search box is text, not a regular expression.
       const search = escapeRegexLiteral(params.search);
       query.$or = [
-        { address: { $regex: search, $options: 'i' } },
-        { account_name: { $regex: search, $options: 'i' } },
-        { bank_name: { $regex: search, $options: 'i' } },
-        { account_number: { $regex: search, $options: 'i' } },
+        { address: mongoose.trusted({ $regex: search, $options: 'i' }) },
+        { account_name: mongoose.trusted({ $regex: search, $options: 'i' }) },
+        { bank_name: mongoose.trusted({ $regex: search, $options: 'i' }) },
+        { account_number: mongoose.trusted({ $regex: search, $options: 'i' }) },
       ];
     }
 
@@ -6484,7 +6507,7 @@ export class WithdrawService {
       // (#3113, refunded in full like a rejection).
       rejected: await this.withdrawModel.countDocuments({
         user_id: new Types.ObjectId(user._id),
-        status: { $in: [...WITHDRAW_RELEASED_STATUSES] },
+        status: mongoose.trusted({ $in: [...WITHDRAW_RELEASED_STATUSES] }),
       }),
     };
 
@@ -6747,8 +6770,10 @@ export class WithdrawService {
           status: WITHDRAW_RETURNED,
           return_fixed_at: null,
           $or: [
-            { _id: { $in: returnFix.fixedIds } },
-            { parent_withdraw_id: { $in: returnFix.fixedIds } },
+            { _id: mongoose.trusted({ $in: returnFix.fixedIds }) },
+            {
+              parent_withdraw_id: mongoose.trusted({ $in: returnFix.fixedIds }),
+            },
           ],
         }),
         mongoSetUpdate({ return_fixed_at: new Date() }),
@@ -7137,7 +7162,10 @@ export class WithdrawService {
             for (const [ids, patch] of writes) {
               if (ids.length === 0) continue;
               const result = await this.withdrawMethodModel.updateMany(
-                mongoFilter({ _id: { $in: ids }, user_id: ownerId }),
+                mongoFilter({
+                  _id: mongoose.trusted({ $in: ids }),
+                  user_id: ownerId,
+                }),
                 mongoSetUpdate(patch),
                 { session },
               );
@@ -7224,7 +7252,7 @@ export class WithdrawService {
       status: 'close',
       legacy_payout_reconciliation_status: 'ready',
       legacy_payout_reconciliation_version: 1,
-      legacy_rank_payout_completed_at: { $exists: false },
+      legacy_rank_payout_completed_at: mongoose.trusted({ $exists: false }),
       // Any quest, on its own numbers. Everything that makes this safe is
       // already per quest: the closed status above, the reconciliation
       // version, the config checksum checked below, the frozen winner list
@@ -7392,7 +7420,7 @@ export class WithdrawService {
         manifest_key: manifest.manifest_key,
         manifest_hash: manifest.manifest_hash,
         quest_config_checksum: questConfigChecksum,
-        status: { $in: ['ready', 'completed'] },
+        status: mongoose.trusted({ $in: ['ready', 'completed'] }),
       },
       { $set: { status: 'completed', completed_at: new Date() } },
     );
@@ -7408,7 +7436,7 @@ export class WithdrawService {
         legacy_payout_reconciliation_status: 'ready',
         legacy_payout_reconciliation_version: 1,
         legacy_payout_config_checksum: questConfigChecksum,
-        legacy_rank_payout_completed_at: { $exists: false },
+        legacy_rank_payout_completed_at: mongoose.trusted({ $exists: false }),
       },
       {
         $set: {

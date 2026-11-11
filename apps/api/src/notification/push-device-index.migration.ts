@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { PUSH_DEVICE_TOKEN_INDEX } from './schemas/push-device.schema';
 
 export { PUSH_DEVICE_TOKEN_INDEX };
@@ -97,9 +98,12 @@ async function findPushDeviceTokenConflicts(
     .aggregate([
       { $match: PUSH_DEVICE_TOKEN_INDEX.partialFilterExpression },
       {
-        $group: { _id: { token: '$token' }, deviceIds: { $addToSet: '$_id' } },
+        $group: {
+          _id: { token: '$token' },
+          deviceIds: mongoose.trusted({ $addToSet: '$_id' }),
+        },
       },
-      { $match: { 'deviceIds.1': { $exists: true } } },
+      { $match: { 'deviceIds.1': mongoose.trusted({ $exists: true }) } },
       { $sort: { '_id.token': 1 } },
     ])
     .toArray();

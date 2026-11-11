@@ -8,6 +8,7 @@
  * file. Pure helpers; `scripts/archive-partner-reread-month.ts` does the I/O.
  */
 
+import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';
 
 import {
@@ -310,17 +311,17 @@ export async function readPartnerRereadArchiveMonth(
       .limit(limit + 1)
       .toArray();
   const conversions = await read('conversions', {
-    datetime_conversion: { $gte: start, $lt: endExclusive },
+    datetime_conversion: mongoose.trusted({ $gte: start, $lt: endExclusive }),
   });
   const taps = await read('tracking_taps', {
-    occurred_at: { $gte: start, $lt: endExclusive },
+    occurred_at: mongoose.trusted({ $gte: start, $lt: endExclusive }),
   });
   const claims = await read('missionorders', {
     $or: [
-      { purchase_date: { $gte: start, $lt: endExclusive } },
+      { purchase_date: mongoose.trusted({ $gte: start, $lt: endExclusive }) },
       {
-        purchase_date: { $in: [null] },
-        purchaseDate: { $gte: startDate, $lt: nextMonthDate },
+        purchase_date: mongoose.trusted({ $in: [null] }),
+        purchaseDate: mongoose.trusted({ $gte: startDate, $lt: nextMonthDate }),
       },
     ],
   });

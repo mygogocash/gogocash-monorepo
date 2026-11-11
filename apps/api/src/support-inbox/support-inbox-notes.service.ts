@@ -17,7 +17,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   marketScopeFilter,
@@ -164,7 +164,7 @@ export class SupportInboxNotesService {
     const member = await this.requireMemberInScope(userId, access);
     await this.indexBootstrap.ensure();
     const rows = await this.notes
-      .find({ user_id: { $in: member.accounts } })
+      .find({ user_id: mongoose.trusted({ $in: member.accounts }) })
       .sort({ createdAt: -1, _id: -1 })
       .limit(SUPPORT_MEMBER_NOTES_LIST_MAX)
       .maxTimeMS(SUPPORT_NOTES_READ_MAX_TIME_MS)
@@ -204,7 +204,7 @@ export class SupportInboxNotesService {
     if (!id) throw noteNotFound();
     const removed = await this.notes.deleteOne({
       _id: id,
-      user_id: { $in: member.accounts },
+      user_id: mongoose.trusted({ $in: member.accounts }),
     });
     if ((removed.deletedCount ?? 0) === 0) throw noteNotFound();
   }
@@ -353,9 +353,13 @@ export class SupportInboxNotesService {
       { _id: kept, merged_account_ids: member.merged_account_ids },
       // By `_id` only, at most MERGE_CHAIN_MAX_HOPS levels (#4336 MR2-1).
       async (ids) =>
-        (await this.users.find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, {
-          lean: true,
-        })) as unknown as MergedListRow[],
+        (await this.users.find(
+          { _id: mongoose.trusted({ $in: ids }) },
+          MERGED_LIST_PROJECTION,
+          {
+            lean: true,
+          },
+        )) as unknown as MergedListRow[],
     );
     const accounts = [kept];
     for (const row of closed) {

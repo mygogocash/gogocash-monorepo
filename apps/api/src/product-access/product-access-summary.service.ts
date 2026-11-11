@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, type PipelineStage } from 'mongoose';
+import mongoose, { Model, type PipelineStage } from 'mongoose';
 import type {
   AdminV2ProductAccessSummary,
   AdminV2SummaryResponse,
@@ -77,10 +77,13 @@ function memberCountPipeline(countries: readonly string[]): PipelineStage[] {
   return [
     {
       $match: mongoFilter(
-        mergeMarketScope({ disabled: { $ne: true } }, countries),
+        mergeMarketScope(
+          { disabled: mongoose.trusted({ $ne: true }) },
+          countries,
+        ),
       ),
     },
-    { $group: { _id: '$market', count: { $sum: 1 } } },
+    { $group: { _id: '$market', count: mongoose.trusted({ $sum: 1 }) } },
   ];
 }
 

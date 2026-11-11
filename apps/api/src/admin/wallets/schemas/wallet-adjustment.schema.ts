@@ -208,7 +208,11 @@ WalletAdjustmentSchema.index(
     name: 'uniq_wallet_adjustment_user_command',
     unique: true,
     partialFilterExpression: {
-      idempotency_key: { $exists: true, $type: 'string', $gt: '' },
+      idempotency_key: {
+        $exists: true,
+        $type: 'string',
+        $gt: '',
+      },
     },
   },
 );

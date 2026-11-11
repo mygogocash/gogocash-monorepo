@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { AffiliateMintReservation } from 'src/involve/schemas/affiliate-mint-reservation.schema';
 import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
@@ -623,7 +623,7 @@ export class PdpaGatherService {
       return [];
     }
     return (await this.myCashbackModel
-      .find({ _id: { $in: linkedIds } })
+      .find({ _id: mongoose.trusted({ $in: linkedIds }) })
       .lean()) as unknown as Record<string, unknown>[];
   }
 

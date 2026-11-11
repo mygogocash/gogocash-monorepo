@@ -11,7 +11,7 @@ import {
   purposeCodeAliases,
   type ConsentPurpose,
 } from '@gogocash/analytics-schema';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   emitConsentAnalyticsAfterCommit,
@@ -261,14 +261,14 @@ export class PdpaConsentService {
       if (consentId) {
         record = await this.findLatest({
           consentId,
-          method: { $ne: ACCOUNT_LINK_METHOD },
+          method: mongoose.trusted({ $ne: ACCOUNT_LINK_METHOD }),
         });
       }
 
       if (!record && userId) {
         record = await this.findLatest({
           userId: new Types.ObjectId(userId),
-          method: { $ne: ACCOUNT_LINK_METHOD },
+          method: mongoose.trusted({ $ne: ACCOUNT_LINK_METHOD }),
         });
       }
 
@@ -309,8 +309,8 @@ export class PdpaConsentService {
         }
         if (linkedConsentIds.length > 0) {
           record = await this.findLatest({
-            consentId: { $in: linkedConsentIds },
-            method: { $ne: ACCOUNT_LINK_METHOD },
+            consentId: mongoose.trusted({ $in: linkedConsentIds }),
+            method: mongoose.trusted({ $ne: ACCOUNT_LINK_METHOD }),
           });
         }
       }
@@ -348,13 +348,13 @@ export class PdpaConsentService {
     if (consentId) {
       record = await this.findLatest({
         consentId,
-        'purposes.purposeCode': { $in: aliases },
+        'purposes.purposeCode': mongoose.trusted({ $in: aliases }),
       });
     }
 
     if (!record && input.userId && Types.ObjectId.isValid(input.userId)) {
       record = await this.findLatest({
-        'purposes.purposeCode': { $in: aliases },
+        'purposes.purposeCode': mongoose.trusted({ $in: aliases }),
         userId: new Types.ObjectId(input.userId),
       });
     }

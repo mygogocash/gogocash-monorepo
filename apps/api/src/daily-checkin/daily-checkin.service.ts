@@ -27,7 +27,7 @@ import {
   type DailyCheckinScheduleResponse,
   type DailyCheckinStatusResponse,
 } from '@gogocash/contracts';
-import { Model, Types, type ClientSession } from 'mongoose';
+import mongoose, { Model, Types, type ClientSession } from 'mongoose';
 
 import { RewardedAdsDoubleService } from 'src/ads/rewarded-ads-double.service';
 import type { AnalyticsContext } from 'src/analytics/analytics-context';
@@ -498,7 +498,7 @@ export class DailyCheckinService implements OnModuleInit {
     const recent = (await this.checkinModel
       .find(
         options.throughDay
-          ? { user_id: userOid, day_key: { $lte: dayKey } }
+          ? { user_id: userOid, day_key: mongoose.trusted({ $lte: dayKey }) }
           : { user_id: userOid },
       )
       .sort({ day_key: -1 })

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from './actor-key';
@@ -147,7 +147,7 @@ export class PosthogPersonDeletionService {
     if (this.warnedMissingCredentials) return;
     try {
       const pending = await this.model.countDocuments({
-        status: { $in: ['pending', 'leased'] },
+        status: mongoose.trusted({ $in: ['pending', 'leased'] }),
       });
       if (pending === 0) return;
       this.warnedMissingCredentials = true;
@@ -167,7 +167,7 @@ export class PosthogPersonDeletionService {
     const row = await this.model
       .findOne({
         distinct_id: distinctId,
-        status: { $in: ['completed', 'suppressed'] },
+        status: mongoose.trusted({ $in: ['completed', 'suppressed'] }),
       })
       .lean();
     return Boolean(row);
@@ -205,8 +205,8 @@ export class PosthogPersonDeletionService {
     const leaseToken = randomUUID();
     const leased = await this.model.findOneAndUpdate(
       {
-        status: { $in: ['pending', 'leased'] },
-        available_at: { $lte: now },
+        status: mongoose.trusted({ $in: ['pending', 'leased'] }),
+        available_at: mongoose.trusted({ $lte: now }),
       },
       {
         $set: {

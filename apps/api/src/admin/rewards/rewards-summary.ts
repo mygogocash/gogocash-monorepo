@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type {
   AdminV2MoneyTotal,
   AdminV2RewardsSummary,
@@ -71,17 +72,19 @@ export function bangkokRewardPeriods(now: Date): RewardSummaryPeriods {
   };
 }
 
-const trimmedLower = (path: string) => ({
-  $toLower: { $trim: { input: { $ifNull: [path, ''] } } },
-});
+const trimmedLower = (path: string) =>
+  mongoose.trusted({
+    $toLower: { $trim: { input: { $ifNull: [path, ''] } } },
+  });
 
 /** A stored amount as a number; missing or unreadable counts as 0, as on the dashboard. */
-const numeric = (path: string) => ({
-  $convert: { input: path, to: 'double', onError: 0, onNull: 0 },
-});
+const numeric = (path: string) =>
+  mongoose.trusted({
+    $convert: { input: path, to: 'double', onError: 0, onNull: 0 },
+  });
 
 /** `listHistory`'s rule: the stored type, else the old Giveaway or Reward preset. */
-const ADJUSTMENT_REWARD_KIND = {
+const ADJUSTMENT_REWARD_KIND = mongoose.trusted({
   $switch: {
     branches: [
       {
@@ -99,16 +102,16 @@ const ADJUSTMENT_REWARD_KIND = {
     ],
     default: null,
   },
-};
+});
 
 /** `listHistory`'s rule: a quest-linked conversion is a prize. */
-const CONVERSION_REWARD_KIND = {
+const CONVERSION_REWARD_KIND = mongoose.trusted({
   $cond: [
     { $gt: [{ $strLenCP: { $ifNull: ['$adv_sub3', ''] } }, 0] },
     'prize',
     null,
   ],
-};
+});
 
 /**
  * One aggregate: this year's rows from both collections, the admin's market
@@ -119,7 +122,10 @@ export function rewardsSummaryPipeline(
   periods: RewardSummaryPeriods,
   countrySet: AdminCountrySet,
 ): PipelineStage[] {
-  const thisYear = { $gte: periods.yearStart, $lt: periods.nextYearStart };
+  const thisYear = mongoose.trusted({
+    $gte: periods.yearStart,
+    $lt: periods.nextYearStart,
+  });
   const scope = marketScopeFilter(countrySet);
   // Same market rule as `listHistory`, read from the member; the member
   // document is dropped before anything is counted.
@@ -142,7 +148,7 @@ export function rewardsSummaryPipeline(
     {
       $match: {
         type: 'credit',
-        partner_reversal: { $exists: false },
+        partner_reversal: mongoose.trusted({ $exists: false }),
         createdAt: thisYear,
       },
     },
@@ -151,7 +157,7 @@ export function rewardsSummaryPipeline(
         _id: 0,
         user_id: 1,
         given_at: '$createdAt',
-        currency: { $ifNull: ['$currency', 'USD'] },
+        currency: mongoose.trusted({ $ifNull: ['$currency', 'USD'] }),
         minor: cutMoneyToMinorExpression(numeric('$amount')),
         reward_kind: ADJUSTMENT_REWARD_KIND,
       },
@@ -164,7 +170,7 @@ export function rewardsSummaryPipeline(
             $match: {
               offer_name: REWARD_CONVERSION_OFFER_NAME,
               // As in listHistory: a quarantined feed row is not a reward.
-              conversion_status: { $ne: QUARANTINE_STATUS },
+              conversion_status: mongoose.trusted({ $ne: QUARANTINE_STATUS }),
               datetime_conversion: thisYear,
             },
           },
@@ -173,7 +179,7 @@ export function rewardsSummaryPipeline(
               _id: 0,
               user_id: 1,
               given_at: '$datetime_conversion',
-              currency: { $ifNull: ['$currency', 'THB'] },
+              currency: mongoose.trusted({ $ifNull: ['$currency', 'THB'] }),
               minor: cutMoneyToMinorExpression(numeric('$payout')),
               reward_kind: CONVERSION_REWARD_KIND,
             },
@@ -184,9 +190,9 @@ export function rewardsSummaryPipeline(
     ...scopeStages,
     {
       $set: {
-        kind: { $ifNull: ['$reward_kind', 'untyped'] },
+        kind: mongoose.trusted({ $ifNull: ['$reward_kind', 'untyped'] }),
         // #4177 review L2: group members per ISO code, not per stored spelling.
-        currency: { $toUpper: '$currency' },
+        currency: mongoose.trusted({ $toUpper: '$currency' }),
         in_month: {
           $and: [
             { $gte: ['$given_at', periods.monthStart] },
@@ -201,10 +207,14 @@ export function rewardsSummaryPipeline(
           {
             $group: {
               _id: { currency: '$currency', kind: '$kind' },
-              month_count: { $sum: { $cond: ['$in_month', 1, 0] } },
-              month_minor: { $sum: { $cond: ['$in_month', '$minor', 0] } },
-              year_count: { $sum: 1 },
-              year_minor: { $sum: '$minor' },
+              month_count: mongoose.trusted({
+                $sum: { $cond: ['$in_month', 1, 0] },
+              }),
+              month_minor: mongoose.trusted({
+                $sum: { $cond: ['$in_month', '$minor', 0] },
+              }),
+              year_count: mongoose.trusted({ $sum: 1 }),
+              year_minor: mongoose.trusted({ $sum: '$minor' }),
             },
           },
         ],
@@ -212,18 +222,24 @@ export function rewardsSummaryPipeline(
           {
             $group: {
               _id: '$currency',
-              month: {
+              month: mongoose.trusted({
                 $addToSet: {
                   $cond: ['$in_month', { $ifNull: ['$user_id', null] }, null],
                 },
-              },
-              year: { $addToSet: { $ifNull: ['$user_id', null] } },
+              }),
+              year: mongoose.trusted({
+                $addToSet: { $ifNull: ['$user_id', null] },
+              }),
             },
           },
           {
             $project: {
-              month: { $size: { $setDifference: ['$month', [null]] } },
-              year: { $size: { $setDifference: ['$year', [null]] } },
+              month: mongoose.trusted({
+                $size: { $setDifference: ['$month', [null]] },
+              }),
+              year: mongoose.trusted({
+                $size: { $setDifference: ['$year', [null]] },
+              }),
             },
           },
         ],

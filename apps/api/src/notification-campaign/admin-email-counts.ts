@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   ADMIN_V2_EMAIL_COUNT_CHANNELS,
   ADMIN_V2_EMAIL_SKIP_CHANNELS,
@@ -76,9 +77,9 @@ export function emailCountsPipeline(input: {
   return [
     {
       $match: {
-        event_key: { $in: [...input.keys] },
-        channel: { $in: [...input.channels] },
-        createdAt: { $gte: input.from, $lt: input.to },
+        event_key: mongoose.trusted({ $in: [...input.keys] }),
+        channel: mongoose.trusted({ $in: [...input.channels] }),
+        createdAt: mongoose.trusted({ $gte: input.from, $lt: input.to }),
       },
     },
     {
@@ -89,8 +90,8 @@ export function emailCountsPipeline(input: {
           status: '$status',
           kind: '$provider_error_kind',
         },
-        count: { $sum: 1 },
-        last_sent_at: { $max: '$sent_at' },
+        count: mongoose.trusted({ $sum: 1 }),
+        last_sent_at: mongoose.trusted({ $max: '$sent_at' }),
       },
     },
   ];
@@ -108,7 +109,11 @@ export function skipCountsPipeline(input: {
   toDay: string;
 }): PipelineStage[] {
   return [
-    { $match: { day: { $gte: input.fromDay, $lte: input.toDay } } },
+    {
+      $match: {
+        day: mongoose.trusted({ $gte: input.fromDay, $lte: input.toDay }),
+      },
+    },
     {
       $group: {
         _id: {
@@ -116,8 +121,8 @@ export function skipCountsPipeline(input: {
           channel: '$channel',
           reason: '$reason',
         },
-        count: { $sum: '$count' },
-        first_day: { $min: '$day' },
+        count: mongoose.trusted({ $sum: '$count' }),
+        first_day: mongoose.trusted({ $min: '$day' }),
       },
     },
   ];

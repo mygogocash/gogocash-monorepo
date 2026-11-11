@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   BadRequestException,
   Injectable,
@@ -850,7 +851,7 @@ export class ReferralProgrammeService implements OnModuleInit {
     if (typeof input.referral_bonus_paused !== 'boolean') {
       delete set.referral_bonus_paused;
     }
-    const update: Record<string, unknown> = { $set: set };
+    const update: Record<string, unknown> = mongoose.trusted({ $set: set });
     if (unset.length) {
       update.$unset = Object.fromEntries(unset.map((f) => [f, '']));
     }

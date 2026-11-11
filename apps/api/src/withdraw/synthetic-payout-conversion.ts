@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * Conversions GoGoCash mints to pay somebody, as opposed to conversions a brand
  * sent us because a customer shopped.
@@ -27,8 +28,8 @@ export const SYNTHETIC_PAYOUT_OFFER_NAMES = [
 
 /** Mongo fragment: exclude payouts from a purchase-shaped query. */
 export const notASyntheticPayoutFilter = {
-  quest_synthetic_reward: { $ne: true },
-  offer_name: { $nin: SYNTHETIC_PAYOUT_OFFER_NAMES },
+  quest_synthetic_reward: mongoose.trusted({ $ne: true }),
+  offer_name: mongoose.trusted({ $nin: SYNTHETIC_PAYOUT_OFFER_NAMES }),
 } as const;
 
 /** True when this row is money GoGoCash paid out, not a purchase. */

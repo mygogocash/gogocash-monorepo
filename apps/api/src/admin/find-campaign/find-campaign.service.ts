@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import {
   ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
@@ -109,13 +109,13 @@ export class FindCampaignService {
 
     const sourceFilter =
       partner === 'involve'
-        ? { source: { $in: ['involve', null] } }
+        ? { source: mongoose.trusted({ $in: ['involve', null] }) }
         : { source: partner };
 
     const rows = (await this.offerModel
       .find({
         ...sourceFilter,
-        tracking_link: { $type: 'string', $ne: '' },
+        tracking_link: mongoose.trusted({ $type: 'string', $ne: '' }),
       } as Record<string, unknown>)
       .select(FIND_PROJECTION)
       .lean()
@@ -187,8 +187,8 @@ export class FindCampaignService {
     const manual = (await this.offerModel
       .find({
         source: 'manual',
-        brand_id: { $ne: null },
-        tracking_link: { $type: 'string', $regex: onHost },
+        brand_id: mongoose.trusted({ $ne: null }),
+        tracking_link: mongoose.trusted({ $type: 'string', $regex: onHost }),
       } as Record<string, unknown>)
       .select(MANUAL_OWNER_PROJECTION)
       .lean()

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * What KIND of campaign a quest is.
  *
@@ -41,7 +42,7 @@ export function normalizeQuestType(value: unknown): QuestType {
 export function questTypeMatch(type: QuestType): Record<string, unknown> {
   return type === 'sponsor'
     ? { quest_type: 'sponsor' }
-    : { quest_type: { $in: ['ggq', null] } };
+    : { quest_type: mongoose.trusted({ $in: ['ggq', null] }) };
 }
 
 /**

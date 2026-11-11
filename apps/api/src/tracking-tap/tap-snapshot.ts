@@ -1,4 +1,4 @@
-import { isValidObjectId, Model, Types } from 'mongoose';
+import mongoose, { isValidObjectId, Model, Types } from 'mongoose';
 
 import { toTapClient } from './tap-client';
 import { TrackingTap } from './schemas/tracking-tap.schema';
@@ -106,7 +106,9 @@ export async function readClaimTapSnapshot(
         offer_id: claim.providerOfferId,
         partner: claim.partner,
         result: 'success',
-        occurred_at: { $lt: new Date(claim.purchaseDate.getTime() + DAY_MS) },
+        occurred_at: mongoose.trusted({
+          $lt: new Date(claim.purchaseDate.getTime() + DAY_MS),
+        }),
       })
       .sort({ occurred_at: -1 })
       .select(TAP_SNAPSHOT_SOURCE_FIELDS)

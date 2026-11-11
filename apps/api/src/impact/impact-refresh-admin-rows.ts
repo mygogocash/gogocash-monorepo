@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { IMPACT_REFRESH_STORED_FILTER } from './impact-catalogue-refresh';
 
 /**
@@ -75,7 +76,7 @@ export async function countImpactRefreshAdminRows(
     admin_attached: await count(adminAttached),
     admin_attached_with_terms: await count({
       ...adminAttached,
-      'commissions.0': { $exists: true },
+      'commissions.0': mongoose.trusted({ $exists: true }),
     }),
   };
 }

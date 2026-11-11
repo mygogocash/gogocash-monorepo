@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { resolveCustomerOfferName } from './offer-display-name';
 
@@ -58,7 +58,10 @@ export async function loadLinkedBrandNames(
   }
   if (ids.size === 0) return NO_BRAND_NAMES;
   const rows = await brandModel
-    .find({ _id: { $in: [...ids] }, disabled: { $ne: true } })
+    .find({
+      _id: mongoose.trusted({ $in: [...ids] }),
+      disabled: mongoose.trusted({ $ne: true }),
+    })
     .select('brand_name')
     .lean();
   const names = new Map<string, string>();

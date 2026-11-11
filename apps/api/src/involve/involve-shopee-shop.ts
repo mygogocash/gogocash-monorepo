@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
 import { XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
@@ -43,7 +44,7 @@ export const INVOLVE_SHOPEE_TH_FILTER = {
     { offer_id: SHOPEE_TH_OFFER_ID },
     { merchant_id: SHOPEE_TH_MERCHANT_ID },
   ],
-  source: { $in: ['involve', null] },
+  source: mongoose.trusted({ $in: ['involve', null] }),
 };
 
 export type ProviderShopFields = {
@@ -181,7 +182,7 @@ export async function stampProviderShop(
   const result = (await conversionModel.updateOne(
     {
       conversion_id: conversionId,
-      source: { $in: ['involve', null] },
+      source: mongoose.trusted({ $in: ['involve', null] }),
       provider_shop_id: null,
     },
     { $set: fields },

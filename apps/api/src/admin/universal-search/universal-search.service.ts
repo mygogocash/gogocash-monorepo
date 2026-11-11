@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
@@ -623,10 +623,10 @@ export class UniversalSearchService {
       or.push({ _id: new Types.ObjectId(query) });
     }
     if (kinds.has('order_number')) {
-      const pattern = {
+      const pattern = mongoose.trusted({
         $regex: `^\\s*${escapeRegexLiteral(query)}\\s*$`,
         $options: 'i',
-      };
+      });
       or.push({ order_id: pattern }, { orderId: pattern });
     }
     if (or.length === 0) return [];

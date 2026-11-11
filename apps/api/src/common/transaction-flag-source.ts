@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { AdminV2TransactionFlagSource } from '@gogocash/contracts';
 
 /**
@@ -87,8 +88,11 @@ export function systemFlagMongoMatch(): Record<string, unknown> {
   return {
     flagged: true,
     $or: [
-      { flag_source: { $nin: [null, ADMIN_FLAG_SOURCE] } },
-      { flag_source: null, flag_reason: { $type: 'string', $regex: /\S/ } },
+      { flag_source: mongoose.trusted({ $nin: [null, ADMIN_FLAG_SOURCE] }) },
+      {
+        flag_source: null,
+        flag_reason: mongoose.trusted({ $type: 'string', $regex: /\S/ }),
+      },
     ],
   };
 }

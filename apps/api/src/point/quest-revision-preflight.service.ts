@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, QueryFilter, Types } from 'mongoose';
+import mongoose, { Model, QueryFilter, Types } from 'mongoose';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { PartnerRegistryService } from 'src/partner/partner-registry.service';
@@ -18,8 +18,10 @@ import { Quest } from './schemas/quest.schema';
 import { normalizeQuestType, questWindowOverlapScope } from './quest-type';
 
 const ACTIVE_APPROVED_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
+  disabled: mongoose.trusted({ $ne: true as const }),
+  status: mongoose.trusted({
+    $nin: ['pending_review', 'rejected'] as ['pending_review', 'rejected'],
+  }),
 } as const;
 
 type QuestRevisionSnapshot = {
@@ -99,7 +101,12 @@ function revisionValueClause(
   expected: number,
 ): Record<string, unknown> {
   return expected === 0
-    ? { $or: [{ [field]: 0 }, { [field]: { $exists: false } }] }
+    ? {
+        $or: [
+          { [field]: 0 },
+          { [field]: mongoose.trusted({ $exists: false }) },
+        ],
+      }
     : { [field]: expected };
 }
 
@@ -159,7 +166,7 @@ export class QuestRevisionPreflightService {
       expectedConfigRevision !== null
         ? this.questModel.exists({
             _id: sourceId,
-            publication_status: { $ne: 'draft' },
+            publication_status: mongoose.trusted({ $ne: 'draft' }),
             $and: [
               revisionValueClause(
                 'campaign_revision',
@@ -210,10 +217,10 @@ export class QuestRevisionPreflightService {
       windowIsValid && overlapScope
         ? this.questModel.exists({
             ...overlapScope,
-            ...(draftId ? { _id: { $ne: draftId } } : {}),
-            publication_status: { $ne: 'draft' },
-            start_date: { $lte: end },
-            end_date: { $gte: start },
+            ...(draftId ? { _id: mongoose.trusted({ $ne: draftId }) } : {}),
+            publication_status: mongoose.trusted({ $ne: 'draft' }),
+            start_date: mongoose.trusted({ $lte: end }),
+            end_date: mongoose.trusted({ $gte: start }),
           })
         : Promise.resolve(null);
 
@@ -364,7 +371,7 @@ export class QuestRevisionPreflightService {
     offerIds: Types.ObjectId[],
   ): Promise<OfferIdentity[]> {
     const filter: QueryFilter<Offer> = {
-      _id: { $in: offerIds },
+      _id: mongoose.trusted({ $in: offerIds }),
       ...ACTIVE_APPROVED_OFFER_FILTER,
     };
     return (await this.offerModel

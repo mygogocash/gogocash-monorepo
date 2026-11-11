@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash, randomUUID } from 'node:crypto';
-import { ClientSession, Model } from 'mongoose';
+import mongoose, { ClientSession, Model } from 'mongoose';
 
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
@@ -351,9 +351,11 @@ export class PolicyMediaAssetRegistryService {
             {
               state: 'deleting',
               $or: [
-                { delete_token: { $exists: false } },
-                { delete_lease_expires_at: { $exists: false } },
-                { delete_lease_expires_at: { $lte: now } },
+                { delete_token: mongoose.trusted({ $exists: false }) },
+                {
+                  delete_lease_expires_at: mongoose.trusted({ $exists: false }),
+                },
+                { delete_lease_expires_at: mongoose.trusted({ $lte: now }) },
               ],
             },
           ],

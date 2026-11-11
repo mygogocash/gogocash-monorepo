@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { hasOpenPartnerReversal } from 'src/common/partner-reversal';
 
 /**
@@ -56,7 +57,7 @@ export function heldOrderMongoExclusion(): {
     $nor: [
       {
         flagged: true,
-        partner_reversal_open_at: { $not: { $type: 'date' } },
+        partner_reversal_open_at: mongoose.trusted({ $not: { $type: 'date' } }),
       },
     ],
   };

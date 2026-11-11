@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * #4365 (BE-26) backfill, the second step of expand, backfill, switch
  * readers, contract: give each brand that never had a country list
@@ -199,7 +200,7 @@ export type BrandCountriesBackfillReport = {
   samples: Array<{ brand_id: string; brand_name: string; countries: string[] }>;
 };
 
-const NO_LIST = { countries: { $exists: false } };
+const NO_LIST = { countries: mongoose.trusted({ $exists: false }) };
 
 const BRAND_COUNTRIES_BACKFILL_ACTOR = {
   id: 'script:backfill-brand-countries',
@@ -257,7 +258,11 @@ export async function runBrandCountriesBackfill(
   let after: unknown;
   for (;;) {
     const brands = await deps.brandModel
-      .find(after === undefined ? NO_LIST : { ...NO_LIST, _id: { $gt: after } })
+      .find(
+        after === undefined
+          ? NO_LIST
+          : { ...NO_LIST, _id: mongoose.trusted({ $gt: after }) },
+      )
       .sort({ _id: 1 })
       .limit(pageSize)
       .select('_id brand_name is_global default_country')
@@ -266,7 +271,9 @@ export async function runBrandCountriesBackfill(
     if (brands.length === 0) break;
     after = brands[brands.length - 1]._id;
     const programs = await deps.offerModel
-      .find({ brand_id: { $in: brands.map((brand) => brand._id) } })
+      .find({
+        brand_id: mongoose.trusted({ $in: brands.map((brand) => brand._id) }),
+      })
       .select('brand_id is_global countries_iso countries')
       .lean()
       .exec();

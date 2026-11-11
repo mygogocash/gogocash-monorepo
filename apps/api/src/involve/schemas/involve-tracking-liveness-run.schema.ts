@@ -77,7 +77,9 @@ InvolveTrackingLivenessRunSchema.index(
   {
     name: INVOLVE_TRACKING_LIVENESS_IN_FLIGHT_INDEX,
     unique: true,
-    partialFilterExpression: { status: { $in: ['queued', 'running'] } },
+    partialFilterExpression: {
+      status: { $in: ['queued', 'running'] },
+    },
   },
 );
 

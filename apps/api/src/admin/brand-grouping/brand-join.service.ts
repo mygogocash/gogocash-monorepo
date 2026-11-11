@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE,
   ADMIN_V2_BRAND_JOIN_BRAND_DELETED_MESSAGE,
@@ -374,7 +374,7 @@ export class BrandJoinService {
           // it. Writing it, not just reading it, makes a racing delete or
           // switch-off conflict with this transaction (as grouping, #3112).
           const kept = await this.brandModel.updateOne(
-            { _id: brand._id, disabled: { $ne: true } },
+            { _id: brand._id, disabled: mongoose.trusted({ $ne: true }) },
             { $set: { updatedAt: new Date() } },
             options,
           );
@@ -617,7 +617,9 @@ export class BrandJoinService {
     dto: AdminV2BrandJoinRequest,
   ): Promise<CampaignRow[]> {
     const source =
-      dto.partner === 'involve' ? { $in: ['involve', null] } : dto.partner;
+      dto.partner === 'involve'
+        ? mongoose.trusted({ $in: ['involve', null] })
+        : dto.partner;
     const rows = (await this.offerModel
       .find({ source, offer_id: Number(dto.campaign_id) } as Record<
         string,

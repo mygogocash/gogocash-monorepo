@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomBytes } from 'node:crypto';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Connection, Model, Types } from 'mongoose';
 import {
   adminV2MemberName,
   type AdminV2MemberName,
@@ -900,7 +900,9 @@ export class AdminMoneyOperationsService {
     const rows = (await this.conversionModel
       .find({
         conversion_status: QUARANTINED,
-        flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
+        flag_reason: mongoose.trusted({
+          $in: [...RELEASABLE_QUARANTINE_REASONS],
+        }),
       } as never)
       .select({
         conversion_id: 1,
@@ -1245,7 +1247,12 @@ export class AdminMoneyOperationsService {
             as: 'owners',
           },
         },
-        { $match: { owners: { $size: 0 }, 'balance.0': { $exists: true } } },
+        {
+          $match: {
+            owners: mongoose.trusted({ $size: 0 }),
+            'balance.0': mongoose.trusted({ $exists: true }),
+          },
+        },
         {
           $project: {
             _id: 1,
@@ -1802,7 +1809,7 @@ export class AdminMoneyOperationsService {
   private async readClaimIndex(): Promise<Map<string, ClaimRef[]> | null> {
     try {
       const rows = (await this.claimModel
-        .find({ status: { $ne: 'rejected' } } as never)
+        .find({ status: mongoose.trusted({ $ne: 'rejected' }) } as never)
         .select(CLAIM_FIELDS)
         .limit(CLAIM_SCAN_LIMIT + 1)
         .maxTimeMS(CLAIM_READ_MAX_TIME_MS)
@@ -1835,7 +1842,7 @@ export class AdminMoneyOperationsService {
     const row = (await this.conversionModel
       .findOne({
         conversion_id: params.conversion_id,
-        source: { $in: ['involve', null] },
+        source: mongoose.trusted({ $in: ['involve', null] }),
       } as never)
       .select(ORDER_NUMBER_KEY_FIELDS.join(' '))
       .lean()
@@ -2199,7 +2206,7 @@ export class AdminMoneyOperationsService {
         {
           conversion_id: numericId,
           // Involve rows only; legacy Involve rows have no `source`.
-          source: { $in: ['involve', null] },
+          source: mongoose.trusted({ $in: ['involve', null] }),
         } as never,
         { conversion_status: 1, _id: 0 },
       )
@@ -2601,10 +2608,10 @@ export class AdminMoneyOperationsService {
     const range = this.cohortRange(cohort);
     const match: Record<string, unknown> = {
       source,
-      datetime_conversion: {
+      datetime_conversion: mongoose.trusted({
         $gte: new Date(`${range.start_date}T00:00:00.000Z`),
         $lte: new Date(`${range.end_date}T23:59:59.999Z`),
-      },
+      }),
     };
     if (offerId !== undefined) match.offer_id = offerId;
     const count = await this.conversionModel.countDocuments(match).exec();
@@ -2909,7 +2916,7 @@ export class AdminMoneyOperationsService {
     let users: Array<{ _id: unknown; username?: unknown }>;
     try {
       users = (await this.userModel
-        .find({ _id: { $in: ids } } as never)
+        .find({ _id: mongoose.trusted({ $in: ids }) } as never)
         .select('username')
         .lean()
         .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
@@ -3113,7 +3120,9 @@ export class AdminMoneyOperationsService {
       ),
     ].sort();
     const users = (await this.userModel
-      .find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } })
+      .find({
+        _id: mongoose.trusted({ $in: ids.map((id) => new Types.ObjectId(id)) }),
+      })
       .select({
         _id: 1,
         mobile: 1,
@@ -3633,7 +3642,9 @@ export class AdminMoneyOperationsService {
         {
           ...target,
           status: 'running',
-          started_at: { $lt: new Date(now.getTime() - staleMs) },
+          started_at: mongoose.trusted({
+            $lt: new Date(now.getTime() - staleMs),
+          }),
         } as never,
         {
           $set: {

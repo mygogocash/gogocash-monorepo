@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { Model } from 'mongoose';
 import type { Types } from 'mongoose';
 
@@ -82,7 +83,10 @@ export async function recordMemberMergeLateMoves(
     const have = current?.moved_ids?.[name]?.length ?? 0;
     const room = Math.max(0, MEMBER_MERGE_MOVED_IDS_CAP - have);
     if (ids.length > room) cut.push(name);
-    if (room > 0) push[`moved_ids.${name}`] = { $each: ids.slice(0, room) };
+    if (room > 0)
+      push[`moved_ids.${name}`] = mongoose.trusted({
+        $each: ids.slice(0, room),
+      });
     listed[name] = ids.slice(0, MEMBER_MERGE_MOVED_IDS_CAP);
   }
   const updated = await collection.updateOne(
@@ -92,7 +96,11 @@ export async function recordMemberMergeLateMoves(
       $inc: inc,
       ...(Object.keys(push).length > 0 ? { $push: push } : {}),
       ...(cut.length > 0
-        ? { $addToSet: { moved_ids_truncated: { $each: cut } } }
+        ? {
+            $addToSet: {
+              moved_ids_truncated: mongoose.trusted({ $each: cut }),
+            },
+          }
         : {}),
     } as never,
   );

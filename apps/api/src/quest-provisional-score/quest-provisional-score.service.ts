@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
 import {
@@ -719,10 +719,12 @@ export class QuestProvisionalScoreService {
       .find({
         ...questRefreshCandidateFilter(allowlist, sourceAt, awardQuestId),
         'provisional_scoring.policy': TRACKED_PENDING_POLICY,
-        'provisional_scoring.state': { $in: ['shadow', 'live'] },
-        'provisional_scoring.arrival_grace_end_at': {
+        'provisional_scoring.state': mongoose.trusted({
+          $in: ['shadow', 'live'],
+        }),
+        'provisional_scoring.arrival_grace_end_at': mongoose.trusted({
           $gt: questRefreshGraceInstant(acceptedAt, new Date()),
-        },
+        }),
       })
       .select('_id provisional_scoring')
       .lean();
@@ -940,11 +942,15 @@ export class QuestProvisionalScoreService {
         : await this.offerModel
             .find(
               {
-                merchant_id: { $in: uncovered },
-                extra_point: { $gt: 1 },
-                disabled: { $ne: true },
-                status: { $nin: ['pending_review', 'rejected'] },
-                ...(hidden.length > 0 ? { _id: { $nin: hidden } } : {}),
+                merchant_id: mongoose.trusted({ $in: uncovered }),
+                extra_point: mongoose.trusted({ $gt: 1 }),
+                disabled: mongoose.trusted({ $ne: true }),
+                status: mongoose.trusted({
+                  $nin: ['pending_review', 'rejected'],
+                }),
+                ...(hidden.length > 0
+                  ? { _id: mongoose.trusted({ $nin: hidden }) }
+                  : {}),
               },
               null,
               { session },
@@ -982,12 +988,12 @@ export class QuestProvisionalScoreService {
         .find(
           {
             user_id: userId,
-            action: { $regex: '^reward_quest_social' },
+            action: mongoose.trusted({ $regex: '^reward_quest_social' }),
             type: 'add',
-            updatedAt: {
+            updatedAt: mongoose.trusted({
               $gte: config.window_start_at,
               $lt: config.window_end_exclusive_at,
-            },
+            }),
           },
           null,
           { session },

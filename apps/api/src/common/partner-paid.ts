@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * #3484 S1: the partner's own status word, and the one predicate that reads it
  * (the partner-paid signal). The ingest that writes the word and the settle step
@@ -56,9 +57,18 @@ export function isPartnerPaidConversion(row: Record<string, unknown>): boolean {
 export function partnerPaidConversionMongoMatch(): Record<string, unknown> {
   return {
     $or: [
-      { source: { $in: ['involve', null] }, partner_paid_at: { $ne: null } },
-      { source: { $in: ['involve', null] }, partner_status: 'paid' },
-      { source: { $in: ['involve', null] }, conversion_status: 'paid' },
+      {
+        source: mongoose.trusted({ $in: ['involve', null] }),
+        partner_paid_at: mongoose.trusted({ $ne: null }),
+      },
+      {
+        source: mongoose.trusted({ $in: ['involve', null] }),
+        partner_status: 'paid',
+      },
+      {
+        source: mongoose.trusted({ $in: ['involve', null] }),
+        conversion_status: 'paid',
+      },
     ],
   };
 }

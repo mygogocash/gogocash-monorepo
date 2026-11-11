@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Logger } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
 
@@ -352,7 +353,10 @@ export async function hideProgrammesMissingFromFeed(input: {
   const extra = input.session ? [{ session: input.session }] : [];
   const newlyHidden = (await input.offerModel
     .find(
-      { ...input.filter, partner_availability: { $ne: 'unavailable' } },
+      {
+        ...input.filter,
+        partner_availability: mongoose.trusted({ $ne: 'unavailable' }),
+      },
       '_id offer_id source brand_id offer_name offer_name_display status disabled cashback_allowed',
       ...extra,
     )
@@ -361,7 +365,7 @@ export async function hideProgrammesMissingFromFeed(input: {
   if (rows.length > 0) {
     const ids = rows.map((row) => row._id);
     await input.offerModel.updateMany(
-      { _id: { $in: ids }, ...ACTIVE_OFFER_FILTER },
+      { _id: mongoose.trusted({ $in: ids }), ...ACTIVE_OFFER_FILTER },
       {
         $set: {
           ...input.patch,
@@ -376,7 +380,10 @@ export async function hideProgrammesMissingFromFeed(input: {
       ...extra,
     );
     await input.offerModel.updateMany(
-      { _id: { $in: ids }, partner_availability: { $ne: 'unavailable' } },
+      {
+        _id: mongoose.trusted({ $in: ids }),
+        partner_availability: mongoose.trusted({ $ne: 'unavailable' }),
+      },
       {
         $set: {
           ...input.patch,

@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import {
   bonusDebtRowFrom,
@@ -87,13 +87,17 @@ export class ReferralDebtReportService {
          */
         this.conversionModel
           .find(
-            { referral_bonus_dispatch_status: { $exists: true } },
+            {
+              referral_bonus_dispatch_status: mongoose.trusted({
+                $exists: true,
+              }),
+            },
             PROJECTION,
           )
           .lean(),
         this.conversionModel.countDocuments({
           legacy_point_reconciliation_status: 'completed',
-          updatedAt: { $gte: since },
+          updatedAt: mongoose.trusted({ $gte: since }),
         }),
       ]);
 

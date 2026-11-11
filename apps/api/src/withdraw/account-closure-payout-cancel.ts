@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import type { ClientSession, Connection, Model } from 'mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import type { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { User } from 'src/user/schemas/user.schema';
@@ -104,7 +104,7 @@ export async function findClosurePayoutsOfCancelledDeletions(deps: {
   const stored = (await deps.withdrawModel
     .distinct('user_id', {
       idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
-      status: { $in: [...UNSENT_STATUSES] },
+      status: mongoose.trusted({ $in: [...UNSENT_STATUSES] }),
     })
     .exec()) as unknown[];
   // Only member ids: one malformed stored value must not stop the sweep.
@@ -115,7 +115,7 @@ export async function findClosurePayoutsOfCancelledDeletions(deps: {
   const cancelled = (await deps.userModel
     .find(
       {
-        _id: { $in: memberIds },
+        _id: mongoose.trusted({ $in: memberIds }),
         deletion_requested_at: null,
         anonymized_at: null,
       },

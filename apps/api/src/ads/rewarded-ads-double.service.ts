@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { DailyCheckinBoost } from '@gogocash/contracts';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
 import { Point } from 'src/point/schemas/point.schema';
@@ -179,13 +179,13 @@ export class RewardedAdsDoubleService {
       .find({
         user_id: member,
         type: 'add',
-        action: {
+        action: mongoose.trusted({
           $in: [
             DOUBLEABLE_SOURCE_ACTIONS.daily_checkin,
             DOUBLEABLE_SOURCE_ACTIONS.quest_task,
           ],
-        },
-        createdAt: { $gte: dayStart, $lt: dayEnd },
+        }),
+        createdAt: mongoose.trusted({ $gte: dayStart, $lt: dayEnd }),
       })
       .sort({ createdAt: -1 })
       .limit(OFFER_SCAN_LIMIT)
@@ -248,29 +248,31 @@ export class RewardedAdsDoubleService {
     const [reversed, minted, consumed] = await Promise.all([
       this.pointModel
         .find({
-          idempotency_key: {
+          idempotency_key: mongoose.trusted({
             $in: list
               .filter((candidate) => candidate.offer.source === 'quest_task')
               .map((candidate) => `${candidate.ledgerKey}:compensation`),
             $type: 'string',
-          },
+          }),
         })
         .lean()
         .exec() as Promise<LedgerRow[]>,
       this.pointModel
         .find({
-          idempotency_key: {
+          idempotency_key: mongoose.trusted({
             $in: list.map((candidate) =>
               doubleRewardLedgerKey(candidate.identity),
             ),
             $type: 'string',
-          },
+          }),
         })
         .lean()
         .exec() as Promise<LedgerRow[]>,
       this.permitModel
         .find({
-          grant_key: { $in: list.map((candidate) => candidate.identity) },
+          grant_key: mongoose.trusted({
+            $in: list.map((candidate) => candidate.identity),
+          }),
           status: 'consumed',
         })
         .lean()

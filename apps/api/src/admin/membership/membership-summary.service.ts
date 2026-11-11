@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import type {
   AdminV2MembershipSummary,
   AdminV2SummaryResponse,
@@ -68,7 +68,7 @@ function membershipListFilters(query: MembershipSummaryQuery): {
   if (query.autoRenew === 'true') {
     rest.will_renew = true;
   } else if (query.autoRenew === 'false') {
-    rest.will_renew = { $ne: true };
+    rest.will_renew = mongoose.trusted({ $ne: true });
   }
   if (query.tierId) {
     rest.tier_id = requireObjectId(query.tierId, 'tier id');
@@ -100,11 +100,14 @@ function membershipLeftFilter({
     $or: [
       {
         status: 'expired',
-        end_date: { $gte: monthStart, $lt: nextMonthStart },
+        end_date: mongoose.trusted({ $gte: monthStart, $lt: nextMonthStart }),
       },
       {
         status: 'cancelled',
-        cancelled_at: { $gte: monthStart, $lt: nextMonthStart },
+        cancelled_at: mongoose.trusted({
+          $gte: monthStart,
+          $lt: nextMonthStart,
+        }),
       },
     ],
   };
@@ -120,14 +123,22 @@ function membershipChargeMatch({
   nextMonthStart,
 }: MonthBounds): Filter {
   return {
-    event_type: { $in: ['initial', 'renewal'] },
-    price_minor: { $gt: 0 },
+    event_type: mongoose.trusted({ $in: ['initial', 'renewal'] }),
+    price_minor: mongoose.trusted({ $gt: 0 }),
     environment: 'production',
     $or: [
-      { purchased_at: { $gte: monthStart, $lt: nextMonthStart } },
+      {
+        purchased_at: mongoose.trusted({
+          $gte: monthStart,
+          $lt: nextMonthStart,
+        }),
+      },
       {
         purchased_at: null,
-        observed_at: { $gte: monthStart, $lt: nextMonthStart },
+        observed_at: mongoose.trusted({
+          $gte: monthStart,
+          $lt: nextMonthStart,
+        }),
       },
     ],
   };
@@ -185,7 +196,9 @@ export class MembershipSummaryService {
     }
     const { status, rest } = membershipListFilters(query);
     const memberIds = await this.scopedMemberIds(query.search, access);
-    const scoped = memberIds ? { ...rest, user_id: { $in: memberIds } } : rest;
+    const scoped = memberIds
+      ? { ...rest, user_id: mongoose.trusted({ $in: memberIds }) }
+      : rest;
     const [left, paid] = await Promise.all([
       this.leftThisMonth(scoped, month),
       recording ? this.paidThisMonth({ ...status, ...scoped }, month) : null,
@@ -289,7 +302,7 @@ export class MembershipSummaryService {
     );
     if (chargedIds.length === 0) return 0;
     const chargedMembers: Filter = {
-      $and: [members, { user_id: { $in: chargedIds } }],
+      $and: [members, { user_id: mongoose.trusted({ $in: chargedIds }) }],
     };
     return this.membershipModel
       .countDocuments(mongoFilter(chargedMembers))

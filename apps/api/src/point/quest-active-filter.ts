@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { questTypeMatch, type QuestType } from './quest-type';
 
 /**
@@ -15,21 +16,21 @@ export function activeQuestFilter(
 ): Record<string, any> {
   return {
     ...(options.questType ? questTypeMatch(options.questType) : {}),
-    publication_status: { $ne: 'draft' },
-    status: { $ne: 'close' },
+    publication_status: mongoose.trusted({ $ne: 'draft' }),
+    status: mongoose.trusted({ $ne: 'close' }),
     $and: [
       {
         $or: [
-          { start_date: { $exists: false } },
+          { start_date: mongoose.trusted({ $exists: false }) },
           { start_date: null },
-          { start_date: { $lte: now } },
+          { start_date: mongoose.trusted({ $lte: now }) },
         ],
       },
       {
         $or: [
-          { end_date: { $exists: false } },
+          { end_date: mongoose.trusted({ $exists: false }) },
           { end_date: null },
-          { end_date: { $gte: now } },
+          { end_date: mongoose.trusted({ $gte: now }) },
         ],
       },
     ],

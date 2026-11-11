@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { MissingOrderTrackedStatus } from '@gogocash/contracts';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import {
   TRACKED_ORDER_PROJECTION,
@@ -187,7 +187,9 @@ export class MissingOrderPartnerRecordSync {
     };
     const claims = (await this.claimModel
       // Legacy `investigating` is outside the schema enum, hence the cast.
-      .find({ status: { $in: [...OPEN_CLAIM_STATUSES] } } as never)
+      .find({
+        status: mongoose.trusted({ $in: [...OPEN_CLAIM_STATUSES] }),
+      } as never)
       .select(CLAIM_FIELDS)
       .sort({ createdAt: 1 })
       .limit(CLAIM_READ_LIMIT + 1)

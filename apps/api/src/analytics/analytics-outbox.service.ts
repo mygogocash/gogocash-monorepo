@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import {
   AnalyticsOutbox,
   AnalyticsOutboxDocument,
@@ -60,7 +60,7 @@ export class AnalyticsOutboxService {
   async pruneDelivered(cutoff: Date): Promise<number> {
     const result = await this.model.deleteMany({
       status: 'completed',
-      delivered_at: { $lte: cutoff },
+      delivered_at: mongoose.trusted({ $lte: cutoff }),
     });
     return result.deletedCount ?? 0;
   }

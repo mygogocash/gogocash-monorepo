@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { mongoEq } from 'src/common/mongo-query';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -60,8 +60,10 @@ export const SOURCE_OFFER_REMEDIATION_WARNING =
   'SOURCE_OFFER_REMEDIATION_REQUIRED';
 
 const ACTIVE_APPROVED_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
+  disabled: mongoose.trusted({ $ne: true as const }),
+  status: mongoose.trusted({
+    $nin: ['pending_review', 'rejected'] as ['pending_review', 'rejected'],
+  }),
 } as const;
 
 type QuestRecord = Record<string, any>;
@@ -369,7 +371,7 @@ export class QuestRevisionService {
             revision_source_config_revision: mongoEq(
               draft.revision_source_config_revision,
             ),
-            start_date: { $gt: now },
+            start_date: mongoose.trusted({ $gt: now }),
           },
           {
             $set: {
@@ -471,10 +473,10 @@ export class QuestRevisionService {
     if (!scope) return;
     const overlap = await this.questModel.exists({
       ...scope,
-      _id: { $ne: excludedId },
-      publication_status: { $ne: 'draft' },
-      start_date: { $lte: end },
-      end_date: { $gte: start },
+      _id: mongoose.trusted({ $ne: excludedId }),
+      publication_status: mongoose.trusted({ $ne: 'draft' }),
+      start_date: mongoose.trusted({ $lte: end }),
+      end_date: mongoose.trusted({ $gte: start }),
     });
     if (overlap) {
       throw new ConflictException(
@@ -488,7 +490,12 @@ export class QuestRevisionService {
     expected: number,
   ): Record<string, any> {
     return expected === 0
-      ? { $or: [{ [field]: 0 }, { [field]: { $exists: false } }] }
+      ? {
+          $or: [
+            { [field]: 0 },
+            { [field]: mongoose.trusted({ $exists: false }) },
+          ],
+        }
       : { [field]: expected };
   }
 
@@ -499,7 +506,7 @@ export class QuestRevisionService {
   ): Record<string, any> {
     return {
       _id: sourceId,
-      publication_status: { $ne: 'draft' },
+      publication_status: mongoose.trusted({ $ne: 'draft' }),
       $and: [
         this.revisionValueClause('campaign_revision', expectedCampaignRevision),
         this.revisionValueClause('config_revision', expectedConfigRevision),
@@ -554,7 +561,7 @@ export class QuestRevisionService {
           ? []
           : ((await this.offerModel
               .find({
-                _id: { $in: brandOfferIds },
+                _id: mongoose.trusted({ $in: brandOfferIds }),
                 ...ACTIVE_APPROVED_OFFER_FILTER,
               })
               .select('_id offer_id merchant_id')
@@ -613,7 +620,7 @@ export class QuestRevisionService {
     );
     const offers = (await this.offerModel
       .find({
-        _id: { $in: offerIds },
+        _id: mongoose.trusted({ $in: offerIds }),
         ...ACTIVE_APPROVED_OFFER_FILTER,
       })
       .select('_id offer_id merchant_id')

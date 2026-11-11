@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model } from 'mongoose';
+import mongoose, { ClientSession, Model } from 'mongoose';
 import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
 
 import {
@@ -74,9 +74,9 @@ export class QuestRevisionFenceService {
     const candidates = await this.questModel.find(
       {
         reward_model: 'task_v2',
-        publication_status: { $ne: 'draft' },
-        start_date: { $lte: qualifyingAt },
-        end_date: { $gte: qualifyingAt },
+        publication_status: mongoose.trusted({ $ne: 'draft' }),
+        start_date: mongoose.trusted({ $lte: qualifyingAt }),
+        end_date: mongoose.trusted({ $gte: qualifyingAt }),
       },
       '_id config_revision task_v2_state_frozen_at',
       { session },
@@ -89,12 +89,12 @@ export class QuestRevisionFenceService {
         {
           _id: quest._id,
           reward_model: 'task_v2',
-          publication_status: { $ne: 'draft' },
+          publication_status: mongoose.trusted({ $ne: 'draft' }),
           config_revision: revision,
-          start_date: { $lte: qualifyingAt },
-          end_date: { $gte: qualifyingAt },
+          start_date: mongoose.trusted({ $lte: qualifyingAt }),
+          end_date: mongoose.trusted({ $gte: qualifyingAt }),
           $or: [
-            { task_v2_state_frozen_at: { $exists: false } },
+            { task_v2_state_frozen_at: mongoose.trusted({ $exists: false }) },
             { task_v2_state_frozen_at: null },
           ],
         },

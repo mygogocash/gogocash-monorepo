@@ -8,6 +8,7 @@
 
 import { ConflictException } from '@nestjs/common';
 
+import { trustMongoOperators } from '../common/mongo-query';
 import { cutMoney2, sumMoneyLines } from './cut-money';
 import {
   canonicalWithdrawStatus,
@@ -113,7 +114,7 @@ export function liveCompanionMongoFilter(parentWithdrawId: unknown): {
   mycashback_voided_at: null;
 } {
   return {
-    parent_withdraw_id: parentWithdrawId,
+    parent_withdraw_id: trustMongoOperators(parentWithdrawId),
     mycashback_voided_at: null,
   };
 }

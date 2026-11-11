@@ -16,7 +16,7 @@
  * This module only PLANS. Nothing here writes.
  */
 
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { CASHBACK_ALLOWED_CLAUSE } from '../offer/cashback-allowed';
 import {
@@ -60,8 +60,8 @@ export type QuestSeedPlan = {
  * `SEED_OFFER_FIELDS` names every field the planner reads.
  */
 export const SEED_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
+  disabled: mongoose.trusted({ $ne: true }),
+  status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
   // #3118: a programme the partner forbids cashback on is not priced or seeded.
   ...CASHBACK_ALLOWED_CLAUSE,
 };

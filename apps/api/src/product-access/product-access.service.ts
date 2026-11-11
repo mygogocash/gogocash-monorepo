@@ -6,7 +6,7 @@ import {
   OnApplicationBootstrap,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import {
@@ -55,7 +55,10 @@ const GRANT_READ_MAX_TIME_MS = ADMIN_V2_SUMMARY_MAX_TIME_MS;
  * record is gone has no market, so only head office sees it.
  */
 function membersIn(ids: readonly unknown[], countries: readonly string[]) {
-  return mergeMarketScope({ _id: { $in: [...ids] } }, countries);
+  return mergeMarketScope(
+    { _id: mongoose.trusted({ $in: [...ids] }) },
+    countries,
+  );
 }
 
 /**
@@ -202,7 +205,7 @@ export class ProductAccessService implements OnApplicationBootstrap {
     const rows = await this.newestGrants(named, access);
     if (rows.length === 0) return { grants: [] };
     const users = await this.userModel
-      .find({ _id: { $in: rows.map((row) => row.user_id) } })
+      .find({ _id: mongoose.trusted({ $in: rows.map((row) => row.user_id) }) })
       .select({ email: 1, verified_phone_e164: 1 })
       .maxTimeMS(GRANT_READ_MAX_TIME_MS)
       .lean();
@@ -349,7 +352,7 @@ export class ProductAccessService implements OnApplicationBootstrap {
     if (members.length === 0) return [];
     return newest({
       product,
-      user_id: { $in: members.map((member) => member._id) },
+      user_id: mongoose.trusted({ $in: members.map((member) => member._id) }),
     });
   }
 

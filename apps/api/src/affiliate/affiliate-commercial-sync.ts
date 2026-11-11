@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Logger } from '@nestjs/common';
 
 import type { OfferSource } from 'src/offer/schemas/offer.schema';
@@ -339,7 +340,7 @@ export function buildManagedAffiliateSyncUpdate(
   // whatever the operator authored, so a resync can no longer revert the field
   // the mint routes against.
   const seededPreviewUrl = safeTrackingUrlOrNull(mapped.preview_url);
-  return {
+  return mongoose.trusted({
     $set: {
       ...commercial,
       // Legacy Involve rows predate the source field; this is a provenance
@@ -375,7 +376,7 @@ export function buildManagedAffiliateSyncUpdate(
         ? { partner_description: candidateDescription }
         : {}),
     },
-  };
+  });
 }
 
 /**
@@ -390,7 +391,10 @@ export function keepStoredPayoutCap(
     return update;
   }
   const { max_cap: maxCap, ...$set } = update.$set;
-  return { $set, $setOnInsert: { ...update.$setOnInsert, max_cap: maxCap } };
+  return mongoose.trusted({
+    $set,
+    $setOnInsert: { ...update.$setOnInsert, max_cap: maxCap },
+  });
 }
 
 /**
@@ -471,9 +475,9 @@ export function missingFromFeedUnavailableFilter(
   feedOfferIds: readonly number[],
 ) {
   return {
-    source: { $in: ['involve', null] },
-    offer_id: { $nin: feedOfferIds },
-    $nor: [{ provider_offer_id: { $in: feedOfferIds } }],
-    tracking_liveness_skip_auto_hide: { $ne: true },
+    source: mongoose.trusted({ $in: ['involve', null] }),
+    offer_id: mongoose.trusted({ $nin: feedOfferIds }),
+    $nor: [{ provider_offer_id: mongoose.trusted({ $in: feedOfferIds }) }],
+    tracking_liveness_skip_auto_hide: mongoose.trusted({ $ne: true }),
   };
 }

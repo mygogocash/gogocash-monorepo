@@ -8,7 +8,7 @@ import {
   purposeCodeAliases,
   type PersonProperties,
 } from '@gogocash/analytics-schema';
-import { Model, Types, type PipelineStage } from 'mongoose';
+import mongoose, { Model, Types, type PipelineStage } from 'mongoose';
 import { PostHog } from 'posthog-node';
 
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
@@ -205,8 +205,8 @@ export class PersonProfileSyncService {
     const pipeline: PipelineStage[] = [
       {
         $match: {
-          user_id: { $type: 'objectId' },
-          datetime_conversion: { $gte: since },
+          user_id: mongoose.trusted({ $type: 'objectId' }),
+          datetime_conversion: mongoose.trusted({ $gte: since }),
           // Only approved conversions count as earned cashback — pending and
           // rejected rows must never inflate the "approved" aggregates below.
           // Matches every stored spelling: rows written before the ingest fold
@@ -217,9 +217,13 @@ export class PersonProfileSyncService {
       {
         $group: {
           _id: '$user_id',
-          approved_conversion_count_90d: { $sum: 1 },
-          approved_cashback_90d: { $sum: { $ifNull: ['$payout', 0] } },
-          last_approved_conversion_at: { $max: '$datetime_conversion' },
+          approved_conversion_count_90d: mongoose.trusted({ $sum: 1 }),
+          approved_cashback_90d: mongoose.trusted({
+            $sum: { $ifNull: ['$payout', 0] },
+          }),
+          last_approved_conversion_at: mongoose.trusted({
+            $max: '$datetime_conversion',
+          }),
         },
       },
       {
@@ -237,7 +241,12 @@ export class PersonProfileSyncService {
                 },
               },
             },
-            { $group: { _id: null, total: { $sum: '$point' } } },
+            {
+              $group: {
+                _id: null,
+                total: mongoose.trusted({ $sum: '$point' }),
+              },
+            },
           ],
           as: 'point_rows',
         },
@@ -258,7 +267,7 @@ export class PersonProfileSyncService {
             {
               $match: {
                 $expr: { $eq: ['$userId', '$$uid'] },
-                method: { $ne: 'ACCOUNT_LINK' },
+                method: mongoose.trusted({ $ne: 'ACCOUNT_LINK' }),
               },
             },
             { $sort: { createdAt: -1, _id: -1 } },
@@ -269,16 +278,18 @@ export class PersonProfileSyncService {
       },
       {
         $addFields: {
-          lifetime_points: {
+          lifetime_points: mongoose.trusted({
             $ifNull: [{ $arrayElemAt: ['$point_rows.total', 0] }, 0],
-          },
-          region: { $arrayElemAt: ['$user_rows.country', 0] },
-          locale: { $arrayElemAt: ['$user_rows.locale', 0] },
-          consent: { $arrayElemAt: ['$consent_rows', 0] },
-          user_disabled: { $arrayElemAt: ['$user_rows.disabled', 0] },
-          user_anonymized_at: {
+          }),
+          region: mongoose.trusted({ $arrayElemAt: ['$user_rows.country', 0] }),
+          locale: mongoose.trusted({ $arrayElemAt: ['$user_rows.locale', 0] }),
+          consent: mongoose.trusted({ $arrayElemAt: ['$consent_rows', 0] }),
+          user_disabled: mongoose.trusted({
+            $arrayElemAt: ['$user_rows.disabled', 0],
+          }),
+          user_anonymized_at: mongoose.trusted({
             $arrayElemAt: ['$user_rows.anonymized_at', 0],
-          },
+          }),
         },
       },
       // PH-1.3: a disabled or already-anonymized account has no PII left to
@@ -287,14 +298,14 @@ export class PersonProfileSyncService {
       // that deletion and resurrect the exact profile it is meant to remove.
       {
         $match: {
-          user_disabled: { $ne: true },
+          user_disabled: mongoose.trusted({ $ne: true }),
           user_anonymized_at: null,
-          'consent.purposes': {
+          'consent.purposes': mongoose.trusted({
             $elemMatch: {
               purposeCode: { $in: PRODUCT_ANALYTICS_ALIASES },
               granted: true,
             },
-          },
+          }),
         },
       },
       {
@@ -323,9 +334,9 @@ export class PersonProfileSyncService {
   ): void {
     client.identify({
       distinctId,
-      properties: {
+      properties: mongoose.trusted({
         $set: properties,
-      },
+      }),
     });
   }
 

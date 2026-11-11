@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { USER_IDENTITY_UNIQUE_INDEX } from './schemas/user-identity.schema';
 
 type IndexRow = {
@@ -90,11 +91,11 @@ export async function findUserIdentityConflicts(
             provider: '$provider',
             external_user_id: '$external_user_id',
           },
-          identityIds: { $addToSet: '$_id' },
-          userIds: { $addToSet: '$user_id' },
+          identityIds: mongoose.trusted({ $addToSet: '$_id' }),
+          userIds: mongoose.trusted({ $addToSet: '$user_id' }),
         },
       },
-      { $match: { 'identityIds.1': { $exists: true } } },
+      { $match: { 'identityIds.1': mongoose.trusted({ $exists: true }) } },
       { $sort: { '_id.provider': 1, '_id.external_user_id': 1 } },
     ])
     .toArray();

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import {
@@ -685,10 +685,12 @@ export class OpsDailyReportService {
         {
           $group: {
             _id: '$offer_id',
-            count: { $sum: 1 },
-            oldest: { $min: '$createdAt' },
-            snapshotName: { $first: '$offer_snapshot.name' },
-            snapshotSource: { $first: '$offer_snapshot.source' },
+            count: mongoose.trusted({ $sum: 1 }),
+            oldest: mongoose.trusted({ $min: '$createdAt' }),
+            snapshotName: mongoose.trusted({ $first: '$offer_snapshot.name' }),
+            snapshotSource: mongoose.trusted({
+              $first: '$offer_snapshot.source',
+            }),
           },
         },
         {
@@ -705,13 +707,15 @@ export class OpsDailyReportService {
             oldest: 1,
             snapshotName: 1,
             snapshotSource: 1,
-            offerName: {
+            offerName: mongoose.trusted({
               $ifNull: [
                 { $arrayElemAt: ['$offer.offer_name_display', 0] },
                 { $arrayElemAt: ['$offer.offer_name', 0] },
               ],
-            },
-            offerSource: { $arrayElemAt: ['$offer.source', 0] },
+            }),
+            offerSource: mongoose.trusted({
+              $arrayElemAt: ['$offer.source', 0],
+            }),
           },
         },
         { $sort: { count: -1, oldest: 1 } },
@@ -750,17 +754,22 @@ export class OpsDailyReportService {
         {
           $match: {
             status: 'pending',
-            purchase_date: { $gte: range.from, $lt: range.to },
+            purchase_date: mongoose.trusted({
+              $gte: range.from,
+              $lt: range.to,
+            }),
             partner_record_status: null,
           },
         },
         {
           $group: {
             _id: '$offer_id',
-            count: { $sum: 1 },
-            firstPurchase: { $min: '$purchase_date' },
-            snapshotName: { $first: '$offer_snapshot.name' },
-            snapshotSource: { $first: '$offer_snapshot.source' },
+            count: mongoose.trusted({ $sum: 1 }),
+            firstPurchase: mongoose.trusted({ $min: '$purchase_date' }),
+            snapshotName: mongoose.trusted({ $first: '$offer_snapshot.name' }),
+            snapshotSource: mongoose.trusted({
+              $first: '$offer_snapshot.source',
+            }),
           },
         },
         {
@@ -777,13 +786,15 @@ export class OpsDailyReportService {
             firstPurchase: 1,
             snapshotName: 1,
             snapshotSource: 1,
-            offerName: {
+            offerName: mongoose.trusted({
               $ifNull: [
                 { $arrayElemAt: ['$offer.offer_name_display', 0] },
                 { $arrayElemAt: ['$offer.offer_name', 0] },
               ],
-            },
-            offerSource: { $arrayElemAt: ['$offer.source', 0] },
+            }),
+            offerSource: mongoose.trusted({
+              $arrayElemAt: ['$offer.source', 0],
+            }),
           },
         },
         { $sort: { firstPurchase: 1, count: -1 } },
@@ -825,10 +836,12 @@ export class OpsDailyReportService {
         {
           $group: {
             _id: '$offer_id',
-            count: { $sum: 1 },
-            oldestSent: { $min: '$partner_submitted_at' },
-            snapshotName: { $first: '$offer_snapshot.name' },
-            snapshotSource: { $first: '$offer_snapshot.source' },
+            count: mongoose.trusted({ $sum: 1 }),
+            oldestSent: mongoose.trusted({ $min: '$partner_submitted_at' }),
+            snapshotName: mongoose.trusted({ $first: '$offer_snapshot.name' }),
+            snapshotSource: mongoose.trusted({
+              $first: '$offer_snapshot.source',
+            }),
           },
         },
         {
@@ -845,13 +858,15 @@ export class OpsDailyReportService {
             oldestSent: 1,
             snapshotName: 1,
             snapshotSource: 1,
-            offerName: {
+            offerName: mongoose.trusted({
               $ifNull: [
                 { $arrayElemAt: ['$offer.offer_name_display', 0] },
                 { $arrayElemAt: ['$offer.offer_name', 0] },
               ],
-            },
-            offerSource: { $arrayElemAt: ['$offer.source', 0] },
+            }),
+            offerSource: mongoose.trusted({
+              $arrayElemAt: ['$offer.source', 0],
+            }),
           },
         },
         { $sort: { oldestSent: 1, count: -1 } },
@@ -886,8 +901,8 @@ export class OpsDailyReportService {
     const offers = (await this.offerModel
       .find({
         ...ACTIVE_OFFER_FILTER,
-        source: { $in: [...MULTI_LINK_PARTNER_SOURCES] },
-        brand_id: { $ne: null },
+        source: mongoose.trusted({ $in: [...MULTI_LINK_PARTNER_SOURCES] }),
+        brand_id: mongoose.trusted({ $ne: null }),
       })
       .select(REFRESH_FIELDS)
       .lean()
@@ -994,8 +1009,8 @@ export class OpsDailyReportService {
         .collection('conversions')
         .find(
           {
-            conversion_id: { $in: [...latestById.keys()] },
-            source: { $in: ['involve', null] },
+            conversion_id: mongoose.trusted({ $in: [...latestById.keys()] }),
+            source: mongoose.trusted({ $in: ['involve', null] }),
           },
           {
             projection: AWAITING_PULL_FIELDS,

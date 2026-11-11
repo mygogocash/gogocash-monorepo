@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { requireObjectId } from 'src/common/mongo-query';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -150,7 +150,7 @@ export class CouponInsightsService {
       [
         {
           $set: {
-            quantity_used: {
+            quantity_used: mongoose.trusted({
               $max: [
                 // `$max` compares by BSON type and a string sorts above every
                 // number, so a count stored as "3" would win forever while
@@ -166,7 +166,7 @@ export class CouponInsightsService {
                 },
                 trackedRedemptions,
               ],
-            },
+            }),
           },
         },
       ],

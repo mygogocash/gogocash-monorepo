@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { MissingOrderPartnerTracking } from '@gogocash/contracts';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { XTRA_CLICK_SOURCE } from 'src/involve/schemas/deeplink.schema';
@@ -159,9 +159,16 @@ export class MissingOrderPartnerTracer {
           user_id: userId,
           $or: [
             {
-              click_date: { $elemMatch: { $gte: window.from, $lt: window.to } },
+              click_date: mongoose.trusted({
+                $elemMatch: { $gte: window.from, $lt: window.to },
+              }),
             },
-            { createdAt: { $gte: window.from, $lt: window.to } },
+            {
+              createdAt: mongoose.trusted({
+                $gte: window.from,
+                $lt: window.to,
+              }),
+            },
           ],
         })
         .select('source offer_id click_date createdAt')
@@ -170,7 +177,7 @@ export class MissingOrderPartnerTracer {
       this.activationModel
         .find({
           user_id: userId.toHexString(),
-          createdAt: { $gte: window.from, $lt: window.to },
+          createdAt: mongoose.trusted({ $gte: window.from, $lt: window.to }),
         })
         .select('offer_id catalog_offer_id catalog_offer_source createdAt')
         .lean()
@@ -252,7 +259,7 @@ export class MissingOrderPartnerTracer {
     const offerIds = [...rawTaps, ...rawFailed].map((tap) => tap.offerId);
     const offers = (await this.offerModel
       .find({
-        offer_id: { $in: [...new Set(offerIds)] },
+        offer_id: mongoose.trusted({ $in: [...new Set(offerIds)] }),
       })
       .select(OFFER_FIELDS)
       .lean()
@@ -303,7 +310,7 @@ export class MissingOrderPartnerTracer {
         .find({
           user_id: userId,
           result: 'failure',
-          occurred_at: { $gte: window.from, $lt: window.to },
+          occurred_at: mongoose.trusted({ $gte: window.from, $lt: window.to }),
         })
         .select('partner offer_id failure_code occurred_at')
         .sort({ occurred_at: -1 })
@@ -345,7 +352,7 @@ export class MissingOrderPartnerTracer {
   private async readTapLogStart(): Promise<Date | null> {
     try {
       const oldest = (await this.trackingTapModel
-        .findOne({ result: { $in: ['success', 'failure'] } })
+        .findOne({ result: mongoose.trusted({ $in: ['success', 'failure'] }) })
         .sort({ occurred_at: 1 })
         .select('occurred_at')
         .maxTimeMS(FAILED_TAP_READ_MAX_TIME_MS)

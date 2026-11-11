@@ -8,7 +8,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
@@ -833,7 +833,10 @@ export class AffiliateTrackingService {
     const sourceFilter: Record<string, unknown> =
       request.source === 'involve'
         ? {
-            $or: [{ source: 'involve' }, { source: { $exists: false } }],
+            $or: [
+              { source: 'involve' },
+              { source: mongoose.trusted({ $exists: false }) },
+            ],
           }
         : { source: request.source };
     const offer = await this.offerModel

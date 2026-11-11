@@ -75,7 +75,9 @@ GoGoPassEnrollmentPermitSchema.index(
   { user_id: 1 },
   {
     name: 'uniq_gogopass_permit_user',
-    partialFilterExpression: { user_id: { $type: 'objectId' } },
+    partialFilterExpression: {
+      user_id: { $type: 'objectId' },
+    },
     unique: true,
   },
 );
@@ -83,7 +85,9 @@ GoGoPassEnrollmentPermitSchema.index(
   { app_user_id: 1 },
   {
     name: 'uniq_gogopass_permit_app_user',
-    partialFilterExpression: { app_user_id: { $type: 'string', $gt: '' } },
+    partialFilterExpression: {
+      app_user_id: { $type: 'string', $gt: '' },
+    },
     unique: true,
   },
 );

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';
 
 import {
@@ -60,19 +61,19 @@ async function expectedClaims(
   // manual conversion claim the same merchant/order.
   const payableStatuses = anomalousApprovedConversionStatusMongoMatch();
   const filter: Record<string, unknown> = {
-    conversion_status: {
+    conversion_status: mongoose.trusted({
       $in: [/^\s*pending\s*$/i, ...payableStatuses.$in],
-    },
+    }),
     // #3093: the order is not always in adv_sub2 (Shopee keeps it in
     // adv_sub1, Trip.com in whichever field holds the booking id). Read
     // every row that could resolve a claim; merchantOrderClaim still
     // drops synthetic rewards and rows with no real order number.
     $or: MERCHANT_ORDER_ADV_SUB_FIELDS.map((field) => ({
-      [field]: { $type: 'string', $ne: '' },
+      [field]: mongoose.trusted({ $type: 'string', $ne: '' }),
     })),
   };
   if (options.lineItemProgrammesOnly) {
-    filter.merchant_id = { $in: [...LINE_ITEM_MERCHANT_IDS] };
+    filter.merchant_id = mongoose.trusted({ $in: [...LINE_ITEM_MERCHANT_IDS] });
   }
   const conversions = (await database
     .collection('conversions')
@@ -142,7 +143,7 @@ export async function migrateMerchantOrderClaims(
   const existing = claimIds.length
     ? ((await database
         .collection(MERCHANT_ORDER_CLAIMS_COLLECTION)
-        .find({ _id: { $in: claimIds } })
+        .find({ _id: mongoose.trusted({ $in: claimIds }) })
         .toArray()) as ClaimRow[])
     : [];
   const existingById = new Map(
@@ -198,7 +199,7 @@ export async function migrateMerchantOrderClaims(
       );
     }
     const verified = (await claims
-      .find({ _id: { $in: claimIds } })
+      .find({ _id: mongoose.trusted({ $in: claimIds }) })
       .toArray()) as ClaimRow[];
     const verifiedById = new Map(
       verified.map((claim) => [

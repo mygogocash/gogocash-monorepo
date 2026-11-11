@@ -16,7 +16,7 @@
  * deeplink is expected for a legitimate pre-#711 Xtra purchase.
  */
 
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 export type QuarantineEvidenceBucket =
   | 'same_offer'
@@ -120,8 +120,8 @@ export function collectionQuarantineEvidenceLookups(
         .find(
           {
             $or: [
-              { user_id: { $in: candidateUserIds } },
-              { owner_id: { $in: candidateUserIds } },
+              { user_id: mongoose.trusted({ $in: candidateUserIds }) },
+              { owner_id: mongoose.trusted({ $in: candidateUserIds }) },
             ],
           },
           {
@@ -140,7 +140,7 @@ export function collectionQuarantineEvidenceLookups(
     async offerBrands(offerIds) {
       const rows = await collections.offers
         .find(
-          { offer_id: { $in: offerIds } },
+          { offer_id: mongoose.trusted({ $in: offerIds }) },
           { projection: { offer_id: 1, brand_id: 1 } },
         )
         .toArray();

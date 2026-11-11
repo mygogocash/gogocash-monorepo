@@ -2,7 +2,7 @@ import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, type PipelineStage } from 'mongoose';
+import mongoose, { Model, type PipelineStage } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -200,7 +200,7 @@ const ACTIVE_OFFER_MATCH_EXPR = {
  * `$and` in the aggregation language is not specified to short-circuit, so the
  * length check re-guards the type rather than relying on the clause before it.
  */
-const UNREVIEWED_MERCHANT_DOMAINS_EXPR = {
+const UNREVIEWED_MERCHANT_DOMAINS_EXPR = mongoose.trusted({
   $eq: [
     {
       $size: {
@@ -232,7 +232,7 @@ const UNREVIEWED_MERCHANT_DOMAINS_EXPR = {
     },
     0,
   ],
-};
+});
 
 function finiteNumber(value: unknown): number {
   const number = Number(value);
@@ -374,29 +374,29 @@ function conversionTotals(value: unknown): ConversionTotals {
 }
 
 function numericMongoField(field: string) {
-  return {
+  return mongoose.trusted({
     $convert: {
       input: field,
       to: 'double',
       onError: 0,
       onNull: 0,
     },
-  };
+  });
 }
 
 function conversionMatch(window: { from: Date; to: Date }) {
-  return {
+  return mongoose.trusted({
     $match: {
       datetime_conversion: { $gte: window.from, $lte: window.to },
     },
-  };
+  });
 }
 
 function dashboardCommercialConversionScope(
   window?: { from: Date; to: Date },
   countrySet: AdminCountrySet = 'all',
 ) {
-  return {
+  return mongoose.trusted({
     $match: mergeMarketScope(
       {
         quest_synthetic_reward: { $ne: true },
@@ -411,7 +411,7 @@ function dashboardCommercialConversionScope(
       },
       countrySet,
     ),
-  };
+  });
 }
 
 /**
@@ -452,7 +452,7 @@ function normalizedMongoString(field: string, casing: 'lower' | 'upper') {
   // Trimmed as well as cased: a padded legacy value ('  PAID  ', ' thb ') would
   // otherwise fail every $in below and drop its money out of the totals. Mirrors
   // the JS canonicalisers, which all trim before comparing.
-  const value = {
+  const value = mongoose.trusted({
     $trim: {
       input: {
         $convert: {
@@ -463,8 +463,10 @@ function normalizedMongoString(field: string, casing: 'lower' | 'upper') {
         },
       },
     },
-  };
-  return casing === 'lower' ? { $toLower: value } : { $toUpper: value };
+  });
+  return casing === 'lower'
+    ? mongoose.trusted({ $toLower: value })
+    : mongoose.trusted({ $toUpper: value });
 }
 
 /**
@@ -476,7 +478,7 @@ function normalizedMongoString(field: string, casing: 'lower' | 'upper') {
  * remember to add in everywhere.
  */
 function canonicalConversionStatusExpr() {
-  return {
+  return mongoose.trusted({
     $let: {
       vars: {
         // Mirrors canonicalConversionStatus: TRIM then lowercase. Without
@@ -492,7 +494,7 @@ function canonicalConversionStatusExpr() {
         $cond: [{ $eq: ['$$lowered', 'paid'] }, 'approved', '$$lowered'],
       },
     },
-  };
+  });
 }
 
 /**
@@ -504,7 +506,7 @@ function moneyLine(field: string) {
 }
 
 function financiallyEligibleAmount(field: string) {
-  return {
+  return mongoose.trusted({
     $cond: [
       {
         $and: [
@@ -525,11 +527,11 @@ function financiallyEligibleAmount(field: string) {
       moneyLine(field),
       0,
     ],
-  };
+  });
 }
 
 function nativeFinanciallyEligibleAmount(field: string) {
-  return {
+  return mongoose.trusted({
     $cond: [
       {
         $in: [
@@ -540,7 +542,7 @@ function nativeFinanciallyEligibleAmount(field: string) {
       moneyLine(field),
       0,
     ],
-  };
+  });
 }
 
 /**
@@ -553,9 +555,13 @@ function nativeFinanciallyEligibleAmount(field: string) {
  */
 function currencyMoneyAccumulators() {
   return {
-    conversions: { $sum: 1 },
-    gmv: { $sum: nativeFinanciallyEligibleAmount('$sale_amount') },
-    payout: { $sum: nativeFinanciallyEligibleAmount('$payout') },
+    conversions: mongoose.trusted({ $sum: 1 }),
+    gmv: mongoose.trusted({
+      $sum: nativeFinanciallyEligibleAmount('$sale_amount'),
+    }),
+    payout: mongoose.trusted({
+      $sum: nativeFinanciallyEligibleAmount('$payout'),
+    }),
   };
 }
 
@@ -571,20 +577,22 @@ function conversionCurrencyKey() {
  */
 function topOfferGroupId() {
   return {
-    networkId: { $toLower: { $ifNull: ['$source', 'involve'] } },
-    providerAccount: {
+    networkId: mongoose.trusted({
+      $toLower: { $ifNull: ['$source', 'involve'] },
+    }),
+    providerAccount: mongoose.trusted({
       $ifNull: [
         '$provider_account',
         { $ifNull: ['$network_account', 'default'] },
       ],
-    },
+    }),
     offerId: '$offer_id',
   };
 }
 
 /** The By partner row identity (#3679, as `topOfferGroupId`). */
 function networkGroupId() {
-  return { $toLower: { $ifNull: ['$source', 'involve'] } };
+  return mongoose.trusted({ $toLower: { $ifNull: ['$source', 'involve'] } });
 }
 
 /** One money line per currency, as `currencyBreakdown` rows (#3679). */
@@ -729,13 +737,13 @@ function heldByAWallet() {
       { $eq: [{ $type: '$user_id' }, 'objectId'] },
       {
         $regexMatch: {
-          input: {
+          input: mongoose.trusted({
             $cond: [
               { $eq: [{ $type: '$aff_sub1' }, 'string'] },
               '$aff_sub1',
               '',
             ],
-          },
+          }),
           regex: '^user_id:[0-9a-f]{24}(?![\\s\\S])',
         },
       },
@@ -751,7 +759,7 @@ function heldByAWallet() {
  * GoGoCash's.
  */
 function walletCashbackMinor() {
-  return {
+  return mongoose.trusted({
     $cond: [
       {
         $and: [
@@ -763,7 +771,7 @@ function walletCashbackMinor() {
       cutMoneyToMinorExpression('$payoutNew'),
       0,
     ],
-  };
+  });
 }
 
 /**
@@ -804,8 +812,16 @@ function currencySharePipeline(
         ...(window.prior
           ? {
               $or: [
-                { datetime_conversion: { $gte: window.current.from } },
-                { datetime_conversion: { $lte: window.prior.to } },
+                {
+                  datetime_conversion: mongoose.trusted({
+                    $gte: window.current.from,
+                  }),
+                },
+                {
+                  datetime_conversion: mongoose.trusted({
+                    $lte: window.prior.to,
+                  }),
+                },
               ],
             }
           : {}),
@@ -856,20 +872,20 @@ function currencySharePipeline(
           // Only the two windows' orders reach here, and the window before
           // ends before this one starts.
           period: window.prior
-            ? {
+            ? mongoose.trusted({
                 $cond: [
                   { $gte: ['$datetime_conversion', window.current.from] },
                   'current',
                   'prior',
                 ],
-              }
+              })
             : 'current',
           currency: conversionCurrencyKey(),
         },
-        commission: {
+        commission: mongoose.trusted({
           $sum: cutMoneyToMinorExpression(numericMongoField('$payout')),
-        },
-        memberCashback: { $sum: walletCashbackMinor() },
+        }),
+        memberCashback: mongoose.trusted({ $sum: walletCashbackMinor() }),
       },
     },
   ];
@@ -999,8 +1015,8 @@ function awaitingPayoutDetailsPipeline(
     {
       $group: {
         _id: normalizedMongoString('$currency', 'upper'),
-        count: { $sum: 1 },
-        minor: {
+        count: mongoose.trusted({ $sum: 1 }),
+        minor: mongoose.trusted({
           $sum: {
             $add: [
               cutMoneyToMinorExpression(numericMongoField('$amount_total')),
@@ -1017,7 +1033,7 @@ function awaitingPayoutDetailsPipeline(
               },
             ],
           },
-        },
+        }),
       },
     },
     { $sort: { count: -1, _id: 1 } },
@@ -1150,7 +1166,7 @@ function normalizeBreakdownLabel(value: unknown, fallback: string): string {
 }
 
 function totalsGroup() {
-  return {
+  return mongoose.trusted({
     $group: {
       _id: null,
       // Counts cover every commercial conversion currency and status. Money is
@@ -1161,7 +1177,7 @@ function totalsGroup() {
         $sum: financiallyEligibleAmount('$sale_amount'),
       },
     },
-  };
+  });
 }
 
 /**
@@ -1174,7 +1190,7 @@ function totalsGroup() {
  * `resolvePublicOfferLogo` reads leave the offers collection.
  */
 function topOfferLogoLookup() {
-  return {
+  return mongoose.trusted({
     $lookup: {
       from: 'offers',
       let: {
@@ -1207,7 +1223,7 @@ function topOfferLogoLookup() {
       ],
       as: 'offer',
     },
-  };
+  });
 }
 
 /** The joined offer's public logo, or null when it has none or is missing. */
@@ -1299,12 +1315,15 @@ export function buildQuestCountsPipeline(now: Date, from: Date, to: Date) {
     {
       $facet: {
         total: [{ $count: 'n' }],
-        live: bucket({ start_date: { $lte: now }, end_date: { $gte: now } }),
-        scheduled: bucket({ start_date: { $gt: now } }),
-        ended: bucket({ end_date: { $lt: now } }),
+        live: bucket({
+          start_date: mongoose.trusted({ $lte: now }),
+          end_date: mongoose.trusted({ $gte: now }),
+        }),
+        scheduled: bucket({ start_date: mongoose.trusted({ $gt: now }) }),
+        ended: bucket({ end_date: mongoose.trusted({ $lt: now }) }),
         overlapping: bucket({
-          start_date: { $lte: to },
-          end_date: { $gte: from },
+          start_date: mongoose.trusted({ $lte: to }),
+          end_date: mongoose.trusted({ $gte: from }),
         }),
       },
     },
@@ -1654,11 +1673,17 @@ export class DashboardService {
       window.prior?.from ?? window.current.from;
     const userMarket = marketScopeFilter(countrySet);
     const priorUserFilter = window.prior
-      ? mergeMarketScope({ createdAt: { $lte: window.prior.to } }, countrySet)
+      ? mergeMarketScope(
+          { createdAt: mongoose.trusted({ $lte: window.prior.to }) },
+          countrySet,
+        )
       : null;
     const periodUserFilter = mergeMarketScope(
       {
-        createdAt: { $gte: window.current.from, $lte: window.current.to },
+        createdAt: mongoose.trusted({
+          $gte: window.current.from,
+          $lte: window.current.to,
+        }),
       },
       countrySet,
     );
@@ -1667,14 +1692,20 @@ export class DashboardService {
     const priorPeriodUserFilter = window.prior
       ? mergeMarketScope(
           {
-            createdAt: { $gte: window.prior.from, $lte: window.prior.to },
+            createdAt: mongoose.trusted({
+              $gte: window.prior.from,
+              $lte: window.prior.to,
+            }),
           },
           countrySet,
         )
       : null;
     const missingCreatedAtFilter = mergeMarketScope(
       {
-        $or: [{ createdAt: { $exists: false } }, { createdAt: null }],
+        $or: [
+          { createdAt: mongoose.trusted({ $exists: false }) },
+          { createdAt: null },
+        ],
       },
       countrySet,
     );
@@ -1726,16 +1757,22 @@ export class DashboardService {
         : Promise.resolve<number | null>(null),
       window.prior
         ? this.myCashbackModel.countDocuments({
-            createdAt: { $lte: window.prior.to },
+            createdAt: mongoose.trusted({ $lte: window.prior.to }),
           })
         : Promise.resolve<number | null>(null),
       this.userModel.countDocuments(periodUserFilter),
       this.myCashbackModel.countDocuments({
-        createdAt: { $gte: window.current.from, $lte: window.current.to },
+        createdAt: mongoose.trusted({
+          $gte: window.current.from,
+          $lte: window.current.to,
+        }),
       }),
       this.userModel.countDocuments(missingCreatedAtFilter),
       this.userModel.countDocuments(
-        mergeMarketScope({ createdAt: { $gt: now } }, countrySet),
+        mergeMarketScope(
+          { createdAt: mongoose.trusted({ $gt: now }) },
+          countrySet,
+        ),
       ),
       this.userModel.aggregate([
         ...(userMarket ? [{ $match: userMarket }] : []),
@@ -1751,22 +1788,22 @@ export class DashboardService {
             timeSeries: [
               {
                 $match: {
-                  createdAt: {
+                  createdAt: mongoose.trusted({
                     $gte: window.current.from,
                     $lte: window.current.to,
-                  },
+                  }),
                 },
               },
               {
                 $group: {
-                  _id: {
+                  _id: mongoose.trusted({
                     $dateToString: {
                       format: '%Y-%m-%d',
                       date: '$createdAt',
                       timezone: BANGKOK_TIMEZONE,
                     },
-                  },
-                  users: { $sum: 1 },
+                  }),
+                  users: mongoose.trusted({ $sum: 1 }),
                 },
               },
               { $sort: { _id: 1 } },
@@ -1774,7 +1811,7 @@ export class DashboardService {
             providers: [
               {
                 $group: {
-                  _id: {
+                  _id: mongoose.trusted({
                     $toLower: {
                       $convert: {
                         input: '$provider',
@@ -1783,8 +1820,8 @@ export class DashboardService {
                         onNull: '',
                       },
                     },
-                  },
-                  users: { $sum: 1 },
+                  }),
+                  users: mongoose.trusted({ $sum: 1 }),
                 },
               },
               { $sort: { users: -1, _id: 1 } },
@@ -1793,15 +1830,15 @@ export class DashboardService {
             countries: [
               {
                 $group: {
-                  _id: {
+                  _id: mongoose.trusted({
                     $convert: {
                       input: '$country',
                       to: 'string',
                       onError: '',
                       onNull: '',
                     },
-                  },
-                  users: { $sum: 1 },
+                  }),
+                  users: mongoose.trusted({ $sum: 1 }),
                 },
               },
               { $sort: { users: -1, _id: 1 } },
@@ -1848,7 +1885,7 @@ export class DashboardService {
               {
                 $group: {
                   _id: canonicalConversionStatusExpr(),
-                  count: { $sum: 1 },
+                  count: mongoose.trusted({ $sum: 1 }),
                 },
               },
             ],
@@ -1894,8 +1931,10 @@ export class DashboardService {
               {
                 $group: {
                   _id: null,
-                  latestConversionAt: { $max: '$datetime_conversion' },
-                  attributedCount: {
+                  latestConversionAt: mongoose.trusted({
+                    $max: '$datetime_conversion',
+                  }),
+                  attributedCount: mongoose.trusted({
                     $sum: {
                       $cond: [
                         { $eq: [{ $type: '$user_id' }, 'objectId'] },
@@ -1903,7 +1942,7 @@ export class DashboardService {
                         0,
                       ],
                     },
-                  },
+                  }),
                 },
               },
             ],
@@ -1912,7 +1951,7 @@ export class DashboardService {
               {
                 $group: {
                   _id: topOfferGroupId(),
-                  latest: {
+                  latest: mongoose.trusted({
                     $top: {
                       sortBy: { datetime_conversion: -1, _id: -1 },
                       output: {
@@ -1922,12 +1961,14 @@ export class DashboardService {
                         catalogOfferSource: '$catalog_offer_source',
                       },
                     },
-                  },
-                  conversions: { $sum: 1 },
-                  gmv: {
+                  }),
+                  conversions: mongoose.trusted({ $sum: 1 }),
+                  gmv: mongoose.trusted({
                     $sum: financiallyEligibleAmount('$sale_amount'),
-                  },
-                  payout: { $sum: financiallyEligibleAmount('$payout') },
+                  }),
+                  payout: mongoose.trusted({
+                    $sum: financiallyEligibleAmount('$payout'),
+                  }),
                 },
               },
               {
@@ -1946,7 +1987,7 @@ export class DashboardService {
               {
                 $group: {
                   _id: networkGroupId(),
-                  offerIds: {
+                  offerIds: mongoose.trusted({
                     $addToSet: {
                       offerId: '$offer_id',
                       providerAccount: {
@@ -1956,12 +1997,14 @@ export class DashboardService {
                         ],
                       },
                     },
-                  },
-                  conversions: { $sum: 1 },
-                  gmv: {
+                  }),
+                  conversions: mongoose.trusted({ $sum: 1 }),
+                  gmv: mongoose.trusted({
                     $sum: financiallyEligibleAmount('$sale_amount'),
-                  },
-                  payout: { $sum: financiallyEligibleAmount('$payout') },
+                  }),
+                  payout: mongoose.trusted({
+                    $sum: financiallyEligibleAmount('$payout'),
+                  }),
                 },
               },
               { $sort: { conversions: -1, _id: 1 } },
@@ -1970,20 +2013,20 @@ export class DashboardService {
               conversionMatch(window.current),
               {
                 $group: {
-                  _id: {
+                  _id: mongoose.trusted({
                     $dateToString: {
                       format: '%Y-%m-%d',
                       date: '$datetime_conversion',
                       timezone: BANGKOK_TIMEZONE,
                     },
-                  },
-                  count: { $sum: 1 },
-                  totalPayout: {
+                  }),
+                  count: mongoose.trusted({ $sum: 1 }),
+                  totalPayout: mongoose.trusted({
                     $sum: financiallyEligibleAmount('$payout'),
-                  },
-                  totalSaleAmount: {
+                  }),
+                  totalSaleAmount: mongoose.trusted({
                     $sum: financiallyEligibleAmount('$sale_amount'),
-                  },
+                  }),
                 },
               },
               { $sort: { _id: 1 } },
@@ -2002,12 +2045,12 @@ export class DashboardService {
       this.deeplinkModel.aggregate([
         {
           $match: {
-            click_date: {
+            click_date: mongoose.trusted({
               $elemMatch: {
                 $gte: window.current.from,
                 $lte: window.current.to,
               },
-            },
+            }),
           },
         },
         {
@@ -2022,7 +2065,10 @@ export class DashboardService {
         { $unwind: '$click_date' },
         {
           $match: {
-            click_date: { $gte: window.current.from, $lte: window.current.to },
+            click_date: mongoose.trusted({
+              $gte: window.current.from,
+              $lte: window.current.to,
+            }),
           },
         },
         {
@@ -2030,14 +2076,14 @@ export class DashboardService {
             timeSeries: [
               {
                 $group: {
-                  _id: {
+                  _id: mongoose.trusted({
                     $dateToString: {
                       format: '%Y-%m-%d',
                       date: '$click_date',
                       timezone: BANGKOK_TIMEZONE,
                     },
-                  },
-                  clicks: { $sum: 1 },
+                  }),
+                  clicks: mongoose.trusted({ $sum: 1 }),
                 },
               },
               { $sort: { _id: 1 } },
@@ -2046,16 +2092,16 @@ export class DashboardService {
               {
                 $group: {
                   _id: null,
-                  clicks: { $sum: 1 },
-                  uniqueUsers: { $addToSet: '$user_id' },
-                  latestClickAt: { $max: '$click_date' },
+                  clicks: mongoose.trusted({ $sum: 1 }),
+                  uniqueUsers: mongoose.trusted({ $addToSet: '$user_id' }),
+                  latestClickAt: mongoose.trusted({ $max: '$click_date' }),
                 },
               },
               {
                 $project: {
                   _id: 0,
                   clicks: 1,
-                  uniqueUsers: { $size: '$uniqueUsers' },
+                  uniqueUsers: mongoose.trusted({ $size: '$uniqueUsers' }),
                   latestClickAt: 1,
                 },
               },
@@ -2064,13 +2110,13 @@ export class DashboardService {
               {
                 $group: {
                   _id: {
-                    source: {
+                    source: mongoose.trusted({
                       $toLower: { $ifNull: ['$source', 'involve'] },
-                    },
+                    }),
                     offerId: '$offer_id',
                     merchantId: '$merchant_id',
                   },
-                  clicks: { $sum: 1 },
+                  clicks: mongoose.trusted({ $sum: 1 }),
                 },
               },
               { $sort: { clicks: -1, '_id.offerId': 1 } },
@@ -2105,9 +2151,9 @@ export class DashboardService {
                     {
                       $project: {
                         _id: 0,
-                        offerName: {
+                        offerName: mongoose.trusted({
                           $ifNull: ['$offer_name_display', '$offer_name'],
-                        },
+                        }),
                       },
                     },
                     { $limit: 1 },
@@ -2119,12 +2165,12 @@ export class DashboardService {
                 $project: {
                   _id: 1,
                   clicks: 1,
-                  offerName: {
+                  offerName: mongoose.trusted({
                     $ifNull: [
                       { $arrayElemAt: ['$offer.offerName', 0] },
                       'Unknown offer',
                     ],
-                  },
+                  }),
                 },
               },
             ],
@@ -2138,14 +2184,14 @@ export class DashboardService {
               {
                 $group: {
                   _id: null,
-                  total: { $sum: 1 },
-                  live: {
+                  total: mongoose.trusted({ $sum: 1 }),
+                  live: mongoose.trusted({
                     $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
-                  },
-                  disabled: {
+                  }),
+                  disabled: mongoose.trusted({
                     $sum: { $cond: [{ $eq: ['$disabled', true] }, 1, 0] },
-                  },
-                  missingBanner: {
+                  }),
+                  missingBanner: mongoose.trusted({
                     $sum: {
                       $cond: [
                         {
@@ -2163,8 +2209,8 @@ export class DashboardService {
                         0,
                       ],
                     },
-                  },
-                  missingTrackingLink: {
+                  }),
+                  missingTrackingLink: mongoose.trusted({
                     $sum: {
                       $cond: [
                         {
@@ -2186,8 +2232,8 @@ export class DashboardService {
                         0,
                       ],
                     },
-                  },
-                  missingCommission: {
+                  }),
+                  missingCommission: mongoose.trusted({
                     $sum: {
                       $cond: [
                         {
@@ -2209,17 +2255,17 @@ export class DashboardService {
                         0,
                       ],
                     },
-                  },
+                  }),
                   // #1835 numerator and denominator, deliberately adjacent and
                   // deliberately sharing one predicate. Reported as a pair so
                   // the surface can print "187 of 187" from two measured
                   // numbers rather than one number beside a hardcoded total —
                   // which is how the same tile would keep claiming 187 after
                   // the catalogue grew.
-                  mintableOffers: {
+                  mintableOffers: mongoose.trusted({
                     $sum: { $cond: [ACTIVE_OFFER_MATCH_EXPR, 1, 0] },
-                  },
-                  missingMerchantDomains: {
+                  }),
+                  missingMerchantDomains: mongoose.trusted({
                     $sum: {
                       $cond: [
                         {
@@ -2232,18 +2278,20 @@ export class DashboardService {
                         0,
                       ],
                     },
-                  },
+                  }),
                 },
               },
             ],
             sources: [
               {
                 $group: {
-                  _id: { $toLower: { $ifNull: ['$source', 'involve'] } },
-                  total: { $sum: 1 },
-                  live: {
+                  _id: mongoose.trusted({
+                    $toLower: { $ifNull: ['$source', 'involve'] },
+                  }),
+                  total: mongoose.trusted({ $sum: 1 }),
+                  live: mongoose.trusted({
                     $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
-                  },
+                  }),
                 },
               },
               { $sort: { live: -1, _id: 1 } },
@@ -2251,18 +2299,20 @@ export class DashboardService {
             categories: [
               {
                 $group: {
-                  _id: { $ifNull: ['$categories', 'Uncategorized'] },
-                  total: { $sum: 1 },
-                  live: {
+                  _id: mongoose.trusted({
+                    $ifNull: ['$categories', 'Uncategorized'],
+                  }),
+                  total: mongoose.trusted({ $sum: 1 }),
+                  live: mongoose.trusted({
                     $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
-                  },
+                  }),
                 },
               },
               { $sort: { live: -1, _id: 1 } },
               { $limit: 8 },
             ],
             media: [
-              { $match: { disabled: { $ne: true } } },
+              { $match: { disabled: mongoose.trusted({ $ne: true }) } },
               {
                 $project: {
                   _id: 0,
@@ -2281,10 +2331,18 @@ export class DashboardService {
       this.favoriteOfferModel.aggregate([
         {
           $match: {
-            createdAt: { $gte: window.current.from, $lte: window.current.to },
+            createdAt: mongoose.trusted({
+              $gte: window.current.from,
+              $lte: window.current.to,
+            }),
           },
         },
-        { $group: { _id: '$offer_id', favorites: { $sum: 1 } } },
+        {
+          $group: {
+            _id: '$offer_id',
+            favorites: mongoose.trusted({ $sum: 1 }),
+          },
+        },
         { $sort: { favorites: -1, _id: 1 } },
         { $limit: 8 },
         {
@@ -2300,7 +2358,7 @@ export class DashboardService {
             _id: 0,
             offerId: '$_id',
             favorites: 1,
-            offerName: {
+            offerName: mongoose.trusted({
               $ifNull: [
                 { $arrayElemAt: ['$offer.offer_name_display', 0] },
                 {
@@ -2310,14 +2368,17 @@ export class DashboardService {
                   ],
                 },
               ],
-            },
+            }),
           },
         },
       ]),
       this.pointModel.aggregate([
         {
           $match: {
-            createdAt: { $gte: window.current.from, $lte: window.current.to },
+            createdAt: mongoose.trusted({
+              $gte: window.current.from,
+              $lte: window.current.to,
+            }),
           },
         },
         {
@@ -2327,7 +2388,7 @@ export class DashboardService {
             point: 1,
             type: 1,
             user_id: 1,
-            category: {
+            category: mongoose.trusted({
               $switch: {
                 branches: [
                   {
@@ -2347,7 +2408,7 @@ export class DashboardService {
                 ],
                 default: 'other',
               },
-            },
+            }),
           },
         },
         {
@@ -2357,9 +2418,11 @@ export class DashboardService {
               {
                 $group: {
                   _id: null,
-                  events: { $sum: 1 },
-                  pointsIssued: { $sum: numericMongoField('$point') },
-                  uniqueEarners: { $addToSet: '$user_id' },
+                  events: mongoose.trusted({ $sum: 1 }),
+                  pointsIssued: mongoose.trusted({
+                    $sum: numericMongoField('$point'),
+                  }),
+                  uniqueEarners: mongoose.trusted({ $addToSet: '$user_id' }),
                 },
               },
               {
@@ -2367,7 +2430,7 @@ export class DashboardService {
                   _id: 0,
                   events: 1,
                   pointsIssued: 1,
-                  uniqueEarners: { $size: '$uniqueEarners' },
+                  uniqueEarners: mongoose.trusted({ $size: '$uniqueEarners' }),
                 },
               },
             ],
@@ -2376,8 +2439,10 @@ export class DashboardService {
               {
                 $group: {
                   _id: '$category',
-                  events: { $sum: 1 },
-                  pointsIssued: { $sum: numericMongoField('$point') },
+                  events: mongoose.trusted({ $sum: 1 }),
+                  pointsIssued: mongoose.trusted({
+                    $sum: numericMongoField('$point'),
+                  }),
                 },
               },
               { $sort: { events: -1, _id: 1 } },
@@ -2387,8 +2452,10 @@ export class DashboardService {
               {
                 $group: {
                   _id: null,
-                  events: { $sum: 1 },
-                  points: { $sum: numericMongoField('$point') },
+                  events: mongoose.trusted({ $sum: 1 }),
+                  points: mongoose.trusted({
+                    $sum: numericMongoField('$point'),
+                  }),
                 },
               },
             ],
@@ -2991,10 +3058,15 @@ export class DashboardService {
       activeGroups7d,
     ] = await Promise.all([
       // registered_users: the schema's only disable/delete flag is `disabled`.
-      this.userModel.countDocuments({ disabled: { $ne: true } }),
+      this.userModel.countDocuments({
+        disabled: mongoose.trusted({ $ne: true }),
+      }),
       // D30 cohort: users created 30-37 days ago (7-day cohort), by _id.
       this.userModel.distinct('_id', {
-        createdAt: { $gte: windows.d30Cohort.from, $lt: windows.d30Cohort.to },
+        createdAt: mongoose.trusted({
+          $gte: windows.d30Cohort.from,
+          $lt: windows.d30Cohort.to,
+        }),
       }),
       this.distinctActiveUserIdGroups(windows.trailing30d),
       this.distinctMonthlyShopperIdGroups(windows.trailing30d),
@@ -3023,7 +3095,7 @@ export class DashboardService {
     to: Date;
   }): Promise<unknown[][]> {
     const createdInWindow = {
-      createdAt: { $gte: window.from, $lte: window.to },
+      createdAt: mongoose.trusted({ $gte: window.from, $lte: window.to }),
     };
     return Promise.all([
       // Proposed text said `createdAt` only; a click on a previously minted
@@ -3033,14 +3105,19 @@ export class DashboardService {
         $or: [
           createdInWindow,
           {
-            click_date: { $elemMatch: { $gte: window.from, $lte: window.to } },
+            click_date: mongoose.trusted({
+              $elemMatch: { $gte: window.from, $lte: window.to },
+            }),
           },
         ],
       }),
       // Any attributed conversion is activity — quest payouts included.
       this.conversionModel.distinct('user_id', {
-        datetime_conversion: { $gte: window.from, $lte: window.to },
-        user_id: { $type: 'objectId' },
+        datetime_conversion: mongoose.trusted({
+          $gte: window.from,
+          $lte: window.to,
+        }),
+        user_id: mongoose.trusted({ $type: 'objectId' }),
       }),
       this.pointModel.distinct('user_id', createdInWindow),
       this.withdrawModel.distinct('user_id', createdInWindow),
@@ -3059,13 +3136,18 @@ export class DashboardService {
   }): Promise<unknown[][]> {
     return Promise.all([
       this.deeplinkModel.distinct('user_id', {
-        click_date: { $elemMatch: { $gte: window.from, $lte: window.to } },
+        click_date: mongoose.trusted({
+          $elemMatch: { $gte: window.from, $lte: window.to },
+        }),
       }),
       this.conversionModel.distinct('user_id', {
-        datetime_conversion: { $gte: window.from, $lte: window.to },
-        user_id: { $type: 'objectId' },
-        quest_synthetic_reward: { $ne: true },
-        offer_name: { $ne: 'reward_conversion_quest' },
+        datetime_conversion: mongoose.trusted({
+          $gte: window.from,
+          $lte: window.to,
+        }),
+        user_id: mongoose.trusted({ $type: 'objectId' }),
+        quest_synthetic_reward: mongoose.trusted({ $ne: true }),
+        offer_name: mongoose.trusted({ $ne: 'reward_conversion_quest' }),
       }),
     ]);
   }
@@ -3082,13 +3164,15 @@ export class DashboardService {
       },
       {
         $group: {
-          _id: { $toLower: { $ifNull: ['$status', 'unknown'] } },
-          count: { $sum: 1 },
+          _id: mongoose.trusted({
+            $toLower: { $ifNull: ['$status', 'unknown'] },
+          }),
+          count: mongoose.trusted({ $sum: 1 }),
           // #3106: each withdrawal is cut to 2 decimals before it is added; the
           // fee line is the cut total less the cut net, in whole satang.
-          totalAmount: { $sum: moneyLine('$amount_total') },
-          netAmount: { $sum: moneyLine('$amount_net') },
-          feeAmount: {
+          totalAmount: mongoose.trusted({ $sum: moneyLine('$amount_total') }),
+          netAmount: mongoose.trusted({ $sum: moneyLine('$amount_net') }),
+          feeAmount: mongoose.trusted({
             $sum: {
               $let: {
                 vars: {
@@ -3112,10 +3196,10 @@ export class DashboardService {
                 },
               },
             },
-          },
-          oldestAt: { $min: '$createdAt' },
-          newestAt: { $max: '$createdAt' },
-          pendingUnder24h: {
+          }),
+          oldestAt: mongoose.trusted({ $min: '$createdAt' }),
+          newestAt: mongoose.trusted({ $max: '$createdAt' }),
+          pendingUnder24h: mongoose.trusted({
             $sum: {
               $cond: [
                 {
@@ -3135,8 +3219,8 @@ export class DashboardService {
                 0,
               ],
             },
-          },
-          pending24To48h: {
+          }),
+          pending24To48h: mongoose.trusted({
             $sum: {
               $cond: [
                 {
@@ -3157,8 +3241,8 @@ export class DashboardService {
                 0,
               ],
             },
-          },
-          pendingOver48h: {
+          }),
+          pendingOver48h: mongoose.trusted({
             $sum: {
               $cond: [
                 {
@@ -3178,7 +3262,7 @@ export class DashboardService {
                 0,
               ],
             },
-          },
+          }),
         },
       },
     ]);

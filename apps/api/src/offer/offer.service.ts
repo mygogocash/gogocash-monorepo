@@ -18,7 +18,12 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { type ClientSession, Model, type QueryFilter, Types } from 'mongoose';
+import mongoose, {
+  type ClientSession,
+  Model,
+  type QueryFilter,
+  Types,
+} from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -990,7 +995,7 @@ export class OfferService implements OnApplicationBootstrap {
     try {
       const live = await this.offerModel
         .find({
-          _id: { $in: offers.map((offer) => offer._id) },
+          _id: mongoose.trusted({ $in: offers.map((offer) => offer._id) }),
           ...ACTIVE_OFFER_FILTER,
         })
         .select('_id')
@@ -1089,14 +1094,28 @@ export class OfferService implements OnApplicationBootstrap {
       const safeSearch = escapeRegexLiteral(search);
       const trimmedSearch = search.trim();
       const orConditions: Record<string, unknown>[] = [
-        { offer_name: { $regex: safeSearch, $options: 'i' } },
-        { offer_name_display: { $regex: safeSearch, $options: 'i' } },
+        { offer_name: mongoose.trusted({ $regex: safeSearch, $options: 'i' }) },
+        {
+          offer_name_display: mongoose.trusted({
+            $regex: safeSearch,
+            $options: 'i',
+          }),
+        },
         ...(admin
-          ? [{ partner_display_name: { $regex: safeSearch, $options: 'i' } }]
+          ? [
+              {
+                partner_display_name: mongoose.trusted({
+                  $regex: safeSearch,
+                  $options: 'i',
+                }),
+              },
+            ]
           : []),
-        { categories: { $regex: safeSearch, $options: 'i' } },
-        { lookup_value: { $regex: safeSearch, $options: 'i' } },
-        { countries: { $regex: safeSearch, $options: 'i' } },
+        { categories: mongoose.trusted({ $regex: safeSearch, $options: 'i' }) },
+        {
+          lookup_value: mongoose.trusted({ $regex: safeSearch, $options: 'i' }),
+        },
+        { countries: mongoose.trusted({ $regex: safeSearch, $options: 'i' }) },
       ];
       const numericOfferId = Number.parseInt(trimmedSearch, 10);
       if (
@@ -1168,9 +1187,9 @@ export class OfferService implements OnApplicationBootstrap {
         filter.$and.push({
           // `International`/`Global` offers are sold in every market and must
           // not vanish when one is selected (#728).
-          countries_iso: {
+          countries_iso: mongoose.trusted({
             $in: [marketFilter, 'INTERNATIONAL', 'GLOBAL'],
-          },
+          }),
         });
       }
     }
@@ -1179,7 +1198,8 @@ export class OfferService implements OnApplicationBootstrap {
     let listFilter = filter;
     if (!admin && listCountry) {
       const losers = await this.findMarketDuplicateLosers(filter, listCountry);
-      if (losers.length) listFilter = { ...filter, _id: { $nin: losers } };
+      if (losers.length)
+        listFilter = { ...filter, _id: mongoose.trusted({ $nin: losers }) };
     }
     let listQuery = this.offerModel.find(listFilter);
     if (!admin) {
@@ -1248,7 +1268,10 @@ export class OfferService implements OnApplicationBootstrap {
     ];
     const brands = brandIds.length
       ? ((await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
+          .find({
+            _id: mongoose.trusted({ $in: brandIds }),
+            disabled: mongoose.trusted({ $ne: true }),
+          } as any)
           .select(MARKET_DEDUPE_BRAND_SELECT)
           .lean()) as unknown as Array<MarketDedupeBrand & { _id: unknown }>)
       : [];
@@ -1269,9 +1292,11 @@ export class OfferService implements OnApplicationBootstrap {
 
     const [blacklist, boosts, featured] = await Promise.all([
       this.searchBlacklistModel.find().lean(),
-      this.searchBoostModel.find({ is_active: { $ne: false } }).lean(),
+      this.searchBoostModel
+        .find({ is_active: mongoose.trusted({ $ne: false }) })
+        .lean(),
       this.featuredSearchModel
-        .find({ is_active: { $ne: false } })
+        .find({ is_active: mongoose.trusted({ $ne: false }) })
         .sort({ sort_order: 1 })
         .lean(),
     ]);
@@ -1411,7 +1436,7 @@ export class OfferService implements OnApplicationBootstrap {
 
   async getFeaturedSearchTerms() {
     const data = await this.featuredSearchModel
-      .find({ is_active: { $ne: false } })
+      .find({ is_active: mongoose.trusted({ $ne: false }) })
       .sort({ sort_order: 1 })
       .lean();
     return { data };
@@ -1451,12 +1476,12 @@ export class OfferService implements OnApplicationBootstrap {
         // detail must 404 them the same way the list already omits dead
         // Involve inventory, or a cached/deeplinked id keeps sending
         // members into a 100% failing activate.
-        source: { $ne: 'manual' },
+        source: mongoose.trusted({ $ne: 'manual' }),
         // Wave A — refuse cards whose mint triple cannot resolve. A row can
         // pass every other gate and still burn /deeplink/generate when
         // offer_id / merchant_id are missing or non-positive.
-        offer_id: { $type: 'number', $gt: 0 },
-        merchant_id: { $type: 'number', $gt: 0 },
+        offer_id: mongoose.trusted({ $type: 'number', $gt: 0 }),
+        merchant_id: mongoose.trusted({ $type: 'number', $gt: 0 }),
       } as any)
       .select(PUBLIC_OFFER_DETAIL_SELECT)
       .lean();
@@ -1600,8 +1625,8 @@ export class OfferService implements OnApplicationBootstrap {
           $nor: [
             {
               source: 'manual',
-              provider_offer_id: { $type: 'number' },
-              provider_merchant_id: { $type: 'number' },
+              provider_offer_id: mongoose.trusted({ $type: 'number' }),
+              provider_merchant_id: mongoose.trusted({ $type: 'number' }),
             },
           ],
         } as unknown as QueryFilter<Offer>);
@@ -1716,8 +1741,8 @@ export class OfferService implements OnApplicationBootstrap {
             $nor: [
               {
                 source: 'manual',
-                provider_offer_id: { $type: 'number' },
-                provider_merchant_id: { $type: 'number' },
+                provider_offer_id: mongoose.trusted({ $type: 'number' }),
+                provider_merchant_id: mongoose.trusted({ $type: 'number' }),
               },
             ],
           } as unknown as QueryFilter<Offer>,
@@ -2307,14 +2332,14 @@ export class OfferService implements OnApplicationBootstrap {
     const filter: Record<string, unknown> = {
       $or: [
         { lifecycle_status: 'active' },
-        { lifecycle_status: { $exists: false } },
+        { lifecycle_status: mongoose.trusted({ $exists: false }) },
       ],
     };
     if (search) {
-      filter['name'] = {
+      filter['name'] = mongoose.trusted({
         $regex: escapeRegexLiteral(search),
         $options: 'i',
-      };
+      });
     }
     return filter;
   }
@@ -2348,7 +2373,7 @@ export class OfferService implements OnApplicationBootstrap {
     // { source, offer_id } index), so names are matched on both.
     const offerIds = [...new Set(list.map((item) => item.offer_id))];
     const offers = await this.offerModel
-      .find({ offer_id: { $in: offerIds } })
+      .find({ offer_id: mongoose.trusted({ $in: offerIds }) })
       .select('offer_id offer_name source')
       .lean();
     const offerKey = (source: string | undefined, offerId: unknown) =>
@@ -2561,7 +2586,7 @@ export class OfferService implements OnApplicationBootstrap {
     if (namedTh) {
       return namedTh;
     }
-    return find({ market: { $exists: false } });
+    return find({ market: mongoose.trusted({ $exists: false }) });
   }
 
   /**
@@ -2576,8 +2601,8 @@ export class OfferService implements OnApplicationBootstrap {
   ): Promise<T | null> {
     const ladder: Record<string, unknown>[] =
       market === 'TH'
-        ? [{ market: 'TH' }, { market: { $exists: false } }]
-        : [{ market }, { market: { $exists: false } }];
+        ? [{ market: 'TH' }, { market: mongoose.trusted({ $exists: false }) }]
+        : [{ market }, { market: mongoose.trusted({ $exists: false }) }];
     for (const filter of ladder) {
       const document = await model.findOne(filter as any).exec();
       if (document) return document;
@@ -2609,7 +2634,7 @@ export class OfferService implements OnApplicationBootstrap {
     const offers = unionIds.length
       ? await this.offerModel
           .find({
-            _id: { $in: unionIds },
+            _id: mongoose.trusted({ $in: unionIds }),
             ...ACTIVE_OFFER_FILTER,
           } as any)
           .select(TOP_BRAND_CARD_FIELDS)
@@ -2664,7 +2689,10 @@ export class OfferService implements OnApplicationBootstrap {
     ];
     const brands = brandIds.length
       ? await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
+          .find({
+            _id: mongoose.trusted({ $in: brandIds }),
+            disabled: mongoose.trusted({ $ne: true }),
+          } as any)
           .select(
             'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
           )
@@ -2711,8 +2739,8 @@ export class OfferService implements OnApplicationBootstrap {
         ? []
         : ((await this.couponModel
             .find({
-              archived_at: { $exists: false },
-              offer_id: { $in: offerIds },
+              archived_at: mongoose.trusted({ $exists: false }),
+              offer_id: mongoose.trusted({ $in: offerIds }),
             })
             .lean()) as unknown as Record<string, unknown>[]);
     const couponsByOffer = new Map<string, Record<string, unknown>[]>();
@@ -2780,7 +2808,10 @@ export class OfferService implements OnApplicationBootstrap {
     ];
     const brands = brandIds.length
       ? await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
+          .find({
+            _id: mongoose.trusted({ $in: brandIds }),
+            disabled: mongoose.trusted({ $ne: true }),
+          } as any)
           .select(
             'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
           )
@@ -2854,10 +2885,10 @@ export class OfferService implements OnApplicationBootstrap {
           $match: {
             // Every stored spelling of approved — legacy rows carry `paid`.
             conversion_status: approvedConversionStatusMongoMatch(),
-            datetime_conversion: { $gte: since },
+            datetime_conversion: mongoose.trusted({ $gte: since }),
           },
         },
-        { $group: { _id: '$offer_id', count: { $sum: 1 } } },
+        { $group: { _id: '$offer_id', count: mongoose.trusted({ $sum: 1 }) } },
         { $sort: { count: -1 } },
         { $limit: TOP_BRAND_FILL_CANDIDATES },
       ]);
@@ -2876,7 +2907,7 @@ export class OfferService implements OnApplicationBootstrap {
 
     const offers = await this.offerModel
       .find({
-        offer_id: { $in: rankedOfferIds },
+        offer_id: mongoose.trusted({ $in: rankedOfferIds }),
         ...ACTIVE_OFFER_FILTER,
       } as any)
       .select(TOP_BRAND_CARD_FIELDS)
@@ -2914,11 +2945,14 @@ export class OfferService implements OnApplicationBootstrap {
     // Wave B — market-authored rails win; legacy untagged rails are last resort.
     // Do not fall back to TH for uncured markets (Thai shops that cannot pay).
     let railDocs = await this.landingRailConfigModel
-      .find({ enabled: { $ne: false }, market })
+      .find({ enabled: mongoose.trusted({ $ne: false }), market })
       .exec();
     if (railDocs.length === 0) {
       railDocs = await this.landingRailConfigModel
-        .find({ enabled: { $ne: false }, market: { $exists: false } })
+        .find({
+          enabled: mongoose.trusted({ $ne: false }),
+          market: mongoose.trusted({ $exists: false }),
+        })
         .exec();
     }
     const rails = sortLandingRails(railDocs);
@@ -2940,7 +2974,7 @@ export class OfferService implements OnApplicationBootstrap {
         ? []
         : await this.offerModel
             .find({
-              _id: { $in: unionIds },
+              _id: mongoose.trusted({ $in: unionIds }),
               ...ACTIVE_OFFER_FILTER,
             } as any)
             .select(TOP_BRAND_CARD_FIELDS)
@@ -3217,7 +3251,7 @@ export class OfferService implements OnApplicationBootstrap {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const filter: Record<string, unknown> = {
-      archived_at: { $exists: false },
+      archived_at: mongoose.trusted({ $exists: false }),
     };
     if (!isHqCountrySet(access.countrySet)) {
       const clause = countrySetInClause(access.countrySet);
@@ -3228,21 +3262,21 @@ export class OfferService implements OnApplicationBootstrap {
       if (offerIds.length === 0) {
         return { page, limit, total: 0, totalPages: 0, data: [] };
       }
-      filter.offer_id = { $in: offerIds };
+      filter.offer_id = mongoose.trusted({ $in: offerIds });
     }
     if (search.trim().length > 0) {
       filter.$or = [
         {
-          name: {
+          name: mongoose.trusted({
             $regex: escapeRegexLiteral(search),
             $options: 'i',
-          },
+          }),
         },
         {
-          code: {
+          code: mongoose.trusted({
             $regex: escapeRegexLiteral(search),
             $options: 'i',
-          },
+          }),
         },
       ];
     }
@@ -3292,7 +3326,7 @@ export class OfferService implements OnApplicationBootstrap {
       const archived = await this.couponModel.findOneAndUpdate(
         {
           _id: couponId,
-          archived_at: { $exists: false },
+          archived_at: mongoose.trusted({ $exists: false }),
         },
         mongoSetUpdate({
           archived_at: archivedAt,
@@ -3355,7 +3389,7 @@ export class OfferService implements OnApplicationBootstrap {
     const offerId = requireObjectId(id, 'offer id');
     const coupons = (await this.couponModel
       .find({
-        archived_at: { $exists: false },
+        archived_at: mongoose.trusted({ $exists: false }),
         offer_id: offerId,
       })
       .populate('offer_id', [
@@ -3390,7 +3424,7 @@ export class OfferService implements OnApplicationBootstrap {
    */
   async getPublicCoupons(now = new Date()) {
     const coupons = (await this.couponModel
-      .find({ archived_at: { $exists: false } })
+      .find({ archived_at: mongoose.trusted({ $exists: false }) })
       .populate('offer_id', [
         'offer_name',
         'offer_name_display',
@@ -3471,7 +3505,7 @@ export class OfferService implements OnApplicationBootstrap {
       ) as Types.ObjectId[];
       const offers = await this.offerModel
         .find({
-          _id: { $in: orderedOfferIds },
+          _id: mongoose.trusted({ $in: orderedOfferIds }),
           ...ACTIVE_OFFER_FILTER,
         } as any)
         .select(PUBLIC_OFFER_LIST_SELECT)
@@ -3523,7 +3557,10 @@ export class OfferService implements OnApplicationBootstrap {
     }
 
     const offers = await this.offerModel
-      .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
+      .find({
+        extra_point: mongoose.trusted({ $gt: 1 }),
+        ...ACTIVE_OFFER_FILTER,
+      } as any)
       .select(PUBLIC_OFFER_EXTRA_POINT_SELECT)
       .sort({ extra_point: -1, offer_name: 1 })
       .lean();
@@ -3912,15 +3949,15 @@ export class OfferService implements OnApplicationBootstrap {
     };
     const dateFrom = parseDate(filters?.dateFrom);
     const dateTo = parseDate(filters?.dateTo);
-    const purchaseDateRange = {
+    const purchaseDateRange = mongoose.trusted({
       ...(dateFrom ? { $gte: dateFrom } : {}),
       ...(dateTo ? { $lte: dateTo } : {}),
-    };
+    });
 
     const filter = {
       $or: [
-        { order_id: { $regex: safeSearch, $options: 'i' } },
-        { orderId: { $regex: safeSearch, $options: 'i' } },
+        { order_id: mongoose.trusted({ $regex: safeSearch, $options: 'i' }) },
+        { orderId: mongoose.trusted({ $regex: safeSearch, $options: 'i' }) },
       ],
       ...(status ? { status } : {}),
       ...(Object.keys(purchaseDateRange).length

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { BadRequestException } from '@nestjs/common';
 
 import type {
@@ -160,8 +161,8 @@ export function buildPolicyUpdate(
   const $unset: Record<string, 1> = {};
   if (dto.clear_banner) $unset.banner = 1;
   if (dto.clear_terms) $unset.terms = 1;
-  return {
+  return mongoose.trusted({
     $set,
     ...(Object.keys($unset).length ? { $unset } : {}),
-  };
+  });
 }

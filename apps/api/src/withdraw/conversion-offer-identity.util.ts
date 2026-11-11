@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   buildUpsizeMaxCapExpression,
   resolveConversionUpsizeMaxCap,
@@ -17,10 +18,10 @@ import { offCapOf } from './withdraw-conversion-cap';
  */
 export function buildConversionOfferLookupVariables() {
   return {
-    oid: { $ifNull: ['$catalog_offer_id', '$offer_id'] },
-    src: {
+    oid: mongoose.trusted({ $ifNull: ['$catalog_offer_id', '$offer_id'] }),
+    src: mongoose.trusted({
       $ifNull: ['$catalog_offer_source', { $ifNull: ['$source', 'involve'] }],
-    },
+    }),
   };
 }
 
@@ -43,14 +44,14 @@ export function buildConversionMaxCapExpression(
   // #2837 / D1: a numeric shop cap at or below 0 is Off and pays offCap; a
   // missing cap uses the global limit, exactly as before.
   const offCap = offCapOf(globalMaxCap);
-  const baseCap = {
+  const baseCap = mongoose.trusted({
     $cond: [
       { $isNumber: '$offer.max_cap' },
       { $cond: [{ $gt: ['$offer.max_cap', 0] }, '$offer.max_cap', offCap] },
       globalMaxCap,
     ],
-  };
-  return {
+  });
+  return mongoose.trusted({
     $cond: [
       {
         $or: [
@@ -77,11 +78,11 @@ export function buildConversionMaxCapExpression(
         ? { $ifNull: [buildUpsizeMaxCapExpression(upsizeEnforceFrom), baseCap] }
         : baseCap,
     ],
-  };
+  });
 }
 
 export function buildConversionPolicyResolvedExpression() {
-  return {
+  return mongoose.trusted({
     $cond: [
       {
         $or: [
@@ -122,7 +123,7 @@ export function buildConversionPolicyResolvedExpression() {
       },
       true,
     ],
-  };
+  });
 }
 
 /*
@@ -230,7 +231,7 @@ export async function loadOfferMaxCapIndex(
   if (offerIds.size === 0) return index;
   const offers = (await offerModel
     .find(
-      { offer_id: { $in: [...offerIds] } },
+      { offer_id: mongoose.trusted({ $in: [...offerIds] }) },
       {
         offer_id: 1,
         source: 1,

@@ -12,7 +12,13 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { createHash, randomUUID } from 'node:crypto';
-import { ClientSession, Connection, Model, QueryFilter, Types } from 'mongoose';
+import mongoose, {
+  ClientSession,
+  Connection,
+  Model,
+  QueryFilter,
+  Types,
+} from 'mongoose';
 
 import { mongoEq, requireTrimmedString } from 'src/common/mongo-query';
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
@@ -150,7 +156,7 @@ function activeCategoryFilter(
     ...extra,
     $or: [
       { lifecycle_status: 'active' },
-      { lifecycle_status: { $exists: false } },
+      { lifecycle_status: mongoose.trusted({ $exists: false }) },
     ],
   };
 }
@@ -192,8 +198,8 @@ function leaseIsActive(row: CommandRow, now: Date) {
 function expiredLeaseFilter(now: Date) {
   return {
     $or: [
-      { lease_expires_at: { $lte: now } },
-      { lease_expires_at: { $exists: false } },
+      { lease_expires_at: mongoose.trusted({ $lte: now }) },
+      { lease_expires_at: mongoose.trusted({ $exists: false }) },
     ],
   };
 }
@@ -401,7 +407,7 @@ export class PolicyAggregateService {
     const now = new Date();
     const rows = await this.commandModel
       .find({
-        status: { $in: ['processing', 'compensating'] },
+        status: mongoose.trusted({ $in: ['processing', 'compensating'] }),
         ...expiredLeaseFilter(now),
       })
       .limit(Math.min(Math.max(limit, 1), 100))
@@ -561,7 +567,9 @@ export class PolicyAggregateService {
     let activeQuery = this.sourceModel.findOne({
       source_key: sourceKey,
       active: true,
-      ...(categoryId ? { category_id: { $ne: categoryId } } : {}),
+      ...(categoryId
+        ? { category_id: mongoose.trusted({ $ne: categoryId }) }
+        : {}),
     });
     if (session) activeQuery = activeQuery.session(session);
     if (await activeQuery.lean()) {
@@ -576,7 +584,9 @@ export class PolicyAggregateService {
     excludeId?: Types.ObjectId,
     session?: Awaited<ReturnType<Connection['startSession']>>,
   ) {
-    const exclude = excludeId ? { _id: { $ne: excludeId } } : {};
+    const exclude = excludeId
+      ? { _id: mongoose.trusted({ $ne: excludeId }) }
+      : {};
     let exactQuery = this.categoryModel.findOne(
       activeCategoryFilter({ name_normalized: nameNormalized, ...exclude }),
     );
@@ -586,7 +596,7 @@ export class PolicyAggregateService {
 
     let legacyQuery = this.categoryModel.find(
       activeCategoryFilter({
-        name_normalized: { $exists: false },
+        name_normalized: mongoose.trusted({ $exists: false }),
         ...exclude,
       }),
       { _id: 1, name: 1 },
@@ -712,8 +722,8 @@ export class PolicyAggregateService {
             ...fenceFilter(row),
             status: 'processing',
             ...expiredLeaseFilter(now),
-            'planned_asset.object_key': { $exists: false },
-            upload_state: { $exists: false },
+            'planned_asset.object_key': mongoose.trusted({ $exists: false }),
+            upload_state: mongoose.trusted({ $exists: false }),
           },
           {
             $set: {
@@ -762,8 +772,8 @@ export class PolicyAggregateService {
           {
             ...fenceFilter(row),
             status: 'failed',
-            'planned_asset.object_key': { $exists: false },
-            upload_state: { $exists: false },
+            'planned_asset.object_key': mongoose.trusted({ $exists: false }),
+            upload_state: mongoose.trusted({ $exists: false }),
           },
           {
             $set: {
@@ -820,8 +830,8 @@ export class PolicyAggregateService {
             {
               ...fenceFilter(fence),
               status: 'processing',
-              'planned_asset.object_key': { $exists: false },
-              upload_state: { $exists: false },
+              'planned_asset.object_key': mongoose.trusted({ $exists: false }),
+              upload_state: mongoose.trusted({ $exists: false }),
             },
             {
               $set: {
@@ -912,8 +922,10 @@ export class PolicyAggregateService {
                   'planned_asset.object_key': uploadedAsset.object_key,
                 }
               : {
-                  'planned_asset.object_key': { $exists: false },
-                  upload_state: { $exists: false },
+                  'planned_asset.object_key': mongoose.trusted({
+                    $exists: false,
+                  }),
+                  upload_state: mongoose.trusted({ $exists: false }),
                 }),
           })
           .session(session)
@@ -1144,8 +1156,12 @@ export class PolicyAggregateService {
           $and: [
             {
               $or: [
-                { 'planned_asset.object_key': { $exists: true } },
-                { upload_state: { $exists: true } },
+                {
+                  'planned_asset.object_key': mongoose.trusted({
+                    $exists: true,
+                  }),
+                },
+                { upload_state: mongoose.trusted({ $exists: true }) },
               ],
             },
           ],

@@ -1,6 +1,6 @@
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { OptimiseService } from 'src/optimise/optimise.service';
@@ -206,7 +206,7 @@ export type InvolveCohortPreview = {
 const FLOOR_ALERT_MAX_IDS = 20;
 
 /** Involve rows only; legacy Involve rows have no `source`. */
-const INVOLVE_SOURCE_MATCH = { $in: ['involve', null] };
+const INVOLVE_SOURCE_MATCH = mongoose.trusted({ $in: ['involve', null] });
 
 /** Our stored row for one Involve `conversion_id`, as the re-read needs it. */
 type StoredInvolveRow = {
@@ -448,15 +448,15 @@ export class JobService {
           $match: {
             conversion_status: 'pending',
             source: INVOLVE_SOURCE_MATCH,
-            conversion_id: { $gt: 0 },
-            datetime_conversion: { $type: 'date' },
+            conversion_id: mongoose.trusted({ $gt: 0 }),
+            datetime_conversion: mongoose.trusted({ $type: 'date' }),
           },
         },
         {
           $group: {
-            _id: {
+            _id: mongoose.trusted({
               $dateToString: { format: '%Y-%m', date: '$datetime_conversion' },
-            },
+            }),
           },
         },
         { $sort: { _id: 1 } },
@@ -482,18 +482,18 @@ export class JobService {
       .aggregate<{ _id: unknown }>([
         {
           $match: {
-            conversion_status: { $in: [...statuses] },
+            conversion_status: mongoose.trusted({ $in: [...statuses] }),
             source: INVOLVE_SOURCE_MATCH,
-            conversion_id: { $gt: 0 },
-            datetime_conversion: { $type: 'date' },
-            updatedAt: { $gte: changedSince },
+            conversion_id: mongoose.trusted({ $gt: 0 }),
+            datetime_conversion: mongoose.trusted({ $type: 'date' }),
+            updatedAt: mongoose.trusted({ $gte: changedSince }),
           },
         },
         {
           $group: {
-            _id: {
+            _id: mongoose.trusted({
               $dateToString: { format: '%Y-%m', date: '$datetime_conversion' },
-            },
+            }),
           },
         },
         { $sort: { _id: 1 } },
@@ -518,9 +518,9 @@ export class JobService {
         { $match: match as never },
         {
           $group: {
-            _id: {
+            _id: mongoose.trusted({
               $dateToString: { format: '%Y-%m', date: '$datetime_conversion' },
-            },
+            }),
           },
         },
         { $sort: { _id: 1 } },
@@ -542,10 +542,14 @@ export class JobService {
     if (!this.missionOrderModel) return [];
     const rows = await this.missionOrderModel
       .aggregate<{ _id: unknown }>([
-        { $match: { status: { $in: [...OPEN_CLAIM_STATUSES] } } },
+        {
+          $match: {
+            status: mongoose.trusted({ $in: [...OPEN_CLAIM_STATUSES] }),
+          },
+        },
         {
           $project: {
-            purchase: {
+            purchase: mongoose.trusted({
               $ifNull: [
                 '$purchase_date',
                 {
@@ -556,13 +560,15 @@ export class JobService {
                   },
                 },
               ],
-            },
+            }),
           },
         },
-        { $match: { purchase: { $type: 'date' } } },
+        { $match: { purchase: mongoose.trusted({ $type: 'date' }) } },
         {
           $group: {
-            _id: { $dateToString: { format: '%Y-%m', date: '$purchase' } },
+            _id: mongoose.trusted({
+              $dateToString: { format: '%Y-%m', date: '$purchase' },
+            }),
           },
         },
         { $sort: { _id: 1 } },
@@ -1143,7 +1149,10 @@ export class JobService {
     if (ids.length === 0) return statuses;
     const stored = await this.conversionModel
       .find(
-        { conversion_id: { $in: ids }, source: INVOLVE_SOURCE_MATCH },
+        {
+          conversion_id: mongoose.trusted({ $in: ids }),
+          source: INVOLVE_SOURCE_MATCH,
+        },
         {
           conversion_id: 1,
           conversion_status: 1,

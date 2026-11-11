@@ -19,7 +19,7 @@ import {
   type HomeFeedItemKind,
   type HomeFeedResponse,
 } from '@gogocash/contracts';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { resolveXtraMarketCountry } from 'src/involve-xtra/involve-xtra.markets';
@@ -514,7 +514,10 @@ export class HomeFeedService {
     ];
     const brandDocs = brandIds.length
       ? ((await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as never)
+          .find({
+            _id: mongoose.trusted({ $in: brandIds }),
+            disabled: mongoose.trusted({ $ne: true }),
+          } as never)
           .select(BRAND_PRESENTATION_SELECT)
           .lean()
           .exec()) as unknown as LeanRow[])
@@ -566,15 +569,15 @@ export class HomeFeedService {
     const parentIds = [...parents.keys()];
     const rows = (await this.couponModel
       .find({
-        archived_at: { $exists: false },
-        disabled: { $ne: true },
-        offer_id: {
+        archived_at: mongoose.trusted({ $exists: false }),
+        disabled: mongoose.trusted({ $ne: true }),
+        offer_id: mongoose.trusted({
           $in: [...parentIds.map((id) => new Types.ObjectId(id)), ...parentIds],
-        },
+        }),
         // A coupon's end date is a Bangkok calendar day ('YYYY-MM-DD…'), so
         // anything before today cannot be live. Eligibility is still decided
         // below by `isPublicCouponEligible`.
-        end_date: { $gte: bangkokDayKey(now) },
+        end_date: mongoose.trusted({ $gte: bangkokDayKey(now) }),
       } as never)
       .select(COUPON_POOL_SELECT)
       .sort({ end_date: 1, _id: 1 })
@@ -635,10 +638,20 @@ export class HomeFeedService {
         country: xtraCountry,
         active: true,
         // Deals without a resolved parent offer are dropped by the `$in`.
-        offerId: { $in: [...parents.keys()] },
+        offerId: mongoose.trusted({ $in: [...parents.keys()] }),
         $and: [
-          { $or: [{ dateEnd: null }, { dateEnd: { $gte: horizon } }] },
-          { $or: [{ dateStart: null }, { dateStart: { $lte: now } }] },
+          {
+            $or: [
+              { dateEnd: null },
+              { dateEnd: mongoose.trusted({ $gte: horizon }) },
+            ],
+          },
+          {
+            $or: [
+              { dateStart: null },
+              { dateStart: mongoose.trusted({ $lte: now }) },
+            ],
+          },
         ],
       } as never)
       .select(DEAL_POOL_SELECT)

@@ -1,6 +1,6 @@
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
@@ -115,9 +115,12 @@ type TrackingHopObservation = InvolveTrackingHopObservation;
 
 function liveRowFilter(network: AutoReturnNetwork) {
   return {
-    source: network === 'involve' ? { $in: ['involve', null] } : 'optimise',
-    disabled: { $ne: true },
-    status: { $nin: ['pending_review', 'rejected'] },
+    source:
+      network === 'involve'
+        ? mongoose.trusted({ $in: ['involve', null] })
+        : 'optimise',
+    disabled: mongoose.trusted({ $ne: true }),
+    status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
     ...CASHBACK_ALLOWED_CLAUSE,
   };
 }
@@ -162,15 +165,15 @@ function mintCircuitNotOpen(now: Date) {
   return {
     $or: [
       {
-        consecutive_mint_failures: {
+        consecutive_mint_failures: mongoose.trusted({
           $lt: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
-        },
+        }),
       },
       { consecutive_mint_failures: null },
       {
-        mint_circuit_last_failure_at: {
+        mint_circuit_last_failure_at: mongoose.trusted({
           $lte: new Date(now.getTime() - BRAND_MINT_CIRCUIT_COOLDOWN_MS),
-        },
+        }),
       },
     ],
   };
@@ -290,9 +293,12 @@ export class CatalogueAutoReturnService {
     const reasons = returnableReasons(network);
     const andClauses: Record<string, unknown>[] = [
       {
-        $or: [{ offer_id: { $in: ids } }, { provider_offer_id: { $in: ids } }],
+        $or: [
+          { offer_id: mongoose.trusted({ $in: ids }) },
+          { provider_offer_id: mongoose.trusted({ $in: ids }) },
+        ],
       },
-      { partner_hidden_reason: { $in: [...reasons] } },
+      { partner_hidden_reason: mongoose.trusted({ $in: [...reasons] }) },
     ];
     // Involve only: a mint-circuit hide waits for the circuit to close.
     if (network === 'involve') {
@@ -301,7 +307,7 @@ export class CatalogueAutoReturnService {
     const filter = {
       ...liveRow,
       partner_availability: 'unavailable',
-      tracking_link: { $type: 'string' },
+      tracking_link: mongoose.trusted({ $type: 'string' }),
       $and: andClauses,
     };
     const selected = (await this.offerModel

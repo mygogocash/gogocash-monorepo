@@ -24,7 +24,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { User } from '../user/schemas/user.schema';
 
@@ -90,7 +90,9 @@ const AFTER_POLL_OVERLAP_MS = 2_000;
 
 /** Staff claims the member must never see: in flight or not delivered. */
 const UNDELIVERED_STATES: SupportDeliveryState[] = ['pending', 'failed'];
-const VISIBLE_TO_MEMBER = { delivery_state: { $nin: UNDELIVERED_STATES } };
+const VISIBLE_TO_MEMBER = {
+  delivery_state: mongoose.trusted({ $nin: UNDELIVERED_STATES }),
+};
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -359,8 +361,8 @@ function cursorOf(row: { _id: unknown; createdAt?: Date }): string | null {
 function newerThanCursor(cursor: SupportCursor): Record<string, unknown> {
   return {
     $or: [
-      { createdAt: { $gt: cursor.at } },
-      { createdAt: cursor.at, _id: { $gt: cursor.id } },
+      { createdAt: mongoose.trusted({ $gt: cursor.at }) },
+      { createdAt: cursor.at, _id: mongoose.trusted({ $gt: cursor.id }) },
     ],
   };
 }
@@ -454,9 +456,9 @@ export class SupportChatService {
         this.messages
           .find({
             ...base,
-            createdAt: {
+            createdAt: mongoose.trusted({
               $gte: new Date(after.at.getTime() - AFTER_POLL_OVERLAP_MS),
-            },
+            }),
             ...olderThanCursor('createdAt', after),
           })
           .sort({ createdAt: -1, _id: -1 })
@@ -617,7 +619,7 @@ export class SupportChatService {
       ...owner,
       $or: [
         { member_last_read_at: null },
-        { member_last_read_at: { $lt: at } },
+        { member_last_read_at: mongoose.trusted({ $lt: at }) },
       ],
     };
     const moved = await this.threads.updateOne(laterMillisecond, {
@@ -629,7 +631,9 @@ export class SupportChatService {
       member_last_read_at: at,
       // `$lt` never matches a null id: that already covers the whole
       // millisecond.
-      member_last_read_id: id ? { $lt: id } : { $ne: null },
+      member_last_read_id: id
+        ? mongoose.trusted({ $lt: id })
+        : mongoose.trusted({ $ne: null }),
     };
     await this.threads.updateOne(laterIdSameMillisecond, {
       $set: { member_last_read_id: id },
@@ -679,7 +683,7 @@ export class SupportChatService {
       if (readId instanceof Types.ObjectId) {
         Object.assign(filter, newerThanCursor({ at: readAt, id: readId }));
       } else {
-        filter.createdAt = { $gt: readAt };
+        filter.createdAt = mongoose.trusted({ $gt: readAt });
       }
     }
     const count = await this.messages.countDocuments(filter, {
@@ -724,7 +728,7 @@ export class SupportChatService {
       {
         thread_id: threadId,
         direction: 'inbound',
-        createdAt: { $gte: new Date(now.getTime() - DAY_MS) },
+        createdAt: mongoose.trusted({ $gte: new Date(now.getTime() - DAY_MS) }),
       },
       { limit: SUPPORT_CHAT_DAILY_CAP },
     );
@@ -803,7 +807,7 @@ export class SupportChatService {
       );
     } else if (helped) {
       await this.threads.updateOne(
-        { _id: threadId, status: { $ne: 'closed' } },
+        { _id: threadId, status: mongoose.trusted({ $ne: 'closed' }) },
         {
           $set: {
             status: 'closed',
@@ -857,7 +861,7 @@ export class SupportChatService {
             _id: thread._id,
             $or: [
               { last_auto_ack_at: null },
-              { last_auto_ack_at: { $lt: cutoff } },
+              { last_auto_ack_at: mongoose.trusted({ $lt: cutoff }) },
             ],
           },
           { $set: { last_auto_ack_at: now } },

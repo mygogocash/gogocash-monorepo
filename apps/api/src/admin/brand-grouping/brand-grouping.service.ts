@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { ClientSession, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Model, Types } from 'mongoose';
 
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { BrandRoute } from 'src/brand/schemas/brand-route.schema';
@@ -163,10 +163,10 @@ function restoreUpdate(
     if (snapshot[assetField]) $set[assetField] = snapshot[assetField];
     else $unset[assetField] = 1;
   }
-  return {
+  return mongoose.trusted({
     ...(Object.keys($set).length ? { $set } : {}),
     ...(Object.keys($unset).length ? { $unset } : {}),
-  };
+  });
 }
 
 /** ", 2 moved from other brands" for the activity summary, or nothing. */
@@ -456,7 +456,7 @@ export class BrandGroupingService {
           // so a delete in between is still caught, and Undo looks again
           // after its delete for the other order.
           const res = await this.brandModel.updateOne(
-            { _id: brandId, disabled: { $ne: true } },
+            { _id: brandId, disabled: mongoose.trusted({ $ne: true }) },
             { $set: { updatedAt: new Date() } },
             options,
           );
@@ -548,7 +548,11 @@ export class BrandGroupingService {
       }
       const offers = (await this.offerModel
         .find(
-          { _id: { $in: grouping.links.map((l) => l.offer_id) } },
+          {
+            _id: mongoose.trusted({
+              $in: grouping.links.map((l) => l.offer_id),
+            }),
+          },
           'countries countries_iso',
         )
         .lean()) as unknown as GroupingOffer[];
@@ -613,7 +617,10 @@ export class BrandGroupingService {
             // Writing it makes a racing delete conflict, as in Apply; without
             // transactions it runs after the link write for the same reason.
             const back = await this.brandModel.updateOne(
-              { _id: link.before_brand_id, disabled: { $ne: true } },
+              {
+                _id: link.before_brand_id,
+                disabled: mongoose.trusted({ $ne: true }),
+              },
               { $set: { updatedAt: new Date() } },
               options,
             );
@@ -662,7 +669,9 @@ export class BrandGroupingService {
         if (goingBack.size > 0) {
           const rows = (await this.offerModel
             .find(
-              { _id: { $in: [...goingBack.values()].flat() } },
+              {
+                _id: mongoose.trusted({ $in: [...goingBack.values()].flat() }),
+              },
               'source offer_id',
             )
             .session(session ?? null)
@@ -905,7 +914,7 @@ export class BrandGroupingService {
       assertInScope([country], access.countrySet);
       filter.country = country;
     } else if (!isHqCountrySet(access.countrySet)) {
-      filter.country = { $in: [...access.countrySet] };
+      filter.country = mongoose.trusted({ $in: [...access.countrySet] });
     }
     const rows = (await this.groupingModel
       .find(filter)
@@ -933,7 +942,7 @@ export class BrandGroupingService {
     }
 
     const found = (await this.offerModel
-      .find({ _id: { $in: ids.map(oid) } }, OFFER_FIELDS)
+      .find({ _id: mongoose.trusted({ $in: ids.map(oid) }) }, OFFER_FIELDS)
       .lean()) as unknown as GroupingOffer[];
     const byId = new Map(found.map((o) => [idOf(o), o]));
     const offers = ids
@@ -989,14 +998,20 @@ export class BrandGroupingService {
     // its routes, so the preview can say what it loses (slice B).
     const others = otherIds.length
       ? ((await this.brandModel
-          .find({ _id: { $in: otherIds.map(oid) } }, BRAND_FIELDS)
+          .find(
+            { _id: mongoose.trusted({ $in: otherIds.map(oid) }) },
+            BRAND_FIELDS,
+          )
           .lean()) as unknown as GroupingBrand[])
       : [];
     const currentMembers = new Map<string, GroupingOffer[]>();
     const routedLinkIds = new Set<string>();
     if (otherIds.length) {
       const members = (await this.offerModel
-        .find({ brand_id: { $in: otherIds.map(oid) } }, OFFER_FIELDS)
+        .find(
+          { brand_id: mongoose.trusted({ $in: otherIds.map(oid) }) },
+          OFFER_FIELDS,
+        )
         .lean()) as unknown as GroupingOffer[];
       for (const member of members) {
         const key = String(member.brand_id);
@@ -1018,8 +1033,8 @@ export class BrandGroupingService {
       const routes = (await this.routeModel
         .find(
           {
-            brand_id: { $in: otherIds.map(oid) },
-            integration_id: { $in: moving.map((o) => o._id) },
+            brand_id: mongoose.trusted({ $in: otherIds.map(oid) }),
+            integration_id: mongoose.trusted({ $in: moving.map((o) => o._id) }),
           },
           'brand_id integration_id',
         )

@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Collection } from 'mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import type {
   AdminNotificationInboxResponse,
@@ -293,7 +293,7 @@ export class AdminNotificationService implements OnModuleInit {
         .limit(BUCKET_LIMIT)
         .lean() as unknown as Promise<OnHoldConversionRow[]>,
       this.missingOrderModel
-        .find({ status: { $in: [...OPEN_CLAIM_STATUSES] } })
+        .find({ status: mongoose.trusted({ $in: [...OPEN_CLAIM_STATUSES] }) })
         .select({ _id: 1, offer_name: 1, status: 1, createdAt: 1 })
         .sort({ createdAt: -1 })
         .limit(BUCKET_LIMIT)
@@ -404,9 +404,9 @@ export class AdminNotificationService implements OnModuleInit {
       updateOne: {
         filter: { item_key, read_by_admin_id: adminId },
         // $setOnInsert only: re-marking must not move this admin's read_at.
-        update: {
+        update: mongoose.trusted({
           $setOnInsert: { item_key, read_by_admin_id: adminId, read_at: now },
-        },
+        }),
         upsert: true,
       },
     }));
@@ -485,7 +485,9 @@ export class AdminNotificationService implements OnModuleInit {
 
     // One query for the whole page — never one per row.
     const users = (await this.userModel
-      .find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } })
+      .find({
+        _id: mongoose.trusted({ $in: ids.map((id) => new Types.ObjectId(id)) }),
+      })
       .select({ _id: 1, username: 1 })
       .lean()) as unknown as { _id: Types.ObjectId; username?: string }[];
 
@@ -617,7 +619,10 @@ export class AdminNotificationService implements OnModuleInit {
     // for the whole inbox, so leaving it team-wide would keep the old shared
     // behaviour no matter what the write path does.
     const rows = (await this.readModel
-      .find({ item_key: { $in: [...keys] }, read_by_admin_id: adminId })
+      .find({
+        item_key: mongoose.trusted({ $in: [...keys] }),
+        read_by_admin_id: adminId,
+      })
       .select({ item_key: 1 })
       .lean()) as unknown as { item_key: string }[];
     return new Set(rows.map((row) => row.item_key));

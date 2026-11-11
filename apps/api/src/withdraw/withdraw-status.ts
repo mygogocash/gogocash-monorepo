@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * The single source of truth for withdrawal status vocabulary (#1351).
  *
@@ -181,10 +182,10 @@ export function isUnsentReservedWithdrawStatus(value: unknown): boolean {
  * in place, so a shared literal would leak across queries.
  */
 export function reservedWithdrawStatusMongoMatch(): { $in: string[] } {
-  return { $in: [...WITHDRAW_RESERVED_STATUSES] };
+  return mongoose.trusted({ $in: [...WITHDRAW_RESERVED_STATUSES] });
 }
 
 /** Mongo predicate for the settled (money actually sent) set. */
 export function settledWithdrawStatusMongoMatch(): { $in: string[] } {
-  return { $in: [...WITHDRAW_SETTLED_STATUSES] };
+  return mongoose.trusted({ $in: [...WITHDRAW_SETTLED_STATUSES] });
 }

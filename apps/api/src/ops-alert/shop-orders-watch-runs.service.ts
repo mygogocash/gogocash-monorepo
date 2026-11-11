@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
@@ -256,7 +256,9 @@ export class ShopOrdersWatchRunsService {
       ),
     );
     try {
-      await this.runModel.deleteMany({ _id: { $lt: before } }).exec();
+      await this.runModel
+        .deleteMany({ _id: mongoose.trusted({ $lt: before }) })
+        .exec();
     } catch (error) {
       this.logger.warn(
         `shop_orders_watch_run old runs not removed before=${before} name=${errorName(error)}`,

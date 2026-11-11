@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { ObjectId, type Db } from 'mongodb';
 
 import type { LegacyRewardBackfillOperation } from './legacy-reward-reconciliation';
@@ -26,7 +27,11 @@ export class MongoLegacyRewardTierBackfillStore implements LegacyRewardTierBackf
     const rows = await this.db
       .collection('quests')
       .find(
-        { _id: { $in: questIds.map((id) => new ObjectId(id)) } },
+        {
+          _id: mongoose.trusted({
+            $in: questIds.map((id) => new ObjectId(id)),
+          }),
+        },
         {
           projection: {
             status: 1,

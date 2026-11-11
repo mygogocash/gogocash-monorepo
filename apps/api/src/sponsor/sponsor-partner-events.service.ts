@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 
@@ -130,7 +130,9 @@ export class SponsorPartnerEventsService {
     const bodyHash = createHash('sha256').update(input.rawBody).digest('hex');
     const existing = await this.eventModel
       .findOne({
-        type: { $in: ['trial_started', 'activated', 'paid_converted'] },
+        type: mongoose.trusted({
+          $in: ['trial_started', 'activated', 'paid_converted'],
+        }),
         idempotency_key: dto.idempotency_key,
       })
       .exec();
@@ -223,7 +225,9 @@ export class SponsorPartnerEventsService {
       if (!isDuplicateKey(error)) throw error;
       const raced = await this.eventModel
         .findOne({
-          type: { $in: ['trial_started', 'activated', 'paid_converted'] },
+          type: mongoose.trusted({
+            $in: ['trial_started', 'activated', 'paid_converted'],
+          }),
           idempotency_key: dto.idempotency_key,
         })
         .exec();
@@ -355,7 +359,7 @@ export class SponsorPartnerEventsService {
         quest_id: input.questId,
         mission_id: input.missionId,
         sponsor_campaign_id: input.campaignId,
-        occurred_at: { $lte: input.occurredAt },
+        occurred_at: mongoose.trusted({ $lte: input.occurredAt }),
       })
       .sort({ occurred_at: -1 })
       .lean()

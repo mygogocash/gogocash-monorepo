@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_MEMBER_MESSAGE_CHANNELS,
   ADMIN_V2_MEMBER_MESSAGES_DEFAULT_LIMIT,
@@ -125,7 +125,7 @@ export class MemberMessagesService {
     const channel =
       typeof query.channel === 'string' && CHANNELS.includes(query.channel)
         ? query.channel
-        : { $in: [...CHANNELS] };
+        : mongoose.trusted({ $in: [...CHANNELS] });
     const filter = { user_id: userId, channel };
     const [rows, total] = await Promise.all([
       this.deliveryModel

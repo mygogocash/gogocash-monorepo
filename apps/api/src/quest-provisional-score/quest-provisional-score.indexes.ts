@@ -128,7 +128,9 @@ export const QUEST_PROVISIONAL_SCORE_REQUIRED_INDEXES: readonly QuestProvisional
       partialFilterExpression: {
         action: 'reconcile',
         status: 'completed',
-        authoritative_reconciliation_completed_at: { $type: 'date' },
+        authoritative_reconciliation_completed_at: {
+          $type: 'date',
+        },
       },
     },
     {

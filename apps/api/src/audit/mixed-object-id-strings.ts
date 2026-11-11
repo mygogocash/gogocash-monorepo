@@ -21,6 +21,7 @@
  * found, never as zero, so a wrong collection name cannot pass as "no strings".
  * A `--collection` that no row lists is refused before any database call.
  */
+import mongoose from 'mongoose';
 import type { MixedObjectIdPath } from './mixed-object-id-paths';
 
 /** The only database calls this count makes. Nothing here writes. */
@@ -101,28 +102,28 @@ function otherFilter(row: MixedObjectIdPath): Record<string, unknown> {
     return {
       $or: [
         {
-          [path]: {
+          [path]: mongoose.trusted({
             $elemMatch: { $not: { $type: ['string', 'objectId', 'null'] } },
-          },
+          }),
         },
         {
-          [path]: {
+          [path]: mongoose.trusted({
             $exists: true,
             $not: { $type: ['array', 'string', 'objectId', 'null'] },
-          },
-          $nor: [{ [path]: { $size: 0 } }],
+          }),
+          $nor: [{ [path]: mongoose.trusted({ $size: 0 }) }],
         },
       ],
     };
   }
   const scalar = [
     {
-      [path]: {
+      [path]: mongoose.trusted({
         $exists: true,
         $not: { $type: ['string', 'objectId', 'null'] },
-      },
+      }),
     },
-    { [path]: { $type: 'array' } },
+    { [path]: mongoose.trusted({ $type: 'array' }) },
   ];
   if (!row.subdocumentArray) return { $or: scalar };
   const leaf = path.slice(row.subdocumentArray.length + 1);
@@ -130,14 +131,14 @@ function otherFilter(row: MixedObjectIdPath): Record<string, unknown> {
     $or: [
       ...scalar,
       {
-        [row.subdocumentArray]: {
+        [row.subdocumentArray]: mongoose.trusted({
           $elemMatch: {
             [leaf]: {
               $exists: true,
               $not: { $type: ['string', 'objectId', 'null'] },
             },
           },
-        },
+        }),
       },
     ],
   };
@@ -191,7 +192,9 @@ export async function countMixedObjectIdStrings(
         type: 'string' | 'objectId' | 'other',
       ): Promise<number | 'timeout'> => {
         const filter =
-          type === 'other' ? otherFilter(row) : { [row.path]: { $type: type } };
+          type === 'other'
+            ? otherFilter(row)
+            : { [row.path]: mongoose.trusted({ $type: type }) };
         try {
           return await collection.countDocuments(filter, {
             maxTimeMS: options.maxTimeMS,

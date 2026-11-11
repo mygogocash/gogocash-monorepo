@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * The parent-offer gate shared by the v2 engagement cards that open
  * `/shop/{brandId}`: the "More from GoGoCash" feed (S13) and the Flash Sale
@@ -16,9 +17,9 @@
  * `OfferService.findOne` does.
  */
 export const SHOP_DETAIL_GATE_FILTER = {
-  source: { $ne: 'manual' },
-  offer_id: { $type: 'number', $gt: 0 },
-  merchant_id: { $type: 'number', $gt: 0 },
+  source: mongoose.trusted({ $ne: 'manual' }),
+  offer_id: mongoose.trusted({ $type: 'number', $gt: 0 }),
+  merchant_id: mongoose.trusted({ $type: 'number', $gt: 0 }),
 } as const;
 
 /** The in-memory half of `SHOP_DETAIL_GATE_FILTER`. */

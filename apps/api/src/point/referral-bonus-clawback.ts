@@ -1,5 +1,5 @@
 import type { Model } from 'mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import {
   CANONICAL_APPROVED_CONVERSION_STATUS,
@@ -336,9 +336,11 @@ async function openMarker(
     await deps.conversionModel.updateOne(
       {
         _id: bonus._id,
-        referral_bonus_reversal_open_at: { $not: { $type: 'date' } },
+        referral_bonus_reversal_open_at: mongoose.trusted({
+          $not: { $type: 'date' },
+        }),
         referral_bonus_reversal_count:
-          episode === 1 ? { $exists: false } : episode - 1,
+          episode === 1 ? mongoose.trusted({ $exists: false }) : episode - 1,
       },
       {
         $set: {
@@ -360,7 +362,7 @@ async function closeMarker(
     await deps.conversionModel.updateOne(
       {
         _id: bonus._id,
-        referral_bonus_reversal_open_at: { $type: 'date' },
+        referral_bonus_reversal_open_at: mongoose.trusted({ $type: 'date' }),
         referral_bonus_reversal_count: episode,
       },
       { $unset: { referral_bonus_reversal_open_at: '' } },
@@ -378,9 +380,11 @@ async function finalizeMarker(
     await deps.conversionModel.updateOne(
       {
         _id: bonus._id,
-        referral_bonus_reversal_open_at: { $type: 'date' },
+        referral_bonus_reversal_open_at: mongoose.trusted({ $type: 'date' }),
         referral_bonus_reversal_count: episode,
-        referral_bonus_reversal_final_at: { $not: { $type: 'date' } },
+        referral_bonus_reversal_final_at: mongoose.trusted({
+          $not: { $type: 'date' },
+        }),
       },
       { $set: { referral_bonus_reversal_final_at: now } },
     ),
@@ -402,20 +406,24 @@ async function freeSlot(deps: Deps, bonus: Doc, now: Date): Promise<boolean> {
 /** Fresh per call (Mongoose mutates filters). The `$type` clause is the bonus index's own predicate, as the settle step reads it. */
 function scanFilter(pass: Kind): Doc {
   const bonuses = {
-    referral_bonus_payout_key: { $type: 'string' },
+    referral_bonus_payout_key: mongoose.trusted({ $type: 'string' }),
     offer_name: REFERRAL_BONUS_OFFER_NAME,
   };
   return pass === 'restore'
     ? {
         ...bonuses,
-        referral_bonus_reversal_open_at: { $type: 'date' },
+        referral_bonus_reversal_open_at: mongoose.trusted({ $type: 'date' }),
         // A final take-back is never given back, so it is not read again.
-        referral_bonus_reversal_final_at: { $not: { $type: 'date' } },
+        referral_bonus_reversal_final_at: mongoose.trusted({
+          $not: { $type: 'date' },
+        }),
       }
     : {
         ...bonuses,
         conversion_status: approvedConversionStatusMongoMatch(),
-        referral_bonus_reversal_open_at: { $not: { $type: 'date' } },
+        referral_bonus_reversal_open_at: mongoose.trusted({
+          $not: { $type: 'date' },
+        }),
       };
 }
 function pagedFilter(pass: Kind, cursor: Cursor | null): Doc {
@@ -425,8 +433,11 @@ function pagedFilter(pass: Kind, cursor: Cursor | null): Doc {
     : {
         ...filter,
         $or: [
-          { datetime_conversion: { $gt: cursor.datetime } },
-          { datetime_conversion: cursor.datetime, _id: { $gt: cursor._id } },
+          { datetime_conversion: mongoose.trusted({ $gt: cursor.datetime }) },
+          {
+            datetime_conversion: cursor.datetime,
+            _id: mongoose.trusted({ $gt: cursor._id }),
+          },
         ],
       };
 }
@@ -474,7 +485,7 @@ function takeBackCandidatePipeline(
     },
     {
       $match: {
-        [TAKE_BACK_SOURCES]: {
+        [TAKE_BACK_SOURCES]: mongoose.trusted({
           $elemMatch: {
             $or: [
               {
@@ -485,7 +496,7 @@ function takeBackCandidatePipeline(
               { partner_reversal_open_at: { $type: 'date' } },
             ],
           },
-        },
+        }),
       },
     },
     { $limit: pageSize },
@@ -520,7 +531,7 @@ const TAKE_BACK_LINE_KEY =
 const UNFINISHED_BONUS = 'unfinished_bonus';
 
 /** `countOf` in Mongo: the stored count when it is a positive whole number, else 0. */
-const STORED_COUNT = {
+const STORED_COUNT = mongoose.trusted({
   $cond: [
     {
       // $and stops at the first false, so $trunc only sees a number.
@@ -538,7 +549,7 @@ const STORED_COUNT = {
     '$referral_bonus_reversal_count',
     0,
   ],
-};
+});
 
 /**
  * #5862 review round 1, L-7: one page of the take-back lines a crash may have
@@ -561,8 +572,8 @@ function unfinishedTakeBackLinePipeline(
   return [
     {
       $match: {
-        idempotency_key: { $regex: TAKE_BACK_LINE_KEY },
-        ...(cursor === null ? {} : { _id: { $gt: cursor } }),
+        idempotency_key: mongoose.trusted({ $regex: TAKE_BACK_LINE_KEY }),
+        ...(cursor === null ? {} : { _id: mongoose.trusted({ $gt: cursor }) }),
       },
     },
     { $sort: { _id: 1 } },
@@ -584,7 +595,7 @@ function unfinishedTakeBackLinePipeline(
         as: UNFINISHED_BONUS,
       },
     },
-    { $match: { [UNFINISHED_BONUS]: { $ne: [] } } },
+    { $match: { [UNFINISHED_BONUS]: mongoose.trusted({ $ne: [] }) } },
     { $limit: pageSize },
     { $project: { _id: 1, idempotency_key: 1 } },
   ];
@@ -637,9 +648,9 @@ async function finishUnmarkedTakeBacks(
           : ((await deps.conversionModel
               .find({
                 ...scanFilter('take_back'),
-                _id: {
+                _id: mongoose.trusted({
                   $in: [...episodes.keys()].map((id) => new Types.ObjectId(id)),
-                },
+                }),
               })
               .lean()) as unknown as Doc[]);
       unfinished = bonuses.filter(
@@ -693,8 +704,12 @@ async function readLines(deps: Deps, rows: Doc[], pass: Kind): Promise<Lines> {
   const found = (await deps.walletAdjustmentModel
     .find(
       {
-        user_id: { $in: wanted.map((entry) => entry.inviterId) },
-        idempotency_key: { $in: wanted.map((entry) => entry.key) },
+        user_id: mongoose.trusted({
+          $in: wanted.map((entry) => entry.inviterId),
+        }),
+        idempotency_key: mongoose.trusted({
+          $in: wanted.map((entry) => entry.key),
+        }),
       },
       {
         user_id: 1,
@@ -717,7 +732,10 @@ async function readVoided(deps: Deps, rows: Doc[]): Promise<Voided> {
   if (keys.length === 0) return new Set();
   const found = (await deps.referralPayoutModel
     .find(
-      { idempotency_key: { $in: keys }, voided_at: { $type: 'date' } },
+      {
+        idempotency_key: mongoose.trusted({ $in: keys }),
+        voided_at: mongoose.trusted({ $type: 'date' }),
+      },
       { idempotency_key: 1 },
     )
     .lean()) as unknown as Doc[];

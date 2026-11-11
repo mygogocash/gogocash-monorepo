@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import {
   HQ_ACCESS,
@@ -36,8 +36,8 @@ export function parseTransactionFlagMarketBackfillOptions(
 /** The flag events on a transaction that name no market yet. */
 export const TRANSACTION_FLAG_MARKET_BACKFILL_FILTER = {
   action: 'transaction.flag',
-  entity_type: { $in: ['conversion', 'withdrawal'] },
-  'metadata.market': { $exists: false },
+  entity_type: mongoose.trusted({ $in: ['conversion', 'withdrawal'] }),
+  'metadata.market': mongoose.trusted({ $exists: false }),
 } as const;
 
 type FlagEvent = {
@@ -149,7 +149,10 @@ export async function runTransactionFlagMarketBackfill(
         continue;
       }
       const result = await deps.activityModel.updateOne(
-        { _id: event._id, 'metadata.market': { $exists: false } },
+        {
+          _id: event._id,
+          'metadata.market': mongoose.trusted({ $exists: false }),
+        },
         { $set: { 'metadata.market': market } },
       );
       if (result.modifiedCount === 1) report.stamped += 1;

@@ -1,6 +1,6 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
+import mongoose, { isValidObjectId, Model, Types } from 'mongoose';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
@@ -278,9 +278,9 @@ export class TrackingTapService {
           partner: context.partner,
           flow: context.flow,
           result: 'success',
-          occurred_at: {
+          occurred_at: mongoose.trusted({
             $gte: new Date(Date.now() - POLL_TAP_REUSE_WINDOW_MS),
-          },
+          }),
         })
         .sort({ occurred_at: -1 })
         .select('_id')
@@ -378,7 +378,10 @@ export class TrackingTapService {
             ? row.retention_version
             : undefined;
         const result = (await this.tapModel.updateOne(
-          { _id: id, retention_version: version ?? { $exists: false } },
+          {
+            _id: id,
+            retention_version: version ?? mongoose.trusted({ $exists: false }),
+          },
           {
             $set: {
               retention_orders: next.orders,
@@ -440,7 +443,9 @@ export class TrackingTapService {
           offer_id: offerId,
           partner,
           flow: 'affiliate_tracking_link',
-          occurred_at: { $gte: new Date(Date.now() - windowMs) },
+          occurred_at: mongoose.trusted({
+            $gte: new Date(Date.now() - windowMs),
+          }),
         })
         .sort({ occurred_at: -1 })
         .select('result')
@@ -610,7 +615,12 @@ export class TrackingTapService {
     try {
       const sourceFilter: Record<string, unknown> =
         partner === 'involve'
-          ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
+          ? {
+              $or: [
+                { source: 'involve' },
+                { source: mongoose.trusted({ $exists: false }) },
+              ],
+            }
           : { source: partner };
       const offer = (await this.offerModel
         .findOne({ ...sourceFilter, offer_id: offerId })

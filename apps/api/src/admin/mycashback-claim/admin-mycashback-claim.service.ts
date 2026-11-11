@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Connection, Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
 import {
   emailMayHaveBeenDelivered,
@@ -121,8 +121,8 @@ export class AdminMyCashbackClaimService {
       .deleteMany({
         channel,
         target,
-        verified: { $ne: true },
-        expiresAt: { $lte: new Date() },
+        verified: mongoose.trusted({ $ne: true }),
+        expiresAt: mongoose.trusted({ $lte: new Date() }),
       })
       .exec();
 
@@ -130,10 +130,10 @@ export class AdminMyCashbackClaimService {
       .findOne({
         channel,
         target,
-        userId: { $ne: userId },
-        verified: { $ne: true },
-        otpHash: { $ne: CONSUMED_OTP_HASH },
-        expiresAt: { $gt: new Date() },
+        userId: mongoose.trusted({ $ne: userId }),
+        verified: mongoose.trusted({ $ne: true }),
+        otpHash: mongoose.trusted({ $ne: CONSUMED_OTP_HASH }),
+        expiresAt: mongoose.trusted({ $gt: new Date() }),
       })
       .select({ _id: 1 })
       .lean()
@@ -383,7 +383,7 @@ export class AdminMyCashbackClaimService {
       const variants = storedPhoneVariants(provenContact);
       if (variants.length === 0) return [];
       docs = (await this.myCashbackModel
-        .find({ phoneNumber: { $in: variants } })
+        .find({ phoneNumber: mongoose.trusted({ $in: variants }) })
         .select({ phoneNumber: 1, email: 1, banned: 1 })
         .limit(MAX_ACCOUNTS_PER_CLAIM + 1)
         .lean()
@@ -391,7 +391,7 @@ export class AdminMyCashbackClaimService {
     } else {
       const values = [...new Set([provenContact, rawTarget.trim()])];
       docs = (await this.myCashbackModel
-        .find({ email: { $in: values } })
+        .find({ email: mongoose.trusted({ $in: values }) })
         .collation({ locale: 'en', strength: 2 })
         .select({ phoneNumber: 1, email: 1, banned: 1 })
         .limit(MAX_ACCOUNTS_PER_CLAIM + 1)
@@ -455,7 +455,7 @@ export class AdminMyCashbackClaimService {
         .updateOne(
           {
             _id: userId,
-            disabled: { $ne: true },
+            disabled: mongoose.trusted({ $ne: true }),
             anonymized_at: null,
             deletion_requested_at: null,
           },

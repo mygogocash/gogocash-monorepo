@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * Audit and clean up blank values held in `users` fields that production guards
  * with UNIQUE sparse indexes (#2812).
@@ -38,12 +39,12 @@ const SAMPLE_ID_LIMIT = 10;
 
 /** Explicit null. `$type` never matches a missing field, unlike `{ f: null }`. */
 export function nullValueFilter(field: BlankUniqueContactField) {
-  return { [field]: { $type: 'null' } };
+  return { [field]: mongoose.trusted({ $type: 'null' }) };
 }
 
 /** Empty or whitespace-only string. */
 function blankStringFilter(field: BlankUniqueContactField) {
-  return { [field]: { $type: 'string', $regex: '^\\s*$' } };
+  return { [field]: mongoose.trusted({ $type: 'string', $regex: '^\\s*$' }) };
 }
 
 /**
@@ -52,7 +53,7 @@ function blankStringFilter(field: BlankUniqueContactField) {
  * real value as well. Such rows are reported as `arrayValued` and never written.
  */
 function notArrayFilter(field: BlankUniqueContactField) {
-  return { [field]: { $not: { $type: 'array' } } };
+  return { [field]: mongoose.trusted({ $not: { $type: 'array' } }) };
 }
 
 /** Every document holding a blank the sparse index still indexes. */
@@ -66,7 +67,7 @@ export function blankValueFilter(field: BlankUniqueContactField) {
 }
 
 export function buildUnsetUpdate(field: BlankUniqueContactField) {
-  return { $unset: { [field]: '' } };
+  return mongoose.trusted({ $unset: { [field]: '' } });
 }
 
 type IndexRow = {
@@ -174,7 +175,7 @@ export async function runBlankUniqueContactCleanup(
       $and: [nullValueFilter(field), notArrayFilter(field)],
     });
     const arrayValued = await users.countDocuments({
-      [field]: { $type: 'array' },
+      [field]: mongoose.trusted({ $type: 'array' }),
     });
     const sample =
       blankString + explicitNull > 0

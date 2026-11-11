@@ -1,4 +1,4 @@
-import { Types, isValidObjectId } from 'mongoose';
+import mongoose, { Types, isValidObjectId } from 'mongoose';
 
 import { bangkokDayKey } from '../ads/rewarded-ads-day';
 import type { ReferralVisitDevice } from './referral-device';
@@ -110,11 +110,11 @@ export async function convertReferralVisitToMember(
 
     const converted = await deps.visitModel.updateMany(
       {
-        converted_user_id: { $exists: false },
+        converted_user_id: mongoose.trusted({ $exists: false }),
         // At or before, not strictly before: the link was open as the account
         // was made. A row without a first-seen time never matches, which is
         // the safe side of not knowing.
-        first_seen_at: { $lte: joinedAt },
+        first_seen_at: mongoose.trusted({ $lte: joinedAt }),
         view_id: viewId,
       },
       {

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { Types } from 'mongoose';
 
 import { bangkokDayKey } from '../ads/rewarded-ads-day';
@@ -121,10 +122,10 @@ export async function recordReferralMemberStep(
       { consent_granted: true, converted_user_id: input.userId },
       {
         $push: {
-          trail: {
+          trail: mongoose.trusted({
             $each: [{ at: now, step: input.step }],
             $slice: -REFERRAL_VISIT_TRAIL_CAP,
-          },
+          }),
         },
       },
     );

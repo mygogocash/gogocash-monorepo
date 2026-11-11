@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { Model, Types } from 'mongoose';
 
 import {
@@ -99,7 +100,7 @@ function offerIdKeyOf(
 ): number | null | { $in: (number | null)[] } {
   const recorded = recordedOfferIdOf(stored);
   return typeof stored === 'string' && recorded !== null
-    ? { $in: [recorded, null] }
+    ? mongoose.trusted({ $in: [recorded, null] })
     : recorded;
 }
 

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   mongoCaseInsensitiveRegex,
   mongoFilter,
@@ -88,15 +88,16 @@ export class TrackingLinksService {
         { email: mongoCaseInsensitiveRegex(search) },
         MAX_EMAIL_MATCHES,
       );
-      if (byEmail.length) or.push({ user_id: { $in: byEmail } });
+      if (byEmail.length)
+        or.push({ user_id: mongoose.trusted({ $in: byEmail }) });
       and.push({ $or: or });
     }
 
     if (!isHqCountrySet(access.countrySet)) {
       and.push({
-        user_id: {
+        user_id: mongoose.trusted({
           $in: await this.userIds(mergeMarketScope({}, access.countrySet)),
-        },
+        }),
       });
     }
 
@@ -140,7 +141,7 @@ export class TrackingLinksService {
     ];
     if (!ids.length) return new Map();
     const offers = (await this.offerModel
-      .find(mongoFilter({ offer_id: { $in: ids } }))
+      .find(mongoFilter({ offer_id: mongoose.trusted({ $in: ids }) }))
       .select('offer_id offer_name')
       .lean()
       .exec()) as { offer_id: number; offer_name?: string }[];

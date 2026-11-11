@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * URL slug vs lookup stem.
  *
@@ -38,7 +39,9 @@ export function brandSlugTakenFilter(
 ): Record<string, unknown> {
   return {
     $or: [{ brand_slug: slug }, { former_slugs: slug }],
-    ...(excludeBrandId ? { _id: { $ne: excludeBrandId } } : {}),
+    ...(excludeBrandId
+      ? { _id: mongoose.trusted({ $ne: excludeBrandId }) }
+      : {}),
   };
 }
 
@@ -58,7 +61,9 @@ export function shopSlugTakenFilter(
 ): Record<string, unknown> {
   return {
     shop_slug: slug,
-    ...(excludeBrandId ? { _id: { $ne: excludeBrandId } } : {}),
+    ...(excludeBrandId
+      ? { _id: mongoose.trusted({ $ne: excludeBrandId }) }
+      : {}),
   };
 }
 

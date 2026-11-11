@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * Keep record for a held conversion (#2889, #5218).
  *
@@ -92,8 +93,8 @@ export type LegacyHoldKeep = { at: unknown; by: unknown; note: unknown };
  * included, the same test `isHoldKept` makes.
  */
 export const NOT_KEPT_FILTER = {
-  [HOLD_KEEP_FIELD]: { $exists: false },
-  'raw.hold_kept_at': { $exists: false },
+  [HOLD_KEEP_FIELD]: mongoose.trusted({ $exists: false }),
+  'raw.hold_kept_at': mongoose.trusted({ $exists: false }),
 } as const;
 
 function objectOf(value: unknown): Record<string, unknown> | null {

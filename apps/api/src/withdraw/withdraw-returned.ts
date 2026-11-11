@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * Returned bank transfers (#3113): which rows carry the member's "fix this
  * account" ask, and how a payout account is matched.
@@ -53,7 +54,7 @@ export function unfixedReturnedCompanionsFilter(
     user_id: userId,
     status: WITHDRAW_RETURNED,
     return_fixed_at: null,
-    parent_withdraw_id: { $in: [...parentIds] },
+    parent_withdraw_id: mongoose.trusted({ $in: [...parentIds] }),
   };
 }
 

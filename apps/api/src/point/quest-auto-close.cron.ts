@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 
@@ -64,7 +64,7 @@ export class QuestAutoCloseCron {
   async sweep(now: Date): Promise<QuestAutoCloseResult> {
     const candidates = (await this.questModel
       .find(
-        { status: { $ne: 'close' } },
+        { status: mongoose.trusted({ $ne: 'close' }) },
         {
           _id: 1,
           status: 1,

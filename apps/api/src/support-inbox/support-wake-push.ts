@@ -1,7 +1,7 @@
 import type { PushNotificationPayload, UserLocale } from '@gogocash/contracts';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { NotificationPreferenceService } from '../notification/notification-preference.service';
 import { PushDispatcherService } from '../notification/push-dispatcher.service';
@@ -155,7 +155,7 @@ export class SupportWakePushService {
         _id: thread._id,
         $or: [
           { last_member_push_at: null },
-          { last_member_push_at: { $lte: cutoff } },
+          { last_member_push_at: mongoose.trusted({ $lte: cutoff }) },
         ],
       },
       { $set: { last_member_push_at: now } },

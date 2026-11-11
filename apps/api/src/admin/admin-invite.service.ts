@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
-import { Connection, Model } from 'mongoose';
+import mongoose, { Connection, Model } from 'mongoose';
 import { createHash, randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import {
@@ -128,7 +128,7 @@ export class AdminInviteService {
             $or: [
               { leaseOwner: null },
               { leaseExpiresAt: null },
-              { leaseExpiresAt: { $lte: now } },
+              { leaseExpiresAt: mongoose.trusted({ $lte: now }) },
             ],
           },
           {
@@ -374,7 +374,7 @@ export class AdminInviteService {
         tokenHash,
         purpose: 'invite',
         usedAt: null,
-        expiresAt: { $gt: new Date() },
+        expiresAt: mongoose.trusted({ $gt: new Date() }),
       })
       .exec();
 
@@ -505,7 +505,7 @@ export class AdminInviteService {
               purpose: 'reset',
               email: normalizedEmail,
               usedAt: null,
-              expiresAt: { $gt: new Date() },
+              expiresAt: mongoose.trusted({ $gt: new Date() }),
             },
             { $set: { usedAt: new Date() } },
             { returnDocument: 'after', session },
@@ -528,7 +528,7 @@ export class AdminInviteService {
             ? {
                 $or: [
                   { session_version: 0 },
-                  { session_version: { $exists: false } },
+                  { session_version: mongoose.trusted({ $exists: false }) },
                 ],
               }
             : { session_version: tokenSessionVersion };

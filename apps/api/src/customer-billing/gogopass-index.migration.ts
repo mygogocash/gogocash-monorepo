@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from './gogopass-billing-ledger.contract';
 import {
   GOGOPASS_REQUIRED_INDEXES,
@@ -74,8 +75,8 @@ async function duplicateGroupCount(
     ...(required.partialFilterExpression
       ? [{ $match: required.partialFilterExpression }]
       : []),
-    { $group: { _id: groupId, count: { $sum: 1 } } },
-    { $match: { count: { $gt: 1 } } },
+    { $group: { _id: groupId, count: mongoose.trusted({ $sum: 1 }) } },
+    { $match: { count: mongoose.trusted({ $gt: 1 }) } },
     { $limit: 25 },
   ];
   try {
@@ -90,7 +91,9 @@ async function legacyWebhookIdentityCount(
   collection: GoGoPassIndexCollection,
 ): Promise<number> {
   try {
-    return await collection.countDocuments({ app_user_ids: { $exists: true } });
+    return await collection.countDocuments({
+      app_user_ids: mongoose.trusted({ $exists: true }),
+    });
   } catch (error) {
     if (namespaceMissing(error)) return 0;
     throw error;
@@ -199,7 +202,7 @@ export async function migrateGoGoPassIndexes(
     privacy = { action: 'pending', legacyRows, ready: false };
   } else {
     await webhookInbox.updateMany(
-      { app_user_ids: { $exists: true } },
+      { app_user_ids: mongoose.trusted({ $exists: true }) },
       { $unset: { app_user_ids: '' } },
     );
     const remaining = await legacyWebhookIdentityCount(webhookInbox);

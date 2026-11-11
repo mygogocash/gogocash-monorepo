@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import type { ClientSession, Collection } from 'mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AppendActivityInput } from 'src/admin/activity/admin-activity.service';
@@ -102,7 +102,7 @@ export class StuckReservationAdminService {
   private providerStatusFence(row: AffiliateMintReservation) {
     return Object.prototype.hasOwnProperty.call(row, 'provider_status_code')
       ? { provider_status_code: row.provider_status_code }
-      : { provider_status_code: { $exists: false } };
+      : { provider_status_code: mongoose.trusted({ $exists: false }) };
   }
 
   /**
@@ -178,7 +178,10 @@ export class StuckReservationAdminService {
   async listStuck(): Promise<StuckReservationRow[]> {
     const cutoff = new Date(Date.now() - STUCK_RESERVATION_GRACE_MS);
     const rows = await this.reservations()
-      .find({ status: 'provider_started', lease_expires_at: { $lte: cutoff } })
+      .find({
+        status: 'provider_started',
+        lease_expires_at: mongoose.trusted({ $lte: cutoff }),
+      })
       .toArray();
 
     return Promise.all(
@@ -283,7 +286,7 @@ export class StuckReservationAdminService {
           {
             _id: id,
             status: 'provider_started',
-            lease_expires_at: { $lte: cutoff },
+            lease_expires_at: mongoose.trusted({ $lte: cutoff }),
           },
           { session },
         );
@@ -307,9 +310,9 @@ export class StuckReservationAdminService {
             merchant_id: row.merchant_id,
             destination_hash: row.destination_hash,
             destination_url: row.destination_url,
-            lease_expires_at: { $lte: cutoff },
+            lease_expires_at: mongoose.trusted({ $lte: cutoff }),
             ...this.providerStatusFence(row),
-            tracked_deeplink: { $exists: false },
+            tracked_deeplink: mongoose.trusted({ $exists: false }),
           },
           {
             $set: {
@@ -473,7 +476,7 @@ export class StuckReservationAdminService {
               destination_url: row.destination_url,
               lease_expires_at: row.lease_expires_at,
               ...this.providerStatusFence(row),
-              tracked_deeplink: { $exists: false },
+              tracked_deeplink: mongoose.trusted({ $exists: false }),
             },
             { session },
           );
@@ -507,7 +510,7 @@ export class StuckReservationAdminService {
               destination_url: row.destination_url,
               lease_expires_at: row.lease_expires_at,
               ...this.providerStatusFence(row),
-              tracked_deeplink: { $exists: false },
+              tracked_deeplink: mongoose.trusted({ $exists: false }),
             },
             {
               $set: { status: 'provider_rejected', updated_at: new Date() },

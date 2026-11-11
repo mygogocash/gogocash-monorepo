@@ -1,7 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { ClientSession, Connection, Model } from 'mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import type {
   AdminActivityService,
@@ -222,7 +222,7 @@ export async function commitWalletAdjustmentWithOutcome(
         if (!owners) throw new NotFoundException(`User ${userId} not found`);
         const spent = await deps.walletAdjustmentModel
           .findOne({
-            user_id: { $in: owners },
+            user_id: mongoose.trusted({ $in: owners }),
             idempotency_key: idempotencyKey,
           })
           .session(session)

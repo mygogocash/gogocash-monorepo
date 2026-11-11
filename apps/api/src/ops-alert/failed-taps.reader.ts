@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { TRACKING_TAP_COLLECTION } from 'src/tracking-tap/schemas/tracking-tap.schema';
@@ -116,7 +116,7 @@ export class TrackingTapsFailedTapsReader implements FailedTapsReader {
     // "Recording existed during the day" = at least one tap, of any result,
     // before the day ended. Without this an absent collection reads as zero.
     const recorded = await taps.findOne(
-      { occurred_at: { $lt: window.to } },
+      { occurred_at: mongoose.trusted({ $lt: window.to }) },
       { projection: { _id: 1 } },
     );
     if (!recorded) return { available: false };
@@ -126,7 +126,10 @@ export class TrackingTapsFailedTapsReader implements FailedTapsReader {
         {
           $match: {
             result: 'failure',
-            occurred_at: { $gte: window.from, $lt: window.to },
+            occurred_at: mongoose.trusted({
+              $gte: window.from,
+              $lt: window.to,
+            }),
           },
         },
         {
@@ -138,7 +141,7 @@ export class TrackingTapsFailedTapsReader implements FailedTapsReader {
               countries: '$countries',
               code: '$failure_code',
             },
-            n: { $sum: 1 },
+            n: mongoose.trusted({ $sum: 1 }),
           },
         },
         {
@@ -149,8 +152,8 @@ export class TrackingTapsFailedTapsReader implements FailedTapsReader {
               shop_id: '$_id.shop_id',
               countries: '$_id.countries',
             },
-            failed: { $sum: '$n' },
-            codes: { $push: { code: '$_id.code', n: '$n' } },
+            failed: mongoose.trusted({ $sum: '$n' }),
+            codes: mongoose.trusted({ $push: { code: '$_id.code', n: '$n' } }),
           },
         },
         { $sort: { failed: -1 } },
@@ -209,7 +212,7 @@ export class TrackingTapsFailedTapsReader implements FailedTapsReader {
     const map = new Map<string, OfferName>();
     if (ids.length === 0) return map;
     const offers = (await this.offerModel
-      .find({ offer_id: { $in: ids } })
+      .find({ offer_id: mongoose.trusted({ $in: ids }) })
       .select('offer_id source offer_name offer_name_display')
       .lean()
       .exec()) as unknown as OfferName[];

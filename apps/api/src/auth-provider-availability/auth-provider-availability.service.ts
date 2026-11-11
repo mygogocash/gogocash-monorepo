@@ -6,7 +6,7 @@ import {
   OnApplicationBootstrap,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 
 import {
   type AuthPlatform,
@@ -175,7 +175,7 @@ export class AuthProviderAvailabilityService implements OnApplicationBootstrap {
         // `market: null` matches base rows, whose field predates markets and
         // is simply absent — Mongo equality on null covers both.
         filter: { platform, provider, market: marketCode ?? null },
-        update: {
+        update: mongoose.trusted({
           $set: {
             platform,
             provider,
@@ -184,7 +184,7 @@ export class AuthProviderAvailabilityService implements OnApplicationBootstrap {
             updated_at: updatedAt,
             updated_by: actorId,
           },
-        },
+        }),
         upsert: true,
       },
     }));

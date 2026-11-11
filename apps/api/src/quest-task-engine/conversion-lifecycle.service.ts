@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, Model } from 'mongoose';
+import mongoose, { ClientSession, Connection, Model } from 'mongoose';
 import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
@@ -545,7 +545,7 @@ export class QuestConversionLifecycleService {
         // conditional writers cannot both match the row they checked.
         const writeConditions = [
           ...backfillFields.map((field) => ({
-            [field]: { $exists: false },
+            [field]: mongoose.trusted({ $exists: false }),
           })),
           ...(storedGuard ? [storedGuard] : []),
         ];
@@ -1032,8 +1032,11 @@ export class QuestConversionLifecycleService {
         existing = (await this.conversionModel.findOne(
           {
             conversion_id: legacyConversionId,
-            provider_conversion_id: { $exists: false },
-            $or: [{ source: 'involve' }, { source: { $exists: false } }],
+            provider_conversion_id: mongoose.trusted({ $exists: false }),
+            $or: [
+              { source: 'involve' },
+              { source: mongoose.trusted({ $exists: false }) },
+            ],
           },
           null,
           { session },
@@ -1255,7 +1258,11 @@ export class QuestConversionLifecycleService {
                 _id: existing._id,
                 $or: [
                   { lifecycle_transition_version: 0 },
-                  { lifecycle_transition_version: { $exists: false } },
+                  {
+                    lifecycle_transition_version: mongoose.trusted({
+                      $exists: false,
+                    }),
+                  },
                 ],
               }),
           // #5185: the caller's guard is part of the compare-and-set too.

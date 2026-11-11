@@ -5,7 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
@@ -131,7 +131,7 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.snapshotModel
         .updateOne(
-          { _id: key, fetched_at: { $lt: fetchedAt } },
+          { _id: key, fetched_at: mongoose.trusted({ $lt: fetchedAt }) },
           {
             $set: {
               rates: cleaned,

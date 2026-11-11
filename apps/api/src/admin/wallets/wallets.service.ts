@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Connection, Model, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -213,8 +213,10 @@ export class WalletsService {
     if (search) {
       const escapedSearch = escapeRegexLiteral(search);
       filter.$or = [
-        { email: { $regex: escapedSearch, $options: 'i' } },
-        { username: { $regex: escapedSearch, $options: 'i' } },
+        { email: mongoose.trusted({ $regex: escapedSearch, $options: 'i' }) },
+        {
+          username: mongoose.trusted({ $regex: escapedSearch, $options: 'i' }),
+        },
       ];
     }
 
@@ -395,7 +397,11 @@ export class WalletsService {
         const updated = (await this.userModel
           .findOneAndUpdate(
             freeze
-              ? { _id: memberId, wallet_frozen: { $ne: true }, ...NOT_MERGED }
+              ? {
+                  _id: memberId,
+                  wallet_frozen: mongoose.trusted({ $ne: true }),
+                  ...NOT_MERGED,
+                }
               : { _id: memberId, wallet_frozen: true, ...NOT_MERGED },
             freeze
               ? {

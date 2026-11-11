@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { Connection, Model, Types } from 'mongoose';
+import mongoose, { Connection, Model, Types } from 'mongoose';
 import {
   parseIso2,
   type AdminV2LegalDocumentDefinition,
@@ -368,8 +368,8 @@ export class LegalDocumentService {
       .findOne({
         slug,
         version,
-        publication_status: { $in: PUBLIC_STATUSES },
-        effective_at: { $lte: now },
+        publication_status: mongoose.trusted({ $in: PUBLIC_STATUSES }),
+        effective_at: mongoose.trusted({ $lte: now }),
       })
       .lean();
     if (!row) throw new NotFoundException('Legal document version not found');
@@ -462,7 +462,10 @@ export class LegalDocumentService {
     this.assertSlug(slug);
     const definition = await this.assertActiveDefinition(slug);
     const source = await this.revisionModel
-      .findOne({ slug, publication_status: { $in: PUBLIC_STATUSES } })
+      .findOne({
+        slug,
+        publication_status: mongoose.trusted({ $in: PUBLIC_STATUSES }),
+      })
       .sort({ effective_at: -1, _id: -1 })
       .lean();
     if (!source)
@@ -687,7 +690,7 @@ export class LegalDocumentService {
               slug,
               version,
               publication_status: 'scheduled',
-              effective_at: { $gt: now },
+              effective_at: mongoose.trusted({ $gt: now }),
               revision: dto.expectedRevision,
             },
             {
@@ -785,7 +788,11 @@ export class LegalDocumentService {
   async availabilityReadiness(now = new Date()) {
     const revisions = await this.revisionModel
       .find(
-        { type: { $in: ['terms_of_service', 'privacy_notice'] } },
+        {
+          type: mongoose.trusted({
+            $in: ['terms_of_service', 'privacy_notice'],
+          }),
+        },
         // Readiness only needs these six fields. Without the projection every
         // revision's full `markdown` body is pulled over the wire on an
         // unauthenticated route.
@@ -817,9 +824,9 @@ export class LegalDocumentService {
     const current = await this.revisionModel
       .findOne({
         type: 'terms_of_service',
-        slug: { $not: LEGAL_MARKET_VARIANT_SLUG_PATTERN },
-        publication_status: { $in: PUBLIC_STATUSES },
-        effective_at: { $lte: now },
+        slug: mongoose.trusted({ $not: LEGAL_MARKET_VARIANT_SLUG_PATTERN }),
+        publication_status: mongoose.trusted({ $in: PUBLIC_STATUSES }),
+        effective_at: mongoose.trusted({ $lte: now }),
       })
       // TermsAcceptanceGuard calls this on most authenticated requests; the
       // markdown body can be 100+ KB and only these three fields are read.
@@ -989,8 +996,8 @@ export class LegalDocumentService {
     return this.revisionModel
       .findOne({
         slug,
-        publication_status: { $in: PUBLIC_STATUSES },
-        effective_at: { $lte: now },
+        publication_status: mongoose.trusted({ $in: PUBLIC_STATUSES }),
+        effective_at: mongoose.trusted({ $lte: now }),
       })
       .sort({ effective_at: -1, _id: -1 })
       .lean();

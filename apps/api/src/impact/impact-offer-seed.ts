@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { IMPACT_TRUSTED_TRACKING_HOSTS } from 'src/affiliate/tracking-link-authority';
 import {
   DEFAULT_SYSTEM_FEE_PERCENT,
@@ -246,7 +247,7 @@ export function impactSeedUpsert(
 } {
   return {
     filter: { source: 'impact', offer_id: offer.offer_id },
-    update: {
+    update: mongoose.trusted({
       $set: {
         source: 'impact',
         sync_mode: 'managed',
@@ -280,7 +281,7 @@ export function impactSeedUpsert(
           ? { commission_store: offer.commission_store }
           : {}),
       },
-    },
+    }),
   };
 }
 

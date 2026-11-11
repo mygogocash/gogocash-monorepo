@@ -7,7 +7,7 @@ import {
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { createHash, randomUUID } from 'node:crypto';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import mongoose, { ClientSession, Connection, Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { MediaFolder } from 'src/media/media-folders.config';
@@ -86,8 +86,8 @@ function errorMessage(error: unknown) {
 function expiredLeaseFilter(now: Date) {
   return {
     $or: [
-      { lease_expires_at: { $lte: now } },
-      { lease_expires_at: { $exists: false } },
+      { lease_expires_at: mongoose.trusted({ $lte: now }) },
+      { lease_expires_at: mongoose.trusted({ $exists: false }) },
     ],
   };
 }
@@ -196,13 +196,13 @@ export class PolicyMediaWriteService {
                   payload_hash: input.payloadHash,
                   attempt_token: attemptToken,
                   status: 'uploading',
-                  planned_assets: {
+                  planned_assets: mongoose.trusted({
                     $elemMatch: {
                       role: item.role,
                       upload_state: 'planned',
                       'asset.object_key': item.prepared.asset.object_key,
                     },
-                  },
+                  }),
                 },
                 {
                   $set: {
@@ -240,11 +240,11 @@ export class PolicyMediaWriteService {
                 payload_hash: input.payloadHash,
                 attempt_token: attemptToken,
                 status: 'uploading',
-                planned_assets: {
+                planned_assets: mongoose.trusted({
                   $not: {
                     $elemMatch: { upload_state: { $ne: 'confirmed' } },
                   },
-                },
+                }),
               },
               {
                 $set: {
@@ -271,7 +271,9 @@ export class PolicyMediaWriteService {
     const now = new Date();
     const rows = (await this.commandModel
       .find({
-        status: { $in: ['uploading', 'committing', 'compensating'] },
+        status: mongoose.trusted({
+          $in: ['uploading', 'committing', 'compensating'],
+        }),
         ...expiredLeaseFilter(now),
       })
       .limit(Math.min(Math.max(limit, 1), 100))
@@ -292,7 +294,11 @@ export class PolicyMediaWriteService {
                 ...(row.status === 'compensating'
                   ? row.compensation_token
                     ? { compensation_token: row.compensation_token }
-                    : { compensation_token: { $exists: false } }
+                    : {
+                        compensation_token: mongoose.trusted({
+                          $exists: false,
+                        }),
+                      }
                   : {}),
                 ...expiredLeaseFilter(now),
               },
@@ -525,7 +531,7 @@ export class PolicyMediaWriteService {
               request_key: input.requestKey,
               payload_hash: input.payloadHash,
               attempt_token: attemptToken,
-              status: { $in: ['uploading', 'committing'] },
+              status: mongoose.trusted({ $in: ['uploading', 'committing'] }),
             },
             {
               $set: {

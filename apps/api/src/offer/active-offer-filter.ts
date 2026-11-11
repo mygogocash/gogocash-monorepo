@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   CASHBACK_ALLOWED_CLAUSE,
   isCashbackAllowedOffer,
@@ -31,9 +32,13 @@ import type { OfferStatus, PartnerAvailability } from './schemas/offer.schema';
  * them is out of scope here.
  */
 export const ACTIVE_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] as OfferStatus[] },
-  partner_availability: { $ne: 'unavailable' as PartnerAvailability },
+  disabled: mongoose.trusted({ $ne: true }),
+  status: mongoose.trusted({
+    $nin: ['pending_review', 'rejected'] as OfferStatus[],
+  }),
+  partner_availability: mongoose.trusted({
+    $ne: 'unavailable' as PartnerAvailability,
+  }),
   // #2874: the partner does not allow cashback on this programme.
   ...CASHBACK_ALLOWED_CLAUSE,
 };

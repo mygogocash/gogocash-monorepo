@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 /**
  * Anchored ledger identity prefix for task_v2 awards.
@@ -22,15 +22,15 @@ export function questTaskV2LedgerKeyPrefixRange(questId: string): {
   $lt: string;
 } {
   const prefix = questTaskV2LedgerKeyPrefix(questId);
-  return {
+  return mongoose.trusted({
     $gte: prefix,
     $lt: `${prefix}\uffff`,
-  };
+  });
 }
 
 /** Net signed points: add contributes +, remove contributes −. */
 export function questTaskV2NetPointExpression() {
-  return {
+  return mongoose.trusted({
     $cond: [
       { $eq: ['$type', 'add'] },
       '$point',
@@ -38,7 +38,7 @@ export function questTaskV2NetPointExpression() {
         $cond: [{ $eq: ['$type', 'remove'] }, { $multiply: ['$point', -1] }, 0],
       },
     ],
-  };
+  });
 }
 
 export function buildTaskV2QuestRankPipeline(
@@ -47,7 +47,7 @@ export function buildTaskV2QuestRankPipeline(
 ): Record<string, unknown>[] {
   const match: Record<string, unknown> = {
     idempotency_key: questTaskV2LedgerKeyPrefixRange(questId),
-    type: { $in: ['add', 'remove'] },
+    type: mongoose.trusted({ $in: ['add', 'remove'] }),
   };
   if (userId) {
     match.user_id = new Types.ObjectId(userId);
@@ -58,12 +58,12 @@ export function buildTaskV2QuestRankPipeline(
     {
       $group: {
         _id: '$user_id',
-        point: { $sum: questTaskV2NetPointExpression() },
+        point: mongoose.trusted({ $sum: questTaskV2NetPointExpression() }),
         // #4940: the part of `point` a Friend referral task earned (its
         // `:referrer:` keys, GoGoPass boost included). The app's My Rank card
         // shows `point` minus these columns as spending, so a referral-only
         // score left at 0 here read as money the member spent.
-        extra_point_referral: {
+        extra_point_referral: mongoose.trusted({
           $sum: {
             $cond: [
               {
@@ -73,10 +73,10 @@ export function buildTaskV2QuestRankPipeline(
               0,
             ],
           },
-        },
+        }),
       },
     },
-    { $match: { point: { $gt: 0 } } },
+    { $match: { point: mongoose.trusted({ $gt: 0 }) } },
     {
       $lookup: {
         from: 'users',
@@ -93,12 +93,12 @@ export function buildTaskV2QuestRankPipeline(
         username: '$user.username',
         email: '$user.email',
         point: 1,
-        conversion: { $literal: [] },
-        unique_merchants: { $literal: [] },
-        extra_point_received: { $literal: 0 },
+        conversion: mongoose.trusted({ $literal: [] }),
+        unique_merchants: mongoose.trusted({ $literal: [] }),
+        extra_point_received: mongoose.trusted({ $literal: 0 }),
         extra_point_referral: 1,
-        point_social_reward: { $literal: 0 },
-        bonus_over_300_received: { $literal: 0 },
+        point_social_reward: mongoose.trusted({ $literal: 0 }),
+        bonus_over_300_received: mongoose.trusted({ $literal: 0 }),
       },
     },
     { $sort: { point: -1, _id: 1 } },

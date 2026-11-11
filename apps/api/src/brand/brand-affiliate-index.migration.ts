@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 /**
  * Controlled index migration for Brand-owned affiliate routing.
  *
@@ -128,10 +129,10 @@ async function uniqueConflicts(
       {
         $group: {
           _id: Object.fromEntries(fields.map((field) => [field, `$${field}`])),
-          ids: { $addToSet: '$_id' },
+          ids: mongoose.trusted({ $addToSet: '$_id' }),
         },
       },
-      { $match: { 'ids.1': { $exists: true } } },
+      { $match: { 'ids.1': mongoose.trusted({ $exists: true }) } },
       { $sort: { _id: 1 } },
     ])
     .toArray();

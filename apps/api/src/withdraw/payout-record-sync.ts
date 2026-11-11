@@ -14,6 +14,7 @@
  * partner has not turned down. While any such row exists, parity reads
  * 'blocked'.
  */
+import mongoose from 'mongoose';
 import { isRejectedConversionStatus } from 'src/common/conversion-status';
 import {
   DecimalSum,
@@ -107,7 +108,7 @@ async function eachPage(
       .find(
         after === undefined
           ? filter
-          : { $and: [filter, { _id: { $gt: after } }] },
+          : { $and: [filter, { _id: mongoose.trusted({ $gt: after }) }] },
         {
           ...(projection ? { projection } : {}),
           sort: { _id: 1 },

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import mongoose from 'mongoose';
 
 /**
  * The index `GET /admin/referral-funnel/journeys` reads (#5359).
@@ -69,9 +70,9 @@ export function inviteCodeJourneyVisitFilter(
   converted_at: { $gte: Date; $exists: true };
 } {
   return {
-    referral_code: { $in: [...values] },
-    converted_user_id: { $ne: null },
-    converted_at: { $gte: since, $exists: true },
+    referral_code: mongoose.trusted({ $in: [...values] }),
+    converted_user_id: mongoose.trusted({ $ne: null }),
+    converted_at: mongoose.trusted({ $gte: since, $exists: true }),
   };
 }
 

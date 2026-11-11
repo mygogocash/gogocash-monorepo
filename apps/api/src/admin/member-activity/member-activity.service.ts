@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types, type PipelineStage } from 'mongoose';
+import mongoose, { Model, Types, type PipelineStage } from 'mongoose';
 import type {
   AdminV2MemberMessagesQuery,
   AdminV2MemberMessagesResponse,
@@ -181,7 +181,7 @@ const EVENT_SPECS: readonly EventSpec[] = [
     source: 'conversion',
     timeField: 'datetime_conversion',
     where: {
-      offer_name: { $ne: REFERRAL_BONUS_OFFER_NAME },
+      offer_name: mongoose.trusted({ $ne: REFERRAL_BONUS_OFFER_NAME }),
       $or: [
         { offer_name: QUEST_REWARD_OFFER_NAME },
         { quest_synthetic_reward: true },
@@ -521,11 +521,11 @@ export class MemberActivityService {
     ];
     if (Object.keys(spec.where).length) clauses.push(spec.where);
     clauses.push({
-      [spec.timeField]: {
+      [spec.timeField]: mongoose.trusted({
         $type: 'date',
         ...(range.start ? { $gte: range.start } : {}),
         ...(range.endExclusive ? { $lt: range.endExclusive } : {}),
-      },
+      }),
     });
 
     if (search && !spec.title.toLowerCase().includes(search.toLowerCase())) {
@@ -535,7 +535,9 @@ export class MemberActivityService {
       }
       const pattern = escapeRegexLiteral(search);
       for (const field of spec.searchFields) {
-        anyOf.push({ [field]: { $regex: pattern, $options: 'i' } });
+        anyOf.push({
+          [field]: mongoose.trusted({ $regex: pattern, $options: 'i' }),
+        });
       }
       if (!anyOf.length) return null;
       clauses.push({ $or: anyOf });

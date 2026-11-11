@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   BadRequestException,
   Inject,
@@ -358,11 +359,11 @@ function ledgerUpdate(event: ResendDeliveryEvent): {
   for (const [field, value] of details) {
     if (value) $set[`provider_outcome.${field}`] = value;
   }
-  return {
+  return mongoose.trusted({
     $min: {
       [`provider_outcome.${RESEND_OUTCOME_FIELDS[event.type]}`]:
         event.occurredAt,
     },
     ...(Object.keys($set).length > 0 ? { $set } : {}),
-  };
+  });
 }

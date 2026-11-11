@@ -26,7 +26,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
 import { Offer } from '../offer/schemas/offer.schema';
-import { isValidObjectId, Model, Types } from 'mongoose';
+import mongoose, { isValidObjectId, Model, Types } from 'mongoose';
 import type { Collection } from 'mongoose';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { requireObjectId } from 'src/common/mongo-query';
@@ -843,8 +843,8 @@ export class InvolveService implements OnModuleInit {
         const duplicates = await this.deeplinkModel.aggregate([
           {
             $match: {
-              destination_hash: { $type: 'string' },
-              source: { $type: 'string' },
+              destination_hash: mongoose.trusted({ $type: 'string' }),
+              source: mongoose.trusted({ $type: 'string' }),
             },
           },
           {
@@ -856,10 +856,10 @@ export class InvolveService implements OnModuleInit {
                 merchant_id: '$merchant_id',
                 destination_hash: '$destination_hash',
               },
-              count: { $sum: 1 },
+              count: mongoose.trusted({ $sum: 1 }),
             },
           },
-          { $match: { count: { $gt: 1 } } },
+          { $match: { count: mongoose.trusted({ $gt: 1 }) } },
           { $limit: 1 },
         ]);
         if (duplicates.length > 0) {
@@ -1290,9 +1290,9 @@ export class InvolveService implements OnModuleInit {
         {
           offer_id: offerId,
           source: AFFILIATE_SOURCE,
-          disabled: { $ne: true },
-          status: { $nin: ['pending_review', 'rejected'] },
-          partner_availability: { $ne: 'unavailable' },
+          disabled: mongoose.trusted({ $ne: true }),
+          status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
+          partner_availability: mongoose.trusted({ $ne: 'unavailable' }),
           // #2874: never register a cashback click the partner forbids.
           ...CASHBACK_ALLOWED_CLAUSE,
         },
@@ -1330,8 +1330,8 @@ export class InvolveService implements OnModuleInit {
           active: true,
           $or: [
             { periodEnd: null },
-            { periodEnd: { $exists: false } },
-            { periodEnd: { $gte: now } },
+            { periodEnd: mongoose.trusted({ $exists: false }) },
+            { periodEnd: mongoose.trusted({ $gte: now }) },
           ],
         },
         'trackingLink shopName',
@@ -1433,7 +1433,7 @@ export class InvolveService implements OnModuleInit {
           offer_id: offerId,
           source: 'manual',
           status: 'approved',
-          disabled: { $ne: true },
+          disabled: mongoose.trusted({ $ne: true }),
           // #2874: a manual link flagged as not allowed for cashback.
           ...CASHBACK_ALLOWED_CLAUSE,
         },
@@ -1656,10 +1656,10 @@ export class InvolveService implements OnModuleInit {
     cached: DeeplinkCacheRow,
     set?: Record<string, unknown>,
   ): Promise<DeeplinkCacheRow> {
-    const update = {
+    const update = mongoose.trusted({
       ...(set ? { $set: set } : {}),
       $push: { click_date: new Date() },
-    };
+    });
     const updated = (await this.deeplinkModel.findOneAndUpdate(
       this.destinationHashFilter(identity),
       update,
@@ -1678,7 +1678,10 @@ export class InvolveService implements OnModuleInit {
   private async recordLegacyTap(legacy: DeeplinkCacheRow): Promise<void> {
     try {
       await this.deeplinkModel.updateOne(
-        { _id: legacy._id, destination_hash: { $exists: false } },
+        {
+          _id: legacy._id,
+          destination_hash: mongoose.trusted({ $exists: false }),
+        },
         { $push: { click_date: new Date() } },
       );
     } catch (error) {
@@ -1715,15 +1718,18 @@ export class InvolveService implements OnModuleInit {
       user_id: identity.user_id,
       offer_id: identity.offer_id,
       merchant_id: identity.merchant_id,
-      destination_hash: { $exists: false },
+      destination_hash: mongoose.trusted({ $exists: false }),
       $and: [
         {
-          $or: [{ source: AFFILIATE_SOURCE }, { source: { $exists: false } }],
+          $or: [
+            { source: AFFILIATE_SOURCE },
+            { source: mongoose.trusted({ $exists: false }) },
+          ],
         },
         {
           $or: [
             { destination_url: '' },
-            { destination_url: { $exists: false } },
+            { destination_url: mongoose.trusted({ $exists: false }) },
           ],
         },
       ],
@@ -1907,8 +1913,8 @@ export class InvolveService implements OnModuleInit {
       {
         _id: reservationId(identity),
         status: 'reserved',
-        lease_expires_at: { $lte: now },
-        provider_started_at: { $exists: false },
+        lease_expires_at: mongoose.trusted({ $lte: now }),
+        provider_started_at: mongoose.trusted({ $exists: false }),
       },
       {
         $set: {
@@ -1937,7 +1943,7 @@ export class InvolveService implements OnModuleInit {
       {
         _id: reservationId(identity),
         status: 'pre_mint_failed',
-        provider_started_at: { $exists: false },
+        provider_started_at: mongoose.trusted({ $exists: false }),
       },
       {
         $set: {
@@ -1973,7 +1979,7 @@ export class InvolveService implements OnModuleInit {
         status: 'reserved',
         owner_token: ownerToken,
         attempt_token: attemptToken,
-        provider_started_at: { $exists: false },
+        provider_started_at: mongoose.trusted({ $exists: false }),
       },
       {
         $set: {
@@ -2002,8 +2008,8 @@ export class InvolveService implements OnModuleInit {
         status: 'reserved',
         owner_token: ownerToken,
         attempt_token: attemptToken,
-        lease_expires_at: { $gt: now },
-        provider_started_at: { $exists: false },
+        lease_expires_at: mongoose.trusted({ $gt: now }),
+        provider_started_at: mongoose.trusted({ $exists: false }),
       },
       {
         $set: {
@@ -2123,7 +2129,7 @@ export class InvolveService implements OnModuleInit {
       {
         _id: reservationId(identity),
         status: 'provider_rejected',
-        lease_expires_at: { $lte: now },
+        lease_expires_at: mongoose.trusted({ $lte: now }),
       },
       {
         $set: {
@@ -2172,9 +2178,9 @@ export class InvolveService implements OnModuleInit {
       {
         _id: reservationId(identity),
         status: 'provider_started',
-        lease_expires_at: { $lte: stuckCutoff },
-        tracked_deeplink: { $exists: false },
-        provider_status_code: { $exists: false },
+        lease_expires_at: mongoose.trusted({ $lte: stuckCutoff }),
+        tracked_deeplink: mongoose.trusted({ $exists: false }),
+        provider_status_code: mongoose.trusted({ $exists: false }),
       },
       {
         $set: {
@@ -2220,7 +2226,7 @@ export class InvolveService implements OnModuleInit {
             status: 'provider_started',
             owner_token: ownerToken,
             attempt_token: attemptToken,
-            lease_expires_at: { $gt: now },
+            lease_expires_at: mongoose.trusted({ $gt: now }),
           },
           {
             $set: {
@@ -2293,7 +2299,7 @@ export class InvolveService implements OnModuleInit {
     );
     const durableReservation = await this.mintReservationCollection().findOne({
       _id: reservationId(identity),
-      status: { $in: ['provider_succeeded', 'committed'] },
+      status: mongoose.trusted({ $in: ['provider_succeeded', 'committed'] }),
       tracked_deeplink: trackedDeeplink,
       ...(fence
         ? {
@@ -2367,7 +2373,9 @@ export class InvolveService implements OnModuleInit {
       result = await this.mintReservationCollection().updateOne(
         {
           _id: reservationId(identity),
-          status: { $in: ['provider_succeeded', 'committed'] },
+          status: mongoose.trusted({
+            $in: ['provider_succeeded', 'committed'],
+          }),
           tracked_deeplink: trackedDeeplink,
         },
         {
@@ -2496,7 +2504,7 @@ export class InvolveService implements OnModuleInit {
       .updateOne(
         {
           _id: offerObjectId,
-          tracking_liveness_skip_auto_hide: { $ne: true },
+          tracking_liveness_skip_auto_hide: mongoose.trusted({ $ne: true }),
           ...ACTIVE_OFFER_FILTER,
         },
         {
@@ -2522,8 +2530,8 @@ export class InvolveService implements OnModuleInit {
           .updateOne(
             {
               _id: offerObjectId,
-              tracking_liveness_skip_auto_hide: { $ne: true },
-              partner_availability: { $ne: 'unavailable' },
+              tracking_liveness_skip_auto_hide: mongoose.trusted({ $ne: true }),
+              partner_availability: mongoose.trusted({ $ne: 'unavailable' }),
             },
             {
               $set: {
@@ -2569,7 +2577,7 @@ export class InvolveService implements OnModuleInit {
       .updateOne(
         {
           _id: offerObjectId,
-          tracking_liveness_skip_auto_hide: { $ne: true },
+          tracking_liveness_skip_auto_hide: mongoose.trusted({ $ne: true }),
         },
         { $set: unavailableAffiliateSyncPatch(now) },
       )
@@ -2605,9 +2613,9 @@ export class InvolveService implements OnModuleInit {
       .findOne(
         {
           offer_id: identity.offer_id,
-          source: { $in: ['involve', null] },
-          disabled: { $ne: true },
-          status: { $nin: ['pending_review', 'rejected'] },
+          source: mongoose.trusted({ $in: ['involve', null] }),
+          disabled: mongoose.trusted({ $ne: true }),
+          status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
           // #2874: a programme the partner forbids cashback on falls through
           // to the "not available" refusal below, like a disabled row.
           ...CASHBACK_ALLOWED_CLAUSE,
@@ -2637,7 +2645,7 @@ export class InvolveService implements OnModuleInit {
         .findOne(
           {
             offer_id: identity.offer_id,
-            source: { $in: ['involve', null] },
+            source: mongoose.trusted({ $in: ['involve', null] }),
           },
           '_id',
         )
@@ -3741,12 +3749,15 @@ export class InvolveService implements OnModuleInit {
 
     // Insert-only: `$set` is folded into `$setOnInsert`, so an upsert that
     // matches a row created since the lookup above changes nothing on it.
-    const insertOnly = {
+    const insertOnly = mongoose.trusted({
       $setOnInsert: { ...update.$setOnInsert, ...update.$set },
-    };
+    });
     const insert = (session?: import('mongoose').ClientSession) =>
       this.offerModel.updateOne(
-        { source: { $in: ['involve', null] }, offer_id: offerId },
+        {
+          source: mongoose.trusted({ $in: ['involve', null] }),
+          offer_id: offerId,
+        },
         insertOnly,
         { upsert: true, ...(session ? { session } : {}) },
       );
@@ -3788,7 +3799,7 @@ export class InvolveService implements OnModuleInit {
     const row = await this.offerModel
       .findOne(
         {
-          source: { $in: ['involve', null] },
+          source: mongoose.trusted({ $in: ['involve', null] }),
           $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
         },
         {
@@ -4037,9 +4048,9 @@ export class InvolveService implements OnModuleInit {
 
     const catalog = await this.offerModel
       .find({
-        source: { $in: ['involve', null] },
-        disabled: { $ne: true },
-        status: { $nin: ['pending_review', 'rejected'] },
+        source: mongoose.trusted({ $in: ['involve', null] }),
+        disabled: mongoose.trusted({ $ne: true }),
+        status: mongoose.trusted({ $nin: ['pending_review', 'rejected'] }),
       })
       .select(
         'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id partner_availability',
@@ -4107,7 +4118,7 @@ export class InvolveService implements OnModuleInit {
       if (claimedFeedOfferIds.has(offerId)) {
         // Brand already exists; refresh commercial fields on that card only.
         const claimedFilter: Record<string, unknown> = {
-          source: { $in: ['involve', null] },
+          source: mongoose.trusted({ $in: ['involve', null] }),
           $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
         };
         const claimedQuery = this.offerModel
@@ -4164,7 +4175,7 @@ export class InvolveService implements OnModuleInit {
       // exactly as before. A skipped insert still refreshes a stored row.
       const intake = involveProgrammeIntake(mapped);
       const refreshFilter: Record<string, unknown> = {
-        source: { $in: ['involve', null] },
+        source: mongoose.trusted({ $in: ['involve', null] }),
         offer_id: offerId,
       };
       const refreshQuery = this.offerModel
@@ -4292,8 +4303,8 @@ export class InvolveService implements OnModuleInit {
     if (!isTrackingLivenessProbesEnabled()) return;
     const rows = await this.offerModel
       .find({
-        source: { $in: ['involve', null] },
-        tracking_link: { $type: 'string' },
+        source: mongoose.trusted({ $in: ['involve', null] }),
+        tracking_link: mongoose.trusted({ $type: 'string' }),
         ...ACTIVE_OFFER_FILTER,
       })
       .select('_id offer_id offer_name offer_name_display tracking_link')
@@ -4364,8 +4375,8 @@ export class InvolveService implements OnModuleInit {
 
   async checkOfferDuplicate() {
     const duplicateOffers = await this.offerModel.aggregate([
-      { $group: { _id: '$offer_id', count: { $sum: 1 } } },
-      { $match: { count: { $gt: 1 } } },
+      { $group: { _id: '$offer_id', count: mongoose.trusted({ $sum: 1 }) } },
+      { $match: { count: mongoose.trusted({ $gt: 1 }) } },
       { $sort: { count: -1 } },
     ]);
     return duplicateOffers;
@@ -4681,7 +4692,7 @@ export class InvolveService implements OnModuleInit {
           // totals AND rendered to the member with a "Paid" label while
           // contributing 0 to their balance. Also closes the casing gap.
           $addFields: {
-            conversion_status: {
+            conversion_status: mongoose.trusted({
               $let: {
                 vars: {
                   // Missing status stays EMPTY, never 'pending'. This is a read
@@ -4708,7 +4719,7 @@ export class InvolveService implements OnModuleInit {
                   ],
                 },
               },
-            },
+            }),
           },
         },
         {
@@ -4774,12 +4785,12 @@ export class InvolveService implements OnModuleInit {
             offer_id: 1,
             offer_name: 1,
             // #3131 — the admin display name, for the shop in the notice.
-            offer_name_display: {
+            offer_name_display: mongoose.trusted({
               $ifNull: [
                 '$offer.offer_name_display',
                 { $ifNull: ['$offer.offer_name', null] },
               ],
-            },
+            }),
             payout: 1,
             sale_amount: 1,
             add_point: 1,

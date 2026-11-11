@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
-import { Model, Types, isValidObjectId } from 'mongoose';
+import mongoose, { Model, Types, isValidObjectId } from 'mongoose';
 
 import { PointService } from 'src/point/point.service';
 
@@ -372,7 +372,7 @@ export class RewardedAdsService {
         {
           permit_id: permit.permit_id,
           status: 'issued',
-          expires_at: { $gt: now },
+          expires_at: mongoose.trusted({ $gt: now }),
         },
         {
           $set: {
@@ -457,7 +457,7 @@ export class RewardedAdsService {
           {
             permit_id: permit.permit_id,
             status: 'issued',
-            expires_at: { $gt: now },
+            expires_at: mongoose.trusted({ $gt: now }),
           },
           {
             $set: {
@@ -585,7 +585,7 @@ export class RewardedAdsService {
       .findOne({
         user_id: userId,
         status: 'issued',
-        expires_at: { $gt: now },
+        expires_at: mongoose.trusted({ $gt: now }),
       })
       .exec();
   }
@@ -599,7 +599,11 @@ export class RewardedAdsService {
 
   private expireStaleIssuedPermits(userId: Types.ObjectId, now: Date) {
     return this.permitModel.updateMany(
-      { user_id: userId, status: 'issued', expires_at: { $lte: now } },
+      {
+        user_id: userId,
+        status: 'issued',
+        expires_at: mongoose.trusted({ $lte: now }),
+      },
       { $set: { status: 'expired' } },
     );
   }

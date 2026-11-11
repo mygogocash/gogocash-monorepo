@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
+import mongoose, { isValidObjectId, Model, Types } from 'mongoose';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -231,14 +231,17 @@ export class ShopLinksService {
       assertInScope([country], access.countrySet);
       base.country = country;
     } else if (!isHqCountrySet(access.countrySet)) {
-      base.country = { $in: [...access.countrySet] };
+      base.country = mongoose.trusted({ $in: [...access.countrySet] });
     }
     if (query.enabled) base.enabled = query.enabled === 'true';
 
     const filter: Record<string, unknown> = { ...base };
     const search = query.search?.trim();
     if (search) {
-      filter.shop_name = { $regex: escapeRegexLiteral(search), $options: 'i' };
+      filter.shop_name = mongoose.trusted({
+        $regex: escapeRegexLiteral(search),
+        $options: 'i',
+      });
     }
 
     const page = positiveInt(query.page, 1, 100_000);
@@ -288,7 +291,10 @@ export class ShopLinksService {
     const site = marketplaceHost(query.marketplace, country);
     if (!site) return { data: [] };
     const offers = (await this.offerModel
-      .find({ merchant_domains: { $exists: true, $ne: [] } }, PROGRAMME_FIELDS)
+      .find(
+        { merchant_domains: mongoose.trusted({ $exists: true, $ne: [] }) },
+        PROGRAMME_FIELDS,
+      )
       .lean()) as unknown as StoredProgramme[];
     const data = offers
       .filter((o) => programmeCoversShop(o, country, site).ok)
@@ -531,7 +537,7 @@ export class ShopLinksService {
     const unique = [...new Set(ids.map(String))];
     if (!unique.length) return new Map();
     const offers = (await this.offerModel
-      .find({ _id: { $in: unique } }, PROGRAMME_FIELDS)
+      .find({ _id: mongoose.trusted({ $in: unique }) }, PROGRAMME_FIELDS)
       .lean()) as unknown as StoredProgramme[];
     return new Map(offers.map((o) => [String(o._id), o]));
   }

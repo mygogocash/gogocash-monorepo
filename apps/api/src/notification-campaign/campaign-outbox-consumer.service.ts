@@ -8,7 +8,7 @@ import {
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
@@ -223,11 +223,17 @@ export class CampaignOutboxConsumerService {
     const leased = await this.outboxModel.findOneAndUpdate(
       {
         $or: [
-          { status: 'retryable', available_at: { $lte: now } },
+          {
+            status: 'retryable',
+            available_at: mongoose.trusted({ $lte: now }),
+          },
           // A row whose lease expired: the previous drain died mid-batch. Safe
           // to re-lease because the recipient claim is per (campaign, member)
           // and is never released, so the replay re-sends nothing.
-          { status: 'leased', lease_expires_at: { $lte: now } },
+          {
+            status: 'leased',
+            lease_expires_at: mongoose.trusted({ $lte: now }),
+          },
         ],
       },
       {
@@ -421,7 +427,7 @@ export class CampaignOutboxConsumerService {
     );
     const cursor =
       cursorAfter && Types.ObjectId.isValid(cursorAfter)
-        ? { _id: { $gt: new Types.ObjectId(cursorAfter) } }
+        ? { _id: mongoose.trusted({ $gt: new Types.ObjectId(cursorAfter) }) }
         : {};
 
     const rows = (await this.userModel
@@ -657,7 +663,7 @@ export class CampaignOutboxConsumerService {
 
     const optOut = promoUpdatesConsentMode() === 'opt_out';
     const ids = (await this.preferenceModel.collection.distinct('user_id', {
-      user_id: { $in: [...chunk] },
+      user_id: mongoose.trusted({ $in: [...chunk] }),
       marketing_in_app_enabled: optOut ? false : true,
     })) as unknown as Types.ObjectId[];
     const matched = new Set((ids ?? []).map((id) => String(id)));
@@ -670,7 +676,7 @@ export class CampaignOutboxConsumerService {
     field: 'push_enabled' | 'email_enabled',
   ): Promise<Set<string>> {
     const ids = (await this.preferenceModel.distinct('user_id', {
-      user_id: { $in: [...chunk] },
+      user_id: mongoose.trusted({ $in: [...chunk] }),
       [field]: true,
     })) as unknown as Types.ObjectId[];
     return new Set((ids ?? []).map((id) => String(id)));
@@ -683,9 +689,9 @@ export class CampaignOutboxConsumerService {
     if (optedIn.size === 0) return new Map();
     const rows = (await this.userModel
       .find({
-        _id: {
+        _id: mongoose.trusted({
           $in: [...chunk].filter((id) => optedIn.has(String(id))),
-        },
+        }),
         ...emailDeliverableUserMatch(),
       })
       .select({ email: 1, locale: 1 })
@@ -878,7 +884,9 @@ export class CampaignOutboxConsumerService {
   private async pruneCompleted(): Promise<void> {
     await this.outboxModel.deleteMany({
       status: 'completed',
-      completed_at: { $lte: new Date(Date.now() - RETENTION_MS) },
+      completed_at: mongoose.trusted({
+        $lte: new Date(Date.now() - RETENTION_MS),
+      }),
     });
   }
 }

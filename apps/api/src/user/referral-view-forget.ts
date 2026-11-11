@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { resolveReferralViewId } from './referral-view-id';
 
 /*
@@ -44,7 +45,10 @@ function viewIdFor(consentId?: string | null): string {
 }
 
 function anonymousRowsOf(viewId: string): Record<string, unknown> {
-  return { converted_user_id: { $exists: false }, view_id: viewId };
+  return {
+    converted_user_id: mongoose.trusted({ $exists: false }),
+    view_id: viewId,
+  };
 }
 
 /**

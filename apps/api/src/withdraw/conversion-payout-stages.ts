@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import type { PipelineStage } from 'mongoose';
 
 import {
@@ -66,7 +67,7 @@ export function buildConversionPayoutStages(args: {
   upsizeEnforceFrom?: Date | null;
 }): PipelineStage.AddFields[] {
   // Steps 2-4: what a purchase pays, on its saved terms or the live ones.
-  const purchasePayout: Record<string, unknown> = {
+  const purchasePayout: Record<string, unknown> = mongoose.trusted({
     $cond: [
       { $isNumber: '$terms_fee_percent' },
       purchaseTermsPayoutExpression(args.feeMaxCap),
@@ -105,7 +106,7 @@ export function buildConversionPayoutStages(args: {
         },
       },
     ],
-  };
+  });
   // Step 5 (#3106): read on every build, so a Railway change applies.
   const lockOn = isCashbackLockEnabled();
   return [
@@ -123,7 +124,7 @@ export function buildConversionPayoutStages(args: {
     },
     {
       $addFields: {
-        payoutNew: {
+        payoutNew: mongoose.trusted({
           $cond: [
             // Must mirror isFeeExemptConversion, or the number a member
             // reads differs from the balance they can actually withdraw.
@@ -136,7 +137,7 @@ export function buildConversionPayoutStages(args: {
             '$payout',
             lockOn ? lockedCashbackExpression(purchasePayout) : purchasePayout,
           ],
-        },
+        }),
       },
     },
   ];
@@ -156,16 +157,16 @@ export function purchaseTermsPayoutExpression(
   return cutMoney2Expression({
     $let: {
       vars: {
-        payoutAfterFee: {
+        payoutAfterFee: mongoose.trusted({
           $subtract: [
             '$payout',
             {
               $divide: [{ $multiply: ['$payout', '$terms_fee_percent'] }, 100],
             },
           ],
-        },
+        }),
       },
-      in: {
+      in: mongoose.trusted({
         $cond: [
           { $isNumber: '$terms_max_cap' },
           {
@@ -190,7 +191,7 @@ export function purchaseTermsPayoutExpression(
           },
           '$$payoutAfterFee',
         ],
-      },
+      }),
     },
   });
 }
@@ -203,7 +204,7 @@ export function purchaseTermsPayoutExpression(
 function lockedCashbackExpression(
   otherwise: Record<string, unknown>,
 ): Record<string, unknown> {
-  return {
+  return mongoose.trusted({
     $cond: [
       {
         $and: [
@@ -214,5 +215,5 @@ function lockedCashbackExpression(
       '$locked_cashback',
       otherwise,
     ],
-  };
+  });
 }

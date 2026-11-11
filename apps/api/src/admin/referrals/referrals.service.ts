@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import mongoose, { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
   ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
@@ -25,6 +25,7 @@ import {
   mongoCaseInsensitiveRegex,
   requireObjectId,
   requireOneOf,
+  trustMongoOperators,
 } from 'src/common/mongo-query';
 import { bangkokDayRange, isCalendarDay } from 'src/common/bangkok-calendar';
 import { User } from 'src/user/schemas/user.schema';
@@ -286,8 +287,9 @@ function percentOf(part: number, whole: number): number | null {
 function paidOrMintedWithin(
   range: Record<string, unknown>,
 ): Record<string, unknown> {
+  const window = trustMongoOperators(range);
   return {
-    $or: [{ paid_at: range }, { paid_at: null, createdAt: range }],
+    $or: [{ paid_at: window }, { paid_at: null, createdAt: window }],
   };
 }
 
@@ -616,7 +618,9 @@ export class ReferralsService {
        * a referral debt at all.
        */
       this.conversionModel
-        .find({ referral_bonus_dispatch_status: { $exists: true } })
+        .find({
+          referral_bonus_dispatch_status: mongoose.trusted({ $exists: true }),
+        })
         .select(
           'conversion_id user_id payout datetime_conversion ' +
             'referral_bonus_dispatch_status referral_bonus_dispatch_outcome ' +
@@ -692,7 +696,7 @@ export class ReferralsService {
     ];
     const friends = friendIds.length
       ? await this.userModel
-          .find({ _id: { $in: friendIds } })
+          .find({ _id: mongoose.trusted({ $in: friendIds }) })
           .select('username referred_by')
           .lean()
           .exec()
@@ -712,7 +716,7 @@ export class ReferralsService {
     ];
     const inviters = inviterIds.length
       ? await this.userModel
-          .find({ _id: { $in: inviterIds } })
+          .find({ _id: mongoose.trusted({ $in: inviterIds }) })
           .select('username')
           .lean()
           .exec()
@@ -811,16 +815,19 @@ export class ReferralsService {
       window.range === 'all'
         ? {}
         : {
-            day: {
+            day: mongoose.trusted({
               $gte: bangkokDayKey(window.current.from),
               $lte: bangkokDayKey(window.current.to),
-            },
+            }),
           };
     const openedWindow =
       window.range === 'all'
         ? {}
         : {
-            createdAt: { $gte: window.current.from, $lte: window.current.to },
+            createdAt: mongoose.trusted({
+              $gte: window.current.from,
+              $lte: window.current.to,
+            }),
           };
 
     const [tally, deadLinks, holdingRows] = await Promise.all([
@@ -829,7 +836,7 @@ export class ReferralsService {
         {
           $group: {
             _id: { device: '$device', step: '$step' },
-            count: { $sum: '$count' },
+            count: mongoose.trusted({ $sum: '$count' }),
           },
         },
         {
@@ -846,13 +853,17 @@ export class ReferralsService {
         {
           $group: {
             _id: '$referral_code',
-            opened: { $sum: 1 },
-            shown: { $sum: { $cond: ['$resolved', 1, 0] } },
+            opened: mongoose.trusted({ $sum: 1 }),
+            shown: mongoose.trusted({ $sum: { $cond: ['$resolved', 1, 0] } }),
           },
         },
         // A single miss on a busy code is noise, not a dead link. The floor
         // keeps the panel to codes worth acting on.
-        { $match: { opened: { $gte: REFERRAL_DEAD_LINK_MIN_OPENS } } },
+        {
+          $match: {
+            opened: mongoose.trusted({ $gte: REFERRAL_DEAD_LINK_MIN_OPENS }),
+          },
+        },
         { $project: { _id: 0, opened: 1, referralCode: '$_id', shown: 1 } },
         { $limit: REFERRAL_DEAD_LINK_LIMIT },
       ]),
@@ -862,12 +873,16 @@ export class ReferralsService {
       }>([
         // Only rows that are still a stranger's. A converted row has no expiry
         // and is no longer what the retention promise is about.
-        { $match: { expires_at: { $exists: true, $ne: null } } },
+        {
+          $match: {
+            expires_at: mongoose.trusted({ $exists: true, $ne: null }),
+          },
+        },
         {
           $group: {
             _id: null,
-            nextDeletion: { $min: '$expires_at' },
-            visitors: { $sum: 1 },
+            nextDeletion: mongoose.trusted({ $min: '$expires_at' }),
+            visitors: mongoose.trusted({ $sum: 1 }),
           },
         },
       ]),
@@ -937,7 +952,7 @@ export class ReferralsService {
      * unaffected and an HQ admin is narrowed, never widened.
      */
     const filter: Record<string, any> = {
-      referred_by: { $exists: true, $nin: [null, ''] },
+      referred_by: mongoose.trusted({ $exists: true, $nin: [null, ''] }),
       market: REFERRAL_LIST_MARKET,
     };
 
@@ -977,10 +992,10 @@ export class ReferralsService {
     }
 
     if (joined.start || joined.endExclusive) {
-      filter.createdAt = {
+      filter.createdAt = mongoose.trusted({
         ...(joined.start ? { $gte: joined.start } : {}),
         ...(joined.endExclusive ? { $lt: joined.endExclusive } : {}),
-      };
+      });
     }
 
     /*
@@ -990,14 +1005,14 @@ export class ReferralsService {
     const pageFilter: Record<string, any> = band
       ? {
           ...filter,
-          _id: {
+          _id: mongoose.trusted({
             $in: await this.friendIdsInBand(
               filter,
               band,
               reward.inviter_max_conversions,
               access,
             ),
-          },
+          }),
         }
       : filter;
 
@@ -1027,7 +1042,10 @@ export class ReferralsService {
     const referrers = referrerIds.length
       ? await this.userModel
           .find(
-            mergeMarketScope({ _id: { $in: referrerIds } }, access.countrySet),
+            mergeMarketScope(
+              { _id: mongoose.trusted({ $in: referrerIds }) },
+              access.countrySet,
+            ),
           )
           .select('email username')
           .lean()
@@ -1061,7 +1079,7 @@ export class ReferralsService {
       ? await this.payoutsWithStates(
           (await this.referralPayoutModel
             .find(
-              { referee_id: { $in: friendObjectIds } },
+              { referee_id: mongoose.trusted({ $in: friendObjectIds }) },
               'referee_id bonus_amount idempotency_key voided_at createdAt',
             )
             .lean()
@@ -1141,7 +1159,7 @@ export class ReferralsService {
     const payouts = await this.payoutsWithStates(
       (await this.referralPayoutModel
         .find(
-          { referee_id: { $in: ids } },
+          { referee_id: mongoose.trusted({ $in: ids }) },
           'referee_id bonus_amount idempotency_key voided_at createdAt',
         )
         .lean()
@@ -1250,7 +1268,7 @@ export class ReferralsService {
       : 'pending';
     const filter =
       status === 'pending'
-        ? { status: { $in: [...REFERRAL_CLAIM_WAITING] } }
+        ? { status: mongoose.trusted({ $in: [...REFERRAL_CLAIM_WAITING] }) }
         : { status };
     const limit = Math.min(Math.max(Number(query?.limit) || 20, 1), 100);
     const page = Math.max(Number(query?.page) || 1, 1);
@@ -1270,7 +1288,7 @@ export class ReferralsService {
       [row.claimant_id, row.inviter_id].filter(Boolean),
     );
     const people = await this.userModel
-      .find({ _id: { $in: ids } })
+      .find({ _id: mongoose.trusted({ $in: ids }) })
       .select('username referral_code')
       .lean()
       .exec();
@@ -1516,7 +1534,7 @@ export class ReferralsService {
     // creation time is what each row is judged and dated against.
     const friends = await this.userModel
       .find({
-        _id: { $in: [...friendIds.values()] },
+        _id: mongoose.trusted({ $in: [...friendIds.values()] }),
         ...marketScopeFilter([REFERRAL_LIST_MARKET]),
       })
       .select('_id createdAt')
@@ -1706,7 +1724,7 @@ export class ReferralsService {
     const payouts = await this.payoutsWithStates(
       (await this.referralPayoutModel
         .find(
-          { referee_id: { $in: friendObjectIds } },
+          { referee_id: mongoose.trusted({ $in: friendObjectIds }) },
           'referee_id bonus_amount idempotency_key voided_at createdAt',
         )
         .lean()
@@ -1781,10 +1799,10 @@ export class ReferralsService {
       window.range === 'all'
         ? {}
         : {
-            createdAt: {
+            createdAt: mongoose.trusted({
               $gte: window.current.from,
               $lte: window.current.to,
-            },
+            }),
           };
 
     // #3484 S2b (M1): the money is windowed by when each bonus was paid, and a waiting
@@ -1812,7 +1830,7 @@ export class ReferralsService {
              * may see Thailand, and merging would fold the pin into an `$and`
              * that means exactly the same thing less legibly.
              */
-            referred_by: { $exists: true, $nin: [null, ''] },
+            referred_by: mongoose.trusted({ $exists: true, $nin: [null, ''] }),
             market: REFERRAL_LIST_MARKET,
             ...withinWindow,
           },
@@ -1831,7 +1849,9 @@ export class ReferralsService {
               {
                 $match: {
                   $expr: { $eq: ['$user_id', '$$friend'] },
-                  conversion_status: { $in: [...REFERRAL_PURCHASE_STATUSES] },
+                  conversion_status: mongoose.trusted({
+                    $in: [...REFERRAL_PURCHASE_STATUSES],
+                  }),
                 },
               },
               { $limit: 1 },
@@ -1843,14 +1863,14 @@ export class ReferralsService {
         {
           $group: {
             _id: null,
-            friends_joined: { $sum: 1 },
-            friends_shopped: {
+            friends_joined: mongoose.trusted({ $sum: 1 }),
+            friends_shopped: mongoose.trusted({
               $sum: { $cond: [{ $gt: [{ $size: '$purchases' }, 0] }, 1, 0] },
-            },
+            }),
             // The distinct inviters behind those friends. One member can
             // invite many, so this set is never larger than the friend count
             // the same stage is already holding.
-            inviters: { $addToSet: '$referred_by' },
+            inviters: mongoose.trusted({ $addToSet: '$referred_by' }),
           },
         },
         {
@@ -1858,7 +1878,7 @@ export class ReferralsService {
             _id: 0,
             friends_joined: 1,
             friends_shopped: 1,
-            inviters: { $size: '$inviters' },
+            inviters: mongoose.trusted({ $size: '$inviters' }),
           },
         },
       ]),
@@ -1997,7 +2017,7 @@ export class ReferralsService {
 
     const parties = partyIds.length
       ? await this.userModel
-          .find({ _id: { $in: partyIds } })
+          .find({ _id: mongoose.trusted({ $in: partyIds }) })
           .select('username')
           .lean()
           .exec()
@@ -2256,7 +2276,12 @@ export class ReferralsService {
     }
     const read = this.conversionModel
       .find(
-        { referral_bonus_payout_key: { $in: unique, $type: 'string' } },
+        {
+          referral_bonus_payout_key: mongoose.trusted({
+            $in: unique,
+            $type: 'string',
+          }),
+        },
         'referral_bonus_payout_key conversion_status referral_bonus_settled_at currency referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
       )
       .lean();
