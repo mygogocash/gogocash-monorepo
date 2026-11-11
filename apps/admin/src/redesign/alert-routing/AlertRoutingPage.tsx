@@ -5,10 +5,10 @@ import { useMemo, useState } from "react";
 import type { AdminOpsRoutingResponse } from "@gogocash/contracts";
 
 import { fetchAdminOpsRouting } from "@/lib/adminEmailsApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import PageHeader from "../PageHeader";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
+import ErrorLine from "../ui/ErrorLine";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -88,27 +88,30 @@ export default function AlertRoutingPage() {
     [events, page, pageSize],
   );
 
+  const waiting = routingQuery.isPending || routingQuery.isLoading;
   let body;
-  if (routingQuery.isPending) {
+  if (waiting || routingQuery.isError) {
+    // One place for loading and failed, so the kit line stays mounted and a
+    // wait's status region is already on the page (#5710).
     body = (
-      <StateBlock
-        variant="loading"
-        shape="rows"
-        count={6}
-        label="Loading alert routing"
-      />
-    );
-  } else if (routingQuery.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="alert routing"
-        reason={getApiErrorMessage(
-          routingQuery.error,
-          "the server did not answer.",
-        )}
-        onRetry={() => void routingQuery.refetch()}
-      />
+      <>
+        {waiting ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={6}
+            label="Loading alert routing"
+          />
+        ) : null}
+        <ErrorLine
+          error={routingQuery.isError ? routingQuery.error : null}
+          op="read"
+          about="Could not load alert routing."
+          onRetry={() => void routingQuery.refetch()}
+          onReload={() => void routingQuery.refetch()}
+          listHref="/notifications?tab=ops"
+        />
+      </>
     );
   } else {
     body = (
