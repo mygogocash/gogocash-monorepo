@@ -24,6 +24,7 @@ import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import CountryPicker, { type CountryOption } from "../ui/CountryPicker";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import PhonePreview from "../ui/PhonePreview";
 import SortableList from "../ui/SortableList";
 import StateBlock from "../ui/StateBlock";
@@ -187,27 +188,30 @@ export default function TopBrandsPage() {
     setSaveError(null);
   }
 
+  const waiting = topQuery.isPending || topQuery.isLoading;
   let body;
-  if (topQuery.isPending && !topQuery.data) {
+  if (waiting || topQuery.isError) {
+    // One place for loading and failed, so the kit line stays mounted and a
+    // wait's status region is already on the page (#5710).
     body = (
-      <StateBlock
-        variant="loading"
-        shape="rows"
-        count={5}
-        label="Loading top brands"
-      />
-    );
-  } else if (topQuery.isError && !topQuery.data) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="top brands"
-        reason={getApiErrorMessage(
-          topQuery.error,
-          "the server did not answer.",
-        )}
-        onRetry={() => void topQuery.refetch()}
-      />
+      <>
+        {waiting ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={5}
+            label="Loading top brands"
+          />
+        ) : null}
+        <ErrorLine
+          error={topQuery.isError ? topQuery.error : null}
+          op="read"
+          about="Could not load top brands."
+          onRetry={() => void topQuery.refetch()}
+          onReload={() => void topQuery.refetch()}
+          listHref="/brands?tab=top-brands"
+        />
+      </>
     );
   } else if (order.length === 0 && draftOrder === null) {
     body = (
