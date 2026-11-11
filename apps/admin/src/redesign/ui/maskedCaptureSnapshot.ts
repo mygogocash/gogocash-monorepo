@@ -19,6 +19,7 @@ import {
   fontOf,
   layerOf,
   numberOr,
+  px,
   radiiOf,
   shadowsOf,
   type BorderSide,
@@ -133,6 +134,8 @@ const MAX_TEXT_RUN = 4_000;
 /** The longest whole marked value looked for elsewhere on the page. */
 const MAX_MARKED_VALUE = 120;
 const MIN_MARKED_VALUE = 3;
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+const BULLETS = "••••••";
 
 // Fallbacks for a canvas, used only when the page's own computed style leaves a
 // colour empty; a colour the page sets always wins. They are never a style the
@@ -167,6 +170,19 @@ const LEFT_OUT = new Set([
   "embed",
   "frame",
 ]);
+/** Input types that are not text the admin typed. */
+const NOT_TYPED_TEXT = new Set([
+  "checkbox",
+  "radio",
+  "button",
+  "submit",
+  "reset",
+  "image",
+  "color",
+  "range",
+  "hidden",
+]);
+const BUTTON_TYPES = new Set(["button", "submit", "reset"]);
 
 type State = {
   win: Window;
@@ -415,6 +431,176 @@ function paintBox(
   }
 }
 
+/**
+ * A copy of an inline graphic that is safe to draw alone: nothing that runs,
+ * loads or names anything, and `currentColor` resolved to the colour the page
+ * shows. Null when it holds text or a marked value, which cannot be drawn
+ * safely, so the caller covers the graphic instead.
+ */
+function svgMarkup(
+  state: State,
+  svg: Element,
+  rect: Rect,
+  color: string,
+): string | null {
+  if (svg.querySelector(`[${PERSONAL_DATA_ATTRIBUTE}]`)) return null;
+  if (svg.querySelector("text, tspan, textPath")) return null;
+  const clone = svg.cloneNode(true) as Element;
+  for (const unsafe of clone.querySelectorAll(
+    "script, foreignObject, image, style, link, title, desc, metadata, iframe, object, embed, video, audio, canvas",
+  )) {
+    unsafe.remove();
+  }
+  for (const part of [clone, ...clone.querySelectorAll("*")]) {
+    // The names are a copy: attributes are removed while they are walked.
+    for (const attributeName of part.getAttributeNames()) {
+      const name = attributeName.toLowerCase();
+      const value = part.getAttribute(attributeName) ?? "";
+      if (name.startsWith("on")) part.removeAttribute(attributeName);
+      else if (
+        (name === "href" || name === "xlink:href") &&
+        !value.startsWith("#")
+      ) {
+        part.removeAttribute(attributeName);
+      } else if (name === "style") {
+        part.setAttribute(
+          attributeName,
+          value.replace(/url\([^)]*\)/gi, "none"),
+        );
+      }
+    }
+  }
+  clone.setAttribute("xmlns", SVG_NAMESPACE);
+  clone.setAttribute("width", String(rect.w));
+  clone.setAttribute("height", String(rect.h));
+  clone.setAttribute("style", `color:${color || FALLBACK_INK}`);
+  const markup = new XMLSerializer().serializeToString(clone);
+  if (matchesMarked(state, svg.textContent ?? "")) return null;
+  if (
+    containsPersonalShape(markup, "markup") ||
+    containsPersonalShape(svg.textContent ?? "")
+  ) {
+    return null;
+  }
+  return markup;
+}
+
+/** A line of words, drawn once from the left of a field and clipped to it. */
+function fieldLabel(
+  state: State,
+  rect: Rect,
+  cs: CSSStyleDeclaration,
+  alpha: number,
+  text: string,
+  options: { muted?: boolean; centered?: boolean } = {},
+): void {
+  const left = rect.x + px(cs.borderLeftWidth) + px(cs.paddingLeft);
+  const inner: Rect = {
+    x: rect.x + px(cs.borderLeftWidth),
+    y: rect.y,
+    w: Math.max(0, rect.w - px(cs.borderLeftWidth) - px(cs.borderRightWidth)),
+    h: rect.h,
+  };
+  state.ops.push({ kind: "clip", rect: inner, radii: [0, 0, 0, 0] });
+  state.ops.push({
+    kind: "text",
+    font: fontOf(cs),
+    color: cs.color || FALLBACK_INK,
+    alpha: options.muted ? alpha * 0.55 : alpha,
+    letterSpacing: cs.letterSpacing || "normal",
+    baseline: "middle",
+    align: options.centered ? "center" : "left",
+    glyphs: [
+      {
+        text,
+        x: options.centered ? rect.x + rect.w / 2 : left,
+        top: rect.y,
+        height: rect.h,
+      },
+    ],
+  });
+  state.ops.push({ kind: "unclip" });
+}
+
+/**
+ * Whether `text` holds a marked value. The pattern is global and shared, so
+ * it is left at 0 either way: a later `matchAll` would otherwise start past
+ * the start of its own text and miss a value there.
+ */
+function matchesMarked(state: State, text: string): boolean {
+  const pattern = state.pattern;
+  if (!pattern) return false;
+  pattern.lastIndex = 0;
+  const found = pattern.test(text);
+  pattern.lastIndex = 0;
+  return found;
+}
+
+/** An input, textarea or select: its box is drawn, its typed value never is. */
+function drawField(
+  state: State,
+  el: Element,
+  rect: Rect,
+  cs: CSSStyleDeclaration,
+  alpha: number,
+): void {
+  if (!hasArea(rect)) return;
+  const tag = el.localName;
+  if (tag === "select") {
+    const select = el as HTMLSelectElement;
+    const option =
+      select.options?.[select.selectedIndex] ?? select.selectedOptions?.[0];
+    const chosen = option?.text ?? option?.textContent ?? "";
+    if (matchesMarked(state, chosen) || containsPersonalShape(chosen)) {
+      block(state, rect, radiiOf(cs, rect), alpha);
+    } else if (chosen.trim() !== "") {
+      fieldLabel(state, rect, cs, alpha, chosen.trim());
+    }
+    return;
+  }
+  if (tag === "textarea") {
+    const field = el as HTMLTextAreaElement;
+    if (field.value !== "")
+      fieldLabel(state, rect, cs, alpha, BULLETS, { muted: true });
+    else if (field.placeholder && containsPersonalShape(field.placeholder))
+      block(state, rect, radiiOf(cs, rect), alpha);
+    else if (field.placeholder && !matchesMarked(state, field.placeholder))
+      fieldLabel(state, rect, cs, alpha, field.placeholder, { muted: true });
+    return;
+  }
+  const input = el as HTMLInputElement;
+  const type = (input.type || "text").toLowerCase();
+  if (type === "checkbox" || type === "radio") {
+    if (input.checked) {
+      state.ops.push({
+        kind: "mark",
+        shape: type === "radio" ? "dot" : "tick",
+        rect,
+        color: cs.color || FALLBACK_INK,
+        alpha,
+      });
+    }
+    return;
+  }
+  if (BUTTON_TYPES.has(type)) {
+    const label = (input.value || "").trim();
+    if (containsPersonalShape(label)) {
+      block(state, rect, radiiOf(cs, rect), alpha);
+    } else if (label !== "" && !matchesMarked(state, label)) {
+      fieldLabel(state, rect, cs, alpha, label, { centered: true });
+    }
+    return;
+  }
+  if (NOT_TYPED_TEXT.has(type)) return;
+  if (input.value !== "") {
+    fieldLabel(state, rect, cs, alpha, BULLETS, { muted: true });
+  } else if (input.placeholder && containsPersonalShape(input.placeholder)) {
+    block(state, rect, radiiOf(cs, rect), alpha);
+  } else if (input.placeholder && !matchesMarked(state, input.placeholder)) {
+    fieldLabel(state, rect, cs, alpha, input.placeholder, { muted: true });
+  }
+}
+
 function walkText(
   state: State,
   node: Text,
@@ -597,8 +783,11 @@ function walkElement(
     return;
   }
   if (tag === "svg") {
-    // An inline graphic is covered whole: its markup is not read.
-    if (visible && hasArea(rect)) block(state, rect, [0, 0, 0, 0], alpha);
+    if (visible && hasArea(rect)) {
+      const markup = svgMarkup(state, el, rect, cs.color);
+      if (markup === null) block(state, rect, [0, 0, 0, 0], alpha);
+      else state.ops.push({ kind: "svg", rect, markup, alpha });
+    }
     return;
   }
 
@@ -607,8 +796,9 @@ function walkElement(
   if (clips) {
     state.ops.push({ kind: "clip", rect, radii: radiiOf(cs, rect) });
   }
-  // A field's box is drawn above; nothing it holds is read.
-  if (tag !== "input" && tag !== "textarea" && tag !== "select") {
+  if (tag === "input" || tag === "textarea" || tag === "select") {
+    if (visible) drawField(state, el, rect, cs, alpha);
+  } else {
     walkChildren(state, el, cs, alpha);
   }
   if (clips) state.ops.push({ kind: "unclip" });

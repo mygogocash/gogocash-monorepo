@@ -389,6 +389,102 @@ describe("personal data marked with data-personal", () => {
   });
 });
 
+describe("what a field holds", () => {
+  it("never reaches the list: a typed value is hidden, a placeholder is drawn when there is none", () => {
+    mount(
+      `<input id="filled" value="somchai@example.com" placeholder="Search members"><input id="empty" placeholder="Search members">`,
+    );
+    place(document.getElementById("filled"), 10, 10, 200, 32);
+    place(document.getElementById("empty"), 10, 60, 200, 32);
+
+    const { ops } = snapshotPage();
+
+    expect(dump(ops)).not.toContain("somchai");
+    const text = drawn(ops);
+    expect(text.filter((t) => t === "Search members")).toHaveLength(1);
+    // The filled field says it holds something, without saying what.
+    expect(text.some((t) => /^[•]+$/.test(t))).toBe(true);
+  });
+
+  it("hides a textarea's text, which is its value", () => {
+    mount(`<textarea id="t">Napat Srisuk, 0812345678</textarea>`);
+    place(document.getElementById("t"), 10, 10, 300, 80);
+
+    const { ops } = snapshotPage();
+
+    expect(dump(ops)).not.toMatch(/Napat|0812345678/);
+  });
+
+  it("draws a select's chosen option and none of the others", () => {
+    mount(
+      `<select id="s"><option>Thailand</option><option selected>Vietnam</option><option>Singapore</option></select>`,
+    );
+    place(document.getElementById("s"), 10, 10, 160, 32);
+
+    const { ops } = snapshotPage();
+
+    expect(everythingDrawn(ops)).toContain("Vietnam");
+    expect(dump(ops)).not.toMatch(/Thailand|Singapore/);
+  });
+
+  it("covers a chosen option that is a marked value", () => {
+    mount(
+      `<select id="s"><option selected>Somchai Jaidee</option></select><div ${PERSONAL_DATA_ATTRIBUTE}>Somchai Jaidee</div>`,
+    );
+    place(document.getElementById("s"), 10, 10, 160, 32);
+
+    expect(dump(snapshotPage().ops)).not.toContain("Somchai");
+  });
+
+  it("still covers the name in text that follows a chosen option holding it", () => {
+    // Review of #6098, H2. The chosen option is judged with the shared global
+    // pattern's test(), which leaves its lastIndex past 0. The heading after it
+    // is searched with matchAll, which starts at that lastIndex: it skipped the
+    // name, and the last check reads each text node alone, so "Somchai" and
+    // "Jaidee" in three React text nodes were drawn.
+    mount(
+      `<select id="s"><option selected>Somchai Jaidee</option></select><h1 id="h"></h1><div id="cell" ${PERSONAL_DATA_ATTRIBUTE}>Somchai Jaidee</div>`,
+    );
+    const heading = document.getElementById("h") as HTMLElement;
+    for (const piece of ["Somchai", " ", "Jaidee", " updated"]) {
+      heading.append(document.createTextNode(piece));
+    }
+    place(document.getElementById("s"), 10, 10, 160, 32);
+    place(heading, 10, 60, 24 * PAINT_STEP, 24);
+    place(document.getElementById("cell"), 10, 100, 112, 20);
+
+    const { ops } = snapshotPage();
+
+    expect(dump(ops)).not.toMatch(/Somchai|Jaidee/);
+    expect(drawn(ops).join("|")).toContain("updated");
+  });
+
+  it("marks a checked box with a tick and a checked radio with a dot, and an unchecked one with nothing", () => {
+    mount(
+      `<input id="on" type="checkbox" checked><input id="off" type="checkbox"><input id="pick" type="radio" checked><input id="skip" type="radio">`,
+    );
+    place(document.getElementById("on"), 10, 10, 16, 16);
+    place(document.getElementById("off"), 40, 10, 16, 16);
+    place(document.getElementById("pick"), 70, 10, 16, 16);
+    place(document.getElementById("skip"), 100, 10, 16, 16);
+
+    const { ops } = snapshotPage();
+
+    expect(ofKind(ops, "mark")).toEqual([
+      expect.objectContaining({
+        shape: "tick",
+        rect: { x: 10, y: 10, w: 16, h: 16 },
+      }),
+      expect.objectContaining({
+        shape: "dot",
+        rect: { x: 70, y: 10, w: 16, h: 16 },
+      }),
+    ]);
+    // A mark is a shape, not a letter: no font has to hold a tick glyph.
+    expect(drawn(ops)).toEqual([]);
+  });
+});
+
 describe("pictures and everything that is not text", () => {
   it.each([
     [
@@ -430,6 +526,57 @@ describe("pictures and everything that is not text", () => {
 
     expect(dump(ops)).not.toMatch(/url\(|data:image/);
     expect(ofKind(ops, "fill")).toHaveLength(1);
+  });
+
+  it("draws an inline icon from a cleaned copy of its markup", () => {
+    mount(`<button id="btn"></button>`);
+    // Built with the DOM, not parsed: happy-dom's HTML parser drops what
+    // follows a <script> inside an <svg>, and the point is what is left after.
+    const NS = "http://www.w3.org/2000/svg";
+    const icon = document.createElementNS(NS, "svg");
+    icon.id = "icon";
+    icon.setAttribute("width", "16");
+    icon.setAttribute("height", "16");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("stroke", "currentColor");
+    icon.setAttribute("onclick", "alert(1)");
+    icon.style.color = "rgb(40, 50, 60)";
+    const script = document.createElementNS(NS, "script");
+    script.textContent = "alert(1)";
+    const image = document.createElementNS(NS, "image");
+    image.setAttribute("href", "https://example.test/p.png");
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", "M0 0L5 5");
+    path.setAttribute("onmouseover", "alert(2)");
+    icon.append(script, image, path);
+    document.getElementById("btn")!.append(icon);
+    place(document.getElementById("btn"), 0, 0, 40, 32);
+    place(icon, 8, 8, 16, 16);
+
+    const [svg] = ofKind(snapshotPage().ops, "svg");
+
+    expect(svg.rect).toEqual({ x: 8, y: 8, w: 16, h: 16 });
+    expect(svg.markup).toContain("<path");
+    expect(svg.markup).toContain('d="M0 0L5 5"');
+    expect(svg.markup).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(svg.markup).toContain("color:rgb(40, 50, 60)");
+    expect(svg.markup).not.toMatch(
+      /script|onclick|onmouseover|<image|example\.test/,
+    );
+  });
+
+  it("covers an inline graphic that holds text or a marked part, since it cannot be read safely", () => {
+    mount(
+      `<svg id="chart" width="100" height="40"><text x="0" y="10">Somchai Jaidee</text></svg><svg id="mark" width="50" height="20"><g ${PERSONAL_DATA_ATTRIBUTE}><rect width="5" height="5"/></g></svg>`,
+    );
+    place(document.getElementById("chart"), 0, 0, 100, 40);
+    place(document.getElementById("mark"), 0, 60, 50, 20);
+
+    const { ops } = snapshotPage();
+
+    expect(ofKind(ops, "svg")).toHaveLength(0);
+    expect(ofKind(ops, "block")).toHaveLength(2);
+    expect(dump(ops)).not.toContain("Somchai");
   });
 });
 
@@ -688,6 +835,49 @@ describe("assertNoMarkedValues: the list is checked once more before it is drawn
       // It names no value.
       expect((refusal as CaptureError).message).not.toMatch(/Somchai/i);
     }
+  });
+
+  it("covers an unmarked email, phone and member id, and leaves ordinary text", () => {
+    mount(
+      `<p id="mail">Write to ops@gogocash.co today</p>
+       <p id="phone">Call 081-234-5678 or +1 415 555 0134 now</p>
+       <p id="member">Member 66f1c2a9e4b07d3a1c5e8f20 user 0b1f4d1e-6f0a-4a63-9a48-3f1d2c9a7b10</p>
+       <p id="order">Order 1234567890120001 ref AGD-90031275</p>
+       <input id="hint" placeholder="ops@shop.example">
+       <select id="chosen"><option selected>0812345678</option></select>
+       <svg id="icon" width="16" height="16"><circle title="lee@gogocash.co" cx="1" cy="1" r="1"/></svg>
+       <p id="plain">Shopee paid ฿1,250.00 on 11 Nov 2026 (2026-11-11).</p>`,
+    );
+    for (const id of [
+      "mail",
+      "phone",
+      "member",
+      "order",
+      "hint",
+      "chosen",
+      "icon",
+      "plain",
+    ]) {
+      place(document.getElementById(id), 8, 8, 640, 24);
+    }
+
+    const { ops } = snapshotPage();
+    const visible = dump(ops);
+
+    expect(visible).not.toMatch(
+      /ops@gogocash\.co|ops@shop\.example|lee@gogocash\.co/,
+    );
+    expect(visible).not.toMatch(/081-234-5678|0812345678|\+1 415 555 0134/);
+    expect(visible).not.toMatch(
+      /66f1c2a9e4b07d3a1c5e8f20|0b1f4d1e-6f0a-4a63-9a48-3f1d2c9a7b10|1234567890120001|AGD-90031275/,
+    );
+    expect(everythingDrawn(ops)).toContain("Write to");
+    expect(everythingDrawn(ops)).toContain("today");
+    expect(everythingDrawn(ops)).toContain("Shopee");
+    expect(everythingDrawn(ops)).toContain("฿1,250.00");
+    expect(everythingDrawn(ops)).toContain("11 Nov 2026");
+    expect(everythingDrawn(ops)).toContain("2026-11-11");
+    expect(ofKind(ops, "block").length).toBeGreaterThan(0);
   });
 
   it("looks in a svg's markup and a glyph run alike, and passes when nothing is marked", () => {
