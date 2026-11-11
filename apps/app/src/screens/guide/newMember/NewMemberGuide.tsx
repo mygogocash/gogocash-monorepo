@@ -258,6 +258,7 @@ export function NewMemberGuide({
         </GText>
         <GuideButton
           disabled={leaving}
+          haptic="navigate"
           label={tc("Start shopping")}
           onPress={() => void leaveTo(onStart)}
           style={styles.start}

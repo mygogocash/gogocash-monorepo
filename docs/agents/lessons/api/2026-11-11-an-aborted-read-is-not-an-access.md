@@ -1,0 +1,5 @@
+# An admin read whose client hung up is not an access: check `req.socket.destroyed` before the audit write
+
+- Lesson: An admin read audit row (`recordAdminRead`) must still be written before the answer, because a failed write fails the read. To stop a request the client aborted (typed-past palette lookups) from logging members nobody saw, check `req.socket?.destroyed` after the slow work and, if it is set, write no row and answer no member. Do not use `req.destroyed`: once Node has read the whole body it can be true for a live request. To test it on the wire, hold the model read open with a gate promise, send the request with a raw `http.request`, `destroy()` the client, wait for the server socket's `close`, then release the read.
+- Why: In #6128 the API finished every aborted palette lookup and wrote `admin_lookup.viewed` naming up to 20 members, which inflated the PDPA subject access log. A `delivered: false` flag would not help, because a subject lookup matches `metadata.subject_ids` whatever the other fields say.
+- Source: #6128

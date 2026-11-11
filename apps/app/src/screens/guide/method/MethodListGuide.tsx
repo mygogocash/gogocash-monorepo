@@ -73,7 +73,7 @@ export function MethodListGuide(props: MethodListGuideProps) {
         ) : null}
       </ScrollView>
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 12 }]}>
-        <GuideButton icon={Plus} label={tc(webWithdrawMethodPage.addLabel)} onPress={props.onAdd} testID="method-list-add" />
+        <GuideButton haptic="navigate" icon={Plus} label={tc(webWithdrawMethodPage.addLabel)} onPress={props.onAdd} testID="method-list-add" />
       </View>
     </View>
   );

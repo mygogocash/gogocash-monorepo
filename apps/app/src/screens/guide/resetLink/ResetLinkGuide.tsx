@@ -172,6 +172,7 @@ function DoneStep({ onSignIn }: { onSignIn(): void }) {
         {tc("Use it next time you sign in.")}
       </GText>
       <GuideButton
+        haptic="navigate"
         label={tc("Sign in")}
         onPress={onSignIn}
         style={styles.button}
@@ -211,6 +212,7 @@ function DeadStep({ view }: { view: Extract<ResetLinkView, { state: "dead" }> })
       </View>
       <GuideButton
         disabled={view.email.trim().length === 0}
+        haptic="navigate"
         label={tc("Request a new link")}
         onPress={view.onAskAgain}
         style={styles.button}

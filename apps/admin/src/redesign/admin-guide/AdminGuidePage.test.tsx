@@ -5,10 +5,12 @@
  */
 import React from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -52,6 +54,12 @@ vi.mock("@/lib/adminDirectApi", () => ({
   isAdminDirectApiEnabled: () => false,
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
+import { address, startAt } from "../testing/addressHistory";
 import FrameProfileMenu from "../frame/FrameProfileMenu";
 import AdminGuidePage from "./AdminGuidePage";
 import { GUIDE_GROUPS, GUIDE_HOW_TOS } from "./guideHowTos";
@@ -62,6 +70,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  startAt("/support");
   h.signOut.mockResolvedValue(undefined);
   h.revokeBff.mockResolvedValue(undefined);
 });
@@ -165,5 +174,68 @@ describe("AdminGuidePage boards", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     // Session email is only on the profile menu; the guide itself has no role gate.
     expect(screen.queryByText("analyst@gogocash.co")).toBeNull();
+  });
+});
+
+describe("Admin guide keeps its view in the address (#5707)", () => {
+  it("a copied link opens that how-to", async () => {
+    startAt("/support?open=approve-withdraw");
+    render(<AdminGuidePage />);
+    expect(
+      await screen.findByRole("dialog", { name: "Approve a withdraw request" }),
+    ).toBeTruthy();
+    expect(address()).toBe("/support?open=approve-withdraw");
+  });
+
+  it("opening a how-to adds one entry, and Back closes the panel", async () => {
+    const user = userEvent.setup();
+    render(<AdminGuidePage />);
+    const before = window.history.length;
+    await user.click(
+      screen.getByRole("button", { name: /Approve a withdraw request/ }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Approve a withdraw request" }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(address()).toBe("/support?open=approve-withdraw"),
+    );
+    expect(window.history.length).toBe(before + 1);
+    await act(async () => {
+      window.history.back();
+    });
+    await waitFor(() => {
+      expect(address()).toBe("/support");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  it("keeps a well-formed id until the catalog is read, then drops one the guide does not have", async () => {
+    startAt("/support?open=missing_how_to");
+    render(<AdminGuidePage />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(address()).toBe("/support"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("strips an open value that is not a how-to id and leaves the other keys", async () => {
+    startAt("/support?open=ada%40example.com&kept=1");
+    render(<AdminGuidePage />);
+    await screen.findByRole("heading", { level: 1, name: "Admin guide" });
+    await waitFor(() => expect(address()).toBe("/support?kept=1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps a search on the page and out of the address", async () => {
+    const user = userEvent.setup();
+    render(<AdminGuidePage />);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search how-tos" }),
+      "withdraw",
+    );
+    expect(address()).toBe("/support");
+    expect(
+      screen.getByRole("button", { name: /Approve a withdraw request/ }),
+    ).toBeTruthy();
   });
 });

@@ -188,11 +188,11 @@ Framing rules:
 
 ## After he answers a batch
 
-Do these in order, before you start new work:
+Record the decisions on the cards first, then create the tickets, then open the follow-up PRs. Do not file a ticket or open a follow-up PR before those card comments exist. Do these before you start new work.
 
 1. **Record each decision on its card.** One comment per ticket: his words, the option they map to, and the date.
-2. **File the server tickets the defaults call for.** File only the tickets his chosen default explicitly says to file, in the house style (`gogocash-issue-style`); add each to Project 17 and set Status to Ready. Filing anything else stays his call: put any other gap in the next batch.
-3. **Fold the page changes in.** Push them to the open PR for that page. For pages already merged, open one follow-up PR for all of them, not one per page. It still follows the `gogocash-ship-pr` size rule (split it when it grows past that), opens as a Draft, and gets a fresh review.
+2. **Create the tickets the defaults call for.** File only the tickets his chosen default explicitly says to file, in the house style (`gogocash-issue-style`); add each to Project 17 and set Status to Ready. Filing anything else stays his call: put any other gap in the next batch.
+3. **Open the follow-up PRs third.** Push page changes onto the open PR for that page. For pages already merged, open one follow-up PR for all of them, not one per page. It still follows the `gogocash-ship-pr` size rule (split it when it grows past that), opens as a Draft, and gets a fresh review.
 4. **Add precedent rows** to `references/precedents.md`, as in "Keep this skill true".
 
 Production steps in the batch still need their own go (pattern 2).

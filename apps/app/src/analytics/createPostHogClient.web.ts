@@ -390,12 +390,17 @@ function teardownLiveClient(): void {
   live = false;
   capturingOptedIn = false;
 
+  // reset() before opt_out so identity is cleared; opt_out sticks after.
+  // Separate try blocks: a throwing reset() must never skip the opt-out (#6105).
   try {
-    // reset() before opt_out so identity is cleared; opt_out sticks after.
     posthog.reset();
+  } catch (error) {
+    console.warn("[analytics] PostHog reset failed during teardown", error);
+  }
+  try {
     posthog.opt_out_capturing();
   } catch (error) {
-    console.warn("[analytics] PostHog teardown failed", error);
+    console.warn("[analytics] PostHog opt-out failed during teardown", error);
   }
 }
 

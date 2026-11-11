@@ -301,6 +301,7 @@ export function QuestHowSheet({ onLeave, prizes }: { onLeave?: () => void; prize
       </View>
       <View style={{ marginTop: 16 }}>
         <GuideShopNowButton
+          haptic="navigate"
           label={tc("Shop now")}
           onPress={() => {
             onLeave?.();

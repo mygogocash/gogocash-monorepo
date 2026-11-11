@@ -20,7 +20,6 @@ import {
   buildBannerSlotFormState,
 } from "@/components/banner/bannerFormPayload";
 import client from "@/lib/axios/client";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { multipartPostConfig } from "@/lib/multipartFormHeaders";
 import { MAX_ADMIN_UPLOAD_BYTES } from "@/lib/uploadLimits";
 import type {
@@ -32,6 +31,7 @@ import { pathImage } from "@/utils/helper";
 
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import ErrorLine from "../ui/ErrorLine";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
 import ImageUpload from "../ui/ImageUpload";
@@ -101,11 +101,11 @@ export default function HomeBannerSlotEditor({
     });
   };
   const [busy, setBusy] = useState(false);
-  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<unknown>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
-  const [clearError, setClearError] = useState<string | null>(null);
+  const [clearError, setClearError] = useState<unknown>(null);
 
   // Sync draft when the opener picks a slot (or re-opens the same one).
   const draftKey = open && slot != null ? `${slot}:${savePath}` : "";
@@ -113,7 +113,7 @@ export default function HomeBannerSlotEditor({
   if (draftKey && draftKey !== loadedKey && slot != null) {
     setLoadedKey(draftKey);
     setFormState(buildBannerSlotFormState(bannerData, slot));
-    setFieldError(null);
+    setSaveError(null);
     setLinkError(null);
     setClearOpen(false);
     setClearError(null);
@@ -189,7 +189,7 @@ export default function HomeBannerSlotEditor({
   async function handleSave(event: FormEvent) {
     event.preventDefault();
     if (!canEdit || busy || !form || activeSlot == null) return;
-    setFieldError(null);
+    setSaveError(null);
     setLinkError(null);
 
     const kind = readSlotLinkKind(form, activeSlot);
@@ -219,16 +219,9 @@ export default function HomeBannerSlotEditor({
       onSaved("Saved");
       onClose();
     } catch (error: unknown) {
-      const message = getApiErrorMessage(
-        error,
-        "Couldn't save this slot. Try again.",
-      );
-      // Partner tracking-link refusals (#4938) land by the link field.
-      if (/tracking|partner|link/i.test(message)) {
-        setLinkError(message);
-      } else {
-        setFieldError(message);
-      }
+      // Every server refusal, including a partner tracking-link refusal
+      // (#4938), uses the write kit. Client checks stay on the link field.
+      setSaveError(error);
     } finally {
       setBusy(false);
     }
@@ -248,9 +241,7 @@ export default function HomeBannerSlotEditor({
       onSaved("Slot cleared");
       onClose();
     } catch (error: unknown) {
-      setClearError(
-        getApiErrorMessage(error, "Couldn't clear this slot. Try again."),
-      );
+      setClearError(error);
     } finally {
       setClearBusy(false);
     }
@@ -307,11 +298,11 @@ export default function HomeBannerSlotEditor({
           className="flex flex-col gap-5"
           onSubmit={(event) => void handleSave(event)}
         >
-          {fieldError ? (
-            <p className="text-ggc-body text-ggc-danger m-0" role="alert">
-              {fieldError}
-            </p>
-          ) : null}
+          <ErrorLine
+            error={saveError}
+            op="write"
+            about="Could not save this banner slot."
+          />
 
           <DetailPanelSection title="Picture">
             <ImageUpload
@@ -466,7 +457,13 @@ export default function HomeBannerSlotEditor({
         confirmLabel="Clear slot"
         tone="danger"
         busy={clearBusy}
-        error={clearError}
+        failure={
+          <ErrorLine
+            error={clearError}
+            op="write"
+            about="Could not clear this banner slot."
+          />
+        }
         onCancel={() => {
           if (clearBusy) return;
           setClearOpen(false);

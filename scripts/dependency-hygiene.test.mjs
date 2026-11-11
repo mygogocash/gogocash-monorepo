@@ -206,7 +206,7 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
     "@firebase/util": false,
     "@scarf/scarf": false,
     "@sentry/cli@2.58.6 || 3.8.0": true,
-    "@swc/core@1.16.18": true,
+    "@swc/core@1.16.21": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
     "fsevents@2.3.2 || 2.3.3": true,
@@ -257,8 +257,8 @@ test("manifest > csv-parse > override pins the patched floor", () => {
   );
   assert.equal(
     manifest.devDependencies?.["csv-parse"],
-    "7.0.2",
-    "root csv-parse pin must stay on the GHSA-8cw4-87c7-c6xx patched release",
+    "7.0.3",
+    "root csv-parse pin must stay on a release that includes the GHSA-8cw4-87c7-c6xx patch (7.0.2 or newer)",
   );
 });
 
@@ -1120,9 +1120,9 @@ const OVERRIDE_EXPLAINED = [
   {
     requiredBy: "apps/admin/node_modules/next",
     dependency: "postcss",
-    wants: "8.5.19",
+    wants: "8.5.23",
     reason:
-      "next pins postcss to exactly 8.5.19, which is inside CVE-2026-69153. The root override forces ^8.5.24 so it dedupes onto the patched copy already in the tree. Deleting the override silently reopens the CVE (the 8.5.10 floor above stays green).",
+      "next 16.4.2 pins postcss to exactly 8.5.23, below the patched override floor. The root override forces ^8.5.24 so admin dedupes onto the patched copies already in the tree. Deleting the override lets that exact pin return, and the 8.5.10 floor above would still stay green.",
   },
   {
     requiredBy: "node_modules/next",
@@ -1134,9 +1134,9 @@ const OVERRIDE_EXPLAINED = [
   {
     requiredBy: "node_modules/@nestjs/swagger",
     dependency: "js-yaml",
-    wants: "5.4.2",
+    wants: "5.5.0",
     reason:
-      "@nestjs/swagger 12.0.2 pins js-yaml to exactly 5.4.2. The root override keeps the 5.x line on ^5.2.2 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse). Deleting the override lets swagger's exact pin drive the tree.",
+      "@nestjs/swagger 12.1.0 pins js-yaml to exactly 5.5.0. The root override keeps the 5.x line on ^5.4.3 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse) or the 5.4.1 GHSA floor. Deleting the override lets swagger's exact pin drive the tree.",
   },
   {
     requiredBy: "node_modules/@nestjs/platform-express",

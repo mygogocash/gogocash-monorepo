@@ -290,6 +290,9 @@ export function PassGuide({ benefits, checkout, errorLine, manageError, notice, 
             <GuideButton
               accessibilityLabel={tc(annualSelected ? "Start free for 3 months — then ฿490/year" : "Start free for 3 months — then ฿49/month")}
               disabled={locked && !purchaseBusy}
+              // The purchase plays `commit` on this tap (the harder knock for real money) and
+              // `rewardLanded` when it lands, so the kit's press would be a second haptic.
+              haptic={undefined}
               label={tc(
                 purchaseBusy ? "Starting secure checkout…" : annualSelected ? "Start free for 3 months — then ฿490/year" : "Start free for 3 months — then ฿49/month",
               )}
