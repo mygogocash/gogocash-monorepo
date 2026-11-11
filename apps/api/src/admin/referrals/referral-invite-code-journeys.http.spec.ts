@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   INestApplication,
   Logger,
+  ServiceUnavailableException,
   ValidationPipe,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -45,6 +46,8 @@ const TH_ONLY: AdminGeoAccess = {
   countrySet: ['TH'],
 };
 const ADMIN = { sub: 'th-admin', email: 'th.ops@gogocash.co', role: 'viewer' };
+const INDEX_NOT_READY =
+  'Invite code search is not set up yet: the converted-visit index has not been built. Ask an engineer to run npm run migrate:referral-visit-converted-index.';
 const FRIEND_A = '665f0c0ffee00000000c0101';
 const FRIEND_B = '665f0c0ffee00000000c0102';
 const INVITER = '665f0c0ffee00000000c0001';
@@ -258,6 +261,27 @@ describe('GET /admin/referral-funnel/journeys over HTTP (#4971)', () => {
     expect(res.body).toEqual({
       statusCode: 403,
       message: ADMIN_GEO_OUT_OF_SCOPE,
+      timestamp: expect.any(String),
+      path: `${PATH}?code=[redacted]`,
+    });
+    expect(appendRead).not.toHaveBeenCalled();
+  });
+
+  it('answers a missing index as 503 INVITE_CODE_JOURNEYS_INDEX_NOT_READY, the code and the words surviving the filter, and logs nothing (#5359)', async () => {
+    service.getInviteCodeJourneys.mockImplementation(async () => {
+      throw new ServiceUnavailableException({
+        code: 'INVITE_CODE_JOURNEYS_INDEX_NOT_READY',
+        message: INDEX_NOT_READY,
+      });
+    });
+    const res = await request(app.getHttpServer())
+      .get(PATH)
+      .query({ code: 'GG7N2K' })
+      .expect(503);
+    expect(res.body).toEqual({
+      statusCode: 503,
+      code: 'INVITE_CODE_JOURNEYS_INDEX_NOT_READY',
+      message: INDEX_NOT_READY,
       timestamp: expect.any(String),
       path: `${PATH}?code=[redacted]`,
     });

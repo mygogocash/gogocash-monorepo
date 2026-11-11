@@ -147,6 +147,13 @@ export const FEATURE_ERROR_CODES = [
   // again on either.
   'EMAIL_COUNTS_COUNTRY_SCOPED',
   'EMAIL_COUNTS_INDEX_NOT_READY',
+  // Invite-code journey search (#5359,
+  // src/admin/referrals/referrals.service.ts): 503 until the converted-visit
+  // index is built (`migrate:referral-visit-converted-index`), so the search
+  // is refused instead of scanning every visit for the code. Each search
+  // checks again, so trying again works as soon as the index exists. The
+  // admin shows the message as written.
+  'INVITE_CODE_JOURNEYS_INDEX_NOT_READY',
   // A product access grant add or remove for a member outside the admin's
   // countries, or a member id nobody holds: one 404 for both, so it does not
   // reveal the member (#5342, src/product-access/product-access.service.ts).

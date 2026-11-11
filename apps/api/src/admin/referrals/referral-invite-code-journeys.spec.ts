@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
 import {
   ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
@@ -13,6 +17,13 @@ import {
 import { REFERRAL_LINK_SHAPES } from 'src/user/referral-link-open';
 import { REFERRAL_VIEW_RETENTION_DAYS } from 'src/user/referral-view-id';
 import { REFERRAL_VISIT_STEPS } from 'src/user/referral-visit';
+import {
+  INVITE_CODE_JOURNEY_VISIT_SORT,
+  REFERRAL_VISIT_CODE_CONVERTED_AT_INDEX,
+  REFERRAL_VISIT_CODE_CONVERTED_AT_KEY,
+  REFERRAL_VISIT_CODE_CONVERTED_AT_PARTIAL,
+  inviteCodeJourneyVisitFilter,
+} from 'src/user/referral-visit-converted-index.migration';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
@@ -120,14 +131,25 @@ const VISIT_VN = {
   converted_user_id: FRIEND_VN,
 };
 
+const READY_CONVERTED_INDEX = {
+  name: REFERRAL_VISIT_CODE_CONVERTED_AT_INDEX,
+  key: { ...REFERRAL_VISIT_CODE_CONVERTED_AT_KEY },
+  partialFilterExpression: { ...REFERRAL_VISIT_CODE_CONVERTED_AT_PARTIAL },
+};
+
+const INDEX_NOT_READY =
+  'Invite code search is not set up yet: the converted-visit index has not been built. Ask an engineer to run npm run migrate:referral-visit-converted-index.';
+
 function chain(result: unknown) {
   const query = {
     exec: jest.fn().mockResolvedValue(result),
+    hint: jest.fn(),
     lean: jest.fn(),
     limit: jest.fn(),
     select: jest.fn(),
     sort: jest.fn(),
   };
+  query.hint.mockReturnValue(query);
   query.lean.mockReturnValue(query);
   query.limit.mockReturnValue(query);
   query.select.mockReturnValue(query);
@@ -161,7 +183,12 @@ function setup(
     findById: jest.fn().mockReturnValue(inviterQuery),
     findOne: jest.fn().mockReturnValue(inviterQuery),
   };
-  const visitModel = { find: jest.fn().mockReturnValue(visitQuery) };
+  const visitModel = {
+    find: jest.fn().mockReturnValue(visitQuery),
+    collection: {
+      indexes: jest.fn().mockResolvedValue([READY_CONVERTED_INDEX]),
+    },
+  };
   const service = new ReferralsService(
     userModel as never,
     { find: jest.fn().mockReturnValue(chain([])) } as never,
@@ -207,6 +234,7 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
         new BadRequestException(ADMIN_V2_INVITE_CODE_BAD_MESSAGE),
       );
       expect(visitModel.find).not.toHaveBeenCalled();
+      expect(visitModel.collection.indexes).not.toHaveBeenCalled();
       expect(userModel.findOne).not.toHaveBeenCalled();
       expect(userModel.find).not.toHaveBeenCalled();
     },
@@ -226,6 +254,8 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
       new ForbiddenException(ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
     );
     expect(visitModel.find).not.toHaveBeenCalled();
+    // A missing index never hides a refusal: the 403 comes first.
+    expect(visitModel.collection.indexes).not.toHaveBeenCalled();
     expect(userModel.findOne).not.toHaveBeenCalled();
   });
 
@@ -245,6 +275,7 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
       inviterId: null,
     });
     expect(visitModel.find).not.toHaveBeenCalled();
+    expect(visitModel.collection.indexes).not.toHaveBeenCalled();
     expect(userModel.findOne).not.toHaveBeenCalled();
   });
 
@@ -264,15 +295,21 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
 
     expect(userModel.findOne).toHaveBeenCalledWith({ referral_code: CODE });
     expect(visitModel.find).toHaveBeenCalledTimes(1);
-    expect(visitModel.find).toHaveBeenCalledWith({
+    const filter = {
       referral_code: { $in: [CODE, INVITER.toHexString()] },
       converted_user_id: { $ne: null },
-      converted_at: { $gte: SINCE },
-    });
-    expect(visitQuery.sort).toHaveBeenCalledWith({
-      converted_at: -1,
-      _id: -1,
-    });
+      converted_at: { $gte: SINCE, $exists: true },
+    };
+    expect(
+      inviteCodeJourneyVisitFilter([CODE, INVITER.toHexString()], SINCE),
+    ).toEqual(filter);
+    expect(visitModel.find).toHaveBeenCalledWith(filter);
+    expect(visitQuery.sort).toHaveBeenCalledWith(
+      INVITE_CODE_JOURNEY_VISIT_SORT,
+    );
+    expect(visitQuery.hint).toHaveBeenCalledWith(
+      REFERRAL_VISIT_CODE_CONVERTED_AT_INDEX,
+    );
     // One more than the read keeps, so a longer history is known to exist.
     expect(visitQuery.limit).toHaveBeenCalledWith(
       ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX + 1,
@@ -281,6 +318,73 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
     const fields = String(visitQuery.select.mock.calls[0]?.[0]);
     expect(fields).not.toContain('view_id');
     expect(fields).toContain('trail');
+  });
+
+  it('answers 503 and reads no visits or members when the converted index is missing', async () => {
+    const { service, userModel, visitModel } = setup();
+    visitModel.collection.indexes.mockResolvedValue([]);
+    const error = await service
+      .getInviteCodeJourneys({ code: CODE }, HQ_ACCESS, NOW)
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ServiceUnavailableException);
+    expect((error as ServiceUnavailableException).getResponse()).toEqual({
+      code: 'INVITE_CODE_JOURNEYS_INDEX_NOT_READY',
+      message: INDEX_NOT_READY,
+    });
+    expect(visitModel.find).not.toHaveBeenCalled();
+    expect(userModel.findOne).not.toHaveBeenCalled();
+    expect(userModel.find).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 when the index key is in another order, and does not hint that index', async () => {
+    const { service, visitModel } = setup();
+    visitModel.collection.indexes.mockResolvedValue([
+      {
+        name: REFERRAL_VISIT_CODE_CONVERTED_AT_INDEX,
+        key: { converted_at: -1, referral_code: 1, _id: -1 },
+        partialFilterExpression: {
+          ...REFERRAL_VISIT_CODE_CONVERTED_AT_PARTIAL,
+        },
+      },
+    ]);
+    await expect(
+      service.getInviteCodeJourneys({ code: CODE }, HQ_ACCESS, NOW),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(visitModel.find).not.toHaveBeenCalled();
+  });
+
+  it('checks the index again after a refusal, so the migration takes effect without a restart', async () => {
+    const { service, visitModel } = setup();
+    visitModel.collection.indexes.mockResolvedValueOnce([]);
+    await expect(
+      service.getInviteCodeJourneys({ code: CODE }, HQ_ACCESS, NOW),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await service.getInviteCodeJourneys({ code: CODE }, HQ_ACCESS, NOW);
+    expect(visitModel.collection.indexes).toHaveBeenCalledTimes(2);
+    expect(visitModel.find).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the index list once, then trusts it', async () => {
+    const { service, visitModel } = setup();
+    await service.getInviteCodeJourneys({ code: CODE }, HQ_ACCESS, NOW);
+    await service.getInviteCodeJourneys({ code: CODE }, HQ_ACCESS, NOW);
+    expect(visitModel.collection.indexes).toHaveBeenCalledTimes(1);
+    expect(visitModel.find).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not call a failed index listing "not ready": it rethrows, reads nothing, and the next search checks again', async () => {
+    const { service, userModel, visitModel } = setup();
+    const denied = Object.assign(new Error('not authorised'), { code: 13 });
+    visitModel.collection.indexes.mockRejectedValueOnce(denied);
+    await expect(
+      service.getInviteCodeJourneys({ code: CODE }, HQ_ACCESS, NOW),
+    ).rejects.toBe(denied);
+    expect(visitModel.find).not.toHaveBeenCalled();
+    expect(userModel.findOne).not.toHaveBeenCalled();
+
+    await service.getInviteCodeJourneys({ code: CODE }, HQ_ACCESS, NOW);
+    expect(visitModel.collection.indexes).toHaveBeenCalledTimes(2);
+    expect(visitModel.find).toHaveBeenCalledTimes(1);
   });
 
   it("reads a member id (a referral_id link) as that member's invite, code included", async () => {
