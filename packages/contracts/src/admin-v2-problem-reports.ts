@@ -86,6 +86,13 @@ export const ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX =
  * file can declare a size that only chokes the mail client that opens it.
  */
 export const ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_SIDE = 16_384;
+/**
+ * The most pixels the PNG's header may declare: 4096 x 4096, more than a
+ * window at twice its size holds. A side limit alone lets a 2 MiB file declare
+ * 16,384 x 16,384 pixels, a gigabyte to decode for whoever opens the email
+ * (review of #6098, IR-2).
+ */
+export const ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_PIXELS = 4096 * 4096;
 
 /**
  * 12000 as "12,000". Plain JavaScript on purpose: this file is loaded by the
@@ -408,4 +415,127 @@ export function findProblemReportLeaks(
   });
 
   return LEAK_ORDER.filter((kind) => found.has(kind));
+}
+
+/*
+ * The screenshot check below is plain JavaScript on purpose, like the rest of
+ * this file: no `Buffer` and no `atob`, so the API, the admin's mock and the
+ * browser read the same text the same way. It decodes only the bytes it
+ * judges (the first 24 and the last 18 of the file), never the whole picture.
+ */
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+/** `IHDR`: the first chunk of every PNG, 13 bytes long. */
+const PNG_IHDR_HEAD = [0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52];
+/** `IEND`: the last chunk of every PNG, with its fixed length and checksum. */
+const PNG_IEND_CHUNK = [
+  0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+/** Signature (8), IHDR chunk (25) and IEND chunk (12): no PNG is smaller. */
+const PNG_MIN_BYTES = 45;
+const BASE64_BODY = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/**
+ * The base64 alphabet by character code: A to Z, a to z, 0 to 9, then "+" and
+ * "/" are the values 0 to 63. Built from its ranges, so no run of 64 letters
+ * sits in the source for a secret scanner to take for a key.
+ */
+const BASE64_RANGES: ReadonlyArray<readonly [string, string]> = [
+  ["A", "Z"],
+  ["a", "z"],
+  ["0", "9"],
+  ["+", "+"],
+  ["/", "/"],
+];
+const BASE64_VALUES: number[] = new Array(128).fill(-1);
+let base64Next = 0;
+for (const [first, last] of BASE64_RANGES) {
+  for (let code = first.charCodeAt(0); code <= last.charCodeAt(0); code += 1) {
+    BASE64_VALUES[code] = base64Next;
+    base64Next += 1;
+  }
+}
+
+/**
+ * The bytes of `text[from, to)`: whole groups of four characters, the last
+ * group of the text possibly padded with `=`. The text is already checked to
+ * hold only the base64 alphabet.
+ */
+function decodeBase64Groups(text: string, from: number, to: number): number[] {
+  const bytes: number[] = [];
+  for (let at = from; at < to; at += 4) {
+    const third = text.charCodeAt(at + 2);
+    const fourth = text.charCodeAt(at + 3);
+    const padding = (third === 61 ? 1 : 0) + (fourth === 61 ? 1 : 0);
+    const group =
+      (BASE64_VALUES[text.charCodeAt(at)] << 18) |
+      (BASE64_VALUES[text.charCodeAt(at + 1)] << 12) |
+      ((third === 61 ? 0 : BASE64_VALUES[third]) << 6) |
+      (fourth === 61 ? 0 : BASE64_VALUES[fourth]);
+    bytes.push((group >> 16) & 255);
+    if (padding < 2) bytes.push((group >> 8) & 255);
+    if (padding < 1) bytes.push(group & 255);
+  }
+  return bytes;
+}
+
+function startsWithBytes(bytes: number[], expected: number[]): boolean {
+  return expected.every((value, index) => bytes[index] === value);
+}
+
+/**
+ * Whether `value` is a masked screenshot the API takes: one PNG data URL, no
+ * larger than `ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES` once decoded.
+ * Answers with the decoded size, or why not (`too_large` is a 413, `invalid`
+ * a 400). Never the text: a caller cannot log or echo the picture by mistake.
+ *
+ * The bytes decide, not the prefix: the file must open with the PNG signature
+ * and an `IHDR` chunk that declares a picture of 1 to 16,384 pixels a side,
+ * and no more than `ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_PIXELS` in all,
+ * and must end with the `IEND` chunk, so a JPEG, an SVG or a page labelled as
+ * a PNG is refused, and so is a PNG with anything appended after it. The size
+ * is read from the length of the text, before any other work, so a body of
+ * rubbish that is too large is refused without being scanned.
+ */
+export function checkProblemReportScreenshot(
+  value: unknown,
+):
+  { ok: true; bytes: number } | { ok: false; reason: "invalid" | "too_large" } {
+  const invalid = { ok: false, reason: "invalid" } as const;
+  if (
+    typeof value !== "string" ||
+    !value.startsWith(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX)
+  ) {
+    return invalid;
+  }
+  const text = value.slice(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX.length);
+  if (text.length === 0 || text.length % 4 !== 0) return invalid;
+  const padding = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0;
+  const bytes = (text.length / 4) * 3 - padding;
+  if (bytes > ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES) {
+    return { ok: false, reason: "too_large" };
+  }
+  if (bytes < PNG_MIN_BYTES || !BASE64_BODY.test(text)) return invalid;
+
+  const head = decodeBase64Groups(text, 0, 32);
+  if (
+    !startsWithBytes(head, PNG_SIGNATURE) ||
+    !startsWithBytes(head.slice(8), PNG_IHDR_HEAD)
+  ) {
+    return invalid;
+  }
+  const width =
+    ((head[16] << 24) | (head[17] << 16) | (head[18] << 8) | head[19]) >>> 0;
+  const height =
+    ((head[20] << 24) | (head[21] << 16) | (head[22] << 8) | head[23]) >>> 0;
+  const side = ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_SIDE;
+  if (width < 1 || width > side || height < 1 || height > side) return invalid;
+  if (width * height > ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_PIXELS) {
+    return invalid;
+  }
+
+  const tail = decodeBase64Groups(text, text.length - 24, text.length).slice(
+    -12,
+  );
+  if (!startsWithBytes(tail, PNG_IEND_CHUNK)) return invalid;
+  return { ok: true, bytes };
 }
