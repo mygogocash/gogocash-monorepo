@@ -17,6 +17,7 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 type Probe = {
   email: string;
   status: string;
+  label: string;
   quantity_used: number;
   quantity: number;
 };
@@ -41,8 +42,11 @@ describeLocalMongo('mongoose connection sanitizeFilter (local Mongo)', () => {
       const ProbeModel = connection.model<Probe>(
         'SanitizeProbe',
         new mongoose.Schema({
-          email: String,
-          status: String,
+          // Mixed lets the wrapped `$eq` reach the server, so a green run
+          // is a count of zero. A String path casts that object and throws.
+          email: mongoose.Schema.Types.Mixed,
+          status: mongoose.Schema.Types.Mixed,
+          label: String,
           quantity_used: Number,
           quantity: Number,
         }),
@@ -50,6 +54,7 @@ describeLocalMongo('mongoose connection sanitizeFilter (local Mongo)', () => {
       await ProbeModel.create({
         email: 'member@example.com',
         status: 'ok',
+        label: 'member',
         quantity_used: 0,
         quantity: 1,
       });
@@ -76,6 +81,14 @@ describeLocalMongo('mongoose connection sanitizeFilter (local Mongo)', () => {
         .countDocuments({ email: { $ne: null } })
         .exec();
       expect(matches).toBe(0);
+    });
+  });
+
+  it('given the shared connection options > then a String path rejects the wrapped operator', async () => {
+    await withProbe({ ...mongooseConnectionOptions }, async (model) => {
+      await expect(
+        model.countDocuments({ label: { $ne: null } }).exec(),
+      ).rejects.toThrow(/Cast to string failed/);
     });
   });
 
