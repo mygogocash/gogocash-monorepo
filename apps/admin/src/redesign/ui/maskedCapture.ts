@@ -15,6 +15,8 @@ import {
 } from "./maskedCapturePaint";
 import { snapshotPage, type PageSnapshot } from "./maskedCaptureSnapshot";
 
+export { CaptureError } from "./maskedCaptureError";
+
 /**
  * "Add a screenshot" in Report this problem (#5710 E4): a picture of the
  * visible page, in the browser, with every element the page marks as personal

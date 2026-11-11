@@ -11,6 +11,7 @@
  * Playwright check (`e2e/width-harness/masked-capture.spec.ts`) own the pixels.
  */
 import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -28,9 +29,12 @@ vi.mock("./maskedCapture", async (importOriginal) => ({
 import { clearProblemLog } from "@/lib/diagnostics/problemLog";
 
 import { pngDataUrl } from "../testing/pngFixture";
+import { describeError } from "./errorCases";
 import ErrorLine from "./ErrorLine";
+import { CaptureError } from "./maskedCapture";
 import { resetBuildShaForTests } from "./problemReport";
 import { resetProblemReportSendForTests } from "./problemReportSend";
+import ReportProblem from "./ReportProblem";
 
 const REF = "0b1f4d1e-6f0a-4a63-9a48-3f1d2c9a7b10";
 const SHOT = pngDataUrl();
@@ -108,11 +112,35 @@ async function openPanel() {
   });
 }
 
+/** The panel's own status line (the error line above it has one too). */
+const statusWith = (words: RegExp | string) => {
+  const line = screen.getByText(words);
+  expect(line).toHaveAttribute("role", "status");
+  return line;
+};
 const addButton = () =>
   screen.getByRole("button", {
     name: /^(Add a screenshot|Capturing…|Retake screenshot)$/,
   });
+const preview = () =>
+  screen.getByRole("img", { name: /^Screenshot of this page/ });
 const send = () => screen.getByRole("button", { name: "Send to Super Admin" });
+
+/** A capture the test finishes by hand, so the state in between can be read. */
+function pendingCapture() {
+  let settle: (outcome: { shot: unknown } | { fail: unknown }) => void = () =>
+    undefined;
+  capture.captureMaskedScreenshot.mockReturnValueOnce(
+    new Promise((resolve, reject) => {
+      settle = (outcome) =>
+        "fail" in outcome ? reject(outcome.fail) : resolve(outcome.shot);
+    }),
+  );
+  return (outcome: { shot: unknown } | { fail: unknown }) =>
+    act(async () => {
+      settle(outcome);
+    });
+}
 
 describe("while the capture switch is off (the default)", () => {
   it("offers no screenshot, says nothing about one, and sends the E7 body", async () => {
@@ -167,5 +195,259 @@ describe("when Send is offered", () => {
     expect(
       screen.getByRole("button", { name: "Copy for AI" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("taking the picture", () => {
+  it("is done only when pressed, and sends nothing: not a request, not a beacon, not the clipboard", async () => {
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    fetchSpy.mockClear();
+
+    await userEvent.click(addButton());
+
+    expect(capture.captureMaskedScreenshot).toHaveBeenCalledTimes(1);
+    expect(api.postProblemReport).not.toHaveBeenCalled();
+    expect(navigator.sendBeacon).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("reads the page in the press itself, before the panel says Capturing…, so the picture is of the page as it was", async () => {
+    let buttonSaid = "";
+    capture.captureMaskedScreenshot.mockImplementationOnce(async () => {
+      // The call that reads the page: what the panel says at this moment is
+      // what a picture would show.
+      buttonSaid = addButton().textContent ?? "";
+      return taken();
+    });
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+
+    await userEvent.click(addButton());
+
+    expect(buttonSaid).toBe("Add a screenshot");
+    expect(addButton()).toHaveAccessibleName("Retake screenshot");
+  });
+
+  it("says Capturing… while it runs, keeps focus on the button, and ignores a second press", async () => {
+    const finish = pendingCapture();
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+
+    await user.click(addButton());
+
+    const busy = screen.getByRole("button", { name: "Capturing…" });
+    expect(busy).toHaveAttribute("aria-disabled", "true");
+    expect(busy).not.toBeDisabled();
+    expect(document.activeElement).toBe(busy);
+    statusWith("Capturing the page…");
+    await user.click(busy);
+    await user.click(busy);
+    expect(capture.captureMaskedScreenshot).toHaveBeenCalledTimes(1);
+    await finish({ shot: taken() });
+  });
+
+  it("holds Send while the picture is being taken, so the report never goes without the picture the admin is waiting for", async () => {
+    const finish = pendingCapture();
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+    await user.click(addButton());
+
+    expect(send()).toHaveAttribute("aria-disabled", "true");
+    await user.click(send());
+    expect(api.postProblemReport).not.toHaveBeenCalled();
+
+    await finish({ shot: taken() });
+    expect(send()).not.toHaveAttribute("aria-disabled", "true");
+    await user.click(send());
+    expect(api.postProblemReport).toHaveBeenCalledTimes(1);
+    expect(
+      (api.postProblemReport.mock.calls[0][0] as { screenshot: string })
+        .screenshot,
+    ).toBe(SHOT);
+  });
+
+  it("shows the picture it took, says how many places were covered, and that nothing is sent yet", async () => {
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+
+    await userEvent.click(addButton());
+
+    const image = preview();
+    expect(image).toHaveAttribute("src", SHOT);
+    expect(image.tagName).toBe("IMG");
+    const figure = image.closest("figure") as HTMLElement;
+    expect(figure).toHaveTextContent("Personal data is covered in 3 places.");
+    expect(figure).toHaveTextContent("Check it before you send.");
+    expect(figure).toHaveTextContent(
+      "Nothing is sent until you press Send to Super Admin.",
+    );
+    statusWith(/Screenshot added\./);
+    // The button now offers a new one, and is where focus stays.
+    expect(addButton()).toHaveAccessibleName("Retake screenshot");
+    expect(document.activeElement).toBe(addButton());
+  });
+
+  it("says so, and asks the admin to look, when nothing on the page was marked", async () => {
+    capture.captureMaskedScreenshot.mockResolvedValue(
+      taken({ coveredCount: 0 }),
+    );
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+
+    await userEvent.click(addButton());
+
+    const figure = preview().closest("figure") as HTMLElement;
+    expect(figure).toHaveTextContent("Nothing on this page is marked");
+    expect(figure).toHaveTextContent("Check the picture before you send it.");
+    expect(figure).not.toHaveTextContent("covered in");
+  });
+
+  it("says one place, not one places", async () => {
+    capture.captureMaskedScreenshot.mockResolvedValue(
+      taken({ coveredCount: 1 }),
+    );
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+
+    await userEvent.click(addButton());
+
+    expect(preview().closest("figure")).toHaveTextContent(
+      "Personal data is covered in 1 place.",
+    );
+  });
+
+  it("takes a new picture when asked to retake, and shows only that one", async () => {
+    const second = pngDataUrl({ width: 800, height: 600 });
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+    await user.click(addButton());
+    capture.captureMaskedScreenshot.mockResolvedValueOnce(
+      taken({ dataUrl: second }),
+    );
+
+    await user.click(addButton());
+
+    expect(capture.captureMaskedScreenshot).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getAllByRole("img", { name: /^Screenshot of this page/ }),
+    ).toHaveLength(1);
+    expect(preview()).toHaveAttribute("src", second);
+  });
+});
+
+describe("dropping the picture", () => {
+  it("removes it, says so, and puts focus back on Add a screenshot", async () => {
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+    await user.click(addButton());
+
+    await user.click(screen.getByRole("button", { name: "Remove screenshot" }));
+
+    expect(
+      screen.queryByRole("img", { name: /^Screenshot of this page/ }),
+    ).toBeNull();
+    statusWith("Screenshot removed.");
+    expect(addButton()).toHaveAccessibleName("Add a screenshot");
+    expect(document.activeElement).toBe(addButton());
+  });
+
+  it("is forgotten when a new error arrives in the same place (a toast replaced under its id): it shows the old page", async () => {
+    const first = conflict();
+    const view = render(
+      <ReportProblem error={first} shown={describeError(first)} />,
+    );
+    await openPanel();
+    await userEvent.click(addButton());
+    expect(preview()).toBeInTheDocument();
+
+    const next = { ...conflict(), status: 404, data: { statusCode: 404 } };
+    view.rerender(<ReportProblem error={next} shown={describeError(next)} />);
+
+    // The panel stays open; only the picture of the old page goes.
+    expect(
+      screen.queryByRole("img", { name: /^Screenshot of this page/ }),
+    ).toBeNull();
+    expect(addButton()).toHaveAccessibleName("Add a screenshot");
+  });
+});
+
+describe("when the capture fails", () => {
+  it.each([
+    ["the page is too large", new CaptureError("pageTooLarge")],
+    ["the browser cannot", new CaptureError("unsupported")],
+    ["the picture is too large", new CaptureError("pictureTooLarge")],
+    ["the check for personal data fails", new CaptureError("maskFailed")],
+  ])(
+    "says why in plain words when %s, and keeps Copy for AI and Send working",
+    async (_name, failure) => {
+      capture.captureMaskedScreenshot.mockRejectedValue(failure);
+      render(<ErrorLine error={conflict()} />);
+      await openPanel();
+
+      await userEvent.click(addButton());
+
+      const status = statusWith(/Could not add a screenshot\./);
+      expect(status).toHaveTextContent(failure.message);
+      expect(
+        screen.queryByRole("img", { name: /^Screenshot of this page/ }),
+      ).toBeNull();
+      expect(addButton()).toHaveAccessibleName("Add a screenshot");
+      expect(screen.getByRole("button", { name: "Copy for AI" })).toBeEnabled();
+      expect(send()).not.toHaveAttribute("aria-disabled", "true");
+    },
+  );
+
+  it("never shows a browser's own words for something that is not a capture error", async () => {
+    capture.captureMaskedScreenshot.mockRejectedValue(
+      new Error("GPU process crashed at /Users/somchai/secret.so"),
+    );
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+
+    await userEvent.click(addButton());
+
+    const status = statusWith(/Could not add a screenshot\./);
+    expect(status).toHaveTextContent("could not be captured");
+    expect(status).not.toHaveTextContent(/GPU|somchai|secret/);
+  });
+
+  it("keeps the picture the admin already has when a retake fails, and sends that one", async () => {
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+    await user.click(addButton());
+    capture.captureMaskedScreenshot.mockRejectedValueOnce(
+      new CaptureError("pageTooLarge"),
+    );
+
+    await user.click(addButton());
+
+    statusWith(/Could not add a screenshot\./);
+    expect(preview()).toHaveAttribute("src", SHOT);
+    await user.click(send());
+    expect(
+      (api.postProblemReport.mock.calls[0][0] as { screenshot: string })
+        .screenshot,
+    ).toBe(SHOT);
+  });
+
+  it("can be tried again after a failure", async () => {
+    capture.captureMaskedScreenshot.mockRejectedValueOnce(
+      new CaptureError("failed"),
+    );
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+    await user.click(addButton());
+
+    await user.click(addButton());
+
+    expect(preview()).toHaveAttribute("src", SHOT);
   });
 });
