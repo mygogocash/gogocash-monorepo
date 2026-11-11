@@ -93,6 +93,7 @@ export function GoGoTrackMerchantGuide({
       <View style={styles.footer}>
         {startWithGoLink ? (
           <GuideButton
+            haptic="navigate"
             label={tc("Start with GoGoLink")}
             onPress={onGoLink}
             testID="gototrack-merchant-golink"

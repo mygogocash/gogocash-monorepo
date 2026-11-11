@@ -1,9 +1,9 @@
 "use client";
 
 import { useFeatureStatus } from "@/lib/api/featureStatusApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import PageHeader from "../PageHeader";
+import ErrorLine from "../ui/ErrorLine";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import PageContainer from "../ui/PageContainer";
@@ -20,63 +20,8 @@ export default function FeatureStatusPage() {
   const status = useFeatureStatus();
   const features = status.data ?? [];
   const onCount = features.filter((feature) => feature.enabled).length;
-
-  let body;
-  if (status.isLoading) {
-    body = (
-      <StateBlock
-        variant="loading"
-        shape="rows"
-        count={4}
-        label="Loading feature status"
-      />
-    );
-  } else if (status.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="feature status"
-        reason={getApiErrorMessage(status.error, "the server did not answer.")}
-        onRetry={() => void status.refetch()}
-      />
-    );
-  } else {
-    body = (
-      <div className="flex flex-col gap-3">
-        <p className="text-ggc-body text-ggc-ink-muted m-0">
-          {onCount === 1 ? "1 on" : `${onCount} on`}
-        </p>
-        <ul
-          className="rounded-ggc-xl border-ggc-line m-0 list-none border p-0"
-          aria-busy={false}
-        >
-          {features.map((feature, index) => (
-            <li
-              key={feature.key}
-              className={`flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4 ${
-                index > 0 ? "border-ggc-line border-t" : ""
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="text-ggc-body text-ggc-ink m-0 font-medium">
-                  {feature.label}
-                </p>
-                {feature.whenOff ? (
-                  <p className="text-ggc-body text-ggc-ink-muted m-0 mt-0.5">
-                    {feature.whenOff}
-                  </p>
-                ) : null}
-              </div>
-              <StatusPill
-                label={feature.enabled ? "On" : "Off"}
-                tone={feature.enabled ? "positive" : "neutral"}
-              />
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
-  }
+  const waiting = status.isPending || status.isLoading;
+  const failed = status.isError;
 
   return (
     <PageContainer width="wide">
@@ -85,7 +30,58 @@ export default function FeatureStatusPage() {
         icon="flag"
         subtitle="Which admin features are switched on today, and what an off switch means for your work. Nothing to change here — engineering sets each switch."
       />
-      {body}
+      {waiting ? (
+        <StateBlock
+          variant="loading"
+          shape="rows"
+          count={4}
+          label="Loading feature status"
+        />
+      ) : null}
+      {/* Stays mounted for the page's life. A success unmounts it, and the
+          next failed read then draws a new status region with its words. */}
+      <ErrorLine
+        error={failed ? status.error : null}
+        op="read"
+        about="Could not load feature status."
+        onRetry={() => void status.refetch()}
+        onReload={() => void status.refetch()}
+      />
+      {!waiting && !failed ? (
+        <div className="flex flex-col gap-3">
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {onCount === 1 ? "1 on" : `${onCount} on`}
+          </p>
+          <ul
+            className="rounded-ggc-xl border-ggc-line m-0 list-none border p-0"
+            aria-busy={false}
+          >
+            {features.map((feature, index) => (
+              <li
+                key={feature.key}
+                className={`flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4 ${
+                  index > 0 ? "border-ggc-line border-t" : ""
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-ggc-body text-ggc-ink m-0 font-medium">
+                    {feature.label}
+                  </p>
+                  {feature.whenOff ? (
+                    <p className="text-ggc-body text-ggc-ink-muted m-0 mt-0.5">
+                      {feature.whenOff}
+                    </p>
+                  ) : null}
+                </div>
+                <StatusPill
+                  label={feature.enabled ? "On" : "Off"}
+                  tone={feature.enabled ? "positive" : "neutral"}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </PageContainer>
   );
 }

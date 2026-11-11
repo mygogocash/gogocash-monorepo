@@ -686,6 +686,102 @@ describe("palette lookup > states", () => {
     await rest();
     expect(calls.map((call) => call.q)).toEqual(["withdraw", "withdraw fee"]);
   });
+
+  it("given Close has focus during a rate-limit countdown > then the countdown's own retry leaves focus on Close and asks for the same text again", async () => {
+    openPalette({ initialQuery: "withdraw" });
+    await rest();
+    await fail(0, httpFailure(429, "Too many lookups", { "retry-after": "5" }));
+    const close = within(palette()).getByRole("button", { name: "Close" });
+    act(() => {
+      close.focus();
+    });
+    expect(document.activeElement).toBe(close);
+    expect(api.lookup).toHaveBeenCalledTimes(1);
+
+    await advance(5000);
+    expect(document.activeElement).toBe(close);
+    // The retry is sent after the lookup's own debounce, with the same text
+    // the first POST put in its body.
+    await advance(PALETTE_LOOKUP_DEBOUNCE_MS);
+    expect(api.lookup).toHaveBeenCalledTimes(2);
+    expect(api.lookup).toHaveBeenNthCalledWith(
+      2,
+      "withdraw",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(calls.map((call) => call.q)).toEqual(["withdraw", "withdraw"]);
+    expect(calls[1].signal.aborted).toBe(false);
+    expect(document.activeElement).toBe(close);
+  });
+
+  it("given the palette is parked, hidden but still mounted, during a rate-limit countdown > then the countdown's retry does not focus the combobox", async () => {
+    openPalette({ initialQuery: "withdraw" });
+    await rest();
+    await fail(0, httpFailure(429, "Too many lookups", { "retry-after": "5" }));
+    const input = box();
+    const scrim = input.closest("[role='dialog']")?.parentElement;
+    expect(scrim).toBeInstanceOf(HTMLElement);
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    expect(document.activeElement).toBe(document.body);
+    // A leaving dialog stays mounted with these marks (#5709 M2).
+    scrim?.setAttribute("hidden", "");
+    scrim?.setAttribute("aria-hidden", "true");
+    scrim?.setAttribute("inert", "");
+    const focus = vi.spyOn(input, "focus");
+
+    await advance(5000);
+    expect(focus).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(input);
+    await advance(PALETTE_LOOKUP_DEBOUNCE_MS);
+    expect(api.lookup).toHaveBeenNthCalledWith(
+      2,
+      "withdraw",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("given the combobox is disabled during a rate-limit countdown > then the countdown's retry does not focus it", async () => {
+    openPalette({ initialQuery: "withdraw" });
+    await rest();
+    await fail(0, httpFailure(429, "Too many lookups", { "retry-after": "5" }));
+    const input = box();
+    input.disabled = true;
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    expect(document.activeElement).toBe(document.body);
+    const focus = vi.spyOn(input, "focus").mockImplementation(() => {
+      throw new DOMException(
+        "The element is not focusable.",
+        "InvalidStateError",
+      );
+    });
+
+    await expect(advance(5000)).resolves.toBeUndefined();
+    expect(focus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+    await advance(PALETTE_LOOKUP_DEBOUNCE_MS);
+    expect(api.lookup).toHaveBeenNthCalledWith(
+      2,
+      "withdraw",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("given focus has fallen to the body during a rate-limit countdown > then the countdown's retry puts focus back in the combobox", async () => {
+    openPalette({ initialQuery: "withdraw" });
+    await rest();
+    await fail(0, httpFailure(429, "Too many lookups", { "retry-after": "5" }));
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    expect(document.activeElement).toBe(document.body);
+
+    await advance(5000);
+    expect(document.activeElement).toBe(box());
+  });
 });
 
 describe("palette lookup > closing and live announcements", () => {

@@ -117,6 +117,8 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
         <>
           {checkOpen ? null : <MissingErrors errors={props.errors} />}
           <GuideButton
+            // Next only moves the claim form on to its check pop-up: navigation is silent.
+            haptic="navigate"
             label={tc("Next")}
             onPress={() => {
               if (props.onNext()) setCheckOpen(true);
@@ -463,7 +465,8 @@ function RulesSheet({ onClose }: { onClose(): void }) {
       <Rule icon={AlertCircle} sub={tc("Clicks, app downloads and installs earn no cashback")} title={tc("Only completed purchases count")} />
       <Rule icon={ShoppingBag} sub={tc("One visit tracks one order. Start from GoGoCash again before each new order")} title={tc("Start shopping from GoGoCash")} />
       <View style={styles.rulesButton}>
-        <GuideButton label={tc("Understood")} onPress={onClose} />
+        {/* Closing a sheet is silent (motion.haptic), so no press either. */}
+        <GuideButton haptic={undefined} label={tc("Understood")} onPress={onClose} />
       </View>
     </GuideSheet>
   );

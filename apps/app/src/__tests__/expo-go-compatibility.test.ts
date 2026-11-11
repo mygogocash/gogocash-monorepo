@@ -76,9 +76,10 @@ describe("mobile Expo SDK target", () => {
     // 2026-11-07 (#5161): screens 4.28.0 -> 4.30.1, the 58.0.22 matrix, with
     // expo-router 58.0.29 (which depends on ^4.30.1), inside 1.0.13 and before
     // any 1.0.13 release binary. The root devDependency below moves with this
-    // pin. Its device check on iOS and Android is the
-    // react-native-screens-4.30.1-device proof in expo-sdk-alignment.json,
-    // which refuses release builds until it is recorded on #5161.
+    // pin. Its device check on iOS and Android was the
+    // react-native-screens-4.30.1-device proof in expo-sdk-alignment.json; it
+    // is recorded on #5161 and its entry deleted. The next screens move adds
+    // its own proof entry.
     expect(packageJson.dependencies["@sentry/react-native"]).toBe("~8.28.0");
     expect(packageJson.dependencies["@shopify/flash-list"]).toBe("2.3.2");
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(

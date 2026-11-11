@@ -153,9 +153,19 @@ import {
   leftReviewableHold,
   type HoldReleaseReceipt,
 } from './hold-release-receipt';
+import {
+  isLiveMember,
+  isNoClickReceipt,
+  mayAcceptNoClickOrder,
+  NO_CLICK_MEMBER_PROJECTION,
+  NO_CLICK_RECEIPT_SOURCE,
+  noClickAcceptanceEnabled,
+  noClickReceipt,
+} from './no-click-acceptance';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import {
   HOLD_KEEP_FIELD,
+  isHoldKept,
   NOT_KEPT_FILTER,
   type HoldKeepNoteChange,
   type HoldKeepRecord,
@@ -1656,12 +1666,23 @@ export class ConversionIngestService {
    * hold also gets its receipt (`hold_release`, #3108), returned beside the
    * payload so the writer can store it: the payload itself is stripped of every
    * internal field first.
+   *
+   * #3095: an order the pull accepted for lack of a click record
+   * (`acceptedWithoutClick`, no-click-acceptance.ts) is confirmed the same way.
+   * An `unmatched_attribution` hold it lifts gets the flag cleared and the
+   * receipt, as a SEC-9 hold does. An order no hold ever stopped (stored
+   * first by this pull, or stored without a hold) gets the receipt too, so
+   * switching the rule off cannot hold it again or swallow the partner's later
+   * rejection of it. An order held for any other reason gets neither: that
+   * hold is not this rule's to end.
    */
   private async applyPullTrust(
     payload: Record<string, unknown>,
     source: NetworkSource,
     /** The stored row if the caller read it; undefined reads it here. */
     predecessor?: StoredTrustState | null,
+    /** #3095: the pull accepted this order though no click record backs it. */
+    acceptedWithoutClick = false,
   ): Promise<{
     payload: Record<string, unknown>;
     holdRelease: HoldReleaseReceipt | null;
@@ -1672,15 +1693,23 @@ export class ConversionIngestService {
         : await this.findPostbackPredecessor(payload, source);
     const release = rawReleaseCopyOf(existing);
     const heldReason = existing?.flag_reason;
+    const storedHeld = existing?.conversion_status === QUARANTINE_STATUS;
+    // An order the integrity guard just held is not accepted: nothing to confirm.
+    const accepted =
+      acceptedWithoutClick && payload.conversion_status !== QUARANTINE_STATUS;
     const confirmsHold =
       payload.conversion_status !== QUARANTINE_STATUS &&
-      existing?.conversion_status === QUARANTINE_STATUS &&
+      storedHeld &&
       typeof heldReason === 'string' &&
-      POSTBACK_TRUST_QUARANTINE_REASONS.has(heldReason);
+      (POSTBACK_TRUST_QUARANTINE_REASONS.has(heldReason) ||
+        (accepted && heldReason === UNMATCHED_ATTRIBUTION_REASON));
     if (!confirmsHold) {
       return {
         payload: withReviewedRelease(payload, release),
-        holdRelease: null,
+        holdRelease:
+          accepted && !storedHeld && holdReleaseOf(existing) === null
+            ? noClickReceipt(new Date())
+            : null,
       };
     }
     const now = new Date();
@@ -1703,6 +1732,45 @@ export class ConversionIngestService {
             }
           : null,
     };
+  }
+
+  /**
+   * #3095: whether the pull may accept an order that has no click record,
+   * because the partner's own report names a live member (no-click-acceptance.ts
+   * has the whole rule). Called only for an order that nothing else attributed,
+   * so the member read is paid only by a row that would be held, and never
+   * while the switch is off. A failed read throws: the pull skips the run and
+   * reads the order again, as every other read in the funnel does, and the
+   * order is never accepted on a guess.
+   */
+  private async acceptsNoClickOrder(input: {
+    source: NetworkSource;
+    lifecycleOptions: ConversionLifecycleOptions;
+    claimedUserId: string | null;
+    conversionStatus: unknown;
+    /** The stored row, as `findPostbackPredecessor` read it, or null. */
+    stored: StoredTrustState | null;
+  }): Promise<boolean> {
+    if (
+      !mayAcceptNoClickOrder({
+        enabled: noClickAcceptanceEnabled(),
+        source: input.source,
+        adapter: input.lifecycleOptions.adapter,
+        authoritative: input.lifecycleOptions.authoritative,
+        claimedUserId: input.claimedUserId,
+        conversionStatus: input.conversionStatus,
+        kept: isHoldKept(input.stored),
+      })
+    ) {
+      return false;
+    }
+    const memberId = storedObjectId(input.claimedUserId);
+    if (!memberId) return false;
+    const member = await this.userModel
+      .findById(memberId, NO_CLICK_MEMBER_PROJECTION)
+      .lean()
+      .exec();
+    return isLiveMember(member);
   }
 
   private async postbackPredatesMint(
@@ -1818,7 +1886,7 @@ export class ConversionIngestService {
         ...providerConversionId,
       } as never)
       .select(
-        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${PROGRAMME_HOLD_FIELD} ${CAP_CURRENCY_HOLD_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
+        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${HOLD_KEEP_FIELD} raw.hold_kept_at ${PROGRAMME_HOLD_FIELD} ${CAP_CURRENCY_HOLD_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
       )
       .lean<StoredTrustState | null>();
   }
@@ -2303,10 +2371,31 @@ export class ConversionIngestService {
       !matched &&
       isRejectedConversionStatus(linked.conversion_status) &&
       leftReviewableHold(stored);
+    // #3095, the owner's rule "GGC gets paid = member gets paid": behind
+    // PULL_ACCEPTS_NO_CLICK_ORDERS_ENABLED, the Involve pull does not hold an
+    // order for a missing click record when its report names a live member and
+    // the partner has not turned it down. Asked last, of an order nothing else
+    // attributed, so a mint, a claim attach and a release receipt all still
+    // decide first. The postback lane never asks.
+    const acceptedWithoutClick = matched
+      ? false
+      : await this.acceptsNoClickOrder({
+          source,
+          lifecycleOptions,
+          claimedUserId,
+          conversionStatus: linked.conversion_status,
+          stored,
+        });
+    if (acceptedWithoutClick) {
+      // No member, no amount: the conversion id is the partner's.
+      this.logger.log(
+        `no_click_order_accepted source=${source} conversion_id=${String(providerConversion.conversion_id)} status=${String(linked.conversion_status)} held_before=${stored?.conversion_status === QUARANTINE_STATUS ? 'yes' : 'no'}`,
+      );
+    }
 
     const attributed = applyAttributionQuarantine(
       linked,
-      matched || rejectionAfterRelease,
+      matched || rejectionAfterRelease || acceptedWithoutClick,
       claimedUserId === null
         ? isGuestAffSub(affSub)
           ? UNATTRIBUTED_GUEST_REASON
@@ -2333,7 +2422,12 @@ export class ConversionIngestService {
     // SEC-9 — postbacks only; the authoritative pull is the network's own API.
     const pullTrust =
       lifecycleOptions.adapter === 'authoritative_pull'
-        ? await this.applyPullTrust(integrityGuarded, source, predecessorRead)
+        ? await this.applyPullTrust(
+            integrityGuarded,
+            source,
+            predecessorRead,
+            acceptedWithoutClick,
+          )
         : null;
     const guarded =
       lifecycleOptions.adapter === 'postback'
@@ -2353,7 +2447,8 @@ export class ConversionIngestService {
         ? (carried.raw as Record<string, unknown>)
         : {};
     const receipted =
-      matched && carried.conversion_status !== QUARANTINE_STATUS
+      (matched || acceptedWithoutClick) &&
+      carried.conversion_status !== QUARANTINE_STATUS
         ? {
             ...carried,
             raw: {
@@ -2361,8 +2456,12 @@ export class ConversionIngestService {
               attribution_receipt_source: claimAttachment
                 ? MEMBER_CLAIM_ATTRIBUTION_SOURCE
                 : releaseReceipt
-                  ? HOLD_RELEASE_FIELD
-                  : source,
+                  ? isNoClickReceipt(releaseReceipt)
+                    ? NO_CLICK_RECEIPT_SOURCE
+                    : HOLD_RELEASE_FIELD
+                  : acceptedWithoutClick
+                    ? NO_CLICK_RECEIPT_SOURCE
+                    : source,
             },
           }
         : carried;

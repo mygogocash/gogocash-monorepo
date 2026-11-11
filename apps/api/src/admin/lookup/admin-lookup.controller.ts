@@ -37,6 +37,16 @@ const ADMIN_LOOKUP_PERMISSIONS = [
   'brands:view',
 ] as const;
 
+function emptyLookup(): AdminV2LookupResponse {
+  return {
+    members: [],
+    membersMore: false,
+    records: [],
+    recordsMore: false,
+    orderNumbersUnavailable: false,
+  };
+}
+
 /**
  * #5796 slice 2: the command palette's member and record lookup. Read-only.
  *
@@ -49,7 +59,9 @@ const ADMIN_LOOKUP_PERMISSIONS = [
  * searching every market. Every lookup is written to the admin access log
  * with the kind and length of the search, the number of results and the
  * members shown (a record's member included), never the search; if that
- * write fails, the lookup fails. Not readable through the admin MCP.
+ * write fails, the lookup fails. A lookup whose client hung up before the
+ * answer is not logged and answers no one (#6128). Not readable through the
+ * admin MCP.
  */
 @ApiTags('Admin Lookup')
 @Controller('admin/lookup')
@@ -82,6 +94,11 @@ export class AdminLookupController {
   ): Promise<AdminV2LookupResponse> {
     const access = await this.adminScope.resolveFromRequest(req);
     const response = await this.adminLookup.lookup(body.q, access);
+    // #6128: the palette aborts a lookup the admin typed past, so its answer
+    // reaches no one and is not logged as a view of the members it found.
+    // It answers no member either, so nothing can be shown without a row.
+    // The row is still written before any answer that can be delivered.
+    if (req.socket?.destroyed) return emptyLookup();
     await recordAdminRead(this.adminActivity, req, {
       action: 'admin_lookup.viewed',
       entity_type: 'admin_lookup',

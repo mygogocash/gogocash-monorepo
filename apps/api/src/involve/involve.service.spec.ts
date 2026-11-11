@@ -2352,31 +2352,52 @@ describe('InvolveService', () => {
       },
     );
 
-    it('createAffiliate > given a refusal on a card that already holds a live replacement in the catalogue > then the relink is unchanged by #6103: it writes nothing and mints again on that programme', async () => {
-      const { user } = arrangeProgrammeMint({
-        preview_url: 'https://shop.example/',
-        offer_name: 'Shop',
-        provider_offer_id: 777,
-        provider_merchant_id: 888,
-      });
-      arrangeReplacement();
-      const { relinkWarns } = captureLogger();
-      mockedAxios.post
-        .mockRejectedValueOnce(permanentRefusal())
-        .mockResolvedValueOnce(relinkedTrackingAnswer());
-      deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+    // #6126: the first mint already went out on the live replacement, so the
+    // "already relinked" answer names the programme that just refused. One tap
+    // makes one partner call per refusal.
+    it.each(definiteRefusals)(
+      'createAffiliate > given %s on a card that already holds a live replacement in the catalogue (#6126) > then the refused programme is not called again: one provider call, the partner answer is fenced, no relink write, and the circuit counts it once',
+      async (_label, refusal, providerStatus, status, code, failureCode) => {
+        const { user, stored } = arrangeProgrammeMint({
+          preview_url: 'https://shop.example/',
+          offer_name: 'Shop',
+          provider_offer_id: 777,
+          provider_merchant_id: 888,
+        });
+        arrangeReplacement();
+        const { relinkWarns } = captureLogger();
+        // The second answer lets a repeat call mint, so the test can see it.
+        mockedAxios.post
+          .mockRejectedValueOnce(refusal())
+          .mockResolvedValueOnce(relinkedTrackingAnswer());
+        deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
 
-      await expect(refusedProductMint(user)).resolves.toEqual({
-        _id: 'dl-relinked',
-      });
+        await expect(refusedProductMint(user)).rejects.toMatchObject({
+          status,
+          response: { code },
+        });
 
-      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
-      for (const [, body] of mockedAxios.post.mock.calls) {
-        expect(body).toMatchObject({ offer_id: 777, merchant_id: 888 });
-      }
-      expect(relinkWritesOf()).toEqual([]);
-      expect(relinkWarns()).toEqual([]);
-    });
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+        expect(mockedAxios.post.mock.calls[0][1]).toMatchObject({
+          offer_id: 777,
+          merchant_id: 888,
+        });
+        expect(Array.from(reservationStore.values())[0]).toMatchObject({
+          status: 'provider_rejected',
+          provider_status_code: providerStatus,
+          failure_code: failureCode,
+        });
+        expect(deeplinkModel.create).not.toHaveBeenCalled();
+        expect(relinkWritesOf()).toEqual([]);
+        expect(relinkWarns()).toEqual([]);
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: stored._id },
+          expect.objectContaining({ $inc: { consecutive_mint_failures: 1 } }),
+          expect.anything(),
+        );
+      },
+    );
   });
 
   describe('readCachedDestinationForUser (#3054 review round 2)', () => {

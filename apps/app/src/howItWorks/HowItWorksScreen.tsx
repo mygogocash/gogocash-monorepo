@@ -192,7 +192,7 @@ export function HowItWorksScreen() {
 
       <View style={[styles.footer, { paddingBottom: Math.max(16, insets.bottom + 8) }]}>
         <View style={styles.column}>
-          <GuideButton label={tc(HOW_IT_WORKS_COPY.findStore)} onPress={openStoreList} testID="how-it-works-find-store" />
+          <GuideButton haptic="navigate" label={tc(HOW_IT_WORKS_COPY.findStore)} onPress={openStoreList} testID="how-it-works-find-store" />
         </View>
       </View>
     </View>

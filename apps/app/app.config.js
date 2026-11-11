@@ -313,9 +313,10 @@ const mobileExpoConfig = ({ config }) => ({
   // pending packages moved onto the matrix, among them expo-router
   // 58.0.17->58.0.29, expo-updates 58.0.15->58.0.20, expo-notifications
   // 58.1.2->58.1.7 and react-native-screens 4.28.0->4.30.1. Two proofs in
-  // expo-sdk-alignment.json still gate release builds: the Android Expo
-  // Modules v2 runtime smoke, and a device check of tabs, stacks, modals and
-  // deep links for screens 4.30.1 on iOS and Android.
+  // expo-sdk-alignment.json gated the first 1.0.13 release builds: the
+  // Android Expo Modules v2 runtime smoke, and a device check of tabs,
+  // stacks, modals and deep links for screens 4.30.1 on iOS and Android.
+  // Both are recorded on #5161 and their entries deleted.
   // 1.0.12: production builds turn native Facebook Login on (owner, 2026-10-24):
   // EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS gains `facebook`, and with the Meta App
   // ID and client token set, withFacebookIosLogin / withFacebookAndroidLogin
