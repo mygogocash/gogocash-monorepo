@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseRoleId, rolesCorrection, rolesOpenHref } from "./rolesAddress";
-
-const params = (query: string) => new URLSearchParams(query);
+import { parseRoleId, rolesOpenHref } from "./rolesAddress";
 
 describe("the open role in the address", () => {
   it("keeps a role id and drops a label, an email, a blank and an over-long word", () => {
@@ -25,17 +23,5 @@ describe("the open role in the address", () => {
       expect(parseRoleId(bad)).toBeNull();
       expect(rolesOpenHref(bad)).toBe("/roles");
     }
-  });
-
-  it("rewrites only a bad open and leaves every other key alone", () => {
-    expect(rolesCorrection(params(""))).toEqual({});
-    expect(rolesCorrection(params("open=night_shift&kept=1"))).toEqual({});
-    expect(rolesCorrection(params("open=Night%20shift&kept=1"))).toEqual({
-      open: null,
-    });
-    expect(rolesCorrection(params("open=ada%40example.com&page=2"))).toEqual({
-      open: null,
-    });
-    expect(rolesCorrection(params("kept=1"))).toEqual({});
   });
 });

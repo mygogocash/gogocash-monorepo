@@ -30,7 +30,6 @@ import RoleEditorPanel, {
   type RoleEditorTarget,
 } from "./RoleEditorPanel";
 import RoleViewPanel from "./RoleViewPanel";
-import { rolesCorrection } from "./rolesAddress";
 import {
   actionCountLine,
   adminCountLine,
@@ -98,7 +97,7 @@ export default function RolesPage() {
   const writesLive = isRoleMutationEnabled();
   const canWrite = canManage && writesLive;
 
-  const { params, openId, replace, openRecord, closeRecord, dropRecord } =
+  const { openId, replace, openRecord, closeRecord, dropRecord } =
     useAddressView();
   const [editor, setEditor] = useState<RoleEditorTarget | null>(null);
   const [editorKey, setEditorKey] = useState(0);
@@ -149,17 +148,13 @@ export default function RolesPage() {
   const listed = rolesQuery.data?.data;
   const viewed = roles.find((role) => role.id === openId) ?? null;
 
-  // A bad `open` leaves the address. A well-formed id stays until the list
-  // answers, then leaves when that role is not in the catalog.
+  // A bad `open` leaves the address in useAddressView. A well-formed id
+  // stays until the list answers, then leaves when that role is not in the
+  // catalog.
   useEffect(() => {
-    const patch = rolesCorrection(params);
-    if (Object.keys(patch).length > 0) {
-      replace(patch);
-      return;
-    }
     if (!listed || openId === null) return;
     if (!listed.some((role) => role.id === openId)) dropRecord(openId);
-  }, [params, replace, listed, openId, dropRecord]);
+  }, [listed, openId, dropRecord]);
 
   const refreshRoles = async () => {
     await Promise.all([

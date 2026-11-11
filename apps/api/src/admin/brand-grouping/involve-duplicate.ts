@@ -1,6 +1,4 @@
-import type { ClientSession, Model, Types } from 'mongoose';
-
-import type { Offer } from 'src/offer/schemas/offer.schema';
+import type { ClientSession, Types } from 'mongoose';
 
 /**
  * #5549: one Involve campaign can be stored twice: the synced row
@@ -15,6 +13,29 @@ import type { Offer } from 'src/offer/schemas/offer.schema';
  * row in a brand would make it one of the brand's links (counted, shown and
  * able to become a country's main link), which customers would feel.
  */
+
+/**
+ * brand-grouping injects `Model<Offer>`. brand.service injects
+ * `Model<OfferDocument>`. Mongoose 9.11's projection generics made those
+ * two model types invariant, so a union of them is not callable. This is
+ * only the chain these helpers use: find, select, session, lean, exec,
+ * and an updatedAt touch.
+ */
+type InvolveOfferQuery = {
+  select(fields: string): InvolveOfferQuery;
+  session(session: ClientSession | null): InvolveOfferQuery;
+  lean(): InvolveOfferQuery;
+  exec(): Promise<unknown>;
+};
+
+type InvolveOfferModel = {
+  find(filter: Record<string, unknown>): InvolveOfferQuery;
+  updateOne(
+    filter: Record<string, unknown>,
+    update: { $set: { updatedAt: Date } },
+    options?: { session: ClientSession },
+  ): PromiseLike<{ matchedCount: number }>;
+};
 
 /** An offer row as these checks read it. */
 export type InvolveRow = {
@@ -63,7 +84,7 @@ export function involveDuplicateFilter(
  * (`holdInvolveDuplicates`).
  */
 export async function rowsSplitFromDuplicate(
-  offerModel: Model<Offer>,
+  offerModel: InvolveOfferModel,
   rows: readonly InvolveRow[],
   brandId: Types.ObjectId | string | null,
 ): Promise<Set<string>> {
@@ -103,7 +124,7 @@ export async function rowsSplitFromDuplicate(
  * by another brand (nothing is written to it).
  */
 export async function holdInvolveDuplicates(
-  offerModel: Model<Offer>,
+  offerModel: InvolveOfferModel,
   rows: readonly InvolveRow[],
   brandId: Types.ObjectId,
   session?: ClientSession,
@@ -136,7 +157,7 @@ export async function holdInvolveDuplicates(
  * (ObjectIds only). Null when none is.
  */
 export async function duplicateHeldElsewhere(
-  offerModel: Model<Offer>,
+  offerModel: InvolveOfferModel,
   rows: readonly InvolveRow[],
   brandId: Types.ObjectId,
   session?: ClientSession,
