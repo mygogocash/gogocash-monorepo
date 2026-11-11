@@ -93,6 +93,7 @@ despite the declaration in
 | **Migration-owned, NOT created** (added 2026-10-29) | `users` | `user_retired_password_uids_v1`: `{ retired_password_uids: 1 }` (multikey), partial (`retired_password_uids` `$type: 'string'`), not unique. Registration's #4430 check of retired password logins is hinted to it by name and runs only while `RETIRED_PASSWORD_UIDS_INDEX_READY=true`; without the index that hinted query fails (registration refused), it never scans. | Created only by `npm run migrate:retired-password-uids-index -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default, additive-only; it also runs the registration lookup once with a probe uid and reports `unusable` if the server refuses it). Deliberately NOT declared on `UserSchema`, which is auto-indexed. Set the flag only after a `ready: true` receipt for that database. Not run as of 2026-10-29. |
 | **Migration-owned, NOT created** (added 2026-11-07) | `notificationdeliveries` | `event_key_1_channel_1_createdAt_-1`: `{ event_key: 1, channel: 1, createdAt: -1 }`, not unique. Transactional emails' 30-day counts (`GET /admin/emails/counts`, #5723 slice 2.3) group the member delivery ledger by message and channel over 30 Bangkok days; the ledger's own indexes all lead with `user_id` or the idempotency key, so without this one the read scans the ledger. The ops ledger's declared `{ event_key: 1, createdAt: -1 }` (`opsalertdeliveries`) serves its half. Until both exist the route answers 503 `EMAIL_COUNTS_INDEX_NOT_READY` and reads nothing. | Created only by `npm run migrate:email-count-index -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default, additive-only; also builds the ops ledger's index if it is somehow missing). Deliberately NOT declared on `NotificationDeliverySchema`, which is auto-indexed: a declaration would build it unsupervised during a deploy. Not run as of this attestation. |
 | **Migration-owned, NOT created** (added 2026-11-11) | `notification_skip_counts` | New collection (#5813): how many sends were skipped, and why (opted out, no verified email, a repeat, push not in the rollout, ...), which write no ledger row. One document per Bangkok day, message, channel and reason, raised with `$inc` on an upsert; it holds a day, a catalog key, a channel, a closed-vocabulary reason and a count, never a member id. `NotificationSkipCountSchema` (`autoIndex: false`, `autoCreate: false`) declares no index. Its one index, `notification_skip_count_unique_v1`: `{ day: 1, event_key: 1, channel: 1, reason: 1 }`, UNIQUE, is owned by the migration. Without that unique key two concurrent first skips of one key could each insert a document and the counts would split, so the writer (`NotificationSkipCounterService`) fails closed: it writes nothing and creates no collection until the key exists (it looks again every minute while the key is missing, and re-checks a seen key every five), and `GET /admin/emails/counts` answers `skips_recorded: false` with no skip field. The counts read the key's `day` prefix, bounded by a time limit. | Created only by `npm run migrate:notification-skip-count-index -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default, additive-only; safe before the collection exists, which it then creates; no audit step, since nothing wrote to it without the key). Running it in an environment is what starts skips being counted there: there is no env switch, on purpose (the notice log, `partner_order_notices`, ships the same way). To stop counting, drop `notification_skip_count_unique_v1`: every writer notices within five minutes and stops, while `GET /admin/emails/counts` keeps showing what was already counted until each API instance restarts (it trusts a key it has seen, as it does the ledgers' indexes) and then answers `skips_recorded: false`. Or revert the PR. The documents are harmless to leave, and running the migration again keeps them and turns counting back on. Not run as of this attestation. |
+| **Migration-owned, NOT created** (added 2026-11-10) | `referralvisits` | `referral_visit_code_converted_at`: `{ referral_code: 1, converted_at: -1, _id: -1 }`, partial (`converted_at` `$exists`), not unique. The Invite funnel's code search (`GET /admin/referral-funnel/journeys`, #4971, #5359) reads one invite's joined visits for the last 90 days, newest first, and stops at 500. The declared `referral_visit_code_last_seen` (`{ referral_code, last_seen_at }`) serves neither that filter nor that sort, so without this index MongoDB walks every visit for the code, joined or not, and sorts them in memory. The read is hinted to this index by name. Until it exists the route answers 503 `INVITE_CODE_JOURNEYS_INDEX_NOT_READY` and reads nothing; if it is dropped later the hinted read errors, it never scans. | Created only by `npm run migrate:referral-visit-converted-index -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default, additive-only: it never drops `referral_visit_code_last_seen`, and a same-name or same-key index with other options is reported as a conflict). Deliberately NOT declared on `ReferralVisitSchema`, which is auto-indexed: a declaration would build it unsupervised during a deploy. Run it before promoting the API that hints it, or the search answers 503 until it runs. See the section below to verify. Not run as of this attestation. |
 | **Declared but ABSENT** (added 2026-10-20) | `tracking_taps` | New collection (#2873, #3096). `TrackingTapSchema` (`autoIndex: false`) declares `tracking_tap_retention_expires_at_v1` (TTL on `expires_at`, `expireAfterSeconds: 0`, partial `expires_at` exists; #3109 status-based retention), `tracking_tap_result_time_v1` and `tracking_tap_member_offer_time_v1` (partial, `user_id` exists). Until the TTL exists, tap rows do not expire. The claim tracer hints the other two, and without them it leaves failed taps out. #3109 replaced the earlier `tracking_tap_retention_90d_v1` (TTL 90 days on `occurred_at`), which would delete a tap whose order is still Pending. | Created only by `npm run migrate:tracking-tap-indexes -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default; safe before the collection exists). After the indexes are verified it stamps `expires_at = occurred_at + 90 days` on rows written before #3109 and then drops `tracking_tap_retention_90d_v1`, the only index it ever drops. Run it with the release that ships tap recording, and before `TRACKING_TAP_ID_SLOT_ENABLED=1`. |
 | **Declared but ABSENT** (added 2026-10-20) | `shop_links` | New collection (#2835, admin Shops page). `ShopLinkSchema` (`autoIndex: false`) declares `shop_link_key_unique_v1` (UNIQUE on `shop_key`), `shop_link_involve_shop_unique_v1` (UNIQUE on `involve_shop_id`, partial: `source: 'involve_xtra'` and a numeric id), `shop_link_market_country_enabled_v1` and `shop_link_offer_v1`. Admin shop-link writes and the Xtra import apply answer 503 until both unique indexes exist, so no shop can be saved or imported twice. | Created only by `npm run migrate:shop-link-indexes -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default, additive-only; safe before the collection exists). Run it with the release that ships the Shops page. |
 | **Declared but ABSENT** (added 2026-10-21) | `partner_order_notices` | New collection (#3133, Involve order-notice log). `PartnerOrderNoticeSchema` (`autoIndex: false`) declares `partner_order_notice_retention_365d_v1` (TTL 365 days on `received_at`) and `partner_order_notice_partner_time_v1` (`partner`, `received_at` desc; the 24-hour silence check and the daily totals). Until the TTL exists, notice rows do not expire; until the read index exists, both reads scan this small collection. | Created only by `npm run migrate:partner-order-notice-indexes -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default, additive-only; safe before the collection exists). Run it with the release that ships the notice log. |
@@ -184,6 +185,50 @@ If that one comes back `COLLSCAN` while the `$exists` shape does not, the fix is
 to add `referred_by: { $exists: true }` alongside the equality at those three
 call sites — a semantic no-op, since equality on a non-null value already
 requires the field to exist.
+
+## `referral_visit_code_converted_at` — key, partial and verification (#5359)
+
+The key is `{ referral_code: 1, converted_at: -1, _id: -1 }`. Each part has a job:
+
+- `referral_code` is the equality prefix. The read asks for the code and, when a
+  member holds it, that member's id (friends who arrived on a `referral_id`
+  link are recorded under it). MongoDB serves two values as one scan each,
+  merged in index order (`SORT_MERGE`).
+- `converted_at` is the range (the 90-day window) and the sort.
+- `_id` is the sort's tiebreak. Without it the plan adds a blocking `SORT` and
+  reads every joined row in the window, whatever the 500-row bound. Checked on
+  MongoDB 8.3.7 with 700 joined visits for one code: the key without `_id`
+  examined all 700 and sorted in memory; with `_id` the read examined 501, the
+  limit plus one.
+
+The partial predicate is `converted_at: { $exists: true }`. `$ne: null` cannot
+be a partial predicate (the server refuses the index). The one writer of
+`converted_at` (`referral-visit-conversion.ts`) sets it with
+`converted_user_id` at sign-in and removes `expires_at` in the same write, so
+the index holds exactly the converted visits: the TTL deletes strangers' rows
+after 90 days, and nothing in this index ever has to be written for them.
+
+**Verify after applying, do not assume.** On the target database, with a real
+code and its inviter's member id:
+
+```js
+db.referralvisits.find({
+  referral_code: { $in: ['<code>', '<inviter hex id>'] },
+  converted_user_id: { $ne: null },
+  converted_at: { $gte: ISODate('<90 days ago>'), $exists: true },
+}).sort({ converted_at: -1, _id: -1 })
+  .hint('referral_visit_code_converted_at')
+  .limit(501)
+  .explain('executionStats')
+```
+
+Expect an `IXSCAN` on `referral_visit_code_converted_at` (a `SORT_MERGE` of two
+for two values), no `SORT` and no `COLLSCAN`, and `totalDocsExamined` no higher
+than 501. A `SORT` stage means the index is not the one in this document.
+
+Size it first with a read-only `db.referralvisits.countDocuments({ converted_at:
+{ $exists: true } })`: the build covers only those rows and is online, so
+readers and writers carry on.
 
 ## How to re-attest
 

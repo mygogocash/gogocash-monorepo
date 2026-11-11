@@ -168,7 +168,8 @@ const USERS: Doc[] = [
     mobile: '+84901234567',
     market: 'VN',
   },
-  // No market stored: counted as the home market's (TH).
+  // No market stored. The member hub refuses a country admin
+  // (marketCodesOf is empty), so this row must not appear in their lookup.
   {
     _id: oid('a4'),
     username: 'Somchai Old',
@@ -246,6 +247,37 @@ const WITHDRAWS: Doc[] = [
     market: 'VN',
     createdAt: new Date('2026-11-04T04:00:00.000Z'),
   },
+  // Stored as TH, owner is now VN. Scope follows the stored market.
+  {
+    _id: oid('d3'),
+    user_id: oid('a3'),
+    status: 'pending',
+    market: 'TH',
+    createdAt: new Date('2026-11-04T05:00:00.000Z'),
+  },
+  // No market on the payout. The read folds a missing payout market to TH.
+  // The owner's missing market does not decide.
+  {
+    _id: oid('d4'),
+    user_id: oid('a4'),
+    status: 'pending',
+    createdAt: new Date('2026-11-04T06:00:00.000Z'),
+  },
+  // No market on the payout, owner is TH. The TH fold shows it to a TH admin.
+  {
+    _id: oid('d5'),
+    user_id: oid('a1'),
+    status: 'approved',
+    createdAt: new Date('2026-11-04T07:00:00.000Z'),
+  },
+  // Stored as VN, owner is now TH. Scope follows the stored market.
+  {
+    _id: oid('d6'),
+    user_id: oid('a1'),
+    status: 'pending',
+    market: 'VN',
+    createdAt: new Date('2026-11-04T08:00:00.000Z'),
+  },
 ];
 
 const CLAIMS: Doc[] = [
@@ -272,6 +304,14 @@ const CLAIMS: Doc[] = [
     order_id: 'X-1',
     status: 'pending',
     createdAt: new Date('2026-11-05T05:00:00.000Z'),
+  },
+  // The member has no market. A country admin must not see the claim.
+  {
+    _id: oid('e4'),
+    user_id: oid('a4'),
+    order_id: 'OLD-1',
+    status: 'pending',
+    createdAt: new Date('2026-11-05T06:00:00.000Z'),
   },
 ];
 
@@ -367,14 +407,15 @@ describe('AdminLookupService.lookup (#5796)', () => {
 
   it('reads nothing for an assignment with no country', async () => {
     const h = setup();
-    const result = await h.service.lookup('somchai', NO_COUNTRY);
-    expect(result).toEqual({
+    const empty = {
       members: [],
       membersMore: false,
       records: [],
       recordsMore: false,
       orderNumbersUnavailable: false,
-    });
+    };
+    expect(await h.service.lookup('somchai', NO_COUNTRY)).toEqual(empty);
+    expect(await h.service.lookup(hex('d1'), NO_COUNTRY)).toEqual(empty);
     expect(allCalls(h)).toEqual([]);
   });
 
@@ -533,10 +574,22 @@ describe('AdminLookupService.lookup (#5796)', () => {
       });
     });
 
-    it('a country admin finds only their markets; a member with no market counts as Thai', async () => {
+    it('a country admin finds only their markets; a member with no market stays hidden', async () => {
       const h = setup();
       const th = await h.service.lookup('somchai', TH_ONLY);
-      expect(th.members.map((m) => m.userId)).toEqual([hex('a4'), hex('a1')]);
+      expect(th.members.map((m) => m.userId)).toEqual([hex('a1')]);
+      expect(lastFilter(h.users.calls)).toEqual({
+        anonymized_at: null,
+        $or: [
+          { username: { $regex: 'somchai', $options: 'i' } },
+          { email: { $regex: '^somchai' } },
+        ],
+        market: { $in: ['TH'] },
+      });
+      const byId = await h.service.lookup(hex('a4'), TH_ONLY);
+      expect(byId.members).toEqual([]);
+      const hq = await h.service.lookup(hex('a4'), HQ_ACCESS);
+      expect(hq.members.map((m) => m.userId)).toEqual([hex('a4')]);
       const vn = await h.service.lookup('somchai', VN_ONLY);
       expect(vn.members).toEqual([]);
       const vnLinh = await h.service.lookup('linh', VN_ONLY);
@@ -661,6 +714,55 @@ describe('AdminLookupService.lookup (#5796)', () => {
       expect(JSON.stringify(claim)).not.toContain('long text');
     });
 
+    it('scopes a payout by the market stored on the withdraw, not the owner’s current market', async () => {
+      const h = setup();
+      // Stored TH, owner moved to VN: a TH admin still sees it.
+      expect(
+        (await h.service.lookup(hex('d3'), TH_ONLY)).records.map((r) => [
+          r.id,
+          r.market,
+        ]),
+      ).toEqual([[hex('d3'), 'TH']]);
+      expect(lastFilter(h.withdraws.calls)).toMatchObject({
+        market: { $in: ['TH', null] },
+      });
+      expect((await h.service.lookup(hex('d3'), VN_ONLY)).records).toEqual([]);
+      expect(lastFilter(h.withdraws.calls)).toMatchObject({
+        market: { $in: ['VN'] },
+      });
+      // Stored VN, owner moved to TH: a TH admin does not see it.
+      expect((await h.service.lookup(hex('d6'), TH_ONLY)).records).toEqual([]);
+      expect(
+        (await h.service.lookup(hex('d6'), VN_ONLY)).records.map((r) => [
+          r.id,
+          r.market,
+        ]),
+      ).toEqual([[hex('d6'), 'VN']]);
+      // A missing payout market folds to TH, whoever the owner is now.
+      expect(
+        (await h.service.lookup(hex('d4'), TH_ONLY)).records.map((r) => r.id),
+      ).toEqual([hex('d4')]);
+      expect((await h.service.lookup(hex('d4'), VN_ONLY)).records).toEqual([]);
+      expect(
+        (await h.service.lookup(hex('d5'), TH_ONLY)).records.map((r) => r.id),
+      ).toEqual([hex('d5')]);
+      expect((await h.service.lookup(hex('d5'), VN_ONLY)).records).toEqual([]);
+      // Head office sees every stored market, including a missing one.
+      expect(
+        (await h.service.lookup(hex('d3'), HQ_ACCESS)).records.map((r) => r.id),
+      ).toEqual([hex('d3')]);
+      expect(lastFilter(h.withdraws.calls)).not.toHaveProperty('market');
+      expect(
+        (await h.service.lookup(hex('d6'), HQ_ACCESS)).records.map((r) => r.id),
+      ).toEqual([hex('d6')]);
+      expect(
+        (await h.service.lookup(hex('d4'), HQ_ACCESS)).records.map((r) => [
+          r.id,
+          r.market,
+        ]),
+      ).toEqual([[hex('d4'), null]]);
+    });
+
     it('scopes partner records and payouts to the admin’s markets', async () => {
       const h = setup();
       expect((await h.service.lookup('900000001', TH_ONLY)).records).toEqual(
@@ -690,6 +792,14 @@ describe('AdminLookupService.lookup (#5796)', () => {
         expect.objectContaining({
           id: hex('e3'),
           userId: hex('f9'),
+          market: null,
+        }),
+      ]);
+      expect((await h.service.lookup(hex('e4'), TH_ONLY)).records).toEqual([]);
+      expect((await h.service.lookup(hex('e4'), HQ_ACCESS)).records).toEqual([
+        expect.objectContaining({
+          id: hex('e4'),
+          userId: hex('a4'),
           market: null,
         }),
       ]);

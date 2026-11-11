@@ -242,6 +242,12 @@
         ".depot/**",
         "scripts/ci-workflows.test.mjs",
         "scripts/ci/**",
+        "apps/app/e2e/**",
+        "apps/app/playwright.config.ts",
+        "apps/app/nginx.conf.template",
+        "apps/app/scripts/visual-screens.sh",
+        "apps/app/package.json",
+        "scripts/e2e-run-tests.sh",
         "docker-bake.hcl",
         "apps/app/Dockerfile.web.depot",
         "apps/app/Dockerfile.web.railway"

@@ -27,6 +27,8 @@ export type SearchRuleEditorProps = {
   draft: SearchRuleDraft;
   canEdit: boolean;
   saving?: boolean;
+  /** The list read failed. Save stays off so a second click cannot write the cached draft back. */
+  readBlocked?: boolean;
   error?: string | null;
   onChange: (next: SearchRuleDraft) => void;
   onClose: () => void;
@@ -42,6 +44,7 @@ export default function SearchRuleEditor({
   draft,
   canEdit,
   saving = false,
+  readBlocked = false,
   error = null,
   onChange,
   onClose,
@@ -70,6 +73,7 @@ export default function SearchRuleEditor({
   const canSave =
     canEdit &&
     !saving &&
+    !readBlocked &&
     draft.offerId.trim().length > 0 &&
     draft.keywords.length > 0;
 

@@ -158,13 +158,15 @@ function holdFocus(): HTMLButtonElement {
   return hold;
 }
 
-/** The kit's status region, already on the page while the list loads. The toast portals its own status onto document.body, so the page's last status is the kit. */
+/** The kit's status region, already on the page while the slots load. The loading block is also a status, and the toast portals one onto document.body. */
 function loadStatusRegion(): HTMLElement {
   const page = document.querySelector("[data-page-width]");
   if (!(page instanceof HTMLElement)) {
     throw new Error("home page banner is not on the page");
   }
-  const region = within(page).getAllByRole("status").at(-1);
+  const region = within(page)
+    .getAllByRole("status")
+    .find((node) => !node.textContent?.includes("Loading home page banners"));
   if (!region) throw new Error("the load status region is missing");
   return region;
 }
@@ -419,7 +421,7 @@ describe("HomeBannerPage: a failed read uses the error kit", () => {
     expect(document.activeElement).toBe(hold);
   });
 
-  it("a failed refetch after the slots loaded uses the same status region and leaves focus put", async () => {
+  it("a failed refetch after the slots loaded keeps the slots and shows the error in the same status region", async () => {
     const { client } = renderPage();
     await screen.findByText("Top carousel slide No. 1");
     const region = loadStatusRegion();
@@ -443,7 +445,35 @@ describe("HomeBannerPage: a failed read uses the error kit", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(document.activeElement).toBe(hold);
-    expect(screen.queryByText("Top carousel slide No. 1")).toBeNull();
+    expect(screen.getByText("Top carousel slide No. 1")).toBeTruthy();
+  });
+
+  it("a save followed by a failed refetch does not present the stale slots as saved", async () => {
+    const user = userEvent.setup();
+    api.get
+      .mockResolvedValueOnce(FIXTURE_HOME_BANNER_1A)
+      .mockRejectedValueOnce(httpFailure(500, "Internal server error"));
+    renderPage();
+    await screen.findByText("Top carousel slide No. 1");
+    await user.click(
+      screen.getByRole("button", { name: "Edit Top carousel slide No. 1" }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "Top carousel slide No. 1",
+    });
+    await user.click(within(panel).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledTimes(1);
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.getByText("Top carousel slide No. 1")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Edit Top carousel slide No. 1" }),
+    ).toBeNull();
+    expect(api.post).toHaveBeenCalledTimes(1);
   });
 
   it("a 503 with a request id shows Ref under the line, not inside the alert", async () => {

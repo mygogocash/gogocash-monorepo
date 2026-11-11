@@ -4,6 +4,8 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-na
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { buttonHaptic, type ButtonHapticProps } from "@mobile/lib/buttonHaptic";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { motion } from "@mobile/theme/motion";
 import { timingConfig } from "@mobile/theme/reanimatedMotion";
 import { ChevronRight, ShoppingCartSimple, type IconComponent } from "@mobile/theme/icons";
@@ -26,6 +28,9 @@ export type GuideButtonKind = "main" | "outline" | "bandBig" | "bandSmall";
  * Buttons (guide 4 and 7): main = white words on Green text, 52, full width;
  * outline = white + Line edge, 52; band = white pills on the green band (52 big
  * with the Button shadow, 40 small). Pressed, not ready and working states.
+ *
+ * Haptic: `main` is the primary button, so a tap plays `primaryPress` unless
+ * the caller says otherwise (`lib/buttonHaptic`); outline and band are silent.
  */
 export function GuideButton({
   accessibilityLabel,
@@ -38,7 +43,8 @@ export function GuideButton({
   onPress,
   style,
   testID,
-}: {
+  ...hapticProps
+}: ButtonHapticProps & {
   accessibilityLabel?: string;
   /** Outline kind: the quiet "(8 รายการ)" after the words. */
   count?: string;
@@ -53,6 +59,7 @@ export function GuideButton({
 }) {
   const g = useGuide();
   const blocked = disabled || loading;
+  const haptic = buttonHaptic(hapticProps, kind === "main" ? "primary" : "secondary");
   const height = kind === "bandSmall" ? 40 : 52;
   // Band buttons: words beside an icon take its green (owner, 2026-10-15); with no icon they stay
   // the link green, readable on white (the Withdraw coupon Apply sits on a white card).
@@ -65,7 +72,10 @@ export function GuideButton({
       disabled={blocked}
       hitSlop={touchSlop(height)}
       hoverLift={false}
-      onPress={onPress}
+      onPress={() => {
+        if (haptic) playHaptic(haptic);
+        onPress();
+      }}
       // The pressed colour fades in under the words (founder option B, 2026-10-23).
       pressedTint={kind === "main" ? (disabled ? undefined : g.greenPressed) : kind === "outline" ? g.surface : GUIDE_ON_BAND.surface}
       style={[
@@ -319,15 +329,27 @@ export function GuideEmptyState({ icon: Icon, line, title }: { icon: IconCompone
   );
 }
 
-/** ช้อปเลย (pick 6): the owner's own gradient look, 52 full width, 24 cart, 14 Bold white words. */
-export function GuideShopNowButton({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) {
+/**
+ * ช้อปเลย (pick 6): the owner's own gradient look, 52 full width, 24 cart, 14 Bold white words.
+ * A primary button: a tap plays `primaryPress` unless the caller says otherwise (`lib/buttonHaptic`).
+ */
+export function GuideShopNowButton({
+  label,
+  onPress,
+  testID,
+  ...hapticProps
+}: ButtonHapticProps & { label: string; onPress: () => void; testID?: string }) {
   const g = useGuide();
+  const haptic = buttonHaptic(hapticProps, "primary");
   return (
     <MotionPressable
       accessibilityLabel={label}
       accessibilityRole="link"
       hoverLift={false}
-      onPress={onPress}
+      onPress={() => {
+        if (haptic) playHaptic(haptic);
+        onPress();
+      }}
       style={[
         { alignItems: "center", borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 4, height: 52, justifyContent: "center", overflow: "hidden" },
         GUIDE_SHADOW.button,

@@ -21,13 +21,3 @@ export function rolesOpenHref(id: string | null): string {
   const parsed = parseRoleId(id);
   return parsed ? `${PATH}?${OPEN_KEY}=${parsed}` : PATH;
 }
-
-/**
- * A rewrite when `open` is present and is not a role id. A missing open, a
- * well-formed id, and every other key are left alone.
- */
-export function rolesCorrection(params: URLSearchParams): Record<string, null> {
-  const raw = params.get(OPEN_KEY);
-  if (raw === null || parseRoleId(raw) !== null) return {};
-  return { [OPEN_KEY]: null };
-}

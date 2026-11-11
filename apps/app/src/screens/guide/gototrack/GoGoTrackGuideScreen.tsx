@@ -235,7 +235,6 @@ export function GoGoTrackGuideScreen({
 
   const turnOn = async () => {
     if (turningOn) return;
-    playHaptic("primaryPress");
     setTurningOn(true);
     try {
       const granted = await checkUsageAccess();
@@ -256,7 +255,6 @@ export function GoGoTrackGuideScreen({
   };
 
   const openUsageAccessSettings = () => {
-    playHaptic("primaryPress");
     askedUsageAccessRef.current = true;
     void requestPermission();
   };
@@ -308,10 +306,7 @@ export function GoGoTrackGuideScreen({
       onBack={() => goBackOr(router, "/profile")}
       onGoLink={() => router.push("/golink")}
       onOpenShop={(id) => router.push(`/gototrack/merchant/${encodeURIComponent(id)}` as never)}
-      onRetry={() => {
-        playHaptic("primaryPress");
-        retrySettings();
-      }}
+      onRetry={retrySettings}
       onTurnOff={turnOff}
       recent={recent}
       reminder={{ on: reminderOn, onToggle: () => void toggleReminder() }}

@@ -28,11 +28,29 @@ import {
  * why. The condition is carried in the update filter as well as checked before
  * it, so a race cannot slip between the read and the write.
  *
- * THE MEMBER WRITE GOES FIRST. If stamping the claim afterwards fails, an
- * operator sees a claim still waiting and tries again — and the retry finds the
- * friend already referred and refuses, which is the safe end state. The
- * opposite order would mark a claim approved with no inviter written, and
- * nothing would ever notice.
+ * THE STAMP GOES FIRST, AND ONLY THE CALL THAT WON IT WRITES (#5225). Two
+ * decisions on one claim can both read it waiting: two admins, or one pressing
+ * again after the panel reopened. The stamp is a compare-and-set on the status
+ * the claim was read in, so exactly one of them matches it. That call alone
+ * writes `referred_by` and queues points; the other answers `not_pending` and
+ * writes nothing. The member write used to go first and the stamp's result was
+ * never read, so an Approve could land its inviter, lose the stamp to a Reject
+ * and still answer "approved": an inviter earning from a friend whose claim
+ * reads Rejected, with join points queued for it.
+ *
+ * AN APPROVAL THE MEMBER WRITE THEN REFUSES PUTS THE CLAIM BACK. The refusals
+ * above (`already_referred`, `referral_cycle`) are decided on a read, and a
+ * write landing beside this one can still turn an approval into one of them
+ * after the stamp. The claim then returns to the status it was read in, with
+ * nothing recorded on it, so it stays waiting for an operator as it always
+ * did. The put-back matches only the stamp this call made, so it cannot undo
+ * somebody else's decision, and it re-enters the one-open-claim index like any
+ * waiting claim. A put-back that fails is an error, never "nothing was
+ * changed": a claim stamped approved with no inviter written is the one state
+ * nothing else would notice. It takes a crash or an outage between two writes
+ * to leave one, or a report filed for the same friend while this claim was
+ * stamped, which the index then keeps the put-back from re-entering. The
+ * operator's add-only repair (#2608) is the way out.
  *
  * NO LOOPS (#2608). An approval whose inviter was themselves invited by the
  * friend, directly or further up, is refused as `referral_cycle` and the claim
@@ -64,10 +82,14 @@ export interface ReferralClaimSettleDeps {
     findOne(filter: Record<string, unknown>): {
       lean(): { exec(): Promise<Record<string, unknown> | null> };
     };
+    /**
+     * Read for `matchedCount` only: it is how a decision learns whether it won
+     * the claim (#5225). A result that says nothing counts as a loss.
+     */
     updateOne(
       filter: Record<string, unknown>,
       update: Record<string, unknown>,
-    ): Promise<unknown>;
+    ): Promise<{ matchedCount?: number } | null | undefined>;
   };
   userModel: {
     findById(id: unknown): {
@@ -381,37 +403,19 @@ export async function settleReferralClaim(
     ) {
       return { settled: false, status: 'referral_cycle' };
     }
-
-    const written = await recordInviterIfUnset(deps.userModel, {
-      friendId: claimantId,
-      inviterId,
-    });
-    // Somebody won the race between the read above and this write, or a write
-    // landing beside it closed a loop. Either way the claim stays waiting,
-    // which is the state an operator can act on.
-    if (written !== 'written') {
-      return { settled: false, status: written };
-    }
-
-    // Between the member write and the claim stamp: see queueReferralJoinPoints.
-    if (deps.questOutboxModel) {
-      await queueReferralJoinPoints(
-        deps.questOutboxModel,
-        { friendId: claimantId, inviterId, now: input.now },
-        deps.warn,
-      );
-    }
   }
 
+  // The stamp decides who wins (#5225). It is a compare-and-set on the status
+  // this call read, so of two decisions that both saw the claim waiting exactly
+  // one matches it. Everything after it belongs to that call alone.
   const status = input.approve ? 'approved' : 'rejected';
-  await deps.claimModel.updateOne(
+  // The account found by hand, so the trail names who was credited.
+  const namesTheFriend = input.approve && waitingAs === 'unmatched';
+  const stamped = await deps.claimModel.updateOne(
     { _id: claim._id, status: waitingAs },
     {
       $set: {
-        // The account found by hand, so the trail names who was credited.
-        ...(input.approve && waitingAs === 'unmatched'
-          ? { claimant_id: claimantId }
-          : {}),
+        ...(namesTheFriend ? { claimant_id: claimantId } : {}),
         decided_at: input.now,
         decided_by: input.adminId,
         ...(input.reason ? { decided_reason: input.reason } : {}),
@@ -419,6 +423,71 @@ export async function settleReferralClaim(
       },
     },
   );
+  if (!Number(stamped?.matchedCount ?? 0)) {
+    return { settled: false, status: 'not_pending' };
+  }
+  if (!input.approve) return { settled: true, status };
+
+  // Back to the status the claim was read in, with nothing of this decision
+  // left on it. The filter is this call's own stamp.
+  const putBack = async (): Promise<void> => {
+    try {
+      await deps.claimModel.updateOne(
+        {
+          _id: claim._id,
+          decided_at: input.now,
+          decided_by: input.adminId,
+          status,
+        },
+        {
+          $set: { status: waitingAs },
+          $unset: {
+            decided_at: '',
+            decided_by: '',
+            decided_reason: '',
+            ...(namesTheFriend ? { claimant_id: '' } : {}),
+          },
+        },
+      );
+    } catch (error) {
+      deps.warn?.(
+        `Referral claim ${String(claim._id)} is stamped ${status} but the approval did not land, and the claim could not be put back to waiting: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw error;
+    }
+  };
+
+  let written: InviterWriteOutcome;
+  try {
+    written = await recordInviterIfUnset(deps.userModel, {
+      friendId: claimantId,
+      inviterId,
+    });
+  } catch (error) {
+    // The write failed, or took itself back and rethrew: that error is the
+    // answer. A put-back that fails too has already been reported.
+    await putBack().catch(() => undefined);
+    throw error;
+  }
+  // Somebody won the race between the read above and this write, or a write
+  // landing beside it closed a loop. Either way the claim goes back to
+  // waiting, which is the state an operator can act on.
+  if (written !== 'written') {
+    await putBack();
+    return { settled: false, status: written };
+  }
+
+  // Only the call that won the stamp and landed the member write gets here:
+  // see queueReferralJoinPoints.
+  if (deps.questOutboxModel) {
+    await queueReferralJoinPoints(
+      deps.questOutboxModel,
+      { friendId: claimantId, inviterId, now: input.now },
+      deps.warn,
+    );
+  }
 
   return { settled: true, status };
 }
@@ -472,16 +541,20 @@ export interface CreditReferralClaimInput {
  * service because it moves money, and money writes should be readable — and
  * testable — without standing a Nest module up around them.
  *
- * Every invariant the settle path states holds here, for the same reasons:
+ * Every invariant the settle path states holds here, for the same reasons,
+ * except the order of the two writes:
  *
  * AN EXISTING INVITER IS NEVER OVERWRITTEN, and the condition travels in the
  * update filter rather than only in a read before it, so nothing can slip in
  * between. `NO_INVITER_YET` is shared with the settle path: one definition of
  * who may be credited.
  *
- * THE MEMBER WRITE GOES FIRST. If the record afterwards fails, the credit
- * stands and a retry reads `already_referred` — the safe end state. The
- * opposite order would file an approval that never moved anything.
+ * THE MEMBER WRITE GOES FIRST here, unlike the settle path (#5225), because
+ * there is no claim row to win: the record is created after the credit, so two
+ * calls cannot meet on it, and the member filter already lets only one credit
+ * land. If the record afterwards fails, the credit stands and a retry reads
+ * `already_referred`, the safe end state. The opposite order would file an
+ * approval that never moved anything.
  *
  * NOTHING IS PAID HERE either. It writes `referred_by`, which is what the bonus
  * engine reads at the friend's NEXT approved conversion, and, when the evidence

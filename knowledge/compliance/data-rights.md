@@ -64,6 +64,27 @@ counts as an access.
 A failed audit write fails the GET — a privileged read cannot succeed without
 its forensic record.
 
+A read whose client has already hung up should not count as an access
+(#6128). The command palette's lookup (`admin_lookup.viewed`) aborts the
+requests an admin types past. When the API sees the connection already closed
+by the time the results are ready, it writes no row and answers no member. A
+`delivered: false` row was rejected: a subject lookup would still list the
+members of an answer nobody saw.
+
+What is proven and what is not:
+
+- Proven only by a test against the API process directly (a raw HTTP client
+  that hangs up while the read is held open).
+- Not proven in production. It depends on Cloudflare and Railway closing the
+  connection to the API when the browser aborts. If either keeps that
+  connection open, the row is still written, as before #6128.
+- An abort that lands after the audit write but before the answer still
+  leaves a row. How often that happens is not measured.
+
+Every gap leaves an extra row, never a missing one for an answer that was
+delivered. #6128 stays open until production logs show aborted lookups writing
+no row.
+
 ## Quest task activity purge (account deletion)
 
 `quest_task_activities` stores only HMAC `actor_key` values — never raw user

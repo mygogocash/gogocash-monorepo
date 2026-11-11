@@ -176,6 +176,9 @@ export function SignInCodeStep({
       ) : null}
       <GuideButton
         disabled={!code.canSubmit}
+        // The code step is answer-only (haptic language, 2026-10-24): the sign-in plays success
+        // or failure itself, as it does when the last digit is typed, so no press on top.
+        haptic={undefined}
         label={tc(webAuthPage.otp.next)}
         loading={code.busy}
         onPress={code.onSubmit}

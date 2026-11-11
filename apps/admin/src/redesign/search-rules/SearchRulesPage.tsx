@@ -22,6 +22,7 @@ import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -59,6 +60,10 @@ export default function SearchRulesPage() {
   });
 
   const rules = rulesQuery.data ?? [];
+  // A failed re-read still holds the previous rules. Refuse the next write
+  // until that read succeeds, so Save cannot put the stale rule back.
+  const readFailed = () =>
+    queryClient.getQueryState(SEARCH_RULES_QUERY_KEY)?.status === "error";
   const [treatmentFilter, setTreatmentFilter] =
     useState<SearchRuleTreatment | null>(null);
   const [query, setQuery] = useState("");
@@ -88,6 +93,9 @@ export default function SearchRulesPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (readFailed()) {
+        throw new Error("Reload search rules before saving.");
+      }
       const body = draftToInput(draft);
       if (panel?.kind === "edit") {
         return putSearchRule(panel.id, body);
@@ -96,15 +104,24 @@ export default function SearchRulesPage() {
     },
     onSuccess: async (saved) => {
       setSaveError(null);
+      setToast(null);
+      try {
+        await queryClient.invalidateQueries({
+          queryKey: SEARCH_RULES_QUERY_KEY,
+        });
+      } catch {
+        // The read line shows the failed refetch. Do not claim Saved.
+      }
+      if (readFailed()) return;
       setPanel(null);
       setDraft(emptyDraft());
       setToast({
         title: "Saved",
         text: `${saved.offer_name?.trim() || saved.offer_id} · ${saved.treatment}`,
       });
-      await queryClient.invalidateQueries({ queryKey: SEARCH_RULES_QUERY_KEY });
     },
     onError: (error) => {
+      if (readFailed()) return;
       setSaveError(
         getApiErrorMessage(error, "Could not save the search rule."),
       );
@@ -112,10 +129,22 @@ export default function SearchRulesPage() {
   });
 
   const removeMutation = useMutation({
-    mutationFn: (id: string) => deleteSearchRule(id),
+    mutationFn: async (id: string) => {
+      if (readFailed()) {
+        throw new Error("Reload search rules before removing.");
+      }
+      return deleteSearchRule(id);
+    },
     onSuccess: async () => {
+      try {
+        await queryClient.invalidateQueries({
+          queryKey: SEARCH_RULES_QUERY_KEY,
+        });
+      } catch {
+        // The read line shows the failed refetch. Keep the confirm open.
+      }
+      if (readFailed()) return;
       setRemoveId(null);
-      await queryClient.invalidateQueries({ queryKey: SEARCH_RULES_QUERY_KEY });
     },
   });
 
@@ -139,8 +168,10 @@ export default function SearchRulesPage() {
     setTreatmentFilter((prev) => (prev === next ? null : next));
   }
 
-  let body;
-  if (rulesQuery.isPending) {
+  const hasRules = rulesQuery.data != null;
+  const waiting = !hasRules && (rulesQuery.isPending || rulesQuery.isLoading);
+  let body = null;
+  if (waiting) {
     body = (
       <StateBlock
         variant="loading"
@@ -149,19 +180,7 @@ export default function SearchRulesPage() {
         label="Loading search rules"
       />
     );
-  } else if (rulesQuery.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="search rules"
-        reason={getApiErrorMessage(
-          rulesQuery.error,
-          "the server did not answer.",
-        )}
-        onRetry={() => void rulesQuery.refetch()}
-      />
-    );
-  } else if (rules.length === 0) {
+  } else if (hasRules && rules.length === 0) {
     body = (
       <StateBlock
         variant="empty"
@@ -176,7 +195,7 @@ export default function SearchRulesPage() {
         }
       />
     );
-  } else {
+  } else if (hasRules) {
     body = (
       <div className="flex flex-col gap-5">
         <SummaryFrames
@@ -278,6 +297,17 @@ export default function SearchRulesPage() {
         subtitle="Control what members find when they type a word in the app's search: show a brand first, move it up, or hide it."
       />
 
+      {/* Stays mounted for the page's life. A failed read is passed through
+          even when cached rules are still on screen, and the list stays under it.
+          This page is the list, so there is no parent listHref. */}
+      <ErrorLine
+        error={rulesQuery.isError ? rulesQuery.error : null}
+        op="read"
+        about="Could not load search rules."
+        onRetry={() => void rulesQuery.refetch()}
+        onReload={() => void rulesQuery.refetch()}
+      />
+
       {body}
 
       <DetailPanelDock>
@@ -287,13 +317,17 @@ export default function SearchRulesPage() {
           draft={draft}
           canEdit={canEdit}
           saving={saveMutation.isPending}
+          readBlocked={rulesQuery.isError}
           error={saveError}
           onChange={setDraft}
           onClose={() => {
             setPanel(null);
             setSaveError(null);
           }}
-          onSave={() => void saveMutation.mutate()}
+          onSave={() => {
+            if (rulesQuery.isError) return;
+            void saveMutation.mutate();
+          }}
         />
       </DetailPanelDock>
 
@@ -306,7 +340,8 @@ export default function SearchRulesPage() {
         busy={removeMutation.isPending}
         onCancel={() => setRemoveId(null)}
         onConfirm={() => {
-          if (removeId) void removeMutation.mutate(removeId);
+          if (rulesQuery.isError || !removeId) return;
+          void removeMutation.mutate(removeId);
         }}
       />
 

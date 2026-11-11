@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   useProgrammeRulesReport,
@@ -15,8 +15,14 @@ import FilterBar from "../ui/FilterBar";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
+import { useAddressView } from "../ui/useAddressView";
 import {
-  DEFAULT_PROGRAM_RULE_FRAME,
+  FRAME_KEY,
+  parseProgramRuleFrame,
+  programRulesFrameCorrection,
+  programRulesHref,
+} from "./programRulesAddress";
+import {
   emptyCopyFor,
   isProgramRuleFrameKey,
   partnerIdLine,
@@ -25,7 +31,6 @@ import {
   programsUnit,
   recordedRulesLine,
   rowMatchesSearch,
-  type ProgramRuleFrameKey,
 } from "./programRulesModel";
 import PageContainer from "../ui/PageContainer";
 
@@ -39,13 +44,22 @@ import PageContainer from "../ui/PageContainer";
  * Boards: 1A Program rules; 1B Nothing in this list; 1C Loading; 1D Could
  * not load. Frame counts come from the server's `counts`; the list never
  * switches a program off.
+ *
+ * The pressed frame lives in the address (#5707 S13). Back steps through
+ * frames. Search stays here: it can be a program name or a partner id.
  */
 export default function ProgramRulesPage() {
   const report = useProgrammeRulesReport();
-  const [frame, setFrame] = useState<ProgramRuleFrameKey>(
-    DEFAULT_PROGRAM_RULE_FRAME,
-  );
+  const address = useAddressView();
+  const frame = parseProgramRuleFrame(address.params);
   const [search, setSearch] = useState("");
+  // A default or unknown `frame` leaves the address. A bad `open` is the
+  // kit's to strip; this effect does not write `open`.
+  const dropFrame = programRulesFrameCorrection(address.params)?.frame === null;
+  const { replace } = address;
+  useEffect(() => {
+    if (dropFrame) replace({ [FRAME_KEY]: null });
+  }, [dropFrame, replace]);
 
   const data = report.data;
   const live = data?.counts.live ?? 0;
@@ -209,7 +223,7 @@ export default function ProgramRulesPage() {
           types={frameTypes}
           pressedKey={frame}
           onToggle={(key) => {
-            if (isProgramRuleFrameKey(key)) setFrame(key);
+            if (isProgramRuleFrameKey(key)) address.push(programRulesHref(key));
           }}
           typeMinWidth={180}
         />

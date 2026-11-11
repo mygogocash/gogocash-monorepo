@@ -50,7 +50,9 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
-vi.mock("next-auth/react", () => ({
+// ErrorLine draws "Report this problem", which reads SessionContext (#5790).
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-auth/react")>()),
   useSession: () => ({
     data: {
       user: {
@@ -82,8 +84,12 @@ vi.mock("@/lib/query/offersQueries", () => ({
 }));
 
 import SearchRulesPage from "./SearchRulesPage";
+import { SEARCH_RULES_QUERY_KEY } from "./searchRulesModel";
 
+import { httpFailure } from "@/redesign/testing/errorKit";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
+const ABOUT = "Could not load search rules.";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -219,6 +225,71 @@ describe("SearchRulesPage: permissions", () => {
     expect(
       await screen.findByText("You cannot edit search rules in this market."),
     ).toBeTruthy();
+  });
+
+  it("a failed refetch after a successful load shows the error and keeps the rules", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <SearchRulesPage />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Banana Store")).toBeTruthy();
+
+    api.getSearchRules.mockRejectedValue(
+      httpFailure(500, "Internal server error"),
+    );
+    await act(async () => {
+      await client.refetchQueries({ queryKey: SEARCH_RULES_QUERY_KEY });
+    });
+
+    expect(screen.getAllByText("Banana Store").length).toBeGreaterThan(0);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(client.getQueryState(SEARCH_RULES_QUERY_KEY)?.status).toBe("error");
+  });
+
+  it("a save followed by a failed refetch does not present the stale rules as saved", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    api.getSearchRules.mockImplementation(() => {
+      reads += 1;
+      if (reads === 1) return Promise.resolve([...FIXTURE_RULES_1A]);
+      return Promise.reject(httpFailure(500, "Internal server error"));
+    });
+    renderPage();
+    await screen.findByText("Banana Store");
+    await user.click(screen.getByRole("button", { name: "Edit Banana Store" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(api.putSearchRule).toHaveBeenCalledTimes(1);
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.getAllByText("Banana Store").length).toBeGreaterThan(0);
+
+    const dialog = screen.queryByRole("dialog", { name: "Banana Store" });
+    if (dialog) {
+      const saveAgain = within(dialog).queryByRole("button", { name: "Save" });
+      if (saveAgain && !saveAgain.hasAttribute("disabled")) {
+        await user.click(saveAgain);
+      }
+    } else {
+      const edit = screen.queryByRole("button", { name: "Edit Banana Store" });
+      if (edit) {
+        await user.click(edit);
+        const saveAgain = screen.queryByRole("button", { name: "Save" });
+        if (saveAgain && !saveAgain.hasAttribute("disabled")) {
+          await user.click(saveAgain);
+        }
+      }
+    }
+    expect(api.putSearchRule).toHaveBeenCalledTimes(1);
   });
 
   it("Escape closes the edit panel", async () => {

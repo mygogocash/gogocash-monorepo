@@ -17,7 +17,7 @@ import {
 import { User } from 'src/user/schemas/user.schema';
 import {
   isEmptyCountryAssignment,
-  mergeMarketScope,
+  mergeMemberMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 
@@ -77,7 +77,8 @@ export type MemberLookupResult = {
  *
  * An erased (anonymized) account is never found: the purge removes its email
  * and phone, and its ID alone must not bring it back into a page that acts on
- * members. A country admin finds members in their own markets only, and an
+ * members. A country admin finds members in their own markets only
+ * (`mergeMemberMarketScope`: a missing market is not Thailand), and an
  * assignment with no country finds nothing.
  */
 @Injectable()
@@ -93,7 +94,7 @@ export class MemberLookupService {
     }
     const rows = (await this.userModel
       .find(
-        mergeMarketScope(
+        mergeMemberMarketScope(
           mongoFilter({ ...match.filter, anonymized_at: null }),
           access.countrySet,
         ),

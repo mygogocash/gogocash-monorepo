@@ -28,6 +28,18 @@ name: E2E preview (advisory)
 # API with fake sessions or refuse non-loopback origins, and design-parity is
 # quarantined; they stay on the local harness (scripts/e2e-run-tests.sh).
 #
+# visual-screens.spec.ts (#3358) compares home, a brand page, sign-in and FAQs
+# with committed Linux screenshots, in its own visual-desktop and visual-mobile
+# projects (the backend-* projects skip it). It loads only the static bundle
+# from the preview app: the spec answers every call to the preview API itself
+# with fixed data, so nothing reaches shared data. They run only when preview
+# serves this run's own commit, so the baselines describe the served bundle;
+# the daily run and pushes that redeploy nothing skip them and say so in the
+# summary. A differing picture fails like any other test; the report artifact
+# holds the expected, actual and diff images. Never add --update-snapshots,
+# --ignore-snapshots, a test filter (--grep, --last-failed, --only-changed,
+# --shard, --test-list) or --config here: each turns a change into a pass.
+#
 # Secrets (optional; KEY NAMES ONLY): E2E_PREVIEW_CUSTOMER_USER_ID and
 # E2E_PREVIEW_CUSTOMER_TOKEN, a dedicated preview test account's user id and
 # backend access JWT. Without both, the customer JWT specs in
@@ -58,7 +70,7 @@ env:
   APP_WEB_URL: https://preview.gogocash.co
   EXPECTED_API_URL: https://api-preview.gogocash.co
   EXPECTED_APP_ENV: staging
-  PREVIEW_SAFE_SPECS: e2e/public-routes.spec.ts e2e/auth-routes.spec.ts e2e/nonfunctional.spec.ts
+  PREVIEW_SAFE_SPECS: e2e/public-routes.spec.ts e2e/auth-routes.spec.ts e2e/nonfunctional.spec.ts e2e/visual-screens.spec.ts
 
 jobs:
   wait:
@@ -224,9 +236,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
-      # backend-desktop is Desktop Chrome; backend-mobile is the iPhone 12
-      # descriptor, which Playwright runs on WebKit. --with-deps installs the
-      # system libraries even when the browsers came from the cache.
+      # backend-desktop and visual-desktop are Desktop Chrome; backend-mobile and
+      # visual-mobile are the iPhone 12 descriptor, which Playwright runs on
+      # WebKit. --with-deps installs the system libraries even when the
+      # browsers came from the cache.
       - name: Install Playwright browsers (Chromium + WebKit)
         run: npm exec -w @gogocash/mobile -- playwright install --with-deps chromium webkit
 
@@ -253,6 +266,25 @@ jobs:
           node -e 'process.stdout.write(JSON.stringify({ userId: process.env.E2E_PREVIEW_CUSTOMER_USER_ID, customerToken: process.env.E2E_PREVIEW_CUSTOMER_TOKEN }))' > "$SEED_PATH"
           echo "authenticated=true" >> "$GITHUB_OUTPUT"
 
+      # The screenshot baselines and the spec are this run's commit; the
+      # pictures come from the bundle preview serves. They match only when
+      # preview serves this commit: a preview push that rebuilt the app. The
+      # daily run checks out main, and preview moves only on a promote, so
+      # after a PR refreshes the baselines it would compare them with the old
+      # bundle until the next promote. Those runs skip the screenshot checks.
+      - name: Decide whether the screenshot checks apply
+        id: visual
+        env:
+          SERVED_COMMIT: ${{ needs.wait.outputs.served_commit }}
+        run: |
+          set -euo pipefail
+          if [ "$SERVED_COMMIT" = "${GITHUB_SHA:0:12}" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Preview serves ${SERVED_COMMIT}, not this run's ${GITHUB_SHA:0:12}: the screenshot checks are skipped."
+          fi
+
       - name: Playwright against preview (advisory)
         id: playwright
         continue-on-error: true
@@ -262,6 +294,7 @@ jobs:
           MOBILE_PLAYWRIGHT_BASE_URL: ${{ env.APP_WEB_URL }}
           E2E_SEED_OUT: ${{ steps.seed.outputs.path }}
           AUTHENTICATED: ${{ steps.seed.outputs.authenticated }}
+          VISUAL: ${{ steps.visual.outputs.run }}
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright-results.json
         run: |
@@ -270,10 +303,16 @@ jobs:
           # in the uploaded report. Trace only the logged-out run.
           trace=on-first-retry
           if [ "$AUTHENTICATED" = "true" ]; then trace=off; fi
-          # PREVIEW_SAFE_SPECS is a word list, so it stays unquoted.
+          visual_projects=""
+          if [ "$VISUAL" = "true" ]; then
+            visual_projects="--project=visual-desktop --project=visual-mobile"
+          fi
+          # PREVIEW_SAFE_SPECS and visual_projects are word lists, so they stay
+          # unquoted. Without the visual projects, no project runs the
+          # screenshot spec (backend-* ignore it).
           # --max-failures bounds a preview outage to a few minutes of retries.
           npm run test:e2e -w @gogocash/mobile -- \
-            --project=backend-desktop --project=backend-mobile \
+            --project=backend-desktop --project=backend-mobile $visual_projects \
             --reporter=github,html,json --trace="$trace" --max-failures=10 \
             $PREVIEW_SAFE_SPECS
 
@@ -284,6 +323,7 @@ jobs:
           OUTCOME: ${{ steps.playwright.outcome }}
           SERVED_COMMIT: ${{ needs.wait.outputs.served_commit }}
           AUTHENTICATED: ${{ steps.seed.outputs.authenticated }}
+          VISUAL: ${{ steps.visual.outputs.run }}
         run: |
           set -euo pipefail
           {
@@ -294,6 +334,11 @@ jobs:
               echo "Customer JWT specs ran with the preview test account (tracing off)."
             else
               echo "Customer JWT specs skipped: E2E_PREVIEW_CUSTOMER_USER_ID / E2E_PREVIEW_CUSTOMER_TOKEN are not set."
+            fi
+            if [ "$VISUAL" = "true" ]; then
+              echo "Screenshot checks ran: preview serves this run's commit."
+            else
+              echo "Screenshot checks skipped: preview serves \`${SERVED_COMMIT}\`, not this run's \`${GITHUB_SHA:0:12}\`, so this commit's baselines do not describe that bundle."
             fi
             echo
             if [ -f "$RESULTS" ]; then
