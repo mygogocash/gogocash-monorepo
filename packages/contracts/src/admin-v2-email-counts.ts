@@ -176,10 +176,11 @@ export interface AdminV2EmailCountsResponse {
   skips_recorded: boolean;
   /**
    * The first Bangkok day (`YYYY-MM-DD`) inside the window that has a counted
-   * skip, or null when none has. Skips before it were not counted: the counter
-   * did not exist yet, or was not set up, so a window that starts earlier
-   * shows fewer skip days than sent days. Absent while `skips_recorded` is
-   * false.
+   * skip, or null when none has. It is not the day counting began: a day before
+   * it has no counted skip because the counter may not have existed yet or was
+   * not set up, or because nothing was skipped, and a reader cannot tell which.
+   * A window that starts earlier can therefore show fewer skip days than sent
+   * days. Absent while `skips_recorded` is false.
    */
   skips_since?: string | null;
 }

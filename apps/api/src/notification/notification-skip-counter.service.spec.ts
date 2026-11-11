@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import {
   ADMIN_V2_EMAIL_SKIP_CHANNELS,
   ADMIN_V2_EMAIL_SKIP_REASONS,
 } from '@gogocash/contracts';
 import { Logger } from '@nestjs/common';
+import { MongoClient } from 'mongodb';
 
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 
@@ -13,6 +17,7 @@ import {
   SKIP_COUNTER_INDEX_RECHECK_MS,
   SKIP_COUNTER_LOG_INTERVAL_MS,
   SKIP_COUNTER_MAX_IN_FLIGHT,
+  SKIP_COUNTER_MAX_TIME_MS,
   skipCountKey,
 } from './notification-skip-counter.service';
 
@@ -168,7 +173,7 @@ describe('NotificationSkipCounterService (#5813)', () => {
         reason: 'opted_out',
       },
       { $inc: { count: 1 } },
-      { upsert: true },
+      { upsert: true, maxTimeMS: SKIP_COUNTER_MAX_TIME_MS },
     );
   });
 
@@ -241,7 +246,7 @@ describe('NotificationSkipCounterService (#5813)', () => {
           reason: 'opted_out',
         },
         { $inc: { count: 1 } },
-        { upsert: true },
+        { upsert: true, maxTimeMS: SKIP_COUNTER_MAX_TIME_MS },
       ],
     ]);
     expect(JSON.stringify(updateOne.mock.calls)).not.toMatch(
@@ -515,6 +520,76 @@ describe('NotificationSkipCounterService (#5813)', () => {
       service.record(INPUT, NOON);
       await service.idle();
       expect(updateOne).toHaveBeenCalledTimes(SKIP_COUNTER_MAX_IN_FLIGHT + 1);
+    });
+  });
+});
+
+/**
+ * The review of #6111 (Medium): the counter's writes are fire-and-forget, but
+ * they still borrow connections from the pool the send path reads and claims
+ * from. The driver's default pool is 100, the app sets none of its own, and the
+ * driver waits for a connection with no limit (`waitQueueTimeoutMS` 0). A cap
+ * equal to the pool, and a write with no time limit, let a slow Mongo hold
+ * every connection with increments while the sends queue behind them.
+ */
+describe('keeps off the pool the sends share (#6111 review)', () => {
+  // Read from the installed driver, so a driver that changes its default is
+  // noticed here and the cap is re-sized on purpose.
+  const DRIVER_POOL = new MongoClient('mongodb://127.0.0.1:27017').options
+    .maxPoolSize;
+
+  it('is sized against the pool the app really has: the driver default, because the app sets no pool size of its own', () => {
+    expect(DRIVER_POOL).toBe(100);
+    const appModule = readFileSync(
+      resolve(__dirname, '../app.module.ts'),
+      'utf8',
+    );
+    // A pool size set here (or a wait limit) changes what the cap is a
+    // fraction of: re-size SKIP_COUNTER_MAX_IN_FLIGHT when this fails. A size
+    // given in MONGO_URI is outside what a spec can see.
+    expect(appModule).not.toMatch(
+      /maxPoolSize|minPoolSize|maxConnecting|waitQueueTimeoutMS/,
+    );
+  });
+
+  it('caps the writes in flight at a quarter of that pool or less, so a stalled Mongo cannot starve the send path', () => {
+    expect(SKIP_COUNTER_MAX_IN_FLIGHT * 4).toBeLessThanOrEqual(DRIVER_POOL);
+    expect(SKIP_COUNTER_MAX_IN_FLIGHT).toBeGreaterThanOrEqual(1);
+  });
+
+  it('gives the server a time limit that is a few hundred milliseconds to two seconds: long enough for a brief stall, short enough to free the connection', () => {
+    expect(Number.isInteger(SKIP_COUNTER_MAX_TIME_MS)).toBe(true);
+    expect(SKIP_COUNTER_MAX_TIME_MS).toBeGreaterThanOrEqual(200);
+    expect(SKIP_COUNTER_MAX_TIME_MS).toBeLessThanOrEqual(2_000);
+  });
+
+  it('puts that limit on every write', async () => {
+    const { service, updateOne } = harness();
+    service.record(INPUT, NOON);
+    service.record({ ...INPUT, reason: 'duplicate' }, NOON);
+    await service.idle();
+    const options = updateOne.mock.calls.map((call) => (call as unknown[])[2]);
+    expect(options).toHaveLength(2);
+    for (const option of options) {
+      // A number, not merely equal to the constant: `toEqual` reads an
+      // undefined limit as a missing one, so a missing limit must not pass.
+      expect(typeof (option as { maxTimeMS?: unknown }).maxTimeMS).toBe(
+        'number',
+      );
+      expect(option).toEqual({
+        upsert: true,
+        maxTimeMS: SKIP_COUNTER_MAX_TIME_MS,
+      });
+    }
+  });
+
+  it('puts the same limit on the index check, the only other call it makes', async () => {
+    const { service, indexes } = harness();
+    service.record(INPUT, NOON);
+    await service.idle();
+    expect(indexes).toHaveBeenCalledTimes(1);
+    expect(indexes).toHaveBeenCalledWith({
+      maxTimeMS: SKIP_COUNTER_MAX_TIME_MS,
     });
   });
 });

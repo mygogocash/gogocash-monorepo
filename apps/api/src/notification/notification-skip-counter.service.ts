@@ -19,8 +19,30 @@ import { NotificationSkipCount } from './schemas/notification-skip-count.schema'
 export const SKIP_COUNTER_INDEX_RECHECK_MS = 5 * 60_000;
 /** A missing key is looked for again after this long, so the migration takes effect without a restart. */
 export const SKIP_COUNTER_INDEX_MISSING_RECHECK_MS = 60_000;
-/** Most counter writes in flight at once. More are dropped, never queued. */
-export const SKIP_COUNTER_MAX_IN_FLIGHT = 100;
+/**
+ * Most counter writes in flight at once. More are dropped, never queued.
+ *
+ * The counter borrows connections from the pool the send path reads and claims
+ * from. The driver's default pool is 100, the app sets none of its own, and
+ * the driver waits for a free connection with no limit, so a cap of 100 let a
+ * slow Mongo hold every connection with increments while the sends queued
+ * behind them (#6111 review). 16 is about a sixth of that pool (a spec pins it
+ * at a quarter or less). At a few milliseconds a write that is thousands of
+ * skips a second, far more than any caller issues, so the cap only bites when
+ * Mongo is slow, which is when it should. The index check is one more call and
+ * never concurrent.
+ */
+export const SKIP_COUNTER_MAX_IN_FLIGHT = 16;
+/**
+ * The server-side time limit (`maxTimeMS`) on every database call the counter
+ * makes: one second. A single-document upsert on a unique key takes
+ * milliseconds, so this is hundreds of times the usual. It is long enough to
+ * ride out a brief stall (a checkpoint, a short election) without dropping
+ * increments, and short enough that a stalled Mongo gives back each of the
+ * cap's connections within a second. It bounds the server's work, not the wait
+ * for a free connection (the driver's queue has no limit): the cap bounds that.
+ */
+export const SKIP_COUNTER_MAX_TIME_MS = 1_000;
 /** One warning of each kind at most this often. */
 export const SKIP_COUNTER_LOG_INTERVAL_MS = 60_000;
 
@@ -97,9 +119,15 @@ function errorName(error: unknown): string {
  *    counts would split. A missing key is looked for again every minute and a
  *    seen one every five, so running the migration starts counting with no
  *    restart, and dropping it stops it;
- *  - IS BOUNDED: at most `SKIP_COUNTER_MAX_IN_FLIGHT` writes run at once. A
- *    slow or down Mongo drops increments instead of queueing them, so the
- *    counter cannot hold the connection pool the sends need.
+ *  - IS BOUNDED ON THE POOL THE SENDS SHARE (#6111 review): at most
+ *    `SKIP_COUNTER_MAX_IN_FLIGHT` (16, a sixth of the driver's default pool of
+ *    100) writes run at once, and every database call it makes (the write and
+ *    the index check) carries a `maxTimeMS` of `SKIP_COUNTER_MAX_TIME_MS`. A
+ *    slow or down Mongo drops increments instead of queueing them and gives
+ *    each connection back within that limit, so the counter cannot hold the
+ *    connections the send path reads and claims from. The limit bounds the
+ *    server's work, not the wait for a free connection (the driver's queue has
+ *    no limit): the cap bounds that.
  *
  * Each decision is one increment, so a retried occurrence that is skipped
  * twice counts twice. The counts are skip decisions, not messages.
@@ -170,7 +198,13 @@ export class NotificationSkipCounterService {
       if (!(await this.uniqueKeyExists())) return;
       // `.exec()`: a Mongoose query is lazy and runs only when asked.
       await this.model
-        .updateOne({ ...key }, { $inc: { count: 1 } }, { upsert: true })
+        .updateOne(
+          { ...key },
+          { $inc: { count: 1 } },
+          // `maxTimeMS`: the server ends a write it cannot finish, so a stalled
+          // Mongo gets the connection back (#6111 review).
+          { upsert: true, maxTimeMS: SKIP_COUNTER_MAX_TIME_MS },
+        )
         .exec();
     } catch (error) {
       this.warnAtMostOnce(
@@ -197,7 +231,9 @@ export class NotificationSkipCounterService {
   private async checkIndex(): Promise<boolean> {
     let ready: boolean;
     try {
-      ready = await notificationSkipCountIndexReady(this.model.collection);
+      ready = await notificationSkipCountIndexReady(this.model.collection, {
+        maxTimeMS: SKIP_COUNTER_MAX_TIME_MS,
+      });
     } catch (error) {
       this.indexReady = false;
       this.indexCheckedAt = Date.now();

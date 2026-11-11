@@ -81,7 +81,10 @@ export type NotificationSkipCountIndexCollection = {
     key: Record<string, 1 | -1>,
     options: { name: string; unique: true },
   ): Promise<unknown>;
-  indexes(): Promise<NotificationSkipCountIndexInfo[]>;
+  /** `maxTimeMS` is an optional server-side limit on listing the indexes. */
+  indexes(options?: {
+    maxTimeMS?: number;
+  }): Promise<NotificationSkipCountIndexInfo[]>;
 };
 
 export type NotificationSkipCountIndexDatabase = {
@@ -102,12 +105,18 @@ function namespaceMissing(error: unknown): boolean {
   );
 }
 
-/** A collection that does not exist yet has no indexes. Any other error is real. */
+/**
+ * A collection that does not exist yet has no indexes. Any other error is
+ * real. With no `options` the indexes are listed with no argument at all, as
+ * the migration always did; a caller that must not hold a connection (the skip
+ * counter's writer) passes a `maxTimeMS`.
+ */
 async function collectionIndexes(
   collection: Pick<NotificationSkipCountIndexCollection, 'indexes'>,
+  options?: { maxTimeMS?: number },
 ): Promise<NotificationSkipCountIndexInfo[]> {
   try {
-    return await collection.indexes();
+    return await (options ? collection.indexes(options) : collection.indexes());
   } catch (error) {
     if (namespaceMissing(error)) return [];
     throw error;
@@ -167,10 +176,12 @@ export async function migrateNotificationSkipCountIndex(
 /**
  * True when the collection holds the unique key, under any name. A collection
  * that does not exist yet has none. Any other error (a closed socket, a
- * timeout) is thrown, never read as "not set up".
+ * timeout) is thrown, never read as "not set up". `options.maxTimeMS` puts a
+ * server-side time limit on the listing (#6111 review).
  */
 export async function notificationSkipCountIndexReady(
   collection: Pick<NotificationSkipCountIndexCollection, 'indexes'>,
+  options?: { maxTimeMS?: number },
 ): Promise<boolean> {
-  return (await collectionIndexes(collection)).some(requiredIndex);
+  return (await collectionIndexes(collection, options)).some(requiredIndex);
 }

@@ -1,5 +1,6 @@
 import {
   ForbiddenException,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -902,11 +903,110 @@ describe('AdminEmailCountsService skips (#5813)', () => {
     expect(notReady.skips.aggregate).not.toHaveBeenCalled();
   });
 
-  it('lets any other index-list error through, so a broken server is never read as "not set up"', async () => {
-    const { service, skips } = makeService();
-    const boom = Object.assign(new Error('socket closed'), { code: 6 });
-    skips.indexes.mockRejectedValue(boom);
-    await expect(service.counts(HQ_ACCESS, NOW)).rejects.toBe(boom);
+  // The review of #6111 (Low): the counter is additive, so a look at its index
+  // list that fails (a closed socket, the server's time limit, anything) must
+  // not take the ledger counts down with it. It answers as an API without the
+  // counter does, says so in the log, and looks again on the next read.
+  describe('when the counter index list cannot be read (#6111 review)', () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => warn.mockRestore());
+
+    const said = () =>
+      warn.mock.calls.map((call) => String(call[0])).join('\n');
+
+    it.each([
+      [
+        'a closed socket',
+        Object.assign(new Error('socket closed for 507f1f77bcf86cd799439011'), {
+          code: 6,
+        }),
+        'Error',
+      ],
+      [
+        "the server's own time limit",
+        Object.assign(new Error('operation exceeded time limit'), { code: 50 }),
+        'Error',
+      ],
+      [
+        'something thrown that is not an Error',
+        'boom 507f1f77bcf86cd799439011',
+        'unknown error',
+      ],
+    ])(
+      'answers the ledgers with skips_recorded false for %s, and logs the error type only',
+      async (_name, thrown, type) => {
+        const { service, skips } = makeService({
+          memberGroups: [group('withdrawal.paid', 'email', 'sent', 3)],
+        });
+        skips.indexes.mockRejectedValue(thrown);
+
+        const result = await service.counts(HQ_ACCESS, NOW);
+
+        expect(result.skips_recorded).toBe(false);
+        expect(Object.keys(result).sort()).toEqual([
+          'rows',
+          'skips_recorded',
+          'window',
+        ]);
+        for (const row of result.rows) {
+          expect(row).not.toHaveProperty('skipped_by_reason');
+        }
+        // The ledger counts are what they would have been.
+        expect(
+          result.rows.find(
+            (r) => r.event_key === 'withdrawal.paid' && r.channel === 'email',
+          ),
+        ).toMatchObject({ sent: 3 });
+        expect(skips.aggregate).not.toHaveBeenCalled();
+        // Logged by the error's type, never its words or the member in them.
+        expect(said()).toContain(`Skip counter index check failed (${type})`);
+        expect(said()).not.toMatch(/socket closed|time limit|boom|507f1f77/);
+      },
+    );
+
+    it('does not remember a failed look: the next read looks again and counts skips once the list can be read', async () => {
+      const { service, skips } = makeService({
+        skipGroups: [skipGroup('withdrawal.paid', 'email', 'opted_out', 7)],
+      });
+      skips.indexes.mockRejectedValueOnce(new Error('socket closed'));
+      await expect(service.counts(HQ_ACCESS, NOW)).resolves.toMatchObject({
+        skips_recorded: false,
+      });
+
+      skips.indexes.mockResolvedValue([ID_INDEX, SKIP_INDEX]);
+      const next = await service.counts(HQ_ACCESS, NOW);
+      expect(next.skips_recorded).toBe(true);
+      expect(
+        next.rows.find(
+          (r) => r.event_key === 'withdrawal.paid' && r.channel === 'email',
+        )?.skipped_by_reason,
+      ).toEqual([{ reason: 'opted_out', count: 7 }]);
+      expect(skips.indexes).toHaveBeenCalledTimes(2);
+    });
+
+    it('still fails the read when a LEDGER index list cannot be read: only the additive counter degrades', async () => {
+      const { service, member } = makeService(READY);
+      const boom = Object.assign(new Error('socket closed'), { code: 6 });
+      member.indexes.mockRejectedValue(boom);
+      await expect(service.counts(HQ_ACCESS, NOW)).rejects.toBe(boom);
+    });
+
+    it('still fails the read when a counter that IS set up cannot be read: a failed read is never answered as zero', async () => {
+      const { service, skips } = makeService(READY);
+      const timeout = Object.assign(
+        new Error('operation exceeded time limit'),
+        {
+          code: 50,
+        },
+      );
+      skips.option.mockRejectedValueOnce(timeout);
+      await expect(service.counts(HQ_ACCESS, NOW)).rejects.toBe(timeout);
+    });
   });
 
   it('puts no member id and no address in the answer, whatever the counter holds', async () => {

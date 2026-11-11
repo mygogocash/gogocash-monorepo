@@ -247,7 +247,7 @@ describe("EmailCountsSection (#5723 slice 2.3)", () => {
     // And no cell claims a skip: absent means not counted, never zero.
     const table = screen.getByRole("table", { name: "Last 30 days" });
     expect(within(table).queryByText(/skipped/)).toBeNull();
-    expect(screen.queryByText(/Skips are counted from/)).toBeNull();
+    expect(screen.queryByText(/Skips counted since/)).toBeNull();
   });
 
   it("draws no waiting block, and no greyed reasons, once the server says it counts skips", async () => {
@@ -326,24 +326,25 @@ describe("EmailCountsSection (#5723 slice 2.3)", () => {
     );
   });
 
-  it("says from which Bangkok day skips are counted when that is after the window's first day, and that earlier days show none", async () => {
+  it("says since which Bangkok day skips are counted when that is after the window's first day, and nothing about the days before", async () => {
     api.getEmailCounts.mockResolvedValue({
       ...WITH_SKIPS,
       skips_since: "2026-11-02",
     });
     renderSection();
     expect(
-      await screen.findByText(
-        "Skips are counted from 02/11/2026, Bangkok time. Earlier days show none.",
-      ),
+      await screen.findByText("Skips counted since 02/11/2026, Bangkok time."),
     ).toBeTruthy();
+    // It says since when skips are counted, and nothing about the days before.
+    expect(screen.queryByText(/Earlier days/)).toBeNull();
+    expect(screen.queryByText(/show none/)).toBeNull();
   });
 
   it("says nothing about coverage when skips are counted from the window's first day", async () => {
     api.getEmailCounts.mockResolvedValue(WITH_SKIPS);
     renderSection();
     await screen.findByRole("table", { name: "Last 30 days" });
-    expect(screen.queryByText(/Skips are counted from/)).toBeNull();
+    expect(screen.queryByText(/Skips counted since/)).toBeNull();
     expect(screen.queryByText(/No skipped sends/)).toBeNull();
   });
 

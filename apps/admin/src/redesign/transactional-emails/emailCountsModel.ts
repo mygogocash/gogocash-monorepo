@@ -303,17 +303,18 @@ export const SKIP_REASONS: readonly string[] = ADMIN_V2_EMAIL_SKIP_REASONS.map(
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * The one line under the table that says how far back skips were counted, or
- * null when there is nothing to add (#5813). Skips are counted only since the
- * server's skip counter was set up, so a window that starts before that has
- * fewer skip days than sent days, and the page says so with the server's own
- * Bangkok day (`YYYY-MM-DD`, written as DD/MM/YYYY without a `Date`, so no
- * viewer zone can move it).
+ * The one line under the table that says how far back the counted skips reach,
+ * or null when there is nothing to add (#5813). The server's `skips_since` is
+ * the first day with a counted skip, not the day counting began, so the page
+ * says only since when skips are counted ("Skips counted since 02/11/2026,
+ * Bangkok time.") and never that the days before had none: it cannot know
+ * (#6111 review). The day is the server's own Bangkok date (`YYYY-MM-DD`),
+ * written as DD/MM/YYYY without a `Date`, so no viewer zone can move it.
  *
  * Null while the server does not count skips (the waiting preview speaks
- * then), when skips are counted from the window's first Bangkok day, and
- * when the server sent no day or one that is not a day: nothing is claimed
- * that the server did not say.
+ * then), when the first counted skip is on the window's first Bangkok day or
+ * earlier, and when the server sent no day or one that is not a day: nothing
+ * is claimed that the server did not say.
  */
 export function skipsNote(
   counts:
@@ -333,5 +334,5 @@ export function skipsNote(
   const firstDay = Number.isFinite(from) ? bangkokDayKey(from) : null;
   if (firstDay !== null && since <= firstDay) return null;
   const [year, month, day] = since.split("-");
-  return `Skips are counted from ${day}/${month}/${year}, Bangkok time. Earlier days show none.`;
+  return `Skips counted since ${day}/${month}/${year}, Bangkok time.`;
 }

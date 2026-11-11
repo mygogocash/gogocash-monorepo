@@ -390,20 +390,30 @@ describe("skipsNote (#5813)", () => {
     );
   });
 
-  it("says nothing when skips are counted from the window's first Bangkok day, or earlier", () => {
+  it("says nothing when the first counted skip is on the window's first Bangkok day, or earlier", () => {
     expect(note({ skips_since: "2026-10-09" })).toBeNull();
     expect(note({ skips_since: "2026-10-01" })).toBeNull();
   });
 
   it("names the first counted day, on the Bangkok clock, when it is after the window's first day", () => {
     expect(note({ skips_since: "2026-11-02" })).toBe(
-      "Skips are counted from 02/11/2026, Bangkok time. Earlier days show none.",
+      "Skips counted since 02/11/2026, Bangkok time.",
     );
     // The day is the server's own Bangkok date, written as it is: no viewer
     // zone can move it.
     expect(note({ skips_since: "2026-12-31" })).toBe(
-      "Skips are counted from 31/12/2026, Bangkok time. Earlier days show none.",
+      "Skips counted since 31/12/2026, Bangkok time.",
     );
+  });
+
+  it("never claims that earlier days had no skips: it says since when skips are counted, nothing about before (#6111 review)", () => {
+    // `skips_since` is the first day with a counted skip, not the day counting
+    // began, so a day before it may have had skips that were not counted.
+    for (const day of ["2026-11-02", "2026-12-31", "2026-10-10"]) {
+      const line = note({ skips_since: day });
+      expect(line).not.toBeNull();
+      expect(line).not.toMatch(/earlier|before|none|no skips|had/i);
+    }
   });
 
   it("says nothing it cannot back: no field (an older server), or a day that is not YYYY-MM-DD", () => {
@@ -419,8 +429,6 @@ describe("skipsNote (#5813)", () => {
         skips_recorded: true,
         skips_since: "2026-11-02",
       } as never),
-    ).toBe(
-      "Skips are counted from 02/11/2026, Bangkok time. Earlier days show none.",
-    );
+    ).toBe("Skips counted since 02/11/2026, Bangkok time.");
   });
 });

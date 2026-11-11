@@ -353,3 +353,68 @@ describe('npm run migrate:notification-skip-count-index (#5813)', () => {
     }
   });
 });
+
+/**
+ * The review of #6111 (Medium): the skip counter's index check is a driver call
+ * too, so it can carry the server-side time limit. The check passes the limit
+ * on only when it is given one; the migration and the counts read list the
+ * indexes with no argument, exactly as before.
+ */
+describe('notificationSkipCountIndexReady and a time limit (#6111 review)', () => {
+  const listing = (
+    indexes: NotificationSkipCountIndexInfo[] = [{ ...WANTED }],
+  ) => {
+    const list = jest.fn().mockResolvedValue(indexes);
+    return { collection: { indexes: list }, list };
+  };
+
+  it('lists the indexes with that limit, so a slow server ends the call instead of holding a connection', async () => {
+    const { collection, list } = listing();
+    await expect(
+      notificationSkipCountIndexReady(collection, { maxTimeMS: 250 }),
+    ).resolves.toBe(true);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledWith({ maxTimeMS: 250 });
+  });
+
+  it('lists them with no argument at all when it is given none', async () => {
+    const { collection, list } = listing();
+    await expect(notificationSkipCountIndexReady(collection)).resolves.toBe(
+      true,
+    );
+    expect(list).toHaveBeenCalledWith();
+  });
+
+  it('reads a collection that does not exist as having no index, limit or not', async () => {
+    const missing = {
+      indexes: jest
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('ns'), { code: 26 })),
+    };
+    await expect(
+      notificationSkipCountIndexReady(missing, { maxTimeMS: 250 }),
+    ).resolves.toBe(false);
+  });
+
+  it('lets the server refusing the call for taking too long through: a timeout is not "not set up"', async () => {
+    const timeout = Object.assign(new Error('operation exceeded time limit'), {
+      code: 50,
+    });
+    const slow = { indexes: jest.fn().mockRejectedValue(timeout) };
+    await expect(
+      notificationSkipCountIndexReady(slow, { maxTimeMS: 250 }),
+    ).rejects.toBe(timeout);
+  });
+
+  it('leaves the migration itself alone: it never passes a limit', async () => {
+    const list = jest.fn().mockResolvedValue([]);
+    const database = {
+      collection: () => ({
+        createIndex: () => Promise.resolve(NAME),
+        indexes: list,
+      }),
+    };
+    await migrateNotificationSkipCountIndex(database, { apply: false });
+    expect(list).toHaveBeenCalledWith();
+  });
+});

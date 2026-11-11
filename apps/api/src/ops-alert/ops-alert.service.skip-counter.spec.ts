@@ -1,6 +1,9 @@
 import { Logger } from '@nestjs/common';
 
-import { NotificationSkipCounterService } from 'src/notification/notification-skip-counter.service';
+import {
+  NotificationSkipCounterService,
+  SKIP_COUNTER_MAX_TIME_MS,
+} from 'src/notification/notification-skip-counter.service';
 
 import { OpsAlertService } from './ops-alert.service';
 
@@ -312,7 +315,7 @@ describe('with the real counter: one upsert on the Bangkok day, and no mailbox o
       [
         { day, event_key: EVENT, channel: 'email', reason: 'not_configured' },
         { $inc: { count: 1 } },
-        { upsert: true },
+        { upsert: true, maxTimeMS: SKIP_COUNTER_MAX_TIME_MS },
       ],
     ]);
   });

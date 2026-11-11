@@ -8,6 +8,7 @@ import {
 import {
   ForbiddenException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -49,7 +50,11 @@ const INDEX_NOT_READY =
  * (`migrate:notification-skip-count-index`) the counter is not read at all
  * and the answer is what it was before, `skips_recorded: false` with no skip
  * field. A counter that is set up but cannot be read fails the whole read
- * like a ledger does; it is never answered as zero.
+ * like a ledger does; it is never answered as zero. A look at its index list
+ * that fails (a closed socket, the server's time limit) is another matter: the
+ * counter is additive, so the read answers as if it were not set up, says so in
+ * the log and looks again on the next read, and the ledger counts still
+ * answer (#6111 review).
  *
  * Head office only: `notificationdeliveries` stores no market, so scoping
  * the counts to a country would need a member lookup per row. Each ledger is
@@ -64,6 +69,7 @@ export class AdminEmailCountsService {
   private indexesReady = false;
   /** Likewise the skip counter's unique key (#5813). */
   private skipCounterSeen = false;
+  private readonly logger = new Logger(AdminEmailCountsService.name);
 
   constructor(
     @InjectModel(NotificationDelivery.name)
@@ -167,12 +173,27 @@ export class AdminEmailCountsService {
    * answer the route always gave. Without the key a read would scan, so it is
    * not read. Looked for again on every read until it is seen, so running the
    * migration takes effect without a restart.
+   *
+   * A look that fails is not "set up" and not an error of the read: the counter
+   * is additive and the ledger counts are the answer's body, so it returns
+   * false, is not remembered, and is logged by the error's type only (never
+   * its words, which can carry a host or an id). The ledgers' own index checks
+   * still fail the read.
    */
   private async skipCounterSetUp(): Promise<boolean> {
     if (this.skipCounterSeen) return true;
-    this.skipCounterSeen = await notificationSkipCountIndexReady(
-      this.skipCounts.collection,
-    );
+    try {
+      this.skipCounterSeen = await notificationSkipCountIndexReady(
+        this.skipCounts.collection,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Skip counter index check failed (${
+          error instanceof Error ? error.name : 'unknown error'
+        }); the counts answer without skips.`,
+      );
+      return false;
+    }
     return this.skipCounterSeen;
   }
 

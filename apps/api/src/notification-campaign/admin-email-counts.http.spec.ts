@@ -460,3 +460,46 @@ describe('GET /admin/emails/counts with the skip counter not set up (#5813)', ()
     expect(h.skips.aggregate).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /admin/emails/counts when the counter index list cannot be read (#6111 review)', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await makeApp(MEMBER_INDEXES, SKIP_INDEXES);
+    h.skips.collection.indexes.mockRejectedValue(
+      Object.assign(new Error('socket closed'), { code: 6 }),
+    );
+  });
+  afterAll(async () => {
+    await h?.app.close();
+  });
+
+  it('is a 200 with skips_recorded false, not a 500: the ledger counts still answer', async () => {
+    const res = await get(h, { 'x-test-sub': 'viewer-check-fails' });
+    expect(res.status).toBe(200);
+    expect(res.body.skips_recorded).toBe(false);
+    expect(res.body).not.toHaveProperty('skips_since');
+    for (const row of res.body.rows as object[]) {
+      expect(row).not.toHaveProperty('skipped_by_reason');
+    }
+    expect(
+      res.body.rows.find(
+        (row: { event_key: string; channel: string }) =>
+          row.event_key === 'withdrawal.paid' && row.channel === 'email',
+      ),
+    ).toMatchObject({ sent: 2 });
+    expect(h.skips.aggregate).not.toHaveBeenCalled();
+    expect(JSON.stringify(res.body)).not.toContain('socket closed');
+  });
+
+  it('leaves the refusals as they were: a country-scoped Super Admin is still 403 before any read', async () => {
+    h.member.aggregate.mockClear();
+    const res = await get(h, {
+      'x-test-sub': 'scoped-check-fails',
+      'x-test-role': 'superadmin',
+      'x-test-scope': 'country',
+    });
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({ code: 'EMAIL_COUNTS_COUNTRY_SCOPED' });
+    expect(h.member.aggregate).not.toHaveBeenCalled();
+  });
+});

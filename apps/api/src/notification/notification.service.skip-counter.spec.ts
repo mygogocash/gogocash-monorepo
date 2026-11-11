@@ -9,7 +9,10 @@ import { Types } from 'mongoose';
 import { projectFields } from 'src/test-support/project-fields';
 
 import { NOTIFICATION_EVENT_CATALOG } from './notification-event.catalog';
-import { NotificationSkipCounterService } from './notification-skip-counter.service';
+import {
+  NotificationSkipCounterService,
+  SKIP_COUNTER_MAX_TIME_MS,
+} from './notification-skip-counter.service';
 import {
   NotificationService,
   type NotificationDispatchInput,
@@ -673,7 +676,10 @@ describe('with the real counter: one upsert per skip, on the Bangkok day, and no
     expect(updateOne).toHaveBeenCalledTimes(3);
     for (const call of updateOne.mock.calls as unknown[][]) {
       expect(call[1]).toEqual({ $inc: { count: 1 } });
-      expect(call[2]).toEqual({ upsert: true });
+      expect(call[2]).toEqual({
+        upsert: true,
+        maxTimeMS: SKIP_COUNTER_MAX_TIME_MS,
+      });
     }
   });
 

@@ -12,6 +12,8 @@ import {
 } from './notification-skip-count-index.migration';
 import {
   NotificationSkipCounterService,
+  SKIP_COUNTER_MAX_IN_FLIGHT,
+  SKIP_COUNTER_MAX_TIME_MS,
   type NotificationSkipInput,
 } from './notification-skip-counter.service';
 import {
@@ -24,9 +26,11 @@ import {
  * #5813 on a REAL MongoDB: what no stand-in can prove. The writer creates
  * nothing and counts nothing until the migration has built the unique key; the
  * migration's dry run builds nothing and its apply builds exactly that key; a
- * skip is one `$inc` upsert; forty concurrent first skips of one key are one
- * document counting forty (the unique key and the server's retry of a losing
- * upsert); the document is the four key fields and the count and nothing else;
+ * skip is one `$inc` upsert; as many concurrent first skips of one key as the
+ * counter lets run at once are one document counting them all (the unique key
+ * and the server's retry of a losing upsert); a write that Mongo cannot finish
+ * is ended by the time limit, so it cannot hold a pooled connection (#6111
+ * review); the document is the four key fields and the count and nothing else;
  * the Bangkok day turns over at 17:00Z; and a key that has gone away stops the
  * writes again.
  *
@@ -47,6 +51,21 @@ const INPUT: NotificationSkipInput = {
 };
 const KEY_NAME = 'notification_skip_count_unique_v1';
 
+/** The promise's value, or 'hung' when it has not settled by `ms`. The timer never outlives the call. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | 'hung'> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<'hung'>((resolve) => {
+        timer = setTimeout(() => resolve('hung'), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 describeLocalMongo(
   'NotificationSkipCounterService on a real MongoDB (#5813)',
   () => {
@@ -54,6 +73,7 @@ describeLocalMongo(
     const database = `skip_counter_${process.pid}_${Date.now()}`;
     let connection: Connection;
     let model: Model<NotificationSkipCount>;
+    let warn: jest.SpyInstance;
 
     const db = () =>
       connection.db as unknown as NotificationSkipCountIndexDatabase;
@@ -65,7 +85,9 @@ describeLocalMongo(
       (await connection.db!.listCollections().toArray()).map((c) => c.name);
 
     beforeAll(async () => {
-      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
       jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
       connection = await mongoose
         .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
@@ -169,7 +191,11 @@ describeLocalMongo(
       expect(await raw().countDocuments(filter)).toBe(1);
     });
 
-    it('turns 40 concurrent first skips of one key into one document counting 40, for five keys', async () => {
+    it('turns a full cap of concurrent first skips of one key into one document counting them all, for ten keys', async () => {
+      // As many writers as the counter lets run at once, all racing to create
+      // the document of a key that has none yet. More than the cap would be
+      // dropped by design (the unit spec proves that), so the race is run on
+      // many fresh keys instead.
       const reasons = [
         'duplicate',
         'unknown_user',
@@ -177,20 +203,93 @@ describeLocalMongo(
         'not_in_rollout',
         'no_line_account',
       ] as const;
+      const channels = ['email', 'push'] as const;
+      const keys = channels.flatMap((channel) =>
+        reasons.map((reason) => ({ ...INPUT, channel, reason })),
+      );
       const c = counter();
-      for (const reason of reasons) {
-        // All 40 start together on a key that has no document yet.
-        for (let i = 0; i < 40; i += 1) c.record({ ...INPUT, reason }, NOON);
+      for (const key of keys) {
+        for (let i = 0; i < SKIP_COUNTER_MAX_IN_FLIGHT; i += 1) {
+          c.record(key, NOON);
+        }
         await c.idle();
       }
-      for (const reason of reasons) {
-        const docs = await raw().find({ day: '2026-11-10', reason }).toArray();
-        expect({ reason, documents: docs.length }).toEqual({
-          reason,
+      for (const key of keys) {
+        const docs = await raw()
+          .find({
+            day: '2026-11-10',
+            event_key: key.event_key,
+            channel: key.channel,
+            reason: key.reason,
+          })
+          .toArray();
+        const label = `${key.channel}/${key.reason}`;
+        expect({ key: label, documents: docs.length }).toEqual({
+          key: label,
           documents: 1,
         });
-        expect({ reason, count: docs[0].count }).toEqual({ reason, count: 40 });
+        expect({ key: label, count: docs[0].count }).toEqual({
+          key: label,
+          count: SKIP_COUNTER_MAX_IN_FLIGHT,
+        });
       }
+    });
+
+    it('ends a write that Mongo cannot finish: a transaction holding the document blocks it, and the time limit frees it (#6111 review)', async () => {
+      const input: NotificationSkipInput = {
+        ...INPUT,
+        event_key: 'referral.bonus_credited',
+      };
+      const filter = {
+        day: '2026-11-10',
+        event_key: input.event_key,
+        channel: input.channel,
+        reason: input.reason,
+      };
+      const seed = counter();
+      seed.record(input, NOON);
+      await seed.idle();
+      expect(await raw().findOne(filter)).toMatchObject({ count: 1 });
+
+      const session = await connection.startSession();
+      try {
+        session.startTransaction();
+        // The transaction holds the counter document. MongoDB makes a write
+        // outside a transaction wait until the transaction ends, so the
+        // counter's write cannot finish: only its time limit can end it.
+        await raw().updateOne(filter, { $inc: { count: 100 } }, { session });
+
+        const stalled = counter();
+        const started = Date.now();
+        stalled.record(input, NOON);
+        const outcome = await within(
+          stalled.idle().then(() => 'settled' as const),
+          SKIP_COUNTER_MAX_TIME_MS + 4_000,
+        );
+        const took = Date.now() - started;
+
+        expect(outcome).toBe('settled');
+        // It really waited on the transaction, and it ended by the limit.
+        expect(took).toBeGreaterThanOrEqual(SKIP_COUNTER_MAX_TIME_MS - 100);
+        expect(took).toBeLessThan(SKIP_COUNTER_MAX_TIME_MS + 3_000);
+        // And it said so, naming the message, channel, reason and error type.
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining(
+            'Skip count write failed for referral.bonus_credited (email, opted_out): MongoServerError',
+          ),
+        );
+      } finally {
+        await session.abortTransaction().catch(() => undefined);
+        await session.endSession();
+      }
+
+      // Nothing of the stalled write or the aborted transaction landed...
+      expect(await raw().findOne(filter)).toMatchObject({ count: 1 });
+      // ...and the counter is not stuck: the next skip counts.
+      const after = counter();
+      after.record(input, NOON);
+      await after.idle();
+      expect(await raw().findOne(filter)).toMatchObject({ count: 2 });
     });
 
     it('keeps each day, message, channel and reason apart, and the Bangkok day turns over at 17:00Z', async () => {
