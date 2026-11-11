@@ -55,7 +55,7 @@ workaround is already shipped.
 
 | Job class | Label | Why |
 | --- | --- | --- |
-| Heavy (api / app / admin / repo-wide) | `depot-ubuntu-24.04-8` | Jest + tsc + knip want RAM/CPU |
+| Heavy (api / app / admin tests) | `depot-ubuntu-24.04-8` | Jest + tsc want RAM/CPU (repo-wide moved to `-4` on 2026-11-11, ~25s) |
 | Medium (mcp / knowledge / delivery / secrets / docker bake / scans) | `depot-ubuntu-24.04-4` | Install + scan |
 | Light (changes / workflows / ci-gate) | `depot-ubuntu-24.04` | Cheap fan-out |
 
