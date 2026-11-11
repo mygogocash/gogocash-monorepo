@@ -163,6 +163,15 @@ function holdFocus(): HTMLButtonElement {
   return hold;
 }
 
+/** The kit's status region inside this page, empty until a wait arrives. */
+function pageStatus(): HTMLElement {
+  const page = document.querySelector("[data-page-width]");
+  if (!(page instanceof HTMLElement)) {
+    throw new Error("feature status page is not on the document");
+  }
+  return within(page).getByRole("status");
+}
+
 describe("FeatureStatusPage: drawn states (#4266)", () => {
   it("1A Feature status — four rows, On/Off, how many are on, each when-off line", () => {
     hook.useFeatureStatus.mockReturnValue({
@@ -348,7 +357,7 @@ describe("FeatureStatusPage: drawn states (#4266)", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
-  it("404 says it was moved or removed, offers Back to the list, and no Try again", () => {
+  it("404 says it was moved or removed, shows the server's words, and offers no list link", () => {
     hook.useFeatureStatus.mockReturnValue(
       failedRead(httpFailure(404, "No such feature status.")),
     );
@@ -358,7 +367,8 @@ describe("FeatureStatusPage: drawn states (#4266)", () => {
     expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
     expect(alert).toHaveTextContent("It was moved or removed.");
     expect(alert).toHaveTextContent("No such feature status.");
-    expect(screen.getByRole("link", { name: "Back to the list" })).toBeTruthy();
+    // Feature status is itself the nav item. There is no parent list.
+    expect(screen.queryByRole("link", { name: "Back to the list" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
@@ -398,7 +408,7 @@ describe("FeatureStatusPage: drawn states (#4266)", () => {
     hook.useFeatureStatus.mockReturnValue(pendingRead(refetch));
     const view = render(<FeatureStatusPage />);
     const region = screen.getAllByRole("status").at(-1)!;
-    holdFocus();
+    const hold = holdFocus();
 
     hook.useFeatureStatus.mockReturnValue(
       failedRead(
@@ -416,6 +426,43 @@ describe("FeatureStatusPage: drawn states (#4266)", () => {
     expect(region).toHaveTextContent(/Trying again in \d+ s/);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(hold);
+  });
+
+  it("a failed refetch after the list loaded uses the same status region and leaves focus put", async () => {
+    const refetch = vi.fn();
+    hook.useFeatureStatus.mockReturnValue({
+      isPending: false,
+      isLoading: false,
+      isError: false,
+      error: null,
+      data: CORE_FOUR,
+      refetch,
+    });
+    const view = render(<FeatureStatusPage />);
+    expect(screen.getByRole("list").querySelectorAll("li")).toHaveLength(4);
+    const region = pageStatus();
+    const hold = holdFocus();
+
+    hook.useFeatureStatus.mockReturnValue(
+      failedRead(
+        httpFailure(429, "Slow down.", { "retry-after": "3" }),
+        refetch,
+      ),
+    );
+    view.rerender(<FeatureStatusPage />);
+
+    await waitFor(() => {
+      expect(region).toHaveTextContent("Too many requests right now.");
+    });
+    expect(region.isConnected).toBe(true);
+    expect(pageStatus()).toBe(region);
+    expect(region.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(region).toHaveTextContent(/Trying again in \d+ s/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(hold);
+    expect(screen.queryByRole("list")).toBeNull();
   });
 
   it("a 503 with a request id shows Ref under the line, not inside the alert", () => {
