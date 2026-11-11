@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -23,6 +23,8 @@ import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
+import { useAddressView } from "../ui/useAddressView";
+import { untaggedViewCorrection, untaggedWeekHref } from "./untaggedAddress";
 import {
   againstWeekBefore,
   alertFactsLine,
@@ -67,9 +69,15 @@ function shopTitle(row: UntaggedShopWeek): string {
  * Boards: 1A this week, 1B an older week, 1C none this week, 1D loading,
  * 1E could not load. Read only. HQ only. "Open brand" stays greyed until
  * #4201 adds the brand page id on each row.
+ *
+ * The chosen week lives in the address (#5707 S13). The default week is
+ * omitted. Back steps through weeks. `open` is an offer id on that week.
+ * This report has no page and no Show. A bad `open` is the kit's to strip.
  */
 export default function UntaggedOrdersPage() {
   const { isHq } = usePermissions();
+  const address = useAddressView();
+  const { replace, push, dropRecord } = address;
   const query = useQuery({
     queryKey: ["conversion", "untagged-orders", "weekly"] as const,
     queryFn: getUntaggedOrdersWeekly,
@@ -81,11 +89,10 @@ export default function UntaggedOrdersPage() {
   const rows = query.data?.rows ?? [];
   const threshold = query.data?.threshold ?? null;
 
-  // null = follow the report default (this week so far); a pick sticks.
-  const [pickedWeekId, setPickedWeekId] = useState<string | null>(null);
+  const requestedWeek = address.params.get("week");
   const selectedWeekId =
-    pickedWeekId && findWeek(weeks, pickedWeekId)
-      ? pickedWeekId
+    requestedWeek !== null && findWeek(weeks, requestedWeek)
+      ? requestedWeek
       : defaultWeekId(weeks);
   const selected = findWeek(weeks, selectedWeekId) ?? weeks[0] ?? null;
   const prior = previousWeek(weeks, selected);
@@ -96,6 +103,27 @@ export default function UntaggedOrdersPage() {
   const overCount = selected
     ? shopsOverAlert(rows, selected.week, threshold)
     : 0;
+  const listAnswered = query.isSuccess && query.data != null;
+  const missingOpen =
+    listAnswered &&
+    address.openId !== null &&
+    !shopRows.some((row) => String(row.offerId) === address.openId)
+      ? address.openId
+      : null;
+
+  // A default or unknown week leaves once the report has answered. A bad
+  // `open` is the kit's to strip; this effect does not write `open`.
+  useEffect(() => {
+    if (!query.data) return;
+    const patch = untaggedViewCorrection(address.params, query.data.weeks);
+    if (patch) replace(patch);
+  }, [query.data, address.params, replace]);
+
+  // A well-formed offer id stays until the report answers, then leaves when
+  // that week does not list it.
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
 
   const options = weekOptions(weeks);
 
@@ -252,7 +280,12 @@ export default function UntaggedOrdersPage() {
               value: option.week,
               label: option.label,
             }))}
-            onChange={(event) => setPickedWeekId(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              push(
+                untaggedWeekHref(next === defaultWeekId(weeks) ? null : next),
+              );
+            }}
           />
         ) : null}
 
