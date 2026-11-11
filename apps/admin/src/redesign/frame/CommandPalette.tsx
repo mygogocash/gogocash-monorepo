@@ -44,12 +44,22 @@ import { usePaletteLookup } from "./usePaletteLookup";
  * countdown ends. Focus belongs in the combobox only for that press (focus is
  * on the line), or when focus has already fallen to the body. A control the
  * admin moved to, such as Close, keeps it (#6140).
+ *
+ * A palette that is parked (closed or hidden, but still mounted) and a
+ * disabled combobox cannot take that focus. `focus()` on either throws or
+ * pulls the caret into a palette the admin has already left.
  */
 function lookupRetryShouldFocusInput(
   active: Element | null,
   line: Element | null,
+  input: HTMLInputElement | null,
 ): boolean {
   if (typeof document === "undefined") return false;
+  if (input == null || !input.isConnected || input.disabled) return false;
+  // A leaving dialog stays mounted. The kit marks it inert and hidden.
+  if (input.closest("[inert], [hidden], [aria-hidden='true']") !== null) {
+    return false;
+  }
   if (active == null || active === document.body) return true;
   return line != null && line.contains(active);
 }
@@ -572,14 +582,21 @@ export default function CommandPalette({
           onRetry={() => {
             // The Try again button is about to go. Focus the combobox first,
             // or KeepFocus parks on the dialog. A countdown calls this same
-            // handler, and must not pull focus off Close.
+            // handler, and must not pull focus off Close, into a parked
+            // palette, or onto a disabled field.
+            const input = inputRef.current;
             if (
               lookupRetryShouldFocusInput(
                 document.activeElement,
                 lookupErrorRef.current,
+                input,
               )
             ) {
-              inputRef.current?.focus();
+              try {
+                input?.focus();
+              } catch {
+                // A field that cannot take focus must not stop the retry.
+              }
             }
             retry();
           }}
