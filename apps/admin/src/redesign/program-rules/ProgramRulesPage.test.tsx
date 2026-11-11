@@ -4,9 +4,16 @@
  * Nothing in this list; 1C Loading; 1D Could not load — plus the viewer gate.
  */
 import type { ComponentProps } from "react";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expectCardParts,
   expectCards,
@@ -18,6 +25,11 @@ import type { ProgrammeRulesReport } from "@/lib/api/programmeRulesApi";
 const hook = vi.hoisted(() => ({ useProgrammeRulesReport: vi.fn() }));
 
 vi.mock("@/lib/api/programmeRulesApi", () => hook);
+
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 vi.mock("next/link", () => ({
   default: ({
@@ -31,6 +43,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { address, startAt } from "../testing/addressHistory";
 import ProgramRulesPage from "./ProgramRulesPage";
 
 function row(
@@ -111,9 +124,22 @@ const REPORT: ProgrammeRulesReport = {
   ],
 };
 
+function readyReport() {
+  hook.useProgrammeRulesReport.mockReturnValue({
+    isLoading: false,
+    isError: false,
+    data: REPORT,
+    refetch: vi.fn(),
+  });
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+beforeEach(() => {
+  startAt("/brands/programme-rules");
 });
 
 describe("ProgramRulesPage: drawn states (#4225)", () => {
@@ -262,6 +288,125 @@ describe("ProgramRulesPage: drawn states (#4225)", () => {
     expect(
       screen.getByText("Only the first 2,000 live programs are listed."),
     ).toBeTruthy();
+  });
+});
+
+describe("ProgramRulesPage keeps its frame in the address (#5707 S13)", () => {
+  it("a copied link to Terms changed presses that frame and lists Agoda", () => {
+    readyReport();
+    startAt("/brands/programme-rules?frame=terms-changed");
+    render(<ProgramRulesPage />);
+
+    expect(
+      screen
+        .getByRole("button", { name: /Terms changed/i })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByText("Agoda")).toBeTruthy();
+    expect(screen.queryByText("Lazada TH")).toBeNull();
+  });
+
+  it("choosing a frame adds one history entry, and Back returns to the frame before it", async () => {
+    const user = userEvent.setup();
+    readyReport();
+    render(<ProgramRulesPage />);
+    const before = window.history.length;
+
+    await user.click(screen.getByRole("button", { name: /Terms changed/i }));
+
+    expect(window.history.length).toBe(before + 1);
+    expect(address()).toBe("/brands/programme-rules?frame=terms-changed");
+    expect(screen.getByText("Agoda")).toBeTruthy();
+
+    act(() => {
+      window.history.back();
+    });
+
+    expect(address()).toBe("/brands/programme-rules");
+    expect(
+      screen
+        .getByRole("button", { name: /Prohibit cashback/i })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByText("Lazada TH")).toBeTruthy();
+    expect(screen.queryByText("Agoda")).toBeNull();
+  });
+
+  it("a default or unknown frame leaves the address and the other keys stay", async () => {
+    readyReport();
+    startAt("/brands/programme-rules?frame=prohibit-cashback&kept=1");
+    render(<ProgramRulesPage />);
+
+    await waitFor(() => {
+      expect(address()).toBe("/brands/programme-rules?kept=1");
+    });
+    expect(
+      screen
+        .getByRole("button", { name: /Prohibit cashback/i })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    cleanup();
+    startAt("/brands/programme-rules?frame=not-a-frame&kept=1");
+    render(<ProgramRulesPage />);
+
+    await waitFor(() => {
+      expect(address()).toBe("/brands/programme-rules?kept=1");
+    });
+    expect(
+      screen
+        .getByRole("button", { name: /Prohibit cashback/i })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByText("Lazada TH")).toBeTruthy();
+  });
+
+  it("a frame written in another case is unknown, so it leaves and the default shows", async () => {
+    readyReport();
+    startAt("/brands/programme-rules?frame=Terms-changed&kept=1");
+    render(<ProgramRulesPage />);
+
+    await waitFor(() => {
+      expect(address()).toBe("/brands/programme-rules?kept=1");
+    });
+    expect(
+      screen
+        .getByRole("button", { name: /Prohibit cashback/i })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.queryByText("Agoda")).toBeNull();
+  });
+
+  it("a bad open is left to the address kit, and the frame stays", async () => {
+    readyReport();
+    startAt(
+      "/brands/programme-rules?frame=terms-changed&open=ada%40example.com",
+    );
+    render(<ProgramRulesPage />);
+
+    await waitFor(() => {
+      expect(address()).toBe("/brands/programme-rules?frame=terms-changed");
+    });
+    expect(
+      screen
+        .getByRole("button", { name: /Terms changed/i })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByText("Agoda")).toBeTruthy();
+  });
+
+  it("typing a program name stays out of the address", async () => {
+    const user = userEvent.setup();
+    readyReport();
+    render(<ProgramRulesPage />);
+
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search programs" }),
+      "Agoda",
+    );
+
+    expect(address()).toBe("/brands/programme-rules");
+    expect(screen.queryByText("Lazada TH")).toBeNull();
   });
 });
 
