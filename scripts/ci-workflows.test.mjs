@@ -1900,11 +1900,12 @@ test('E2E preview targets only the preview app and never runs PR code or product
   const w = stripComments(raw);
 
   const on = w.slice(w.indexOf('\non:'), w.indexOf('\npermissions:'));
-  assert.match(on, /push:\s*\n\s*branches:\s*\[preview\]/, 'must run after a push to the preview lane');
+  // Depot cost cut (2026-11-11): nightly + manual only, no run per preview push.
+  assert.doesNotMatch(on, /\bpush:/, 'must not run on every preview push (nightly + manual only)');
   assert.match(on, /schedule:\s*\n\s*-\s*cron:/, 'must keep a daily schedule');
   assert.match(on, /workflow_dispatch:/, 'must allow a manual run');
   assert.doesNotMatch(on, /pull_request/, 'must never run PR or fork code');
-  assert.doesNotMatch(on, /production|\bmain\b/, 'the push trigger is the preview lane only');
+  assert.doesNotMatch(on, /production|\bmain\b/, 'no lane push trigger at all');
   assert.match(w, /^permissions:\s*\n\s+contents:\s*read\s*$/m, 'read-only token');
 
   assert.match(w, /^\s+APP_WEB_URL:\s*https:\/\/preview\.gogocash\.co\s*$/m, 'target is the preview app');
