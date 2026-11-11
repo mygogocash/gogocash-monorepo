@@ -1148,6 +1148,64 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(routerPush).not.toHaveBeenCalled();
   });
 
+  // #5166 leftovers: phone never parks the flags itself, but it peeks them and
+  // must still drop both when the OTP attempt ends — a prior abandoned social
+  // redirect can leave them set in this tab. Seed after the OTP step is open so
+  // mount hydration does not change the send path under test.
+  it("#5166 > given a refused OTP while pending consent flags are set > both flags are dropped", async () => {
+    confirmPhoneOtp.mockRejectedValue(
+      Object.assign(new Error("invalid"), {
+        code: "auth/invalid-verification-code",
+      }),
+    );
+
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    submitPhone();
+    await waitFor(() => {
+      expect(screen.getByLabelText("Verification code")).toBeTruthy();
+    });
+    setPendingAgeAttestation(true);
+    setPendingPrivacyAcceptance(true);
+    fireEvent.change(screen.getByLabelText("Verification code"), {
+      target: { value: "999999" },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/verification code is incorrect/i)).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(peekPendingAgeAttestation()).toBe(false);
+      expect(peekPendingPrivacyAcceptance()).toBe(false);
+    });
+  });
+
+  it("#5166 > given a successful OTP while pending consent flags are set > both flags are dropped (privacy too)", async () => {
+    confirmPhoneOtp.mockResolvedValue({ idToken: "phone-id-token" });
+    exchangeFirebaseIdToken.mockResolvedValue({
+      access_token: "phone-session",
+      provider: "phone",
+      is_new_user: true,
+      auth_flow: "register",
+    });
+
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    submitPhone();
+    await waitFor(() => {
+      expect(screen.getByLabelText("Verification code")).toBeTruthy();
+    });
+    setPendingAgeAttestation(true);
+    setPendingPrivacyAcceptance(true);
+    fireEvent.change(screen.getByLabelText("Verification code"), {
+      target: { value: "654321" },
+    });
+
+    await waitFor(() => {
+      expect(readStoredSession()?.access_token).toBe("phone-session");
+    });
+    expect(peekPendingAgeAttestation()).toBe(false);
+    expect(peekPendingPrivacyAcceptance()).toBe(false);
+  });
+
   it("backend mode > given Firebase says the code expired > tells the user to Resend, not retype", async () => {
     confirmPhoneOtp.mockRejectedValue(
       Object.assign(new Error("expired"), { code: "auth/code-expired" }),
