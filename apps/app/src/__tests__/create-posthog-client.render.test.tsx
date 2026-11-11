@@ -1146,6 +1146,230 @@ describe("createPostHogClient (web / posthog-js)", () => {
     });
   });
 
+  describe("Core Web Vitals (the $web_vitals event)", () => {
+    const SURVIVOR = /QX[a-z]+QX/;
+
+    async function loadBeforeSend() {
+      const { createPostHogClient, posthog } = await loadWebFactory();
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: true },
+      );
+      const options = posthog.__getState().options as {
+        before_send?: (event: Record<string, unknown>) => any;
+      };
+      expect(options.before_send).toBeTypeOf("function");
+      return { posthog, beforeSend: options.before_send! };
+    }
+
+    it("init > turns Core Web Vitals on, and leaves network timing to the PostHog project", async () => {
+      const { createPostHogClient, posthog } = await loadWebFactory();
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: true },
+      );
+
+      const options = posthog.__getState().options as {
+        capture_performance?: unknown;
+        disable_session_recording?: boolean;
+      };
+      // posthog-js starts web vitals only when the client says so or the
+      // PostHog project does; the project's switch was off, so no $web_vitals
+      // ever arrived. Exactly { web_vitals: true }, with no network_timing key:
+      // posthog-js resolves network_timing per key (a client boolean wins,
+      // otherwise the project's setting applies), and only session replay reads
+      // it. Not naming it keeps whatever the project says, and replay stays off
+      // until SessionReplayGate starts it.
+      expect(options.capture_performance).toEqual({ web_vitals: true });
+      expect(options.disable_session_recording).toBe(true);
+    });
+
+    it("PIN: init > passes no vitals option to posthog-js before product_analytics consent", async () => {
+      const { createPostHogClient, noOpPostHogClient, posthog } =
+        await loadWebFactory();
+
+      const client = createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: false },
+      );
+
+      expect(client).toBe(noOpPostHogClient);
+      const state = posthog.__getState();
+      expect(state.initialized).toBe(false);
+      expect(state.calls.map((call) => call.method)).not.toContain("init");
+    });
+
+    it("before_send > strips the sign-in codes and the fragment from every URL a $web_vitals event carries", async () => {
+      // posthog-js builds a $web_vitals event from nested metric objects
+      // ($web_vitals_<NAME>_event), each with its own $current_url, an optional
+      // navigationURL, and (LCP) the resource URL in attribution.url. posthog-js
+      // masks them itself; this is the second layer, so a URL that slips past
+      // posthog-js still loses its codes. Only the top-level URL was scrubbed.
+      const { beforeSend } = await loadBeforeSend();
+
+      const sent = beforeSend({
+        event: "$web_vitals",
+        properties: {
+          $current_url:
+            "https://app.gogocash.co/auth/callback?code=QXtopcodeQX&state=QXtopstateQX&keep=1#access_token=QXtophashQX",
+          $web_vitals_LCP_event: {
+            name: "LCP",
+            value: 1850,
+            rating: "good",
+            delta: 1850,
+            id: "v5-1700000000000-1",
+            navigationType: "navigate",
+            navigationURL:
+              "https://app.gogocash.co/auth/callback?code=QXlcpnavQX&keep=1#tgWebAppData=QXlcphashQX",
+            $current_url:
+              "https://app.gogocash.co/auth/callback?code=QXlcpcodeQX&token=QXlcptokenQX&keep=1#x",
+            attribution: {
+              url: "https://cdn.gogocash.co/brand.png?token=QXlcpattrQX&w=64#frag",
+              target: "div#hero > img.logo",
+              timeToFirstByte: 120,
+              elementRenderDelay: 40,
+            },
+            timestamp: 1_700_000_000_000,
+            $session_id: "session-1",
+          },
+          $web_vitals_LCP_value: 1850,
+          $web_vitals_INP_event: {
+            name: "INP",
+            value: 96,
+            rating: "good",
+            $current_url:
+              "https://app.gogocash.co/?referral_id=QXinpreferralQX&utm_source=line",
+            attribution: {
+              interactionTarget: "button#cta",
+              interactionType: "pointer",
+            },
+          },
+          $web_vitals_INP_value: 96,
+          $web_vitals_CLS_event: {
+            name: "CLS",
+            value: 0.02,
+            rating: "good",
+            navigationURL:
+              "https://app.gogocash.co/auth/action?mode=resetPassword&oobCode=QXclsoobQX&lang=en",
+            $current_url:
+              "https://app.gogocash.co/auth/action?mode=resetPassword&oobCode=QXclscodeQX&lang=en",
+          },
+          $web_vitals_CLS_value: 0.02,
+          $web_vitals_FCP_event: {
+            name: "FCP",
+            value: 900,
+            rating: "good",
+            $current_url: "https://app.gogocash.co/home",
+          },
+          $web_vitals_FCP_value: 900,
+        },
+      });
+
+      const properties = sent.properties;
+      expect(properties.$current_url).toBe(
+        "https://app.gogocash.co/auth/callback?keep=1",
+      );
+      expect(properties.$web_vitals_LCP_event.$current_url).toBe(
+        "https://app.gogocash.co/auth/callback?keep=1",
+      );
+      expect(properties.$web_vitals_LCP_event.navigationURL).toBe(
+        "https://app.gogocash.co/auth/callback?keep=1",
+      );
+      expect(properties.$web_vitals_LCP_event.attribution.url).toBe(
+        "https://cdn.gogocash.co/brand.png?w=64",
+      );
+      expect(properties.$web_vitals_INP_event.$current_url).toBe(
+        "https://app.gogocash.co/?utm_source=line",
+      );
+      expect(properties.$web_vitals_CLS_event.navigationURL).toBe(
+        "https://app.gogocash.co/auth/action?mode=resetPassword&lang=en",
+      );
+      expect(properties.$web_vitals_CLS_event.$current_url).toBe(
+        "https://app.gogocash.co/auth/action?mode=resetPassword&lang=en",
+      );
+      expect(properties.$web_vitals_FCP_event.$current_url).toBe(
+        "https://app.gogocash.co/home",
+      );
+      expect(JSON.stringify(sent)).not.toMatch(SURVIVOR);
+    });
+
+    it("before_send > keeps the metrics themselves, and element selectors that contain a # or a ?", async () => {
+      // The scrub is URL-shaped on purpose: it must not mangle a CSS selector
+      // such as `div#hero > img`, or any number, rating or id.
+      const { beforeSend } = await loadBeforeSend();
+      const metric = {
+        name: "LCP",
+        value: 1850,
+        rating: "needs-improvement",
+        delta: 12,
+        id: "v5-1700000000000-1",
+        navigationType: "reload",
+        navigationId: 3,
+        $current_url: "https://app.gogocash.co/home",
+        attribution: {
+          target: "div#hero > img.logo[src*='?']",
+          interactionTarget: "button#cta",
+          timeToFirstByte: 120,
+          resourceLoadDelay: 8,
+          resourceLoadDuration: 31,
+          elementRenderDelay: 40,
+          loadState: "complete",
+        },
+        timestamp: 1_700_000_000_000,
+        $session_id: "session-1",
+        $window_id: "window-1",
+      };
+
+      const sent = beforeSend({
+        event: "$web_vitals",
+        properties: {
+          $current_url: "https://app.gogocash.co/home",
+          // A deep copy: before_send may mutate its input, and the expectation
+          // below must compare against an untouched original.
+          $web_vitals_LCP_event: JSON.parse(JSON.stringify(metric)),
+          $web_vitals_LCP_value: 1850,
+        },
+      });
+
+      expect(sent.properties.$web_vitals_LCP_event).toEqual(metric);
+      expect(sent.properties.$web_vitals_LCP_value).toBe(1850);
+    });
+
+    it("before_send > drops a chat link's context and raw src from the URLs in a $web_vitals event", async () => {
+      // /wallet/support?context=missing_order:<claim id> puts a record id in the
+      // page URL, and posthog-js copies that URL into every metric.
+      const { beforeSend } = await loadBeforeSend();
+
+      const sent = beforeSend({
+        event: "$web_vitals",
+        properties: {
+          $current_url:
+            "https://app.gogocash.co/wallet/support?src=QXrawsrcQX&context=missing_order:QXclaimQX&lang=en",
+          $web_vitals_INP_event: {
+            name: "INP",
+            value: 120,
+            navigationURL:
+              "https://app.gogocash.co/wallet/support?context=missing_order:QXnavclaimQX&src=QXnavsrcQX",
+            $current_url:
+              "https://app.gogocash.co/wallet/support?src=QXinpsrcQX&context=missing_order:QXinpclaimQX&lang=en",
+          },
+          $web_vitals_INP_value: 120,
+        },
+      });
+
+      expect(sent.properties.$current_url).toBe(
+        "https://app.gogocash.co/wallet/support?lang=en",
+      );
+      expect(sent.properties.$web_vitals_INP_event.navigationURL).toBe(
+        "https://app.gogocash.co/wallet/support",
+      );
+      expect(sent.properties.$web_vitals_INP_event.$current_url).toBe(
+        "https://app.gogocash.co/wallet/support?lang=en",
+      );
+      expect(JSON.stringify(sent)).not.toMatch(SURVIVOR);
+    });
+  });
+
   it("given consent withdrawn > then opts out without flush", async () => {
     const { createPostHogClient, noOpPostHogClient, posthog } =
       await loadWebFactory();

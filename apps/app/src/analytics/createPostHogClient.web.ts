@@ -176,6 +176,44 @@ function scrubUrlProperties(bag: unknown): void {
   }
 }
 
+const WEB_VITALS_METRIC_PROPERTY = /^\$web_vitals_[A-Za-z]+_event$/;
+
+/**
+ * A `$web_vitals` event nests each metric in `$web_vitals_<NAME>_event`, and a
+ * metric carries its own copies of the page URL: `$current_url`, an optional
+ * `navigationURL`, and, for LCP, the resource URL in `attribution.url`. They
+ * sit below the top-level URL properties, so scrubUrlProperties never reached
+ * them. posthog-js masks them itself (disable_capture_url_hashes and the
+ * masked params), so this is the second layer. Only those three fields are
+ * rewritten: `attribution.target` and `interactionTarget` are CSS selectors,
+ * which may contain `#`, and scrubUrl must not see them.
+ */
+function scrubWebVitalsUrls(properties: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(properties)) {
+    if (!WEB_VITALS_METRIC_PROPERTY.test(key)) {
+      continue;
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    const metric = value as Record<string, unknown>;
+    scrubUrlProperties(metric);
+    if ("navigationURL" in metric) {
+      metric.navigationURL = scrubUrl(metric.navigationURL);
+    }
+    const attribution = metric.attribution;
+    if (
+      attribution &&
+      typeof attribution === "object" &&
+      !Array.isArray(attribution) &&
+      "url" in attribution
+    ) {
+      const record = attribution as Record<string, unknown>;
+      record.url = scrubUrl(record.url);
+    }
+  }
+}
+
 /**
  * posthog-js keys `$heatmap_data` by the raw href, fragment included. Each key
  * is rewritten through scrubUrl; keys that collapse to one URL keep all points.
@@ -250,6 +288,13 @@ function scrubStoredLandingInfo(): void {
 function scrubSensitiveUrlParams<
   T extends { properties?: unknown; $set?: unknown; $set_once?: unknown },
 >(event: T | null): T | null {
+  // posthog-js stores the landing pair inside the first capture() of any event,
+  // before before_send runs, and masks only `u` in it. Since posthog-js 1.445.1
+  // opt_in_capturing() sends no `$opt_in` for a visitor who is already opted in,
+  // so for them that first capture is a real event, after the scrub at opt-in.
+  // Cleaning the pair here keeps its referrer out of storage and out of the
+  // /flags person properties, which never pass through before_send.
+  scrubStoredLandingInfo();
   // posthog-js puts $set and $set_once at the top level of the event, not in
   // properties, so person-property URLs are scrubbed there as well.
   scrubUrlProperties(event?.$set);
@@ -262,6 +307,7 @@ function scrubSensitiveUrlParams<
     if ("$heatmap_data" in properties) {
       properties.$heatmap_data = scrubHeatmapData(properties.$heatmap_data);
     }
+    scrubWebVitalsUrls(properties);
   }
   return event;
 }
@@ -405,6 +451,17 @@ export function createPostHogClient(
         capture_pageview: false,
         capture_pageleave: true,
         capture_heatmaps: true,
+        // Core Web Vitals (LCP, INP, CLS, FCP) arrive as $web_vitals. Without
+        // this key posthog-js starts them only when the PostHog project's own
+        // remote switch says so. The object names web_vitals alone:
+        // network_timing stays unset, so posthog-js keeps resolving it per key
+        // from the project, and only session replay reads it (replay stays
+        // off until SessionReplayGate starts it). Init never runs without
+        // product_analytics consent, and capture() drops a vitals event once
+        // capturing is opted out. The URLs inside a vitals event are masked by
+        // disable_capture_url_hashes and the masked params below, then once
+        // more in before_send (scrubWebVitalsUrls).
+        capture_performance: { web_vitals: true },
         // Strips URL fragments from every URL posthog-js captures on its own:
         // $current_url, $initial_current_url, $session_entry_url, the initial
         // person properties sent to /flags, autocapture hrefs, heatmap keys,
@@ -467,8 +524,9 @@ export function createPostHogClient(
       capturingOptedIn = true;
     }
     // #4941: after opt-in, whose $opt_in capture is where posthog-js first
-    // stores the landing pair, and before the first /flags request, which
-    // posthog-js sends on a 5 ms timer.
+    // stores the landing pair for a visitor who was not yet opted in, and before
+    // the first /flags request, which posthog-js sends on a 5 ms timer. An
+    // already-opted-in visitor sends no $opt_in, so before_send repeats this.
     scrubStoredLandingInfo();
     live = true;
     // Drop any prior adapter then re-register against the live surface.
