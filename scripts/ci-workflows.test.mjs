@@ -1895,7 +1895,76 @@ const PREVIEW_SAFE_SPECS = [
   'e2e/public-routes.spec.ts',
   'e2e/auth-routes.spec.ts',
   'e2e/nonfunctional.spec.ts',
+  'e2e/visual-screens.spec.ts',
 ];
+
+// #3358: the customer web screenshot checks. They run in the preview lane, so
+// they must hold the page still themselves and never send a request onward to
+// the shared preview API.
+const VISUAL_SPEC = 'apps/app/e2e/visual-screens.spec.ts';
+const VISUAL_BASELINE_DIR = `${VISUAL_SPEC}-snapshots`;
+const VISUAL_SCRIPT = 'apps/app/scripts/visual-screens.sh';
+const APP_PLAYWRIGHT_CONFIG = 'apps/app/playwright.config.ts';
+// The spec has its own projects. The local harness (scripts/e2e-run-tests.sh)
+// runs every spec the backend-* projects match, against a dev server that has
+// no env-manifest.json and on a host whose renders are not the Linux
+// baselines, so the spec must never be one of those (#3358 review, M1).
+const VISUAL_PROJECTS = ['visual-desktop', 'visual-mobile'];
+// The options every toHaveScreenshot call passes, exactly (#3358 review, L1
+// and L2). At threshold 0.05 a muted-text step from #7F7F7F to #8C8C8C passed
+// on all eight pictures; 0.03 catches it on the desktop brand page and FAQs.
+const VISUAL_SCREENSHOT_OPTIONS = [
+  'animations: "disabled",',
+  'caret: "hide",',
+  'scale: "css",',
+  'threshold: 0.03,',
+  'maxDiffPixelRatio: 0.001,',
+  'timeout: 20_000,',
+];
+
+/** The project objects in the customer app's Playwright config, by name. */
+const playwrightProjects = (config) => {
+  const start = config.indexOf('\n  projects: [\n');
+  assert.notEqual(start, -1, `${APP_PLAYWRIGHT_CONFIG} must list its projects`);
+  const end = config.indexOf('\n  ],\n', start);
+  assert.notEqual(end, -1, `${APP_PLAYWRIGHT_CONFIG} projects must close`);
+  return new Map(
+    config
+      .slice(start, end)
+      .split('\n    {\n')
+      .slice(1)
+      .map((block) => [/^\s+name: "([^"]+)",$/m.exec(block)?.[1], block]),
+  );
+};
+
+/**
+ * The Content-Security-Policy nginx sends with every customer web page
+ * (nginx.conf.template, `location /`): the text, and its sources by directive.
+ * Preview enforces it, so the screenshot checks render under it there, and
+ * visual-screens.sh serves it locally (#3358 review round 2, H1).
+ */
+const appPageCsp = () => {
+  const nginx = read('apps/app/nginx.conf.template');
+  const policy = /\n\s*location \/ \{\n[\s\S]*?\n\s*add_header Content-Security-Policy "([^"]+)" always;/.exec(
+    nginx,
+  )?.[1];
+  assert.ok(policy, 'nginx.conf.template `location /` must send a Content-Security-Policy');
+  const directives = new Map(
+    policy
+      .split(';')
+      .map((directive) => directive.trim().split(/\s+/))
+      .filter(([name]) => name)
+      .map(([name, ...sources]) => [name, sources]),
+  );
+  return { policy, directives };
+};
+
+/** The build's API origin the preview lane checks the served manifest for. */
+const previewLaneApiOrigin = () => {
+  const url = /^\s+EXPECTED_API_URL:\s*(\S+)\s*$/m.exec(stripComments(read(E2E_PREVIEW)))?.[1];
+  assert.ok(url, `${E2E_PREVIEW} must name the preview API it expects`);
+  return new URL(url).origin;
+};
 
 test('E2E preview targets only the preview app and never runs PR code or production', () => {
   const raw = read(E2E_PREVIEW);
@@ -1973,7 +2042,7 @@ test('E2E preview runs only the reviewed preview-safe specs', () => {
   assert.match(
     e2e,
     /--project=backend-desktop --project=backend-mobile/,
-    'only the backend projects run; design-parity and WebKit checkout stay local',
+    'the backend projects run; design-parity and WebKit checkout stay local',
   );
 
   // Tripwire, not proof: an allowlisted spec that starts writing must fail here.
@@ -1989,6 +2058,365 @@ test('E2E preview runs only the reviewed preview-safe specs', () => {
     ]) {
       assert.doesNotMatch(body, pattern, `${rel} ${why} — it cannot run against shared preview`);
     }
+  }
+});
+
+test('E2E preview compares screenshots against committed Linux baselines and never rewrites or skips them', () => {
+  const w = stripComments(read(E2E_PREVIEW));
+  // Each of these turns a changed picture into a pass: a run that may write
+  // snapshots writes the new picture and moves on, --ignore-snapshots skips
+  // the comparison, and a grep or a changed-files filter drops the tests.
+  for (const [pattern, why] of [
+    [/--update-snapshots|(^|\s)-u(\s|=|$)/m, 'must never write baselines'],
+    [/--ignore-snapshots/, 'must never skip the screenshot comparison'],
+    [/--grep|(^|\s)-g(\s|=|$)|--last-failed|--only-changed/m, 'must not filter which tests run'],
+    // #3358 review round 2, L1: a shard or a test list drops tests too, and
+    // another config file skips every check this file makes on the real one.
+    [/--shard|--test-list|--config/, 'must not drop tests or swap the Playwright config'],
+  ]) {
+    assert.doesNotMatch(w, pattern, `the preview lane ${why}`);
+  }
+  assert.deepEqual(
+    [...jobBlock(w, 'e2e').matchAll(/--project=([\w-]+)/g)].map((m) => m[1]).sort(),
+    ['backend-desktop', 'backend-mobile', ...VISUAL_PROJECTS].sort(),
+    'the lane runs the backend projects and the screenshot projects, nothing else',
+  );
+  // The lane reaches Playwright through the app's test:e2e script, so a flag
+  // there (--update-snapshots, --ignore-snapshots) or a pre/post hook npm runs
+  // around it would reach the lane without touching this workflow.
+  const appScripts = JSON.parse(read('apps/app/package.json')).scripts;
+  assert.equal(appScripts['test:e2e'], 'playwright test', 'apps/app test:e2e must be exactly `playwright test`');
+  for (const hook of ['pretest:e2e', 'posttest:e2e']) {
+    assert.equal(appScripts[hook], undefined, `apps/app must not define ${hook}; npm runs it around test:e2e`);
+  }
+  // A config-wide setting would loosen or skip every comparison the spec makes.
+  const config = read(APP_PLAYWRIGHT_CONFIG).replace(/\/\/.*$/gm, '');
+  assert.doesNotMatch(
+    config,
+    /\b(updateSnapshots|ignoreSnapshots|toHaveScreenshot|toMatchSnapshot)\b/,
+    `${APP_PLAYWRIGHT_CONFIG} must leave the screenshot options to the spec`,
+  );
+
+  const spec = read(VISUAL_SPEC);
+  const options = /^const SCREENSHOT = \{\n([\s\S]*?)\n\} as const;$/m.exec(spec)?.[1];
+  assert.deepEqual(
+    options?.split('\n').map((line) => line.trim()),
+    VISUAL_SCREENSHOT_OPTIONS,
+    'the screenshot tolerance is pinned: per-pixel threshold 0.03, 0.1% of the screen',
+  );
+  // Each call is a whole statement of its own: nothing chained onto it and
+  // nothing wrapped around it can swallow a failed comparison.
+  const names = [
+    ...spec.matchAll(/^ {4}await expect\(page\)\.toHaveScreenshot\("([a-z0-9-]+)\.png", SCREENSHOT\);$/gm),
+  ].map((m) => m[1]);
+  assert.equal(
+    [...spec.matchAll(/toHaveScreenshot\(/g)].length,
+    names.length,
+    'every toHaveScreenshot call is a bare `await expect(page).toHaveScreenshot("<name>.png", SCREENSHOT);` line',
+  );
+  assert.deepEqual(names, ['home', 'brand', 'sign-in', 'faqs'], 'home, a brand page, sign-in and FAQs (#3358)');
+  // SCREENSHOT appears in its declaration and in each call, nowhere else: an
+  // Object.assign, a property write or a copy would change what the calls pass.
+  assert.equal(
+    [...spec.matchAll(/\bSCREENSHOT\b/g)].length,
+    1 + names.length,
+    'SCREENSHOT is declared once and only passed to toHaveScreenshot',
+  );
+  for (const [pattern, why] of [
+    [/\bmaxDiffPixels\b/, 'a pixel-count budget would override the ratio'],
+    [/toMatchSnapshot|expect\.configure/, 'only the pinned toHaveScreenshot options apply'],
+    [/\.(skip|fixme|fail|only)\b|expectedStatus/, 'a skipped, expected-to-fail or excluded test passes on any picture'],
+    [/\btry\b|\bcatch\b|\.finally\(/, 'a caught failure passes on any picture'],
+  ]) {
+    assert.doesNotMatch(spec, pattern, `${VISUAL_SPEC}: ${why}`);
+  }
+
+  // The lane runs on Linux, so only -linux baselines are ever read there. A
+  // darwin or win32 file is a local run that was committed by mistake. Read
+  // from git, so an uncommitted local render does not fail this check.
+  const listed = spawnSync('git', ['ls-files', '-z', '--', VISUAL_BASELINE_DIR], { cwd: repoRoot, encoding: 'utf8' });
+  assert.equal(listed.status, 0, `git ls-files failed: ${listed.stderr}`);
+  const committed = listed.stdout
+    .split('\0')
+    .filter(Boolean)
+    .map((file) => file.slice(VISUAL_BASELINE_DIR.length + 1))
+    .sort();
+  const expected = names.flatMap((name) => VISUAL_PROJECTS.map((project) => `${name}-${project}-linux.png`)).sort();
+  assert.deepEqual(committed, expected, 'one Linux baseline per page and project, nothing else');
+  for (const file of expected) {
+    const head = readFileSync(resolve(repoRoot, VISUAL_BASELINE_DIR, file)).subarray(0, 8);
+    assert.deepEqual([...head], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], `${file} must be a real PNG`);
+  }
+
+  // Held still by the spec itself: every request is routed, the build's own
+  // API is answered locally (fixtures or a 503), and only the page's own
+  // origin is passed through. One `route.continue()` is that pass-through.
+  assert.match(spec, /page\.route\("\*\*\/\*"/, 'every request goes through the spec');
+  assert.match(spec, /env-manifest\.json/, 'the API origin comes from the served build');
+  assert.equal([...spec.matchAll(/route\.continue\(/g)].length, 1, 'only the page origin may pass through');
+  // nginx forwards some same-origin paths to other services (the share pages go
+  // to the API). The pass-through must refuse every one of them.
+  const refused = JSON.parse(/const SAME_ORIGIN_PROXIES = (\[[^\]]*\]);/.exec(spec)?.[1] ?? '[]');
+  const nginx = read('apps/app/nginx.conf.template').replace(/#.*$/gm, '');
+  const forwarded = nginx
+    .split(/\blocation\s+/)
+    .slice(1)
+    .filter((block) => /\bproxy_pass\b/.test(block))
+    .map((block) => /^(?:\^~|=|~\*?)?\s*(\S+)/.exec(block)[1]);
+  assert.ok(forwarded.length > 0, 'nginx.conf.template forwarded paths must be readable');
+  for (const prefix of forwarded) {
+    assert.ok(
+      refused.some((path) => prefix.startsWith(path)),
+      `nginx forwards ${prefix} to another service; add it to SAME_ORIGIN_PROXIES in ${VISUAL_SPEC}`,
+    );
+  }
+  assert.match(spec, /SAME_ORIGIN_PROXIES\.some\(/, 'the pass-through must check the forwarded paths');
+  assert.doesNotMatch(spec, /route\.fallback\(|route\.fetch\(/, 'no API request may be forwarded');
+  // Nor fetched from the test process and handed back (#3358 review round 2,
+  // L1): the only network call the spec itself makes is the manifest read.
+  assert.deepEqual(
+    [...spec.matchAll(/^.*\bfetch\(.*$/gm)].map((m) => m[0].trim()),
+    ['const response = await fetch(new URL("/env-manifest.json", baseURL));'],
+    'the spec fetches env-manifest.json and nothing else',
+  );
+  assert.deepEqual(
+    [...spec.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]),
+    ['node:fs', 'node:path', '@playwright/test'],
+    'no HTTP client may be imported',
+  );
+  for (const [pattern, why] of [
+    [/\brequire\(|\bimport\(/, 'no module may be loaded at run time (require.resolve finds the pinned fonts)'],
+    [/\brequest\.(get|head|fetch|post|put|patch|delete)\(|\b(page|context)\.request\b|newContext|new WebSocket/, 'no request may be sent from the test'],
+  ]) {
+    assert.doesNotMatch(spec, pattern, `${VISUAL_SPEC}: ${why}`);
+  }
+  assert.match(spec, /status: 503/, 'unlisted API calls get a fixed failure, not the preview answer');
+  assert.match(spec, /reducedMotion: "reduce"/);
+});
+
+test('the screenshot fixtures load under the Content-Security-Policy preview enforces', () => {
+  // #3358 review round 2, H1: the browser refuses an image from a host that
+  // img-src does not list before any request is made, so page.route never sees
+  // it and never answers it. The fixture logos sat on such a host: the local
+  // render (no policy) drew the grey placeholder, preview drew the brands'
+  // initials, and home and the brand page failed on every preview run.
+  const { directives } = appPageCsp();
+  const allows = (directive, origin) => (directives.get(directive) ?? []).includes(origin);
+  const apiOrigin = previewLaneApiOrigin();
+  for (const directive of ['connect-src', 'img-src']) {
+    assert.ok(allows(directive, apiOrigin), `the page policy's ${directive} must allow the build's API ${apiOrigin}`);
+  }
+
+  const spec = read(VISUAL_SPEC);
+  // Fixture images are served from the build's API, which the spec answers
+  // with the placeholder and the policy allows in img-src.
+  assert.match(spec, /^const FIXTURE_IMAGE_PATH = "\/[^"]+\.png";$/m, 'fixture images have one path on the API');
+  assert.match(spec, /`\$\{apiOrigin\}\$\{FIXTURE_IMAGE_PATH\}`/, 'fixture images are built on the API origin');
+  assert.doesNotMatch(spec, /\blogo:\s*["'`]/, 'no fixture logo may name a host of its own');
+  assert.match(spec, /request\.resourceType\(\) === "image"/, 'the spec answers images on the API itself');
+  // Every other host the spec names is the font pair, each allowed for its use.
+  const hosts = [...new Set([...spec.matchAll(/["'`](https?:\/\/[^/"'`$]+)/g)].map((m) => new URL(m[1]).origin))];
+  assert.deepEqual(
+    hosts.sort(),
+    ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'],
+    `${VISUAL_SPEC} names only the Google Fonts hosts; any other host must be one the page policy allows`,
+  );
+  assert.ok(allows('style-src', 'https://fonts.googleapis.com'), 'style-src must allow the Google Fonts stylesheet');
+  assert.ok(allows('font-src', 'https://fonts.gstatic.com'), 'font-src must allow the Google Fonts files');
+
+  // The local renders, the baselines among them, use the same policy, with the
+  // local API wherever the preview build's API is allowed.
+  const script = read(VISUAL_SCRIPT);
+  assert.match(script, /nginx\.conf\.template/, `${VISUAL_SCRIPT} must take the policy from nginx.conf.template`);
+  assert.match(script, /-e "VISUAL_CSP=\$csp"/, `${VISUAL_SCRIPT} must hand the policy to the local server`);
+  assert.match(
+    script,
+    /if \(type\.startsWith\("text\/html"\)\) headers\["content-security-policy"\] = csp;/,
+    'the local server sends the policy with every page, as nginx does',
+  );
+});
+
+test('the preview lane compares screenshots only when preview serves the run\'s own commit', () => {
+  // #3358 review round 2, M1: the baselines and the spec are this run's
+  // commit; the pictures are the served bundle's. The daily run checks out
+  // main, while preview moves only on a promote, so after a PR refreshes the
+  // baselines every daily run compared new baselines with the old bundle.
+  const e2e = jobBlock(stripComments(read(E2E_PREVIEW)), 'e2e');
+  const decide = /- name: Decide whether the screenshot checks apply\n([\s\S]*?)\n {6}- name:/.exec(e2e)?.[1] ?? '';
+  assert.match(decide, /^\s+id: visual$/m, 'the decision is a step of its own');
+  assert.match(decide, /SERVED_COMMIT: \$\{\{ needs\.wait\.outputs\.served_commit \}\}/);
+  assert.match(
+    decide,
+    /if \[ "\$SERVED_COMMIT" = "\$\{GITHUB_SHA:0:12\}" \]; then\n\s+echo "run=true" >> "\$GITHUB_OUTPUT"\n\s+else\n\s+echo "run=false" >> "\$GITHUB_OUTPUT"/,
+    'the screenshot checks run only when the served commit is this run\'s commit',
+  );
+
+  const playwright = /- name: Playwright against preview \(advisory\)\n([\s\S]*?)\n {6}- name:/.exec(e2e)?.[1] ?? '';
+  assert.match(playwright, /VISUAL: \$\{\{ steps\.visual\.outputs\.run \}\}/);
+  // The screenshot projects are named only inside that branch.
+  const gated = /if \[ "\$VISUAL" = "true" \]; then\n\s+visual_projects="([^"]*)"\n\s+fi/.exec(playwright)?.[1];
+  assert.equal(gated, VISUAL_PROJECTS.map((name) => `--project=${name}`).join(' '));
+  assert.equal(
+    [...playwright.matchAll(/--project=visual-/g)].length,
+    VISUAL_PROJECTS.length,
+    'the screenshot projects are named only where the served commit was checked',
+  );
+  assert.match(playwright, /--project=backend-desktop --project=backend-mobile \$visual_projects \\/);
+
+  const summary = /- name: Summarize the advisory result\n([\s\S]*?)\n {6}- name:/.exec(e2e)?.[1] ?? '';
+  assert.match(summary, /VISUAL: \$\{\{ steps\.visual\.outputs\.run \}\}/);
+  assert.match(summary, /Screenshot checks skipped/, 'the summary says when the screenshot checks did not run');
+});
+
+test('the screenshot checks run only in their own Playwright projects, never in the local harness', () => {
+  const config = read(APP_PLAYWRIGHT_CONFIG);
+  assert.match(config, /^const visualScreensSpec = \/visual-screens\\\.spec\\\.ts\/;$/m);
+  const projects = playwrightProjects(config);
+  for (const name of VISUAL_PROJECTS) {
+    assert.ok(projects.has(name), `${APP_PLAYWRIGHT_CONFIG} must define ${name}`);
+    assert.match(projects.get(name), /^\s+testMatch: \[visualScreensSpec\],$/m, `${name} runs the screenshot spec only`);
+  }
+  // The devices the committed baselines were rendered with.
+  assert.match(
+    projects.get('visual-desktop'),
+    /\.\.\.devices\["Desktop Chrome"\],\s+viewport: \{ width: 2048, height: 1005 \},/,
+  );
+  assert.match(projects.get('visual-mobile'), /use: \{ \.\.\.devices\["iPhone 12"\] \}/);
+  // Every other project either matches named specs that are not this one, or
+  // matches every spec and must then ignore this one.
+  for (const [name, block] of projects) {
+    if (VISUAL_PROJECTS.includes(name)) continue;
+    const matched = /testMatch: \[([^\]]*)\]/.exec(block)?.[1];
+    if (matched !== undefined) {
+      assert.doesNotMatch(matched, /visual/i, `${name} must not match the screenshot spec`);
+    } else {
+      assert.match(
+        /testIgnore: \[([^\]]*)\]/.exec(block)?.[1] ?? '',
+        /\bvisualScreensSpec\b/,
+        `${name} matches every spec, so it must ignore the screenshot spec`,
+      );
+    }
+  }
+
+  // The harness names its customer projects (no --project would run them all).
+  const harness = /npm run test:e2e -w @gogocash\/mobile -- (.+)$/m.exec(read('scripts/e2e-run-tests.sh'))?.[1] ?? '';
+  const harnessProjects = [...harness.matchAll(/--project=(\S+)/g)].map((m) => m[1]);
+  assert.ok(harnessProjects.length > 0, 'the local harness must name the customer projects it runs');
+  for (const name of harnessProjects) {
+    assert.ok(projects.has(name), `the harness runs ${name}, which ${APP_PLAYWRIGHT_CONFIG} must define`);
+    assert.ok(!VISUAL_PROJECTS.includes(name), `the local harness must not run ${name}`);
+  }
+});
+
+test('a change to a file these preview contracts read runs them, locally and in CI', () => {
+  // The contracts above read the preview specs, the app's Playwright config,
+  // nginx's forwarded paths, the screenshot script and the local harness. A PR
+  // that touches only one of those must still run this file.
+  for (const file of [
+    VISUAL_SPEC,
+    'apps/app/e2e/public-routes.spec.ts',
+    `${VISUAL_BASELINE_DIR}/home-visual-desktop-linux.png`,
+    APP_PLAYWRIGHT_CONFIG,
+    'apps/app/nginx.conf.template',
+    VISUAL_SCRIPT,
+    'scripts/e2e-run-tests.sh',
+    // Its test:e2e script is how the lane reaches Playwright.
+    'apps/app/package.json',
+  ]) {
+    assert.ok(
+      resolveTouchedAreas([file]).resolved.includes('workflows'),
+      `${file} must light the workflows area (scripts/ci/areas.json), which runs this file`,
+    );
+  }
+});
+
+test('visual-screens.sh hands extra arguments to Playwright as arguments, never as script text', () => {
+  // #3358 review, L4: `$*` pasted into the generated run.sh turned
+  // --grep "VIS-01 home|VIS-04" into a shell pipeline. docker, npm, node and
+  // playwright are stubs here; the generated run.sh runs for real, from a
+  // folder whose name has a space in it.
+  const root = mkdtempSync(join(tmpdir(), 'visual screens '));
+  try {
+    const appDir = join(root, 'apps', 'app');
+    const bin = join(root, 'stub-bin');
+    for (const dir of [join(appDir, 'scripts'), join(root, 'node_modules', '.bin'), bin]) {
+      mkdirSync(dir, { recursive: true });
+    }
+    writeFileSync(join(appDir, 'scripts', 'visual-screens.sh'), read(VISUAL_SCRIPT));
+    // The real build inputs: the preview target's API URL, and the policy nginx
+    // sends with every page.
+    for (const file of ['apps/app/Dockerfile.web.depot', 'apps/app/nginx.conf.template', 'docker-bake.hcl']) {
+      writeFileSync(join(root, file), read(file));
+    }
+    const stub = (file, lines) => {
+      writeFileSync(file, ['#!/usr/bin/env bash', ...lines, ''].join('\n'));
+      chmodSync(file, 0o755);
+    };
+    stub(join(bin, 'node'), ['if [ "${1:-}" = "-p" ]; then echo 0.0.0-stub; fi']);
+    stub(join(bin, 'npm'), ['exit 0']);
+    // `docker run [flags] IMAGE CMD...`: export each -e pair, then run CMD here.
+    stub(join(bin, 'docker'), [
+      'shift',
+      'while [ $# -gt 0 ]; do',
+      '  case "$1" in',
+      '    -e) export "$2"; shift 2 ;;',
+      '    -v) shift 2 ;;',
+      '    -*) shift ;;',
+      '    *) shift; break ;;',
+      '  esac',
+      'done',
+      'exec "$@"',
+    ]);
+    stub(join(root, 'node_modules', '.bin', 'playwright'), [
+      'printf "%s\\0" "$@" > "$ARGV_OUT"',
+      'printf "%s" "${VISUAL_CSP:-}" > "$CSP_OUT"',
+    ]);
+    const argvOut = join(root, 'argv');
+    const cspOut = join(root, 'csp');
+    const run = (...args) => {
+      rmSync(argvOut, { force: true });
+      rmSync(cspOut, { force: true });
+      const result = spawnSync('bash', [join(appDir, 'scripts', 'visual-screens.sh'), ...args], {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ARGV_OUT: argvOut, CSP_OUT: cspOut },
+        timeout: 30000,
+      });
+      assert.ifError(result.error);
+      assert.equal(
+        result.status,
+        0,
+        `visual-screens.sh ${args.join(' ')} exited ${result.status}:\n${result.stdout}${result.stderr}`,
+      );
+      return readFileSync(argvOut, 'utf8').split('\0').slice(0, -1);
+    };
+
+    const checked = run('check', '--grep', 'VIS-01 home|VIS-04');
+    assert.deepEqual(checked.slice(-2), ['--grep', 'VIS-01 home|VIS-04'], 'the grep reaches Playwright as one argument');
+    assert.deepEqual(checked.slice(0, 2), ['test', 'e2e/visual-screens.spec.ts']);
+    for (const flag of [...VISUAL_PROJECTS.map((name) => `--project=${name}`), '--update-snapshots=none']) {
+      assert.ok(checked.includes(flag), `check passes ${flag}`);
+    }
+    assert.ok(!checked.some((arg) => arg.startsWith('--project=backend-')), 'check runs the screenshot projects only');
+
+    // #3358 review round 2, H1: the local server sends nginx's page policy,
+    // with the local API allowed wherever the preview build's API is, so a
+    // local render (and so a baseline) loads exactly what preview loads.
+    const { policy } = appPageCsp();
+    const previewApi = previewLaneApiOrigin();
+    const served = readFileSync(cspOut, 'utf8');
+    assert.equal(
+      served,
+      policy.replaceAll(previewApi, `${previewApi} http://127.0.0.1:18089`),
+      'the local server gets the page policy with the local API beside the preview API',
+    );
+    const localImg = served.split(';').find((directive) => directive.trim().startsWith('img-src '));
+    assert.ok(localImg?.split(/\s+/).includes('http://127.0.0.1:18089'), 'the local API is allowed for images');
+
+    const updated = run('update');
+    assert.ok(updated.includes('--update-snapshots=changed'), 'update rewrites the pictures that changed');
+    assert.equal(updated.at(-1), '--update-snapshots=changed', 'no stray argument follows when none is given');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

@@ -5,6 +5,12 @@ const repoRoot = path.resolve(__dirname, "../..");
 const seedPath =
   process.env.E2E_SEED_OUT ?? path.join(repoRoot, ".e2e/seed.json");
 const commerceCheckoutWebKitSpec = /commerce-checkout-webkit\.spec\.ts/;
+// Customer web screenshot checks (#3358). They need a served web export with an
+// env-manifest.json and compare against Linux baselines, so they run only in
+// the visual-* projects: the advisory preview lane and
+// apps/app/scripts/visual-screens.sh name those, and the local harness
+// (scripts/e2e-run-tests.sh) runs the backend-* projects, which skip them.
+const visualScreensSpec = /visual-screens\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -20,7 +26,11 @@ export default defineConfig({
   projects: [
     {
       name: "backend-desktop",
-      testIgnore: [/design-parity\.spec\.ts/, commerceCheckoutWebKitSpec],
+      testIgnore: [
+        /design-parity\.spec\.ts/,
+        commerceCheckoutWebKitSpec,
+        visualScreensSpec,
+      ],
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 2048, height: 1005 },
@@ -28,7 +38,11 @@ export default defineConfig({
     },
     {
       name: "backend-mobile",
-      testIgnore: [/design-parity\.spec\.ts/, commerceCheckoutWebKitSpec],
+      testIgnore: [
+        /design-parity\.spec\.ts/,
+        commerceCheckoutWebKitSpec,
+        visualScreensSpec,
+      ],
       use: { ...devices["iPhone 12"] },
     },
     {
@@ -42,6 +56,19 @@ export default defineConfig({
     {
       name: "design-parity-mobile",
       testMatch: [/design-parity\.spec\.ts/],
+      use: { ...devices["iPhone 12"] },
+    },
+    {
+      name: "visual-desktop",
+      testMatch: [visualScreensSpec],
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 2048, height: 1005 },
+      },
+    },
+    {
+      name: "visual-mobile",
+      testMatch: [visualScreensSpec],
       use: { ...devices["iPhone 12"] },
     },
     {

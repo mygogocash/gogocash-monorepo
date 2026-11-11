@@ -19,9 +19,9 @@ import PageContainer from "../ui/PageContainer";
 export default function FeatureStatusPage() {
   const status = useFeatureStatus();
   const features = status.data ?? [];
+  const hasData = status.data != null;
   const onCount = features.filter((feature) => feature.enabled).length;
-  const waiting = status.isPending || status.isLoading;
-  const failed = status.isError;
+  const waiting = !hasData && (status.isPending || status.isLoading);
 
   return (
     <PageContainer width="wide">
@@ -38,16 +38,16 @@ export default function FeatureStatusPage() {
           label="Loading feature status"
         />
       ) : null}
-      {/* Stays mounted for the page's life. A success unmounts it, and the
-          next failed read then draws a new status region with its words. */}
+      {/* Stays mounted for the page's life. A failed read is passed through
+          even when cached data is still on screen, and the list stays under it. */}
       <ErrorLine
-        error={failed ? status.error : null}
+        error={status.isError ? status.error : null}
         op="read"
         about="Could not load feature status."
         onRetry={() => void status.refetch()}
         onReload={() => void status.refetch()}
       />
-      {!waiting && !failed ? (
+      {hasData ? (
         <div className="flex flex-col gap-3">
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             {onCount === 1 ? "1 on" : `${onCount} on`}
