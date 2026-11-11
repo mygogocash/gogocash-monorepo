@@ -1999,7 +1999,10 @@ export class UserService {
     // Order matters: unwrap the legacy { data: {...} } envelope FIRST, THEN
     // canonicalise country — otherwise a wrapped payload writes raw 'Thailand'
     // into the ISO-2 migrated collection.
-    if (updateUserDto && 'data' in updateUserDto && updateUserDto.data) {
+    // Value test, never presence (#5247 / #6106): `data` is declared on
+    // UpdateUserDto, so swc makes it an own property even when the body left
+    // it out. Only a truthy envelope unwraps.
+    if (updateUserDto?.data) {
       updateUserDto = updateUserDto.data;
     }
     // #2812 — a blank email / mobile / verified_phone_e164 (for example
@@ -2027,7 +2030,8 @@ export class UserService {
       string,
       unknown
     >;
-    if (body && 'data' in body && body.data) {
+    // Same value test as update() — body is the transformed UpdateUserDto.
+    if (body?.data) {
       body = body.data as Record<string, unknown>;
     }
     // Fail-closed allowlist: drop every server-controlled / unknown field
