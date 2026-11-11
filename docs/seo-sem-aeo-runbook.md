@@ -7,7 +7,7 @@ lives at `https://docs.gogocash.co/` (Payload Learn CMS retired).
 
 After `@gogocash/mobile` production deploy:
 
-1. Confirm `https://gogocash.co/home/og-overview.webp` returns 200 (1200×630).
+1. Confirm `https://gogocash.co/home/og-overview.jpg` returns 200 `image/jpeg` (1200×630). Once the mascot clip is uploaded, confirm the `LINK_PREVIEW_VIDEO` URL in `apps/app/scripts/webPublicContent.mjs` returns 200 `video/mp4`.
 2. Confirm HTML meta: absolute `og:image`, `og:url`, `og:locale` / alternate, JSON-LD graph.
 3. Confirm agent resources: `https://gogocash.co/llms.txt`, `/sitemap.md`, `/skills.md`, `/rss.xml`, and `/sitemap.xml`. MIME must match the file (markdown / plain text / RSS XML / XML). A missing file must 404, not serve the SPA.
 4. Refresh caches:

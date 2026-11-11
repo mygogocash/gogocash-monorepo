@@ -79,6 +79,28 @@ export const PUBLIC_PAGE_METADATA = Object.freeze({
   },
 });
 
+/**
+ * The clip a chat app that plays og:video shows in a link preview; the others
+ * draw og:image. finalize-web-routes.mjs stamps it into index.html alone, the
+ * file nginx answers for `/`, for the invite links members share
+ * (`/?ref=<code>`, legacy `/?referral_id=<id>`) and for every route without a
+ * shell of its own, `/referral` included. The sitemap routes keep the still card.
+ *
+ * PLACEHOLDER until Fronk picks the mascot clip style: nothing is uploaded at
+ * this key yet (it answers 404), so do not ship it to production as is. To
+ * ship the clip, upload a 1200x630 H.264 MP4 (Content-Type video/mp4) to the
+ * media bucket (Cloudflare R2 behind media.gogocash.co) under a new name,
+ * because chat apps cache a preview by URL, then point `url` at it.
+ *
+ * One clip for every visitor: never a member's name, id or referral code.
+ */
+export const LINK_PREVIEW_VIDEO = Object.freeze({
+  url: "https://media.gogocash.co/link-preview/placeholder-mascot-1200x630.mp4",
+  type: "video/mp4",
+  width: 1200,
+  height: 630,
+});
+
 export const XML_SITEMAP_PATHS = Object.freeze([
   "/",
   "/brand",

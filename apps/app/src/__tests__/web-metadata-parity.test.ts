@@ -26,6 +26,23 @@ function pngSize(bytes: Buffer): { width: number; height: number } {
   };
 }
 
+/** Read the frame size from a JPEG's SOF segment (no native deps). */
+function jpegSize(bytes: Buffer): { width: number; height: number } {
+  expect([...bytes.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+  for (let offset = 2; offset + 9 <= bytes.length; ) {
+    const marker = bytes[offset + 1];
+    // SOF0-SOF15 carry the size; C4 (DHT), C8 (JPG) and CC (DAC) do not.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      return {
+        width: bytes.readUInt16BE(offset + 7),
+        height: bytes.readUInt16BE(offset + 5),
+      };
+    }
+    offset += 2 + bytes.readUInt16BE(offset + 2);
+  }
+  throw new Error("No SOF segment: not a complete JPEG");
+}
+
 /**
  * COMMITTED public assets only — icons, the manifest, the HTML shell. The
  * generated per-environment files (robots.txt, sitemap.xml) moved to
@@ -45,6 +62,7 @@ describe("GoGoCash Expo web metadata parity", () => {
       "index.html",
       "home/banner.webp",
       "home/og-overview.webp",
+      "home/og-overview.jpg",
     ];
     // robots.txt, sitemap.xml, sitemap.md, llms.txt, skills.md, and rss.xml
     // are generated per-environment at build time and gitignored, so they do
@@ -111,6 +129,12 @@ describe("GoGoCash Expo web metadata parity", () => {
       width: 512,
       height: 512,
     });
+    // The link-preview fallback: JPEG bytes (every chat app draws them, not
+    // all draw WebP) at the 1200x630 the og:image:width/height tags declare.
+    expect(jpegSize(readPublicFile("home/og-overview.jpg"))).toEqual({
+      width: 1200,
+      height: 630,
+    });
 
     const html = readPublicText("index.html");
     expect(html).toContain("<html lang=\"th\">");
@@ -141,10 +165,11 @@ describe("GoGoCash Expo web metadata parity", () => {
     expect(html).toContain('<meta property="og:locale:alternate" content="en_US"');
     expect(html).toContain('<meta name="twitter:card" content="summary_large_image"');
     expect(html).toContain(
-      '<meta property="og:image" content="https://gogocash.co/home/og-overview.webp"',
+      '<meta property="og:image" content="https://gogocash.co/home/og-overview.jpg"',
     );
+    expect(html).toContain('<meta property="og:image:type" content="image/jpeg"');
     expect(html).toContain(
-      '<meta name="twitter:image" content="https://gogocash.co/home/og-overview.webp"',
+      '<meta name="twitter:image" content="https://gogocash.co/home/og-overview.jpg"',
     );
     expect(html).toContain(
       '<meta property="og:title" content="GoGoCash — Earn Cashback on Every Spend"',

@@ -6,7 +6,8 @@
  * route file built from public/ would have a correct <head> and a blank body.
  *
  * Reads the exported index.html, writes `<route>.html` beside it for every
- * non-root entry in PUBLIC_PAGE_METADATA, and leaves index.html untouched.
+ * non-root entry in PUBLIC_PAGE_METADATA. In index.html itself it stamps only
+ * the URL tags and the link-preview clip (see the root branch below).
  * See webRouteHtml.mjs for why `$uri.html` is the hook that makes nginx serve
  * these. Output-dir aware: `npm run test:full` exports to a temp directory.
  */
@@ -14,10 +15,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { PUBLIC_PAGE_METADATA } from "./webPublicContent.mjs";
+import { LINK_PREVIEW_VIDEO, PUBLIC_PAGE_METADATA } from "./webPublicContent.mjs";
 import {
   buildRouteHtml,
   routeHtmlFilename,
+  stampLinkPreviewVideo,
   stampRouteUrls,
 } from "./webRouteHtml.mjs";
 
@@ -55,7 +57,19 @@ export function finalizeWebRoutes({
       // Thai half that PUBLIC_PAGE_METADATA["/"] deliberately does not carry
       // (that entry pins the English OG copy). Running the full copy rewrite
       // here would delete the Thai from our highest-value indexed page.
-      fs.writeFileSync(shellPath, stampRouteUrls(shellHtml, siteUrl, webPath));
+      //
+      // The og:video clip goes on this file alone. nginx also answers the
+      // invite links members share (`/?ref=<code>`) and every route without a
+      // shell of its own (`/referral`) with index.html, while the sitemap
+      // routes below are built from the unstamped shellHtml and keep the
+      // still card.
+      fs.writeFileSync(
+        shellPath,
+        stampLinkPreviewVideo(
+          stampRouteUrls(shellHtml, siteUrl, webPath),
+          LINK_PREVIEW_VIDEO,
+        ),
+      );
       written.push("index.html");
       continue;
     }

@@ -156,6 +156,52 @@ export function buildRouteHtml(shellHtml, siteUrl, webPath, metadata) {
 }
 
 /**
+ * The og:video tags for one clip (the set Next.js renders for an
+ * `openGraph.videos` entry), placed after og:image:alt so the image group
+ * stays whole: Open Graph reads each og:image:* tag as a property of the
+ * og:image before it.
+ *
+ * Refuses a clip URL that is not absolute https (og:video:secure_url must be,
+ * and a preview that embeds an http clip is mixed content) and a shell that
+ * already carries og:video, which would ship two clips.
+ *
+ * @param shellHtml the EXPORTED index.html (see stampRouteUrls).
+ * @param video LINK_PREVIEW_VIDEO from webPublicContent.mjs.
+ */
+export function stampLinkPreviewVideo(shellHtml, video) {
+  if (/<meta\s+property="og:video/.test(shellHtml)) {
+    throw new Error(
+      "The exported shell already carries og:video. Set the clip in LINK_PREVIEW_VIDEO (webPublicContent.mjs), not in public/index.html.",
+    );
+  }
+  const url = URL.canParse(video.url) ? new URL(video.url) : null;
+  if (url?.protocol !== "https:") {
+    throw new Error(
+      `og:video must be an absolute https URL, got ${JSON.stringify(video.url)}`,
+    );
+  }
+  const tags = [
+    ["og:video", url.href],
+    ["og:video:secure_url", url.href],
+    ["og:video:type", video.type],
+    ["og:video:width", video.width],
+    ["og:video:height", video.height],
+  ].map(
+    ([property, value]) =>
+      `<meta property="${property}" content="${escapeAttribute(value)}" />`,
+  );
+
+  const imageAlt = /<meta\s+property="og:image:alt"[^>]*\/>/g;
+  const [anchor] = shellHtml.match(imageAlt) ?? [];
+  return replaceOnce(
+    shellHtml,
+    imageAlt,
+    [anchor, ...tags].join("\n    "),
+    'meta property="og:image:alt"',
+  );
+}
+
+/**
  * `/shops` -> `shops.html`, matching the `$uri.html` leg of the nginx
  * try_files chain. `/` keeps the shell's own index.html and is never restamped.
  */

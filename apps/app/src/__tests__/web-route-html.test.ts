@@ -8,12 +8,14 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { finalizeWebRoutes } from "../../scripts/finalize-web-routes.mjs";
 import {
+  LINK_PREVIEW_VIDEO,
   PUBLIC_PAGE_METADATA,
   XML_SITEMAP_PATHS,
 } from "../../scripts/webPublicContent.mjs";
 import {
   buildRouteHtml,
   routeHtmlFilename,
+  stampLinkPreviewVideo,
   stampRouteUrls,
 } from "../../scripts/webRouteHtml.mjs";
 
@@ -347,6 +349,149 @@ describe("web route html", () => {
         /must run after/,
       );
       fs.rmSync(outputDir, { recursive: true, force: true });
+    });
+  });
+
+  /*
+   * Rich link previews: a JPEG card every chat app can draw, plus the
+   * LINK_PREVIEW_VIDEO clip for the apps that play og:video. nginx answers the
+   * home page, the invite links members share and /referral with index.html,
+   * so that is the one file the clip is stamped into.
+   */
+  describe("given a link preview", () => {
+    const JPEG_CARD = [
+      "og:image=https://gogocash.co/home/og-overview.jpg",
+      "og:image:secure_url=https://gogocash.co/home/og-overview.jpg",
+      "og:image:type=image/jpeg",
+      "og:image:width=1200",
+      "og:image:height=630",
+      `og:image:alt=${PUBLIC_PAGE_METADATA["/"].title}`,
+    ];
+    const clipTags = (url: string) => [
+      `og:video=${url}`,
+      `og:video:secure_url=${url}`,
+      "og:video:type=video/mp4",
+      "og:video:width=1200",
+      "og:video:height=630",
+    ];
+    /** Every og:image* and og:video* tag, in document order. */
+    const ogMedia = (html: string) =>
+      [
+        ...html.matchAll(
+          /<meta property="(og:(?:image|video)[^"]*)" content="([^"]*)" \/>/g,
+        ),
+      ].map(([, property, content]) => `${property}=${content}`);
+
+    const dirs: string[] = [];
+    afterEach(() => {
+      for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    function finalized(): string {
+      const outputDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "gogocash-route-html-preview-"),
+      );
+      dirs.push(outputDir);
+      fs.writeFileSync(path.join(outputDir, "index.html"), exportedShell());
+      finalizeWebRoutes({ outputDir, siteUrl: SITE_URL });
+      return outputDir;
+    }
+
+    /** The file nginx's `try_files` answers `link` with; the query never reaches it. */
+    function served(outputDir: string, link: string): string {
+      const { pathname } = new URL(link);
+      for (const candidate of [
+        pathname,
+        `${pathname}/index.html`,
+        `${pathname}.html`,
+        "/index.html",
+      ]) {
+        const file = path.join(outputDir, candidate);
+        if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+          return fs.readFileSync(file, "utf8");
+        }
+      }
+      throw new Error(`nothing in the export answers ${link}`);
+    }
+
+    it("then the home page plays the clip after a complete 1200x630 JPEG card", () => {
+      const clip = LINK_PREVIEW_VIDEO.url;
+      expect(clip).toMatch(/^https:\/\/media\.gogocash\.co\/[^?#]+\.mp4$/);
+      // The image group stays whole and comes first: Open Graph reads each
+      // og:image:* tag as a property of the og:image before it.
+      expect(ogMedia(served(finalized(), `${SITE_URL}/`))).toEqual([
+        ...JPEG_CARD,
+        ...clipTags(clip),
+      ]);
+    });
+
+    it("then X gets the same JPEG card, matching the Open Graph tags", () => {
+      const html = served(finalized(), `${SITE_URL}/`);
+      const tag = (attribute: "name" | "property", key: string) =>
+        html.match(
+          new RegExp(`<meta\\s+${attribute}="${key}"\\s+content="([^"]*)"\\s*/>`),
+        )?.[1];
+
+      expect(tag("name", "twitter:card")).toBe("summary_large_image");
+      expect(tag("name", "twitter:image")).toBe(
+        "https://gogocash.co/home/og-overview.jpg",
+      );
+      for (const key of ["image", "image:alt", "title", "description"]) {
+        expect(tag("name", `twitter:${key}`), key).toBe(tag("property", `og:${key}`));
+      }
+    });
+
+    it("then invite links and /referral get the same generic card and clip", () => {
+      // served() must follow the rule nginx really runs.
+      const nginx = fs.readFileSync(path.join(mobileRoot, "nginx.conf.template"), "utf8");
+      expect(nginx).toContain("try_files $uri $uri/ $uri.html /index.html;");
+
+      const outputDir = finalized();
+      for (const link of [
+        `${SITE_URL}/?ref=K7M2QX`,
+        `${SITE_URL}/?referral_id=64b7f0c2a1d3e4f5a6b7c8d9`,
+        `${SITE_URL}/referral`,
+      ]) {
+        const html = served(outputDir, link);
+        expect(ogMedia(html), link).toEqual([
+          ...JPEG_CARD,
+          ...clipTags(LINK_PREVIEW_VIDEO.url),
+        ]);
+        // The card names the site, never the inviter's code or id.
+        expect(
+          tagValues(html, /<meta property="og:url" content="([^"]*)" \/>/g),
+          link,
+        ).toEqual([`${SITE_URL}/`]);
+      }
+    });
+
+    it("then the sitemap routes keep the JPEG card without the clip", () => {
+      const outputDir = finalized();
+      for (const webPath of XML_SITEMAP_PATHS.filter((p: string) => p !== "/")) {
+        expect(ogMedia(served(outputDir, `${SITE_URL}${webPath}`)), webPath).toEqual(
+          JPEG_CARD,
+        );
+      }
+    });
+
+    it("then a clip that is not https is refused", () => {
+      for (const url of [
+        "http://media.gogocash.co/clip.mp4",
+        "//media.gogocash.co/clip.mp4",
+        "/clip.mp4",
+      ]) {
+        expect(
+          () => stampLinkPreviewVideo(exportedShell(), { ...LINK_PREVIEW_VIDEO, url }),
+          url,
+        ).toThrow(/https/);
+      }
+    });
+
+    it("then a shell that already carries a clip is refused instead of shipping two", () => {
+      const once = stampLinkPreviewVideo(exportedShell(), LINK_PREVIEW_VIDEO);
+      expect(() => stampLinkPreviewVideo(once, LINK_PREVIEW_VIDEO)).toThrow(
+        /already carries og:video/,
+      );
     });
   });
 

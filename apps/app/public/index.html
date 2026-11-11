@@ -28,9 +28,13 @@
       content="Cashback on shopping at Shopee, Lazada, Agoda and more. Save and earn rewards in Thailand and SEA."
     />
     <meta property="og:url" content="https://gogocash.co/" />
-    <meta property="og:image" content="https://gogocash.co/home/og-overview.webp" />
-    <meta property="og:image:secure_url" content="https://gogocash.co/home/og-overview.webp" />
-    <meta property="og:image:type" content="image/webp" />
+    <!-- Link preview: a 1200x630 JPEG every chat app can draw (not all draw
+         WebP). finalize-web-routes.mjs adds the og:video clip to this file at
+         export (LINK_PREVIEW_VIDEO). X stays on summary_large_image: its video
+         card needs a hosted HTML player page. -->
+    <meta property="og:image" content="https://gogocash.co/home/og-overview.jpg" />
+    <meta property="og:image:secure_url" content="https://gogocash.co/home/og-overview.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="GoGoCash — Earn Cashback on Every Spend" />
@@ -45,7 +49,7 @@
       name="twitter:description"
       content="Cashback on shopping at Shopee, Lazada, Agoda and more. Save and earn rewards in Thailand and SEA."
     />
-    <meta name="twitter:image" content="https://gogocash.co/home/og-overview.webp" />
+    <meta name="twitter:image" content="https://gogocash.co/home/og-overview.jpg" />
     <meta name="twitter:image:alt" content="GoGoCash — Earn Cashback on Every Spend" />
 
     <!-- Canonical browser identity: public/favicon* + apple-touch + PWA chrome icons.
