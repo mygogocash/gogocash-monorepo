@@ -300,9 +300,14 @@ describe("AlertRoutingPage: a failed read uses the error kit", () => {
       "Could not load. The server had a problem.",
     );
     expect(screen.queryByText("Internal server error")).toBeNull();
+    const region = loadStatusRegion();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Withdrawal requested")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+    // The kit line must stay mounted across the success; a remount on the next
+    // failure would draw a new status region with its words (#5710).
+    expect(region.isConnected).toBe(true);
+    expect(loadStatusRegion()).toBe(region);
   });
 
   it("offline says you are offline in the status region that was there while it loaded", async () => {

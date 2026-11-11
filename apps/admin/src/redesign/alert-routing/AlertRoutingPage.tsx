@@ -89,31 +89,18 @@ export default function AlertRoutingPage() {
   );
 
   const waiting = routingQuery.isPending || routingQuery.isLoading;
-  let body;
-  if (waiting || routingQuery.isError) {
-    // One place for loading and failed, so the kit line stays mounted and a
-    // wait's status region is already on the page (#5710).
+  const failed = routingQuery.isError;
+  let body = null;
+  if (waiting) {
     body = (
-      <>
-        {waiting ? (
-          <StateBlock
-            variant="loading"
-            shape="rows"
-            count={6}
-            label="Loading alert routing"
-          />
-        ) : null}
-        <ErrorLine
-          error={routingQuery.isError ? routingQuery.error : null}
-          op="read"
-          about="Could not load alert routing."
-          onRetry={() => void routingQuery.refetch()}
-          onReload={() => void routingQuery.refetch()}
-          listHref="/notifications?tab=ops"
-        />
-      </>
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={6}
+        label="Loading alert routing"
+      />
     );
-  } else {
+  } else if (!failed) {
     body = (
       <>
         <Notice tone="rule">
@@ -205,6 +192,16 @@ export default function AlertRoutingPage() {
       />
       <ProblemReportEmailCard />
       {body}
+      {/* Stays mounted for the page's life, with null when the read succeeded.
+          Unmounting on success would draw a new status region on the next failure. */}
+      <ErrorLine
+        error={failed ? routingQuery.error : null}
+        op="read"
+        about="Could not load alert routing."
+        onRetry={() => void routingQuery.refetch()}
+        onReload={() => void routingQuery.refetch()}
+        listHref="/notifications?tab=ops"
+      />
     </PageContainer>
   );
 }
