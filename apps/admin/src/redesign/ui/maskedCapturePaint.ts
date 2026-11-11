@@ -41,7 +41,7 @@ export type PaintTools = {
   loadImage(address: string): Promise<CanvasImageSource | null>;
 };
 
-const browserPaintTools: PaintTools = {
+export const browserPaintTools: PaintTools = {
   createCanvas(width, height) {
     const canvas = document.createElement("canvas");
     canvas.width = width;
