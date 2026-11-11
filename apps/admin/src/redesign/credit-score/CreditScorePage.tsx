@@ -9,7 +9,13 @@ import type {
   AdminV2CreditScoresSummary,
   AdminV2SummaryResponse,
 } from "@gogocash/contracts";
-import { useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
@@ -29,6 +35,14 @@ import FormField from "../ui/FormField";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
+import {
+  creditPagePatch,
+  creditScoreCorrection,
+  creditSizePatch,
+  creditTierPatch,
+  parseCreditPageSize,
+  parseCreditTier,
+} from "./creditScoreAddress";
 import { getCreditScorePage, getScoringConfig } from "./creditScoreApi";
 import {
   CREDIT_QUERY_ROOT,
@@ -49,7 +63,7 @@ import {
 } from "./creditScoreModel";
 import MemberScorePanel, { memberTitle } from "./MemberScorePanel";
 import ScoringSection from "./ScoringSection";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import { useAddressView } from "../ui/useAddressView";
 
 /** The top score is the stored `max_score`, not a fixed 1,000 (review L6 on #5252). */
 function subtitle(maxScore: number): string {
@@ -101,8 +115,15 @@ export default function CreditScorePage() {
   const config = configQ.data ?? null;
   const maxScore = config?.maxScore ?? DEFAULT_MAX_SCORE;
 
-  // Search, range, tier, page and the open member stay in this component,
-  // never in the URL: the list shows emails.
+  // Names, emails and the score boxes stay in this component. Tier, page,
+  // Show and the open member are in the address (#5707 S13).
+  const address = useAddressView();
+  const { replace, openRecord, closeRecord, dropRecord } = address;
+  const tier = parseCreditTier(
+    address.params,
+    config ? config.tiers.map((item) => item.name) : null,
+  );
+  const pageSize = parseCreditPageSize(address.params);
   const [searchInput, setSearchInput] = useState("");
   const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const [fromInput, setFromInput] = useState("");
@@ -114,23 +135,20 @@ export default function CreditScorePage() {
   const range = scoreRange(fromText, toText, maxScore);
   // The boxes say what is wrong at once; the list waits for the pause.
   const typed = scoreRange(fromInput, toInput, maxScore);
-  const [tier, setTier] = useState("");
+  // A search or a score range moves the list back to page 1 on this render,
+  // before the address write, so page 2 of the new filter is never requested.
+  // The first render matches, so a deep link's page stays.
+  const filterStamp = `${search}\u0001${rangeText}`;
+  const [appliedStamp, setAppliedStamp] = useState(filterStamp);
+  const filtersMoved = appliedStamp !== filterStamp;
+  if (filtersMoved) setAppliedStamp(filterStamp);
+  const page = filtersMoved ? 1 : address.page;
   const filters: CreditFilters = {
     search,
     tier,
     minScore: range.min,
     maxScore: range.max,
   };
-
-  // Any new filter starts at page 1 (render-time adjust, no effect).
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const filterKey = JSON.stringify(filters);
-  const [pagedFor, setPagedFor] = useState(filterKey);
-  if (pagedFor !== filterKey) {
-    setPagedFor(filterKey);
-    setPage(1);
-  }
 
   const listQuery = creditListQuery(filters, page, pageSize);
   const listQ = useQuery({
@@ -146,8 +164,6 @@ export default function CreditScorePage() {
     queryFn: () => getCreditScoresSummary(summaryQuery),
   });
 
-  const [openMember, setOpenMember] = useState<CreditRow | null>(null);
-
   const frames = tierFrames(
     config,
     summaryQ.isSuccess ? summaryQ.data.summary.counts : null,
@@ -160,12 +176,45 @@ export default function CreditScorePage() {
     setFromInput("");
     setToInput("");
     settleRange(RANGE_JOIN);
-    setTier("");
+    replace({ tier: null, page: null });
   }
+
+  useEffect(() => {
+    const patch = creditScoreCorrection(
+      address.params,
+      config ? config.tiers.map((item) => item.name) : null,
+    );
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, config, replace]);
+
+  // The first run is the address the page opened on, so a deep link's page
+  // stays. A later search or score range only drops the page. Names, emails
+  // and the score boxes are not written.
+  const filtersSeen = useRef<string | null>(null);
+  useEffect(() => {
+    const stamp = `${search}\u0001${rangeText}`;
+    if (filtersSeen.current === stamp) return;
+    const first = filtersSeen.current === null;
+    filtersSeen.current = stamp;
+    if (first) return;
+    replace({ page: null });
+  }, [search, rangeText, replace]);
+
+  const answered = listQ.isSuccess && !listQ.isPlaceholderData;
+  const openMember =
+    address.openId === null
+      ? null
+      : (listQ.data?.rows.find((row) => row.userId === address.openId) ?? null);
+  const missingOpen =
+    answered && address.openId !== null && openMember === null
+      ? address.openId
+      : null;
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
 
   // While a new filter loads, the last answer stays on screen (keepPreviousData)
   // but is never exported or described as the new one (review L1 on #5252).
-  const answered = listQ.isSuccess && !listQ.isPlaceholderData;
   const rows = answered ? listQ.data.rows : [];
   const updatedSent = listQ.data?.updatedSent ?? false;
   function exportCsv() {
@@ -226,7 +275,9 @@ export default function CreditScorePage() {
     list = (
       <DataTable
         title="Members by score"
-        columns={memberColumns(maxScore, updatedSent, setOpenMember)}
+        columns={memberColumns(maxScore, updatedSent, (row) =>
+          openRecord(row.userId),
+        )}
         rows={listQ.data.rows}
         rowKey={(row) => row.userId}
         selectedKey={openMember?.userId ?? null}
@@ -238,13 +289,10 @@ export default function CreditScorePage() {
         }}
         pager={{
           page,
-          pageSize: pageSize,
+          pageSize,
           total: listQ.data.total,
-          onPageChange: setPage,
-          onPageSizeChange: (size: number) => {
-            setPageSize(size);
-            setPage(1);
-          },
+          onPageChange: (next) => replace(creditPagePatch(next)),
+          onPageSizeChange: (size) => replace(creditSizePatch(size)),
         }}
         pagerPlacement="inside"
       />
@@ -265,7 +313,7 @@ export default function CreditScorePage() {
         configQ={configQ}
         frames={frames}
         pressed={tier}
-        onToggle={(key) => setTier((current) => (current === key ? "" : key))}
+        onToggle={(key) => replace(creditTierPatch(tier === key ? "" : key))}
       />
 
       <ScoringSection
@@ -352,7 +400,7 @@ export default function CreditScorePage() {
           member={openMember}
           config={config}
           canChange={canChange}
-          onClose={() => setOpenMember(null)}
+          onClose={() => closeRecord()}
         />
       </DetailPanelDock>
     </div>
