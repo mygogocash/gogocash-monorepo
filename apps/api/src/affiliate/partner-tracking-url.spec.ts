@@ -6,6 +6,7 @@ import {
   IsNotPartnerTrackingUrl,
   PARTNER_TRACKING_URL_REFUSAL,
   isPartnerTrackingUrl,
+  partnerTrackingUrlRefusal,
 } from './partner-tracking-url';
 import {
   ACCESSTRADE_TRUSTED_TRACKING_HOSTS,
@@ -313,4 +314,318 @@ describe('isPartnerTrackingUrl: decoding and ops hosts (#4938 review L6)', () =>
       expect(isPartnerTrackingUrl(`https://${host}/x`)).toBe(true);
     },
   );
+});
+
+/*
+ * #5143 (the fresh review of #5135, F1 to F4): what one value may cost to read
+ * (each distinct query text once, at most 16 links), a partner link in an
+ * Android intent's fallback URL (F2), in a query key (F3), and behind a
+ * control character at either end (F4).
+ */
+
+/** The most links the rule reads inside one value. Written out, so changing the limit fails here. */
+const MAX_LINKS_IN_VALUE = 16;
+
+const TOO_MANY_LINKS_TEXT =
+  'carries more than 16 links inside it, too many to check for a partner tracking link.';
+
+/** A merchant page whose query holds `count` distinct links to merchant pages, then `tail`. */
+function pageWithLinks(count: number, tail = ''): string {
+  const pairs = Array.from(
+    { length: count },
+    (_, index) => `k${index}=//shop${index}.example.org/p`,
+  );
+  return `https://shop.example.com/?${pairs.join('&')}${tail}`;
+}
+
+describe('isPartnerTrackingUrl: links inside one value (#5143 F1)', () => {
+  it('reads a value with exactly 16 links in its query', () => {
+    expect(isPartnerTrackingUrl(pageWithLinks(MAX_LINKS_IN_VALUE))).toBe(false);
+  });
+
+  it('refuses a value with more than 16 links in its query unread, though none is a partner link', () => {
+    expect(isPartnerTrackingUrl(pageWithLinks(MAX_LINKS_IN_VALUE + 1))).toBe(
+      true,
+    );
+  });
+
+  it('says so with a message of its own', () => {
+    expect(
+      partnerTrackingUrlRefusal(pageWithLinks(MAX_LINKS_IN_VALUE + 1)),
+    ).toBe(TOO_MANY_LINKS_TEXT);
+  });
+
+  it('does not let 16 decoys hide a partner link behind the limit', () => {
+    expect(
+      isPartnerTrackingUrl(
+        `${pageWithLinks(MAX_LINKS_IN_VALUE)}&next=https://invl.me/abc`,
+      ),
+    ).toBe(true);
+  });
+
+  it('still names a partner link as one when it is among 16 links', () => {
+    const value = `${pageWithLinks(MAX_LINKS_IN_VALUE - 1)}&go=https://invl.me/abc`;
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(PARTNER_TRACKING_URL_REFUSAL);
+  });
+
+  it('refuses a partner link among more than 16 links unread, naming the number of links', () => {
+    const value = `${pageWithLinks(MAX_LINKS_IN_VALUE)}&go=https://invl.me/abc`;
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(TOO_MANY_LINKS_TEXT);
+  });
+
+  it('counts a text that repeats once', () => {
+    const repeated = Array.from(
+      { length: 40 },
+      () => 'k=//shop.example.org/p',
+    ).join('&');
+    expect(isPartnerTrackingUrl(`https://shop.example.com/?${repeated}`)).toBe(
+      false,
+    );
+  });
+
+  it('counts a text once across the decoding rounds of the value', () => {
+    // %2541 decodes in two rounds, so this is three valid URLs holding the same 16 links.
+    expect(
+      isPartnerTrackingUrl(pageWithLinks(MAX_LINKS_IN_VALUE, '&z=%2541')),
+    ).toBe(false);
+  });
+
+  it('counts a link once however many times it is encoded', () => {
+    // Each decoding of the value gives each of the 16 links a different spelling: still 16 links, not 48.
+    const encoded = Array.from(
+      { length: MAX_LINKS_IN_VALUE },
+      (_, index) =>
+        `k${index}=https%25253A%25252F%25252Fshop${index}.example.org`,
+    ).join('&');
+    expect(isPartnerTrackingUrl(`https://shop.example.com/?${encoded}`)).toBe(
+      false,
+    );
+  });
+
+  it('counts intent fallbacks as links too', () => {
+    const fallbacks = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) =>
+          `S.browser_fallback_url=https%3A%2F%2Fshop${index}.example.org%2Fp`,
+      ).join(';');
+    const intentWith = (count: number) =>
+      `intent://shop.example.com/#Intent;${fallbacks(count)};end`;
+    expect(isPartnerTrackingUrl(intentWith(MAX_LINKS_IN_VALUE))).toBe(false);
+    expect(isPartnerTrackingUrl(intentWith(MAX_LINKS_IN_VALUE + 1))).toBe(true);
+    expect(partnerTrackingUrlRefusal(intentWith(MAX_LINKS_IN_VALUE + 1))).toBe(
+      TOO_MANY_LINKS_TEXT,
+    );
+  });
+
+  it('counts query keys and values together', () => {
+    const keys = Array.from(
+      { length: 9 },
+      (_, index) => `//key${index}.example.org/p`,
+    );
+    const values = Array.from(
+      { length: 8 },
+      (_, index) => `v${index}=//shop${index}.example.org/p`,
+    );
+    const value = `https://shop.example.com/?${[...keys, ...values].join('&')}`;
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(TOO_MANY_LINKS_TEXT);
+  });
+});
+
+describe('isPartnerTrackingUrl: Android intent fallback URLs (#5143 F2)', () => {
+  const encodeTimes = (text: string, times: number): string =>
+    Array.from({ length: times }).reduce<string>(
+      (encoded) => encodeURIComponent(encoded),
+      text,
+    );
+
+  /** An intent link: a browser that cannot open the app opens the fallback instead. */
+  const intentWith = (fallback: string) =>
+    `intent://shop.example.com/promo#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${fallback};end`;
+
+  it.each([
+    [
+      'a fallback link encoded the way a browser writes it',
+      intentWith('https%3A%2F%2Finvl.me%2Fabc'),
+    ],
+    ['a fallback link written out', intentWith('https://invl.me/abc')],
+    [
+      'a fallback link encoded twice',
+      intentWith('https%253A%252F%252Finvl.me%252Fabc'),
+    ],
+    ['a protocol-relative fallback link', intentWith('%2F%2Fatth.me%2Fabc')],
+    [
+      'an intent with no host',
+      'intent:#Intent;S.browser_fallback_url=https%3A%2F%2Fatth.me%2Fabc;end',
+    ],
+    [
+      'the key in upper case (read as liberally as a host)',
+      'intent://shop.example.com/#Intent;S.BROWSER_FALLBACK_URL=https%3A%2F%2Finvl.me%2Fabc;end',
+    ],
+    [
+      'the whole intent encoded',
+      'intent%3A%2F%2Fshop.example.com%2F%23Intent%3BS.browser_fallback_url%3Dhttps%253A%252F%252Finvl.me%252Fabc%3Bend',
+    ],
+    [
+      // The value's own decoding stops three rounds in, and the fallback key
+      // is still %3D there: only the query's own decoding reaches it.
+      'an intent encoded four times inside a redirect',
+      `https://www.google.com/url?q=${encodeTimes(intentWith('https%3A%2F%2Finvl.me%2Fabc'), 4)}`,
+    ],
+    [
+      'an intent wrapped in a redirect',
+      `https://www.google.com/url?q=${encodeURIComponent(intentWith('https%3A%2F%2Finvl.me%2Fabc'))}`,
+    ],
+  ])('refuses %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+  });
+
+  it.each([
+    [
+      'a merchant page as the fallback',
+      intentWith('https%3A%2F%2Fshopee.co.th%2Fflash_sale'),
+    ],
+    [
+      'an intent with no fallback',
+      'intent://shopee.co.th/flash_sale#Intent;scheme=https;package=com.shopee.th;end',
+    ],
+    [
+      'a bare host as the fallback (not written as a link, like utm_source=impact.com)',
+      intentWith('invl.me'),
+    ],
+  ])('allows %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(false);
+  });
+
+  it('still refuses an intent whose own host is a partner host', () => {
+    expect(
+      isPartnerTrackingUrl('intent://invl.me/abc#Intent;scheme=https;end'),
+    ).toBe(true);
+  });
+});
+
+describe('isPartnerTrackingUrl: links in query keys (#5143 F3, as the Shop now rule reads them)', () => {
+  it.each([
+    [
+      'a redirect service that takes the link as its whole query',
+      'https://href.li/?https://invl.me/abc',
+    ],
+    [
+      'the link in the key encoded',
+      'https://href.li/?https%3A%2F%2Finvl.me%2Fabc',
+    ],
+    [
+      'the link in the key encoded twice',
+      'https://href.li/?https%253A%252F%252Finvl.me%252Fabc',
+    ],
+    ['a protocol-relative link as the key', 'https://href.li/?//invl.me/abc'],
+    ['a key with a value after it', 'https://href.li/?https://invl.me/abc=1'],
+    [
+      'a key among other parameters',
+      'https://href.li/?utm_source=x&https://invl.me/abc&utm_medium=y',
+    ],
+    [
+      'a key in an app-scheme link',
+      'googlechrome://navigate?https://invl.me/abc',
+    ],
+  ])('refuses %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+  });
+
+  it.each([
+    [
+      'a merchant link as the whole query',
+      'https://href.li/?https://shopee.co.th/flash_sale',
+    ],
+    [
+      'a bare partner host as a key (not written as a link)',
+      'https://shopee.co.th/search?invl.me',
+    ],
+    [
+      'a bare partner host with a path as a key (not written as a link)',
+      'https://shopee.co.th/search?invl.me/abc',
+    ],
+    [
+      'a bare partner host with a path as a value (not written as a link)',
+      'https://shopee.co.th/search?ref=invl.me/abc',
+    ],
+    [
+      'keys that are plain words',
+      'https://www.agoda.com/?utm_source&utm_medium=cpc',
+    ],
+  ])('allows %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(false);
+  });
+});
+
+describe('isPartnerTrackingUrl: characters at the edges (#5143 F4)', () => {
+  it.each([
+    ['a leading control character', '\u0001//invl.me/abc'],
+    ['a leading NUL', '\u0000//invl.me/abc'],
+    ['the last control character before the space', '\u001f//invl.me/abc'],
+    ['a leading control character before a bare host', '\u0001invl.me/abc'],
+    [
+      'control characters and spaces mixed at the start',
+      ' \u0001 \u0002//invl.me/abc',
+    ],
+    ['a control character after a no-break space', ' \u0001//invl.me/abc'],
+    ['a leading control character encoded', '%01//invl.me/abc'],
+    ['a trailing control character on a bare host', 'invl.me/abc\u0001'],
+    [
+      'a leading control character in a query value',
+      'https://www.google.com/url?q=%01//invl.me/abc',
+    ],
+    [
+      'a leading control character in a query key',
+      'https://href.li/?%01//invl.me/abc',
+    ],
+  ])('refuses %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+  });
+
+  it('reads a control character after a link as a URL parser does: it is not part of the link', () => {
+    // 17 query values that differ only by the control character after them (U+000E and up: a tab, newline or return is dropped anywhere) are one link, not 17.
+    const pairs = Array.from(
+      { length: MAX_LINKS_IN_VALUE + 1 },
+      (_, index) =>
+        `k${index}=//shop.example.org/p${String.fromCharCode(14 + index)}`,
+    );
+    expect(
+      isPartnerTrackingUrl(`https://shop.example.com/?${pairs.join('&')}`),
+    ).toBe(false);
+  });
+
+  it.each([
+    [
+      'a merchant link with control characters at both ends',
+      '\u0001https://shopee.co.th/flash_sale\u0001',
+    ],
+    ['an in-app destination key with a control character', '\u0001quest'],
+    [
+      'a leading character just above U+0020, which a URL parser keeps',
+      '!//invl.me/abc',
+    ],
+    [
+      'a merchant link in a redirect, its value starting with a control character',
+      'https://www.google.com/url?q=%01https://shopee.co.th/flash_sale',
+    ],
+  ])('allows %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(false);
+  });
+});
+
+describe('IsNotPartnerTrackingUrl: a value with too many links (#5143 F1)', () => {
+  it('names it as "<field> <message>"', async () => {
+    const errors = await validate(
+      plainToInstance(LinkProbe, {
+        link: pageWithLinks(MAX_LINKS_IN_VALUE + 1),
+      }),
+    );
+    expect(errors.map((error) => error.constraints)).toEqual([
+      { isNotPartnerTrackingUrl: `link ${TOO_MANY_LINKS_TEXT}` },
+    ]);
+  });
 });
