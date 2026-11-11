@@ -23,6 +23,8 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
+  # Lane pushes read this commit's earlier check runs to reuse the main scan.
+  checks: read
 
 jobs:
   gitleaks:
@@ -30,7 +32,40 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
+      # Depot cost cut (2026-11-11): a preview or production push is a fast-
+      # forward of a commit that is already on main (the provenance job below
+      # fails the lane otherwise), and the main push already ran this exact
+      # scanner on this exact SHA. Reuse that verdict instead of rescanning.
+      # Only a COMPLETED, SUCCESSFUL run of this same check on this same SHA
+      # counts. Any other answer, including an API error, scans as before.
+      # PRs, main pushes, the weekly schedule and manual runs always scan.
+      - name: Reuse the main scan of this exact commit (lane pushes only)
+        id: reuse
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/preview' || github.ref == 'refs/heads/production')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          CHECK_NAME: "gitleaks · HEAD history"
+        run: |
+          set -uo pipefail
+          api="${GITHUB_API_URL:-https://api.github.com}"
+          name_q="$(jq -rn --arg v "$CHECK_NAME" '$v|@uri')"
+          body="$(curl -fsS --max-time 20 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "${api}/repos/${REPO}/commits/${SHA}/check-runs?check_name=${name_q}&filter=all&per_page=100" 2>/dev/null || true)"
+          passed="$(printf '%s' "$body" | jq -r --arg n "$CHECK_NAME" \
+            '[.check_runs[]? | select(.name == $n and .status == "completed" and .conclusion == "success")] | length' 2>/dev/null || echo 0)"
+          if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+            echo "\`${CHECK_NAME}\` already passed on ${SHA} (main push). Reused; not rescanned." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+            echo "No completed passing \`${CHECK_NAME}\` run on ${SHA}; scanning in full." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.reuse.outputs.reused != 'true'
         with:
           # PR defaults resolve to a synthetic merge commit whose fresh SHA
           # rewrites Gitleaks fingerprints. Scan the immutable contributor HEAD;
@@ -38,6 +73,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
       - name: Install gitleaks
+        if: steps.reuse.outputs.reused != 'true'
         run: |
           set -euo pipefail
           VERSION=8.30.1
@@ -47,11 +83,13 @@ jobs:
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
       - name: Validate redacted baseline + rotation contract
+        if: steps.reuse.outputs.reused != 'true'
         # node directly, not `npm run test:security`: this runner has no
         # setup-node step and npm would also enforce the repo's devEngines pin
         # against whatever npm the image happens to ship.
         run: node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs
       - name: Secret scan (commits reachable from HEAD)
+        if: steps.reuse.outputs.reused != 'true'
         run: |
           gitleaks git \
             --redact=100 \
@@ -81,8 +119,42 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 25
     steps:
+      # Depot cost cut (2026-11-11): a preview or production push is a fast-
+      # forward of a commit that is already on main (the provenance job below
+      # fails the lane otherwise), and the main push already ran this exact
+      # scanner on this exact SHA. Reuse that verdict instead of rescanning.
+      # Only a COMPLETED, SUCCESSFUL run of this same check on this same SHA
+      # counts. Any other answer, including an API error, scans as before.
+      # PRs, main pushes, the weekly schedule and manual runs always scan.
+      - name: Reuse the main scan of this exact commit (lane pushes only)
+        id: reuse
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/preview' || github.ref == 'refs/heads/production')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          CHECK_NAME: "semgrep · JS/TS"
+        run: |
+          set -uo pipefail
+          api="${GITHUB_API_URL:-https://api.github.com}"
+          name_q="$(jq -rn --arg v "$CHECK_NAME" '$v|@uri')"
+          body="$(curl -fsS --max-time 20 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "${api}/repos/${REPO}/commits/${SHA}/check-runs?check_name=${name_q}&filter=all&per_page=100" 2>/dev/null || true)"
+          passed="$(printf '%s' "$body" | jq -r --arg n "$CHECK_NAME" \
+            '[.check_runs[]? | select(.name == $n and .status == "completed" and .conclusion == "success")] | length' 2>/dev/null || echo 0)"
+          if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+            echo "\`${CHECK_NAME}\` already passed on ${SHA} (main push). Reused; not rescanned." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+            echo "No completed passing \`${CHECK_NAME}\` run on ${SHA}; scanning in full." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.reuse.outputs.reused != 'true'
       - name: Run Semgrep (owasp + typescript)
+        if: steps.reuse.outputs.reused != 'true'
         run: |
           set -euo pipefail
           pipx run --spec semgrep==1.171.0 semgrep scan \
@@ -104,13 +176,48 @@ jobs:
       # instead of relying on $HOME resolving identically across steps.
       TRIVY_CACHE_DIR: /tmp/trivy-cache
     steps:
+      # Depot cost cut (2026-11-11): a preview or production push is a fast-
+      # forward of a commit that is already on main (the provenance job below
+      # fails the lane otherwise), and the main push already ran this exact
+      # scanner on this exact SHA. Reuse that verdict instead of rescanning.
+      # Only a COMPLETED, SUCCESSFUL run of this same check on this same SHA
+      # counts. Any other answer, including an API error, scans as before.
+      # PRs, main pushes, the weekly schedule and manual runs always scan.
+      - name: Reuse the main scan of this exact commit (lane pushes only)
+        id: reuse
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/preview' || github.ref == 'refs/heads/production')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          CHECK_NAME: "trivy · filesystem"
+        run: |
+          set -uo pipefail
+          api="${GITHUB_API_URL:-https://api.github.com}"
+          name_q="$(jq -rn --arg v "$CHECK_NAME" '$v|@uri')"
+          body="$(curl -fsS --max-time 20 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "${api}/repos/${REPO}/commits/${SHA}/check-runs?check_name=${name_q}&filter=all&per_page=100" 2>/dev/null || true)"
+          passed="$(printf '%s' "$body" | jq -r --arg n "$CHECK_NAME" \
+            '[.check_runs[]? | select(.name == $n and .status == "completed" and .conclusion == "success")] | length' 2>/dev/null || echo 0)"
+          if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+            echo "\`${CHECK_NAME}\` already passed on ${SHA} (main push). Reused; not rescanned." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+            echo "No completed passing \`${CHECK_NAME}\` run on ${SHA}; scanning in full." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.reuse.outputs.reused != 'true'
       - name: Validate Trivy exceptions and image parser inputs
+        if: steps.reuse.outputs.reused != 'true'
         # Both scripts are zero-dependency node:test suites. Keep them in the
         # job that consumes .trivyignore.yaml so no path filter can bypass the
         # exact purl/expiry contract or its compensating asset-input control.
         run: node --test scripts/ci-workflows.test.mjs scripts/image-asset-magic-bytes.test.mjs scripts/image-size-reachability.test.mjs scripts/dependabot-dos-sep2026.test.mjs
       - name: Install Trivy
+        if: steps.reuse.outputs.reused != 'true'
         run: |
           set -euo pipefail
           VERSION=0.72.0
@@ -147,9 +254,11 @@ jobs:
       # not eliminate it. Version is in the key: a trivy upgrade must not inherit
       # the old DB layout.
       - name: Resolve cache day (UTC)
+        if: steps.reuse.outputs.reused != 'true'
         id: cache-day
         run: echo "utc=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Restore Trivy DB cache
+        if: steps.reuse.outputs.reused != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TRIVY_CACHE_DIR }}
@@ -157,6 +266,7 @@ jobs:
           restore-keys: |
             trivy-db-0.72.0-
       - name: Warm Trivy vulnerability database
+        if: steps.reuse.outputs.reused != 'true'
         run: |
           set -euo pipefail
           # trivy-db is served from mirror.gcr.io, whose artifact cache
@@ -202,6 +312,7 @@ jobs:
           echo "::error::Trivy vulnerability database could not be downloaded after 6 attempts. This is a registry/CDN failure, not a scan finding — re-run this job."
           exit 1
       - name: Trivy filesystem scan
+        if: steps.reuse.outputs.reused != 'true'
         run: |
           set -euo pipefail
           # THIS GATE IS A FLOOR, NOT A CEILING. Trivy DB coverage changes over
