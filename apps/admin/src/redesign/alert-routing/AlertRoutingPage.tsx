@@ -5,10 +5,10 @@ import { useMemo, useState } from "react";
 import type { AdminOpsRoutingResponse } from "@gogocash/contracts";
 
 import { fetchAdminOpsRouting } from "@/lib/adminEmailsApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import PageHeader from "../PageHeader";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
+import ErrorLine from "../ui/ErrorLine";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -88,8 +88,10 @@ export default function AlertRoutingPage() {
     [events, page, pageSize],
   );
 
-  let body;
-  if (routingQuery.isPending) {
+  const waiting = routingQuery.isPending || routingQuery.isLoading;
+  const failed = routingQuery.isError;
+  let body = null;
+  if (waiting) {
     body = (
       <StateBlock
         variant="loading"
@@ -98,19 +100,7 @@ export default function AlertRoutingPage() {
         label="Loading alert routing"
       />
     );
-  } else if (routingQuery.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="alert routing"
-        reason={getApiErrorMessage(
-          routingQuery.error,
-          "the server did not answer.",
-        )}
-        onRetry={() => void routingQuery.refetch()}
-      />
-    );
-  } else {
+  } else if (!failed) {
     body = (
       <>
         <Notice tone="rule">
@@ -202,6 +192,16 @@ export default function AlertRoutingPage() {
       />
       <ProblemReportEmailCard />
       {body}
+      {/* Stays mounted for the page's life, with null when the read succeeded.
+          Unmounting on success would draw a new status region on the next failure. */}
+      <ErrorLine
+        error={failed ? routingQuery.error : null}
+        op="read"
+        about="Could not load alert routing."
+        onRetry={() => void routingQuery.refetch()}
+        onReload={() => void routingQuery.refetch()}
+        listHref="/notifications?tab=ops"
+      />
     </PageContainer>
   );
 }
