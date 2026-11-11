@@ -474,6 +474,26 @@ describe('isPartnerTrackingUrl: what counts toward the 16 links (#5143 M2)', () 
       'nested colons',
       `${LAZADA}?${pairs(17, (i) => `ratio${i}=ratio:${i}:9`)}`,
     ],
+    [
+      'a Lazada catalog link with ppath colons and a double-encoded space',
+      `${LAZADA}?q=shoes&ppath=brand:b0%2520x;brand:b1%2520y&from=hp`,
+    ],
+    [
+      'a Central search ranked by relevance',
+      'https://www.central.co.th/en/search?q=:relevance:brand:nike:category:shoes&page=2',
+    ],
+    [
+      'a Shopee search',
+      'https://shopee.co.th/search?keyword=nike&page=0&sortBy=relevancy',
+    ],
+    [
+      'an Amazon search with an rh facet',
+      'https://www.amazon.com/s?k=shoes&rh=n:7141123011,p_n_size_browse-vebin:123&s=relevance',
+    ],
+    [
+      'a Lazada page whose return url is another Lazada page',
+      `${LAZADA}?return=https%3A%2F%2Fwww.lazada.co.th%2Fproducts%2Fx-i1.html%3Fspm%3Da%26ppath%3Dbrand%3Ab0%252520x`,
+    ],
   ])('allows %s, which the rule accepted before the cap', (_label, value) => {
     expect(isPartnerTrackingUrl(value)).toBe(false);
   });
@@ -706,7 +726,7 @@ describe('isPartnerTrackingUrl: Android intent fallback URLs (#5143 F2)', () => 
 
   it('reads a link as a page when an intent names it as the fallback, though a query holds the same link', () => {
     const redirect = 'https://href.li/?https://invl.me/x';
-    // The link comes first, in a query, where its own query is not read; the intent then names the very same text as its fallback, which is.
+    // The query and the intent fallback name the same text. Either reading reaches the partner link.
     const value = `https://shop.example.com/?q=${redirect}&r=${encodeURIComponent(intentWith(encodeURIComponent(redirect)))}`;
     expect(isPartnerTrackingUrl(value)).toBe(true);
   });
@@ -837,6 +857,136 @@ describe('isPartnerTrackingUrl: characters at the edges (#5143 F4)', () => {
     ],
   ])('allows %s', (_label, value) => {
     expect(isPartnerTrackingUrl(value)).toBe(false);
+  });
+});
+
+describe("isPartnerTrackingUrl: a nested link's own query is read, to any depth (#5143)", () => {
+  const encodeTimes = (text: string, times: number): string =>
+    Array.from({ length: times }).reduce<string>(
+      (encoded) => encodeURIComponent(encoded),
+      text,
+    );
+
+  /** href.li and anonymz.com take the next link as the whole query (a key). */
+  const href = (inner: string) => `https://href.li/?${inner}`;
+  const anonymz = (inner: string) => `https://anonymz.com/?${inner}`;
+  /** google.com/url puts the next link in `q`. */
+  const google = (inner: string) =>
+    `https://www.google.com/url?q=${encodeURIComponent(inner)}`;
+  /** An intent fallback is opened as the page itself, then its query is read. */
+  const intent = (inner: string) =>
+    `intent://shop.example.com/promo#Intent;scheme=https;S.browser_fallback_url=${encodeURIComponent(inner)};end`;
+
+  /**
+   * `depth` redirector hops, then `leaf`. Each hop names the rest as its query
+   * key, so the leaf sits `depth` queries down.
+   */
+  const chain = (depth: number, leaf: string) => {
+    let url = leaf;
+    for (let hop = 0; hop < depth; hop += 1) {
+      url = `https://shop${hop}.example.org/?${url}`;
+    }
+    return url;
+  };
+
+  const partner = 'https://invl.me/x';
+
+  it.each([
+    ['href.li then anonymz.com', href(anonymz(partner))],
+    ['anonymz.com then href.li', anonymz(href(partner))],
+    ['google.com/url?q= then href.li', google(href(partner))],
+    [
+      'href.li then an encoded anonymz.com',
+      href(encodeURIComponent(anonymz(partner))),
+    ],
+    [
+      'href.li, anonymz.com, then a twice-encoded partner link',
+      href(anonymz(encodeTimes(partner, 2))),
+    ],
+  ])('refuses a 2-hop chain: %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(PARTNER_TRACKING_URL_REFUSAL);
+  });
+
+  it.each([
+    ['anonymz.com, href.li, then anonymz.com', anonymz(href(anonymz(partner)))],
+    [
+      'an intent fallback, anonymz.com, then href.li',
+      intent(anonymz(href(partner))),
+    ],
+    [
+      'href.li, anonymz.com, then a google.com/url?q= encoded four times',
+      href(anonymz(encodeTimes(google(partner), 4))),
+    ],
+    [
+      'href.li, then a google.com/url?q= to anonymz.com encoded four times',
+      href(encodeTimes(google(anonymz(partner)), 4)),
+    ],
+  ])('refuses a 3-hop chain: %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(PARTNER_TRACKING_URL_REFUSAL);
+  });
+
+  it.each([
+    [
+      'google.com/url?q=, an intent, href.li, anonymz.com, then a google.com/url?q= encoded six times',
+      google(intent(href(anonymz(encodeTimes(google(partner), 6))))),
+    ],
+    [
+      'anonymz.com, then google.com/url?q=, an intent, anonymz.com and href.li encoded four times',
+      anonymz(encodeTimes(google(intent(anonymz(href(partner)))), 4)),
+    ],
+    [
+      'href.li, then google.com/url?q=, an intent, anonymz.com and href.li encoded five times',
+      href(encodeTimes(google(intent(anonymz(href(partner)))), 5)),
+    ],
+    [
+      'an intent, anonymz.com, then google.com/url?q=, anonymz.com and href.li encoded five times',
+      intent(anonymz(encodeTimes(google(anonymz(href(partner))), 5))),
+    ],
+  ])('refuses a 5-hop chain: %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(PARTNER_TRACKING_URL_REFUSAL);
+  });
+
+  it('reads a chain of exactly 16 links', () => {
+    expect(
+      isPartnerTrackingUrl(
+        chain(MAX_LINKS_IN_VALUE, 'https://shop.example.org/p'),
+      ),
+    ).toBe(false);
+  });
+
+  it('refuses a chain of 17 links, and says there are too many to check', () => {
+    const value = chain(MAX_LINKS_IN_VALUE + 1, 'https://shop.example.org/p');
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(TOO_MANY_LINKS_TEXT);
+  });
+
+  it('names a partner link that is the 16th link of a chain', () => {
+    const value = chain(MAX_LINKS_IN_VALUE, partner);
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(PARTNER_TRACKING_URL_REFUSAL);
+  });
+
+  it('refuses a partner link past the 16 as too many links', () => {
+    const value = chain(MAX_LINKS_IN_VALUE + 1, partner);
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(TOO_MANY_LINKS_TEXT);
+  });
+
+  it('terminates when two links name each other', () => {
+    const named =
+      'https://a.example/?https://b.example/?https://a.example/?https://b.example/';
+    const back = 'https://b.example/?https://a.example/?https://b.example/';
+    expect(isPartnerTrackingUrl(named)).toBe(false);
+    expect(isPartnerTrackingUrl(back)).toBe(false);
+    // The same shape with a partner link in the inner query is still refused, and the walk stops.
+    expect(
+      isPartnerTrackingUrl(
+        `https://a.example/?https://b.example/?https://a.example/?${partner}`,
+      ),
+    ).toBe(true);
   });
 });
 

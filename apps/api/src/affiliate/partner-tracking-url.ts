@@ -39,9 +39,13 @@ import {
  * - inside each query key and value, whatever the scheme (a redirect or an SMS
  *   body wrapping the link, or a redirect service that takes the link as its
  *   whole query: `https://href.li/?https://invl.me/x` holds it in a key, #5143).
- *   There only a text written as a link is read: one with a scheme or two
- *   leading slashes. A bare host (`utm_source=impact.com`) is not a link, and
- *   no redirect follows it;
+ *   A link found there is read the same way, including its own query, to any
+ *   depth: href.li and anonymz.com refresh the browser to the link in the
+ *   query, so `https://href.li/?https://anonymz.com/?https://invl.me/x` is the
+ *   partner link. There only a text written as a link is read: one with a
+ *   scheme or two leading slashes. A bare host (`utm_source=impact.com`) is
+ *   not a link. Each form is queued once, so a cycle of two links ends, and
+ *   the 16-link cap still refuses the value before the next link is read;
  * - inside the fallback of an Android intent link
  *   (`intent://...#Intent;S.browser_fallback_url=<link>;end`), which a browser
  *   opens when it cannot open the app (#5143). Chrome opens the fallback as the
@@ -241,9 +245,10 @@ function namesPartnerHost(
 type Pending = {
   readonly form: string;
   /**
-   * Whether its own query is read too. The value itself is, and so is an
-   * intent's fallback, which a browser opens as the page itself; a link found
-   * in a query is not, since a redirect two deep is not followed.
+   * Whether its own query is read too. The value itself is, an intent's
+   * fallback is (a browser opens it as the page), and so is a link found in a
+   * query: that link's own query is read, to any depth, still bounded by the
+   * distinct-link cap.
    */
   readonly readsQuery: boolean;
 };
@@ -313,8 +318,8 @@ function formIsRefused(
     if (namesPartnerTrackingLink(url, reading)) return true;
     if (!readsQuery) continue;
     for (const [key, value] of url.searchParams) {
-      noteQueryText(key, false, reading);
-      noteQueryText(value, false, reading);
+      noteQueryText(key, true, reading);
+      noteQueryText(value, true, reading);
       if (reading.tooManyLinks) return true;
     }
   }
