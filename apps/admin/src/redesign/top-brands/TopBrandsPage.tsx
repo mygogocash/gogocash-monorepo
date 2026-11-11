@@ -24,6 +24,7 @@ import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import CountryPicker, { type CountryOption } from "../ui/CountryPicker";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import PhonePreview from "../ui/PhonePreview";
 import SortableList from "../ui/SortableList";
 import StateBlock from "../ui/StateBlock";
@@ -109,8 +110,14 @@ export default function TopBrandsPage() {
     return Math.max(n, 1);
   }, [order, serverOrder]);
 
+  const readKey = [...TOP_BRANDS_QUERY_KEY, market];
   const saveMutation = useMutation({
     mutationFn: async () => {
+      // A failed re-read still holds the pre-save order. Refuse the write
+      // until that read succeeds, so Save cannot put the stale order back.
+      if (queryClient.getQueryState(readKey)?.status === "error") {
+        throw new Error("Reload top brands before saving.");
+      }
       const entries = toSaveEntries(order, offerById);
       return apiClient.saveTopBrands(
         { brandsDesktop: entries, brandsMobile: entries },
@@ -119,13 +126,17 @@ export default function TopBrandsPage() {
     },
     onSuccess: async () => {
       setSaveError(null);
+      setToast(null);
+      try {
+        await queryClient.invalidateQueries({ queryKey: readKey });
+      } catch {
+        // The read line shows the failed refetch. Do not claim Saved.
+      }
+      if (queryClient.getQueryState(readKey)?.status === "error") return;
       setDraftOrder(null);
       setToast({
         title: "Saved",
         text: `Top brands for ${countryName}`,
-      });
-      await queryClient.invalidateQueries({
-        queryKey: [...TOP_BRANDS_QUERY_KEY, market],
       });
     },
     onError: (error) => {
@@ -187,8 +198,10 @@ export default function TopBrandsPage() {
     setSaveError(null);
   }
 
-  let body;
-  if (topQuery.isPending && !topQuery.data) {
+  const hasData = topQuery.data != null;
+  const waiting = !hasData && (topQuery.isPending || topQuery.isLoading);
+  let body = null;
+  if (waiting) {
     body = (
       <StateBlock
         variant="loading"
@@ -197,19 +210,7 @@ export default function TopBrandsPage() {
         label="Loading top brands"
       />
     );
-  } else if (topQuery.isError && !topQuery.data) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="top brands"
-        reason={getApiErrorMessage(
-          topQuery.error,
-          "the server did not answer.",
-        )}
-        onRetry={() => void topQuery.refetch()}
-      />
-    );
-  } else if (order.length === 0 && draftOrder === null) {
+  } else if (hasData && order.length === 0 && draftOrder === null) {
     body = (
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <div className="min-w-0 flex-1">
@@ -235,7 +236,7 @@ export default function TopBrandsPage() {
         </PhonePreview>
       </div>
     );
-  } else {
+  } else if (hasData) {
     body = (
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
@@ -378,6 +379,16 @@ export default function TopBrandsPage() {
         </p>
       ) : null}
 
+      {/* Stays mounted for the page's life. A failed read is passed through
+          even when cached data is still on screen, and the list stays under it. */}
+      <ErrorLine
+        error={topQuery.isError ? topQuery.error : null}
+        op="read"
+        about="Could not load top brands."
+        onRetry={() => void topQuery.refetch()}
+        onReload={() => void topQuery.refetch()}
+        listHref="/brands?tab=top-brands"
+      />
       {body}
 
       <DetailPanelDock>
@@ -392,13 +403,16 @@ export default function TopBrandsPage() {
         />
       </DetailPanelDock>
 
-      {canEdit ? (
+      {canEdit && !topQuery.isError ? (
         <UnsavedBar
           changes={changeCount}
           saveWhat="top brands"
           country={countryName}
           saving={saveMutation.isPending}
-          onSave={() => void saveMutation.mutate()}
+          onSave={() => {
+            if (topQuery.isError) return;
+            void saveMutation.mutate();
+          }}
           onDiscard={discard}
         />
       ) : null}

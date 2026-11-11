@@ -29,7 +29,9 @@ npx playwright test --config e2e/playwright.config.ts
 echo "[e2e] Admin Playwright..."
 E2E_REUSE_ADMIN_STORAGE_STATE=1 ADMIN_PLAYWRIGHT_NO_SERVER=1 npm run test:e2e -w gogocash-admin
 
-echo "[e2e] Customer Playwright (backend specs + checkout WebKit; design-parity excluded)..."
+# The screenshot checks (visual-* projects, #3358) need a web export with an
+# env-manifest.json and Linux baselines: apps/app/scripts/visual-screens.sh runs them.
+echo "[e2e] Customer Playwright (backend specs + checkout WebKit; design-parity and screenshots excluded)..."
 MOBILE_PLAYWRIGHT_NO_SERVER=1 npm run test:e2e -w @gogocash/mobile -- --project=backend-desktop --project=backend-mobile --project=commerce-checkout-webkit
 
 echo "[e2e] All test phases completed."

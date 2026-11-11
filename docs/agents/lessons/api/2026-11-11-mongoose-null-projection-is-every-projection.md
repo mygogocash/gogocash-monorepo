@@ -1,0 +1,5 @@
+# A null Mongoose projection is every projection when strictNullChecks is off
+
+- Lesson: Do not pass `null` as the projection to `Model.find`, `findOne` or `findById` and expect the full document under Mongoose 9.11 while `apps/api` keeps `strictNullChecks: false`. The 9.11 `const Projection extends ProjectionType<T>` overload accepts that `null`, infers the whole projection union, and `ApplyProjection` distributes it into `Omit<T, never> | Pick<T, never> | T`, which has no fields. Keep the null-projection overloads in `apps/api/src/mongoose-null-projection.d.ts` ahead of the library ones, or pass no projection argument. A real projection object, including `options.projection`, must stay on the library overloads.
+- Why: Dependabot's mongoose 9.9.5 to 9.11.4 bump failed `npm run typecheck -w gogocash-api` in 55 places, including founder-locked `src/point/tasksService.ts`, because `.find(filter, null, options)` and `.lean()` lost every field. The same generics made `Model<OfferDocument>` no longer assignable to `Model<Offer>`.
+- Source: #6097
