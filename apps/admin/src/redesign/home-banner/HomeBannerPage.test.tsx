@@ -95,11 +95,12 @@ import HomeBannerPage from "./HomeBannerPage";
 
 function renderPage() {
   const client = makeTestQueryClient();
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <HomeBannerPage />
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 beforeEach(() => {
@@ -355,7 +356,7 @@ describe("HomeBannerPage: a failed read uses the error kit", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
-  it("404 says it was moved or removed, offers Back to the list, and no Try again", async () => {
+  it("404 says it was moved or removed, shows the server's words, and offers no list link", async () => {
     api.get.mockRejectedValue(httpFailure(404, "No such home page banner."));
     renderPage();
 
@@ -363,7 +364,8 @@ describe("HomeBannerPage: a failed read uses the error kit", () => {
     expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
     expect(alert).toHaveTextContent("It was moved or removed.");
     expect(alert).toHaveTextContent("No such home page banner.");
-    expect(screen.getByRole("link", { name: "Back to the list" })).toBeTruthy();
+    // /banner is this page. Sibling banner tools are not a parent list.
+    expect(screen.queryByRole("link", { name: "Back to the list" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
@@ -400,7 +402,7 @@ describe("HomeBannerPage: a failed read uses the error kit", () => {
     renderPage();
     expect(await screen.findByText("Loading home page banners")).toBeTruthy();
     const region = loadStatusRegion();
-    holdFocus();
+    const hold = holdFocus();
 
     await act(async () => {
       fail(httpFailure(429, "Slow down.", { "retry-after": "3" }));
@@ -414,6 +416,34 @@ describe("HomeBannerPage: a failed read uses the error kit", () => {
     expect(region).toHaveTextContent(/Trying again in \d+ s/);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(hold);
+  });
+
+  it("a failed refetch after the slots loaded uses the same status region and leaves focus put", async () => {
+    const { client } = renderPage();
+    await screen.findByText("Top carousel slide No. 1");
+    const region = loadStatusRegion();
+    const hold = holdFocus();
+    api.get.mockRejectedValue(
+      httpFailure(429, "Slow down.", { "retry-after": "3" }),
+    );
+    await act(async () => {
+      await client
+        .refetchQueries({ queryKey: ["getBannerHome", "TH"] })
+        .catch(() => undefined);
+    });
+
+    await waitFor(() => {
+      expect(region).toHaveTextContent("Too many requests right now.");
+    });
+    expect(region.isConnected).toBe(true);
+    expect(loadStatusRegion()).toBe(region);
+    expect(region.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(region).toHaveTextContent(/Trying again in \d+ s/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(hold);
+    expect(screen.queryByText("Top carousel slide No. 1")).toBeNull();
   });
 
   it("a 503 with a request id shows Ref under the line, not inside the alert", async () => {
@@ -477,14 +507,48 @@ describe("HomeBannerPage: permissions", () => {
     const panel = await screen.findByRole("dialog", {
       name: "Top carousel slide No. 1",
     });
+    const saveRegion = within(panel).getByRole("status");
     await user.click(within(panel).getByRole("button", { name: "Save" }));
+    const alert = await within(panel).findByRole("alert");
     expect(
-      await within(panel).findByText(
-        "Partner tracking links are not allowed here.",
-      ),
-    ).toBeTruthy();
+      alert.textContent?.startsWith("Could not save this banner slot."),
+    ).toBe(true);
+    expect(alert).toHaveTextContent(
+      "Partner tracking links are not allowed here.",
+    );
+    expect(saveRegion.isConnected).toBe(true);
+    expect(within(panel).getByRole("status")).toBe(saveRegion);
     expect(
       screen.getByRole("dialog", { name: "Top carousel slide No. 1" }),
+    ).toBeTruthy();
+  });
+
+  it("a refused clear keeps the question open and uses the kit line that was already there", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    api.post.mockRejectedValueOnce(httpFailure(500, "Internal server error"));
+    renderPage();
+    await screen.findByText("Top carousel slide No. 1");
+    await user.click(
+      screen.getByRole("button", { name: "Edit Top carousel slide No. 1" }),
+    );
+    await screen.findByRole("dialog", { name: "Top carousel slide No. 1" });
+    await user.click(screen.getByRole("button", { name: "Clear slot" }));
+    const ask = await screen.findByRole("dialog", {
+      name: /Clear Top carousel slide No\. 1/,
+    });
+    const region = within(ask).getByRole("status");
+    await user.click(within(ask).getByRole("button", { name: "Clear slot" }));
+    const alert = await within(ask).findByRole("alert");
+    expect(
+      alert.textContent?.startsWith("Could not clear this banner slot."),
+    ).toBe(true);
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(region.isConnected).toBe(true);
+    expect(within(ask).getByRole("status")).toBe(region);
+    expect(
+      screen.getByRole("dialog", { name: /Clear Top carousel slide No\. 1/ }),
     ).toBeTruthy();
   });
 });

@@ -77,29 +77,18 @@ export default function HomeBannerPage() {
   );
 
   const waiting = bannerQuery.isPending || bannerQuery.isLoading;
-  let body;
-  if (waiting || bannerQuery.isError) {
+  const failed = bannerQuery.isError;
+  let body = null;
+  if (waiting) {
     body = (
-      <>
-        {waiting ? (
-          <StateBlock
-            variant="loading"
-            shape="rows"
-            count={5}
-            label="Loading home page banners"
-          />
-        ) : null}
-        <ErrorLine
-          error={bannerQuery.isError ? bannerQuery.error : null}
-          op="read"
-          about="Could not load home page banners."
-          onRetry={() => void bannerQuery.refetch()}
-          onReload={() => void bannerQuery.refetch()}
-          listHref="/banner"
-        />
-      </>
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={5}
+        label="Loading home page banners"
+      />
     );
-  } else {
+  } else if (!failed) {
     body = (
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -181,6 +170,15 @@ export default function HomeBannerPage() {
       />
 
       {body}
+      {/* Stays mounted for the page's life, with null when the read succeeded.
+          Unmounting on success would draw a new status region on the next failure. */}
+      <ErrorLine
+        error={failed ? bannerQuery.error : null}
+        op="read"
+        about="Could not load home page banners."
+        onRetry={() => void bannerQuery.refetch()}
+        onReload={() => void bannerQuery.refetch()}
+      />
 
       <DetailPanelDock>
         <HomeBannerSlotEditor
