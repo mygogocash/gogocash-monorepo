@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import PageHeader from "../PageHeader";
 import { formatDateTimeLine } from "../format";
@@ -10,6 +10,8 @@ import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import { NumberedSteps, type NumberedStep } from "../ui/ProgressSteps";
 import StateBlock from "../ui/StateBlock";
+import { useAddressView } from "../ui/useAddressView";
+import { adminGuideCorrection } from "./adminGuideAddress";
 import {
   GUIDE_HOW_TOS,
   filterHowTos,
@@ -36,12 +38,26 @@ function stepsForHowTo(howTo: GuideHowTo): NumberedStep[] {
  */
 export default function AdminGuidePage() {
   const [search, setSearch] = useState("");
-  const [openId, setOpenId] = useState<string | null>(null);
+  const { params, openId, replace, openRecord, closeRecord, dropRecord } =
+    useAddressView();
 
   const matched = useMemo(() => filterHowTos(GUIDE_HOW_TOS, search), [search]);
   const sections = useMemo(() => groupsWithHowTos(matched), [matched]);
   const openHowTo = findHowTo(openId);
   const searching = search.trim().length > 0;
+
+  // A bad `open` leaves the address. A well-formed id stays until this
+  // effect reads the catalog, then leaves when that how-to is not in it.
+  // Search words stay in component state.
+  useEffect(() => {
+    const patch = adminGuideCorrection(params);
+    if (Object.keys(patch).length > 0) {
+      replace(patch);
+      return;
+    }
+    if (openId === null) return;
+    if (!GUIDE_HOW_TOS.some((howTo) => howTo.id === openId)) dropRecord(openId);
+  }, [params, replace, openId, dropRecord]);
 
   let body;
   if (matched.length === 0) {
@@ -75,7 +91,7 @@ export default function AdminGuidePage() {
                     <button
                       type="button"
                       aria-pressed={selected}
-                      onClick={() => setOpenId(howTo.id)}
+                      onClick={() => openRecord(howTo.id)}
                       className={`text-ggc-body focus-visible:outline-ggc-focus flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 ${
                         selected
                           ? "bg-ggc-accent-soft text-ggc-accent-strong font-medium"
@@ -122,7 +138,7 @@ export default function AdminGuidePage() {
           density="roomy"
           recordId={openHowTo?.id}
           closeLabel="Close how-to"
-          onClose={() => setOpenId(null)}
+          onClose={() => closeRecord()}
           meta={
             openHowTo ? (
               <p className="text-ggc-caption text-ggc-ink-muted m-0">
