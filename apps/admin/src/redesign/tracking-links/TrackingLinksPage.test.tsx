@@ -53,6 +53,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
 import TrackingLinksPage from "./TrackingLinksPage";
 import {
   FIXTURE_LOAD_ERROR,
@@ -60,9 +65,11 @@ import {
 } from "./trackingLinksFixtures";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { address, startAt } from "../testing/addressHistory";
 import {
   chooseShow,
   findPagerNav,
+  pagerNav,
   pagerRange,
 } from "@/redesign/testing/pagerControls";
 
@@ -78,6 +85,7 @@ function renderPage() {
 beforeEach(() => {
   perms.role = "admin";
   perms.denied.clear();
+  startAt("/brands?tab=deeplink");
   api.getTrackingLinks.mockResolvedValue({
     data: FIXTURE_TRACKING_LINKS,
     total: FIXTURE_TRACKING_LINKS.length,
@@ -406,5 +414,140 @@ describe("TrackingLinksPage: the pager keeps focus while the next read is out (#
     expect(document.activeElement).toBe(next);
     await act(async () => later.resolve(page80(25)));
     expect(document.activeElement).toBe(next);
+  });
+});
+
+describe("User tracking links keeps its view in the address (#5707)", () => {
+  const many = {
+    data: FIXTURE_TRACKING_LINKS,
+    total: 80,
+    page: 1,
+    limit: 25,
+  };
+
+  it("a deep link restores the page, the size and the open link, and keeps tab", async () => {
+    startAt("/brands?tab=deeplink&page=2&size=50&open=tl-1");
+    api.getTrackingLinks.mockResolvedValue({ ...many, limit: 50 });
+    renderPage();
+    const nav = await findPagerNav("User tracking links pages");
+    expect(within(nav).getByLabelText("Show")).toHaveValue("50");
+    expect(
+      screen.getByRole("dialog", { name: "Banana IT TH - CPS" }),
+    ).toBeTruthy();
+    expect(api.getTrackingLinks).toHaveBeenLastCalledWith({
+      page: 2,
+      limit: 50,
+      search: "",
+    });
+    expect(address()).toBe("/brands?tab=deeplink&page=2&size=50&open=tl-1");
+  });
+
+  it("View adds one entry, and Back closes the panel and keeps tab", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Banana IT TH - CPS");
+    const before = window.history.length;
+    await user.click(screen.getAllByRole("button", { name: "View" })[0]!);
+    expect(address()).toBe("/brands?tab=deeplink&open=tl-1");
+    expect(window.history.length).toBe(before + 1);
+    expect(
+      screen.getByRole("dialog", { name: "Banana IT TH - CPS" }),
+    ).toBeTruthy();
+    act(() => window.history.back());
+    expect(address()).toBe("/brands?tab=deeplink");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Next and Show rewrite this entry, Show 25 is never written, and Show 50 survives a remount", async () => {
+    api.getTrackingLinks.mockResolvedValue(many);
+    renderPage();
+    await findPagerNav("User tracking links pages");
+    const before = window.history.length;
+    fireEvent.click(
+      within(pagerNav("User tracking links pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() => expect(address()).toBe("/brands?tab=deeplink&page=2"));
+    expect(window.history.length).toBe(before);
+    chooseShow(pagerNav("User tracking links pages"), 50);
+    await waitFor(() => expect(address()).toBe("/brands?tab=deeplink&size=50"));
+    chooseShow(pagerNav("User tracking links pages"), 25);
+    await waitFor(() => expect(address()).toBe("/brands?tab=deeplink"));
+    expect(window.history.length).toBe(before);
+    chooseShow(pagerNav("User tracking links pages"), 50);
+    await waitFor(() => expect(address()).toBe("/brands?tab=deeplink&size=50"));
+    cleanup();
+    renderPage();
+    await waitFor(() =>
+      expect(api.getTrackingLinks).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+        search: "",
+      }),
+    );
+    expect(address()).toBe("/brands?tab=deeplink&size=50");
+  });
+
+  it("a typed email stays out of the address and the page goes back to 1", async () => {
+    api.getTrackingLinks.mockResolvedValue(many);
+    renderPage();
+    await findPagerNav("User tracking links pages");
+    const before = window.history.length;
+    fireEvent.click(
+      within(pagerNav("User tracking links pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() => expect(address()).toBe("/brands?tab=deeplink&page=2"));
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Find a tracking link" }),
+      { target: { value: "alice@example.com" } },
+    );
+    await waitFor(() => expect(address()).toBe("/brands?tab=deeplink"));
+    expect(address()).not.toContain("alice");
+    expect(window.history.length).toBe(before);
+    await waitFor(() =>
+      expect(api.getTrackingLinks).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 25,
+        search: "alice@example.com",
+      }),
+    );
+  });
+
+  it("drops a size this page would not write, and leaves a bad open and page to the kit", async () => {
+    startAt(
+      "/brands?tab=deeplink&size=15&page=0&open=alice%40example.com&kept=1",
+    );
+    renderPage();
+    await waitFor(() => expect(address()).toBe("/brands?tab=deeplink&kept=1"));
+    await waitFor(() =>
+      expect(api.getTrackingLinks).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 25,
+        search: "",
+      }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps a well-formed open until the list answers, then drops one the rows do not have", async () => {
+    const pending = deferred<typeof many>();
+    api.getTrackingLinks.mockReturnValue(pending.promise);
+    startAt("/brands?tab=deeplink&open=tl-missing");
+    renderPage();
+    expect(address()).toBe("/brands?tab=deeplink&open=tl-missing");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => {
+      pending.resolve({
+        data: FIXTURE_TRACKING_LINKS,
+        total: FIXTURE_TRACKING_LINKS.length,
+        page: 1,
+        limit: 25,
+      });
+    });
+    await waitFor(() => expect(address()).toBe("/brands?tab=deeplink"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
