@@ -33,8 +33,8 @@ release-age window.
 
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
-| Heavy (api-test / app typecheck + test shards / admin-test / repo-wide) | `depot-ubuntu-24.04-8` |
-| Medium (api and admin typecheck + lint / mcp / delivery / bake / scans) | `depot-ubuntu-24.04-4` |
+| Heavy (api-test / app typecheck + test shards / admin-test) | `depot-ubuntu-24.04-8` |
+| Medium (api and admin typecheck + lint / mcp / delivery / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift) | `depot-ubuntu-24.04`   |
 
 ## CI gate speedups

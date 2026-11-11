@@ -1453,7 +1453,9 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
   // api-test is the split-out heavy leg; api-typecheck/api-lint ride -4.
-  for (const job of ['api-test', 'app', 'admin-test', 'repo-wide']) {
+  // repo-wide and gototrack moved to -4 in the 2026-11-11 Depot cost cut
+  // (both measured ~25s on -8, mostly cached install).
+  for (const job of ['api-test', 'app', 'admin-test']) {
     assert.match(
       ci,
       new RegExp(`^\\s{2}${job}:[\\s\\S]*?runs-on:\\s*depot-ubuntu-24\\.04-8`, 'm'),
@@ -1482,6 +1484,13 @@ test('install-free, poll-bound jobs ride the 2-vCPU Depot runner (cost cut 2026-
     const block = jobBlock(read(file), job);
     assert.match(block, /^\s{4}runs-on:\s*depot-ubuntu-24\.04\s*$/m, `${file} ${job} must run on depot-ubuntu-24.04`);
     assert.doesNotMatch(block, /setup-node-monorepo|\bnpm ci\b/, `${file} ${job} must stay install-free to stay on 2 vCPU`);
+  }
+});
+
+test('short installed CI jobs ride the 4-vCPU runner (cost cut 2026-11-11)', () => {
+  const ci = read(CI);
+  for (const job of ['repo-wide', 'gototrack']) {
+    assert.match(jobBlock(ci, job), /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m, `${job} must run on depot-ubuntu-24.04-4`);
   }
 });
 
