@@ -426,6 +426,7 @@ describe("i18n screen copy coverage — CustomerMembershipScreen", () => {
       "Membership benefits start after checkout completes and follow the in-app eligibility rules.",
       "Does account deletion cancel my subscription?",
       "No. Deleting your GoGoCash account does not cancel App Store, Google Play, or web subscription billing. Manage or cancel the subscription first.",
+      "No. Deleting your GoGoCash account does not cancel App Store or web subscription billing. Manage or cancel the subscription first.",
       // hero + billing inline
       "Membership offer",
       "Go premium for less than a coffee a week.",
@@ -782,6 +783,7 @@ describe("i18n screen copy coverage — CustomerAccountSettingsScreen", () => {
       "Review your GoGoPass plan, restore purchases, or manage an active subscription.",
       "Open GoGoPass",
       "Deleting your GoGoCash account does not cancel App Store, Google Play, or web subscription billing. Manage or cancel GoGoPass first.",
+      "Deleting your GoGoCash account does not cancel App Store or web subscription billing. Manage or cancel GoGoPass first.",
       "Manage subscription before deleting",
       "We could not verify whether GoGoPass billing is active. Account deletion does not cancel a store or web subscription; check GoGoPass before continuing.",
       "Check GoGoPass before deleting",
