@@ -294,6 +294,7 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
       "Item doesn't earn cashback",
       "Shop can't find the order",
       "Repeat order",
+      "Shop's decision (fraud check)",
       "Other",
     ]);
     const save = screen.getByRole("button", {

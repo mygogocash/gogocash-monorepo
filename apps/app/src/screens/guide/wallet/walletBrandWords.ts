@@ -32,7 +32,8 @@ export const WALLET_BRAND_COPY = {
   mayAdjust: "{brand} may adjust the amount if the order is cancelled or returned",
 } as const;
 
-type ReasonWords = { readonly title: string; readonly detail: string | null; readonly nextTime: boolean };
+/** `chat` replaces the default "Think this is wrong?" link under the reason, when set. */
+type ReasonWords = { readonly title: string; readonly detail: string | null; readonly nextTime: boolean; readonly chat?: string };
 
 /**
  * The member's words for each reason the API sends (`failureReason`, shared with
@@ -59,6 +60,14 @@ const REASON_WORDS: Readonly<Record<string, ReasonWords>> = {
     title: "{brand} couldn't find this order",
     detail: "It didn't match {brand}'s sales report, e.g. cancelled, returned, or another link clicked before paying",
     nextTime: false,
+  },
+  // #5455, owner wording B (12 Nov 2026): the shop's decision under its own
+  // checks. The words never name the check, so nothing reads as an accusation.
+  "The store decided this order is outside its cashback terms": {
+    title: "{brand} decided this order is outside its cashback terms",
+    detail: "This decision comes from {brand}",
+    nextTime: false,
+    chat: "Want to know more? Chat with us",
   },
   "Repeat order": {
     title: "More than 1 order per link click",
@@ -94,11 +103,16 @@ export function walletStatusWords(row: WalletTxRow): WalletWords {
 }
 
 /** A rejected order's reason in the member's words, or null for any other row. */
-export function walletReasonWords(row: WalletTxRow): { title: WalletWords; detail: WalletWords | null; nextTime: boolean } | null {
+export function walletReasonWords(row: WalletTxRow): { title: WalletWords; detail: WalletWords | null; nextTime: boolean; chat: WalletWords } | null {
   const brand = brandOf(row);
   if (!brand || !row.failureReason) return null;
   const reason = REASON_WORDS[row.failureReason] ?? REASON_FALLBACK;
-  return { detail: reason.detail ? words(reason.detail, brand) : null, nextTime: reason.nextTime, title: words(reason.title, brand) };
+  return {
+    chat: words(reason.chat ?? WALLET_BRAND_COPY.wrongChat, null),
+    detail: reason.detail ? words(reason.detail, brand) : null,
+    nextTime: reason.nextTime,
+    title: words(reason.title, brand),
+  };
 }
 
 /** The row's second line when the brand's words replace it, or null to keep the product line. */
@@ -148,7 +162,7 @@ export function walletSheetNote(row: WalletTxRow): WalletSheetNote | null {
   const reason = walletReasonWords(row);
   if (!reason) return null;
   return {
-    chat: words(WALLET_BRAND_COPY.wrongChat, null),
+    chat: reason.chat,
     heading: words(WALLET_BRAND_COPY.reasonFrom, brand),
     lines: [...(reason.detail ? [reason.detail] : []), ...(reason.nextTime ? [words(WALLET_BRAND_COPY.nextTime, null)] : [])],
     testID: "guide-wallet-failure-reason",
@@ -159,6 +173,6 @@ export function walletSheetNote(row: WalletTxRow): WalletSheetNote | null {
 /** Every line this file can render, for the Thai and Vietnamese check. */
 export const WALLET_BRAND_COPY_LIST: readonly string[] = [
   ...Object.values(WALLET_BRAND_COPY),
-  ...Object.values(REASON_WORDS).flatMap((reason) => [reason.title, ...(reason.detail ? [reason.detail] : [])]),
+  ...Object.values(REASON_WORDS).flatMap((reason) => [reason.title, ...(reason.detail ? [reason.detail] : []), ...(reason.chat ? [reason.chat] : [])]),
   REASON_FALLBACK.title,
 ];

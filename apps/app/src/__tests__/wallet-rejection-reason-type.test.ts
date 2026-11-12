@@ -45,6 +45,8 @@ describe("failed order reason > the server's reason type (#3131)", () => {
     ["another_link", "Bought through another link or not tracked to us"],
     ["item_no_earn", "This item does not earn cashback"],
     ["repeat", "Repeat order"],
+    // #5455 (owner wording B, 12 Nov 2026): the shop's own check, never named.
+    ["shop_decided", "The store decided this order is outside its cashback terms"],
     // The type of the Involve note #3052 was written for keeps its reason.
     ["shop_cant_find", ADVERTISER_REPORT_REASON],
     ["other", FALLBACK_REASON],
