@@ -1,0 +1,5 @@
+# A LIFF login cannot be forced fresh, so a web re-auth for LINE rests on the ID token's `iat`
+
+- Lesson: When a design needs "this person signed in to LINE just now" on the web, do not assume `liff.login()` can force a login screen: LIFF documents only `redirectUri` for it, with no `prompt`, `max_age` or `nonce`. Judge freshness on the server from the ID token's `iat`, clear a warm LIFF session (`clearLineAuthState` in `apps/app/src/auth/lineLogin.ts`) before asking for a token, and treat `prompt=login`, `max_age` and `nonce` as options of the direct LINE Login authorize endpoint, which is a different and larger integration.
+- Why: a design that promises "a fresh login" with LIFF overstates its guarantee. LINE may re-issue a token from its own session without a screen, and a warm session kept in `localStorage` hands back an old token (valid one hour) that the server's five-minute window then refuses.
+- Source: #3670 s3c design note (`docs/superpowers/plans/2026-11-13-s3c-line-confirm-on-the-web-design.md`, U1); LIFF reference https://developers.line.biz/en/reference/liff/
