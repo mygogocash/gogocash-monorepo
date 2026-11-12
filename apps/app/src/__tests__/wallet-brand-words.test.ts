@@ -56,6 +56,28 @@ describe("Wallet · the brand decides", () => {
     expect(th(walletReasonWords(row)?.detail)).toBe("Shopee ให้เงินคืนเฉพาะคำสั่งซื้อแรกหลังคลิก ซื้อครั้งต่อไปให้คลิกลิงก์ใหม่ทุกครั้ง");
   });
 
+  // #5455, owner wording B (12 Nov 2026): the shop's decision under its own
+  // checks. No language names the check (no "fraud" / "ทุจริต" / "gian lận").
+  it("reason > given the shop's own decision > then the brand decided, with a chat to know more and no accusation", () => {
+    const row = one({ conversion_status: "rejected", rejection_reason_type: "shop_decided" });
+    const en = (w: WalletWords | null | undefined) => (w ? translateCopy(w.text, "en", w.values) : null);
+    const vi = (w: WalletWords | null | undefined) => (w ? translateCopy(w.text, "vi", w.values) : null);
+    expect(th(walletListLine(row))).toBe("Shopee ตัดสินให้คำสั่งซื้อนี้อยู่นอกเงื่อนไขเงินคืน");
+    expect(en(walletListLine(row))).toBe("Shopee decided this order is outside its cashback terms");
+    expect(th(walletReasonWords(row)?.detail)).toBe("การตัดสินนี้มาจาก Shopee");
+    expect(en(walletReasonWords(row)?.detail)).toBe("This decision comes from Shopee");
+    const note = walletSheetNote(row);
+    expect(note?.testID).toBe("guide-wallet-failure-reason");
+    expect(th(note?.chat)).toBe("อยากรู้เพิ่ม ทักเราได้เลย");
+    expect(en(note?.chat)).toBe("Want to know more? Chat with us");
+    const all = [walletListLine(row), walletReasonWords(row)?.detail, note?.chat, ...(note?.lines ?? [])];
+    for (const words of all) {
+      for (const text of [en(words), th(words), vi(words)]) {
+        expect(text ?? "").not.toMatch(/fraud|ทุจริต|gian lận|unusual|ผิดปกติ/i);
+      }
+    }
+  });
+
   it("reason > given a reason the brand did not give > then the brand did not confirm it", () => {
     const row = one({ conversion_status: "rejected", rejection_reason_type: "other" });
     expect(th(walletListLine(row))).toBe("Shopee ไม่ยืนยันคำสั่งซื้อนี้");

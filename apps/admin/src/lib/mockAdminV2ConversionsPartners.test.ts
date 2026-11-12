@@ -19,7 +19,7 @@ const LIST_PATH = "/admin/missing-orders";
 const CLAIM_PATH = "/admin/missing-orders/665f0c0ffee00000000000c6";
 const UNKNOWN_CLAIM = "665f0c0ffee00000000000ff";
 const TYPE_MESSAGE =
-  "type must be one of the following values: cancelled_or_returned, another_link, item_no_earn, shop_cant_find, repeat, other";
+  "type must be one of the following values: cancelled_or_returned, another_link, item_no_earn, shop_cant_find, repeat, shop_decided, other";
 
 /**
  * The API's error envelope (`SanitisedExceptionFilter`): `statusCode`,

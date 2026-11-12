@@ -12,13 +12,14 @@ import {
 const KNOWN_INVOLVE_NOTE = 'Not match with advertiser report';
 
 describe('conversion rejection reason types (#3131)', () => {
-  it('lists the six owner-decided types', () => {
+  it('lists the seven owner-decided types (shop_decided added 12 Nov 2026, #5455)', () => {
     expect([...CONVERSION_REJECTION_REASON_TYPES]).toEqual([
       'cancelled_or_returned',
       'another_link',
       'item_no_earn',
       'shop_cant_find',
       'repeat',
+      'shop_decided',
       'other',
     ]);
     for (const type of CONVERSION_REJECTION_REASON_TYPES) {
@@ -134,15 +135,15 @@ describe('conversion rejection reason types (#3131)', () => {
       },
     );
 
-    it('keeps fraud notes as unmapped other pending founder decision (#5455)', () => {
+    it('sorts the partner fraud notes as shop_decided (#5455, owner wording B, 12 Nov 2026)', () => {
       expect(
         classifyRejectionReason({
           note: 'Tagged as fraud\r\n',
           status: 'rejected',
         }),
       ).toEqual({
-        type: 'other',
-        unmapped: true,
+        type: 'shop_decided',
+        unmapped: false,
         noteKey: 'tagged as fraud',
       });
       expect(
@@ -151,10 +152,17 @@ describe('conversion rejection reason types (#3131)', () => {
           status: 'rejected',
         }),
       ).toEqual({
-        type: 'other',
-        unmapped: true,
+        type: 'shop_decided',
+        unmapped: false,
         noteKey: 'due to fraudulent activity detected',
       });
+      // A note that also says cancelled keeps the cancelled reason.
+      expect(
+        classifyRejectionReason({
+          note: 'Order cancelled/fraud',
+          status: 'rejected',
+        }).type,
+      ).toBe('cancelled_or_returned');
     });
 
     it('keeps product-only Involve notes as unmapped other (#5455)', () => {
@@ -220,7 +228,11 @@ describe('conversion rejection reason types (#3131)', () => {
       // A one-word note without a digit is still a note.
       expect(
         classifyRejectionReason({ note: 'Fraudulent', status: 'rejected' }),
-      ).toEqual({ type: 'other', unmapped: true, noteKey: 'fraudulent' });
+      ).toEqual({
+        type: 'shop_decided',
+        unmapped: false,
+        noteKey: 'fraudulent',
+      });
     });
 
     it('lets a team mapping win over the built-in rules, and ignores an invalid one', () => {

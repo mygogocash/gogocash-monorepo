@@ -31,6 +31,9 @@ export const CONVERSION_REJECTION_REASON_TYPES = [
   'item_no_earn',
   'shop_cant_find',
   'repeat',
+  // The shop's own decision under its checks (partner fraud notes, #5455).
+  // Member words never name the check (owner wording B, 12 Nov 2026).
+  'shop_decided',
   'other',
 ] as const;
 
@@ -94,6 +97,11 @@ const NOTE_KEYWORD_RULES: ReadonlyArray<{
     type: 'repeat',
     pattern:
       /\b(duplicate|repeat|already\s+(claimed|filed|submitted)|tracked\s+in\s+the\s+system)\b/i,
+  },
+  // After `cancelled_or_returned`, so "Order cancelled/fraud" stays cancelled.
+  {
+    type: 'shop_decided',
+    pattern: /\bfraud(ulent)?\b/i,
   },
 ];
 
