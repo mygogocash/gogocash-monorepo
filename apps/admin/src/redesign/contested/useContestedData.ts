@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQueries,
+  useQuery,
+} from "@tanstack/react-query";
 
 import { getStrandedMyCashbackAccounts } from "@/lib/api/adminV2MoneyHomeApi";
 import {
@@ -71,12 +76,23 @@ export function useMemberPreviews(
   });
 }
 
+const LINK_KEY = [...ROOT, "link"] as const;
+
 /** POST .../mycashback/adjudicate. The pop-up guards each press and reads again after every answer. */
 export function useLinkAccount() {
   return useMutation({
-    mutationKey: [...ROOT, "link"],
+    mutationKey: LINK_KEY,
     mutationFn: adjudicateMyCashback,
   });
+}
+
+/**
+ * True while a Link runs, wherever the pop-up that sent it is. The pop-up's own
+ * callbacks (the done notice, the list read) never run once it is unmounted,
+ * so the page keeps the pop-up open until the server answers.
+ */
+export function useLinkRunning(): boolean {
+  return useIsMutating({ mutationKey: LINK_KEY }) > 0;
 }
 
 /** One search the admin pressed Search for: the text, and which press it was. */

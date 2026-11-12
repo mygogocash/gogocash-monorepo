@@ -56,6 +56,7 @@ import {
   thbText,
 } from "./contestedModel";
 import {
+  useLinkRunning,
   useStrandedAccounts,
   useStrandedSearch,
   type StrandedSearch,
@@ -105,6 +106,7 @@ export default function ContestedPage() {
   const { isHq, apiRole, can } = usePermissions();
   const mayLink = mayLinkContested(isHq, apiRole, can);
   const query = useStrandedAccounts();
+  const linking = useLinkRunning();
   // Page, Show and the open account are in the address. A search stays here.
   const address = useAddressView();
   const { replace, openRecord, closeRecord, dropRecord } = address;
@@ -132,12 +134,16 @@ export default function ContestedPage() {
   // click renders once before its address lands, so the pinned row also
   // stands in while `openId` is still the previous one. A deep link's row is
   // pinned the first time the list has it. The address naming another
-  // account or none forgets it, or Forward would draw it as it was.
+  // account or none forgets it, or Forward would draw it as it was. Not while
+  // a Link runs: Escape and Close are off then, so a Back must not close the
+  // pop-up either, or its done notice and list read would never run.
   const [pinned, setPinned] = useState<AdminV2StrandedAccount | null>(null);
   const [shownOpenId, setShownOpenId] = useState(openId);
   if (openId !== shownOpenId) {
     setShownOpenId(openId);
-    if (pinned !== null && pinned.account_id !== openId) setPinned(null);
+    if (pinned !== null && pinned.account_id !== openId && !linking) {
+      setPinned(null);
+    }
   }
   // A search hit counts too: the loaded list can be truncated.
   const fromList =
@@ -182,6 +188,13 @@ export default function ContestedPage() {
     setDone(null);
     setPinned(row);
     openRecord(row.account_id);
+  }
+
+  // Close, Escape and a Link that went through. The address may have closed
+  // already (a Back while Link ran), so the pinned row is forgotten here too.
+  function closeDialog() {
+    setPinned(null);
+    closeRecord();
   }
 
   function ask(q: string) {
@@ -413,10 +426,10 @@ export default function ContestedPage() {
         <WhoOwnsItDialog
           key={openAccount.account_id}
           account={openAccount}
-          onClose={closeRecord}
+          onClose={closeDialog}
           onLinked={(message) => {
             setDone(message);
-            closeRecord();
+            closeDialog();
             // A new logged search only when the admin asks for one.
             setSearch(null);
             void query.refetch();

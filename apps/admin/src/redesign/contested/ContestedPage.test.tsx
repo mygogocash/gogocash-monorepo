@@ -1517,6 +1517,62 @@ describe("MyCashback contested keeps its view in the address (#5707)", () => {
     expect(address()).toBe(`${PATH}?open=${A01}`);
   });
 
+  /** Opens the first account, sends Link (still running) and presses the browser's Back. */
+  async function backWhileLinkRuns(user: User) {
+    const answerLink = deferred<Record<string, unknown>>();
+    h.link.mockReturnValue(answerLink.promise);
+    const refetch = answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await openAccount(user, "4410023187");
+    await openConfirm(user, dialog, B1);
+    await confirmWith(user, dialog);
+    await waitFor(() => expect(h.link).toHaveBeenCalledTimes(1));
+    act(() => window.history.back());
+    expect(address()).toBe(PATH);
+    expect(popUp()).toBeInTheDocument();
+    return { answerLink, dialog, refetch };
+  }
+
+  it("Back while Link runs keeps the pop-up, and the answer still says what was linked and reads the list again", async () => {
+    const { answerLink, refetch } = await backWhileLinkRuns(userEvent.setup());
+    await act(async () => {
+      answerLink.resolve({
+        linked: true,
+        user_id: B1,
+        account_id: A01,
+        warnings: [],
+        operation_status: "completed",
+        idempotency_key: "key-0001-aaaaaaaaaaaa",
+        replayed: false,
+      });
+    });
+    expect(
+      await screen.findByText(
+        `You linked account 4410023187 to member ${B1}. Saved in Platform activity.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("Back while Link runs, then a refusal: the pop-up keeps the server's words, and Close closes it for good", async () => {
+    const user = userEvent.setup();
+    const { answerLink, dialog } = await backWhileLinkRuns(user);
+    await act(async () => {
+      answerLink.resolve({
+        linked: false,
+        refusal: "user_gained_link",
+        operation_status: "refused",
+        idempotency_key: "key-0001-aaaaaaaaaaaa",
+        replayed: false,
+      });
+    });
+    expect(await within(dialog).findByText(REFUSED)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(address()).toBe(PATH);
+  });
+
   it("a search stays out of the address", () => {
     answer({ data: BOARD_LIST });
     renderPage();
