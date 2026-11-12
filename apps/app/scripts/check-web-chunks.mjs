@@ -23,6 +23,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { htmlPages } from "./webStaticExport.mjs";
+
 const mobileRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB_JS_DIR = "_expo/static/js/web";
 const SCRIPT_SRC = /<script\b[^>]*\bsrc="([^"]+)"/g;
@@ -42,10 +44,9 @@ export function checkWebChunks(outputDir) {
     );
   }
 
-  const pages = fs
-    .readdirSync(outputDir)
-    .filter((name) => name.endsWith(".html"))
-    .sort();
+  // Every page, nested ones included: the static export (#4020) puts public
+  // pages such as /legal and /category in folders (legal/index.html).
+  const pages = htmlPages(outputDir);
   for (const page of pages) {
     const sources = scriptSources(fs.readFileSync(path.join(outputDir, page), "utf8"));
     const common = sources.filter((src) => path.basename(src).startsWith("__common-"));

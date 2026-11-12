@@ -15,7 +15,12 @@ import {
 } from "@mobile/web/indexHtmlInline";
 
 import RootDocument from "../../app/+html";
-import { finalizeStaticRoutes, HYDRATE_FLAG } from "../../scripts/finalize-static-routes.mjs";
+import {
+  finalizeStaticRoutes,
+  STATIC_PUBLIC_ROUTES,
+} from "../../scripts/finalize-static-routes.mjs";
+import { finalizeWebRoutes } from "../../scripts/finalize-web-routes.mjs";
+import { cspHash, HYDRATE_FLAG } from "../../scripts/webStaticExport.mjs";
 import { installedExpoBootstrapScript } from "../test-support/expoStaticHtml";
 
 /*
@@ -138,9 +143,10 @@ describe("package.json > given export:web and EXPO_WEB_OUTPUT", () => {
 
   /**
    * Runs the real export:web string with stand-ins for npm, expo and the three
-   * node scripts, each of which prints its name and arguments.
+   * node scripts, each of which prints its name and arguments; `failing` exits
+   * 1 after printing.
    */
-  function runExportWeb(value: string | undefined) {
+  function runExportWeb(value: string | undefined, failing?: string) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "export-web-switch-"));
     roots.push(root);
     const bin = path.join(root, "bin");
@@ -157,7 +163,8 @@ describe("package.json > given export:web and EXPO_WEB_OUTPUT", () => {
     ]) {
       fs.writeFileSync(
         path.join(scripts, name),
-        `console.log(${JSON.stringify(name)}, process.argv.slice(2).join(" "));\n`,
+        `console.log(${JSON.stringify(name)}, process.argv.slice(2).join(" "));\n` +
+          (name === failing ? "process.exit(1);\n" : ""),
       );
     }
     const env = switchEnv(value);
@@ -178,7 +185,84 @@ describe("package.json > given export:web and EXPO_WEB_OUTPUT", () => {
       ]);
     },
   );
+
+  it.each([
+    ["unset", undefined, "finalize-web-routes.mjs"],
+    ['"static"', "static", "finalize-static-routes.mjs"],
+  ])("then %s fails the export when its post-export step fails, before the chunk check", (_label, value, step) => {
+    // The step's exit code must survive the `if ... fi`; `|| true` would hide it.
+    const result = runExportWeb(value, step);
+    expect(result.status).not.toBe(0);
+    expect(result.stdout.trim().split("\n")).toEqual([`${step} --output-dir dist`]);
+  });
 });
+
+/**
+ * A page as Expo's static export writes it (@expo/cli 58.1.19): app/+html.tsx
+ * rendered around the route, with the server document's script tag and React's
+ * bootstrap script carrying the installed Expo's hydrate flag. Built from the
+ * same code the export runs, so the fixtures below follow it when it changes.
+ */
+function renderedPage(): string {
+  serverDocument.current = {
+    bodyNodes: createElement("script", { defer: true, src: "/_expo/static/js/web/entry-1.js" }),
+  };
+  try {
+    const html = renderToString(
+      createElement(
+        RootDocument,
+        null,
+        createElement("div", { id: "root" }, createElement("p", null, "GoGoCash")),
+      ),
+    );
+    return `<!DOCTYPE html>${html.replace(
+      "</body>",
+      `<script id="_R_">${installedExpoBootstrapScript()}</script></body>`,
+    )}`;
+  } finally {
+    serverDocument.current = {};
+  }
+}
+
+const exportRoots: string[] = [];
+
+afterEach(() => {
+  for (const root of exportRoots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+});
+
+function exportDir(files: Record<string, string>): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "static-export-"));
+  exportRoots.push(root);
+  for (const [name, contents] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), contents);
+  }
+  return root;
+}
+
+/**
+ * The files of a static export like the real one: a rendered page per public
+ * route (folders for /category and /legal, as Expo writes them), the not-found
+ * page, public/'s device frame copied as is, and a chunk.
+ */
+function staticExportFiles(): Record<string, string> {
+  const page = renderedPage();
+  const files: Record<string, string> = {
+    "+not-found.html": page,
+    "device-frame.html": fs.readFileSync(path.join(mobileRoot, "public", "device-frame.html"), "utf8"),
+    "_expo/static/js/web/entry-1.js": "",
+  };
+  for (const route of STATIC_PUBLIC_ROUTES) {
+    const file =
+      route === "/"
+        ? "index.html"
+        : ["/category", "/legal"].includes(route)
+          ? `${route.slice(1)}/index.html`
+          : `${route.slice(1)}.html`;
+    files[file] = page;
+  }
+  return files;
+}
 
 describe("app/+html.tsx > given the static export renders it", () => {
   afterEach(() => {
@@ -227,94 +311,142 @@ describe("app/+html.tsx > given the static export renders it", () => {
       bodyNodes: createElement("template", { id: "server-body-node" }),
     };
     const html = render();
+    const head = html.slice(0, html.indexOf("</head>"));
+    const afterRoot = html.slice(html.indexOf('<div id="root">'));
 
     expect(html.startsWith('<html lang="th" dir="ltr">')).toBe(true);
     expect(html).toContain('<body class="server-body">');
-    expect(html.indexOf('<meta name="server-head-node"/>')).toBeLessThan(html.indexOf("</head>"));
-    expect(html.indexOf('<template id="server-body-node">')).toBeGreaterThan(
-      html.indexOf('<div id="root">'),
-    );
+    // Inside the head and after #root respectively: a node that is missing must
+    // fail, which an indexOf comparison against -1 does not.
+    expect(head).toContain('<meta name="server-head-node"/>');
+    expect(html).toContain('<div id="root">');
+    expect(afterRoot).toContain('<template id="server-body-node">');
   });
 });
 
 describe("finalize-static-routes > given an export", () => {
-  const roots: string[] = [];
-
-  afterEach(() => {
-    for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
-  });
-
-  function exportDir(files: Record<string, string>): string {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "static-export-"));
-    roots.push(root);
-    for (const [name, contents] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
-      fs.writeFileSync(path.join(root, name), contents);
-    }
-    return root;
-  }
-
-  // The shape @expo/cli 58.1.19 writes: React's bootstrap script ends the body.
-  const staticPage = `<!DOCTYPE html><html lang="th"><head></head><body><div id="root"><p>GoGoCash</p></div><script defer="" src="/_expo/static/js/web/entry-1.js"></script><script id="_R_">${HYDRATE_FLAG}</script></body></html>`;
   const singlePageShell =
     '<!DOCTYPE html><html lang="th"><head></head><body><div id="root"></div><script src="/_expo/static/js/web/entry-1.js" defer></script></body></html>';
+  const jsonLd = `<script type="application/ld+json">${JSON_LD_SCRIPT}</script>`;
+  const unpinned = "<script>window.drift = 1;</script>";
 
   it("then it looks for the hydrate flag exactly as the installed Expo writes it", () => {
     expect(HYDRATE_FLAG).toBe(installedExpoBootstrapScript());
   });
 
-  it("then a static export passes and lists its HTML pages", () => {
-    const outputDir = exportDir({
-      "index.html": staticPage,
-      "faqs.html": staticPage,
-      "legal/index.html": staticPage,
-      "_expo/static/js/web/entry-1.js": "",
-    });
+  it("then an export like the real one passes and lists its pages, the device frame copy included", () => {
+    const files = staticExportFiles();
+    const outputDir = exportDir(files);
     expect(finalizeStaticRoutes({ outputDir })).toEqual({
-      pages: ["faqs.html", "index.html", "legal/index.html"],
+      pages: Object.keys(files)
+        .filter((name) => name.endsWith(".html"))
+        .sort(),
     });
   });
 
-  it("then a home page whose bootstrap script also carries loader data still counts as static", () => {
-    const withLoaderData = staticPage.replace(
-      `${HYDRATE_FLAG}</script>`,
-      `${HYDRATE_FLAG}\nglobalThis.__EXPO_ROUTER_LOADER_DATA__ = JSON.parse("{}");</script>`,
+  it("then a public route without a page fails, naming the route", () => {
+    const files = staticExportFiles();
+    delete files["faqs.html"];
+    expect(() => finalizeStaticRoutes({ outputDir: exportDir(files) })).toThrow(
+      "/faqs has no page (faqs.html or faqs/index.html)",
     );
-    const outputDir = exportDir({ "index.html": withLoaderData });
-    expect(finalizeStaticRoutes({ outputDir })).toEqual({ pages: ["index.html"] });
+  });
+
+  it('then a rendered page that is not <html lang="th"> fails', () => {
+    const files = staticExportFiles();
+    files["shops.html"] = files["shops.html"].replace('<html lang="th">', '<html lang="en">');
+    expect(() => finalizeStaticRoutes({ outputDir: exportDir(files) })).toThrow(
+      'shops.html is not <html lang="th">',
+    );
+  });
+
+  it("then a rendered page without public/index.html's JSON-LD fails", () => {
+    const files = staticExportFiles();
+    expect(files["legal/index.html"]).toContain(jsonLd);
+    files["legal/index.html"] = files["legal/index.html"].replace(jsonLd, "");
+    expect(() => finalizeStaticRoutes({ outputDir: exportDir(files) })).toThrow(
+      `legal/index.html lacks public/index.html's inline script ${cspHash(JSON_LD_SCRIPT)}`,
+    );
+  });
+
+  it("then an inline script without a pin in nginx.conf.template fails, naming its hash", () => {
+    const files = staticExportFiles();
+    files["faqs.html"] = files["faqs.html"].replace("</body>", `${unpinned}</body>`);
+    expect(() => finalizeStaticRoutes({ outputDir: exportDir(files) })).toThrow(
+      `faqs.html carries an inline script ${cspHash("window.drift = 1;")} that nginx.conf.template does not pin in location /`,
+    );
+  });
+
+  it("then a page whose bootstrap script also carries loader data fails until its hash is pinned (slice 4)", () => {
+    // Expo puts loader data into the same script as the flag, so the script's
+    // hash differs per page. It still reads as a static page.
+    const files = staticExportFiles();
+    const withLoaderData = `${HYDRATE_FLAG}\nglobalThis.__EXPO_ROUTER_LOADER_DATA__ = JSON.parse("{}");`;
+    files["shops.html"] = files["shops.html"].replace(`${HYDRATE_FLAG}</script>`, `${withLoaderData}</script>`);
+    expect(() => finalizeStaticRoutes({ outputDir: exportDir(files) })).toThrow(
+      `shops.html carries an inline script ${cspHash(withLoaderData)} that nginx.conf.template does not pin`,
+    );
+  });
+
+  it("then it lists every problem at once", () => {
+    const files = staticExportFiles();
+    for (const name of ["faqs.html", "how-it-works.html", "coupons.html"]) delete files[name];
+    files["shops.html"] = files["shops.html"]
+      .replace('<html lang="th">', '<html lang="en">')
+      .replace(jsonLd, "")
+      .replace("</body>", `${unpinned}</body>`);
+    let message = "";
+    try {
+      finalizeStaticRoutes({ outputDir: exportDir(files) });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message.split("\n").filter((line) => line.startsWith("  - "))).toHaveLength(6);
   });
 
   it("then the single-page shell fails: the switch did not reach Expo", () => {
     const outputDir = exportDir({ "index.html": singlePageShell });
     expect(() => finalizeStaticRoutes({ outputDir })).toThrow(/no hydrate flag/);
-    expect(() => finalizeStaticRoutes({ outputDir })).toThrow(/EXPO_WEB_OUTPUT/);
+    expect(() => finalizeStaticRoutes({ outputDir })).toThrow(/app\.config\.js/);
   });
 
   it("then a sitemap page fails the export", () => {
-    const outputDir = exportDir({ "index.html": staticPage, "_sitemap.html": staticPage });
-    expect(() => finalizeStaticRoutes({ outputDir })).toThrow(/_sitemap\.html/);
+    const files = { ...staticExportFiles(), "_sitemap.html": renderedPage() };
+    expect(() => finalizeStaticRoutes({ outputDir: exportDir(files) })).toThrow(/_sitemap\.html/);
   });
 
   it("then a missing home page fails before anything else", () => {
-    const outputDir = exportDir({ "faqs.html": staticPage });
+    const outputDir = exportDir({ "faqs.html": renderedPage() });
     expect(() => finalizeStaticRoutes({ outputDir })).toThrow(/must run after/);
   });
 
   it("then export:web's command line runs it from a folder name with a space, Thai and #", () => {
     // Same run guard as finalize-web-routes.mjs and check-web-chunks.mjs: a
     // URL-versus-path comparison skipped the step on such paths (#4148 review).
-    const scripts = exportDir({});
-    const folder = path.join(scripts, "my apps #1 ไทย");
-    fs.mkdirSync(folder);
-    const script = path.join(folder, "finalize-static-routes.mjs");
-    fs.copyFileSync(path.join(mobileRoot, "scripts", "finalize-static-routes.mjs"), script);
+    // The copy keeps the app's layout: scripts/, public/ and the nginx template.
+    const app = path.join(exportDir({}), "my apps #1 ไทย");
+    fs.mkdirSync(path.join(app, "scripts"), { recursive: true });
+    fs.mkdirSync(path.join(app, "public"));
+    for (const name of ["finalize-static-routes.mjs", "webStaticExport.mjs", "webPublicContent.mjs"]) {
+      fs.copyFileSync(path.join(mobileRoot, "scripts", name), path.join(app, "scripts", name));
+    }
+    for (const name of ["public/index.html", "public/device-frame.html", "nginx.conf.template"]) {
+      fs.copyFileSync(path.join(mobileRoot, name), path.join(app, name));
+    }
+    const script = path.join(app, "scripts", "finalize-static-routes.mjs");
 
-    const good = exportDir({ "index.html": staticPage, "faqs.html": staticPage });
-    const passed = spawnSync(process.execPath, [script, "--output-dir", good], {
+    const files = staticExportFiles();
+    const pageCount = Object.keys(files).filter((name) => name.endsWith(".html")).length;
+    const passed = spawnSync(process.execPath, [script, "--output-dir", exportDir(files)], {
       encoding: "utf8",
     });
-    expect(passed.status).toBe(0);
-    expect(passed.stdout).toMatch(/^finalize-static-routes: 2 HTML pages in /m);
+    expect(passed.status, passed.stderr).toBe(0);
+    expect(passed.stdout).toMatch(
+      new RegExp(
+        `^finalize-static-routes: ${pageCount} HTML pages in .*; all ${STATIC_PUBLIC_ROUTES.length} public routes have a page`,
+        "m",
+      ),
+    );
 
     const single = exportDir({ "index.html": singlePageShell });
     const failed = spawnSync(process.execPath, [script, "--output-dir", single], {
@@ -322,5 +454,18 @@ describe("finalize-static-routes > given an export", () => {
     });
     expect(failed.status).not.toBe(0);
     expect(failed.stderr).toMatch(/no hydrate flag/);
+  });
+});
+
+describe("finalize-web-routes > given a static export (EXPO_WEB_OUTPUT=static only in a .env file)", () => {
+  it("then it fails on the hydrate flag and names the .env cause, before reading the document's shape", () => {
+    // Expo reads apps/app/.env* files; export:web's shell does not, so it runs
+    // the single-page step on a static export. Before #4020's round 1 fix this
+    // failed on a missing canonical link instead.
+    const outputDir = exportDir({ "index.html": renderedPage() });
+    const run = () => finalizeWebRoutes({ outputDir, siteUrl: "https://gogocash.co" });
+    expect(run).toThrow(/is a page of a static export/);
+    expect(run).toThrow(/EXPO_WEB_OUTPUT=static in one of them/);
+    expect(run).toThrow(/not in a \.env file/);
   });
 });

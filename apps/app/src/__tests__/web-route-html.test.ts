@@ -386,7 +386,12 @@ describe("web route html", () => {
     function awkwardCopy() {
       const scripts = path.join(tempDir("gogocash-route-html-copy-"), "my apps #1 100% ไทย", "scripts");
       fs.mkdirSync(scripts, { recursive: true });
-      for (const name of ["finalize-web-routes.mjs", "webPublicContent.mjs", "webRouteHtml.mjs"]) {
+      for (const name of [
+        "finalize-web-routes.mjs",
+        "webPublicContent.mjs",
+        "webRouteHtml.mjs",
+        "webStaticExport.mjs",
+      ]) {
         fs.copyFileSync(path.join(scriptsDir, name), path.join(scripts, name));
       }
       return path.join(scripts, "finalize-web-routes.mjs");

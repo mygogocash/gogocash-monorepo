@@ -498,10 +498,13 @@ server {
         #
         # #4020: the static export (EXPO_WEB_OUTPUT=static) renders every page
         # through app/+html.tsx, which carries the same two scripts from
-        # src/web/indexHtmlInline.ts, and Expo adds a hydrate flag to each page:
-        # <script type="module">globalThis.__EXPO_ROUTER_HYDRATE__=true;</script>.
-        # The third sha256 pins that flag; the single-page build never emits it.
-        # web-csp.test.ts recomputes it from the installed Expo.
+        # src/web/indexHtmlInline.ts, and Expo ends each page with a hydrate flag,
+        # React's bootstrap script:
+        # <script id="_R_">globalThis.__EXPO_ROUTER_HYDRATE__=true;</script>.
+        # The third sha256 pins that text (a hash covers the text, not the tag);
+        # the single-page build never emits it. web-csp.test.ts recomputes it
+        # from the installed Expo, and finalize-static-routes.mjs fails a static
+        # export that carries any inline script this policy does not pin.
         #
         # #1247: Cloudflare edge also injects (a) Google Tag Gateway first-party
         # bootstrap inlines and (b) the Web Analytics beacon module. Prefer
