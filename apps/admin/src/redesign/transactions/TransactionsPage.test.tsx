@@ -2820,6 +2820,38 @@ describe("Transactions keeps its view in the address (#5707)", () => {
     ).toEqual([1]);
   });
 
+  it("a search typed on page 1 reaches page 2 of that search with Next", async () => {
+    serve(ROWS, 80);
+    renderPage();
+    await table();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search transactions" }),
+      { target: { value: MEMBER_A } },
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ search: MEMBER_A, page: 1 }),
+    );
+    fireEvent.click(within(pagerNav()).getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(address()).toBe("/transactions?page=2"));
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ search: MEMBER_A, page: 2 }),
+    );
+  });
+
+  it("Clear filters from page 2 of a filtered list goes back to page 1", async () => {
+    startAt("/transactions?status=pending&page=2");
+    serve([], 40);
+    renderPage();
+    expect(
+      await screen.findByText("No transactions match these filters"),
+    ).toBeTruthy();
+    serve(ROWS, 80);
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(address()).toBe("/transactions"));
+    expect(await table()).toBeTruthy();
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
+  });
+
   it("Clear filters drops every filter from the address, and Show and other keys stay", async () => {
     startAt(
       "/transactions?type=withdrawal&status=pending&range=7d&flagged=true&size=10&kept=1",
