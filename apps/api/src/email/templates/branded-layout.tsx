@@ -56,7 +56,15 @@ export function BrandedLayout({
   const fontFamily = fontFor(locale);
   return (
     <Html lang={lang} dir="ltr">
-      <Head />
+      <Head>
+        {/*
+          The shell is drawn in light only (#5725 4.1a). Saying so keeps mail
+          apps that auto-invert from recolouring the mint, the greens and the
+          grey card; no dark styles exist to offer.
+        */}
+        <meta name="color-scheme" content="light" />
+        <meta name="supported-color-schemes" content="light" />
+      </Head>
       <Preview>{previewText}</Preview>
       <Body
         style={{

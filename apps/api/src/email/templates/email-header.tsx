@@ -58,7 +58,8 @@ export function EmailHeader({ logoUrl, variant, tag }: Props) {
               style={{
                 margin: 0,
                 display: 'inline-block',
-                fontSize: '10px',
+                // 11px is the floor for the tag (#5725 4.1a); it was 10px.
+                fontSize: '11px',
                 fontWeight: 700,
                 letterSpacing: '0.12em',
                 textTransform: 'uppercase',

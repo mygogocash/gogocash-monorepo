@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderEmailHtml } from './render';
 import { BrandedLayout } from './branded-layout';
-import type { BrandVariant, EmailLocale } from '../theme';
+import { emailTheme, type BrandVariant, type EmailLocale } from '../theme';
 
 const LOGO = 'https://cdn.example.test/gogocash-logo.png';
 
@@ -97,7 +97,64 @@ describe('BrandedLayout', () => {
       expect(langMarks(html)).toHaveLength(1);
     }
   });
+
+  /**
+   * #5725 slice 4.1a (email audit, section 3): the shell declared no colour
+   * scheme, so a mail app that auto-inverts was free to recolour the mint, the
+   * greens and the grey card. The shell is drawn in light only; saying so is
+   * the whole fix (no dark styles exist to offer).
+   */
+  it('declares light as the only color scheme, so mail apps do not recolour the brand', async () => {
+    for (const props of [
+      {},
+      { locale: 'th' as const },
+      { variant: 'admin' as const },
+    ]) {
+      const html = await renderLayout(props);
+      expect(metaContent(html, 'color-scheme')).toBe('light');
+      expect(metaContent(html, 'supported-color-schemes')).toBe('light');
+    }
+  });
+
+  it('draws the header tag at 11px or larger, for both variants', async () => {
+    for (const variant of ['member', 'admin'] as const) {
+      const html = await renderLayout({ variant, tag: 'Verify' });
+      expect(tagFontSizePx(html, 'Verify')).toBeGreaterThanOrEqual(11);
+    }
+  });
+
+  it('draws the footer separators in the soft grey token, not a lighter hard-coded one', async () => {
+    for (const variant of ['member', 'admin'] as const) {
+      const html = await renderLayout({ variant });
+      const separators = [
+        ...html.matchAll(/<span\b[^>]*\bstyle="([^"]*)"[^>]*>·<\/span>/g),
+      ];
+      expect(separators).toHaveLength(2);
+      for (const [, style] of separators) {
+        expect(style).toContain(`color:${emailTheme.color.soft}`);
+      }
+    }
+  });
 });
+
+/** The `content` of the `<meta name="...">` tag, or undefined when there is none. */
+function metaContent(html: string, name: string): string | undefined {
+  const tag = new RegExp(`<meta\\b[^>]*\\bname="${name}"[^>]*>`).exec(
+    html,
+  )?.[0];
+  return tag === undefined ? undefined : /\bcontent="([^"]*)"/.exec(tag)?.[1];
+}
+
+/** The `font-size` in px of the element whose only text is `text`. */
+function tagFontSizePx(html: string, text: string): number {
+  const style = new RegExp(
+    `<p\\b[^>]*\\bstyle="([^"]*)"[^>]*>${text}</p>`,
+  ).exec(html)?.[1];
+  if (style === undefined) throw new Error(`no <p> holds exactly "${text}"`);
+  const size = /font-size:\s*(\d+(?:\.\d+)?)px/.exec(style)?.[1];
+  if (size === undefined) throw new Error('the tag has no font-size in px');
+  return Number(size);
+}
 
 /** Every `lang` attribute in the document, in order. */
 function langMarks(html: string): string[] {
@@ -106,7 +163,9 @@ function langMarks(html: string): string[] {
 
 /** The `lang` on the footer's own table (the one with the footer background). */
 function footerLang(html: string): string | undefined {
-  const footer = /<table\b[^>]*#FCFDFC[^>]*>/.exec(html);
+  const footer = new RegExp(
+    `<table\\b[^>]*${emailTheme.color.footer}[^>]*>`,
+  ).exec(html);
   expect(footer).not.toBeNull();
   return /\blang="([^"]*)"/.exec(footer?.[0] ?? '')?.[1];
 }

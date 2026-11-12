@@ -23,9 +23,15 @@ export const emailTheme = {
     mintSoft: '#D8F8EF',
     mintBorder: '#B7E7DB',
     ink: '#3B3B3B',
-    muted: '#7F7F7F',
-    soft: '#989898',
+    // The two text greys read at WCAG AA (4.5:1) or better on the card and on
+    // the footer surface (#5725 4.1a; theme.spec.ts measures both). They were
+    // #7F7F7F (4.00:1) and #989898 (2.83:1). White on `mint` is the one pair
+    // under the floor on purpose (R08, owner call).
+    muted: '#666666',
+    soft: '#737373',
     card: '#FFFFFF',
+    // The footer's own, slightly off-white, surface.
+    footer: '#FCFDFC',
     line: '#E9ECEB',
     bg: '#F6F6F6',
     danger: '#CD0D0D',
