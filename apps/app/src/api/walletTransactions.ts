@@ -307,6 +307,8 @@ const FAILED_ORDER_REASON_BY_TYPE: Readonly<
     FAILED_ORDER_REASON_BY_NOTE["not match with advertiser report"] ??
     FAILED_ORDER_REASON_FALLBACK,
   repeat: "Repeat order",
+  // #5455 (owner wording B, 12 Nov 2026): the shop's own check, never named.
+  shop_decided: "The store decided this order is outside its cashback terms",
   other: FAILED_ORDER_REASON_FALLBACK,
 };
 
