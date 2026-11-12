@@ -58,9 +58,10 @@ export function BrandedLayout({
     <Html lang={lang} dir="ltr">
       <Head>
         {/*
-          The shell is drawn in light only (#5725 4.1a). Saying so keeps mail
-          apps that auto-invert from recolouring the mint, the greens and the
-          grey card; no dark styles exist to offer.
+          The shell is drawn in light only (#5725 4.1a), so it says so: a mail
+          app that honours these two metas shows the mint, the greens and the
+          grey card as drawn. No dark styles exist to offer. Which apps honour
+          them is for the screenshot pass on the card to confirm.
         */}
         <meta name="color-scheme" content="light" />
         <meta name="supported-color-schemes" content="light" />

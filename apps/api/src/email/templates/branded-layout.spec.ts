@@ -102,9 +102,10 @@ describe('BrandedLayout', () => {
    * #5725 slice 4.1a (email audit, section 3): the shell declared no colour
    * scheme, so a mail app that auto-inverts was free to recolour the mint, the
    * greens and the grey card. The shell is drawn in light only; saying so is
-   * the whole fix (no dark styles exist to offer).
+   * the whole change (no dark styles exist to offer). The test pins what the
+   * HTML says; which mail apps honour it is for the screenshot pass to confirm.
    */
-  it('declares light as the only color scheme, so mail apps do not recolour the brand', async () => {
+  it('declares light as the only color scheme in both metas', async () => {
     for (const props of [
       {},
       { locale: 'th' as const },
