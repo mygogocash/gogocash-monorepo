@@ -1,0 +1,5 @@
+# sanitizeFilter stops turning an array on a field into $in
+
+- Lesson: Under connection `sanitizeFilter`, mongoose no longer rewrites `{ field: [a, b] }` as `{ field: { $in: [a, b] } }` (`lib/cast.js`, `!options.sanitizeFilter`). An array on a String, Number or Boolean path, two or more values on an ObjectId or Date path, and an empty array on any of those now fail with `Cast to ... failed`. A one-item ObjectId or Date array reads as that one value, and a Mixed path matches the whole array literally. Write `mongoose.trusted({ $in: values })` or `mongoIn(values)`, never a bare array. An Array path (`tags: [String]`, `mycashback_id`) still matches the array exactly. `apps/api/src/mongoose-sanitize-filter.operators.spec.ts` pins each case.
+- Why: The sanitizeFilter follow-up trusted every `$` operator object but did not list this second change. A type-aware scan of 1,981 mongoose filter arguments found three array-valued fields, all on Array paths, so nothing broke; new code would.
+- Source: #6198

@@ -5,6 +5,12 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from './test-support/local-mongo-uri';
+import {
+  OPERATOR_ROWS,
+  PROBE_SCHEMA_DEFINITION,
+  probeDocument,
+  withoutTrustedMarks,
+} from './test-support/sanitize-filter-operators';
 
 /**
  * Connection sanitizeFilter is the RED/GREEN contract for mongoose 9.11.4.
@@ -120,6 +126,103 @@ describeLocalMongo('mongoose connection sanitizeFilter (local Mongo)', () => {
         })
         .exec();
       expect(trusted).toBe(1);
+    });
+  });
+  describe('given every query operator the API uses (#6198)', () => {
+    async function withOperatorProbe(
+      options: ConnectOptions,
+      run: (model: Model<unknown>) => Promise<void>,
+    ): Promise<void> {
+      const databaseName = `gogocash_sanitize_ops_${process.pid}_${Date.now()}_${Math.random()
+        .toString(16)
+        .slice(2)}`;
+      const connection = await mongoose
+        .createConnection(
+          localMongoDatabaseUri(baseMongoUri!, databaseName),
+          options,
+        )
+        .asPromise();
+      try {
+        const model = connection.model<unknown>(
+          'SanitizeOperatorProbe',
+          new mongoose.Schema(PROBE_SCHEMA_DEFINITION),
+        );
+        await model.create(probeDocument());
+        // A second document no row is written to select.
+        await model.create({
+          ...probeDocument(),
+          status: 'rejected',
+          amount: 7,
+          tags: [],
+        });
+        await run(model);
+      } finally {
+        await connection.dropDatabase();
+        await connection.close();
+      }
+    }
+
+    async function idsOf(
+      model: Model<unknown>,
+      filter: Record<string, unknown>,
+    ) {
+      const rows = (await model
+        .find(filter)
+        .select({ _id: 1, status: 1 })
+        .lean()
+        .exec()) as Array<{
+        status?: string;
+      }>;
+      return rows.map((row) => row.status).sort();
+    }
+
+    it('then each trusted filter selects the same documents as with sanitizeFilter off', async () => {
+      const withoutOption: Record<string, Array<string | undefined>> = {};
+      await withOperatorProbe({ sanitizeFilter: false }, async (model) => {
+        for (const row of OPERATOR_ROWS)
+          withoutOption[row.name] = await idsOf(model, row.filter());
+      });
+      await withOperatorProbe(
+        { ...mongooseConnectionOptions },
+        async (model) => {
+          for (const row of OPERATOR_ROWS) {
+            const selected = await idsOf(model, row.filter());
+            expect({ row: row.name, selected }).toEqual({
+              row: row.name,
+              selected: withoutOption[row.name],
+            });
+            expect({ row: row.name, probe: selected.includes('ok') }).toEqual({
+              row: row.name,
+              probe: row.matchesProbe,
+            });
+          }
+        },
+      );
+    });
+
+    it('then each untrusted twin selects nothing or is refused', async () => {
+      await withOperatorProbe(
+        { ...mongooseConnectionOptions },
+        async (model) => {
+          for (const row of OPERATOR_ROWS) {
+            if (row.untrustedIsUnchanged || !row.matchesProbe) continue;
+            const outcome = await idsOf(
+              model,
+              withoutTrustedMarks(row.filter()),
+            ).then(
+              (selected) => ({ row: row.name, selected }),
+              (error: Error) => ({
+                row: row.name,
+                refused: error.message.length > 0,
+              }),
+            );
+            expect([
+              { row: row.name, selected: [] },
+              { row: row.name, refused: true },
+            ]).toContainEqual(outcome);
+          }
+        },
+      );
     });
   });
 });
