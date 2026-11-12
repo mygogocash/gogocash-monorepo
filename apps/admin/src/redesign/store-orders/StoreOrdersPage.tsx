@@ -78,13 +78,17 @@ export default function StoreOrdersPage() {
   const statusFilter = parseStoreOrderStatus(address.params);
   const pageSize = parseStoreOrderPageSize(address.params);
   const [search, setSearch] = useState("");
-  // A search moves the list back to page 1 on this render, before the address
-  // write, so page 2 of the new search is never drawn. The first render
-  // matches, so a deep link's page stays.
-  const [appliedSearch, setAppliedSearch] = useState(search);
-  const searchMoved = appliedSearch !== search;
-  if (searchMoved) setAppliedSearch(search);
-  const page = searchMoved ? 1 : address.page;
+  // The address page was chosen under one search. The render after a new
+  // search still has the old address page, so it reads page 1 (a flag set
+  // during that render never reaches the committed one). The old page stays
+  // ignored until the address page changes. A deep link's page stays.
+  const [pageSearch, setPageSearch] = useState(search);
+  const [seenPage, setSeenPage] = useState(address.page);
+  if (address.page !== seenPage) {
+    setSeenPage(address.page);
+    setPageSearch(search);
+  }
+  const page = pageSearch === search ? address.page : 1;
   const [statusError, setStatusError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);

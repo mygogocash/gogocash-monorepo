@@ -91,7 +91,7 @@ import {
   pagerNav,
   pagerRange,
 } from "@/redesign/testing/pagerControls";
-import { address, startAt } from "../testing/addressHistory";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import { storeOrdersViewCorrection } from "./storeOrdersAddress";
 
 function renderPage() {
@@ -566,5 +566,36 @@ describe("Store orders keeps its view in the address (#5707)", () => {
     expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue(
       "sent",
     );
+  });
+
+  it("a search typed on page 2 draws page 1 of the new search on its first render, not an empty page 2", async () => {
+    api.getStoreOrders.mockResolvedValue(manyOrders());
+    startAt("/catalog/orders?page=2");
+    renderPage();
+    await screen.findByText("GG-90025");
+    // The address still names page 2 when the search first renders: the
+    // router applies the write that drops it a task later.
+    lagAddress();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search orders" }), {
+      target: { value: "GG-90001" },
+    });
+    expect(screen.getByText("GG-90001")).toBeTruthy();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/catalog/orders");
+    expect(screen.getByText("GG-90001")).toBeTruthy();
+  });
+
+  it("Next after a search draws page 2 of that search", async () => {
+    api.getStoreOrders.mockResolvedValue(manyOrders());
+    renderPage();
+    await screen.findByText("GG-90000");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search orders" }), {
+      target: { value: "GG-9" },
+    });
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 25 of 60 results");
+    fireEvent.click(within(pagerNav()).getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(address()).toBe("/catalog/orders?page=2"));
+    expect(pagerRange(pagerNav())).toBe("Showing 26 to 50 of 60 results");
+    expect(screen.getByText("GG-90025")).toBeTruthy();
   });
 });
