@@ -598,4 +598,45 @@ describe("Store orders keeps its view in the address (#5707)", () => {
     expect(pagerRange(pagerNav())).toBe("Showing 26 to 50 of 60 results");
     expect(screen.getByText("GG-90025")).toBeTruthy();
   });
+
+  it("a deep link past the last page steps back to page 1 and draws it", async () => {
+    api.getStoreOrders.mockResolvedValue(manyOrders());
+    startAt("/catalog/orders?page=5&kept=1");
+    renderPage();
+    await waitFor(() => expect(address()).toBe("/catalog/orders?kept=1"));
+    expect(await screen.findByText("GG-90000")).toBeTruthy();
+  });
+
+  it("a status change goes back to page 1", async () => {
+    api.getStoreOrders.mockResolvedValue(manyOrders(100));
+    startAt("/catalog/orders?page=2");
+    renderPage();
+    await screen.findByText("GG-90025");
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "to_pack" },
+    });
+    await waitFor(() =>
+      expect(address()).toBe("/catalog/orders?status=to_pack"),
+    );
+  });
+
+  it("Clear filters in the empty state drops the status and the search, and keeps other keys", async () => {
+    api.getStoreOrders.mockResolvedValue(manyOrders());
+    startAt("/catalog/orders?status=to_pack&kept=1");
+    renderPage();
+    await screen.findByRole("table", { name: "Store orders" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search orders" }), {
+      target: { value: "no-such-order" },
+    });
+    expect(
+      await screen.findByText("No orders match these filters"),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(address()).toBe("/catalog/orders?kept=1"));
+    expect(
+      screen.getByRole("searchbox", { name: "Search orders" }),
+    ).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("all");
+    expect(await screen.findByText("GG-90000")).toBeTruthy();
+  });
 });
