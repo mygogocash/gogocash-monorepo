@@ -1,0 +1,5 @@
+# A replay read before a lock goes before every helper that takes the lock or spends a proof
+
+- Lesson: When a keyed write replays its key before a lock, place that read before every step that can refuse first, not only before the main lock call. The withdrawal requests run the expired-reservation reconcile (which takes the same member lock, and answers 503 while a reservation awaits chain review) and, for MiniPay, spend a one-time re-auth proof before their own lock; the replay goes before both. Pin the order with a fixture that makes the early step refuse: an expired signature reservation on a chain the server does not know makes the reconcile answer 503 before it locks anything. On a lane whose replay goes on to pay out (the on-chain request finishes its chain record), answer only finished commands before the lock and leave the rest to the lock's refusals.
+- Why: A replay placed just before the main lock still lost to the reconcile's 503 and to the spent proof, so a retry of a request that holds money would have heard a refusal instead of its first answer. Finishing a chain record for a frozen or merged account would have paid it out.
+- Source: #5440

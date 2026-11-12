@@ -119,15 +119,19 @@ await session.withTransaction(async () => {
      wallet gets 403 "Your wallet is frozen. Contact support before
      withdrawing." (no code) and nothing is reserved or paid.
    - That lock refuses a merged account (409) and a frozen wallet (403)
-     before `work` runs. The three requests that take an `Idempotency-Key`
-     (`create`, `createManualWithdrawRequest`, `createBankTransfer`) read
-     it only inside `work`, after both refusals: item 1's forbidden order
-     (#5440, next to #5384). Copy them for the lock, not for the order. A
-     new keyed writer that pays money out takes that lock, frozen refusal
-     included, and reads its key twice: a lean read that replays (as
-     `planRow` does) before its first `runSerializedWithdraw` call (the
-     expired-reservation reconcile makes one too), and again inside `work`,
-     the read that decides (section 3). Never build a lock beside it.
+     before `work` runs. So the three requests that take an
+     `Idempotency-Key` (`create`, `createManualWithdrawRequest`,
+     `createBankTransfer`) read it twice (#5440): `findSpentWithdrawCommand`
+     replays a spent key before their first `runSerializedWithdraw` call
+     (the expired-reservation reconcile makes one too), on the member or
+     along its merge chain, and the read inside `work` still decides
+     (section 3). `create` answers only a finished command that early: one
+     still recording on chain goes on to the lock, because finishing it pays
+     out. A new keyed writer that pays money out copies them: it takes that
+     lock, frozen refusal included, and reads its key both times. Never
+     build a lock beside it. The signature reservation (`getSign`) keeps its
+     frozen refusal before its replay on purpose: its replay hands out a
+     spendable payout signature.
    - The classic approval (`PATCH /admin/update-request-withdraw`,
      `AdminService.updateRequestWithdraw`) is the exception. It locks with
      its own filter, `{ _id, wallet_frozen: { $ne: true } }`, which has no

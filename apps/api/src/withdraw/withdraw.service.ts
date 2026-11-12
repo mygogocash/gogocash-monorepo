@@ -171,6 +171,7 @@ import {
   Connection,
   isValidObjectId,
   Model,
+  type QueryFilter,
   Types,
 } from 'mongoose';
 import { InvolveService } from 'src/involve/involve.service';
@@ -225,7 +226,11 @@ import {
   isAccountDisabled,
   isWalletFrozen,
 } from 'src/admin/wallets/frozen-wallet-refusal';
-import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
+import {
+  NOT_MERGED,
+  mergedKeyOwners,
+  refuseIfMerged,
+} from 'src/user/merged-account-lock';
 import {
   REWARD_CONVERSION_OFFER_NAME,
   REWARD_REASON_MAX,
@@ -1252,6 +1257,9 @@ export class WithdrawService {
       (user as { market?: string }).market,
       await this.marketAvailability.getAvailability(),
     );
+    // #5440: this refusal stays before the replay below, unlike the
+    // withdrawal requests' replays: this one hands out a spendable payout
+    // signature, and a frozen wallet must not get one.
     if (user.wallet_frozen) {
       throw new ForbiddenException({
         message: 'Your wallet is frozen. Contact support before withdrawing.',
@@ -4057,6 +4065,53 @@ export class WithdrawService {
         }),
       )
       .digest('hex');
+    const refuseOtherEffect = (existingCommand: WithdrawDocument) => {
+      if (existingCommand.idempotency_effect_hash !== idempotencyEffectHash) {
+        throw new ConflictException(
+          'This Idempotency-Key is already bound to a different withdrawal.',
+        );
+      }
+    };
+    const completedResponse = (record: WithdrawDocument, reused: boolean) => ({
+      message: 'Withdraw request created',
+      data: record,
+      status: 'success',
+      reused,
+    });
+    // A command that failed, or that is recorded on chain, is finished: its
+    // retry answers without any more chain work.
+    const refuseFailedCommand = (record: WithdrawDocument) => {
+      if (
+        record.status === 'rejected' ||
+        record.chain_record_state === 'failed'
+      ) {
+        throw new HttpException(
+          {
+            message:
+              'This withdrawal command previously failed. Start a new withdrawal to retry.',
+          },
+          409,
+        );
+      }
+    };
+    const isRecordedCommand = (record: WithdrawDocument) =>
+      Boolean(record.tx_hash_record) ||
+      record.chain_record_state === 'recorded';
+    // #5440: a spent key whose command is finished answers before
+    // runSerializedWithdraw refuses a merged account or a frozen wallet, as
+    // its replay after the lock does. A command still recording on chain goes
+    // on to the lock: finishing its record pays out, which a merged account or
+    // a frozen wallet must not get.
+    const spentCommand = await this.findSpentWithdrawCommand(id, {
+      idempotency_key: idempotencyKey,
+    });
+    if (spentCommand) {
+      refuseOtherEffect(spentCommand);
+      refuseFailedCommand(spentCommand);
+      if (isRecordedCommand(spentCommand)) {
+        return completedResponse(spentCommand, true);
+      }
+    }
 
     // P1-TX + #41: reserve balance in a per-user serialized transaction BEFORE
     // any on-chain call. Two concurrent on-chain withdraw requests contend on
@@ -4078,13 +4133,7 @@ export class WithdrawService {
           .session(session)
           .exec();
         if (existingCommand) {
-          if (
-            existingCommand.idempotency_effect_hash !== idempotencyEffectHash
-          ) {
-            throw new ConflictException(
-              'This Idempotency-Key is already bound to a different withdrawal.',
-            );
-          }
+          refuseOtherEffect(existingCommand);
           return {
             record: existingCommand,
             autoRecordId: undefined,
@@ -4379,28 +4428,14 @@ export class WithdrawService {
     }
     const dt = reservation.record;
 
-    const completedResponse = (record: WithdrawDocument, reused: boolean) => ({
-      message: 'Withdraw request created',
-      data: record,
-      status: 'success',
-      reused,
-    });
     const processingResponse = (record: WithdrawDocument) => ({
       message: 'Withdraw request is still processing',
       data: record,
       status: 'processing',
       reused: true,
     });
-    if (dt.status === 'rejected' || dt.chain_record_state === 'failed') {
-      throw new HttpException(
-        {
-          message:
-            'This withdrawal command previously failed. Start a new withdrawal to retry.',
-        },
-        409,
-      );
-    }
-    if (dt.tx_hash_record || dt.chain_record_state === 'recorded') {
+    refuseFailedCommand(dt);
+    if (isRecordedCommand(dt)) {
       return completedResponse(dt, reservation.replayed);
     }
 
@@ -4956,6 +4991,23 @@ export class WithdrawService {
       (user as { market?: string }).market,
       await this.marketAvailability.getAvailability(),
     );
+    const refuseOtherEffect = (existingCommand: WithdrawDocument) => {
+      if (existingCommand.idempotency_effect_hash !== idempotencyEffectHash) {
+        throw new ConflictException(
+          'This Idempotency-Key is already bound to a different withdrawal.',
+        );
+      }
+    };
+    // #5440: a spent key answers before the reconcile and the proof below
+    // (a retry's proof was spent by its first send), and before
+    // runSerializedWithdraw refuses a merged account or a frozen wallet.
+    const spentCommand = await this.findSpentWithdrawCommand(userId, {
+      idempotency_key: idempotencyKey,
+    });
+    if (spentCommand) {
+      refuseOtherEffect(spentCommand);
+      return { success: true, data: spentCommand, reused: true };
+    }
     await this.reconcileExpiredSignatureReservations(userId);
     // #4661: a MiniPay sign-up is paid only to its MiniPay sign-in wallet,
     // unless the member just proved it is them. The proof is spent here,
@@ -4978,13 +5030,7 @@ export class WithdrawService {
             .session(session)
             .exec();
           if (existingCommand) {
-            if (
-              existingCommand.idempotency_effect_hash !== idempotencyEffectHash
-            ) {
-              throw new ConflictException(
-                'This Idempotency-Key is already bound to a different withdrawal.',
-              );
-            }
+            refuseOtherEffect(existingCommand);
             return { record: existingCommand, replayed: true };
           }
           if (!user.email || user.email.trim().length === 0) {
@@ -5750,6 +5796,36 @@ export class WithdrawService {
   }
 
   /**
+   * #5440: the withdrawal command a request's Idempotency-Key names, read
+   * before the request's first `runSerializedWithdraw` call (the
+   * expired-reservation reconcile makes one too). That lock refuses a merged
+   * account (409) and a frozen wallet (403) before its work reads the key, and
+   * a spent key must answer before every refusal (gogocash-money-write,
+   * section 2). The read inside the lock stays the one that decides a write;
+   * this one only answers a retry early.
+   *
+   * Hydrated, as the read inside the lock is, so a replay answered here is the
+   * same answer. When the member holds no such command, it also looks on each
+   * account of the member's merge chain (the pointers read raw): merge slice
+   * B2 moves a closed account's withdrawals to the kept account (#5384).
+   */
+  private async findSpentWithdrawCommand(
+    userId: string,
+    command: QueryFilter<Withdraw>,
+  ): Promise<WithdrawDocument | null> {
+    const memberId = new Types.ObjectId(userId);
+    const own = await this.withdrawModel
+      .findOne({ ...command, user_id: memberId })
+      .exec();
+    if (own) return own;
+    const owners = await mergedKeyOwners(this.userModel, memberId);
+    if (!owners || owners.length < 2) return null;
+    return this.withdrawModel
+      .findOne({ ...command, user_id: { $in: owners } })
+      .exec();
+  }
+
+  /**
    * Runs a withdraw balance-check + insert inside a per-user serialized Mongo
    * transaction (P1-TX). The $inc on the user doc is a pure serialization point:
    * two concurrent withdrawals for the same user contend on it, so the loser
@@ -5953,6 +6029,54 @@ export class WithdrawService {
         }),
       )
       .digest('hex');
+    // The command this request's key names, for the read before the lock and
+    // the one inside it (#5440): a supplied key by itself, and a legacy
+    // request by its effect, for 24 hours.
+    const keyedCommand = (): QueryFilter<Withdraw> =>
+      suppliedIdempotencyKey
+        ? { idempotency_key: suppliedIdempotencyKey }
+        : {
+            idempotency_key: /^legacy:/,
+            idempotency_effect_hash: idempotencyEffectHash,
+            // A released command (rejected, or returned by the bank #3113)
+            // holds no money, so a fresh request is not its retry.
+            status: { $nin: [...WITHDRAW_RELEASED_STATUSES] },
+            createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+          };
+    // #1351. The supplied-key lookup is unbounded by design (the unique index
+    // makes a second row with this key un-insertable, so the row must still be
+    // found), which means it can surface a command that has ALREADY been paid.
+    // Replaying that as a fresh success is what let a customer submit a
+    // withdrawal and receive nothing.
+    const refuseUnreplayable = (existingCommand: WithdrawDocument) => {
+      const decision = decideWithdrawCommandReplay({
+        storedEffectHash: existingCommand.idempotency_effect_hash,
+        incomingEffectHash: idempotencyEffectHash,
+        storedStatus: existingCommand.status,
+      });
+      if (decision.kind === 'conflict') {
+        throw new ConflictException({
+          statusCode: 409,
+          code: decision.code,
+          message: decision.message,
+        });
+      }
+    };
+    // #5440: a spent key answers before the reconcile below, and before
+    // runSerializedWithdraw refuses a merged account or a frozen wallet.
+    const spentCommand = await this.findSpentWithdrawCommand(
+      id,
+      keyedCommand(),
+    );
+    if (spentCommand) {
+      refuseUnreplayable(spentCommand);
+      return {
+        message: 'Withdraw request created',
+        data: spentCommand,
+        status: 'success',
+        reused: true,
+      };
+    }
     await this.reconcileExpiredSignatureReservations(id);
 
     // V-2 + P1-TX: balance gate, coupon eligibility, inventory, and writes all
@@ -5966,44 +6090,14 @@ export class WithdrawService {
     try {
       command = await this.runSerializedWithdraw(id, async (session) => {
         const existingCommand = await this.withdrawModel
-          .findOne(
-            suppliedIdempotencyKey
-              ? {
-                  user_id: new Types.ObjectId(user._id),
-                  idempotency_key: suppliedIdempotencyKey,
-                }
-              : {
-                  user_id: new Types.ObjectId(user._id),
-                  idempotency_key: /^legacy:/,
-                  idempotency_effect_hash: idempotencyEffectHash,
-                  // A released command (rejected, or returned by the bank
-                  // #3113) holds no money, so a fresh request is not its retry.
-                  status: { $nin: [...WITHDRAW_RELEASED_STATUSES] },
-                  createdAt: {
-                    $gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
-                  },
-                },
-          )
+          .findOne({
+            user_id: new Types.ObjectId(user._id),
+            ...keyedCommand(),
+          })
           .session(session)
           .exec();
         if (existingCommand) {
-          // #1351. The supplied-key lookup above is unbounded by design (the
-          // unique index makes a second row with this key un-insertable, so the
-          // row must still be found) — which means it can surface a command
-          // that has ALREADY been paid. Replaying that as a fresh success is
-          // what let a customer submit a withdrawal and receive nothing.
-          const decision = decideWithdrawCommandReplay({
-            storedEffectHash: existingCommand.idempotency_effect_hash,
-            incomingEffectHash: idempotencyEffectHash,
-            storedStatus: existingCommand.status,
-          });
-          if (decision.kind === 'conflict') {
-            throw new ConflictException({
-              statusCode: 409,
-              code: decision.code,
-              message: decision.message,
-            });
-          }
+          refuseUnreplayable(existingCommand);
           return {
             record: existingCommand,
             replayed: true,

@@ -103,7 +103,9 @@ export async function refuseIfMerged(
  * refuses the retry as merged, and that 409 invites a second grant to the
  * kept account. A keyed writer calls this when its lock with
  * {@link NOT_MERGED} matched nothing, and replays a spent key found on any of
- * the accounts returned before it refuses as merged.
+ * the accounts returned before it refuses as merged. The withdrawal requests
+ * call it before their lock instead, when the member holds no command under
+ * the key (#5440).
  *
  * Returns null when the member does not exist or holds no merge pointer: the
  * caller answers as it did before (its own "not found"). Otherwise the
