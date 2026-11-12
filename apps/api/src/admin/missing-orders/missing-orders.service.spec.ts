@@ -333,6 +333,35 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     expect(result.data[0]?.merchantName).toBe('OPPO');
   });
 
+  it('given a date range > then the filter it sends survives connection sanitizeFilter (#6198)', async () => {
+    const model = makeModel();
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+    );
+
+    await service.findAll({
+      page: '1',
+      limit: '20',
+      from: '2026-07-01',
+      to: '2026-07-31',
+    } as never);
+
+    // The production connection sanitizes filters; an untrusted range would
+    // be cast as a literal value and fail with "Cast to date failed".
+    const sanitized = new Mongoose();
+    sanitized.set('sanitizeFilter', true);
+    const query = sanitized
+      .model('MissingOrderSanitizeProbe', MissionOrderSchema.clone())
+      .find(model.find.mock.calls[0][0] as Record<string, unknown>);
+    (query as unknown as { _castConditions(): void })._castConditions();
+    expect(query.error()?.message).toBeUndefined();
+    expect(query.getFilter().createdAt).toEqual({
+      $gte: new Date('2026-07-01T00:00:00.000Z'),
+      $lte: new Date('2026-07-31T23:59:59.999Z'),
+    });
+  });
+
   it('applies the Admin date range and escaped search to canonical fields', async () => {
     const model = makeModel();
     const service = new MissingOrdersService(

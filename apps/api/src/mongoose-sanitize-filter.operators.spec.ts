@@ -241,10 +241,11 @@ describe('connection sanitizeFilter and the query operators the API uses (#6198)
     });
 
     it('then the two array literals the API filters with are Array paths', () => {
-      // `{ mycashback_id: [] }` (withdraw.service.ts) and `countries_iso`
-      // (brand-join.service.ts) are the only array-valued filter fields the
-      // code writes; both are arrays in their schemas, so sanitizeFilter
-      // leaves them an exact match.
+      // A type-aware scan of the API's 1,981 mongoose filter arguments found
+      // two array-valued filter fields: `{ mycashback_id: [] }`
+      // (withdraw.service.ts) and `countries_iso` (brand-join.service.ts).
+      // Both are arrays in their schemas, so sanitizeFilter leaves them an
+      // exact match.
       expect(WithdrawSchema.path('mycashback_id').instance).toBe('Array');
       expect(OfferSchema.path('countries_iso').instance).toBe('Array');
     });

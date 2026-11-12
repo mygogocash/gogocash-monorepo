@@ -26,9 +26,7 @@ export const PROBE_SCHEMA_DEFINITION = {
   quantity: Number,
 } as const;
 
-const PROBE_OWNER = new mongoose.Types.ObjectId(
-  '6720b5c2a1b2c3d4e5f60718',
-);
+const PROBE_OWNER = new mongoose.Types.ObjectId('6720b5c2a1b2c3d4e5f60718');
 const PROBE_AT = new Date('2026-11-12T03:00:00.000Z');
 const DAY_START = new Date('2026-11-11T17:00:00.000Z');
 const DAY_END = new Date('2026-11-12T16:59:59.999Z');

@@ -14,6 +14,7 @@ import {
   mongoCaseInsensitiveRegex,
   mongoFilter,
   requireOneOf,
+  trustMongoOperators,
 } from 'src/common/mongo-query';
 import type { MissingOrderTrackedConversion } from '@gogocash/contracts';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
@@ -553,7 +554,9 @@ export class MissingOrdersService {
         }
         submittedAt[operator] = date;
       }
-      filter.createdAt = submittedAt;
+      // #6198: the range is built from validated dates, and the connection
+      // sanitizes filters, so it must be trusted or the query fails.
+      filter.createdAt = trustMongoOperators(submittedAt);
     }
 
     const classifying = stage === 'paid' || stage === 'approved';
