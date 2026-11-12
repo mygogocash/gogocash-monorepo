@@ -71,7 +71,7 @@ import {
   pagerNav,
   pagerRange,
 } from "@/redesign/testing/pagerControls";
-import { address, startAt } from "../testing/addressHistory";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import ContestedPage from "./ContestedPage";
 import {
   A01,
@@ -199,6 +199,16 @@ function renderPage() {
       </QueryClientProvider>,
     ),
   };
+}
+
+/** The page draws again with the list's new answer, as when a re-read lands. */
+function redraw(view: ReturnType<typeof renderPage>, next: ListAnswer) {
+  answer(next);
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <ContestedPage />
+    </QueryClientProvider>,
+  );
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -1434,14 +1444,77 @@ describe("MyCashback contested keeps its view in the address (#5707)", () => {
     const view = renderPage();
     expect(address()).toBe(`${PATH}?size=10&open=${missing}&kept=1`);
     expect(screen.queryByRole("dialog")).toBeNull();
-    answer({ data: BOARD_LIST });
-    view.rerender(
-      <QueryClientProvider client={view.client}>
-        <ContestedPage />
-      </QueryClientProvider>,
-    );
+    redraw(view, { data: BOARD_LIST });
     expect(address()).toBe(`${PATH}?size=10&kept=1`);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a page past the end steps back to the last page, keeping Show and any other key", () => {
+    startAt(`${PATH}?page=9&size=10&kept=1`);
+    answer({ data: thirty() });
+    renderPage();
+    expect(address()).toBe(`${PATH}?page=3&size=10&kept=1`);
+    expect(pagerRange(pagerNav("MyCashback accounts pages"))).toBe(
+      "Showing 21 to 30 of 30 results",
+    );
+  });
+
+  /** The list as a re-read returns it once the account has been linked away. */
+  const without = (accountId: string): AdminV2StrandedAccountsResponse => ({
+    ...BOARD_LIST,
+    rows: BOARD_LIST.rows.filter((row) => row.account_id !== accountId),
+  });
+  const popUp = () =>
+    screen.getByRole("dialog", { name: "Who owns this account" });
+  const REFUSED =
+    "Not linked: This member got a MyCashback link while you were deciding. Nothing was written.";
+
+  it.each([
+    ["clicked", PATH],
+    ["deep-linked", `${PATH}?open=${A01}`],
+  ])(
+    "a re-read that drops the account keeps its %s pop-up and the server's words",
+    async (how, start) => {
+      startAt(start);
+      const user = userEvent.setup();
+      h.link.mockResolvedValueOnce({
+        linked: false,
+        refusal: "user_gained_link",
+        operation_status: "refused",
+        idempotency_key: "key-0001-aaaaaaaaaaaa",
+        replayed: false,
+      });
+      const refetch = answer({ data: BOARD_LIST });
+      const view = renderPage();
+      const dialog =
+        how === "clicked" ? await openAccount(user, "4410023187") : popUp();
+      await openConfirm(user, dialog, B1);
+      await confirmWith(user, dialog);
+      expect(await within(dialog).findByText(REFUSED)).toBeInTheDocument();
+      expect(refetch).toHaveBeenCalledTimes(1);
+      redraw(view, { data: without(A01) });
+      expect(popUp()).toBeInTheDocument();
+      expect(within(dialog).getByText(REFUSED)).toBeInTheDocument();
+      expect(address()).toBe(`${PATH}?open=${A01}`);
+    },
+  );
+
+  it("a row picked while the address is still landing stays open when the list drops it", async () => {
+    lagAddress();
+    answer({ data: BOARD_LIST });
+    const view = renderPage();
+    // fireEvent, not user.click: that would flush the router's lag first.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "See who claims it, account 4410023187",
+      }),
+    );
+    expect(popUp()).toBeInTheDocument();
+    redraw(view, { data: without(A01) });
+    expect(popUp()).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(popUp()).toBeInTheDocument();
+    expect(address()).toBe(`${PATH}?open=${A01}`);
   });
 
   it("a search stays out of the address", () => {

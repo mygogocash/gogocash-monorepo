@@ -127,33 +127,39 @@ export default function ContestedPage() {
     () => largestBalanceFirst(results.data?.rows ?? []),
     [results.data],
   );
-  // The picked row belongs to the pop-up it opened. Forget it only when the
-  // address names another account or none: the click renders once before its
-  // address lands.
-  const [picked, setPicked] = useState<AdminV2StrandedAccount | null>(null);
+  // The pop-up's row is pinned while the address names it: a re-read can take
+  // the account off the list while the pop-up shows the server's words. A
+  // click renders once before its address lands, so the pinned row also
+  // stands in while `openId` is still the previous one. A deep link's row is
+  // pinned the first time the list has it. The address naming another
+  // account or none forgets it, or Forward would draw it as it was.
+  const [pinned, setPinned] = useState<AdminV2StrandedAccount | null>(null);
   const [shownOpenId, setShownOpenId] = useState(openId);
   if (openId !== shownOpenId) {
     setShownOpenId(openId);
-    if (picked !== null && picked.account_id !== openId) setPicked(null);
+    if (pinned !== null && pinned.account_id !== openId) setPinned(null);
   }
-  // The pop-up needs the list row. While the click's address has not landed,
-  // `openId` is still the previous one, so the picked row stands in for that
-  // one render. A search hit counts too: the loaded list can be truncated.
+  // A search hit counts too: the loaded list can be truncated.
   const fromList =
     openId === null
       ? null
       : (sorted.find((row) => row.account_id === openId) ??
         found.find((row) => row.account_id === openId) ??
         null);
-  const openAccount =
-    fromList ?? (openId === null && picked !== null ? picked : null);
+  if (fromList !== null && pinned === null) setPinned(fromList);
+  const pinnedHere =
+    pinned !== null && (openId === null || pinned.account_id === openId);
+  const openAccount = fromList ?? (pinnedHere ? pinned : null);
   // The list has answered. A disabled search is pending too, so that does
   // not count as still coming. A bad `open` leaves through `useAddressView`.
   const listAnswered = !query.isPending && !query.isError && list != null;
   const searchStillComing =
     search !== null && !results.isError && results.data == null;
   const missingOpen =
-    listAnswered && openId !== null && fromList === null && !searchStillComing
+    listAnswered &&
+    openId !== null &&
+    openAccount === null &&
+    !searchStillComing
       ? openId
       : null;
   const listPages = Math.max(1, Math.ceil(sorted.length / pageSize));
@@ -164,16 +170,17 @@ export default function ContestedPage() {
     if (Object.keys(patch).length > 0) replace(patch);
   }, [address.params, replace]);
 
+  // A page past the end steps back to the last page the list draws.
   useEffect(() => {
-    if (pagePastEnd) replace({ page: null });
+    if (pagePastEnd) replace(contestedPagePatch(listPages));
     else if (missingOpen !== null) dropRecord(missingOpen);
-  }, [pagePastEnd, missingOpen, replace, dropRecord]);
+  }, [pagePastEnd, listPages, missingOpen, replace, dropRecord]);
 
   function open(row: AdminV2StrandedAccount) {
     // The pop-up is modal: while it is open no other account can replace it.
     if (openAccount !== null) return;
     setDone(null);
-    setPicked(row);
+    setPinned(row);
     openRecord(row.account_id);
   }
 
