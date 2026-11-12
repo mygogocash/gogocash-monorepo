@@ -75,7 +75,7 @@ import type { QuestGuideTask } from "@mobile/screens/guide/quest/questGuideModel
 
 const STATUS_PATH = "/ads/rewarded/status";
 const PERMIT_PATH = "/ads/rewarded/permit";
-const QUEST_CARD = /^Watch ads, get points/;
+const QUEST_CARD = /^Watch ads, get bonus coins/;
 const FUNNEL_KEYS = new Set(["placement", "source_section", "remaining_today", "daily_cap", "show_outcome", "outcome"]);
 
 function withProviders(child: ReturnType<typeof createElement>) {
