@@ -18,7 +18,10 @@ export type UntrustedOperatorSite = {
   readonly file: string;
   readonly line: number;
   readonly kind:
-    'operator-object' | 'refused-operator' | 'dynamic-operator-key';
+    | 'operator-object'
+    | 'refused-operator'
+    | 'dynamic-operator-key'
+    | 'ignored-trust';
   /** The object or write, whitespace collapsed, at most 100 characters. */
   readonly snippet: string;
 };
@@ -87,6 +90,48 @@ const DYNAMIC_KEY_OPERATORS = new Set([
   '$mod',
 ]);
 const TRUST_CALLS = new Set(['trusted', 'trustMongoOperators']);
+/**
+ * Query and document method names. A local function with one of these names
+ * is never read as a trusting helper, or it would vouch for every
+ * `model.<name>(filter)` call in the API.
+ */
+const QUERY_METHOD_NAMES = new Set([
+  'find',
+  'findOne',
+  'findById',
+  'findOneAndUpdate',
+  'findOneAndDelete',
+  'findOneAndReplace',
+  'findByIdAndUpdate',
+  'findByIdAndDelete',
+  'countDocuments',
+  'estimatedDocumentCount',
+  'exists',
+  'distinct',
+  'updateOne',
+  'updateMany',
+  'deleteOne',
+  'deleteMany',
+  'replaceOne',
+  'aggregate',
+  'bulkWrite',
+  'insertOne',
+  'insertMany',
+  'where',
+  'populate',
+  'watch',
+  'create',
+  'save',
+  'lean',
+  'exec',
+  'select',
+  'sort',
+  'limit',
+  'skip',
+  'session',
+  'setOptions',
+  'cursor',
+]);
 const AGGREGATE_CALLS = new Set(['aggregate', 'watch']);
 const INDEX_CALLS = new Set(['index', 'createIndex']);
 const TRANSPARENT = new Set([
@@ -126,7 +171,13 @@ function keyName(key: unknown): string | null {
   if (key.type === 'Identifier' || key.type === 'StringLiteral') {
     return typeof key.value === 'string' ? key.value : null;
   }
-  if (key.type === 'Computed') return keyName(key.expression);
+  if (key.type === 'Computed') {
+    // `{ [op]: v }`: the key is whatever `op` holds, not the name `op`.
+    const expression = key.expression as AstNode | undefined;
+    return isNode(expression) && expression.type === 'StringLiteral'
+      ? (expression.value as string)
+      : null;
+  }
   return null;
 }
 
@@ -155,6 +206,67 @@ function isTrustCall(node: unknown): boolean {
   );
 }
 
+/**
+ * How mongoose reads the value a trust call marks. It honours the mark only
+ * on a filter value: an object whose own keys are all operators, or an array
+ * under `$and` / `$or` / `$nor`. On an object with a field key or a logical
+ * key (a root filter, an `$or` clause, a mixed object) the mark protects
+ * nothing, and `trustMongoOperators` strips it.
+ */
+type TrustShape = 'operators' | 'array' | 'fields' | 'unknown';
+
+function trustShape(value: unknown): TrustShape {
+  const v = unwrap(value);
+  if (!isNode(v)) return 'unknown';
+  if (v.type === 'ArrayExpression') return 'array';
+  if (v.type === 'ConditionalExpression') {
+    const a = trustShape(v.consequent);
+    const b = trustShape(v.alternate);
+    if (a === 'fields' || b === 'fields') return 'fields';
+    return a === 'operators' && b === 'operators' ? 'operators' : 'unknown';
+  }
+  if (v.type !== 'ObjectExpression') return 'unknown';
+  let known = true;
+  for (const p of (v.properties as AstNode[]) ?? []) {
+    if (p.type === 'SpreadElement') {
+      const inner = trustShape(p.arguments);
+      if (inner === 'fields') return 'fields';
+      if (inner !== 'operators') known = false;
+      continue;
+    }
+    // Shorthand `{ $set }` is an Identifier entry; other entries have a key.
+    const k = p.type === 'Identifier' ? (p.value as string) : keyName(p.key);
+    if (k === null) {
+      known = false;
+      continue;
+    }
+    if (!k.startsWith('$') || LOGICAL_OPERATORS.has(k)) return 'fields';
+  }
+  return known ? 'operators' : 'unknown';
+}
+
+function trustArgument(call: AstNode): unknown {
+  const first = ((call.arguments as AstNode[]) ?? [])[0];
+  return first?.expression;
+}
+
+/** Identifiers whose own value a trust call marks (not as a field of something else). */
+function trustedIdentifiers(value: unknown, out: Set<string>): Set<string> {
+  const v = unwrap(value);
+  if (!isNode(v)) return out;
+  if (v.type === 'Identifier') out.add(v.value as string);
+  if (v.type === 'ConditionalExpression') {
+    trustedIdentifiers(v.consequent, out);
+    trustedIdentifiers(v.alternate, out);
+  }
+  if (v.type === 'ObjectExpression' && trustShape(v) !== 'fields') {
+    for (const p of (v.properties as AstNode[]) ?? []) {
+      if (p.type === 'SpreadElement') trustedIdentifiers(p.arguments, out);
+    }
+  }
+  return out;
+}
+
 /** Children in source order, skipping spans and type-only subtrees. */
 function children(node: AstNode): Array<[string, AstNode]> {
   const out: Array<[string, AstNode]> = [];
@@ -181,14 +293,6 @@ function walk(
     path.pop();
   };
   go(root, 'root');
-}
-
-function identifiersIn(node: AstNode, name: string): boolean {
-  let found = false;
-  walk(node, (n) => {
-    if (!found && n.type === 'Identifier' && n.value === name) found = true;
-  });
-  return found;
 }
 
 type FunctionFacts = { trustedParams: Set<number>; returnsTrusted: boolean };
@@ -239,7 +343,7 @@ function collectFunctionFacts(
     walk(ast, (node, path) => {
       if (!FUNCTION_TYPES.has(node.type ?? '')) return;
       const name = functionName(node, path[path.length - 2]);
-      if (!name) return;
+      if (!name || QUERY_METHOD_NAMES.has(name)) return;
       const { params, body } = functionParts(node);
       if (!body) return;
       const trustedParams = new Set<number>();
@@ -250,8 +354,9 @@ function collectFunctionFacts(
           n.type === 'CallExpression' &&
           TRUST_CALLS.has(calleeName(n) ?? '')
         ) {
+          const marked = trustedIdentifiers(trustArgument(n), new Set());
           params.forEach((param, index) => {
-            if (param && identifiersIn(n, param)) trustedParams.add(index);
+            if (param && marked.has(param)) trustedParams.add(index);
           });
         }
         const nested = inner.some(
@@ -262,7 +367,12 @@ function collectFunctionFacts(
       // A concise arrow body is the returned value itself.
       if (!Array.isArray(body.stmts)) returns.push(body);
       const returnsTrusted =
-        returns.length > 0 && returns.every((r) => isTrustCall(r));
+        returns.length > 0 &&
+        returns.every(
+          (r) =>
+            isTrustCall(r) &&
+            trustShape(trustArgument(unwrap(r) as AstNode)) !== 'fields',
+        );
       const previous = facts.get(name);
       if (!previous) {
         facts.set(name, { trustedParams, returnsTrusted });
@@ -303,6 +413,13 @@ class FileScan {
 
   run(): void {
     walk(this.ast, (node, path) => {
+      if (
+        node.type === 'CallExpression' &&
+        TRUST_CALLS.has(calleeName(node) ?? '') &&
+        trustShape(trustArgument(node)) === 'fields'
+      ) {
+        this.report(node, 'ignored-trust');
+      }
       if (node.type === 'ObjectExpression') this.checkObject(node, path);
       if (FUNCTION_TYPES.has(node.type ?? '')) this.checkDynamicKeys(node);
     });
@@ -340,7 +457,12 @@ class FileScan {
     props.forEach((p, i) => {
       const k = keys[i];
       if (k === null || !REFUSED_OPERATORS.has(k)) return;
-      if (isTrustCall(p.value)) return;
+      const value = unwrap(p.value);
+      if (
+        isTrustCall(value) &&
+        trustShape(trustArgument(value as AstNode)) !== 'fields'
+      )
+        return;
       if (this.filterVerdict(path) === 'unresolved')
         this.report(p, 'refused-operator');
     });
@@ -386,12 +508,12 @@ class FileScan {
       }
       if (n.type === 'CallExpression' && path[i + 1]?.via === 'arguments') {
         const name = calleeName(n) ?? '';
-        if (
-          TRUST_CALLS.has(name) ||
-          AGGREGATE_CALLS.has(name) ||
-          INDEX_CALLS.has(name)
-        )
+        if (TRUST_CALLS.has(name)) {
+          if (this.trustProtects(path, i)) return true;
+          // Otherwise mongoose ignores this mark: keep looking further up.
+        } else if (AGGREGATE_CALLS.has(name) || INDEX_CALLS.has(name)) {
           return true;
+        }
         const facts = this.facts.get(name);
         if (facts) {
           const args = (n.arguments as AstNode[]) ?? [];
@@ -402,6 +524,38 @@ class FileScan {
       if (FUNCTION_TYPES.has(n.type ?? '')) return false;
     }
     return false;
+  }
+
+  /** The trust call at `path[i]` protects its value only in the shapes mongoose reads. */
+  private trustProtects(path: readonly Step[], i: number): boolean {
+    // The marked value on the way down to the node being checked: through
+    // wrappers and the branch of a conditional that leads there.
+    let j = i + 2;
+    while (j < path.length) {
+      const n = path[j].node;
+      const next = path[j + 1];
+      if (TRANSPARENT.has(n.type ?? '')) {
+        j += 1;
+        continue;
+      }
+      if (n.type === 'ConditionalExpression' && next && next.via !== 'test') {
+        j += 1;
+        continue;
+      }
+      break;
+    }
+    const marked = path[j]?.node;
+    if (!marked) return false;
+    if (marked.type === 'ObjectExpression')
+      return trustShape(marked) !== 'fields';
+    if (marked.type !== 'ArrayExpression') return false;
+    const up = this.climb(path, i);
+    return (
+      up >= 0 &&
+      path[up].node.type === 'KeyValueProperty' &&
+      path[up + 1]?.via === 'value' &&
+      LOGICAL_OPERATORS.has(keyName(path[up].node.key) ?? '')
+    );
   }
 
   private underRefusedOperator(path: readonly Step[], from: number): boolean {
@@ -424,7 +578,12 @@ class FileScan {
     for (const p of (node.properties as AstNode[]) ?? []) {
       if (p.type !== 'SpreadElement') continue;
       const arg = unwrap(p.arguments);
-      if (isTrustCall(arg)) return 'safe';
+      if (
+        isTrustCall(arg) &&
+        trustShape(trustArgument(arg as AstNode)) !== 'fields'
+      ) {
+        return 'safe';
+      }
       if (
         isNode(arg) &&
         arg.type === 'CallExpression' &&
@@ -520,6 +679,16 @@ class FileScan {
       if (holder?.type === 'MemberExpression' && path[up + 1]?.via === 'object')
         return;
       uses += 1;
+      // `trusted(v)` marks the object `v` holds: it counts only when that
+      // object is one mongoose reads the mark on.
+      if (
+        holder?.type === 'CallExpression' &&
+        path[up + 1]?.via === 'arguments' &&
+        TRUST_CALLS.has(calleeName(holder) ?? '')
+      ) {
+        if (trustShape(declarator.init) === 'fields') unsafe += 1;
+        return;
+      }
       if (!this.ancestorMakesSafe(path, up)) unsafe += 1;
     });
     return uses > 0 && unsafe === 0 ? 'safe' : 'unresolved';
@@ -555,7 +724,15 @@ class FileScan {
           const prop = left.property as AstNode;
           const obj = unwrap(left.object) as AstNode;
           if (isNode(prop) && isNode(obj) && obj.type === 'Identifier') {
-            if (prop.type === 'Computed') {
+            const literal = prop.type === 'Computed' ? keyName(prop) : null;
+            if (literal !== null && QUERY_OPERATORS.has(literal)) {
+              // `range['$gte'] = v` is the dot write in another spelling.
+              writes.push({
+                node,
+                target: obj.value as string,
+                computed: false,
+              });
+            } else if (prop.type === 'Computed') {
               const inner = unwrap(prop.expression) as AstNode;
               if (!(
                 isNode(inner) &&
@@ -585,9 +762,7 @@ class FileScan {
         node.type === 'CallExpression' &&
         TRUST_CALLS.has(calleeName(node) ?? '')
       ) {
-        walk(node, (n) => {
-          if (n.type === 'Identifier') trustedNames.add(n.value as string);
-        });
+        trustedIdentifiers(trustArgument(node), trustedNames);
       }
     });
     for (const write of writes) {

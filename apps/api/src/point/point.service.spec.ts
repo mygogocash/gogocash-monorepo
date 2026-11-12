@@ -6,12 +6,12 @@ import {
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import { Model, Mongoose, Types } from 'mongoose';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { PointService } from './point.service';
 import { User } from 'src/user/schemas/user.schema';
-import { Point } from './schemas/point.schema';
+import { Point, PointSchema } from './schemas/point.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -7081,5 +7081,24 @@ describe('PointService.netPointsForAction', () => {
     // from holding up the whole status.
     expect(find.mock.calls[0][1]).toEqual({ _id: 0, point: 1, type: 1 });
     expect(find.mock.calls[0][2]).toEqual({ maxTimeMS: 2_000 });
+  });
+
+  it('given connection sanitizeFilter > then the filter it sends still reads add and remove rows (#6198)', async () => {
+    const userId = new Types.ObjectId().toHexString();
+    const find = jest.fn().mockReturnValue(makeQuery([]));
+    const service = buildPointService({ find });
+
+    await service.netPointsForAction(userId, 'ad_reward');
+
+    // The production connection sanitizes filters; an untrusted `$in` would be
+    // cast as a literal `type` value and fail with "Cast to string failed".
+    const sanitized = new Mongoose();
+    sanitized.set('sanitizeFilter', true);
+    const query = sanitized
+      .model('NetPointsSanitizeProbe', PointSchema.clone())
+      .find(find.mock.calls[0][0] as Record<string, unknown>);
+    (query as unknown as { _castConditions(): void })._castConditions();
+    expect(query.error()?.message).toBeUndefined();
+    expect(query.getFilter().type).toEqual({ $in: ['add', 'remove'] });
   });
 });

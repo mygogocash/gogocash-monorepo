@@ -544,7 +544,8 @@ export class PointService {
         {
           user_id: new Types.ObjectId(userId),
           action,
-          type: { $in: ['add', 'remove'] },
+          // #6198: the connection sanitizes filters, so the operator is trusted.
+          type: mongoose.trusted({ $in: ['add', 'remove'] }),
         },
         { _id: 0, point: 1, type: 1 },
         // A display read: bounded, so a slow ledger cannot hold up its caller.
