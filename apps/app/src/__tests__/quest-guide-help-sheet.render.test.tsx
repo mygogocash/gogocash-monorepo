@@ -172,7 +172,7 @@ describe("Quest: two tabs and a ? button that opens How to earn points (founder,
     expect(sheet.getByText("1 Baht")).toBeTruthy();
     expect(sheet.getByText("= 1 Point")).toBeTruthy();
     expect(sheet.getByTestId("guide-quest-timeline")).toBeTruthy();
-    for (const way of ["Shop through GoGoCash", "Shop a listed brand for the first time", "Watch ads", "Invite friends", "Finish in the top 10 to win cash"]) {
+    for (const way of ["Shop through GoGoCash", "Shop a listed brand for the first time", "Invite friends", "Finish in the top 10 to win cash"]) {
       expect(sheet.getByText(way)).toBeTruthy();
     }
     expect(sheet.getByText("How points add up")).toBeTruthy();

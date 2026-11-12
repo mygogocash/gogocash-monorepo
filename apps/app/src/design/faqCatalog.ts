@@ -1,3 +1,6 @@
+import { Platform } from "react-native";
+
+import { membershipDeletionFaqAnswer } from "@mobile/account/storeBillingCopy";
 import type { CustomerFaqItem } from "@mobile/components/CustomerFaqAccordion";
 import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
 import { webMissingOrdersPage, webReferralPage } from "@mobile/design/webDesignParity";
@@ -42,8 +45,11 @@ export const MEMBERSHIP_FAQ_ITEMS: readonly CustomerFaqItem[] = [
     question: "When do member benefits start?",
   },
   {
-    answer:
-      "No. Deleting your GoGoCash account does not cancel App Store, Google Play, or web subscription billing. Manage or cancel the subscription first.",
+    // iOS never names Google Play (App Review 2.3.10, #5116). Read on use, not
+    // at load: some tests set up their Platform mock after this module loads.
+    get answer() {
+      return membershipDeletionFaqAnswer(Platform.OS);
+    },
     question: "Does account deletion cancel my subscription?",
   },
 ] as const;

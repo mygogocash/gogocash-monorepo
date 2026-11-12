@@ -43,6 +43,60 @@ describe("rewardedAdsApi", () => {
     expect(get).toHaveBeenCalledWith(REWARDED_ADS_STATUS_PATH);
   });
 
+  it("reads what one ad pays and the member's ad points so far", async () => {
+    const get = vi.fn(async () => ({
+      remainingToday: 4,
+      lastGrantAt: null,
+      dailyCap: 5,
+      pointsPerAd: 10,
+      earnedPoints: 30,
+    }));
+    const api = createRewardedAdsApi({ get } as unknown as RewardedAdsBaseClient);
+    await expect(api.getStatus()).resolves.toEqual({
+      remainingToday: 4,
+      lastGrantAt: null,
+      dailyCap: 5,
+      pointsPerAd: 10,
+      earnedPoints: 30,
+    });
+  });
+
+  it("drops a malformed or missing amount or total, never as an error", async () => {
+    for (const [pointsPerAd, earnedPoints] of [
+      [0, -1],
+      [1.5, 2.5],
+      ["10", "30"],
+      [null, null],
+      [Number.NaN, Number.POSITIVE_INFINITY],
+    ]) {
+      const get = vi.fn(async () => ({
+        remainingToday: 4,
+        lastGrantAt: null,
+        dailyCap: 5,
+        pointsPerAd,
+        earnedPoints,
+      }));
+      const api = createRewardedAdsApi({ get } as unknown as RewardedAdsBaseClient);
+      await expect(api.getStatus()).resolves.toEqual({
+        remainingToday: 4,
+        lastGrantAt: null,
+        dailyCap: 5,
+      });
+    }
+  });
+
+  it("keeps a total of zero (a member who has not watched yet)", async () => {
+    const get = vi.fn(async () => ({
+      remainingToday: 5,
+      lastGrantAt: null,
+      dailyCap: 5,
+      pointsPerAd: 10,
+      earnedPoints: 0,
+    }));
+    const api = createRewardedAdsApi({ get } as unknown as RewardedAdsBaseClient);
+    await expect(api.getStatus()).resolves.toMatchObject({ earnedPoints: 0 });
+  });
+
   it("names the reward to double in a double_reward permit", async () => {
     const post = vi.fn(async () => ({
       permitId: "permit-2",
