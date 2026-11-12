@@ -7,10 +7,13 @@ support. This runbook is support's written path for that case. The kill-switch
 runbook requires it before `ADD_SIGN_IN_STEP_UP_ENABLED` goes on
 (`knowledge/delivery/kill-switches.md`).
 
-**Status: written, not yet safe to use.** Step 3 depends on three code changes
-(see "Before the switch goes on"). Until they ship, keep
+**Status: not ready. Do not use any step of this runbook yet, for any member.**
+It waits on every code change in "Before the switch goes on". Engineering
+removes this line once they have all shipped. Until then, keep
 `ADD_SIGN_IN_STEP_UP_ENABLED` and `PHONE_ADD_STEP_UP_ENABLED` off. With both
-off, no member gets `SUPPORT_REQUIRED`.
+off, the app never sends a member to support for this. If a member asks you to
+add an email so that they can add a sign-in method, a phone or another payout
+wallet, change nothing and escalate to engineering.
 
 ## What this check can and cannot prove
 
@@ -23,8 +26,10 @@ cannot tell that person apart from the member:
   before the switch a Profile link needed no proof.
 
 So step 1 only turns away strangers who do not hold the app. The account is
-protected by the 7-day wait after step 3 and by the record of who made the
-change. That is why the code changes below must come first.
+protected only by what the code changes below add: a 7-day wait before an email
+an admin adds can sign in or prove anything, a notice to the member on a
+channel they already had, and a record of who made the change. That is why
+those changes must come first.
 
 ## When a member gets it
 
@@ -92,9 +97,9 @@ Stop, and change nothing, when any of these is true:
 - someone asks for the member (a friend, a family member, a "shop");
 - the member asks for an email change and a withdrawal close together, or
   pushes for speed;
-- the member does not recognise a linked login on their record, or a sign-in in
-  **Login and tracking history**. That history has data only while
-  `MEMBER_SIGN_IN_LOG_ENABLED=1`, so an empty one proves nothing.
+- the member does not recognise a sign-in in **Login and tracking history**.
+  That history has data only while `MEMBER_SIGN_IN_LOG_ENABLED=1`, so an empty
+  one proves nothing.
 
 Then use template 3 below. Write in the case log that you stopped, and why.
 
@@ -104,13 +109,16 @@ Then use template 3 below. Write in the case log that you stopped, and why.
 | --- | --- |
 | They signed up with LINE and are using the website | Ask them to confirm with LINE in the GoGoCash phone app. Change nothing. |
 | They linked an email or a password from Profile in the last 7 days. Every email-change request that reaches support is this case. | Change nothing. The link counts 7 days after it was made. Admin does not show that date, so ask them to try again 7 days after the day they linked it. |
-| They have no verified email | An approver adds one by hand (step 3). Once code change 1 ships, it counts 7 days after the save. |
+| They have no verified email | An approver adds one by hand (step 3). Once code changes 1 and 4 ship, it can prove and sign in 7 days after the save. |
 | They lost access to their email, or the account already holds the address but unverified | This is outside this runbook. Escalate to engineering. Step 3 cannot verify an address that the account already holds. |
 | They sign in with MiniPay where MiniPay is off | Use the "no verified email" row. |
 
-An admin cannot add a phone number or link a sign-in method for the member.
-Admin cannot send SMS codes. Once the added email counts, the member adds the
-phone or the link themselves.
+An admin cannot add a phone number, or link Google, Facebook, LINE, Telegram or
+a wallet, for the member, and admin cannot send SMS codes. Once the added email
+counts, the member adds the phone or the link themselves. Until code change 4
+ships, the email an approver saves is itself a way to sign in. Admin does not
+show how a member signs in (code change 5), so the LINE and MiniPay rows rest
+on what the member says.
 
 ## Step 3: add an email by hand (approver)
 
@@ -125,9 +133,9 @@ contacts can take over the account.
 2. Enter the email, then send the code. The code lasts 10 minutes and allows 5
    wrong tries. Each IP address can send 5 codes and check 10 codes a minute.
 3. The member reads the code back to you in the chat. The code works once, for
-   this member and this address, and it cannot sign anyone in. Do this step
-   only after code change 3. Until then, the code arrives in the generic
-   sign-in email, which tells the member never to share it with GoGoCash staff.
+   this member and this address, and it cannot sign anyone in. Until code
+   change 3 ships, the code arrives in the generic sign-in email, which tells
+   the member never to share it with GoGoCash staff.
 4. Press **Verify**, then save within 30 minutes. If you save without Verify,
    the email is dropped.
 5. Record the change (see "Rules").
@@ -141,11 +149,15 @@ What the save does:
 
 ## Before the switch goes on: code changes
 
-1. **An email an admin adds waits 7 days, like a Profile link.** Today
-   `updateWithdrawUser` (`apps/api/src/withdraw/user-contact-otp.service.ts`)
-   sets the email as verified without `email_linked_at`, so the email counts as
-   a proof at once. Someone holding the app could pass step 1 and use that email
-   right away to link their own Google login.
+1. **An email an admin adds waits 7 days as a proof, like a Profile link, and
+   the member is told at once.** Today `updateWithdrawUser`
+   (`apps/api/src/withdraw/user-contact-otp.service.ts`) sets the email as
+   verified without `email_linked_at`, so the email counts as a proof at once.
+   Someone holding the app could pass step 1 and use that email right away to
+   link their own Google login. A first email also signs no one out, and its
+   email notice goes only to the new address, so the member may never hear of
+   it. The save must also notify the account on a channel it had before the
+   change.
 2. **Each contact change writes a Platform Activity entry.**
    `POST /withdraw/update-withdraw-user` writes none today. Withdrawal
    approvals, payouts and erasures do (`appendRequired` in
@@ -157,6 +169,17 @@ What the save does:
    staff". Members cannot tell the two codes apart, so asking for one teaches
    them to share the other. `sendMyCashbackLinkOtp` is an example of a
    separate template.
+4. **An email an admin adds signs no one in for 7 days.** Today
+   `FirebaseAuthGuard` (`apps/api/src/auth/firebase-auth.guard.ts`) resolves a
+   Firebase sign-in to the account by its verified email whenever no account
+   holds that login. Whoever holds the inbox saved in step 3 can make a Google
+   login, or an email-and-password login they verify, for that address and use
+   the account at once, with no proof and no wait, whatever code change 1 does.
+5. **Admin shows how the member signs in.** No admin member page lists the
+   member's sign-in methods, linked logins or `email_linked_at` today; only
+   **Member merge** lists sign-in methods. Until it does, step 1 cannot check a
+   linked login, and step 2's LINE, MiniPay and 7-day rows rest on what the
+   member says.
 
 Also open: the reply templates are English only, and the Thai and Vietnamese
 versions need a native review before use.
