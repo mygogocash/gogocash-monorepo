@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -329,3 +330,158 @@ describe("manual MiniPay withdrawal > the payout wallet rule (#4661)", () => {
     );
   });
 });
+
+/*
+ * #5155: three mutants of #5151 that no test caught. The merged code is right
+ * on each point; these pin it. The fourth (the sheet is drawn on the form) needs
+ * the real hook, so it lives in payout-wallet-step-up-sheet.render.test.tsx.
+ */
+describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)", () => {
+  beforeEach(() => {
+    backend.post.mockReset();
+    auth.getSession.mockReset();
+    auth.getSession.mockResolvedValue(auth.session);
+    observability.captureHandledException.mockReset();
+    integrity.getPlayIntegrityHeaders.mockReset();
+    integrity.getPlayIntegrityHeaders.mockResolvedValue(INTEGRITY_RESULT);
+    integrity.maybeShowPlayIntegrityRemediation.mockReset();
+    integrity.maybeShowPlayIntegrityRemediation.mockResolvedValue(false);
+    stepUp.requestProof.mockReset();
+    for (const spy of Object.values(analytics)) spy.mockReset();
+    globalThis.localStorage.clear();
+    globalThis.sessionStorage.clear();
+  });
+
+  it("#5155: each attempt asks Play Integrity for its own nonce > the retry carries the second one, never the first attempt's spent one", async () => {
+    // A Play Integrity nonce is single use: in enforce mode a retry that
+    // carries the first attempt's headers is refused every time.
+    const attempt = (n: 1 | 2) => ({
+      handle: `fake-handle-${n}`,
+      headers: {
+        "X-Play-Integrity-Nonce": `FAKEnonce${n}FAKEnonce${n}FAKEnonce${n}FAKEnonce${n}FAKE`,
+        "X-Play-Integrity-Token": `fake.integrity.token.${n}`,
+      },
+    });
+    integrity.getPlayIntegrityHeaders
+      .mockReset()
+      .mockResolvedValueOnce(attempt(1))
+      .mockResolvedValueOnce(attempt(2));
+    answerManual(
+      () => Promise.reject(proofRequired()),
+      () => Promise.resolve(ACCEPTED),
+    );
+    stepUp.requestProof.mockResolvedValue(FAKE_PROOF);
+
+    renderScreen();
+    await submitManualWithdrawal();
+
+    expect(await screen.findByText(containing(COOLDOWN_WORDS))).toBeTruthy();
+    expect(manualCalls()).toHaveLength(2);
+    const [[, , firstHeaders], [, , retryHeaders]] = manualCalls();
+    const key = (firstHeaders as Record<string, string>)["Idempotency-Key"];
+    expect(firstHeaders).toEqual({
+      "Idempotency-Key": key,
+      ...attempt(1).headers,
+    });
+    // The retry keeps the command's key and carries ITS OWN nonce and token.
+    expect(retryHeaders).toEqual({
+      "Idempotency-Key": key,
+      ...attempt(2).headers,
+    });
+    expect(
+      (retryHeaders as Record<string, string>)["X-Play-Integrity-Nonce"],
+    ).not.toBe(attempt(1).headers["X-Play-Integrity-Nonce"]);
+  });
+
+  it("#5155: the account changed while the sheet was open > the retry is not sent, and the proof goes nowhere", async () => {
+    const otherAccount = {
+      _id: "customer-2",
+      access_token: "other-backend-jwt",
+      market: "VN",
+    };
+    answerManual(
+      () => Promise.reject(proofRequired()),
+      () => Promise.resolve(ACCEPTED),
+    );
+    // The member confirms it is them in the sheet, and meanwhile another
+    // account is the signed-in one: every later session read answers with it.
+    stepUp.requestProof.mockImplementation(async () => {
+      auth.getSession.mockResolvedValue(otherAccount);
+      return FAKE_PROOF;
+    });
+
+    renderScreen();
+    await submitManualWithdrawal();
+
+    expect(
+      await screen.findByText(/Could not complete withdrawal/),
+    ).toBeTruthy();
+    expect(stepUp.requestProof).toHaveBeenCalledTimes(1);
+    // The retry's own send ran as far as its Play Integrity challenge (each
+    // attempt asks for one) and stopped at the account check that follows it.
+    expect(integrity.getPlayIntegrityHeaders).toHaveBeenCalledTimes(2);
+    // Only the first attempt reached the server, and the proof was never sent.
+    expect(manualCalls()).toHaveLength(1);
+    expect(manualCalls()[0][1]).not.toHaveProperty("reauth_proof");
+    expect(
+      backend.post.mock.calls.some(
+        ([, body]) =>
+          typeof body === "object" && body !== null && "reauth_proof" in body,
+      ),
+    ).toBe(false);
+    // Nothing says it succeeded.
+    expect(screen.queryByText(/to MiniPay submitted successfully!/)).toBeNull();
+  });
+
+  it("#5155: the proof rides on the retry request and on nothing else > no analytics, no error report, no console, no storage", async () => {
+    const consoleSpies = (
+      ["debug", "error", "info", "log", "warn"] as const
+    ).map((method) => vi.spyOn(console, method).mockImplementation(() => {}));
+    try {
+      answerManual(
+        () => Promise.reject(proofRequired()),
+        () => Promise.resolve(ACCEPTED),
+      );
+      stepUp.requestProof.mockResolvedValue(FAKE_PROOF);
+
+      renderScreen();
+      await submitManualWithdrawal();
+
+      expect(await screen.findByText(containing(COOLDOWN_WORDS))).toBeTruthy();
+      // The probe is not blind: the proof IS in the one place it belongs.
+      expect(manualCalls()[1][1]).toHaveProperty("reauth_proof", FAKE_PROOF);
+      expect(mentionsProof(backend.post.mock.calls)).toBe(true);
+
+      // And in none of these. `inspect` reads an Error's message and stack and
+      // every nested value, which JSON.stringify would not.
+      for (const [name, spy] of Object.entries(analytics)) {
+        expect(mentionsProof(spy.mock.calls), `analytics ${name}`).toBe(false);
+      }
+      expect(
+        mentionsProof(observability.captureHandledException.mock.calls),
+        "captureHandledException",
+      ).toBe(false);
+      for (const spy of consoleSpies) {
+        expect(mentionsProof(spy.mock.calls), "console").toBe(false);
+      }
+      for (const storage of [
+        globalThis.localStorage,
+        globalThis.sessionStorage,
+      ]) {
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index) ?? "";
+          expect(`${key}=${storage.getItem(key)}`).not.toContain(FAKE_PROOF);
+        }
+      }
+    } finally {
+      for (const spy of consoleSpies) spy.mockRestore();
+    }
+  });
+});
+
+/** True when the fake proof appears anywhere in what a spy was called with. */
+function mentionsProof(calls: unknown[]): boolean {
+  return inspect(calls, { depth: null, maxStringLength: null }).includes(
+    FAKE_PROOF,
+  );
+}
