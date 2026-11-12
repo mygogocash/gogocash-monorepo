@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import {
@@ -31,7 +31,7 @@ function buildService(overrides?: {
     countDocuments: jest.Mock;
     updateMany: jest.Mock;
   }>;
-  points?: { addPointsToUser: jest.Mock };
+  points?: { addPointsToUser: jest.Mock; netPointsForAction?: jest.Mock };
   verify?: jest.Mock;
 }) {
   const permitModel = {
@@ -48,6 +48,7 @@ function buildService(overrides?: {
       type: 'add',
       point: 1,
     }),
+    netPointsForAction: jest.fn().mockResolvedValue(0),
   };
   const service = new RewardedAdsService(
     permitModel as never,
@@ -430,5 +431,110 @@ describe('RewardedAdsService', () => {
     await expect(
       service.handleSsv({ queryString: 'signed', now: NOW }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('RewardedAdsService.getStatus', () => {
+  const previous = { ...process.env };
+
+  beforeEach(() => {
+    process.env.REWARDED_ADS_ENABLED = '1';
+    delete process.env.REWARDED_ADS_POINTS;
+    delete process.env.REWARDED_ADS_DAILY_CAP;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    for (const key of Object.keys(process.env)) {
+      if (!(key in previous)) delete process.env[key];
+    }
+    Object.assign(process.env, previous);
+  });
+
+  /** No live permit and no earlier grant; `consumed` permits used today. */
+  function permitsUsedToday(consumed: number) {
+    const query = makeQuery(null);
+    query.sort = jest.fn(() => query);
+    return {
+      findOne: jest.fn(() => query),
+      countDocuments: jest.fn().mockResolvedValue(consumed),
+    };
+  }
+
+  it("reports what one ad pays and the member's ad points so far", async () => {
+    process.env.REWARDED_ADS_POINTS = '10';
+    const netPointsForAction = jest.fn().mockResolvedValue(30);
+    const { service } = buildService({
+      permit: permitsUsedToday(2),
+      points: { addPointsToUser: jest.fn(), netPointsForAction },
+    });
+
+    await expect(service.getStatus(USER_ID, NOW)).resolves.toMatchObject({
+      remainingToday: 3,
+      dailyCap: 5,
+      pointsPerAd: 10,
+      earnedPoints: 30,
+    });
+    expect(netPointsForAction).toHaveBeenCalledTimes(1);
+    expect(netPointsForAction).toHaveBeenCalledWith(USER_ID, AD_REWARD_ACTION);
+  });
+
+  it('reports one point per ad when REWARDED_ADS_POINTS is unset', async () => {
+    const { service } = buildService({ permit: permitsUsedToday(0) });
+
+    await expect(service.getStatus(USER_ID, NOW)).resolves.toMatchObject({
+      remainingToday: 5,
+      pointsPerAd: 1,
+      earnedPoints: 0,
+    });
+  });
+
+  it('still answers, with earnedPoints null, when the ledger read fails', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const { service } = buildService({
+      permit: permitsUsedToday(1),
+      points: {
+        addPointsToUser: jest.fn(),
+        netPointsForAction: jest
+          .fn()
+          .mockRejectedValue(new Error('read failed')),
+      },
+    });
+
+    await expect(service.getStatus(USER_ID, NOW)).resolves.toMatchObject({
+      remainingToday: 4,
+      pointsPerAd: 1,
+      earnedPoints: null,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      'rewarded_ads_earned_points_unavailable name=Error',
+    );
+  });
+
+  it('names a timed-out ledger read by its class and Mongo code, never an id', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const timeout = Object.assign(new Error(`operation exceeded time limit`), {
+      name: 'MongoServerError',
+      code: 50,
+    });
+    const { service } = buildService({
+      permit: permitsUsedToday(0),
+      points: {
+        addPointsToUser: jest.fn(),
+        netPointsForAction: jest.fn().mockRejectedValue(timeout),
+      },
+    });
+
+    await expect(service.getStatus(USER_ID, NOW)).resolves.toMatchObject({
+      earnedPoints: null,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      'rewarded_ads_earned_points_unavailable name=MongoServerError code=50',
+    );
+    expect(String(warn.mock.calls[0][0])).not.toContain(USER_ID);
   });
 });
