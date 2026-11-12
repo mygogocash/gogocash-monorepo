@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
 import {
@@ -21,6 +23,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { AdminActivityService } from '../activity/admin-activity.service';
+import { AdminService } from '../admin.service';
 import {
   WalletAdjustment,
   WalletAdjustmentSchema,
@@ -483,6 +486,122 @@ describeWithMongo(
         // Only the merge's own lock bump; the refused write left none.
         expect(ben?.withdraw_lock_seq).toBe(1);
       }, 30_000);
+
+      describe('the classic payout approval (#5441)', () => {
+        // PATCH /admin/update-request-withdraw, the real AdminService on the
+        // real models. Its other collaborators are stubs: approving a legacy
+        // `completed` row sends no notice and records no analytics.
+        async function adminService(): Promise<AdminService> {
+          const moduleRef = await Test.createTestingModule({
+            providers: [
+              AdminService,
+              { provide: getModelToken(User.name), useValue: models.users },
+              {
+                provide: getModelToken(Withdraw.name),
+                useValue: models.withdraws,
+              },
+              { provide: getConnectionToken(), useValue: connection },
+              {
+                provide: AdminActivityService,
+                useValue: new AdminActivityService(models.activity),
+              },
+            ],
+          })
+            .useMocker(() => ({}))
+            .compile();
+          return moduleRef.get(AdminService);
+        }
+
+        // This harness's movers move nothing, so the row still names the
+        // closed account after the merge, as a row whose `user_id` the
+        // production mover cannot match would. `completed`, the legacy
+        // spelling of a settled payout, may still be approved.
+        async function legacyCompletedTransfer(owner: Types.ObjectId) {
+          const _id = new Types.ObjectId();
+          await models.withdraws.collection.insertOne({
+            _id,
+            user_id: owner,
+            method: 'bank_transfer',
+            status: 'completed',
+            slip_file: 'withdraw-slips/legacy-slip.png',
+            amount_total: 100,
+            amount_net: 100,
+            currency: 'THB',
+          });
+          return _id;
+        }
+
+        function approve(service: AdminService, withdrawId: Types.ObjectId) {
+          return settle(
+            service.updateRequestWithdraw(
+              { id: withdrawId.toHexString(), status: 'approved' } as never,
+              undefined as never,
+              {
+                id: 'admin-2',
+                label: 'Approver',
+                email: 'approver@gogocash.co',
+              } as never,
+              HQ_ACCESS,
+            ),
+          );
+        }
+
+        const savedWithdrawals = process.env.WITHDRAWALS_ENABLED;
+        const savedSettlements = process.env.WITHDRAWAL_SETTLEMENTS_ENABLED;
+        beforeEach(() => {
+          process.env.WITHDRAWALS_ENABLED = 'true';
+          delete process.env.WITHDRAWAL_SETTLEMENTS_ENABLED;
+        });
+        afterEach(() => {
+          if (savedWithdrawals === undefined)
+            delete process.env.WITHDRAWALS_ENABLED;
+          else process.env.WITHDRAWALS_ENABLED = savedWithdrawals;
+          if (savedSettlements === undefined)
+            delete process.env.WITHDRAWAL_SETTLEMENTS_ENABLED;
+          else process.env.WITHDRAWAL_SETTLEMENTS_ENABLED = savedSettlements;
+        });
+
+        it("an approval of the closed account's transfer is refused after the merge commits; nothing is approved", async () => {
+          const withdrawId = await legacyCompletedTransfer(BEN);
+          const service = await adminService();
+          const { merge, paused, open } = heldMerge();
+          await paused;
+
+          const approval = approve(service, withdrawId);
+          // While the merge holds BEN's row, the approval waits and retries.
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          open();
+          expect((await merge).duplicate).toBe(false);
+
+          const outcome = await approval;
+          const row = await models.withdraws.collection.findOne({
+            _id: withdrawId,
+          });
+          expect(row?.status).toBe('completed');
+          expect(outcome).toBeInstanceOf(ConflictException);
+          expect((outcome as Error).message).toBe(
+            MERGED_ACCOUNT_REFUSED_MESSAGE,
+          );
+          const ben = await models.users.findById(BEN).lean().exec();
+          expect(ben?.merged_into_user_id).toEqual(ALICE);
+          // Only the merge's own lock bump; the refused approval left none.
+          expect(ben?.withdraw_lock_seq).toBe(1);
+        }, 30_000);
+
+        it('control: the same approval on an open account goes through', async () => {
+          const withdrawId = await legacyCompletedTransfer(KEPT);
+
+          const outcome = await approve(await adminService(), withdrawId);
+
+          expect(outcome).not.toBeInstanceOf(Error);
+          const row = await models.withdraws.collection.findOne({
+            _id: withdrawId,
+          });
+          expect(row?.status).toBe('approved');
+          const kept = await models.users.findById(KEPT).lean().exec();
+          expect(kept?.withdraw_lock_seq).toBe(1);
+        }, 30_000);
+      });
 
       it('a wallet adjustment (commitWalletAdjustment) on the closed account is refused after the merge commits; no credit lands on it', async () => {
         const { merge, paused, open } = heldMerge();

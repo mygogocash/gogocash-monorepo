@@ -103,8 +103,56 @@ if type proof_lines >/dev/null 2>&1; then
     "founder proof" "founder-check" "founder sign-off" "founder signoff" "founder approval"; do
     [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
   done
+  # #5494: the notes on the tickets bulk-closed on 31 Oct and 1 Nov said "stays open" in these
+  # words, and none of them matched the patterns above.
+  for s in "Ticket stays open." "the card stays open" "this issue stays open" "#3473 stays open" \
+    "Still open on #3133: the promote" "Still open on this ticket: the Held screen" "Still open for this ticket: tomorrow's check" \
+    "Still open on this card: x" "still open for this issue: x" "after the founder step" "(person steps)" "the person-step" "a founder step."; do
+    [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
+  done
+  # The final notes on #3108, #3110 and #3113 and the 1 Nov Ready checks on #2874, #2877 and
+  # #3435, in their own words (review of #5494's guard). One alternative per line.
+  for s in "- Needs a person / founder (unchanged):" "- Still left on #3110 (founder):" "Still left on this ticket:" "still left: x" \
+    "Still open: the copy" "- Still open (founder): x" "(a founder call)" "the four founder calls" "- Do not close." "Do not close" \
+    "Do not close until the rollout is done" "do not close this ticket" "(who: a person)" "(who: founder)" "**Who acts next:** Founder (switch)" \
+    "**Lane:** person." "only the founder's key step is left" "the founder’s step" "the epic stays open"; do
+    [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
+  done
+  # Round 2 of #5494's review: the 10-12 Nov notes and the batch drafts, which the incident
+  # quotes above miss ("Left, founder-owned:" on #3096, #3109, #3130 and #3132). One family
+  # per line.
+  for s in "- Not done / needs a founder decision:" "Then, needs the founder: the apply decision" "needs the owner: x" "awaiting-owner" \
+    "owner decision pending" "**Owner action in production:**" "Human steps:" "the founder's go is needed" "a founder ruling" \
+    "the founder-owned switch" "the founder's apply decision" "Decision needed (founder):" "(production, human)" "A human runs the count" \
+    "This stays open." "Card stays Ready." "Still open here:" "**Still open**" "Still open before the switch" "Still open" \
+    "Still left for the founder: x" "Only the Super Admin test is left." "Two checks are still left." "- Left, for the founder as Super Admin:" \
+    "Still owed: the dry-run count" "Still needs: x" "Remaining: the restore drill" "What remains is unchanged:" \
+    "**Who acts next:** Fronk/founder, Dao, Krit" "(who: the founder)" "Who acts next: Super Admin and a read-only DB person" \
+    "which is waiting on owner or legal review" "Still needed: a written assessment" \
+    "**Status: measured in production (read-only, 25 Oct); owner decision pending**"; do
+    [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
+  done
+  # Round 3: tickets held out from tuning (#5452, #5437, #4919, #5774), plurals, and lines the
+  # exemptions must not swallow (a dated decision that is still pending, a value after "none").
+  for s in "the founder runs the corrected read-only queries" "wait on the founder decisions listed above" \
+    "Leaving open for your confirmation" "the owner's confirmation" "- [ ] (production) set the switch" "1. [ ] run the audit" \
+    "A person with production database access runs the audit" "founder approvals" "founder sign-offs" "founder proofs" \
+    "Founder decision (12 Nov): pending" "Decision (founder, 13 Nov) needed" "Founder decision before 3 Nov: the copy" \
+    "**Decision (founder): the copy wording**" "Not done / needs a human: none yet, the founder still owes the switch" \
+    "Merged, but not done / needs a human: nothing" "As agreed: Founder decision, 30 Oct: the copy"; do
+    [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
+  done
   for s in "- Not done / needs a human: nothing" '- **Not done / needs a human:** "nothing"' "Not done / needs a human: none." \
-    "- Not done / needs a human: N/A" "Merged in #5313. Lows: none." "the founder approved it on 2 Nov"; do
+    "- Not done / needs a human: N/A" "Merged in #5313. Lows: none." "the founder approved it on 2 Nov" \
+    "the modal stays open after a tap" "the founder stepped in" "a person stepped away" "the sheet is still open on iOS" \
+    "Still open questions: none" "#34730 is still open for review" "the label is still left-aligned" "the icon is still left of the title" \
+    "Do not close the app while it syncs" "the founder called it" "the founder approved the next step" "**Who acts next:** Claude for (1)" \
+    "**Lane:** claude" "the founder's go-ahead came on 3 Nov" "Still open: nothing" "Not done, needs a human: nothing" \
+    "Not done — needs a human: nothing" '- Not done / needs a human: `nothing`' "Who acts next: nobody" "Who acts next: Claude" \
+    "Left column shows the total" "the owner of the shop" "a human-readable list" "it stays open after a tap" \
+    'Founder decision, 30 Oct: "Approve all defaults" on the 28 Oct batch' "**Founder decision (2026-10-03): option A.**" \
+    "**Decision (founder, 27 Oct): option A**" "## Owner decision (2 Oct 2026)" "waiting for the CI gate" \
+    "  - Not done / needs a human: nothing" "> - Not done / needs a human: nothing" "**Founder decisions (2026-10-03)**"; do
     [ -z "$(proof_lines "$s")" ] && ok "no proof owed: $s" || bad "proof wrongly seen: $s"
   done
 else
@@ -202,6 +250,16 @@ reset; jq -n '[{number: 5312, title: "fix: part B", body: "Closes #4365"}]' > "$
 expect "--close-card, sibling with only 'Closes #N' -> kept open, claim kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5312' 'claim kept' '!issue close' '!removed claimed'
 reset; jq -n '[{number: 5400, title: "y", body: "Part of #43650"}]' > "$T/state/prs.json"
 expect "--close-card, clean -> Done and closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'Status Done' 'issue close 4365' 'removed claimed:test-session' 'CLOSEOUT DONE'
+# Founder decision 12 Nov 2026 (option B, #5494): an agent never closes a P0 or money ticket.
+for l in p0 cashback ledger P0 Ledger; do
+  reset; edit issue.json ".labels += [{name: \"$l\"}]"
+  expect "--close-card, label $l -> kept open for the founder" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" \
+    'CARD KEPT OPEN' "labelled $l: the founder closes P0 and money tickets" 'add-label awaiting-founder-proof' '!issue close'
+done
+reset; edit issue.json '.labels += [{name: "p0"}]'
+expect "label p0 without --close-card -> left open, not labelled" 0 "$(run 5313 4365 "$SH" "$T/note.md")" '!add-label awaiting-founder-proof' '!issue close'
+reset; edit issue.json '.labels += [{name: "p1"}]'
+expect "--close-card, label p1 -> Done and closed as before" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'Status Done' 'issue close 4365'
 # Round 3 L5: a sibling PR opened a moment ago is not in GitHub search yet; it still counts.
 reset; jq -n '[{number: 5316, title: "part C (#4365)", body: "Part of #4365", indexed: false}]' > "$T/state/prs.json"
 expect "--close-card, sibling PR not yet in search -> kept open, claim kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5316' 'claim kept' '!issue close' '!removed claimed'
@@ -246,6 +304,13 @@ reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLO
 expect "--close-card, 'Closes #N', open PRs unreadable -> refused" 5 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'cannot list open PRs' '!pr ready' '!pr merge'
 reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"
 expect "--close-card, 'Closes #N', nothing pending -> merged, the merge closes the card" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'already closed' 'Status Done' 'removed claimed:test-session' 'CLOSEOUT DONE' '!issue reopen'
+# Option B before the merge (#6249 review M1): a closing-keyword PR on a p0, cashback or ledger
+# card is refused even with --close-card and nothing else pending; the label matches in any case.
+for l in p0 cashback ledger P0; do
+  reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"; edit issue.json ".labels += [{name: \"$l\"}]"
+  expect "--close-card, 'Closes #N', label $l -> refused before ready" 5 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" \
+    "labelled $l: the founder closes P0 and money tickets" '!pr ready' '!pr merge' '!CLOSEOUT DONE'
+done
 # The backstop: the merge closed the card although nothing showed it beforehand (a Development
 # link added meanwhile, say). A card that must stay open is reopened, and the run says FAILED.
 reset; : > "$T/state/mergecloses"
