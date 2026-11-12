@@ -88,9 +88,11 @@ tables knows. The schema is strict and hides what it does not declare, but the
 rows were imported from the legacy app, so the dry run lists any such field by
 name and count before anything is written. That census has limits: it reads
 field names only, one level down for `balance` entries, `metadata` and `flags`;
-it does not look inside a field the tables know; and a name that looks like a
-value (a long run of hex digits, or longer than a field name is) is counted
-under one fixed label and never printed.
+it does not look inside a field the tables know; it does not flag `metadata` or
+`flags` stored as a list, and cannot see a duplicated key; and a name that looks
+like a value (a run of 16 or more hex digits, a run of 9 or more digits, or
+longer than a field name is) is counted under one fixed label and never printed,
+which is a heuristic: a short identifier-shaped key is still shown.
 
 ## 6. Where copies still exist
 
@@ -149,3 +151,4 @@ date.
 | 2026-11-13 | First draft, from the 1 Nov decision, the schema and the script. Engineering has filled the facts; every `‹‹…››` is open. | Engineering, from #2229 |
 | 2026-11-13 | Corrected after an independent review of the script. The first draft called `buyerId` "the account id" and said the phone was gone from a stripped row. For a MyCashBack buyer `buyerId` is `tmn.` plus the phone, so it is now an open decision (section 5) with a copy in `conversions.aff_sub1` (section 6). The member claim was also named as the live lookup; it is closed, and the admin claim is the live one. | Engineering, from #2229 |
 | 2026-11-13 | Corrected after a second review. A stripped row is found through the head-office MyCashback users directory by any part of the phone, not through the stranded-balance list, which never shows it (section 7). Added the photo files that `pictureProfile` pointed at (section 6), the limits of the stored-field census (section 5) and the lists the spec pins. | Engineering, from #2229 |
+| 2026-11-13 | After a third review: the census limits in section 5 now match the runbook, including the new rule that hides a name holding nine or more digits. | Engineering, from #2229 |

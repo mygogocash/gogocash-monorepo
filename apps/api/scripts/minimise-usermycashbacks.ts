@@ -394,10 +394,13 @@ export type BalanceVerdict = 'none' | 'money' | 'unreadable';
  * Does this row hold money? `none` only when the balance is provably nothing:
  * missing, null, an empty list, or a list whose every entry is an object with
  * a numeric amount of exactly 0. A debt is not nothing. Anything that cannot be
- * read (text, null, no amount, NaN, a nested list, a Decimal128) is
- * `unreadable`, and an unreadable balance keeps its row: a wrong "no money"
- * would destroy the only record of what a former member is owed. A spec runs
- * the same cases against Mongo's own `$expr` guard on a real server.
+ * read (a balance that is present but not a list, or a list entry that is text,
+ * null, a nested list, has no amount, or has an amount that is NaN, text or a
+ * Decimal128) is `unreadable`, and an unreadable balance keeps its row: a wrong
+ * "no money" would destroy the only record of what a former member is owed. A
+ * missing or null balance holds no money, so its row is not kept for that
+ * reason. A spec runs the same cases against Mongo's own `$expr` guard on a
+ * real server.
  */
 export function classifyBalance(balance: unknown): BalanceVerdict {
   if (balance === undefined || balance === null) return 'none';
@@ -553,9 +556,11 @@ function errorName(error: unknown): string {
 }
 
 const PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
-// A long run of hex digits is an id (a LINE user id is "U" and 32 of them), not
-// a field name, even though it passes for an identifier.
-const LOOKS_LIKE_A_VALUE = /[0-9a-fA-F]{16,}/;
+// A long run of hex digits is an id (a LINE user id is "U" and 32 of them), and
+// a run of nine or more digits is a phone number or a numeric id: neither is a
+// field name, even though a letter in front makes it pass for an identifier.
+// This is a heuristic that only widens what is hidden; it is not a guarantee.
+const LOOKS_LIKE_A_VALUE = /[0-9a-fA-F]{16,}|[0-9]{9,}/;
 const UNUSUAL_NAME = '(a name that is not a plain identifier)';
 
 /**
@@ -723,7 +728,6 @@ export async function runMinimise(args: {
       }
       const page = await reads.rowBatch(after, options.batchSize);
       if (page.length === 0) break;
-      report.batches += 1;
 
       const rows = page.map((row) => {
         const id = linkKey(row.id);
@@ -744,18 +748,25 @@ export async function runMinimise(args: {
       }
       const fresh = freshRead.keys;
 
+      // This batch's counts are kept apart and added to the report only once its
+      // reads are done, so a read that fails part way cannot leave a report whose
+      // counts disagree with each other.
+      const batch = {
+        linked: 0,
+        withdraw_history: 0,
+        money: 0,
+        unreadable_balance: 0,
+      };
       let eligible: string[] = [];
       for (const row of rows) {
-        report.scanned += 1;
         if (linked.has(row.id) || fresh.has(row.id)) {
-          report.kept.linked += 1;
+          batch.linked += 1;
         } else if (withdrawn.has(row.id)) {
-          report.kept.withdraw_history += 1;
+          batch.withdraw_history += 1;
         } else {
           const verdict = classifyBalance(row.balance);
-          if (verdict === 'money') report.kept.money += 1;
-          else if (verdict === 'unreadable')
-            report.kept.unreadable_balance += 1;
+          if (verdict === 'money') batch.money += 1;
+          else if (verdict === 'unreadable') batch.unreadable_balance += 1;
           else eligible.push(row.id);
         }
       }
@@ -787,7 +798,7 @@ export async function runMinimise(args: {
         const spared = eligible.filter((id) => late.has(id));
         if (spared.length > 0) {
           eligible = eligible.filter((id) => !late.has(id));
-          report.kept.linked += spared.length;
+          batch.linked += spared.length;
           withIdentity =
             eligible.length > 0 ? await reads.rowsWithIdentity(eligible) : 0;
           withPhone =
@@ -796,6 +807,11 @@ export async function runMinimise(args: {
               : 0;
         }
       }
+      report.scanned += rows.length;
+      report.kept.linked += batch.linked;
+      report.kept.withdraw_history += batch.withdraw_history;
+      report.kept.money += batch.money;
+      report.kept.unreadable_balance += batch.unreadable_balance;
       report.eligible += eligible.length;
       report.eligible_with_identity += withIdentity;
       report.eligible_buyer_id_carries_phone += withPhone;
@@ -816,6 +832,8 @@ export async function runMinimise(args: {
         }
       }
 
+      // `batches` counts finished batches: a failure names how many are done.
+      report.batches += 1;
       after = upto;
       if (report.batches === 1 || report.batches % 20 === 0) {
         log(
@@ -836,8 +854,9 @@ export async function runMinimise(args: {
       throw error;
     }
     report.complete = false;
+    const finished = report.batches;
     report.problems.push(
-      `stopped in batch ${report.batches} by ${errorName(error)}; every batch before it is complete and safe, so run again to continue.`,
+      `stopped after ${finished} finished batch${finished === 1 ? '' : 'es'} by ${errorName(error)}; the next batch may be partly written, and every finished batch is complete. If the cause was a timeout or a dropped connection, run again; otherwise fix it first.`,
     );
   }
 
@@ -1288,11 +1307,13 @@ row. A dry run is the default: it prints counts only and changes nothing.
   --sleep-ms=<0-5000>            pause between batches (default 25)
   --max-batches=<n>              stop after n batches, for a staged first run
   --scan-timeout-sec=<60-7200>   time limit for each read over the whole collection
-                                 (the census, the rows check, the final recount);
+                                 (the links on users, the references on withdraws,
+                                 the rows check, the census, the final recount);
                                  default 600
 
 Reads MONGO_URI from the environment. Exit codes: 0 ok, 1 failed, 2 usage,
-3 unsafe state or a failed check. Take a backup before --apply.`;
+3 unsafe state, a failed check, or a run that stopped part way (the report
+says which). Take a backup before --apply.`;
 
 const TAG = '[minimise-usermycashbacks]';
 
@@ -1322,7 +1343,8 @@ export function connectionOptions(database: string | null) {
  * The whole command, with its connection and printing handed in so the order
  * of refusals can be tested: help, then flags, then MONGO_URI, then the apply
  * gate, and only then a connection. Returns the exit code: 0 ok, 1 failed,
- * 2 usage, 3 unsafe state or a failed check.
+ * 2 usage, 3 unsafe state, a failed check, or a run that stopped part way
+ * (any report that is not `ok`).
  */
 export async function runMinimiseCli(
   argv: readonly string[],

@@ -17,12 +17,17 @@ Each row of `usermycashbacks` lands in exactly one class, tested in this order:
 | --- | --- | --- |
 | Linked | any `users.mycashback_linked_ids` entry names the row, as an ObjectId or as hex text in any case | kept whole |
 | Withdrawal history | any `withdraws.mycashback_id` entry names the row | kept whole |
-| Money | the stored `balance` has an entry that is not exactly 0 (a debt counts) | kept whole |
-| Unreadable balance | the balance is not a list, or an entry has no numeric amount (text, null, NaN) | kept whole |
+| Money | the stored `balance` is a list with an entry whose amount is a number other than 0 (a debt counts) | kept whole |
+| Unreadable balance | the balance is present but is not a list, or an entry is not an object with a numeric amount (text, null, NaN, a nested list) | kept whole |
 | Everything else | none of the above | personal fields removed |
 
 "Kept whole" rows still lose their withdrawal password, because the decision
 empties that on every row.
+
+A balance that is missing or null, an empty list, and a list of zero amounts all
+hold no money, so such a row is **not** kept for its balance: it falls to the
+last class unless a link or a withdrawal keeps it. Only a balance that is
+present and cannot be read counts under `kept.unreadable_balance`.
 
 - Removed from every row in the last class: `firstName`, `lastName`,
   `phoneNumber`, `email`, `dateOfBirth`, `address`, `city`, `zipCode` and
@@ -48,19 +53,35 @@ empties that on every row.
 
 - **Apply is hard to reach.** Without `--apply` it is a dry run, and
   `--dry-run` beats `--apply`. Apply needs `--confirm-target=<hosts>/<database>`
-  (exactly as the dry run prints it), `--confirm-environment=<name>` (it must
+  (as the dry run prints it, with the database name where it prints
+  `(driver default)`, which on preview makes it `<hosts>/test`),
+  `--confirm-environment=<name>` (it must
   equal the container's `RAILWAY_ENVIRONMENT_NAME`, so a command typed for
   preview cannot run on production just because both databases carry one name)
   and `--confirm-backup=<your reference>`. Any refusal happens before a
   connection is opened, and a dry run is never given a way to write.
 - **It stops when it cannot prove what is linked or what is stored.**
-  - A link or withdrawal reference that is not an account id, or a row whose
-    `_id` is not an ObjectId, stops a dry run and an apply alike, with nothing
-    written (exit 3): everything after it depends on those sets. A null entry
-    names no row and is skipped and counted (`ignored_null_entries`).
+  - Before any row is read, a link or withdrawal reference that is not an
+    account id, or a row whose `_id` is not an ObjectId, stops a dry run and an
+    apply alike, with nothing written (exit 3): everything after it depends on
+    those sets. A null entry names no row and is skipped and counted
+    (`ignored_null_entries`).
+  - The same kind of entry that shows up **during** a run (a link written
+    mid-run that cannot be read) stops it there. Nothing more is written, the
+    batches before it stay written and complete, and their counts are not
+    printed: the message is all the run prints, so use the audit to see what was
+    done.
   - A stored field that the field table does not know stops an apply with
     nothing written. A dry run reports it and carries on, so the founder sees it
     beside every other count.
+- **A read that fails part way returns what was done.** A timeout or a dropped
+  connection after some batches gives the report so far, with `complete: false`,
+  exit 3 and a problem such as `stopped after 3 finished batches by
+  MongoServerError MaxTimeMSExpired`. Every finished batch is complete; the next
+  one may be partly written, and a second run is safe. If the cause was a
+  timeout or a dropped connection, run again. Otherwise fix it first, because
+  the same failure will come back. The message carries the error's name and code
+  only, never the driver's text.
 - **Links are read again for every batch, and once more just before each
   write**, so a member who links while the run is going is spared. A link
   written in the one round trip between that last look and the write is not
@@ -76,10 +97,13 @@ empties that on every row.
   a race. Such a row is left as it was.
 - **A stored list is never read as blank.** A value stored as a list beside an
   empty string is still a value, for the strip and for the password.
-- **Counts only.** No value, no id and no password is printed or logged, and a
-  stored field name that is not a plain identifier is counted but never shown
-  (a key can itself be a value). Rows are read as `_id` and `balance` and
-  nothing else.
+- **Counts only.** No value, no id and no password is printed or logged. A
+  stored field name that is not a plain identifier, or that looks like an id or a
+  phone number (a run of 16 or more hex digits, or of 9 or more digits), is
+  counted under one fixed label and never shown, because a key can itself be a
+  value. That test is a heuristic: a short identifier-shaped key is still shown
+  by name, and every stored name reaches the script's memory on its way to being
+  counted. Rows are read as `_id` and `balance` and nothing else.
 - **After a complete apply it checks itself**: no withdrawal password may
   remain, and the number of linked rows with no personal data may not rise. If
   a check cannot run (a timeout on the full scan), the report is still printed,
@@ -94,6 +118,7 @@ A link is created in more than one place. Each of these is how to hold it:
 | The admin MyCashback claim | head-office approvers with `withdraw:approve`, `POST /admin/mycashback-claim/request` and `/verify` | **It has no switch.** Ask the approvers not to use it for the run. |
 | The admin ownership decision, and `scripts/adjudicate-mycashback-link.ts --apply` | `writeAdjudicatedLink`, `apps/api/src/user/mycashback-link-subject.ts` | It writes only when `MYCASHBACK_ADJUDICATION_ENABLED` is exactly `true`. Check it is not set to `true` on the API service, and run no adjudication script. |
 | `scripts/backfill-mycashback-links.ts --apply` | | Product-disabled: it fails before it connects. Nothing to hold. |
+| `scripts/resolve-mycashback-link-gaps.ts --apply` | | Product-disabled in the same way: its gate runs before it connects. Nothing to hold. |
 | The member's own claim | `mycashback-claim.service.ts` | Closed: it refuses every new link. Nothing to hold. |
 
 Only one run at a time. Two applies at once stay idempotent, but each reports
@@ -111,7 +136,13 @@ All of these, in order:
 3. **The link index exists.** The link read is hinted to the unique index on
    `users.mycashback_linked_ids` (`uniq_user_mycashback_linked_id`), so it fails
    loudly if that index is missing instead of scanning every user. It is created
-   by `migrate:mycashback-link-index`.
+   by `migrate:mycashback-link-index`. **Check the exact name in the target
+   environment** (`db.users.getIndexes()` in `mongosh` must list
+   `uniq_user_mycashback_linked_id`): the migration reports `ready` for any index
+   with the same key, uniqueness and partial filter, whatever its name, and a
+   hint to a name that is not there stops the run in its first batch.
+   [`mongo-index-baseline.md`](../mongo-index-baseline.md) lists the name for
+   production; preview is not recorded there.
 4. **Every link writer is held still** (the table above), **and only one run is
    going.**
 5. **The founder's go** for the environment. Preview first, always.
@@ -154,19 +185,21 @@ JSON report. Read it like this:
 
 | Field | Meaning |
 | --- | --- |
-| `scanned` | rows read |
-| `kept.linked`, `kept.withdraw_history`, `kept.money`, `kept.unreadable_balance` | rows kept, each counted once under the first class that applies |
+| `batches`, `complete`, `ok` | batches finished; `complete` is false when the run stopped early (`--max-batches`, or a failure); `ok` is true only when there is no problem |
+| `scanned` | rows read and classified |
+| `kept.linked`, `kept.withdraw_history`, `kept.money`, `kept.unreadable_balance` | rows kept, each counted once under the first class that applies; with `eligible` they add up to `scanned` |
 | `eligible` | rows in the last class |
 | `eligible_with_identity` | of those, the rows that still carry a personal value: what apply would change |
 | `eligible_buyer_id_carries_phone` | of the eligible rows, those whose `buyerId` is `tmn.` and digits: the phone that survives the strip |
 | `withdrawal_password.non_empty_seen` | rows with a withdrawal password: what apply would empty |
 | `undeclared_fields` | stored field names the field table does not know, with counts. Empty on a clean run |
+| `ignored_null_entries` | null link or reference entries skipped: they name no row |
 | `linked_rows` | accounts that are linked |
 | `problems` | empty on a clean run |
 
-Exit code 0 is clean. 2 is a usage error. 3 is "stopped, or a check failed,
-read the message": nothing unprovable was acted on. 1 is an unexpected failure
-with the URI and credentials redacted.
+Exit code 0 is clean. 2 is a usage error. 3 is "stopped, a check failed, or a
+read failed part way, read the message and the report": nothing unprovable was
+acted on. 1 is an unexpected failure with the URI and credentials redacted.
 
 - **Stop if `undeclared_fields` is not empty.** The schema is strict and hides
   what it does not declare, but the rows were imported from the legacy app. A
@@ -182,14 +215,23 @@ with the URI and credentials redacted.
   cannot see a duplicated key. A count under
   `(a name that is not a plain identifier)` means some key looks like a value (a
   phone number, an email, an id), which is worth a look in the collection.
-- **If the census, the rows check or the final recount stops with
-  `MaxTimeMSExpired`,** run again with a larger `--scan-timeout-sec`. They are
-  the reads over the whole collection and are capped at 600 seconds each.
+- **If the links or references read, the rows check, the census or the final
+  recount stops with `MaxTimeMSExpired`,** run again with a larger
+  `--scan-timeout-sec`. They are the reads over the whole collection and are
+  capped at 600 seconds each by default. A `MaxTimeMSExpired` in the message
+  `stopped after N finished batches` is a different read, of one batch, capped
+  at 120 seconds: lower `--batch-size`, because `--scan-timeout-sec` does not
+  change it.
+- **If the census fails with an error about a size limit rather than a
+  timeout,** the collection may hold a very large number of distinct stored
+  field names. That is itself the finding: look at the collection before running
+  again.
 
 ## Apply, in two steps
 
 Apply only after the dry run on this environment looks right and the backup
-exists. Type the target exactly as the dry run printed it.
+exists. Type the target as the dry run printed it, with the database name where
+it printed `(driver default)` (on preview, `<hosts>/test`).
 
 **Step 1, one batch.** Strips the first 1,000 rows only. Check the report, then
 check a few rows by hand.

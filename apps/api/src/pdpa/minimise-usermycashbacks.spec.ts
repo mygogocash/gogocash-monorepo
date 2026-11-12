@@ -607,6 +607,14 @@ describe('minimise-usermycashbacks: the run', () => {
     (0xa1b2c3 * 4096 + n).toString(16).padStart(24, '0');
   const blank = (value: unknown) =>
     value === undefined || value === null || value === '';
+  // Every row a report counts as scanned is in exactly one class, so these add
+  // up on a complete run and on a run that stopped part way alike.
+  const accountedFor = (report: MinimiseReport) =>
+    report.kept.linked +
+    report.kept.withdraw_history +
+    report.kept.money +
+    report.kept.unreadable_balance +
+    report.eligible;
 
   type MemoryRow = {
     id: string;
@@ -1028,6 +1036,12 @@ describe('minimise-usermycashbacks: the run', () => {
       ok: true,
     });
     expect(world.get(5).identity).toEqual(identityOf(5));
+    // The recount is skipped, but the check of linked rows is not: an incomplete
+    // apply is exactly when an operator relies on it before going on.
+    expect(report.linked_rows_without_identity.after).toEqual(
+      expect.any(Number),
+    );
+    expect(report.scanned).toBe(accountedFor(report));
   });
 
   it('given a second apply over the result of the first > then it changes nothing', async () => {
@@ -1252,14 +1266,56 @@ describe('minimise-usermycashbacks: the run', () => {
     expect(world.get(4).identity).toEqual(identityOf(4));
     const text = report.problems.join(' ');
     expect(text).toMatch(
-      /stopped in batch 2 by MongoServerError MaxTimeMSExpired/,
+      /stopped after 1 finished batch by MongoServerError MaxTimeMSExpired/,
     );
-    expect(text).toMatch(/run again/);
+    expect(text).toMatch(/the next batch may be partly written/);
+    expect(text).toMatch(/run again; otherwise fix it first/);
     expect(text).not.toContain('s3cr3t');
     expect(text).not.toContain('mongodb://');
     // It stopped there: nothing later ran, and the recount was skipped.
     expect(report.withdrawal_password.non_empty_after).toBeNull();
+    // The report agrees with itself: the failed batch is in none of the counts.
+    expect(report.batches).toBe(1);
+    expect(report.scanned).toBe(3);
+    expect(report.scanned).toBe(accountedFor(report));
+    // The check of linked rows still ran after an incomplete apply.
+    expect(report.linked_rows_without_identity.after).toEqual(
+      expect.any(Number),
+    );
   });
+
+  it.each([
+    [1, 'the very first row read', 0, 'stopped after 0 finished batches by'],
+    [
+      2,
+      'the row read of the second batch',
+      1,
+      'stopped after 1 finished batch by',
+    ],
+  ])(
+    'given a failure on row read number %i (%s) > then the report names the batches that finished, and its counts add up',
+    async (failOn, _what, finished, expected) => {
+      const world = memoryWorld([1, 2, 3, 4, 5, 6, 7].map((n) => person(n)));
+      const rowBatch = world.reads.rowBatch;
+      let calls = 0;
+      world.reads.rowBatch = async (after, limit) => {
+        calls += 1;
+        if (calls === failOn) {
+          throw Object.assign(new Error('socket closed'), {
+            name: 'MongoNetworkError',
+          });
+        }
+        return rowBatch(after, limit);
+      };
+      const { report } = await run(world, APPLY, { batchSize: 3 });
+      expect(report.complete).toBe(false);
+      expect(report.ok).toBe(false);
+      expect(report.batches).toBe(finished);
+      expect(report.scanned).toBe(finished * 3);
+      expect(report.scanned).toBe(accountedFor(report));
+      expect(report.problems.join(' ')).toContain(expected);
+    },
+  );
 
   it('given the final withdrawal password recount fails > then the run still returns its report, not ok, and names the failure without its message', async () => {
     const world = memoryWorld([person(1)]);
@@ -1359,6 +1415,28 @@ describe('minimise-usermycashbacks: the run', () => {
     expect(haystack).not.toContain('person@example.test');
     expect(haystack).not.toContain('U0123456789abcdef');
     expect(haystack).not.toContain('zzzzzzzzzzzzzzzz');
+  });
+
+  it('given stored field names around the value-like bounds > then 15 hex digits and 8 digits are shown, and 16 hex digits and 9 digits are counted under the fixed label', async () => {
+    // A phone number (9 or more digits) or an id (16 or more hex digits) is a
+    // value even when a letter in front makes it pass for an identifier.
+    const eightDigits = 'q12345678';
+    const fifteenHex = `q${'abcdef'.repeat(2)}abc`;
+    const world = memoryWorld([person(1)]);
+    world.census.top[eightDigits] = 1;
+    world.census.top[fifteenHex] = 2;
+    world.census.top[`${fifteenHex}d`] = 3;
+    world.census.top.q123456789 = 4;
+    world.census.top.u0812345678 = 5;
+    const { report, logs } = await run(world, DRY);
+    expect(report.undeclared_fields).toEqual([
+      { path: eightDigits, count: 1 },
+      { path: fifteenHex, count: 2 },
+      { path: '(a name that is not a plain identifier)', count: 12 },
+    ]);
+    const haystack = `${JSON.stringify(report)}\n${logs.join('\n')}`;
+    expect(haystack).not.toContain('q123456789');
+    expect(haystack).not.toContain('0812345678');
   });
 
   it('given a stored field name of exactly 40 characters > then it is shown, and one of 41 is counted under the fixed label', async () => {
