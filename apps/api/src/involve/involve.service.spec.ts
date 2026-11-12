@@ -6109,7 +6109,7 @@ describe('InvolveService', () => {
         expect(result.totalTHB.approved).toBe(100);
       });
 
-      it('getConversationAllPage > given a hold the team can still release > then it reads pending and counts as pending, and a hold no release can pay keeps quarantined', async () => {
+      it('getConversationAllPage > given a hold the team can still release > then it reads pending and counts as pending, a hold no release can pay reads pending too, and a hold the shop rejected reads rejected (no On hold, owner rule D1)', async () => {
         const result = await run([
           thb('c-held', 'quarantined', 40, {
             member_hold: {
@@ -6133,14 +6133,14 @@ describe('InvolveService', () => {
 
         expect(statusById(result.data)).toEqual({
           'c-held': 'pending',
-          'c-compensated': 'quarantined',
-          'c-refused': 'quarantined',
+          'c-compensated': 'pending',
+          'c-refused': 'rejected',
         });
-        expect(result.totalTHB.pending).toBe(40);
+        expect(result.totalTHB.pending).toBe(47);
         expect(result.totalTHB.approved).toBe(0);
       });
 
-      it('getConversationAllPage > given the switch 1 and a held (flagged) approved order > then it reads quarantined and leaves the approved total, unless its take-back line is open (#3108 item 4)', async () => {
+      it('getConversationAllPage > given the switch 1 and a held (flagged) approved order > then it reads pending (no On hold, owner rule D1) and leaves the approved total, unless its take-back line is open (#3108 item 4)', async () => {
         const previousSwitch = process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
         process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = '1';
         try {
@@ -6158,12 +6158,12 @@ describe('InvolveService', () => {
           ]);
 
           expect(statusById(result.data)).toEqual({
-            'c-held': 'quarantined',
+            'c-held': 'pending',
             'c-take-back': 'approved',
             'c-clean': 'approved',
           });
           expect(result.totalTHB.approved).toBe(107);
-          expect(result.totalTHB.pending).toBe(0);
+          expect(result.totalTHB.pending).toBe(40);
           for (const row of result.data) {
             expect(row).not.toHaveProperty('member_hold');
           }

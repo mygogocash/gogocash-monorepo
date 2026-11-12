@@ -30,12 +30,12 @@ import DataTable, {
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import IdCopy from "../ui/IdCopy";
-import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
+import RangeToggle, { FILED_RANGES } from "../ui/RangeToggle";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
+import { useAddressView } from "../ui/useAddressView";
 import TransactionPanel, {
   TransactionStatus,
   type FlagRequest,
@@ -45,6 +45,16 @@ import {
   getTransactionRecord,
   setTransactionFlag,
 } from "./transactionsApi";
+import {
+  parseTransactionsView,
+  transactionsFlaggedPatch,
+  transactionsPagePatch,
+  transactionsRangePatch,
+  transactionsSizePatch,
+  transactionsStatusPatch,
+  transactionsTypePatch,
+  transactionsViewCorrection,
+} from "./transactionsAddress";
 import {
   FLAG_OPTIONS,
   NO_FILTERS,
@@ -174,14 +184,30 @@ export default function TransactionsPage() {
   const mayFlag = canFlagTransactions(apiRole, can);
   const mayExport = canExportTransactions(apiRole);
 
+  // Type, status, filed range, flagged-only, page and Show are in the address
+  // (#5707 S13). A search stays here: it can be a User ID, an account or a
+  // bank name. Every write patches the current address, so a key this page
+  // does not own stays. The open transaction is not in the address yet.
+  const address = useAddressView();
+  const { replace } = address;
+  const { type, status, range, flaggedOnly, pageSize } = parseTransactionsView(
+    address.params,
+  );
+
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
-  const [type, setType] = useState<TypeFilter>("");
-  const [status, setStatus] = useState("");
-  const [range, setRange] = useState<FiledRange>("All");
-  const [flaggedOnly, setFlaggedOnly] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  // The address page was chosen under one search. For a render after a new
+  // search the address still names the old page, and the API logs a search by
+  // User ID with its page (#5303), so that render reads page 1. The old page
+  // stays ignored until the address page changes; a deep link's page stays.
+  const [pageSearch, setPageSearch] = useState(search);
+  const [seenPage, setSeenPage] = useState(address.page);
+  if (address.page !== seenPage) {
+    setSeenPage(address.page);
+    setPageSearch(search);
+  }
+  const page = pageSearch === search ? address.page : 1;
+
   // The row as it was opened, or as the server answered a flag write on it.
   const [opened, setOpened] = useState<AdminV2TransactionRow | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -194,12 +220,21 @@ export default function TransactionsPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // A new search starts at page 1.
-  const [searched, setSearched] = useState(search);
-  if (searched !== search) {
-    setSearched(search);
-    setPage(1);
-  }
+  useEffect(() => {
+    const patch = transactionsViewCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+
+  // The first run is the address the page opened on. A later search only
+  // drops the page. The typed words are not written.
+  const searchSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (searchSeen.current === search) return;
+    const first = searchSeen.current === null;
+    searchSeen.current = search;
+    if (first) return;
+    replace({ page: null });
+  }, [search, replace]);
 
   const filters: TransactionFilters = {
     search,
@@ -247,18 +282,17 @@ export default function TransactionsPage() {
     ? (listQ.data?.data ?? [])
     : [];
   const total = canFetch ? (listQ.data?.meta?.total ?? 0) : 0;
+  // The last answer is not this read's: the previous page's rows stay on
+  // screen while this one loads.
+  const settled = listQ.isSuccess && !listQ.isPlaceholderData;
 
   // A page past the end (a removed flag took the last row out of the
   // flagged-only list): step back to the last page that has rows.
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
-  if (
-    canFetch &&
-    listQ.isSuccess &&
-    !listQ.isPlaceholderData &&
-    page > lastPage
-  ) {
-    setPage(lastPage);
-  }
+  const stalePage = canFetch && settled && page > lastPage;
+  useEffect(() => {
+    if (stalePage) replace(transactionsPagePatch(lastPage));
+  }, [stalePage, lastPage, replace]);
 
   // A write that ends with the flag read again (saved, or found changed by
   // Remove flag's second look) redraws the panel's flag block and takes away
@@ -353,17 +387,18 @@ export default function TransactionsPage() {
     setOpened(null);
   };
   const pickType = (next: TypeFilter) => {
-    setType(next);
-    setPage(1);
+    replace(transactionsTypePatch(next));
   };
   const clearFilters = () => {
     setSearchInput(NO_FILTERS.search);
     setSearch(NO_FILTERS.search);
-    setType(NO_FILTERS.type);
-    setStatus(NO_FILTERS.status);
-    setRange(NO_FILTERS.range);
-    setFlaggedOnly(NO_FILTERS.flaggedOnly);
-    setPage(1);
+    replace({
+      type: null,
+      status: null,
+      range: null,
+      flagged: null,
+      page: null,
+    });
   };
 
   const columns: readonly DataTableColumn<AdminV2TransactionRow>[] = [
@@ -497,7 +532,6 @@ export default function TransactionsPage() {
   // The count belongs to these filters only once the list read for them has
   // answered; until then Export waits, so its note and toast never quote the
   // previous filters' count.
-  const settled = listQ.isSuccess && !listQ.isPlaceholderData;
   const note = mayExport && canFetch && settled ? exportNote(total) : null;
 
   let body: ReactNode;
@@ -560,11 +594,8 @@ export default function TransactionsPage() {
           page,
           pageSize,
           total,
-          onPageChange: setPage,
-          onPageSizeChange: (size) => {
-            setPageSize(size);
-            setPage(1);
-          },
+          onPageChange: (next) => replace(transactionsPagePatch(next)),
+          onPageSizeChange: (size) => replace(transactionsSizePatch(size)),
         }}
       />
     );
@@ -604,19 +635,14 @@ export default function TransactionsPage() {
                   label: "Status",
                   value: status,
                   options: STATUS_OPTIONS,
-                  onChange: (value) => {
-                    setStatus(value);
-                    setPage(1);
-                  },
+                  onChange: (value) => replace(transactionsStatusPatch(value)),
                 },
                 {
                   label: "Flags",
                   value: flaggedOnly ? "true" : "",
                   options: FLAG_OPTIONS,
-                  onChange: (value) => {
-                    setFlaggedOnly(value === "true");
-                    setPage(1);
-                  },
+                  onChange: (value) =>
+                    replace(transactionsFlaggedPatch(value === "true")),
                 },
               ]}
             />
@@ -627,10 +653,7 @@ export default function TransactionsPage() {
               label="Date range"
               options={FILED_RANGES}
               value={range}
-              onChange={(next) => {
-                setRange(next);
-                setPage(1);
-              }}
+              onChange={(next) => replace(transactionsRangePatch(next))}
             />
           </div>
           {mayExport && canFetch ? (

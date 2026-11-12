@@ -15,7 +15,6 @@ export type WalletWords = { readonly text: string; readonly values?: Readonly<Re
 export const WALLET_BRAND_COPY = {
   waiting: "Waiting for {brand} to confirm",
   confirmed: "{brand} confirmed · ready to withdraw",
-  onHold: "On hold for checking",
   rejected: "{brand} rejected",
   tookBack: "{brand} took it back",
   cashbackBack: "Cashback is back",
@@ -26,9 +25,6 @@ export const WALLET_BRAND_COPY = {
   reasonFrom: "Reason from {brand}",
   nextTime: "Next time: open the store from GoGoCash and finish buying in one go.",
   wrongChat: "Think this is wrong? Chat with us",
-  checking: "We're checking this order",
-  checkingBody: "GoGoCash checks before confirming. Nothing to do; we'll tell you when it's done.",
-  questionsChat: "Questions? Chat with us",
   whyTakenBack: "Why it was taken back",
   takenBackBody: "{brand} cancelled this order after confirming, so this cashback came off your balance.",
   comesBack: "If {brand} confirms again, the cashback comes back automatically.",
@@ -78,10 +74,6 @@ function brandOf(row: WalletTxRow): string | null {
   return walletRowKind(row) === "shop" && !row.brandIsLabel ? row.brand : null;
 }
 
-function isOnHold(row: WalletTxRow): boolean {
-  return row.statusLabel === "On hold";
-}
-
 function isTakeBack(row: WalletTxRow): boolean {
   return row.amount.trim().startsWith("-");
 }
@@ -98,13 +90,13 @@ export function walletStatusWords(row: WalletTxRow): WalletWords {
   if (!brand || walletRowKind(row) !== "shop") return words(WALLET_STATUS_WORD[row.status], null);
   if (row.status === "pending") return words(WALLET_BRAND_COPY.waiting, brand);
   if (row.status === "success") return words(WALLET_BRAND_COPY.confirmed, brand);
-  return isOnHold(row) ? words(WALLET_BRAND_COPY.onHold, null) : words(WALLET_BRAND_COPY.rejected, brand);
+  return words(WALLET_BRAND_COPY.rejected, brand);
 }
 
 /** A rejected order's reason in the member's words, or null for any other row. */
 export function walletReasonWords(row: WalletTxRow): { title: WalletWords; detail: WalletWords | null; nextTime: boolean } | null {
   const brand = brandOf(row);
-  if (!brand || !row.failureReason || isOnHold(row)) return null;
+  if (!brand || !row.failureReason) return null;
   const reason = REASON_WORDS[row.failureReason] ?? REASON_FALLBACK;
   return { detail: reason.detail ? words(reason.detail, brand) : null, nextTime: reason.nextTime, title: words(reason.title, brand) };
 }
@@ -129,7 +121,7 @@ export type WalletSheetNote = {
   readonly chat: WalletWords | null;
 };
 
-/** The explanation block on a row's sheet: waiting, rejected, on hold or taken back. */
+/** The explanation block on a row's sheet: waiting, rejected or taken back (no On hold, owner rule D1). */
 export function walletSheetNote(row: WalletTxRow): WalletSheetNote | null {
   const brand = brandOf(row);
   if (!brand) return null;
@@ -153,15 +145,6 @@ export function walletSheetNote(row: WalletTxRow): WalletSheetNote | null {
     };
   }
   if (row.status !== "failed") return null;
-  if (isOnHold(row)) {
-    return {
-      chat: words(WALLET_BRAND_COPY.questionsChat, null),
-      heading: null,
-      lines: [words(WALLET_BRAND_COPY.checkingBody, null)],
-      testID: "guide-wallet-on-hold-note",
-      title: words(WALLET_BRAND_COPY.checking, null),
-    };
-  }
   const reason = walletReasonWords(row);
   if (!reason) return null;
   return {

@@ -1,0 +1,5 @@
+# A member never sees "On hold": a hold reads Pending unless the shop rejected it
+
+- Lesson: The member-facing status of a held (`quarantined`) order is decided in one place, `memberConversionStatusWord` (apps/api) and `mapConversionStatus` (apps/app wallet): Rejected only when its `original_conversion_status` is a shop refusal word, Pending for every other hold, including one no release can pay (owner rule D1: final = approved or rejected, everything else = pending). Do not add an "On hold" word, tile or note back. Legacy `paid` is on the release allowlist as itself, so a shop-paid held order is releasable.
+- Why: Before this, 97 held orders Involve had already paid read "On hold" with their money in the member's red Rejected total, and the Held screen refused them as `original_status_not_releasable`. The allowlist is shared by the Held screen release, the Unclaimed claim-attach and the click-match proposal, so changing it changes all three (each still needs an admin).
+- Source: #3095
