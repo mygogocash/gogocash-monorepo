@@ -77,6 +77,8 @@
     "backfill:gototrack-detection-retention:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-gototrack-detection-retention.ts --apply",
     "purge:identity-documents:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/purge-identity-document-fields.ts --dry-run",
     "purge:identity-documents:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/purge-identity-document-fields.ts --apply",
+    "minimise:usermycashbacks:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/minimise-usermycashbacks.ts --dry-run",
+    "minimise:usermycashbacks:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/minimise-usermycashbacks.ts --apply",
     "backfill:membership-tier-assignment": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-membership-tier-assignment.ts",
     "backfill:membership-tier-assignment:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-membership-tier-assignment.ts --apply",
     "backfill:membership-tier-assignment:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-membership-tier-assignment.ts --dry-run",

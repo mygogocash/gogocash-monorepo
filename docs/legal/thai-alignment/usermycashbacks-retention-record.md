@@ -1,0 +1,151 @@
+# Legacy MyCashBack rows (`usermycashbacks`): retention record
+
+**Controller:** GOGO HOLDING Limited Partnership, registration `0323568000161`
+**Status:** working draft for the founder and counsel. Not adopted.
+**Decision recorded:** "Minimise", founder, 1 Nov 2026 (#2229)
+**First drafted:** 13 Nov 2026, by engineering, from #2229
+**Next review:** after the production run, and on any trigger in section 7.
+
+This is the written retention record the 1 Nov ready check on #2229 asks for:
+which rows are kept, why, and until when, including backups and the 28 July
+archive. It is not legal advice. Every fact below is sourced to the repository
+or to a comment on #2229. Where the answer is a policy or legal call, the
+engineering draft stops and leaves a `‹‹…››` marker for the founder or counsel,
+as in the [section 41 assessment](pdpa-section-41-dpo-assessment.md). The
+script this record describes is run as in the
+[runbook](../../runbooks/usermycashbacks-minimise.md).
+
+## 1. The decision
+
+On 1 Nov 2026 the founder chose **Minimise** for the legacy MyCashBack rows:
+keep the rows that are linked or still hold money, with a written end date;
+strip name, phone, email, birth date, address and photo from every other row;
+empty the old withdrawal password on every row.
+
+## 2. Facts
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| Legacy rows in the production archive | **1,410,613** | [RECOVERY](../../RECOVERY.md), immutable archive of 2026-07-28 |
+| Registered GoGoCash users in that archive | **760** | same |
+| Withdrawal rows in that archive | **96** | same |
+| Rows linked to a member, rows holding money, withdrawal password formats | not yet measured | the read-only audit (#2415) has no production run recorded on #2229 |
+
+The figure of 1,410,613 is a count from an archive, not from a live query.
+Re-measure before quoting it outside the company.
+
+## 3. What is kept, and why
+
+Each row is in exactly one class, tested in this order.
+
+| Class | What stays | Why it stays | Until when |
+| --- | --- | --- | --- |
+| Linked to a member | the whole row, except the withdrawal password | the link is the only thing that authorises a MyCashBack balance for a member (`apps/api/src/user/mycashback-link.ts`), and that member is a registered data subject with an export and a deletion route | the member's account deletion releases the link; the next run then treats the row as unlinked. ‹‹FOUNDER SET: whether that run is scheduled, and how often›› |
+| Named by a withdrawal | the whole row, except the withdrawal password | the withdrawal records money that already moved against this account | ‹‹COUNSEL CONFIRM: the retention period for payout records under Thai tax and commercial law›› |
+| Holding money, or a balance that cannot be read | the whole row, except the withdrawal password | the row is the only record of what a former member is owed; deleting it could destroy that record (the "Delete unlinked" option the founder declined) | ‹‹FOUNDER SET: the end date for holding a balance record, and what happens to the money on that date›› |
+| Everything else | the row without its personal fields: the account id (`buyerId`, which for a MyCashBack buyer is `tmn.` plus the member's phone number, see section 5), the publisher, the zero balance, flags, counters and timestamps, plus the other fields in section 5 | no member, no money and no withdrawal remain to give the identity a purpose | ‹‹COUNSEL CONFIRM: whether what remains is still personal data. For a MyCashBack buyer it includes the phone number, inside `buyerId`›› |
+
+## 4. What is removed
+
+| Field | Removed from | Basis |
+| --- | --- | --- |
+| `firstName`, `lastName` | the last class | the decision: name |
+| `phoneNumber` | the last class | the decision: phone |
+| `email` | the last class | the decision: email |
+| `dateOfBirth` | the last class | the decision: birth date |
+| `address`, `city`, `zipCode` | the last class | the decision: address. Engineering read "address" as its three parts. ‹‹FOUNDER CONFIRM›› |
+| `pictureProfile` | the last class | the decision: photo |
+| `withdrawalPassword` | every row | the decision: empty on every row |
+
+`updatedAt` is not written, so the last-activity dates the audit reports stay
+true.
+
+## 5. Personal data the decision does not list
+
+These are in the schema and are **left untouched** by the script. Each report
+names them. The first row, `buyerId`, matters most and is not like the others.
+Engineering recommends removing the seven in the next three rows from the last
+class. That is a policy call, so the script does not do it until the founder
+says so. It is a change in one table, plus the lists the spec pins as literals
+so that a change to them is a visible edit: the strip list, the cleared-on-every-row
+list and the open list, and the founder's list written out again beside the
+query pins.
+
+| Field | What it is | Engineering recommendation |
+| --- | --- | --- |
+| `buyerId` | for a MyCashBack buyer, `tmn.` plus the member's **phone number** (`apps/api/src/admin/transactions/transactions.service.ts`, #5341). The reward reconciler joins conversions on it (`conversions.aff_sub1` holds the same value, `apps/api/src/tasks/legacy-reward-reconciliation.ts`), so it cannot simply be stripped | a decision for the founder. Either pseudonymise it with a keyed hash applied the same way to `usermycashbacks.buyerId` and `conversions.aff_sub1`, so the join keeps working, or accept in writing that the phone stays in it. Every dry run counts the eligible rows where it does (`eligible_buyer_id_carries_phone`), so the decision has a number |
+| `facebookIdentity`, `instagramIdentity`, `twitterIdentity`, `lineIdentity` | social handles, which identify a person | remove from the last class |
+| `gender` | a personal attribute | remove from the last class |
+| `note`, `bannedNote` | free text that may name the person | remove from the last class |
+| `buyerToken` | a legacy credential-shaped token, shown in admin only as its last 4 characters | decide separately: the schema marks it required, so clearing it needs a schema change |
+
+‹‹FOUNDER DECIDE: `buyerId`, the seven recommended removals, and `buyerToken`››
+Until this is decided, a stripped row can still carry a phone number inside
+`buyerId`, a social handle and a note.
+
+The script also refuses to apply while a stored field exists that none of these
+tables knows. The schema is strict and hides what it does not declare, but the
+rows were imported from the legacy app, so the dry run lists any such field by
+name and count before anything is written. That census has limits: it reads
+field names only, one level down for `balance` entries, `metadata` and `flags`;
+it does not look inside a field the tables know; and a name that looks like a
+value (a long run of hex digits, or longer than a field name is) is counted
+under one fixed label and never printed.
+
+## 6. Where copies still exist
+
+Minimising the live rows does not reach any of these.
+
+| Copy | Holds | Source | Ends |
+| --- | --- | --- | --- |
+| Live production database | the minimised rows, after the run | [RECOVERY](../../RECOVERY.md) | not applicable |
+| The immutable archive of 2026-07-28 | all 1,410,613 rows with full identities | [RECOVERY](../../RECOVERY.md) | ‹‹FOUNDER SET: the date it is deleted, or the reason it must stay. It is immutable, so it cannot be minimised in place›› |
+| The backup taken for the minimise run | full identities as of the day of the run | the [runbook](../../runbooks/usermycashbacks-minimise.md) | ‹‹FOUNDER SET: a delete-by date, kept short, once the post-run audit passes›› |
+| Image files named by `pictureProfile` | the photo itself, if the legacy app stored one at the address the field held. The script unsets the field, which removes the reference and not the file | the schema (`apps/api/src/user/schemas/user-my-cashback.schema.ts`); nothing in the repository says where the legacy app kept its images | ‹‹FOUNDER CONFIRM: where the legacy profile images live, whether they can be deleted, and by whom. Until then the photos remain, with no row that points at them›› |
+| `conversions.aff_sub1`, in the live database | the same `tmn.<phone>` as a MyCashBack buyer's `buyerId`, on every conversion made through that buyer | `apps/api/src/tasks/legacy-reward-reconciliation.ts` ("`aff_sub1` on a MyCashback purchase is the FULL `buyerId`"), `apps/api/src/admin/transactions/transactions.service.ts` | ‹‹FOUNDER SET: whether it is pseudonymised with `buyerId` or kept; minimising `usermycashbacks` does not touch it›› |
+| The offsite backups (`mongo-backup` to R2) | the whole database, every day | `scripts/backup/mongo-r2-backup.sh` | the job prunes only when `BACKUP_RETENTION_DAYS` is set, and its header says to keep it unset by default. ‹‹FOUNDER CONFIRM: whether it is set on production, and to what. Identities age out of these only when the oldest backup does›› |
+| The Atlas rollback copy | the database before the Railway cutover | [RECOVERY](../../RECOVERY.md): "retained at least 7 days after cutover" | ‹‹FOUNDER CONFIRM: that it no longer exists››. If it does, it is a copy with full identities |
+
+## 7. Consequences and open questions
+
+- **Admin claims by phone or email stop working for stripped rows.** The
+  member's own claim is closed (`apps/api/src/user/mycashback-claim.service.ts`
+  refuses every new link). The live path is the head-office admin claim, which
+  looks a legacy account up by phone or email contact
+  (`apps/api/src/admin/mycashback-claim/admin-mycashback-claim.service.ts`). A
+  former member who never linked, and whose account holds nothing, can no longer
+  be matched that way. Rows that hold money keep both, so a claim on money still
+  works.
+- **The phone is still findable through `buyerId`, and easily.** Any head-office
+  admin with the viewer role who types part of the number into the MyCashback
+  users directory (`/admin/list-mycashback-users`, `apps/api/src/admin/admin.controller.ts`)
+  gets every row whose `buyerId` contains it, with `buyerId` shown in full: the
+  search is a case-insensitive substring match (`apps/api/src/admin/admin.service.ts`),
+  and it needs no exact id and no balance. The same number is in
+  `conversions.aff_sub1`, which the Transactions search matches by phone digits.
+  (The stranded-balance list does not show a stripped row: it lists only funded
+  accounts.) That is the first open decision in section 5.
+- **The section 41 question is not settled by the strip.** The
+  [assessment](pdpa-section-41-dpo-assessment.md) names these rows as the one
+  fact that could change its answer. After the run, the rows that still carry
+  identity are the linked ones and the ones holding money, and a stripped
+  MyCashBack row still carries its phone inside `buyerId` until that is decided.
+  ‹‹COUNSEL CONFIRM: whether stripped rows, which keep an account id that is a
+  phone number for MyCashBack buyers, still count toward the 100,000 threshold,
+  and the same for the rows that keep their identity››
+- **Rights for people who never linked.** A person in the last class has no
+  identifier to act on, but the account id remains and, for a MyCashBack buyer,
+  is their phone number. ‹‹COUNSEL CONFIRM: whether that needs a route or a
+  documented reason there is none››
+
+Review again on: the production run; counsel's answer on section 41; a change to
+the decision's field list; any copy in section 6 found to exist beyond its end
+date.
+
+## 8. Change log
+
+| Date | Change | By |
+| --- | --- | --- |
+| 2026-11-13 | First draft, from the 1 Nov decision, the schema and the script. Engineering has filled the facts; every `‹‹…››` is open. | Engineering, from #2229 |
+| 2026-11-13 | Corrected after an independent review of the script. The first draft called `buyerId` "the account id" and said the phone was gone from a stripped row. For a MyCashBack buyer `buyerId` is `tmn.` plus the phone, so it is now an open decision (section 5) with a copy in `conversions.aff_sub1` (section 6). The member claim was also named as the live lookup; it is closed, and the admin claim is the live one. | Engineering, from #2229 |
+| 2026-11-13 | Corrected after a second review. A stripped row is found through the head-office MyCashback users directory by any part of the phone, not through the stranded-balance list, which never shows it (section 7). Added the photo files that `pictureProfile` pointed at (section 6), the limits of the stored-field census (section 5) and the lists the spec pins. | Engineering, from #2229 |
