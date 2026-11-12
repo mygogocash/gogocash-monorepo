@@ -4097,14 +4097,18 @@ export class WithdrawService {
     const isRecordedCommand = (record: WithdrawDocument) =>
       Boolean(record.tx_hash_record) ||
       record.chain_record_state === 'recorded';
+    // For the read before the lock and the one inside it. The `$type` lets
+    // the partial unique index on (user_id, idempotency_key) serve them.
+    const keyedCommand: QueryFilter<Withdraw> = {
+      idempotency_key: { $eq: idempotencyKey, $type: 'string' },
+    };
     // #5440: a spent key whose command is finished answers before
     // runSerializedWithdraw refuses a merged account or a frozen wallet, as
     // its replay after the lock does. A command still recording on chain goes
-    // on to the lock: finishing its record pays out, which a merged account or
-    // a frozen wallet must not get.
-    const spentCommand = await this.findSpentWithdrawCommand(id, {
-      idempotency_key: idempotencyKey,
-    });
+    // on to the lock: finishing its record sends a chain transaction signed
+    // with the server's key, which a merged account or a frozen wallet must
+    // not get.
+    const spentCommand = await this.findSpentWithdrawCommand(id, keyedCommand);
     if (spentCommand) {
       refuseOtherEffect(spentCommand);
       refuseFailedCommand(spentCommand);
@@ -4128,7 +4132,7 @@ export class WithdrawService {
         const existingCommand = await this.withdrawModel
           .findOne({
             user_id: new Types.ObjectId(user._id),
-            idempotency_key: idempotencyKey,
+            ...keyedCommand,
           })
           .session(session)
           .exec();
@@ -4998,12 +5002,18 @@ export class WithdrawService {
         );
       }
     };
+    // For the read before the lock and the one inside it. The `$type` lets
+    // the partial unique index on (user_id, idempotency_key) serve them.
+    const keyedCommand: QueryFilter<Withdraw> = {
+      idempotency_key: { $eq: idempotencyKey, $type: 'string' },
+    };
     // #5440: a spent key answers before the reconcile and the proof below
     // (a retry's proof was spent by its first send), and before
     // runSerializedWithdraw refuses a merged account or a frozen wallet.
-    const spentCommand = await this.findSpentWithdrawCommand(userId, {
-      idempotency_key: idempotencyKey,
-    });
+    const spentCommand = await this.findSpentWithdrawCommand(
+      userId,
+      keyedCommand,
+    );
     if (spentCommand) {
       refuseOtherEffect(spentCommand);
       return { success: true, data: spentCommand, reused: true };
@@ -5025,7 +5035,7 @@ export class WithdrawService {
           const existingCommand = await this.withdrawModel
             .findOne({
               user_id: new Types.ObjectId(user._id),
-              idempotency_key: idempotencyKey,
+              ...keyedCommand,
             })
             .session(session)
             .exec();
@@ -6031,10 +6041,13 @@ export class WithdrawService {
       .digest('hex');
     // The command this request's key names, for the read before the lock and
     // the one inside it (#5440): a supplied key by itself, and a legacy
-    // request by its effect, for 24 hours.
+    // request by its effect, for 24 hours. The `$type` lets the partial unique
+    // index on (user_id, idempotency_key) serve the keyed read.
     const keyedCommand = (): QueryFilter<Withdraw> =>
       suppliedIdempotencyKey
-        ? { idempotency_key: suppliedIdempotencyKey }
+        ? {
+            idempotency_key: { $eq: suppliedIdempotencyKey, $type: 'string' },
+          }
         : {
             idempotency_key: /^legacy:/,
             idempotency_effect_hash: idempotencyEffectHash,

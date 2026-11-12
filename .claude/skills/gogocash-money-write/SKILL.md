@@ -126,17 +126,20 @@ await session.withTransaction(async () => {
      (the expired-reservation reconcile makes one too), on the member or
      along its merge chain, and the read inside `work` still decides
      (section 3). `create` answers only a finished command that early: one
-     still recording on chain goes on to the lock, because finishing it pays
-     out. A new keyed writer that pays money out copies them: it takes that
-     lock, frozen refusal included, and reads its key both times. Never
-     build a lock beside it. The signature reservation (`getSign`) keeps its
-     frozen refusal before its replay on purpose: its replay hands out a
-     spendable payout signature.
+     still recording on chain goes on to the lock, because finishing it
+     sends a chain transaction signed with the server's key. A new keyed
+     writer that pays money out copies them: it takes that lock, frozen
+     refusal included, and reads its key both times. Never build a lock
+     beside it. The signature reservation (`getSign`) keeps its frozen
+     refusal before its replay on purpose: its replay hands out a spendable
+     payout signature.
    - The classic approval (`PATCH /admin/update-request-withdraw`,
      `AdminService.updateRequestWithdraw`) is the exception. It locks with
-     its own filter, `{ _id, wallet_frozen: { $ne: true } }`, which has no
-     `NOT_MERGED` (#5441), and its 403 says "This wallet is frozen.
-     Unfreeze it before approving a payout." So a grep for
+     its own filter, `{ _id, wallet_frozen: { $ne: true }, ...NOT_MERGED }`
+     (`NOT_MERGED` since #5441). When that lock matches nothing, it answers
+     a merged account first, through `refuseIfMerged`, and its frozen 403
+     says "This wallet is frozen. Unfreeze it before approving a payout."
+     So a grep for
      `runSerializedWithdraw(` misses it: find every money-out site with
      section 1's grep (`withdraw_lock_seq`).
    - Admin credits (`isWalletFrozen`, `frozen-wallet-refusal.ts`): 403

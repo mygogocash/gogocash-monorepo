@@ -574,6 +574,14 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
       amount: 20,
       currency: 'USDT',
     };
+    const onChainDto = (conversionId: number) => ({
+      amount_net: 60,
+      amount_total: 60,
+      currency: 'THB',
+      chain: 137,
+      conversion_ids: [conversionId],
+      method: 'metamask',
+    });
     const FROZEN_MESSAGE =
       'Your wallet is frozen. Contact support before withdrawing.';
     /** The Idempotency-Key a case sends: one per case. */
@@ -612,8 +620,9 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
       });
     /**
      * An expired signature reservation on a chain this server does not know:
-     * the expired-reservation reconcile, which every request runs before its
-     * lock, answers 503 for it before it locks anything.
+     * the expired-reservation reconcile, which the bank transfer and the
+     * MiniPay request run before their lock, answers 503 for it before it
+     * locks anything.
      */
     const expiredSignatureReservation = (userId: string) =>
       withdrawModel.create({
@@ -641,6 +650,48 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
         status: http.getStatus(),
         body: http.getResponse() as Record<string, unknown>,
       };
+    };
+    type EarlyRead = {
+      findSpentWithdrawCommand: (...args: unknown[]) => Promise<unknown>;
+    };
+    /** Makes the early read miss, so the read inside the lock answers. */
+    const missTheEarlyRead = () =>
+      jest
+        .spyOn(service as unknown as EarlyRead, 'findSpentWithdrawCommand')
+        .mockResolvedValue(null);
+    /**
+     * Holds each send at the early read until `count` sends have read it, so
+     * they all miss it and the read inside the lock decides between them.
+     */
+    const holdAtTheEarlyRead = (count: number) => {
+      const target = service as unknown as EarlyRead;
+      const read = target.findSpentWithdrawCommand.bind(service);
+      let arrived = 0;
+      let releaseAll = () => {};
+      const allArrived = new Promise<void>((resolve) => {
+        releaseAll = resolve;
+      });
+      return jest
+        .spyOn(target, 'findSpentWithdrawCommand')
+        .mockImplementation(async (...args: unknown[]) => {
+          const found = await read(...args);
+          arrived += 1;
+          if (arrived === count) releaseAll();
+          await allArrived;
+          return found;
+        });
+    };
+    /** One row for the member, and the two answers carry it once each way. */
+    const expectOneRowTwoAnswers = async (
+      userId: string,
+      answers: Array<{ data: { _id: unknown }; reused: boolean }>,
+    ) => {
+      expect(String(answers[0].data._id)).toBe(String(answers[1].data._id));
+      expect(answers.map((answer) => answer.reused).sort()).toEqual([
+        false,
+        true,
+      ]);
+      expect(await withdrawalsOf(userId)).toBe(1);
     };
 
     describe('the bank transfer', () => {
@@ -1018,15 +1069,6 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
     });
 
     describe('the on-chain request', () => {
-      const onChainDto = (conversionId: number) => ({
-        amount_net: 60,
-        amount_total: 60,
-        currency: 'THB',
-        chain: 137,
-        conversion_ids: [conversionId],
-        method: 'metamask',
-      });
-
       rsOnly(
         'recorded on chain, retried after a freeze > answers its first request',
         async () => {
@@ -1129,7 +1171,7 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
       );
 
       rsOnly(
-        'still recording on chain, retried after a freeze > keeps the frozen 403: finishing the record pays out',
+        'still recording on chain, retried after a freeze > keeps the frozen 403: finishing the record sends a chain transaction',
         async () => {
           jest
             .spyOn(service, 'createRecordOnChain')
@@ -1161,6 +1203,364 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
           expect(refused.status).toBe(403);
           expect(refused.body).toMatchObject({ message: FROZEN_MESSAGE });
           expect(recordOnChain).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    // The early read answers every retry sent after its first request
+    // finished, so these cases reach the read inside the lock, which still
+    // decides every write.
+    describe('the read inside the lock', () => {
+      rsOnly(
+        'one key sent twice at once, both past the early read > one row, and both answers carry it',
+        async () => {
+          const bank = await openMember('int-fb-5440-race-bank');
+          const legacy = await openMember('int-fb-5440-race-legacy');
+          const miniPay = await openMember('int-fb-5440-race-minipay');
+          const sendTwice = async <T>(send: () => Promise<T>) => {
+            const held = holdAtTheEarlyRead(2);
+            try {
+              return await Promise.all([send(), send()]);
+            } finally {
+              held.mockRestore();
+            }
+          };
+
+          await expectOneRowTwoAnswers(
+            bank.userId,
+            await sendTwice(() =>
+              service.createBankTransfer(
+                bankDto as never,
+                bank.userId,
+                keyFor('race-bank'),
+              ),
+            ),
+          );
+          // A legacy request (no key) is matched by its effect.
+          await expectOneRowTwoAnswers(
+            legacy.userId,
+            await sendTwice(() =>
+              service.createBankTransfer(
+                bankDto as never,
+                legacy.userId,
+                undefined,
+              ),
+            ),
+          );
+          await expectOneRowTwoAnswers(
+            miniPay.userId,
+            await sendTwice(() =>
+              service.createManualWithdrawRequest(
+                miniPayDto as never,
+                miniPay.userId,
+                keyFor('race-minipay'),
+              ),
+            ),
+          );
+        },
+      );
+
+      rsOnly(
+        'with the early read missed > it still replays, and still refuses a key conflict and a settled key',
+        async () => {
+          jest
+            .spyOn(service, 'createRecordOnChain')
+            .mockResolvedValue('0xonchainhash');
+          const bank = await openMember('int-fb-5440-inlock-bank');
+          const miniPay = await openMember('int-fb-5440-inlock-minipay');
+          const onChain = await openMember('int-fb-5440-inlock-onchain');
+          const bankFirst = await service.createBankTransfer(
+            bankDto as never,
+            bank.userId,
+            keyFor('inlock-bank'),
+          );
+          await service.createManualWithdrawRequest(
+            miniPayDto as never,
+            miniPay.userId,
+            keyFor('inlock-minipay'),
+          );
+          await service.create(
+            onChainDto(onChain.conversionId) as never,
+            onChain.userId,
+            keyFor('inlock-onchain'),
+          );
+          const missed = missTheEarlyRead();
+          try {
+            const replay = await service.createBankTransfer(
+              bankDto as never,
+              bank.userId,
+              keyFor('inlock-bank'),
+            );
+            expect(replay).toMatchObject({ status: 'success', reused: true });
+            expect(String(replay.data._id)).toBe(String(bankFirst.data._id));
+            expect(
+              await refusalOf(
+                service.createBankTransfer(
+                  { ...bankDto, amount_net: 61, amount_total: 61 } as never,
+                  bank.userId,
+                  keyFor('inlock-bank'),
+                ),
+              ),
+            ).toMatchObject({
+              status: 409,
+              body: { code: 'IDEMPOTENCY_KEY_EFFECT_MISMATCH' },
+            });
+            expect(
+              await refusalOf(
+                service.createManualWithdrawRequest(
+                  { ...miniPayDto, amount: 21 } as never,
+                  miniPay.userId,
+                  keyFor('inlock-minipay'),
+                ),
+              ),
+            ).toMatchObject({
+              status: 409,
+              body: {
+                message:
+                  'This Idempotency-Key is already bound to a different withdrawal.',
+              },
+            });
+            expect(
+              await refusalOf(
+                service.create(
+                  {
+                    ...onChainDto(onChain.conversionId),
+                    amount_net: 61,
+                    amount_total: 61,
+                  } as never,
+                  onChain.userId,
+                  keyFor('inlock-onchain'),
+                ),
+              ),
+            ).toMatchObject({
+              status: 409,
+              body: {
+                message:
+                  'This Idempotency-Key is already bound to a different withdrawal.',
+              },
+            });
+            await withdrawModel.updateOne(
+              { _id: bankFirst.data._id },
+              { $set: { status: 'paid' } },
+            );
+            expect(
+              await refusalOf(
+                service.createBankTransfer(
+                  bankDto as never,
+                  bank.userId,
+                  keyFor('inlock-bank'),
+                ),
+              ),
+            ).toMatchObject({
+              status: 409,
+              body: { code: 'IDEMPOTENCY_KEY_ALREADY_SETTLED' },
+            });
+          } finally {
+            missed.mockRestore();
+          }
+          expect(
+            await withdrawalsOf(bank.userId, miniPay.userId, onChain.userId),
+          ).toBe(3);
+        },
+      );
+    });
+
+    // The early read looks only at the requesting member's rows (and its
+    // merge chain): a key or a legacy effect another member spent is not
+    // this member's command.
+    describe("another member's key", () => {
+      rsOnly(
+        'on the bank transfer > files the requester its own request, or answers its own frozen 403',
+        async () => {
+          const legacyDto = { ...bankDto, amount_net: 10, amount_total: 10 };
+          const spender = await openMember('int-fb-5440-other-bank-spender');
+          await service.createBankTransfer(
+            bankDto as never,
+            spender.userId,
+            keyFor('other-bank'),
+          );
+          await service.createBankTransfer(
+            legacyDto as never,
+            spender.userId,
+            undefined,
+          );
+          const open = await openMember('int-fb-5440-other-bank-open');
+          const frozen = await openMember('int-fb-5440-other-bank-frozen');
+          await freeze(frozen.userId);
+
+          const keyed = await service.createBankTransfer(
+            bankDto as never,
+            open.userId,
+            keyFor('other-bank'),
+          );
+          const legacy = await service.createBankTransfer(
+            legacyDto as never,
+            open.userId,
+            undefined,
+          );
+
+          for (const answer of [keyed, legacy]) {
+            expect(answer.reused).toBe(false);
+            expect(String(answer.data.user_id)).toBe(open.userId);
+          }
+          for (const [dto, key] of [
+            [bankDto, keyFor('other-bank')],
+            [legacyDto, undefined],
+          ] as const) {
+            expect(
+              await refusalOf(
+                service.createBankTransfer(dto as never, frozen.userId, key),
+              ),
+            ).toMatchObject({ status: 403, body: { message: FROZEN_MESSAGE } });
+          }
+          expect(await withdrawalsOf(spender.userId)).toBe(2);
+          expect(await withdrawalsOf(open.userId)).toBe(2);
+          expect(await withdrawalsOf(frozen.userId)).toBe(0);
+        },
+      );
+
+      rsOnly(
+        'on the MiniPay and on-chain requests > files the requester its own request, or answers its own frozen 403',
+        async () => {
+          jest
+            .spyOn(service, 'createRecordOnChain')
+            .mockResolvedValue('0xonchainhash');
+          const spender = await openMember('int-fb-5440-other-mc-spender');
+          await service.createManualWithdrawRequest(
+            miniPayDto as never,
+            spender.userId,
+            keyFor('other-minipay'),
+          );
+          await service.create(
+            onChainDto(spender.conversionId) as never,
+            spender.userId,
+            keyFor('other-onchain'),
+          );
+          const open = await openMember('int-fb-5440-other-mc-open');
+          const frozen = await openMember('int-fb-5440-other-mc-frozen');
+          await freeze(frozen.userId);
+
+          const own = await service.createManualWithdrawRequest(
+            miniPayDto as never,
+            open.userId,
+            keyFor('other-minipay'),
+          );
+
+          expect(own.reused).toBe(false);
+          expect(String(own.data.user_id)).toBe(open.userId);
+          expect(
+            await refusalOf(
+              service.createManualWithdrawRequest(
+                miniPayDto as never,
+                frozen.userId,
+                keyFor('other-minipay'),
+              ),
+            ),
+          ).toMatchObject({ status: 403, body: { message: FROZEN_MESSAGE } });
+          expect(
+            await refusalOf(
+              service.create(
+                onChainDto(frozen.conversionId) as never,
+                frozen.userId,
+                keyFor('other-onchain'),
+              ),
+            ),
+          ).toMatchObject({ status: 403, body: { message: FROZEN_MESSAGE } });
+          expect(await withdrawalsOf(spender.userId)).toBe(2);
+          expect(await withdrawalsOf(frozen.userId)).toBe(0);
+        },
+      );
+
+      rsOnly(
+        'sent by a merged member whose chain never spent it > gets the merged 409',
+        async () => {
+          const spender = await openMember('int-fb-5440-other-merged-spender');
+          await service.createBankTransfer(
+            bankDto as never,
+            spender.userId,
+            keyFor('other-merged'),
+          );
+          const closed = await openMember('int-fb-5440-other-merged-closed');
+          const keptId = await mergeIntoKeptAccount(
+            closed.userId,
+            'int-fb-5440-other-merged-kept',
+          );
+
+          expect(
+            await refusalOf(
+              service.createBankTransfer(
+                bankDto as never,
+                closed.userId,
+                keyFor('other-merged'),
+              ),
+            ),
+          ).toMatchObject({
+            status: 409,
+            body: { code: 'MEMBER_ACCOUNT_MERGED' },
+          });
+          expect(await withdrawalsOf(closed.userId, keptId)).toBe(0);
+        },
+      );
+    });
+
+    describe('the MiniPay re-auth proof', () => {
+      const STEP_UP_SWITCH = 'ADD_SIGN_IN_STEP_UP_ENABLED';
+      let previousStepUpSwitch: string | undefined;
+      let previousProofs: unknown;
+
+      beforeEach(() => {
+        previousStepUpSwitch = process.env[STEP_UP_SWITCH];
+        previousProofs = (service as unknown as { reauthProofs?: unknown })
+          .reauthProofs;
+      });
+
+      afterEach(() => {
+        (service as unknown as { reauthProofs?: unknown }).reauthProofs =
+          previousProofs;
+        if (previousStepUpSwitch === undefined)
+          delete process.env[STEP_UP_SWITCH];
+        else process.env[STEP_UP_SWITCH] = previousStepUpSwitch;
+      });
+
+      rsOnly(
+        'retried to a wallet other than the sign-in wallet > answers before its spent proof is checked again',
+        async () => {
+          // The proof is spent once: a second check of it fails.
+          const consume = jest
+            .fn()
+            .mockResolvedValueOnce({ ok: true, method: 'email_code' })
+            .mockResolvedValue({ ok: false, reason: 'already_consumed' });
+          process.env[STEP_UP_SWITCH] = '1';
+          (service as unknown as { reauthProofs?: unknown }).reauthProofs = {
+            consume,
+          };
+          const signInWallet = `0x${'c'.repeat(40)}`;
+          const user = await userModel.create({
+            id_firebase: `minipay:${signInWallet}`,
+            address: signInWallet,
+            email: 'int-fb-5440-minipay-proof@gogocash.co',
+          });
+          const userId = user._id.toString();
+          await seedApprovedThb(userId, 105, 1);
+          const key = keyFor('minipay-proof');
+          // miniPayDto pays a wallet that is not the sign-in wallet.
+          const dto = { ...miniPayDto, reauth_proof: 'proof-1' };
+          const first = await service.createManualWithdrawRequest(
+            dto as never,
+            userId,
+            key,
+          );
+          expect(first.reused).toBe(false);
+
+          const retry = await service.createManualWithdrawRequest(
+            dto as never,
+            userId,
+            key,
+          );
+
+          expect(retry).toMatchObject({ success: true, reused: true });
+          expect(String(retry.data._id)).toBe(String(first.data._id));
+          expect(consume).toHaveBeenCalledTimes(1);
         },
       );
     });
