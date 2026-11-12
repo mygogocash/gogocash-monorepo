@@ -62,13 +62,13 @@ const MEMBER_REFUSAL_WORDS: ReadonlySet<string> = new Set(
  *
  * - No stored status: sent as stored. A read never invents a status.
  * - A hold the team can still release (`isHoldStillUnderReview`): `pending`.
- * - Any other hold: `quarantined`, as stored. No release can pay it, and every
- *   app build files it under Failed with its own "On hold" label.
+ * - Any other hold (owner rule D1, 12 Nov 2026: no On hold): `rejected` when
+ *   the shop rejected it (its original status is a refusal word), otherwise
+ *   `pending`.
  * - Approved or legacy `paid` with the hold flag set and no open take-back line
  *   (`isHeldFromWithdrawal`, #3108 item 4), while `heldOrdersExcluded` is true
  *   (the opt-in switch `HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED` set to `1` or
- *   `true`; off by default): `quarantined` as well, so the app shows it as On
- *   hold. The withdraw gate leaves it out too.
+ *   `true`; off by default): `pending`. The withdraw gate leaves it out.
  * - Any other approved or legacy `paid`: `approved` (Confirmed), unless the
  *   cut-over is set and `isConfirmedConversion` says the order still waits for
  *   the partner's payment: then `pending`. A row without its paid-only facts is
@@ -103,10 +103,19 @@ export function memberConversionStatusWord(
   const word = typeof stored === 'string' ? stored.trim().toLowerCase() : '';
   if (word === '') return stored;
   if (isHoldStillUnderReview(row, holdFacts ?? {})) return 'pending';
-  if (word === QUARANTINE_STATUS) return stored;
+  // Owner rule D1 (12 Nov 2026): no On hold for members. Only the shop's
+  // own refusal is final; every other hold is still in process: Pending.
+  if (word === QUARANTINE_STATUS) {
+    const original = row.original_conversion_status;
+    const originalWord =
+      typeof original === 'string' ? original.trim().toLowerCase() : '';
+    return MEMBER_REFUSAL_WORDS.has(originalWord) ? 'rejected' : 'pending';
+  }
   if (canonicalConversionStatus(word) === 'approved') {
+    // Still being checked, so Pending (never On hold). The withdraw gate
+    // leaves it out on its own.
     if (heldOrdersExcluded && isHeldFromWithdrawal(holdFacts ?? {})) {
-      return QUARANTINE_STATUS;
+      return 'pending';
     }
     return paidOnlyFrom !== null &&
       !isConfirmedConversion(paidOnlyFacts ?? {}, paidOnlyFrom)

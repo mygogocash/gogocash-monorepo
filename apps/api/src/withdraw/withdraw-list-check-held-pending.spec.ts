@@ -252,29 +252,32 @@ describe('listCheckWithdrawNew held orders (#3095)', () => {
     expect(statusesById(result.allConversions)).toEqual({
       'h-approved': 'pending',
       'h-pending': 'pending',
-      'h-rejected': 'quarantined',
-      'h-compensated': 'quarantined',
-      'h-refused': 'quarantined',
-      'h-released': 'quarantined',
+      // Owner rule D1 (12 Nov 2026): no On hold. Only the shop's own refusal
+      // is Rejected; every other hold is still in process: Pending.
+      'h-rejected': 'rejected',
+      'h-compensated': 'pending',
+      'h-refused': 'pending',
+      'h-released': 'pending',
       'p-open': 'pending',
       'a-paid': 'approved',
     });
     expect(totalsByStatus(result)).toEqual({
-      pending: { count: 3, totalTHB: 54 },
-      quarantined: { count: 4, totalTHB: 34 },
+      pending: { count: 6, totalTHB: 85 },
+      rejected: { count: 1, totalTHB: 3 },
       approved: { count: 1, totalTHB: 100 },
     });
     expect(bucketIds(result, 'pending')).toEqual([
       'h-approved',
+      'h-compensated',
       'h-pending',
+      'h-refused',
+      'h-released',
       'p-open',
     ]);
-    expect(bucketIds(result, 'quarantined')).toEqual([
-      'h-compensated',
-      'h-refused',
-      'h-rejected',
-      'h-released',
-    ]);
+    expect(bucketIds(result, 'rejected')).toEqual(['h-rejected']);
+    expect(
+      (result.data as Record<string, unknown>).quarantined,
+    ).toBeUndefined();
     expect(findRow(result.allConversions, 'h-approved')).toMatchObject({
       payout: 40,
       payoutNew: 40,
@@ -329,7 +332,7 @@ describe('listCheckWithdrawNew held orders (#3095)', () => {
     expectNoHoldFacts(result);
   });
 
-  it('listCheckWithdrawNew > given a held row with no hold facts on the member route > then it stays quarantined', async () => {
+  it('listCheckWithdrawNew > given a held row with no hold facts on the member route > then it reads pending, never On hold', async () => {
     const { service } = makeService([
       ...rows(),
       held('h-nofacts', 17, 'approved'),
@@ -344,9 +347,7 @@ describe('listCheckWithdrawNew held orders (#3095)', () => {
       },
     );
 
-    expect(statusesById(result.allConversions)['h-nofacts']).toBe(
-      'quarantined',
-    );
+    expect(statusesById(result.allConversions)['h-nofacts']).toBe('pending');
   });
 
   it('mapListCheckToWalletTxRows > given the member response > then a releasable hold reads as Pending in the wallet', async () => {
@@ -379,8 +380,8 @@ describe('listCheckWithdrawNew held orders (#3095)', () => {
       statusLabel: 'Failed',
     });
     expect(wallet.get('conv-h-compensated')).toMatchObject({
-      status: 'failed',
-      statusLabel: 'On hold',
+      status: 'pending',
+      statusLabel: 'Pending',
     });
   });
 });
@@ -440,12 +441,11 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
       'w-declined': 'rejected',
       'w-cancelled': 'rejected',
       'w-failed': 'rejected',
-      'h-compensated': 'quarantined',
+      'h-compensated': 'pending',
     });
     expect(Object.keys(result.data).sort()).toEqual([
       'approved',
       'pending',
-      'quarantined',
       'rejected',
     ]);
     const buckets = result.data as Record<
@@ -453,12 +453,9 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
       { count: number; totalPayout: number }
     >;
     expect(buckets.approved).toMatchObject({ count: 2, totalPayout: 120 });
-    expect(buckets.pending).toMatchObject({ count: 2, totalPayout: 13 });
+    // Owner rule D1 (12 Nov 2026): the held order reads Pending, no On hold.
+    expect(buckets.pending).toMatchObject({ count: 3, totalPayout: 20 });
     expect(buckets.rejected).toMatchObject({ count: 5, totalPayout: 68 });
-    expect(buckets.quarantined).toMatchObject({
-      count: 1,
-      totalPayout: 7,
-    });
     expect(
       (
         result.totalsByStatusAndCurrency as Array<{
@@ -470,8 +467,7 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
         .sort(),
     ).toEqual([
       ['approved', 120],
-      ['pending', 13],
-      ['quarantined', 7],
+      ['pending', 20],
       ['rejected', 68],
     ]);
   });
@@ -576,8 +572,8 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
       statusLabel: 'Success',
     });
     expect(wallet.get('conv-h-compensated')).toMatchObject({
-      status: 'failed',
-      statusLabel: 'On hold',
+      status: 'pending',
+      statusLabel: 'Pending',
     });
   });
 });
