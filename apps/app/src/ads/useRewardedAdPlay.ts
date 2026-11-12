@@ -66,6 +66,11 @@ export type RewardedAdPlayState = {
   doublePendingKeys: ReadonlySet<string>;
   /** The offer whose ad is loading or showing, by `doubleOfferKey`. */
   doublePlayingKey: string | null;
+  /**
+   * The member's bonus coins (rewarded-ad points) from the server's status;
+   * null until it arrives, or from a server that does not send it.
+   */
+  earnedPoints: number | null;
   /** Signed in with an account id, so an ad can be credited. */
   playable: boolean;
   /** An ad is loading or showing. */
@@ -167,6 +172,7 @@ export function useRewardedAdPlay(
   const loadGen = useRef(0);
   const [remainingToday, setRemainingToday] = useState<number | null>(null);
   const [dailyCap, setDailyCap] = useState(5);
+  const [earnedPoints, setEarnedPoints] = useState<number | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [doubleOffers, setDoubleOffers] = useState<readonly RewardedAdsDoubleOffer[]>(NO_OFFERS);
@@ -194,6 +200,7 @@ export function useRewardedAdPlay(
         if (gen !== loadGen.current) return null;
         setRemainingToday(next.remainingToday);
         setDailyCap(next.dailyCap);
+        setEarnedPoints(next.earnedPoints ?? null);
         const offers = next.double?.offers ?? NO_OFFERS;
         // Same offers keep the same array, so a re-read changes nothing downstream.
         setDoubleOffers((previous) => (sameOffers(previous, offers) ? previous : offers));
@@ -227,6 +234,13 @@ export function useRewardedAdPlay(
     }
     void loadStatus(identity, gen);
   }, [identity, loadStatus, playable]);
+
+  // Coins belong to the account: a new member (or none) never sees the last
+  // member's total, while a token refresh for the same member keeps it on
+  // screen until the next status answers.
+  useEffect(() => {
+    setEarnedPoints(null);
+  }, [userId]);
 
   // Card shown: once per mount, the first time the member can act on the card
   // (signed in, ads on, today's allowance known; 0 left still counts).
@@ -412,6 +426,7 @@ export function useRewardedAdPlay(
     doubleOffers,
     doublePendingKeys,
     doublePlayingKey,
+    earnedPoints,
     playable,
     playing,
     remainingToday,

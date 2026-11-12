@@ -1,4 +1,9 @@
 import { useRouter } from "expo-router";
+
+import { RewardedAdsSurface } from "@mobile/ads/RewardedAdsSurface";
+import { rewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient";
+import { useRewardedAdsAllowance } from "@mobile/ads/useRewardedAdsAllowance";
+import { isRewardedAdsEnabled } from "@mobile/config/featureFlags";
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from "react-native-reanimated";
@@ -203,6 +208,40 @@ function ExampleLine({ label, note, value }: { label: string; note: string; valu
 }
 
 /**
+ * Rewarded ads pay bonus coins, which never count toward the quest's points or
+ * rank (founder, 11 Nov 2026, option A; AdMob does not allow ad rewards that
+ * turn into cash). So ads are their own section, not a way to earn points, and
+ * only when an ad can run for this member, with the server's numbers.
+ */
+function QuestHowAdsNote() {
+  return (
+    <RewardedAdsSurface client={rewardedAdPlatformClient} enabled={isRewardedAdsEnabled()}>
+      <QuestHowAdsNoteLive />
+    </RewardedAdsSurface>
+  );
+}
+
+function QuestHowAdsNoteLive() {
+  const tc = useCopy();
+  const allowance = useRewardedAdsAllowance();
+  if (!allowance) return null;
+  return (
+    <GuideSection title={tc("Bonus coins")}>
+      <Way
+        icon={PlayCircle}
+        line={
+          allowance.pointsPerAd === 1
+            ? tc("+1 bonus coin each time. It doesn't count toward your rank.")
+            : tc("+{points} bonus coins each time. They don't count toward your rank.", { points: allowance.pointsPerAd })
+        }
+        tag={{ label: tc("Up to {count} a day", { count: allowance.dailyCap }), tone: "grey" }}
+        title={tc("Watch ads")}
+      />
+    </GuideSection>
+  );
+}
+
+/**
  * How to earn points, the white half (drawing "Quest how-to"). The cash line follows the quest's own prizes, and is
  * left out when it has none. `onLeave` runs before Shop now navigates, so the sheet holding this closes first.
  */
@@ -214,7 +253,7 @@ export function QuestHowSheet({ onLeave, prizes }: { onLeave?: () => void; prize
   const unlimited: WayTag = { label: tc("No limit"), tone: "green" };
   return (
     <>
-      <GuideSection title={tc("4 ways to earn points")}>
+      <GuideSection title={tc("3 ways to earn points")}>
         <View>
           <Way
             icon={Storefront}
@@ -228,7 +267,6 @@ export function QuestHowSheet({ onLeave, prizes }: { onLeave?: () => void; prize
             tag={{ label: tc("Once"), tone: "amber" }}
             title={tc("Shop a listed brand for the first time")}
           />
-          <Way icon={PlayCircle} line={tc("+10 points each time")} tag={unlimited} title={tc("Watch ads")} />
           <Way icon={CircleUserRound} line={tc("+50 points per friend")} tag={unlimited} title={tc("Invite friends")} />
           {bands.length > 0 ? (
             <View style={{ flexDirection: "row", gap: 12 }}>
@@ -259,11 +297,11 @@ export function QuestHowSheet({ onLeave, prizes }: { onLeave?: () => void; prize
           ) : null}
         </View>
       </GuideSection>
+      <QuestHowAdsNote />
       <GuideSection title={tc("How points add up")}>
         <View style={{ borderColor: g.line, borderRadius: 16, borderWidth: 1, padding: 16 }}>
           <ExampleLine label={tc("{brand} order (approved)", { brand: "Shopee" })} note="฿500" value="500" />
           <ExampleLine label={tc("Shop {brand} for the first time", { brand: "Shopee" })} note={tc("Once")} value="+50" />
-          <ExampleLine label={tc("Watch ads {count} times", { count: 3 })} note="3 × 10" value="+30" />
           <View style={{ borderTopColor: g.line, borderTopWidth: 1, flexDirection: "row", justifyContent: "space-between", marginTop: 4, paddingTop: 12 }}>
             <GText bold size={14}>
               {tc("Total")}
@@ -271,7 +309,7 @@ export function QuestHowSheet({ onLeave, prizes }: { onLeave?: () => void; prize
             <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
               <CoinVertical color={g.gold} size={20} weight="fill" />
               <GText bold color={g.greenText} size={16}>
-                {tc("{points} points", { points: 580 })}
+                {tc("{points} points", { points: 550 })}
               </GText>
             </View>
           </View>

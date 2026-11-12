@@ -37,6 +37,16 @@ export type RewardedAdsStatusResponse = {
   remainingToday: number;
   lastGrantAt: string | null;
   dailyCap: number;
+  /**
+   * What one daily-bonus ad pays (the server's `REWARDED_ADS_POINTS`). Absent
+   * from a server that does not send it yet, or a malformed value.
+   */
+  pointsPerAd?: number;
+  /**
+   * The member's rewarded-ad points so far: bonus coins, never quest points.
+   * Absent when the server does not send it or could not read it.
+   */
+  earnedPoints?: number;
   /** Absent while the server's double is off (or its block is malformed). */
   double?: RewardedAdsDoubleStatus;
 };
@@ -80,6 +90,10 @@ function parsePermit(payload: unknown): RewardedAdsPermitResponse {
 
 function isPositiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function isWholeNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 function parseDoubleOffer(
@@ -147,10 +161,14 @@ function parseStatus(payload: unknown): RewardedAdsStatusResponse {
     throw new Error("Rewarded-ads API returned an invalid status.");
   }
   const double = parseDouble((payload as { double?: unknown }).double);
+  // Display-only: a malformed amount or total is left out, never an error.
+  const { pointsPerAd, earnedPoints } = payload as { pointsPerAd?: unknown; earnedPoints?: unknown };
   return {
     remainingToday: value.remainingToday,
     lastGrantAt,
     dailyCap: value.dailyCap,
+    ...(isPositiveInteger(pointsPerAd) ? { pointsPerAd } : {}),
+    ...(isWholeNumber(earnedPoints) ? { earnedPoints } : {}),
     ...(double ? { double } : {}),
   };
 }
