@@ -36,6 +36,25 @@ Point row `{ type: "add", action: "ad_reward", idempotency_key: "ssv:…" }`.
 `checkWithdraw` sums approved conversions and wallet adjustments — it does not
 read Point rows — so ad coins cannot become withdrawable GGC.
 
+## Never a quest score (AdMob policy)
+
+Ad coins never count toward GoGoQuest points or rank. The quest board pays cash
+prizes, and AdMob's rewarded-ad policy says "Direct monetary items may not be
+offered as rewards under any circumstance"; points are allowed only when they
+are used inside the app, are non-transferable and are "not directly convertible
+into direct monetary items"
+(https://support.google.com/admob/answer/7313578). No scoring path reads
+`ad_reward` rows, by design. Keep it that way: putting ad points on a cash
+board risks the whole AdMob account, not one feature.
+
+The founder chose this on 11 Nov 2026 (option A), after the Quest page had
+promised "+10 points each time" for ads. The app now calls them bonus coins.
+`GET /ads/rewarded/status` also returns `pointsPerAd` (`REWARDED_ADS_POINTS`)
+and `earnedPoints` (the member's net `ad_reward` points, null when the ledger
+read fails). The Quest Watch ads card shows that total, and How to earn lists
+ads in their own Bonus coins section with the server's amount and daily cap,
+only when an ad can run.
+
 ## Client fork (#2310)
 
 Android / iOS / web are separate files, same as RevenueCat. Web

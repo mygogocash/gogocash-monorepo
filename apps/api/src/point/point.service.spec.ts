@@ -81,6 +81,7 @@ function buildPointService(
   pointModelOverrides: Partial<{
     findOneAndUpdate: (...args: unknown[]) => unknown;
     findOne: (...args: unknown[]) => unknown;
+    find: (...args: unknown[]) => unknown;
     collection: { findOne: (...args: unknown[]) => unknown };
   }> = {},
 ): PointService {
@@ -7052,5 +7053,33 @@ describe('PointService', () => {
       expect(questMediaWrite.execute).not.toHaveBeenCalled();
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('PointService.netPointsForAction', () => {
+  it("sums one member's rows for one action, net of removals", async () => {
+    const userId = new Types.ObjectId().toHexString();
+    const find = jest.fn().mockReturnValue(
+      makeQuery([
+        { type: 'add', point: 10 },
+        { type: 'add', point: 10 },
+        { type: 'remove', point: 10 },
+      ]),
+    );
+    const service = buildPointService({ find });
+
+    await expect(service.netPointsForAction(userId, 'ad_reward')).resolves.toBe(
+      10,
+    );
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(find.mock.calls[0][0]).toEqual({
+      user_id: new Types.ObjectId(userId),
+      action: 'ad_reward',
+      type: { $in: ['add', 'remove'] },
+    });
+    // Without `type` every row would sum to zero; the bound keeps a slow read
+    // from holding up the whole status.
+    expect(find.mock.calls[0][1]).toEqual({ _id: 0, point: 1, type: 1 });
+    expect(find.mock.calls[0][2]).toEqual({ maxTimeMS: 2_000 });
   });
 });

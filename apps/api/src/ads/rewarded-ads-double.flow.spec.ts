@@ -993,6 +993,36 @@ describe('rewarded-ad double reward', () => {
   });
 
   describe('status', () => {
+    it("counts the member's daily-bonus ad points as earnedPoints, never a double or another member's ad", async () => {
+      process.env.REWARDED_ADS_POINTS = '10';
+      const h = makeHarness();
+      seedCheckin(h.store, 20);
+      const bonus = await h.service.issuePermit(USER, 'daily_bonus', NOW);
+      await expect(
+        h.ssv({ permitId: bonus.permitId, tx: 'tx-bonus' }),
+      ).resolves.toEqual({ ok: true, minted: true });
+      const double = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        CHECKIN_REF,
+      );
+      await expect(
+        h.ssv({ permitId: double.permitId, tx: 'tx-double' }),
+      ).resolves.toEqual({ ok: true, minted: true });
+      seedPoint(h.store, {
+        key: 'ssv:tx-other-member',
+        point: 10,
+        action: 'ad_reward',
+        userId: OTHER,
+      });
+
+      await expect(h.service.getStatus(USER, NOW)).resolves.toMatchObject({
+        pointsPerAd: 10,
+        earnedPoints: 10,
+      });
+    });
+
     it('reports no double block while the switch is off', async () => {
       delete process.env.REWARDED_ADS_DOUBLE_ENABLED;
       const h = makeHarness();

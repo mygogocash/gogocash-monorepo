@@ -91,6 +91,7 @@ import {
   type InviteCodeJourneyVisit,
 } from './referral-invite-code-journeys';
 import {
+  DEAD_PERCENT_EXPRESSION,
   type ReferralFunnelDeadLinkRow,
   type ReferralFunnelTallyRow,
   serializeReferralFunnel,
@@ -853,8 +854,20 @@ export class ReferralsService {
         // A single miss on a busy code is noise, not a dead link. The floor
         // keeps the panel to codes worth acting on.
         { $match: { opened: { $gte: REFERRAL_DEAD_LINK_MIN_OPENS } } },
-        { $project: { _id: 0, opened: 1, referralCode: '$_id', shown: 1 } },
+        /*
+         * Only codes that lost someone, and the worst first, BEFORE the limit
+         * (#5233). `$group` returns the codes in no order, so a `$limit` ahead of
+         * a sort kept an arbitrary twenty; and the healthy codes, which the
+         * shaper drops afterwards, took places that dead codes were then
+         * missing from, so the list could say none was dead when some were. The
+         * sort is the shaper's: the rate as the page prints it, then the code
+         * with the most opens, then the code.
+         */
+        { $match: { $expr: { $lt: ['$shown', '$opened'] } } },
+        { $addFields: { deadPercent: DEAD_PERCENT_EXPRESSION } },
+        { $sort: { deadPercent: -1, opened: -1, _id: 1 } },
         { $limit: REFERRAL_DEAD_LINK_LIMIT },
+        { $project: { _id: 0, opened: 1, referralCode: '$_id', shown: 1 } },
       ]),
       this.referralVisitModel.aggregate<{
         visitors?: number;
