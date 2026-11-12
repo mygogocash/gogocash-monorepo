@@ -69,8 +69,13 @@ vi.mock("@/hooks/usePermissions", () => ({
     can: () => false,
   }),
 }));
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { startAt } from "../testing/addressHistory";
 
 import ContestedPage from "./ContestedPage";
 import {
@@ -142,6 +147,7 @@ function searchButton() {
 }
 
 beforeEach(() => {
+  startAt("/users/mycashback/contested");
   h.useStrandedAccounts.mockReturnValue({
     data: BOARD_LIST,
     isPending: false,
