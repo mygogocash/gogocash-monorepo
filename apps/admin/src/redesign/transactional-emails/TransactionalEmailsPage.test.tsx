@@ -903,7 +903,10 @@ describe("Transactional emails keeps the open message in the address (#5707 S13)
 
   it("Close on a copied link stays on the catalog and drops only the message", async () => {
     const user = userEvent.setup();
-    startAt(`${CATALOG}&message=cashback.tracked`);
+    // Arrived by a link from another page, so a wrong Back would not read as
+    // the catalog (happy-dom keeps an earlier test's entries).
+    startAt("/elsewhere");
+    window.history.pushState({}, "", `${CATALOG}&message=cashback.tracked`);
     renderPage();
     const before = window.history.length;
     await user.click(
@@ -1020,5 +1023,13 @@ describe("Transactional emails keeps the open message in the address (#5707 S13)
     );
     await waitFor(() => expect(address()).toBe(CATALOG));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a catalog answer with no events list draws the empty page and drops a copied link's message", async () => {
+    api.getEmailCatalog.mockResolvedValue({});
+    startAt(`${CATALOG}&message=cashback.tracked`);
+    renderPage();
+    expect(await screen.findByText("No transactional messages")).toBeTruthy();
+    await waitFor(() => expect(address()).toBe(CATALOG));
   });
 });

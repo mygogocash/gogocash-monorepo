@@ -12,6 +12,7 @@ import type {
 } from "@gogocash/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -410,5 +411,16 @@ describe("Transactional emails: the email preview (#5723 slice 2.2)", () => {
       locale: "en",
       format: "html",
     });
+  });
+
+  it("a Back that closes the message forgets its preview, so opening it again does not open the preview uninvited", async () => {
+    const { user } = await openPreview();
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: /^Withdrawal paid/ }));
+    await screen.findByRole("button", { name: "Preview email" });
+    expect(
+      screen.queryByRole("dialog", { name: "Preview: Withdrawal paid" }),
+    ).toBeNull();
   });
 });

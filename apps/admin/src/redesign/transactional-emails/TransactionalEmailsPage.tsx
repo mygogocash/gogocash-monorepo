@@ -214,7 +214,7 @@ export default function TransactionalEmailsPage() {
 
   useEffect(() => {
     const known = catalog.data
-      ? catalog.data.events.map((event) => event.key)
+      ? (catalog.data.events ?? []).map((event) => event.key)
       : null;
     const patch = messageCorrection(address.params, known);
     if (Object.keys(patch).length > 0) address.replace(patch);

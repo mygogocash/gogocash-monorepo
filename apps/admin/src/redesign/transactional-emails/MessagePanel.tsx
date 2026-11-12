@@ -61,8 +61,16 @@ function MissingWords({ text }: { text: string }) {
  * slice 2.2) opens the email the server renders for a send.
  */
 export default function MessagePanel({ event, onClose }: Props) {
-  // The message whose preview is open: opening another message closes it.
+  // The message whose preview is open. It is forgotten when the open message
+  // changes or closes: a Back closes the message under its preview without
+  // touching this, and opening that message again would draw the preview.
   const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const eventKey = event?.key ?? null;
+  const [shownKey, setShownKey] = useState(eventKey);
+  if (eventKey !== shownKey) {
+    setShownKey(eventKey);
+    setPreviewKey(null);
+  }
   const open = Boolean(event);
   const waiting = event ? wordsMissing(event) : false;
   const en = event ? englishWords(event.words) : null;
