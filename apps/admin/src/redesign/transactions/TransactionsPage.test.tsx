@@ -80,11 +80,10 @@ vi.mock("./transactionsApi", () => ({
 
 vi.mock("@/lib/csvExport", () => ({ downloadCsv: api.downloadCsv }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => "/transactions",
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
@@ -111,10 +110,13 @@ vi.mock("../viewerClock", () => ({
 }));
 
 import { BANGKOK_TIME_NOTE } from "../format";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { chooseShow, pagerNav } from "../testing/pagerControls";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import { MANILA_NOTE } from "../testing/viewerZone";
 import TransactionsPage from "./TransactionsPage";
+import { transactionsViewCorrection } from "./transactionsAddress";
 
 const MEMBER_A = "665f0c0ffee0000000000001";
 const MEMBER_B = "665f0c0ffee0000000000002";
@@ -384,6 +386,7 @@ async function confirmRemove() {
 }
 
 beforeEach(() => {
+  startAt("/transactions");
   perms.apiRole = "superadmin";
   perms.role = "super_admin";
   perms.countrySet = "all";
@@ -2694,5 +2697,165 @@ describe("Transactions: stacked cards below 768px (#5707 S12)", () => {
     renderPage();
     expect(await table()).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Transactions" })).toBeNull();
+  });
+});
+
+describe("Transactions keeps its view in the address (#5707)", () => {
+  it("the page correction never names open", () => {
+    const patch = transactionsViewCorrection(
+      new URLSearchParams(
+        "open=bad id&size=15&status=Pending&type=Conversion&range=30D&flagged=false&search=secret",
+      ),
+    );
+    expect(patch).toEqual({
+      size: null,
+      status: null,
+      type: null,
+      range: null,
+      flagged: null,
+      search: null,
+    });
+    expect(patch).not.toHaveProperty("open");
+    expect(patch).not.toHaveProperty("page");
+  });
+
+  it("a deep link restores the filters, the page and the size", async () => {
+    api.getTransactionList.mockImplementation(
+      async (query: AdminV2TransactionsQuery) =>
+        query.limit === 1
+          ? answer([], COUNTS[query.type ?? "conversion"])
+          : answer(ROWS, 40),
+    );
+    startAt(
+      "/transactions?type=conversion&status=pending&range=30d&flagged=true&page=2&size=10&kept=1",
+    );
+    renderPage();
+    await table();
+    expect(screen.getByRole("combobox", { name: "Type" })).toHaveValue(
+      "conversion",
+    );
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue(
+      "pending",
+    );
+    expect(screen.getByRole("combobox", { name: "Flags" })).toHaveValue("true");
+    expect(
+      screen.getByRole("radio", { name: "30D" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(within(pagerNav()).getByLabelText("Show")).toHaveValue("10");
+    expect(lastListQuery()).toEqual({
+      page: 2,
+      limit: 10,
+      type: "conversion",
+      status: "pending",
+      range: "30d",
+      flagged: "true",
+    });
+    expect(address()).toBe(
+      "/transactions?type=conversion&status=pending&range=30d&flagged=true&page=2&size=10&kept=1",
+    );
+  });
+
+  it("a status change rewrites this entry and goes back to page 1", async () => {
+    startAt("/transactions?page=2");
+    serve(ROWS, 80);
+    renderPage();
+    await table();
+    const before = window.history.length;
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "pending" },
+    });
+    await waitFor(() => expect(address()).toBe("/transactions?status=pending"));
+    expect(window.history.length).toBe(before);
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ page: 1, status: "pending" }),
+    );
+  });
+
+  it("Next and Show rewrite this entry, Show 25 is never written, and a search stays out", async () => {
+    serve(ROWS, 80);
+    renderPage();
+    await table();
+    const before = window.history.length;
+    fireEvent.click(within(pagerNav()).getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(address()).toBe("/transactions?page=2"));
+    expect(window.history.length).toBe(before);
+    chooseShow(pagerNav(), 50);
+    await waitFor(() => expect(address()).toBe("/transactions?size=50"));
+    chooseShow(pagerNav(), 25);
+    await waitFor(() => expect(address()).toBe("/transactions"));
+    expect(window.history.length).toBe(before);
+    chooseShow(pagerNav(), 50);
+    await waitFor(() => expect(address()).toBe("/transactions?size=50"));
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search transactions" }),
+      { target: { value: MEMBER_A } },
+    );
+    await waitFor(() => expect(lastListQuery()?.search).toBe(MEMBER_A));
+    expect(address()).toBe("/transactions?size=50");
+    expect(address()).not.toContain(MEMBER_A);
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a search from page 2 reads page 1 of the new search, never page 2", async () => {
+    startAt("/transactions?page=2");
+    serve(ROWS, 80);
+    renderPage();
+    await table();
+    // Next applies the page drop a task after the search, so one render has
+    // the new search with the old address page. The API logs a User ID search
+    // with its page, so that render must not read page 2.
+    lagAddress();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search transactions" }),
+      { target: { value: MEMBER_A } },
+    );
+    await waitFor(() => expect(address()).toBe("/transactions"));
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ search: MEMBER_A, page: 1 }),
+    );
+    expect(
+      listCalls()
+        .filter((query) => query.search === MEMBER_A)
+        .map((query) => query.page),
+    ).toEqual([1]);
+  });
+
+  it("Clear filters drops every filter from the address, and Show and other keys stay", async () => {
+    startAt(
+      "/transactions?type=withdrawal&status=pending&range=7d&flagged=true&size=10&kept=1",
+    );
+    serve([]);
+    renderPage();
+    expect(
+      await screen.findByText("No transactions match these filters"),
+    ).toBeTruthy();
+    serve(ROWS);
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(address()).toBe("/transactions?size=10&kept=1"));
+    expect(await table()).toBeTruthy();
+    expect(lastListQuery()).toEqual({ page: 1, limit: 10 });
+  });
+
+  it("a deep link past the last page steps back to the last page", async () => {
+    startAt("/transactions?page=9&kept=1");
+    serve(ROWS, 40);
+    renderPage();
+    await waitFor(() => expect(address()).toBe("/transactions?page=2&kept=1"));
+    await waitFor(() => expect(lastListQuery()).toMatchObject({ page: 2 }));
+  });
+
+  it("strips a bad open and keeps the other keys", async () => {
+    startAt(
+      "/transactions?type=conversion&status=all&range=nope&flagged=false&size=25&page=1&open=alice%40example.com&kept=1&search=665f0c0ffee0000000000001",
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(address()).toBe("/transactions?type=conversion&kept=1"),
+    );
+    expect(screen.getByRole("combobox", { name: "Type" })).toHaveValue(
+      "conversion",
+    );
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Flags" })).toHaveValue("");
   });
 });
