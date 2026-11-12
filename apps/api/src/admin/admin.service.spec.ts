@@ -42,6 +42,7 @@ import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
+import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import { User } from 'src/user/schemas/user.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
@@ -2769,6 +2770,71 @@ describe('AdminService', () => {
       expect(adminActivity.appendRequired).not.toHaveBeenCalled();
     });
 
+    // #5441: the classic approval locks the member as runSerializedWithdraw
+    // does, so a merged (closed) account is never locked and nothing is
+    // approved on it. The merged read is the shared lean one, so a pointer
+    // that is not an id still refuses (#5199 round 2 F2).
+    it.each([
+      ['an id', () => new Types.ObjectId()],
+      ['a blank', () => ''],
+      ['a string that is not an id', () => 'not-an-id'],
+      ['zero', () => 0],
+      ['an object', () => ({})],
+    ])(
+      'given a merged owner whose pointer is %s > refuses approval with the merged 409, not the frozen 403, before changing withdrawal state',
+      async (_label, pointer) => {
+        const id = new Types.ObjectId().toString();
+        const ownerId = new Types.ObjectId();
+        withdrawModel.findById.mockReturnValue(
+          makeQuery(
+            bankWithdraw({
+              _id: id,
+              user_id: ownerId,
+              slip_file: 'stored-evidence',
+            }),
+          ),
+        );
+        userModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
+        userModel.findOne.mockReturnValue(
+          makeQuery({ _id: ownerId, merged_into_user_id: pointer() }),
+        );
+        // A merged account is often frozen too: the merged 409 still wins.
+        userModel.findById.mockReturnValue(
+          makeQuery({ _id: ownerId, wallet_frozen: true }),
+        );
+
+        const outcome = await service
+          .updateRequestWithdraw(
+            { id, status: 'approved' },
+            undefined as never,
+            { id: 'admin-1', label: 'Approver' },
+            HQ_ACCESS,
+          )
+          .then(
+            () => 'approved',
+            (error: unknown) => error,
+          );
+
+        expect(outcome).toBeInstanceOf(ConflictException);
+        expect((outcome as ConflictException).getResponse()).toMatchObject({
+          code: 'MEMBER_ACCOUNT_MERGED',
+          message: MERGED_ACCOUNT_REFUSED_MESSAGE,
+        });
+        // The lock itself never matches a merged account.
+        expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+          {
+            _id: ownerId,
+            wallet_frozen: { $ne: true },
+            merged_into_user_id: null,
+          },
+          { $inc: { withdraw_lock_seq: 1 } },
+          expect.objectContaining({ session }),
+        );
+        expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
     it('given immutable evidence already exists > rejects replacement and deletes only the unreferenced fresh upload', async () => {
       const id = new Types.ObjectId().toString();
       const freshSlip = 'https://media.example/new-slip.png';
@@ -3426,6 +3492,29 @@ describe('AdminService', () => {
           { id: 'admin-9', label: 'Accountant' },
           HQ_ACCESS,
         );
+
+      it('given a merged owner > the return is still recorded, because money coming back is not a payout (#5441)', async () => {
+        const id = new Types.ObjectId().toString();
+        const { ownerId } = arrangeReturnable({ id });
+        userModel.findOne.mockReturnValue(
+          makeQuery({
+            _id: ownerId,
+            merged_into_user_id: new Types.ObjectId(),
+          }),
+        );
+
+        await returnTransfer(id);
+
+        // Only the serialisation bump, with no NOT_MERGED: refusing would
+        // leave a transfer the bank already sent back unrecorded.
+        expect(userModel.updateOne).toHaveBeenCalledWith(
+          { _id: ownerId },
+          { $inc: { withdraw_lock_seq: 1 } },
+          { session },
+        );
+        expect(userModel.findOne).not.toHaveBeenCalled();
+        expect(withdrawModel.findOneAndUpdate).toHaveBeenCalled();
+      });
 
       it('given no return reason > then it is refused before the upload or any database work', async () => {
         const id = new Types.ObjectId().toString();
