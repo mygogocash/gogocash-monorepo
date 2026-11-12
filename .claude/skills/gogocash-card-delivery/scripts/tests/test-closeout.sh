@@ -251,7 +251,7 @@ expect "--close-card, sibling with only 'Closes #N' -> kept open, claim kept" 0 
 reset; jq -n '[{number: 5400, title: "y", body: "Part of #43650"}]' > "$T/state/prs.json"
 expect "--close-card, clean -> Done and closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'Status Done' 'issue close 4365' 'removed claimed:test-session' 'CLOSEOUT DONE'
 # Founder decision 12 Nov 2026 (option B, #5494): an agent never closes a P0 or money ticket.
-for l in p0 cashback ledger; do
+for l in p0 cashback ledger P0 Ledger; do
   reset; edit issue.json ".labels += [{name: \"$l\"}]"
   expect "--close-card, label $l -> kept open for the founder" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" \
     'CARD KEPT OPEN' "labelled $l: the founder closes P0 and money tickets" 'add-label awaiting-founder-proof' '!issue close'
@@ -304,6 +304,13 @@ reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLO
 expect "--close-card, 'Closes #N', open PRs unreadable -> refused" 5 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'cannot list open PRs' '!pr ready' '!pr merge'
 reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"
 expect "--close-card, 'Closes #N', nothing pending -> merged, the merge closes the card" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'already closed' 'Status Done' 'removed claimed:test-session' 'CLOSEOUT DONE' '!issue reopen'
+# Option B before the merge (#6249 review M1): a closing-keyword PR on a p0, cashback or ledger
+# card is refused even with --close-card and nothing else pending; the label matches in any case.
+for l in p0 cashback ledger P0; do
+  reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"; edit issue.json ".labels += [{name: \"$l\"}]"
+  expect "--close-card, 'Closes #N', label $l -> refused before ready" 5 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" \
+    "labelled $l: the founder closes P0 and money tickets" '!pr ready' '!pr merge' '!CLOSEOUT DONE'
+done
 # The backstop: the merge closed the card although nothing showed it beforehand (a Development
 # link added meanwhile, say). A card that must stay open is reopened, and the run says FAILED.
 reset; : > "$T/state/mergecloses"

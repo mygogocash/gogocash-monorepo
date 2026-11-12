@@ -53,7 +53,7 @@ reset; expect "settled status comment -> OK" 0 "$(run 4365)" "OK    #4365 (OPEN)
 reset; edit issue.json '.labels += [{name: "awaiting-founder-proof"}]'
 expect "awaiting-founder-proof label -> HOLD" 1 "$(run 4365)" "HOLD  #4365 (OPEN): label awaiting-founder-proof" "!OK    #4365"
 # Founder decision 12 Nov 2026 (option B, #5494): P0 and money tickets are the founder's to close.
-for l in p0 cashback ledger; do
+for l in p0 cashback ledger P0 Cashback; do
   reset; edit issue.json ".labels += [{name: \"$l\"}]"
   expect "label $l -> HOLD, the founder closes it" 1 "$(run 4365)" "HOLD  #4365 (OPEN): label $l: the founder closes P0 and money tickets" "!OK    #4365"
 done

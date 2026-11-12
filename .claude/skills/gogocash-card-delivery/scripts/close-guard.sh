@@ -67,7 +67,7 @@ for n in "$@"; do
     && hold "label awaiting-founder-proof"
   # Founder decision 12 Nov 2026 (option B, #5494): an agent never closes a P0 or money
   # ticket. It posts the status and adds awaiting-founder-proof; the founder closes it.
-  for l in $(printf '%s' "$json" | jq -r '.labels[]?.name' | grep -xE 'p0|cashback|ledger'); do
+  for l in $(printf '%s' "$json" | jq -r '.labels[]?.name' | grep -ixE 'p0|cashback|ledger'); do
     hold "label $l: the founder closes P0 and money tickets (#5494, option B)"
   done
   count=$(printf '%s' "$json" | jq '.comments | length')

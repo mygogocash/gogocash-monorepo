@@ -117,7 +117,8 @@ proof check looks for the last one), then run
   it with a closing keyword (in its body, its title or a commit message, which
   the squash message carries) or links it under Development. `closeout.sh`
   refuses such a PR before marking it ready (exit 5), unless `--close-card` is
-  passed, no proof is pending and no other open PR cites the card. If this
+  passed, no proof is pending, no other open PR cites the card and the card
+  has no `p0`, `cashback` or `ledger` label (any case; option B). If this
   PR's merge closes a card that must stay open anyway (the card's latest close
   event names this PR or its merge commit), the script reopens it and reports
   the step FAILED (exit 6). A card that someone else closed (a sibling PR's

@@ -16,8 +16,9 @@
 #   - merging it does not close the card. GitHub closes a card that the merged PR names with
 #     a closing keyword ("Closes", "Fixes" or "Resolves #<card>", in its body, its title or a
 #     commit message, which the squash message carries) or links in Development. Such a PR is
-#     refused ("use Part of #<card>") unless --close-card is passed, no proof is pending and
-#     no other open PR cites the card.
+#     refused ("use Part of #<card>") unless --close-card is passed, no proof is pending, no
+#     other open PR cites the card and the card has no p0, cashback or ledger label (any
+#     case; option B, 12 Nov 2026).
 # Merge: mark ready, then squash-merge with --match-head-commit. Once the guards have
 # passed, every path that does not end MERGED puts the PR back to Draft (checked, retried
 # once), so cursor[bot] cannot merge an unreviewed head. If that fails, it says so loudly
@@ -194,7 +195,7 @@ $(cat "$note")")
 # Founder decision 12 Nov 2026 (option B, #5494): an agent never closes a P0 or money ticket.
 # With --close-card, a card labelled p0, cashback or ledger stays open with
 # awaiting-founder-proof, and the founder closes it himself.
-founder_only=$(printf '%s\n' "$labels" | grep -xE 'p0|cashback|ledger' | tr '\n' ' ')
+founder_only=$(printf '%s\n' "$labels" | grep -ixE 'p0|cashback|ledger' | tr '\n' ' ')
 founder_only=${founder_only% }
 # list_others: set others to every other open PR that cites the card. Every open PR is listed
 # and filtered here: GitHub search lags new PRs, so a sibling opened a moment ago would be
