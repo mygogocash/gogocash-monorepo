@@ -138,7 +138,8 @@ if type proof_lines >/dev/null 2>&1; then
     "Leaving open for your confirmation" "the owner's confirmation" "- [ ] (production) set the switch" "1. [ ] run the audit" \
     "A person with production database access runs the audit" "founder approvals" "founder sign-offs" "founder proofs" \
     "Founder decision (12 Nov): pending" "Decision (founder, 13 Nov) needed" "Founder decision before 3 Nov: the copy" \
-    "**Decision (founder): the copy wording**" "Not done / needs a human: none yet, the founder still owes the switch"; do
+    "**Decision (founder): the copy wording**" "Not done / needs a human: none yet, the founder still owes the switch" \
+    "Merged, but not done / needs a human: nothing" "As agreed: Founder decision, 30 Oct: the copy"; do
     [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
   done
   for s in "- Not done / needs a human: nothing" '- **Not done / needs a human:** "nothing"' "Not done / needs a human: none." \

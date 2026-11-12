@@ -90,9 +90,24 @@ EOF
   newest=$(printf '%s' "$json" | jq -r '[.comments[] | select((.author.login // "") as $a
       | (($a | test("\\[bot\\]$")) or $a == "linear-code" or $a == "linear" or $a == "github-actions"
          or $a == "cursor" or $a == "dependabot" or $a == "vercel") | not)] | last | .body // "" | gsub("\r"; "")')
-  # grep reads all its input (no -q), as for the label above.
+  # Only the comment's own lines count: quoted lines (>), fenced code and HTML comments are
+  # dropped first, so a quote-reply of an agent's "nothing" does not satisfy the check (#5494,
+  # round 4). grep reads all its input (no -q), as for the label above.
   printf '%s\n' "$newest" \
-    | grep -Ei '^[-*#>[:space:]]*not done[^:]*needs a human[*_:"`'\''[:space:]]*(nothing|none|n/a)[*_."`'\''[:space:]]*$' >/dev/null \
+    | awk '
+        incomment { e = index($0, "-->"); if (!e) next; $0 = substr($0, e + 3); incomment = 0 }
+        /^[[:space:]]*(```|~~~)/ { fence = !fence; next }
+        fence { next }
+        { line = $0
+          while ((s = index(line, "<!--")) > 0) {
+            rest = substr(line, s + 4); e = index(rest, "-->")
+            if (e) line = substr(line, 1, s - 1) substr(rest, e + 3)
+            else { line = substr(line, 1, s - 1); incomment = 1; break }
+          }
+        }
+        line ~ /^[[:space:]]*>/ { next }
+        { print line }' \
+    | grep -Ei '^[-*#[:space:]]*not done[^:]*needs a human[*_:"`'\''[:space:]]*(nothing|none|n/a)[*_."`'\''[:space:]]*$' >/dev/null \
     || hold 'no comment says nothing is owed (the newest comment by a person has no "Not done / needs a human: nothing" line)'
   if [ "$held" = 1 ]; then
     [ "$rc" = 2 ] || rc=1

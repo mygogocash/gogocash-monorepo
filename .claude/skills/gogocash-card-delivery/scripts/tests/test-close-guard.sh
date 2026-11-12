@@ -78,6 +78,16 @@ expect "the closing note cannot supply the status line -> HOLD" 1 "$(run --note 
 reset; edit issue.json '.comments += [{author: {login: "KunanonJ"}, createdAt: "2026-11-11T00:00:00Z", body: "- Not done / needs a human: the founder sets the switch"}]'
 expect "newest status line owes a step -> HOLD, no attestation" 1 "$(run 4365)" "the founder sets the switch" "no comment says nothing is owed"
 
+# Round 4: a quoted, fenced or hidden status line is not the comment's own status.
+reset; edit issue.json '.comments += [{author: {login: "ladykirsah"}, createdAt: "2026-11-12T00:00:00Z", body: "> - Not done / needs a human: nothing\n\nWrong, the Pixel check is still mine. Please keep it."}]'
+expect "quote-reply of the status line -> HOLD" 1 "$(run 4365)" "no comment says nothing is owed"
+reset; edit issue.json '.comments += [{author: {login: "ladykirsah"}, createdAt: "2026-11-12T00:00:00Z", body: "```markdown\n- Not done / needs a human: nothing\n```\nHere it is not: I sign off the copy after the Thai review."}]'
+expect "status line inside a code fence -> HOLD" 1 "$(run 4365)" "no comment says nothing is owed"
+reset; edit issue.json '.comments += [{author: {login: "ladykirsah"}, createdAt: "2026-11-12T00:00:00Z", body: "Hold this one, I want to try the new flow myself on Friday.\n<!--\n- Not done / needs a human: nothing\n-->"}]'
+expect "status line inside an HTML comment -> HOLD" 1 "$(run 4365)" "no comment says nothing is owed"
+reset; edit issue.json '.comments += [{author: {login: "KunanonJ"}, createdAt: "2026-11-12T00:00:00Z", body: "<!-- card-closeout pr=6249 -->\n**Merged in #6249**\n- Not done / needs a human: nothing"}]'
+expect "a hidden marker beside a real status line -> OK" 0 "$(run 4365)" "OK    #4365 (OPEN)"
+
 # --- the closing comment about to be posted is checked too
 reset; printf 'Closing: verified on production.\n- Not done / needs a human: founder check of the Held screen\n' > "$T/note.md"
 expect "--note that owes a step -> HOLD" 1 "$(run --note "$T/note.md" 4365)" "HOLD  #4365 (OPEN): closing note: - Not done / needs a human: founder check of the Held screen"
