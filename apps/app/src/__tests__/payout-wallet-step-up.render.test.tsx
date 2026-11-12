@@ -1,4 +1,5 @@
 import { inspect } from "node:util";
+import { router } from "expo-router";
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -379,6 +380,10 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
     expect(manualCalls()).toHaveLength(2);
     const [[, , firstHeaders], [, , retryHeaders]] = manualCalls();
     const key = (firstHeaders as Record<string, string>)["Idempotency-Key"];
+    // A key that exists, so the equalities below are not undefined against
+    // undefined.
+    expect(key).toEqual(expect.any(String));
+    expect(key).not.toBe("");
     expect(firstHeaders).toEqual({
       "Idempotency-Key": key,
       ...attempt(1).headers,
@@ -469,6 +474,11 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
       const consoleSpies = consoleMethods.map((method) =>
         vi.spyOn(console, method as "log").mockImplementation(() => {}),
       );
+      // The router stub's methods call through (they do nothing); a proof put
+      // in a URL would arrive here, `router.setParams({ proof })` for one.
+      const routerSpies = (Object.keys(router) as Array<keyof typeof router>)
+        .filter((key) => typeof router[key] === "function")
+        .map((method) => vi.spyOn(router, method as "push"));
       try {
         answerManual(() => Promise.reject(proofRequired()), retryAnswer);
         stepUp.requestProof.mockResolvedValue(FAKE_PROOF);
@@ -480,6 +490,37 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
         // The probe is not blind: the proof IS in the one place it belongs.
         expect(manualCalls()[1][1]).toHaveProperty("reauth_proof", FAKE_PROOF);
         expect(mentionsProof(backend.post.mock.calls)).toBe(true);
+
+        // In the retry's BODY, and in no other part of any request: not in the
+        // first attempt, not in the retry's path or headers, not in any other
+        // POST or fetch.
+        expect(mentionsProof(manualCalls()[0]), "first attempt").toBe(false);
+        expect(
+          mentionsProof([manualCalls()[1][0], manualCalls()[1][2]]),
+          "retry path and headers",
+        ).toBe(false);
+        expect(
+          mentionsProof(
+            backend.post.mock.calls.filter(
+              ([path]) => path !== "/withdraw/request-manual",
+            ),
+          ),
+          "other POSTs",
+        ).toBe(false);
+        // The screen's own fetches (chrome, countries) carry an AbortSignal, and
+        // `showHidden` on one walks into the DOM classes, whose `href` getter
+        // throws on a prototype: look at everything but the signal.
+        expect(
+          mentionsProof(
+            vi
+              .mocked(globalThis.fetch)
+              .mock.calls.map(([url, init]) => [
+                url,
+                { ...init, signal: undefined },
+              ]),
+          ),
+          "fetch",
+        ).toBe(false);
 
         // And in none of these. `inspect` reads an Error's message and stack and
         // every nested value, which JSON.stringify would not.
@@ -495,6 +536,13 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
         for (const spy of consoleSpies) {
           expect(mentionsProof(spy.mock.calls), "console").toBe(false);
         }
+        for (const spy of routerSpies) {
+          expect(mentionsProof(spy.mock.calls), "router").toBe(false);
+        }
+        expect(
+          `${window.location.href} ${inspect(window.history.state)}`,
+          "address",
+        ).not.toContain(FAKE_PROOF);
         for (const storage of [
           globalThis.localStorage,
           globalThis.sessionStorage,
@@ -506,6 +554,7 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
         }
       } finally {
         for (const spy of consoleSpies) spy.mockRestore();
+        for (const spy of routerSpies) spy.mockRestore();
       }
     },
   );
@@ -513,7 +562,12 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
 
 /** True when the fake proof appears anywhere in what a spy was called with. */
 function mentionsProof(calls: unknown[]): boolean {
-  return inspect(calls, { depth: null, maxStringLength: null }).includes(
-    FAKE_PROOF,
-  );
+  // No depth, array or string limit; getters and hidden properties read too.
+  return inspect(calls, {
+    depth: null,
+    getters: true,
+    maxArrayLength: null,
+    maxStringLength: null,
+    showHidden: true,
+  }).includes(FAKE_PROOF);
 }

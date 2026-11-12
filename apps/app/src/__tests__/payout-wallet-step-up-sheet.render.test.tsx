@@ -114,12 +114,8 @@ vi.mock("@mobile/withdraw/playIntegrity", async (importOriginal) => ({
     integrity.maybeShowPlayIntegrityRemediation,
 }));
 
-// The real hook warms this on web when a proof is asked for.
-vi.mock("@mobile/auth/firebaseSocialLinkAuth", () => ({
-  requestFirebaseSocialLinkToken: vi.fn(async () => "fake-id-token"),
-}));
-
-// The ONLY stub: the sheet itself. It shows the purpose it was opened for, and
+// The ONLY stub: the sheet itself. (The real hook also warms the web Facebook
+// SDK when a proof is asked for; the render setup already stubs that module.) It shows the purpose it was opened for, and
 // its two buttons answer as the real sheet does (proven, or closed).
 vi.mock("@mobile/screens/guide/profileInfo/AddSignInStepUpSheet", () => ({
   AddSignInStepUpSheet: (props: {
