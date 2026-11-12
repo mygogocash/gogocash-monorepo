@@ -139,13 +139,16 @@ Run this before every `gh issue close`, whether by hand, in a batch or in a swee
 .claude/skills/gogocash-card-delivery/scripts/close-guard.sh --note /tmp/issue-<n>-close.md <n>
 ```
 
-- `OK` (exit 0): post the closing comment, then close.
+- `OK` (exit 0): the guard found no owed step. It is a pattern check, not a
+  verdict, so read the last status comment yourself. Then post the closing
+  comment and close.
 - `HOLD` (exit 1): do not close. A person step is still owed. That means the
   label `awaiting-founder-proof`, or a line in any comment on the ticket or in
   your closing comment: a "Not done / needs a human:" step other than
-  "nothing", a founder or device check, "Ticket stays open", "Still open on
-  #N", "Still left on", "Do not close", or a founder or person step (the full
-  list is `proof_lines` in `closeout.sh`). Add `awaiting-founder-proof` if it is
+  "nothing", a founder, owner or device step or check, an undated decision
+  ("owner decision pending"), "Ticket stays open", "Still open on #N", "Still
+  left on", "Still owed:", "Do not close" (the full list is `proof_lines` in
+  `closeout.sh`). Add `awaiting-founder-proof` if it is
   missing, leave the ticket open, and give the founder the HOLD lines. The
   founder closes it once the step is done. Otherwise the founder names that
   exact ticket in the OK ("close #N"); quote that OK in the closing comment.
@@ -161,8 +164,8 @@ Every close gets a closing comment of one or two lines. It says what was
 checked on production: live data, a production log line, or the deployed SHA
 that contains the merge. Merged code alone is not evidence, because merged is
 not live. Write the evidence as what you observed. A closing comment that says
-"device check" or "founder step" makes the guard hold, even when the check
-passed.
+"device check", "founder step" or "still open" makes the guard hold, even when
+the check passed.
 
 ```markdown
 **Closing:** checked on production <date>: <what was observed>. Production runs `<deployed-sha>`, which contains `<merge-sha>`.
@@ -191,10 +194,11 @@ in batches with one founder OK each.
 4. Fill placeholders at post time (`#PR_NUMBER`, a new issue's number), then
    post with a script: comments first, then closes. A close is three steps in
    this order: `close-guard.sh --note <that ticket's closing draft> <n>`, then
-   the closing comment, then the close. On any exit other than 0, the script
-   posts neither the comment nor the close for that ticket, and prints the
-   HOLD or ERROR lines for the founder. The founder's batch OK covers only the
-   closes the guard passed, plus any ticket the founder named ("close #N").
+   the closing comment, then the close. On a HOLD, the script posts neither for
+   that ticket and prints the HOLD lines for the founder, unless the founder
+   named that exact ticket in the OK ("close #N"). For a named ticket, it posts
+   the closing comment, which quotes that OK, and closes. On an ERROR it never
+   closes.
 5. Read back each ticket's last comment and state. A posted correction beats a
    wrong claim left on the ticket.
 

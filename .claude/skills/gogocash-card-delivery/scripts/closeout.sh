@@ -30,9 +30,10 @@
 #     how to remove it by hand when none of those PRs is this session's;
 #   - --close-card sets Status Done and closes the card, unless a proof is pending (the label
 #     awaiting-founder-proof, or a line in this note or in ANY comment on the card, whoever
-#     posted it and whenever, says "needs a human" other than "nothing", awaits a founder
-#     or device check, says the ticket "stays open" or is "still open on" it, or names a
-#     founder or person step) or another open PR cites the card. Keeping a card open by mistake is
+#     posted it and whenever, is one proof_lines prints: a founder, owner, person or device
+#     step, check, call or undated decision, "needs a human" other than "nothing", or a
+#     ticket that "stays open", is "still open", or has steps "left" or "still owed") or
+#     another open PR cites the card. Keeping a card open by mistake is
 #     cheap and closing it by mistake is not, so no comment counts as settled: once the
 #     check is done, a human closes the card;
 #   - a card left open gets Status In review, plus awaiting-founder-proof when a proof is
@@ -150,23 +151,31 @@ fi
 
 fail=0
 failed() { echo "FAILED: $*" >&2; fail=1; }
-# proof_lines <text>: print the lines that owe a founder or device check, or keep the ticket
-# open in so many words. The patterns come from the notes on the tickets bulk-closed on 31 Oct
-# and 1 Nov (#5494) and from the 1 Nov Ready checks: "Ticket stays open.", "Still open on
-# #3473 (person steps)", "until the founder step after deploy", "Still left on #3110
-# (founder):", "Needs a person / founder", "(a founder call)", "Do not close.", "(who: a
-# person)", "**Lane:** person.", "only the founder's key step is left". A "Not done / needs a
-# human: nothing" line (the gogocash-solve-issue template) does not count. close-guard.sh runs
-# this same function, extracted from this file. Each -e is one group of alternatives.
+# proof_lines <text>: print the lines that owe a founder, owner, person or device step, or
+# keep the ticket open in so many words. The patterns come from real status notes: the
+# tickets bulk-closed on 31 Oct and 1 Nov (#5494), the 1 Nov Ready checks and the 10-12 Nov
+# reviews ("Ticket stays open.", "Still open on #3473 (person steps)", "Left, founder-owned:",
+# "Not done / needs a founder decision:", "owner decision pending", "This stays open.",
+# "Still owed:", "**Who acts next:** Fronk/founder, Dao, Krit"). Two kinds of line do not
+# count: a status whose value is only "nothing", "none", "n/a" or "nobody", such as "Not done /
+# needs a human: nothing" (the gogocash-solve-issue template); and a dated record of a decision
+# already made ("Founder decision, 30 Oct: ...", "Decision (founder, 27 Oct): ..."), while an
+# undated one still counts ("owner decision pending", "Decision needed (founder):"). Keeping a
+# card open by mistake is cheap, so the patterns err wide. close-guard.sh runs this same
+# function, extracted from this file. Each -e is one group of alternatives. The awk has no
+# {n} intervals, which older mawk lacks.
 proof_lines() {
   printf '%s\n' "$1" \
-    | awk '{ l = tolower($0) } l !~ /not done[[:space:]]*\/[[:space:]]*needs a human[*_:"[:space:]]*(nothing|none|n\/a)[*_."[:space:]]*$/' \
-    | grep -Ei -e 'needs a human|needs a person|awaiting[- ](founder|device)' \
-        -e 'device[- ](check|test|proof)|founder[- ](proof|check|sign-?off|approval)|founder[- ]calls?([^[:alnum:]]|$)' \
-        -e '(founder|person)(('\''|’)s)?([- ][[:alpha:]]+)?[- ]steps?([^[:alnum:]]|$)' \
-        -e '(ticket|card|issue|epic|#[0-9]+) stays open|do not close( (this|the) (ticket|card|issue|epic)|[[:space:]]*[.:]|[[:space:]]*$| until)' \
-        -e 'still open( (on|for) (this (ticket|card|issue)|#[0-9]+)|[[:space:]]*[:(])|still left( (on|for) |[[:space:]]*:)' \
-        -e 'who( acts next)?:[*_[:space:]]*(a |the )?(person|founder)|lane:[*_[:space:]]*person'
+    | awk '{ l = tolower($0) }
+        l !~ /(not done[^:]*|still (open|left|owed)|left|remaining[a-z ]*|what remains[a-z ]*|who acts next)[*_:"`'\''[:space:]]*(nothing|none|n\/a|nobody|no one)[*_."`'\''[:space:]]*$/ &&
+        l !~ /(founder|owner)('\''s)? decisions?[^a-z0-9]*([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|[0-9][0-9]? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))|decisions? \((founder|owner)[^)]*[0-9]/' \
+    | grep -Ei -e 'needs (a |the )?(human|person|founder|owner)|awaiting[- ](founder|owner|device)|device[- ](check|test|proof)|waiting (on|for) (an? |the )?(owner|founder|legal|person|human)' \
+        -e '(founder|owner|person|human)(('\''|’)s)?([- ][[:alpha:]]+)?[- ](steps?|calls?|checks?|proof|sign-?off|approval|decision|go|ruling|action|owned)([^-[:alnum:]]|$)' \
+        -e '[(,][[:space:]]*(founder|owner|human|person)[[:space:]]*[);,]|(^|[^[:alnum:]])(a|the) human([^-[:alnum:]]|$)' \
+        -e '(this|ticket|card|issue|epic|#[0-9]+) stays open|(card|ticket) stays (ready|in review)|do not close( (this|the) (ticket|card|issue|epic)|[[:space:]]*[.:]|[[:space:]]*$| until)' \
+        -e 'still open( (on|for) (this (ticket|card|issue)|#[0-9]+)|[[:space:]]*[:(]| here| before|\*\*|[[:space:]]*$)|still left( (on|for) |[[:space:]]*[:(])|(is|are) (still )?left([.:]|[[:space:]]*$)|still (needed|needs|owed)[[:space:]]*:' \
+        -e '^[-*[:space:]]*(left|still owed|still needs|remaining[a-z ]*|what remains[a-z ]*)[^:]{0,40}:' \
+        -e 'who( acts next)?:.*(founder|owner|person|human)|lane:[*_[:space:]]*person'
 }
 # A proof is pending: the label, or a line in ANY comment on the card or in this note. No
 # comment counts as settled.

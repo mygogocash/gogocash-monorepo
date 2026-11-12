@@ -118,12 +118,30 @@ if type proof_lines >/dev/null 2>&1; then
     "**Lane:** person." "only the founder's key step is left" "the founder’s step" "the epic stays open"; do
     [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
   done
+  # Round 2 of #5494's review: the 10-12 Nov notes and the batch drafts, which the incident
+  # quotes above miss ("Left, founder-owned:" on #3096, #3109, #3130 and #3132). One family
+  # per line.
+  for s in "- Not done / needs a founder decision:" "Then, needs the founder: the apply decision" "needs the owner: x" "awaiting-owner" \
+    "owner decision pending" "**Owner action in production:**" "Human steps:" "the founder's go is needed" "a founder ruling" \
+    "the founder-owned switch" "the founder's apply decision" "Decision needed (founder):" "(production, human)" "A human runs the count" \
+    "This stays open." "Card stays Ready." "Still open here:" "**Still open**" "Still open before the switch" "Still open" \
+    "Still left for the founder: x" "Only the Super Admin test is left." "Two checks are still left." "- Left, for the founder as Super Admin:" \
+    "Still owed: the dry-run count" "Still needs: x" "Remaining: the restore drill" "What remains is unchanged:" \
+    "**Who acts next:** Fronk/founder, Dao, Krit" "(who: the founder)" "Who acts next: Super Admin and a read-only DB person" \
+    "which is waiting on owner or legal review" "Still needed: a written assessment" \
+    "**Status: measured in production (read-only, 25 Oct); owner decision pending**"; do
+    [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
+  done
   for s in "- Not done / needs a human: nothing" '- **Not done / needs a human:** "nothing"' "Not done / needs a human: none." \
     "- Not done / needs a human: N/A" "Merged in #5313. Lows: none." "the founder approved it on 2 Nov" \
     "the modal stays open after a tap" "the founder stepped in" "a person stepped away" "the sheet is still open on iOS" \
     "Still open questions: none" "#34730 is still open for review" "the label is still left-aligned" "the icon is still left of the title" \
     "Do not close the app while it syncs" "the founder called it" "the founder approved the next step" "**Who acts next:** Claude for (1)" \
-    "**Lane:** claude" "the founder's go-ahead came on 3 Nov"; do
+    "**Lane:** claude" "the founder's go-ahead came on 3 Nov" "Still open: nothing" "Not done, needs a human: nothing" \
+    "Not done — needs a human: nothing" '- Not done / needs a human: `nothing`' "Who acts next: nobody" "Who acts next: Claude" \
+    "Left column shows the total" "the owner of the shop" "a human-readable list" "it stays open after a tap" \
+    'Founder decision, 30 Oct: "Approve all defaults" on the 28 Oct batch' "**Founder decision (2026-10-03): option A.**" \
+    "**Decision (founder, 27 Oct): option A**" "## Owner decision (2 Oct 2026)" "waiting for the CI gate"; do
     [ -z "$(proof_lines "$s")" ] && ok "no proof owed: $s" || bad "proof wrongly seen: $s"
   done
 else
