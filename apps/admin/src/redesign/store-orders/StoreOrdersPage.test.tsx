@@ -486,6 +486,37 @@ describe("Store orders keeps its view in the address (#5707)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it.each([
+    [
+      "the Close order button",
+      (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole("button", { name: "Close order" })),
+    ],
+    [
+      "Escape",
+      (user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}"),
+    ],
+  ])(
+    "%s steps Back, so the next Back goes to the earlier view, not to the same order again",
+    async (_how, close) => {
+      const user = userEvent.setup();
+      window.history.pushState(null, "", "/elsewhere");
+      window.history.pushState(null, "", "/catalog/orders");
+      renderPage();
+      await user.click(
+        await screen.findByRole("button", { name: "Open GG-100241" }),
+      );
+      expect(address()).toBe("/catalog/orders?open=665f0c0ffee00000000000d1");
+      await close(user);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(address()).toBe("/catalog/orders");
+      act(() => {
+        window.history.back();
+      });
+      expect(address()).toBe("/elsewhere");
+    },
+  );
+
   it("a status change rewrites this entry and leaves the open order", async () => {
     const user = userEvent.setup();
     renderPage();
