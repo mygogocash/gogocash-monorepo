@@ -63,6 +63,21 @@ expect "comment without author or date -> HOLD, named unknown" 1 "$(run 4365)" "
 reset; edit issue.json '.state = "CLOSED" | .comments += [{author: {login: "KunanonJ"}, createdAt: "2026-10-26T00:00:00Z", body: "Awaiting founder proof on the Pixel."}]'
 expect "a closed issue that owes a step -> HOLD (CLOSED), a reopen candidate" 1 "$(run 4365)" "HOLD  #4365 (CLOSED): KunanonJ, 2026-10-26: Awaiting founder proof on the Pixel."
 
+# --- round 3 of #5494: OK needs the newest comment by a person to say "Not done / needs a
+# human: nothing". Free prose that owes a step without matching a pattern then holds anyway.
+reset; edit issue.json '.comments += [{author: {login: "ladykirsah"}, createdAt: "2026-11-12T00:00:00Z", body: "Thanks!"}]'
+expect "newest comment by a person has no status line -> HOLD" 1 "$(run 4365)" "HOLD  #4365 (OPEN): no comment says nothing is owed" "!OK    #4365"
+reset; edit issue.json '.comments += [{author: {login: "linear-code"}, createdAt: "2026-11-12T00:00:00Z", body: "<!-- linear-linkback -->"},
+  {author: {login: "cursor[bot]"}, createdAt: "2026-11-12T00:01:00Z", body: "Bugbot review"}]'
+expect "bot comments after the status line are skipped -> OK" 0 "$(run 4365)" "OK    #4365 (OPEN)"
+reset; edit issue.json '.comments = [{author: {login: "KunanonJ"}, createdAt: "2026-11-10T00:00:00Z", body: "No code path closes another quest. Leaving it with the founder."}]'
+expect "free prose with no pattern and no status line -> HOLD" 1 "$(run 4365)" "HOLD  #4365 (OPEN): no comment says nothing is owed"
+reset; edit issue.json '.comments = [{author: {login: "KunanonJ"}, createdAt: "2026-11-10T00:00:00Z", body: "Fixed on main."}]'
+printf 'Closing: checked on production 12 Nov.\n- Not done / needs a human: nothing\n' > "$T/note.md"
+expect "the closing note cannot supply the status line -> HOLD" 1 "$(run --note "$T/note.md" 4365)" "no comment says nothing is owed"
+reset; edit issue.json '.comments += [{author: {login: "KunanonJ"}, createdAt: "2026-11-11T00:00:00Z", body: "- Not done / needs a human: the founder sets the switch"}]'
+expect "newest status line owes a step -> HOLD, no attestation" 1 "$(run 4365)" "the founder sets the switch" "no comment says nothing is owed"
+
 # --- the closing comment about to be posted is checked too
 reset; printf 'Closing: verified on production.\n- Not done / needs a human: founder check of the Held screen\n' > "$T/note.md"
 expect "--note that owes a step -> HOLD" 1 "$(run --note "$T/note.md" 4365)" "HOLD  #4365 (OPEN): closing note: - Not done / needs a human: founder check of the Held screen"

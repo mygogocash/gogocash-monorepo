@@ -133,16 +133,21 @@ Then set the state:
 
 ### Before any close: run the close guard
 
-Run this before every `gh issue close`, whether by hand, in a batch or in a sweep:
+Post the step 6 status comment first. When nothing is owed, it says "Not done /
+needs a human: nothing", and the guard wants that line in the newest comment by a
+person. Then run this before every `gh issue close`, whether by hand, in a batch
+or in a sweep:
 
 ```bash
 .claude/skills/gogocash-card-delivery/scripts/close-guard.sh --note /tmp/issue-<n>-close.md <n>
 ```
 
-- `OK` (exit 0): the guard found no owed step. It is a pattern check, not a
-  verdict, so read the last status comment yourself. Then post the closing
-  comment and close.
-- `HOLD` (exit 1): do not close. A person step is still owed. That means the
+- `OK` (exit 0): the guard found no owed step, and the newest comment by a
+  person says nothing is owed. It is a pattern check, not a verdict, so read the
+  last status comment yourself. Then post the closing comment and close.
+- `HOLD` (exit 1): do not close. A person step is still owed, or no comment says
+  it is not: the newest comment by a person has no "Not done / needs a human:
+  nothing" line (your closing comment does not count). An owed step means the
   label `awaiting-founder-proof`, or a line in any comment on the ticket or in
   your closing comment: a "Not done / needs a human:" step other than
   "nothing", a founder, owner or device step or check, an undated decision
@@ -187,18 +192,21 @@ GitHub writes based on your own evidence (comments, closes, new issues) go out
 in batches with one founder OK each.
 
 1. One folder of drafts per batch (outside the repo), one file per ticket, plus
-   an index: closes, comments, issues to file, decisions still open.
+   an index: closes (each with its `close-guard.sh` output), comments, issues to
+   file, decisions still open.
 2. Show the founder the list and ask once: "post batch N".
 3. Before posting, re-read each draft against everything learned since it was
    written. A draft that has gone stale gets corrected first, and you say so.
 4. Fill placeholders at post time (`#PR_NUMBER`, a new issue's number), then
    post with a script: comments first, then closes. A close is three steps in
    this order: `close-guard.sh --note <that ticket's closing draft> <n>`, then
-   the closing comment, then the close. On a HOLD, the script posts neither for
+   the closing comment, then the close. The ticket's newest comment must
+   already be a status comment that says "Not done / needs a human: nothing",
+   so post it with the comments first. On a HOLD, the script posts neither for
    that ticket and prints the HOLD lines for the founder, unless the founder
-   named that exact ticket in the OK ("close #N"). For a named ticket, it posts
-   the closing comment, which quotes that OK, and closes. On an ERROR it never
-   closes.
+   named that exact ticket ("close #N") after seeing those HOLD lines in the
+   index. For a named ticket, it posts the closing comment, which quotes that
+   OK, and closes. On an ERROR it never closes.
 5. Read back each ticket's last comment and state. A posted correction beats a
    wrong claim left on the ticket.
 

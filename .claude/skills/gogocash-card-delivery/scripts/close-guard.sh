@@ -3,21 +3,27 @@
 #
 # Read only. Run it before any agent closes an issue: gogocash-solve-issue step 6, a
 # "post batch N" run, a sweep. It says whether a person step is still owed on each issue.
-# A step is owed when the issue carries awaiting-founder-proof, or when a line in ANY of
-# its comments, or in the closing comment about to be posted (--note), is one that
-# closeout.sh's proof_lines prints: "needs a human" other than "nothing", a founder or
-# device check, "Ticket stays open.", "Still open on #3473 (person steps)", "the founder
-# step". The function is extracted from closeout.sh at run time, so the two close paths
-# apply one rule. No comment counts as settled: a later "done" does not clear an earlier
-# "stays open". Once the step is done, a human closes the ticket, or the founder names that
-# ticket in the batch OK (#5494: 14 tickets were bulk-closed while their notes said "stays
-# open").
+# OK needs both of these:
+#   - no step is owed: no awaiting-founder-proof label, and no line in ANY comment, or in
+#     the closing comment about to be posted (--note), that closeout.sh's proof_lines prints
+#     ("needs a human" other than "nothing", a founder, owner or device step, "Ticket stays
+#     open.", "Still open on #3473 (person steps)", "Left, founder-owned:" and the like). The
+#     function is extracted from closeout.sh at run time, so the two close paths apply one
+#     rule. No comment counts as settled: a later "done" does not clear an earlier "stays
+#     open";
+#   - the newest comment by a person (bot comments skipped) says "Not done / needs a human:
+#     nothing". No pattern list catches all prose that owes a step, so the ticket must say
+#     so in so many words before an agent closes it. The closing note does not count.
+# Once a step is done, a human closes the ticket, or the founder names that ticket in the
+# batch OK after seeing its HOLD lines (#5494: 14 tickets were bulk-closed while their notes
+# said "stays open").
 #
 # Output, one verdict per issue (several HOLD lines when several steps are owed):
 #   OK    #<n> (<STATE>): no person step owed
 #   HOLD  #<n> (<STATE>): label awaiting-founder-proof
 #   HOLD  #<n> (<STATE>): <author>, <yyyy-mm-dd>: <the owed line>
 #   HOLD  #<n> (<STATE>): closing note: <the owed line>
+#   HOLD  #<n> (<STATE>): no comment says nothing is owed (...)
 #   ERROR #<n>: cannot read the issue                     (stderr)
 # A CLOSED issue with a HOLD is a reopen candidate.
 # Exit: 0 every issue OK, 1 at least one HOLD, 2 usage or a read error. An issue that cannot
@@ -77,6 +83,17 @@ EOF
 $(proof_lines "$note_text")
 EOF
   fi
+  # The newest comment by a person must say "Not done / needs a human: nothing" (#5494, round
+  # 3): prose that owes a step but matches no pattern then holds anyway. Bot comments (a login
+  # ending in [bot], Linear's linkback, GitHub Actions) are skipped. The closing note does not
+  # count: the status has to be on the ticket before the close.
+  newest=$(printf '%s' "$json" | jq -r '[.comments[] | select((.author.login // "") as $a
+      | (($a | test("\\[bot\\]$")) or $a == "linear-code" or $a == "linear" or $a == "github-actions"
+         or $a == "cursor" or $a == "dependabot" or $a == "vercel") | not)] | last | .body // "" | gsub("\r"; "")')
+  # grep reads all its input (no -q), as for the label above.
+  printf '%s\n' "$newest" \
+    | grep -Ei '^[-*#>[:space:]]*not done[^:]*needs a human[*_:"`'\''[:space:]]*(nothing|none|n/a)[*_."`'\''[:space:]]*$' >/dev/null \
+    || hold 'no comment says nothing is owed (the newest comment by a person has no "Not done / needs a human: nothing" line)'
   if [ "$held" = 1 ]; then
     [ "$rc" = 2 ] || rc=1
   else

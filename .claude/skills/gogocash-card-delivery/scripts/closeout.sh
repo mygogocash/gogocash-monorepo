@@ -156,23 +156,29 @@ failed() { echo "FAILED: $*" >&2; fail=1; }
 # tickets bulk-closed on 31 Oct and 1 Nov (#5494), the 1 Nov Ready checks and the 10-12 Nov
 # reviews ("Ticket stays open.", "Still open on #3473 (person steps)", "Left, founder-owned:",
 # "Not done / needs a founder decision:", "owner decision pending", "This stays open.",
-# "Still owed:", "**Who acts next:** Fronk/founder, Dao, Krit"). Two kinds of line do not
-# count: a status whose value is only "nothing", "none", "n/a" or "nobody", such as "Not done /
-# needs a human: nothing" (the gogocash-solve-issue template); and a dated record of a decision
-# already made ("Founder decision, 30 Oct: ...", "Decision (founder, 27 Oct): ..."), while an
-# undated one still counts ("owner decision pending", "Decision needed (founder):"). Keeping a
-# card open by mistake is cheap, so the patterns err wide. close-guard.sh runs this same
-# function, extracted from this file. Each -e is one group of alternatives. The awk has no
-# {n} intervals, which older mawk lacks.
+# "Still owed:", "**Who acts next:** Fronk/founder, Dao, Krit", "Leaving open for your
+# confirmation", an unchecked "- [ ]" to-do). Two kinds of line, each only from its start, do
+# not count: a status whose value is only "nothing", "none", "n/a" or "nobody", such as "Not
+# done / needs a human: nothing" (the gogocash-solve-issue template); and a dated record of a
+# decision already made ("Founder decision, 30 Oct: ...", "Decision (founder, 27 Oct): ..."),
+# unless it says pending, needed, waiting, open or owed. An undated decision still counts
+# ("owner decision pending", "Decision needed (founder):"). Keeping a card open by mistake is
+# cheap, so the patterns err wide; close-guard.sh also wants an explicit "nothing" status,
+# because no pattern list catches all prose. close-guard.sh runs this same function, extracted
+# from this file. Each -e is one group of alternatives. The awk has no {n} intervals, which
+# older mawk lacks.
 proof_lines() {
   printf '%s\n' "$1" \
     | awk '{ l = tolower($0) }
-        l !~ /(not done[^:]*|still (open|left|owed)|left|remaining[a-z ]*|what remains[a-z ]*|who acts next)[*_:"`'\''[:space:]]*(nothing|none|n\/a|nobody|no one)[*_."`'\''[:space:]]*$/ &&
-        l !~ /(founder|owner)('\''s)? decisions?[^a-z0-9]*([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|[0-9][0-9]? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))|decisions? \((founder|owner)[^)]*[0-9]/' \
-    | grep -Ei -e 'needs (a |the )?(human|person|founder|owner)|awaiting[- ](founder|owner|device)|device[- ](check|test|proof)|waiting (on|for) (an? |the )?(owner|founder|legal|person|human)' \
-        -e '(founder|owner|person|human)(('\''|’)s)?([- ][[:alpha:]]+)?[- ](steps?|calls?|checks?|proof|sign-?off|approval|decision|go|ruling|action|owned)([^-[:alnum:]]|$)' \
-        -e '[(,][[:space:]]*(founder|owner|human|person)[[:space:]]*[);,]|(^|[^[:alnum:]])(a|the) human([^-[:alnum:]]|$)' \
+        l ~ /^[-*#>[:space:]]*(not done[^:]*|still (open|left|owed)|left|remaining[a-z ]*|what remains[a-z ]*|who acts next)[*_:"`'\''[:space:]]*(nothing|none|n\/a|nobody|no one)[*_."`'\''[:space:]]*$/ { next }
+        l ~ /^[-*#>[:space:]]*((founder|owner)('\''s)? decisions?[^a-z0-9]*([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|[0-9][0-9]? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))|decisions? \((founder|owner)[^)]*[0-9])/ && l !~ /pending|needed|waiting|open|owed|to do|todo/ { next }
+        { print }' \
+    | grep -Ei -e 'needs (a |the )?(human|person|founder|owner)|awaiting[- ](founder|owner|device)|device[- ](check|test|proof)|wait(ing)? (on|for) (an? |the )?(owner|founder|legal|person|human)' \
+        -e '(founder|owner|person|human)(('\''|’)s)?([- ][[:alpha:]]+)?[- ](steps?|calls?|checks?|proofs?|sign-?offs?|approvals?|decisions?|go|rulings?|actions?|owned)([^-[:alnum:]]|$)' \
+        -e '(the |a )?(founder|owner) (runs|sets|checks|confirms|decides|approves|creates|uploads|records|closes|answers|picks|chooses|reviews|turns|signs|tests|merges|promotes|names|enters|adds|removes|posts|sends)([^[:alnum:]]|$)' \
+        -e '[(,][[:space:]]*(founder|owner|human|person)[[:space:]]*[);,]|(^|[^[:alnum:]])(a|the) human([^-[:alnum:]]|$)|(^|[^[:alnum:]])(a|the) person (with|who) ' \
         -e '(this|ticket|card|issue|epic|#[0-9]+) stays open|(card|ticket) stays (ready|in review)|do not close( (this|the) (ticket|card|issue|epic)|[[:space:]]*[.:]|[[:space:]]*$| until)' \
+        -e 'leav(e|ing) (it |this |the (ticket|card|issue) )?open|(your|founder('\''|’)?s|owner('\''|’)?s) confirmation|^[[:space:]]*([-*+]|[0-9]+\.)[[:space:]]+\[ \]' \
         -e 'still open( (on|for) (this (ticket|card|issue)|#[0-9]+)|[[:space:]]*[:(]| here| before|\*\*|[[:space:]]*$)|still left( (on|for) |[[:space:]]*[:(])|(is|are) (still )?left([.:]|[[:space:]]*$)|still (needed|needs|owed)[[:space:]]*:' \
         -e '^[-*[:space:]]*(left|still owed|still needs|remaining[a-z ]*|what remains[a-z ]*)[^:]{0,40}:' \
         -e 'who( acts next)?:.*(founder|owner|person|human)|lane:[*_[:space:]]*person'

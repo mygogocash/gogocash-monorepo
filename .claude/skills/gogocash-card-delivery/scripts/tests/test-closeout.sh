@@ -132,6 +132,15 @@ if type proof_lines >/dev/null 2>&1; then
     "**Status: measured in production (read-only, 25 Oct); owner decision pending**"; do
     [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
   done
+  # Round 3: tickets held out from tuning (#5452, #5437, #4919, #5774), plurals, and lines the
+  # exemptions must not swallow (a dated decision that is still pending, a value after "none").
+  for s in "the founder runs the corrected read-only queries" "wait on the founder decisions listed above" \
+    "Leaving open for your confirmation" "the owner's confirmation" "- [ ] (production) set the switch" "1. [ ] run the audit" \
+    "A person with production database access runs the audit" "founder approvals" "founder sign-offs" "founder proofs" \
+    "Founder decision (12 Nov): pending" "Decision (founder, 13 Nov) needed" "Founder decision before 3 Nov: the copy" \
+    "**Decision (founder): the copy wording**" "Not done / needs a human: none yet, the founder still owes the switch"; do
+    [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
+  done
   for s in "- Not done / needs a human: nothing" '- **Not done / needs a human:** "nothing"' "Not done / needs a human: none." \
     "- Not done / needs a human: N/A" "Merged in #5313. Lows: none." "the founder approved it on 2 Nov" \
     "the modal stays open after a tap" "the founder stepped in" "a person stepped away" "the sheet is still open on iOS" \
@@ -141,7 +150,8 @@ if type proof_lines >/dev/null 2>&1; then
     "Not done — needs a human: nothing" '- Not done / needs a human: `nothing`' "Who acts next: nobody" "Who acts next: Claude" \
     "Left column shows the total" "the owner of the shop" "a human-readable list" "it stays open after a tap" \
     'Founder decision, 30 Oct: "Approve all defaults" on the 28 Oct batch' "**Founder decision (2026-10-03): option A.**" \
-    "**Decision (founder, 27 Oct): option A**" "## Owner decision (2 Oct 2026)" "waiting for the CI gate"; do
+    "**Decision (founder, 27 Oct): option A**" "## Owner decision (2 Oct 2026)" "waiting for the CI gate" \
+    "  - Not done / needs a human: nothing" "> - Not done / needs a human: nothing" "**Founder decisions (2026-10-03)**"; do
     [ -z "$(proof_lines "$s")" ] && ok "no proof owed: $s" || bad "proof wrongly seen: $s"
   done
 else
