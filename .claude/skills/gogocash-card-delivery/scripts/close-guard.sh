@@ -13,7 +13,9 @@
 #     open";
 #   - the newest comment by a person (bot comments skipped) says "Not done / needs a human:
 #     nothing". No pattern list catches all prose that owes a step, so the ticket must say
-#     so in so many words before an agent closes it. The closing note does not count.
+#     so in so many words before an agent closes it. The closing note does not count;
+#   - no p0, cashback or ledger label: the founder closes P0 and money tickets himself
+#     (founder decision 12 Nov 2026, option B, #5494).
 # Once a step is done, a human closes the ticket, or the founder names that ticket in the
 # batch OK after seeing its HOLD lines (#5494: 14 tickets were bulk-closed while their notes
 # said "stays open").
@@ -63,6 +65,11 @@ for n in "$@"; do
   # jq with SIGPIPE and turn a found label into a miss.
   printf '%s' "$json" | jq -r '.labels[]?.name' | grep -x 'awaiting-founder-proof' >/dev/null \
     && hold "label awaiting-founder-proof"
+  # Founder decision 12 Nov 2026 (option B, #5494): an agent never closes a P0 or money
+  # ticket. It posts the status and adds awaiting-founder-proof; the founder closes it.
+  for l in $(printf '%s' "$json" | jq -r '.labels[]?.name' | grep -xE 'p0|cashback|ledger'); do
+    hold "label $l: the founder closes P0 and money tickets (#5494, option B)"
+  done
   count=$(printf '%s' "$json" | jq '.comments | length')
   i=0
   while [ "$i" -lt "$count" ]; do

@@ -126,6 +126,7 @@ Then set the state:
 
 | Outcome | Action |
 | --- | --- |
+| A P0 or money ticket (label `p0`, `cashback` or `ledger`), whatever its state | Never close it. Post the status comment, add `awaiting-founder-proof` and leave it open: the founder closes it himself (founder decision 12 Nov 2026, option B, #5494) |
 | Fully solved, merged and live on production | Close guard OK, closing comment, then `gh issue close <n> --reason completed` |
 | Merged, but needs device or founder proof | Leave open, add `awaiting-founder-proof` |
 | PR open, not merged | Leave open; the comment links the PR |
@@ -158,6 +159,9 @@ or in a sweep:
   founder closes it once the step is done. Otherwise the founder names that
   exact ticket in the OK ("close #N"); quote that OK in the closing comment.
 - `ERROR` (exit 2): nothing was checked. Do not close.
+- A `p0`, `cashback` or `ledger` label is always a `HOLD`: the founder closes P0
+  and money tickets himself (option B). Post the status, add
+  `awaiting-founder-proof`, and do not ask for a "close #N" override.
 
 No comment counts as settled: a later "done" does not clear an earlier "stays
 open". `closeout.sh --close-card` applies the same rule. Keeping a ticket open by
@@ -206,7 +210,8 @@ in batches with one founder OK each.
    that ticket and prints the HOLD lines for the founder, unless the founder
    named that exact ticket ("close #N") after seeing those HOLD lines in the
    index. For a named ticket, it posts the closing comment, which quotes that
-   OK, and closes. On an ERROR it never closes.
+   OK, and closes. On an ERROR it never closes. A P0 or money ticket never
+   closes this way: the founder closes it himself.
 5. Read back each ticket's last comment and state. A posted correction beats a
    wrong claim left on the ticket.
 

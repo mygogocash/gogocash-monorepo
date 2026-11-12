@@ -140,6 +140,10 @@ proof check looks for the last one), then run
   script prints each `proof owed:` line it found; once the check is done, a
   human closes the card. A close outside this script runs the same rule first:
   `close-guard.sh` (`gogocash-solve-issue`, step 6).
+- A card labelled `p0`, `cashback` or `ledger` never closes from an agent, even
+  with `--close-card`. It stays open, labelled `awaiting-founder-proof`, and the
+  founder closes P0 and money tickets himself (founder decision 12 Nov 2026,
+  option B, #5494).
 - The claim stays while another open PR cites the card, and comes off with the
   last one. Every open PR is listed (GitHub search lags new PRs). When none of
   the PRs it names is this session's, remove the claim by hand.

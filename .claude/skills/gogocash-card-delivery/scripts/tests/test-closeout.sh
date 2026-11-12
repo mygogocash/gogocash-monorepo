@@ -250,6 +250,16 @@ reset; jq -n '[{number: 5312, title: "fix: part B", body: "Closes #4365"}]' > "$
 expect "--close-card, sibling with only 'Closes #N' -> kept open, claim kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5312' 'claim kept' '!issue close' '!removed claimed'
 reset; jq -n '[{number: 5400, title: "y", body: "Part of #43650"}]' > "$T/state/prs.json"
 expect "--close-card, clean -> Done and closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'Status Done' 'issue close 4365' 'removed claimed:test-session' 'CLOSEOUT DONE'
+# Founder decision 12 Nov 2026 (option B, #5494): an agent never closes a P0 or money ticket.
+for l in p0 cashback ledger; do
+  reset; edit issue.json ".labels += [{name: \"$l\"}]"
+  expect "--close-card, label $l -> kept open for the founder" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" \
+    'CARD KEPT OPEN' "labelled $l: the founder closes P0 and money tickets" 'add-label awaiting-founder-proof' '!issue close'
+done
+reset; edit issue.json '.labels += [{name: "p0"}]'
+expect "label p0 without --close-card -> left open, not labelled" 0 "$(run 5313 4365 "$SH" "$T/note.md")" '!add-label awaiting-founder-proof' '!issue close'
+reset; edit issue.json '.labels += [{name: "p1"}]'
+expect "--close-card, label p1 -> Done and closed as before" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'Status Done' 'issue close 4365'
 # Round 3 L5: a sibling PR opened a moment ago is not in GitHub search yet; it still counts.
 reset; jq -n '[{number: 5316, title: "part C (#4365)", body: "Part of #4365", indexed: false}]' > "$T/state/prs.json"
 expect "--close-card, sibling PR not yet in search -> kept open, claim kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5316' 'claim kept' '!issue close' '!removed claimed'

@@ -52,6 +52,13 @@ grep -qF 'closeout.sh' "$CG" && ok "close-guard.sh reads proof_lines from closeo
 reset; expect "settled status comment -> OK" 0 "$(run 4365)" "OK    #4365 (OPEN): no person step owed" "!HOLD"
 reset; edit issue.json '.labels += [{name: "awaiting-founder-proof"}]'
 expect "awaiting-founder-proof label -> HOLD" 1 "$(run 4365)" "HOLD  #4365 (OPEN): label awaiting-founder-proof" "!OK    #4365"
+# Founder decision 12 Nov 2026 (option B, #5494): P0 and money tickets are the founder's to close.
+for l in p0 cashback ledger; do
+  reset; edit issue.json ".labels += [{name: \"$l\"}]"
+  expect "label $l -> HOLD, the founder closes it" 1 "$(run 4365)" "HOLD  #4365 (OPEN): label $l: the founder closes P0 and money tickets" "!OK    #4365"
+done
+reset; edit issue.json '.labels += [{name: "p1"}, {name: "admin"}]'
+expect "labels p1 and admin -> still OK" 0 "$(run 4365)" "OK    #4365 (OPEN)"
 reset; edit issue.json '.comments += [{author: {login: "KunanonJ"}, createdAt: "2026-10-31T16:31:00Z", body: "Merged.\nStill open on #3473 (person steps). Ticket stays open."}]'
 expect "#5494 wording -> HOLD with author and date" 1 "$(run 4365)" \
   "HOLD  #4365 (OPEN): KunanonJ, 2026-10-31: Still open on #3473 (person steps). Ticket stays open." "!Merged."

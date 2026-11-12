@@ -33,7 +33,8 @@
 #     posted it and whenever, is one proof_lines prints: a founder, owner, person or device
 #     step, check, call or undated decision, "needs a human" other than "nothing", or a
 #     ticket that "stays open", is "still open", or has steps "left" or "still owed") or
-#     another open PR cites the card. Keeping a card open by mistake is
+#     another open PR cites the card, or the card is labelled p0, cashback or ledger (option B,
+#     12 Nov 2026: the founder closes P0 and money tickets himself). Keeping a card open by mistake is
 #     cheap and closing it by mistake is not, so no comment counts as settled: once the
 #     check is done, a human closes the card;
 #   - a card left open gets Status In review, plus awaiting-founder-proof when a proof is
@@ -190,6 +191,11 @@ printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof' && proof=1
 owed=$(proof_lines "$comments
 $(cat "$note")")
 [ -z "$owed" ] || proof=1
+# Founder decision 12 Nov 2026 (option B, #5494): an agent never closes a P0 or money ticket.
+# With --close-card, a card labelled p0, cashback or ledger stays open with
+# awaiting-founder-proof, and the founder closes it himself.
+founder_only=$(printf '%s\n' "$labels" | grep -xE 'p0|cashback|ledger' | tr '\n' ' ')
+founder_only=${founder_only% }
 # list_others: set others to every other open PR that cites the card. Every open PR is listed
 # and filtered here: GitHub search lags new PRs, so a sibling opened a moment ago would be
 # missed with --search.
@@ -236,6 +242,7 @@ else
     keep=""
     [ "$close_card" = 1 ] || keep="--close-card was not passed"
     [ "$proof" = 1 ] && keep="${keep:+$keep; }a founder or device proof is pending"
+    [ -n "$founder_only" ] && keep="${keep:+$keep; }labelled $founder_only: the founder closes P0 and money tickets (#5494)"
     if [ "$close_card" = 1 ]; then
       list_others || refuse "cannot list open PRs for #$card, so PR $pr may not close it"
       [ -n "$others" ] && keep="${keep:+$keep; }open PRs $others cite it"
@@ -274,6 +281,7 @@ if [ "$card_writes" = 1 ]; then
   if [ "$close_card" = 1 ]; then
     keep=""
     [ "$proof" = 1 ] && keep="a founder or device proof is pending"
+    [ -n "$founder_only" ] && keep="${keep:+$keep; }labelled $founder_only: the founder closes P0 and money tickets (#5494)"
     [ -n "$others" ] && keep="${keep:+$keep; }open PRs $others"
     if [ -z "$keep" ]; then closing=1; else echo "CARD KEPT OPEN: $keep"; fi
   fi
@@ -316,7 +324,8 @@ if [ "$card_writes" = 1 ]; then
     esac
     if [ "$open" = 1 ]; then
       setstatus "In review"
-      if [ "$proof" = 1 ] && ! printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof'; then
+      if { [ "$proof" = 1 ] || { [ "$close_card" = 1 ] && [ -n "$founder_only" ]; }; } \
+        && ! printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof'; then
         ghk issue edit "$card" --repo "$R" --add-label awaiting-founder-proof >/dev/null \
           && echo "#$card labelled awaiting-founder-proof" || failed "label #$card awaiting-founder-proof"
       fi
