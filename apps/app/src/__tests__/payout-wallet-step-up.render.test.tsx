@@ -11,7 +11,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * spy (the sheet has its own tests), the backend by a mocked POST and Play
  * Integrity by a stub, as in play-integrity-withdraw.render.test.tsx.
  */
-const backend = vi.hoisted(() => ({ post: vi.fn() }));
+// Every method of the real API client (apps/app/src/api/client.ts), so a
+// request made with any of them is recorded, never a TypeError.
+const backend = vi.hoisted(() => ({
+  delete: vi.fn(),
+  get: vi.fn(),
+  patch: vi.fn(),
+  post: vi.fn(),
+  postFormData: vi.fn(),
+  postFormDataWithProgress: vi.fn(),
+  put: vi.fn(),
+}));
 const integrity = vi.hoisted(() => ({
   getPlayIntegrityHeaders: vi.fn(),
   maybeShowPlayIntegrityRemediation: vi.fn(),
@@ -52,11 +62,7 @@ vi.mock("@mobile/config/env", () => ({
 }));
 
 vi.mock("@mobile/api/sharedClient", () => ({
-  getSharedMobileApiClient: async () => ({
-    get: vi.fn(),
-    patch: vi.fn(),
-    post: backend.post,
-  }),
+  getSharedMobileApiClient: async () => backend,
 }));
 
 vi.mock("@mobile/auth/sharedSessionStore", () => ({
@@ -211,7 +217,7 @@ function answerManual(...answers: Array<() => Promise<unknown>>) {
 
 describe("manual MiniPay withdrawal > the payout wallet rule (#4661)", () => {
   beforeEach(() => {
-    backend.post.mockReset();
+    for (const spy of Object.values(backend)) spy.mockReset();
     auth.getSession.mockReset();
     auth.getSession.mockResolvedValue(auth.session);
     observability.captureHandledException.mockReset();
@@ -339,7 +345,7 @@ describe("manual MiniPay withdrawal > the payout wallet rule (#4661)", () => {
  */
 describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)", () => {
   beforeEach(() => {
-    backend.post.mockReset();
+    for (const spy of Object.values(backend)) spy.mockReset();
     auth.getSession.mockReset();
     auth.getSession.mockResolvedValue(auth.session);
     observability.captureHandledException.mockReset();
@@ -440,6 +446,7 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
       "the retry is accepted",
       () => Promise.resolve(ACCEPTED),
       () => screen.findByText(containing(COOLDOWN_WORDS)),
+      false,
     ],
     [
       // The failure path hands the error to the error report: a proof that
@@ -450,10 +457,11 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
           new ApiError("The server could not process the request.", 500),
         ),
       () => screen.findByText(/Could not complete withdrawal/),
+      true,
     ],
   ])(
     "#5155: the proof rides on the retry request and on nothing else, when %s > no analytics, no error report, no console, no storage",
-    async (_outcome, retryAnswer, settled) => {
+    async (_outcome, retryAnswer, settled, reported) => {
       // Every function the console has, not a list of the usual ones: a
       // `console.dir(proof)` writes straight to the stream.
       const consoleMethods = (
@@ -471,14 +479,21 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
           "warn",
         ]),
       );
+      // The router stub's methods call through (they do nothing); a proof put
+      // in a URL would arrive here, `router.setParams({ proof })` for one. A
+      // stub without functions would watch nothing, so the list is pinned too.
+      const routerMethods = (
+        Object.keys(router) as Array<keyof typeof router>
+      ).filter((key) => typeof router[key] === "function");
+      expect(routerMethods).toEqual(
+        expect.arrayContaining(["back", "push", "replace", "setParams"]),
+      );
       const consoleSpies = consoleMethods.map((method) =>
         vi.spyOn(console, method as "log").mockImplementation(() => {}),
       );
-      // The router stub's methods call through (they do nothing); a proof put
-      // in a URL would arrive here, `router.setParams({ proof })` for one.
-      const routerSpies = (Object.keys(router) as Array<keyof typeof router>)
-        .filter((key) => typeof router[key] === "function")
-        .map((method) => vi.spyOn(router, method as "push"));
+      const routerSpies = routerMethods.map((method) =>
+        vi.spyOn(router, method as "push"),
+      );
       try {
         answerManual(() => Promise.reject(proofRequired()), retryAnswer);
         stepUp.requestProof.mockResolvedValue(FAKE_PROOF);
@@ -487,26 +502,33 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
         await submitManualWithdrawal();
 
         expect(await settled()).toBeTruthy();
+        // The failing retry's error really reached the error report, so the
+        // check on that sink below reads something.
+        if (reported) {
+          expect(observability.captureHandledException).toHaveBeenCalled();
+        }
         // The probe is not blind: the proof IS in the one place it belongs.
         expect(manualCalls()[1][1]).toHaveProperty("reauth_proof", FAKE_PROOF);
         expect(mentionsProof(backend.post.mock.calls)).toBe(true);
 
         // In the retry's BODY, and in no other part of any request: not in the
         // first attempt, not in the retry's path or headers, not in any other
-        // POST or fetch.
+        // request or fetch.
         expect(mentionsProof(manualCalls()[0]), "first attempt").toBe(false);
         expect(
           mentionsProof([manualCalls()[1][0], manualCalls()[1][2]]),
           "retry path and headers",
         ).toBe(false);
-        expect(
-          mentionsProof(
-            backend.post.mock.calls.filter(
-              ([path]) => path !== "/withdraw/request-manual",
-            ),
-          ),
-          "other POSTs",
-        ).toBe(false);
+        // Every other call of the API client, whatever the method or the path.
+        const otherRequests = Object.entries(backend).flatMap(
+          ([method, spy]) =>
+            method === "post"
+              ? spy.mock.calls.filter(
+                  ([path]) => path !== "/withdraw/request-manual",
+                )
+              : spy.mock.calls,
+        );
+        expect(mentionsProof(otherRequests), "other requests").toBe(false);
         // The screen's own fetches (chrome, countries) carry an AbortSignal, and
         // `showHidden` on one walks into the DOM classes, whose `href` getter
         // throws on a prototype: look at everything but the signal.
@@ -540,9 +562,9 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
           expect(mentionsProof(spy.mock.calls), "router").toBe(false);
         }
         expect(
-          `${window.location.href} ${inspect(window.history.state)}`,
+          mentionsProof([window.location.href, window.history.state]),
           "address",
-        ).not.toContain(FAKE_PROOF);
+        ).toBe(false);
         for (const storage of [
           globalThis.localStorage,
           globalThis.sessionStorage,

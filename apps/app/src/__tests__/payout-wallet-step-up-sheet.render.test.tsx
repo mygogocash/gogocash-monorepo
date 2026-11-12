@@ -114,9 +114,10 @@ vi.mock("@mobile/withdraw/playIntegrity", async (importOriginal) => ({
     integrity.maybeShowPlayIntegrityRemediation,
 }));
 
-// The ONLY stub: the sheet itself. (The real hook also warms the web Facebook
-// SDK when a proof is asked for; the render setup already stubs that module.) It shows the purpose it was opened for, and
-// its two buttons answer as the real sheet does (proven, or closed).
+// The ONLY stub: the sheet itself. It shows the purpose it was opened for, and
+// its two buttons answer as the real sheet does (proven, or closed). The real
+// hook also preloads @mobile/auth/firebaseSocialLinkAuth on web when a proof
+// is asked for; vitest.render.setup.ts already stubs that module.
 vi.mock("@mobile/screens/guide/profileInfo/AddSignInStepUpSheet", () => ({
   AddSignInStepUpSheet: (props: {
     onClose: () => void;
