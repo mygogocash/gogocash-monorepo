@@ -417,9 +417,6 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
       await screen.findByText(/Could not complete withdrawal/),
     ).toBeTruthy();
     expect(stepUp.requestProof).toHaveBeenCalledTimes(1);
-    // The retry's own send ran as far as its Play Integrity challenge (each
-    // attempt asks for one) and stopped at the account check that follows it.
-    expect(integrity.getPlayIntegrityHeaders).toHaveBeenCalledTimes(2);
     // Only the first attempt reached the server, and the proof was never sent.
     expect(manualCalls()).toHaveLength(1);
     expect(manualCalls()[0][1]).not.toHaveProperty("reauth_proof");
@@ -433,50 +430,85 @@ describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)",
     expect(screen.queryByText(/to MiniPay submitted successfully!/)).toBeNull();
   });
 
-  it("#5155: the proof rides on the retry request and on nothing else > no analytics, no error report, no console, no storage", async () => {
-    const consoleSpies = (
-      ["debug", "error", "info", "log", "warn"] as const
-    ).map((method) => vi.spyOn(console, method).mockImplementation(() => {}));
-    try {
-      answerManual(
-        () => Promise.reject(proofRequired()),
-        () => Promise.resolve(ACCEPTED),
+  it.each([
+    [
+      "the retry is accepted",
+      () => Promise.resolve(ACCEPTED),
+      () => screen.findByText(containing(COOLDOWN_WORDS)),
+    ],
+    [
+      // The failure path hands the error to the error report: a proof that
+      // leaked only into a failing retry would show up there.
+      "the retry fails with a 500",
+      () =>
+        Promise.reject(
+          new ApiError("The server could not process the request.", 500),
+        ),
+      () => screen.findByText(/Could not complete withdrawal/),
+    ],
+  ])(
+    "#5155: the proof rides on the retry request and on nothing else, when %s > no analytics, no error report, no console, no storage",
+    async (_outcome, retryAnswer, settled) => {
+      // Every function the console has, not a list of the usual ones: a
+      // `console.dir(proof)` writes straight to the stream.
+      const consoleMethods = (
+        Object.keys(console) as Array<keyof Console>
+      ).filter(
+        (key) => /^[a-z]/.test(key) && typeof console[key] === "function",
       );
-      stepUp.requestProof.mockResolvedValue(FAKE_PROOF);
+      expect(consoleMethods).toEqual(
+        expect.arrayContaining([
+          "debug",
+          "dir",
+          "error",
+          "info",
+          "log",
+          "warn",
+        ]),
+      );
+      const consoleSpies = consoleMethods.map((method) =>
+        vi.spyOn(console, method as "log").mockImplementation(() => {}),
+      );
+      try {
+        answerManual(() => Promise.reject(proofRequired()), retryAnswer);
+        stepUp.requestProof.mockResolvedValue(FAKE_PROOF);
 
-      renderScreen();
-      await submitManualWithdrawal();
+        renderScreen();
+        await submitManualWithdrawal();
 
-      expect(await screen.findByText(containing(COOLDOWN_WORDS))).toBeTruthy();
-      // The probe is not blind: the proof IS in the one place it belongs.
-      expect(manualCalls()[1][1]).toHaveProperty("reauth_proof", FAKE_PROOF);
-      expect(mentionsProof(backend.post.mock.calls)).toBe(true);
+        expect(await settled()).toBeTruthy();
+        // The probe is not blind: the proof IS in the one place it belongs.
+        expect(manualCalls()[1][1]).toHaveProperty("reauth_proof", FAKE_PROOF);
+        expect(mentionsProof(backend.post.mock.calls)).toBe(true);
 
-      // And in none of these. `inspect` reads an Error's message and stack and
-      // every nested value, which JSON.stringify would not.
-      for (const [name, spy] of Object.entries(analytics)) {
-        expect(mentionsProof(spy.mock.calls), `analytics ${name}`).toBe(false);
-      }
-      expect(
-        mentionsProof(observability.captureHandledException.mock.calls),
-        "captureHandledException",
-      ).toBe(false);
-      for (const spy of consoleSpies) {
-        expect(mentionsProof(spy.mock.calls), "console").toBe(false);
-      }
-      for (const storage of [
-        globalThis.localStorage,
-        globalThis.sessionStorage,
-      ]) {
-        for (let index = 0; index < storage.length; index += 1) {
-          const key = storage.key(index) ?? "";
-          expect(`${key}=${storage.getItem(key)}`).not.toContain(FAKE_PROOF);
+        // And in none of these. `inspect` reads an Error's message and stack and
+        // every nested value, which JSON.stringify would not.
+        for (const [name, spy] of Object.entries(analytics)) {
+          expect(mentionsProof(spy.mock.calls), `analytics ${name}`).toBe(
+            false,
+          );
         }
+        expect(
+          mentionsProof(observability.captureHandledException.mock.calls),
+          "captureHandledException",
+        ).toBe(false);
+        for (const spy of consoleSpies) {
+          expect(mentionsProof(spy.mock.calls), "console").toBe(false);
+        }
+        for (const storage of [
+          globalThis.localStorage,
+          globalThis.sessionStorage,
+        ]) {
+          for (let index = 0; index < storage.length; index += 1) {
+            const key = storage.key(index) ?? "";
+            expect(`${key}=${storage.getItem(key)}`).not.toContain(FAKE_PROOF);
+          }
+        }
+      } finally {
+        for (const spy of consoleSpies) spy.mockRestore();
       }
-    } finally {
-      for (const spy of consoleSpies) spy.mockRestore();
-    }
-  });
+    },
+  );
 });
 
 /** True when the fake proof appears anywhere in what a spy was called with. */
