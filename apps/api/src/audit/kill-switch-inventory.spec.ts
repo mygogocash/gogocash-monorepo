@@ -299,6 +299,32 @@ describe('kill-switch inventory', () => {
     expect(row).toContain('backfill:transaction-flag-market');
   });
 
+  it('registers WELCOME_EMAIL_ENABLED as fail-closed with its two triggers and what it does not cover (#5726 slice 5.6)', () => {
+    // The welcome email is the founder's switch-on. An operator reading the
+    // row must see that it is off unless the literal `1`, when it can send,
+    // and what never will, or they will assume it welcomes every new member.
+    expect(flags).toContain('WELCOME_EMAIL_ENABLED');
+    const switchSource = readFileSync(
+      path.join(API_SRC, 'notification/welcome-email-enabled.ts'),
+      'utf8',
+    );
+    expect(switchSource).toContain("env[WELCOME_EMAIL_ENABLED_ENV] === '1'");
+    const row = runbook
+      .split('\n')
+      .find((line) => line.startsWith('| `WELCOME_EMAIL_ENABLED`'));
+    expect(row).toBeDefined();
+    expect(row).toMatch(/fail-closed/i);
+    expect(row).toContain('**Default off.**');
+    expect(row).toMatch(/literal `1`/);
+    // The two moments that can send, named by route so an operator can find them.
+    expect(row).toContain('`PATCH /user/locale`');
+    expect(row).toContain('`POST /auth/link/email-password`');
+    // What it never does: promote, push, or reach members who verified earlier.
+    expect(row).toContain('nothing promotional');
+    expect(row).toContain('email only');
+    expect(row).toContain('**Not covered:**');
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

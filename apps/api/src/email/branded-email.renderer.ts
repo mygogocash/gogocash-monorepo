@@ -88,6 +88,8 @@ export class BrandedEmailRenderer {
     lines: readonly string[];
     category: NotificationCategoryTag;
     locale?: NotificationEmailLocale;
+    /** The event's own fine print, replacing the shared opt-out line. */
+    finePrint?: string;
   }): Promise<string> {
     return renderEmailHtml(
       createElement(NotificationEmail, { logoUrl: this.logoUrl, ...opts }),

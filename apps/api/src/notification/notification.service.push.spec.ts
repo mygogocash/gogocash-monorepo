@@ -1,5 +1,8 @@
 import { Logger } from '@nestjs/common';
-import { resolveNotificationActivityPath } from '@gogocash/contracts';
+import {
+  isNotificationActivityEventKey,
+  resolveNotificationActivityPath,
+} from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
 import { projectFields } from 'src/test-support/project-fields';
@@ -273,7 +276,14 @@ describe('NotificationService push channel', () => {
     // Every key, not only the ones that list push today: when an event gains
     // the push channel later, its tap must already land where its Activity row
     // does, without anyone remembering to add a path.
-    it.each(NOTIFICATION_EVENT_KEYS.map((key) => [key]))(
+    it.each(
+      // The keys the Activity contract knows. The welcome (#5726 slice 5.6) has
+      // no Activity row, so no page to open; the test after these pins that no
+      // push is sent for it.
+      NOTIFICATION_EVENT_KEYS.filter(isNotificationActivityEventKey).map(
+        (key) => [key],
+      ),
+    )(
       'given %s > then the push opens the same page as its Activity row',
       async (key) => {
         withPushOn(key);
@@ -300,6 +310,16 @@ describe('NotificationService push channel', () => {
 
       const render = h.dispatchToUser.mock.calls[0][0].payload;
       expect(render('en').path).toBe('/language');
+    });
+
+    it('given the welcome with push forced on > then nothing is pushed or claimed, because it has no page to open (#5726 slice 5.6)', async () => {
+      withPushOn('account.welcome');
+      const h = buildHarness();
+
+      await h.service.dispatch({ ...input, event: 'account.welcome' });
+
+      expect(h.dispatchToUser).not.toHaveBeenCalled();
+      expect(pushClaims(h.deliveryModel.create)).toHaveLength(0);
     });
   });
 

@@ -32,9 +32,11 @@ export type NotificationChannel = 'email' | 'line' | 'push';
 /**
  * Grouping used for copy tone and for the always-send rule. `security` events
  * confirm a change to the credentials that protect the money, so they are not
- * marketing and are not silenced by the per-user opt-out.
+ * marketing and are not silenced by the per-user opt-out. `welcome` (#5726
+ * slice 5.6) is the one email that is none of the three: it confirms the
+ * verified address and carries no money, reward or alert.
  */
-export type NotificationCategory = 'money' | 'rewards' | 'security';
+export type NotificationCategory = 'money' | 'rewards' | 'security' | 'welcome';
 
 export const NOTIFICATION_EVENT_KEYS = [
   'cashback.tracked',
@@ -57,6 +59,8 @@ export const NOTIFICATION_EVENT_KEYS = [
   'referral.bonus_restored',
   'security.email_changed',
   'security.new_sign_in',
+  // #5726 slice 5.6: one welcome per account, after the email is verified.
+  'account.welcome',
 ] as const;
 
 export type NotificationEventKey = (typeof NOTIFICATION_EVENT_KEYS)[number];
@@ -131,10 +135,19 @@ export interface NotificationEventDefinition {
   readonly channels: readonly NotificationChannel[];
   /** True = delivered even when the member has opted out of notifications. */
   readonly alwaysSend: boolean;
+  /**
+   * False = no row on the member's Activity screen. Absent means true: every
+   * event but the welcome (#5726 slice 5.6) has one. The Activity contract
+   * (`packages/contracts` `NOTIFICATION_ACTIVITY_EVENT_KEYS`) lists exactly the
+   * events that do, and `notification-activity.contract-parity.spec.ts` holds
+   * the two together, so an event cannot leave the screen by accident.
+   */
+  readonly inApp?: boolean;
   /** Human label used in the admin/PR catalogue and in log lines. */
   readonly label: string;
 }
 
+const EMAIL_ONLY: readonly NotificationChannel[] = ['email'];
 const EMAIL_AND_LINE: readonly NotificationChannel[] = ['email', 'line'];
 const EMAIL_PUSH_AND_LINE: readonly NotificationChannel[] = [
   'email',
@@ -270,6 +283,21 @@ const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
     alwaysSend: true,
     label: 'New sign-in',
   },
+  // #5726 slice 5.6: one welcome per account, after the email is verified, with
+  // nothing promotional in it. Email only: it is not a money, reward or alert
+  // message, so push and LINE never carry it, and it has no Activity row (that
+  // would need a new Activity category in the contract and the app).
+  // `alwaysSend` because a new member has no preference row and
+  // `email_enabled` is off by default: under the opt-in it would reach almost
+  // nobody. The founder confirms this when switching it on.
+  'account.welcome': {
+    key: 'account.welcome',
+    category: 'welcome',
+    channels: EMAIL_ONLY,
+    alwaysSend: true,
+    label: 'Welcome',
+    inApp: false,
+  },
 };
 
 export const NOTIFICATION_EVENT_CATALOG: Readonly<
@@ -305,6 +333,7 @@ export const NOTIFICATION_EVENT_SENT_BY_CODE: Readonly<
   'referral.bonus_restored': true,
   'security.email_changed': true,
   'security.new_sign_in': true,
+  'account.welcome': true,
 };
 
 export function isNotificationEventKey(

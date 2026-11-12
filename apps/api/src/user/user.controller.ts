@@ -55,6 +55,7 @@ import sharp from 'sharp';
 import { multerLimits } from 'src/common/multer-limits';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
+import { WelcomeEmailService } from 'src/notification/welcome-email.service';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 /** Pixel cap applied before an avatar is decoded. */
@@ -134,6 +135,12 @@ export class UserController {
     private readonly myCashbackClaimService: MyCashbackClaimService,
     private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
+    /**
+     * #5726 slice 5.6: the welcome email, started by a language sync. Optional
+     * like `adminScope`; NotificationModule always supplies it. A missing
+     * service sends no welcome, never fails a language sync.
+     */
+    @Optional() private readonly welcomeEmail?: WelcomeEmailService,
   ) {}
 
   /**
@@ -628,11 +635,29 @@ export class UserController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Patch('locale')
-  updateLocale(@Req() req: Request, @Body() dto: UpdateUserLocaleDto) {
+  async updateLocale(@Req() req: Request, @Body() dto: UpdateUserLocaleDto) {
     // Self-scoped: the subject comes from the verified token, never the body, so
     // no caller can rewrite another member's locale.
     const user = req['user'] as { sub?: string };
-    return this.userService.updateLocale(user?.sub ?? '', dto.locale);
+    const id = user?.sub ?? '';
+    const answer = await this.userService.updateLocale(id, dto.locale);
+    // #5726 slice 5.6: the app syncs the member's language here at every
+    // sign-in, so for an account made minutes ago this is the first moment the
+    // server can write to them in it. Started after the write, so the email
+    // renders in the language just stored, and not awaited, so a slow mailer
+    // never holds up a language change. The service checks the switch, the
+    // account's age and that its email is verified; everyone else is a no-op.
+    if (id) void this.welcomeAfterLanguageSync(id);
+    return answer;
+  }
+
+  /** Never throws: the language write has already landed. */
+  private async welcomeAfterLanguageSync(userId: string): Promise<void> {
+    try {
+      await this.welcomeEmail?.sendToFreshMember(userId);
+    } catch {
+      // Swallowed by design: see the note above.
+    }
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

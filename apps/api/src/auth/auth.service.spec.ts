@@ -3780,6 +3780,69 @@ describe('AuthService', () => {
   });
 
   describe('linkEmailPassword', () => {
+    // #5726 slice 5.6: the welcome email is sent only when THIS link is what
+    // verified the address. A member whose email was verified long ago (Google,
+    // an earlier code) who now adds a password must not get a "welcome", so the
+    // service says whether the account's address was verified before the link.
+    describe('whether the link newly verified the email (the welcome email)', () => {
+      async function link(current: ReturnType<typeof makeUser>) {
+        const { service, jwtService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(current),
+            claimVerifiedEmail: jest.fn().mockResolvedValue({
+              ...current,
+              email: 'member@gogocash.co',
+              email_verified: true,
+            }),
+          },
+        });
+        jwtService.verify.mockReturnValue({
+          type: 'otp_verified',
+          email: 'member@gogocash.co',
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'password-uid',
+          email: 'member@gogocash.co',
+          firebase: { sign_in_provider: 'password' },
+        });
+        return service.linkEmailPassword('fb-token', USER_ID, 'otp-token');
+      }
+
+      it('given an account with no email > then the answer says the link newly verified it', async () => {
+        const answer = await link(
+          makeUser({ email: '', email_verified: false, provider: 'line' }),
+        );
+
+        expect(answer.email_newly_verified).toBe(true);
+      });
+
+      it('given the same address already on the account but not verified > then it still counts as newly verified', async () => {
+        const answer = await link(
+          makeUser({
+            email: 'member@gogocash.co',
+            email_verified: false,
+            provider: 'line',
+          }),
+        );
+
+        expect(answer.email_newly_verified).toBe(true);
+      });
+
+      it('given the same address already verified > then the answer says it was not newly verified', async () => {
+        const answer = await link(
+          makeUser({
+            email: 'member@gogocash.co',
+            email_verified: true,
+            provider: 'google.com',
+          }),
+        );
+
+        expect(answer.email_newly_verified).toBe(false);
+        // Still the same answer as before for everything else.
+        expect(answer).toMatchObject({ uid: 'password-uid' });
+      });
+    });
+
     it('given a verified email and password credential > claims the email and keeps the LINE identity', async () => {
       const currentUser = makeUser({
         id_firebase: 'line_U123',

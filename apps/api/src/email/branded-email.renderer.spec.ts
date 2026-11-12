@@ -251,6 +251,64 @@ describe('BrandedEmailRenderer', () => {
         ).toEqual(lang === 'vi' ? ['vi', 'en'] : [lang]);
       },
     );
+
+    // #5726 slice 5.6: the welcome email has its own header tag and its own
+    // fine print, because the shared opt-out line says email notifications are
+    // on and the welcome is sent whether or not they are.
+    it.each([
+      ['en', 'Welcome'],
+      ['th', 'ยินดีต้อนรับ'],
+      ['vi', 'Chào mừng'],
+    ] as const)(
+      'given the welcome category in %s > then the header tag reads %s',
+      async (locale, tag) => {
+        const html = await makeRenderer().renderNotification({
+          subject: 'Subject',
+          lines: ['Line'],
+          category: 'welcome',
+          locale,
+        });
+        expect(html).toContain(tag);
+      },
+    );
+
+    it('given any other category > then the header carries no Welcome tag', async () => {
+      const html = await makeRenderer().renderNotification({
+        subject: 'Subject',
+        lines: ['Line'],
+        category: 'security',
+      });
+      expect(html).not.toContain('Welcome');
+    });
+
+    it('given fine print > then it replaces the shared opt-out line, and is escaped like any line', async () => {
+      const html = await makeRenderer().renderNotification({
+        subject: 'Subject',
+        lines: ['Line'],
+        category: 'welcome',
+        finePrint: 'You are receiving this one-time email <b>once</b>.',
+      });
+      expect(html).toContain(
+        'You are receiving this one-time email &lt;b&gt;once&lt;/b&gt;.',
+      );
+      expect(html).not.toContain('<b>once</b>');
+      expect(html).not.toContain('Account settings');
+      expect(html).not.toContain('email notifications are on');
+    });
+
+    it.each([undefined, '', '   '])(
+      'given blank fine print (%p) > then the shared opt-out line stays',
+      async (finePrint) => {
+        const html = await makeRenderer().renderNotification({
+          subject: 'Subject',
+          lines: ['Line'],
+          category: 'security',
+          ...(finePrint === undefined ? {} : { finePrint }),
+        });
+        expect(html).toContain('Account settings');
+        expect(html).toContain('email notifications are on');
+      },
+    );
   });
 
   describe('renderOtp / renderLoginOtp', () => {

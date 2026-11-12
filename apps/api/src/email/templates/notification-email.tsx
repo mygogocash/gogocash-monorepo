@@ -6,6 +6,7 @@ export type NotificationCategoryTag =
   | 'money'
   | 'rewards'
   | 'security'
+  | 'welcome'
   | 'campaign';
 
 /** The locales the notification copy catalog renders (packages/contracts user-locale). */
@@ -18,6 +19,12 @@ type Props = {
   category: NotificationCategoryTag;
   /** Locale the body was rendered in. Defaults to English for legacy callers. */
   locale?: NotificationEmailLocale;
+  /**
+   * Fine print that replaces the shared opt-out line, for an email that is sent
+   * whether or not the member switched email notifications on (the welcome).
+   * Already in the body's language. Blank or absent keeps the shared line.
+   */
+  finePrint?: string;
 };
 
 const TAG: Record<NotificationEmailLocale, Record<NotificationCategoryTag, string>> = {
@@ -25,18 +32,21 @@ const TAG: Record<NotificationEmailLocale, Record<NotificationCategoryTag, strin
     money: 'Account',
     rewards: 'Reward',
     security: 'Security',
+    welcome: 'Welcome',
     campaign: 'GoGoCash',
   },
   th: {
     money: 'บัญชี',
     rewards: 'รางวัล',
     security: 'ความปลอดภัย',
+    welcome: 'ยินดีต้อนรับ',
     campaign: 'GoGoCash',
   },
   vi: {
     money: 'Tài khoản',
     rewards: 'Phần thưởng',
     security: 'Bảo mật',
+    welcome: 'Chào mừng',
     campaign: 'GoGoCash',
   },
 };
@@ -70,6 +80,7 @@ export function NotificationEmail({
   lines,
   category,
   locale = 'en',
+  finePrint,
 }: Props) {
   return (
     <BrandedLayout
@@ -83,7 +94,7 @@ export function NotificationEmail({
       {lines.map((line, i) => (
         <BodyText key={`line-${i}`}>{line}</BodyText>
       ))}
-      <FineText>{OPT_OUT[locale]}</FineText>
+      <FineText>{finePrint?.trim() || OPT_OUT[locale]}</FineText>
     </BrandedLayout>
   );
 }

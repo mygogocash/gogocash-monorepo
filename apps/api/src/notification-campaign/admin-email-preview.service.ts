@@ -90,6 +90,9 @@ export class AdminEmailPreviewService {
             lines: rendered.lines,
             category: NOTIFICATION_EVENT_CATALOG[key].category,
             locale: rendered.locale,
+            // As in a send: an event with its own fine print shows it, not the
+            // shared opt-out line (the welcome, #5726 slice 5.6).
+            finePrint: rendered.finePrint,
           });
     return {
       key,

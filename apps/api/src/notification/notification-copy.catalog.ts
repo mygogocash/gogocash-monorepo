@@ -39,6 +39,15 @@ import type {
 export interface NotificationCopyEntry {
   readonly subject: (vars: NotificationEventVars) => string;
   readonly lines: (vars: NotificationEventVars) => readonly string[];
+  /**
+   * Fine print that REPLACES the shared one ("email notifications are switched
+   * on for your account"), in the HTML and in the plain text. Only an event
+   * sent whether or not the member switched email notifications on needs one,
+   * because the shared line says they are on. Today that is the welcome
+   * (#5726 slice 5.6); the always-sent security and payout-details emails still
+   * carry the shared line, which a later copy pass owns.
+   */
+  readonly finePrint?: string;
 }
 
 /** A complete locale: every event key has copy. Only `en` is required to be one. */
@@ -62,7 +71,16 @@ export interface RenderedNotificationCopy {
   readonly subject: string;
   /** Body lines, empties already filtered. The email HTML is built from these. */
   readonly lines: readonly string[];
-  /** Plain-text body: `lines` plus the localized sign-off, newline joined. */
+  /**
+   * The event's own fine print, in the locale it rendered in, or absent when
+   * the event uses the shared opt-out sign-off. The email layer prints it in
+   * place of the shared line.
+   */
+  readonly finePrint?: string;
+  /**
+   * Plain-text body: `lines` plus the localized sign-off (or the event's own
+   * `finePrint`), newline joined.
+   */
   readonly text: string;
   /** Same copy shaped for a push payload. Phase 3 consumes this; no sign-off. */
   readonly push: RenderedPushCopy;
@@ -505,6 +523,21 @@ const en: NotificationLocaleCopy = {
       'If this was not you, change your sign-in method and contact support.',
     ],
   },
+  // #5726 slice 5.6. No amounts, offers or buttons: it confirms the address
+  // and says which emails to expect, and every statement matches what the
+  // system does (security alerts and bank-details deadlines are always sent;
+  // cashback emails need the member's own switch).
+  'account.welcome': {
+    subject: () => 'Welcome to GoGoCash',
+    lines: () => [
+      'Your email address is now verified on your GoGoCash account.',
+      'We will email you about important things on your account, such as security alerts and deadlines to update your bank details.',
+      'Other emails, such as cashback updates, are your choice. You can turn them on or off any time in Account Settings.',
+      'If you did not verify this email address, contact support.',
+    ],
+    finePrint:
+      'You are receiving this one-time email because you verified your email address on your GoGoCash account.',
+  },
 };
 
 /* -------------------------------------------------------------------------- */
@@ -701,6 +734,17 @@ const th: Partial<NotificationLocaleCopy> = {
       whenLine('เมื่อ', thOccurredAt(vars)),
       'หากไม่ใช่คุณ กรุณาเปลี่ยนวิธีเข้าสู่ระบบและติดต่อฝ่ายช่วยเหลือ',
     ],
+  },
+  'account.welcome': {
+    subject: () => 'ยินดีต้อนรับสู่ GoGoCash',
+    lines: () => [
+      'อีเมลของคุณได้รับการยืนยันในบัญชี GoGoCash เรียบร้อยแล้ว',
+      'เราจะส่งอีเมลแจ้งเรื่องสำคัญของบัญชีให้คุณ เช่น การแจ้งเตือนด้านความปลอดภัยและกำหนดเวลาอัปเดตข้อมูลบัญชีธนาคาร',
+      'อีเมลอื่น ๆ เช่น การอัปเดตเรื่องเงินคืน เป็นตัวเลือกของคุณ คุณเปิดหรือปิดได้ทุกเมื่อที่การตั้งค่าบัญชี',
+      'หากคุณไม่ได้ยืนยันอีเมลนี้ กรุณาติดต่อฝ่ายช่วยเหลือ',
+    ],
+    finePrint:
+      'คุณได้รับอีเมลฉบับนี้เพียงครั้งเดียว เพราะคุณยืนยันอีเมลของบัญชี GoGoCash ของคุณ',
   },
 };
 
@@ -901,6 +945,17 @@ const vi: Partial<NotificationLocaleCopy> = {
       'Nếu đây không phải bạn, hãy đổi phương thức đăng nhập và liên hệ bộ phận hỗ trợ.',
     ],
   },
+  'account.welcome': {
+    subject: () => 'Chào mừng bạn đến với GoGoCash',
+    lines: () => [
+      'Email của bạn đã được xác minh trên tài khoản GoGoCash.',
+      'Chúng tôi sẽ gửi email cho bạn về những việc quan trọng của tài khoản, như cảnh báo bảo mật và hạn cập nhật thông tin ngân hàng.',
+      'Các email khác, như cập nhật về hoàn tiền, là lựa chọn của bạn. Bạn có thể bật hoặc tắt bất cứ lúc nào trong Cài đặt tài khoản.',
+      'Nếu bạn không xác minh email này, hãy liên hệ bộ phận hỗ trợ.',
+    ],
+    finePrint:
+      'Bạn nhận được email này một lần duy nhất vì bạn đã xác minh email của tài khoản GoGoCash.',
+  },
 };
 
 /* -------------------------------------------------------------------------- */
@@ -1000,11 +1055,19 @@ export function renderNotificationCopy(
     lines = [subject];
   }
 
+  // The entry that actually rendered, so a whole-message fallback to English
+  // brings English fine print with it rather than mixing two languages.
+  const finePrint = resolved.entry.finePrint?.trim() || undefined;
+
   return {
     locale: resolved.locale,
     subject,
     lines,
-    text: [...lines, ...SIGN_OFF[resolved.locale]].join('\n'),
+    ...(finePrint ? { finePrint } : {}),
+    text: [
+      ...lines,
+      ...(finePrint ? ['', finePrint] : SIGN_OFF[resolved.locale]),
+    ].join('\n'),
     push: { title: subject, body: lines.join(' ') },
   };
 }
