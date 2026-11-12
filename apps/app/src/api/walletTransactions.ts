@@ -225,8 +225,9 @@ function mapStatus(raw: string): WalletTxStatus {
     s === "reversed"
   )
     return "failed";
-  // #1874 leftover — quarantined cashback cannot become withdrawable. Map to
-  // the Failed filter (no fourth status) and label separately below.
+  // #1874 leftover — a bare quarantined status is never withdrawable. A
+  // conversion row goes through mapConversionStatus, which reads the original
+  // status first (owner rule D1: Pending unless the shop rejected it).
   if (s === "quarantined") return "failed";
   return "pending";
 }
@@ -252,16 +253,21 @@ const STATUS_LABEL: Record<WalletTxStatus, string> = {
   success: "Success",
 };
 
-function mapConversionStatusLabel(
+/**
+ * Owner rule D1 (12 Nov 2026): a member sees Pending, Success or Failed, never
+ * "On hold". A held (`quarantined`) order is Failed only when the shop itself
+ * rejected it; any other hold is still in process, so Pending.
+ */
+function mapConversionStatus(
   conversionStatus: string,
   originalConversionStatus: string,
-): string {
+): WalletTxStatus {
   if (isQuarantinedConversionStatus(conversionStatus)) {
     return isRejectedOriginalConversionStatus(originalConversionStatus)
-      ? "Failed"
-      : "On hold";
+      ? "failed"
+      : "pending";
   }
-  return STATUS_LABEL[mapStatus(conversionStatus)];
+  return mapStatus(conversionStatus);
 }
 
 const EARN_INFO: Record<WalletTxStatus, string> = {
@@ -720,7 +726,10 @@ export function formatWalletTxBrand(
 
 function mapConversion(raw: unknown, i: number): WalletTxRow {
   const c = (raw ?? {}) as Record<string, unknown>;
-  const status = mapStatus(str(c.conversion_status));
+  const status = mapConversionStatus(
+    str(c.conversion_status),
+    str(c.original_conversion_status),
+  );
   const ts = tsOf(c.datetime_conversion ?? c.createdAt);
   const amount = num(c.payoutNew ?? c.payout ?? c.base_payout);
   const earnInfo = resolveEarnInfo(c, status);
@@ -753,10 +762,7 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
     kind: "earn",
     ...(logoRef ? { logoRef } : {}),
     status,
-    statusLabel: mapConversionStatusLabel(
-      str(c.conversion_status),
-      str(c.original_conversion_status),
-    ),
+    statusLabel: STATUS_LABEL[status],
     ts,
   };
 }

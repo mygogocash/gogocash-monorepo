@@ -106,7 +106,7 @@ describe('isHoldStillUnderReview', () => {
       null,
       '',
       'processing',
-      'paid',
+      'Paid',
       'Approved',
       ' approved',
     ];

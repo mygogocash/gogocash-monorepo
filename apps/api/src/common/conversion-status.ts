@@ -199,12 +199,17 @@ export function movesFinalConversionStatusBackwards(
  * network-rejected BEFORE the attribution guard quarantined them. A denylist
  * would let any status nobody enumerated through into a payable state.
  *
- * Do not add `paid`. Ingest folds `paid -> approved` before quarantine, and
- * the measured #1874 originals were only pending / approved / rejected.
- * Folding `paid` here would invent a restore target the row never stored.
+ * Legacy `paid` is the partner's own word for approved, and it is on the
+ * list (#3095, owner rule "GGC gets paid = member gets paid", 12 Nov 2026).
+ * Ingest folds `paid -> approved` before quarantine today, but live data held
+ * 97 rows whose stored original is `paid` (held before that fold). Without it
+ * the Held screen refused them as `original_status_not_releasable`, and the
+ * member read them as On hold. A release restores the stored `paid`, which
+ * every approved read already matches (STORED_APPROVED_CONVERSION_STATUSES).
  */
 export const RELEASABLE_QUARANTINE_ORIGINAL_STATUSES = [
   'approved',
+  'paid',
   'pending',
 ] as const;
 
