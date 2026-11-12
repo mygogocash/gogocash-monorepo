@@ -1459,6 +1459,19 @@ describe("MyCashback contested keeps its view in the address (#5707)", () => {
     );
   });
 
+  it("a deep link to a page keeps its address while the list loads, then draws that page", () => {
+    startAt(`${PATH}?page=3&size=10&kept=1`);
+    answer({ isPending: true });
+    const view = renderPage();
+    // No rows yet means one page: the step back must wait for the answer.
+    expect(address()).toBe(`${PATH}?page=3&size=10&kept=1`);
+    redraw(view, { data: thirty() });
+    expect(address()).toBe(`${PATH}?page=3&size=10&kept=1`);
+    expect(pagerRange(pagerNav("MyCashback accounts pages"))).toBe(
+      "Showing 21 to 30 of 30 results",
+    );
+  });
+
   /** The list as a re-read returns it once the account has been linked away. */
   const without = (accountId: string): AdminV2StrandedAccountsResponse => ({
     ...BOARD_LIST,
@@ -1573,14 +1586,25 @@ describe("MyCashback contested keeps its view in the address (#5707)", () => {
     expect(address()).toBe(PATH);
   });
 
-  it("a search stays out of the address", () => {
+  it("a search stays out of the address, and never reaches history even for a moment", () => {
     answer({ data: BOARD_LIST });
     renderPage();
+    // The page strips an inbound `search` in an effect, which would hide a
+    // write of it, so the history writes themselves are read.
+    const writes = [
+      vi.spyOn(window.history, "replaceState"),
+      vi.spyOn(window.history, "pushState"),
+    ];
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search MyCashback accounts" }),
       { target: { value: "alice@example.com" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    const urls = writes.flatMap((spy) =>
+      spy.mock.calls.map(([, , url]) => String(url)),
+    );
+    writes.forEach((spy) => spy.mockRestore());
+    expect(urls.filter((url) => /search|alice/.test(url))).toEqual([]);
     expect(address()).toBe(PATH);
     expect(address()).not.toContain("alice");
   });
