@@ -680,6 +680,47 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
       );
 
       rsOnly(
+        'retried after a freeze, on a row stored before its defaulted fields > answers what an open account gets, defaults included',
+        async () => {
+          const { userId } = await openMember('int-fb-5440-bank-old-row');
+          const key = keyFor('bank-old-row');
+          const first = await service.createBankTransfer(
+            bankDto as never,
+            userId,
+            key,
+          );
+          // A row stored before these fields existed. Written through the
+          // driver, so mongoose writes no default back.
+          await withdrawModel.collection.updateOne(
+            { _id: first.data._id },
+            {
+              $unset: {
+                withdraw_mode: '',
+                flagged: '',
+                mycashback_voided_at: '',
+                mycashback_void_reason: '',
+              },
+            },
+          );
+          const openReplay = await service.createBankTransfer(
+            bankDto as never,
+            userId,
+            key,
+          );
+          await freeze(userId);
+
+          const retry = await service.createBankTransfer(
+            bankDto as never,
+            userId,
+            key,
+          );
+
+          expect(retry.data.withdraw_mode).toBe('auto');
+          expect(JSON.stringify(retry)).toBe(JSON.stringify(openReplay));
+        },
+      );
+
+      rsOnly(
         'on a frozen wallet > a new key is still refused with the frozen 403, and nothing is written',
         async () => {
           const { userId } = await openMember('int-fb-5440-bank-new-key');
