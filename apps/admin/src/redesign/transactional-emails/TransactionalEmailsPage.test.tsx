@@ -8,6 +8,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -51,7 +52,7 @@ vi.mock(
   async () => (await import("../testing/addressHistory")).addressNavigationMock,
 );
 
-import { address, startAt } from "../testing/addressHistory";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import TransactionalEmailsPage from "./TransactionalEmailsPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -939,5 +940,85 @@ describe("Transactional emails keeps the open message in the address (#5707 S13)
     await waitFor(() =>
       expect(address()).toBe(`${CATALOG}&message=cashback.tracked`),
     );
+  });
+
+  type User = ReturnType<typeof userEvent.setup>;
+  const panel = () =>
+    screen.queryByRole("dialog", { name: "Cashback tracked" });
+
+  /** Opens Cashback tracked from its row, as an admin does. */
+  async function openFromRow(user: User) {
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: /Cashback tracked/i }),
+    );
+    await screen.findByRole("dialog", { name: "Cashback tracked" });
+  }
+
+  it.each<[string, (user: User) => Promise<void> | void]>([
+    ["opened here", () => {}],
+    [
+      "after Back and Forward",
+      () => {
+        act(() => window.history.back());
+        act(() => window.history.forward());
+      },
+    ],
+    [
+      "after a remount",
+      () => {
+        cleanup();
+        renderPage();
+      },
+    ],
+    [
+      "after a second message rewrote the entry",
+      (user) =>
+        user.click(screen.getByRole("button", { name: /New sign-in/i })),
+    ],
+  ])(
+    "Close steps Back, so Forward brings the message back (%s)",
+    async (_how, move) => {
+      const user = userEvent.setup();
+      await openFromRow(user);
+      await move(user);
+      const close = await screen.findByRole("button", {
+        name: "Close message",
+      });
+      const opened = address();
+      await user.click(close);
+      await waitFor(() => expect(address()).toBe(CATALOG));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      act(() => window.history.forward());
+      expect(address()).toBe(opened);
+      expect(await screen.findByRole("dialog")).toBeTruthy();
+    },
+  );
+
+  it("Close takes the panel away at once, before the browser's Back reaches the page", async () => {
+    await openFromRow(userEvent.setup());
+    lagAddress();
+    fireEvent.click(screen.getByRole("button", { name: "Close message" }));
+    expect(panel()).toBeNull();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe(CATALOG);
+    expect(panel()).toBeNull();
+  });
+
+  it("a copied link with a second message opened still closes in place, never Back off the page", async () => {
+    const user = userEvent.setup();
+    // Arrived by a link from another page: an entry the page did not push, and
+    // an entry before it that is not the catalog, so a wrong Back shows.
+    startAt("/elsewhere");
+    window.history.pushState({}, "", `${CATALOG}&message=cashback.tracked`);
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: /New sign-in/i }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Close message" }),
+    );
+    await waitFor(() => expect(address()).toBe(CATALOG));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

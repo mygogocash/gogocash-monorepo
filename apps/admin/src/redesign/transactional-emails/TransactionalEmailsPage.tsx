@@ -154,6 +154,20 @@ function SystemEmails({
 }
 
 /**
+ * The history state of an entry `openMessage` pushed. The entry behind it is
+ * the closed catalog, so Close can step Back to it. The mark lives in the
+ * entry, as the kit's does, so it survives Back, Forward and a remount.
+ */
+const OPENED_HERE = "ggcOpenedMessage";
+
+function openedHere(): unknown {
+  const state: unknown = window.history.state;
+  return state && typeof state === "object"
+    ? (state as Record<string, unknown>)[OPENED_HERE]
+    : undefined;
+}
+
+/**
  * Page 79, Transactional emails (#4271): every message GoGoCash sends by
  * itself, how it is sent, and whether members can turn it off. Read only.
  * #5723 marks a message no code sends as "Not sent yet" and lists the system
@@ -171,7 +185,6 @@ export default function TransactionalEmailsPage() {
   // message is `message` on the current address, and the route keeps `tab`.
   const address = useAddressView();
   const rawMessage = address.params.get("message");
-  const openedHere = useRef<string | null>(null);
   const closing = useRef<string | null>(null);
   const [closingKey, setClosingKey] = useState<string | null>(null);
   const [seenMessage, setSeenMessage] = useState(rawMessage);
@@ -196,9 +209,6 @@ export default function TransactionalEmailsPage() {
   const groups = groupEvents(events);
 
   useEffect(() => {
-    if (openedHere.current !== null && openedHere.current !== rawMessage) {
-      openedHere.current = null;
-    }
     if (closing.current !== rawMessage) closing.current = null;
   }, [rawMessage]);
 
@@ -214,14 +224,15 @@ export default function TransactionalEmailsPage() {
     const current = new URLSearchParams(window.location.search).get("message");
     if (current === key) return;
     const href = messageHref(key);
+    // Each write hands history a state of its own, never `history.state`.
     if (current === null || current === "") {
-      openedHere.current = key;
-      address.push(href);
+      window.history.pushState({ [OPENED_HERE]: key }, "", href);
       return;
     }
-    // One entry per open panel. A deep link has no mark, so it stays a rewrite.
-    if (openedHere.current !== null) openedHere.current = key;
-    address.replace(href);
+    // One entry per open panel: it keeps its mark only if it had one, so a
+    // deep link stays a rewrite.
+    const mark = openedHere() ? { [OPENED_HERE]: key } : {};
+    window.history.replaceState(mark, "", href);
   }
 
   function closeMessage() {
@@ -230,9 +241,8 @@ export default function TransactionalEmailsPage() {
       return;
     }
     setClosingKey(current);
-    if (openedHere.current === current) {
+    if (openedHere() === current) {
       closing.current = current;
-      openedHere.current = null;
       window.history.back();
       return;
     }
