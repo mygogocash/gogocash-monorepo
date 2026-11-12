@@ -4,12 +4,13 @@ Before a member adds a new way to sign in, the app asks them to prove it is
 them through a method the account already has (#3670, #4417). A member who has
 no method that counts gets `SUPPORT_REQUIRED`, and the app sends them to
 support. This runbook is support's written path for that case. The kill-switch
-runbook requires it before `ADD_SIGN_IN_STEP_UP_ENABLED` goes on
-(`knowledge/delivery/kill-switches.md`).
+runbook requires it before `ADD_SIGN_IN_STEP_UP_ENABLED` or
+`PHONE_ADD_STEP_UP_ENABLED` goes on (`knowledge/delivery/kill-switches.md`).
 
 **Status: not ready. Do not use any step of this runbook yet, for any member.**
 It waits on every code change in "Before the switch goes on". Engineering
-removes this line once they have all shipped. Until then, keep
+changes this line to **Status: ready** only when every code change below is in
+production. Until then, keep
 `ADD_SIGN_IN_STEP_UP_ENABLED` and `PHONE_ADD_STEP_UP_ENABLED` off. With both
 off, the app never sends a member to support for this. If a member asks you to
 add an email so that they can add a sign-in method, a phone or another payout
@@ -29,7 +30,9 @@ So step 1 only turns away strangers who do not hold the app. The account is
 protected only by what the code changes below add: a 7-day wait before an email
 an admin adds can sign in or prove anything, a notice to the member on a
 channel they already had, and a record of who made the change. That is why
-those changes must come first.
+those changes must come first. For an account whose only channel is the app,
+that alert reaches only whoever holds the app, so the 7-day wait is the only
+protection.
 
 ## When a member gets it
 
@@ -142,10 +145,18 @@ contacts can take over the account.
 
 What the save does:
 
-- A first email signs no one out, and only the new address gets a notice.
+- A first email signs no one out. Its email notice goes only to the new
+  address; the app's Activity list also shows the change, with no push.
 - Replacing or removing an email signs the member out on every device.
   Password logins tied to the old email stop working (#4406). Tell the member
   before you save.
+
+## Cancel an email added by hand (approver)
+
+When a member says, before the date the email starts to count, that they did
+not ask for it, remove it at once, without the step 1 check, and record why.
+Removing it signs the member out on every device. If admin refuses
+(`LAST_SIGN_IN_METHOD`), escalate to engineering.
 
 ## Before the switch goes on: code changes
 
@@ -156,8 +167,10 @@ What the save does:
    Someone holding the app could pass step 1 and use that email right away to
    link their own Google login. A first email also signs no one out, and its
    email notice goes only to the new address, so the member may never hear of
-   it. The save must also notify the account on a channel it had before the
-   change.
+   it. The save must also alert the member at once, outside the new address
+   and the Activity list (for example a push to every device signed in to the
+   account, or LINE). The Activity row the save already writes raises no alert
+   and does not count.
 2. **Each contact change writes a Platform Activity entry.**
    `POST /withdraw/update-withdraw-user` writes none today. Withdrawal
    approvals, payouts and erasures do (`appendRequired` in
@@ -175,11 +188,21 @@ What the save does:
    holds that login. Whoever holds the inbox saved in step 3 can make a Google
    login, or an email-and-password login they verify, for that address and use
    the account at once, with no proof and no wait, whatever code change 1 does.
+   LINE sign-in also finds the account by that email and attaches the caller's
+   LINE at once while `ADD_SIGN_IN_STEP_UP_ENABLED` is off (`signInLine` in
+   `apps/api/src/auth/auth.service.ts`), so the change covers every path that
+   finds an account by its email.
 5. **Admin shows how the member signs in.** No admin member page lists the
    member's sign-in methods, linked logins or `email_linked_at` today; only
    **Member merge** lists sign-in methods. Until it does, step 1 cannot check a
    linked login, and step 2's LINE, MiniPay and 7-day rows rest on what the
-   member says.
+   member says. When it ships, update this runbook in the same change: step 1
+   stops when the member does not recognise a sign-in method or linked login
+   that admin lists, and step 2 reads the LINE, MiniPay and 7-day rows from
+   admin, not from what the member says.
+6. **The member can cancel before the email counts.** The alert in code
+   change 1 gives the date the email starts to count, and says that a reply in
+   Customer inbox before then cancels it.
 
 Also open: the reply templates are English only, and the Thai and Vietnamese
 versions need a native review before use.
