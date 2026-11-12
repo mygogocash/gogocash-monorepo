@@ -512,8 +512,10 @@ describeWithMongo(
           return moduleRef.get(AdminService);
         }
 
-        // The legacy spelling of a settled payout: not a pending withdrawal,
-        // so it does not block the merge, and it may still be approved.
+        // This harness's movers move nothing, so the row still names the
+        // closed account after the merge, as a row whose `user_id` the
+        // production mover cannot match would. `completed`, the legacy
+        // spelling of a settled payout, may still be approved.
         async function legacyCompletedTransfer(owner: Types.ObjectId) {
           const _id = new Types.ObjectId();
           await models.withdraws.collection.insertOne({

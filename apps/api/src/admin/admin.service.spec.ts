@@ -2764,7 +2764,11 @@ describe('AdminService', () => {
           { id: 'admin-1', label: 'Approver' },
           HQ_ACCESS,
         ),
-      ).rejects.toMatchObject({ status: 403 });
+      ).rejects.toMatchObject({
+        status: 403,
+        message:
+          'This wallet is frozen. Unfreeze it before approving a payout.',
+      });
 
       expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(adminActivity.appendRequired).not.toHaveBeenCalled();
@@ -2830,10 +2834,49 @@ describe('AdminService', () => {
           { $inc: { withdraw_lock_seq: 1 } },
           expect.objectContaining({ session }),
         );
+        // The merged read is the shared lean one, so a pointer that is not
+        // an id still reads as merged (#5199 round 2 F2).
+        expect(userModel.findOne).toHaveBeenCalledWith(
+          { _id: ownerId },
+          { _id: 1, merged_into_user_id: 1 },
+          expect.objectContaining({ session, lean: true }),
+        );
         expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
         expect(adminActivity.appendRequired).not.toHaveBeenCalled();
       },
     );
+
+    it('given an owner that no longer exists > answers 404 after the merged check, before changing withdrawal state', async () => {
+      const id = new Types.ObjectId().toString();
+      const ownerId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(
+          bankWithdraw({
+            _id: id,
+            user_id: ownerId,
+            slip_file: 'stored-evidence',
+          }),
+        ),
+      );
+      userModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
+      userModel.findOne.mockReturnValue(makeQuery(null));
+      userModel.findById.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          { id: 'admin-1', label: 'Approver' },
+          HQ_ACCESS,
+        ),
+      ).rejects.toMatchObject({
+        status: 404,
+        message: 'Withdrawal owner not found.',
+      });
+      expect(userModel.findOne).toHaveBeenCalled();
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
 
     it('given immutable evidence already exists > rejects replacement and deletes only the unreferenced fresh upload', async () => {
       const id = new Types.ObjectId().toString();
