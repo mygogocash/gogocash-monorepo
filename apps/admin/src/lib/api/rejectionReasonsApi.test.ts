@@ -15,7 +15,7 @@ describe("rejectionReasonsApi (#3131)", () => {
     vi.clearAllMocks();
   });
 
-  it("offers the six reason types in the API's order", () => {
+  it("offers the seven reason types in the API's order, shop_decided included (#5455)", () => {
     expect(REJECTION_REASON_TYPE_OPTIONS.map((option) => option.value)).toEqual(
       [
         "cancelled_or_returned",
@@ -23,9 +23,15 @@ describe("rejectionReasonsApi (#3131)", () => {
         "item_no_earn",
         "shop_cant_find",
         "repeat",
+        "shop_decided",
         "other",
       ],
     );
+    expect(
+      REJECTION_REASON_TYPE_OPTIONS.find(
+        (option) => option.value === "shop_decided",
+      )?.label,
+    ).toBe("Shop's decision (fraud check)");
     for (const option of REJECTION_REASON_TYPE_OPTIONS) {
       expect(option.label.trim()).not.toBe("");
     }

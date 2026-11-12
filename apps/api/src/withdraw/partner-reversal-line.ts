@@ -168,6 +168,7 @@ const TAKE_BACK_REASON_BY_TYPE: Readonly<
   item_no_earn: 'This item does not earn cashback',
   shop_cant_find: 'The store did not confirm this order',
   repeat: 'Repeat order',
+  shop_decided: 'The store decided this order is outside its cashback terms',
   other: 'The store did not confirm this order',
 };
 

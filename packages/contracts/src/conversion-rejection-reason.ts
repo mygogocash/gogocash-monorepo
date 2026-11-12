@@ -19,6 +19,9 @@ export const CONVERSION_REJECTION_REASON_TYPES = [
   "item_no_earn",
   "shop_cant_find",
   "repeat",
+  // The shop's own decision under its checks (partner fraud notes, #5455).
+  // Member words never name the check (owner wording B, 12 Nov 2026).
+  "shop_decided",
   "other",
 ] as const;
 
