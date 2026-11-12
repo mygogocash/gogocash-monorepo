@@ -246,10 +246,16 @@ describe('#2867 per-collection mixed id counts', () => {
         ].sort();
 
         // On a failure: the API image has no scripts/risk-tier.config.json, so
-        // the list in mixed-object-id-collections.ts is a snapshot. Make it equal this.
-        expect([...FOUNDER_LOCKED_MIXED_ID_COLLECTIONS].sort()).toEqual(
-          expected,
-        );
+        // the list in mixed-object-id-collections.ts is a snapshot. Add the
+        // names under `add` and delete the ones under `remove`. CI runs this spec
+        // only when apps/api changes, so a PR that edits just the config can leave
+        // the snapshot stale until the next API PR goes red here (#2867).
+        const snapshot = [...FOUNDER_LOCKED_MIXED_ID_COLLECTIONS];
+        expect(new Set(snapshot).size).toBe(snapshot.length);
+        expect({
+          add: expected.filter((name) => !snapshot.includes(name)),
+          remove: snapshot.filter((name) => !expected.includes(name)),
+        }).toEqual({ add: [], remove: [] });
       });
     });
   });
@@ -465,15 +471,38 @@ describe('#2867 per-collection mixed id counts', () => {
       const text = formatMixedIdDryRun(plan);
 
       expect(text).toContain('DRY RUN');
-      expect(text).toContain(`Planned collections: ${plan.planned.length}`);
+      const lockedPaths = MIXED_OBJECT_ID_PATHS.length - plan.rows.length;
       expect(text).toContain(
-        `Left out as founder-locked collections: ${plan.lockedLeftOut.length}`,
+        `Planned collections: ${plan.planned.length} (paths: ${plan.rows.length})`,
+      );
+      expect(text).toContain(
+        `Left out as founder-locked collections: ${plan.lockedLeftOut.length} (paths: ${lockedPaths})`,
       );
       for (const entry of [...plan.planned, ...plan.lockedLeftOut]) {
         expect(text).toContain(entry.collection);
         expect(text).toContain(entry.schemaFiles[0]);
       }
       expect(text).toContain('--run --confirm-target=<hosts>/<database>');
+      // The runtime image has no npm: the in-image form is printed too, with no `--`.
+      const inImage = text
+        .split('\n')
+        .find((line) => line.includes('register-swc-runtime.cjs'));
+      expect(inImage).toContain(
+        'cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/count-mixed-object-id-collections.ts --run --confirm-target=<hosts>/<database>',
+      );
+      expect(inImage).not.toContain('npm');
+      expect(inImage).not.toContain(' -- ');
+      // The older count the founder uses for a locked collection reads the primary by default.
+      expect(text).toContain('readPreference=secondaryPreferred');
+      for (const verdict of [
+        'ready',
+        'backfill',
+        'inspect',
+        'incomplete',
+        'not-found',
+      ]) {
+        expect(text).toMatch(new RegExp(`^  ${verdict}\\s+\\S`, 'm'));
+      }
     });
 
     it('prints one line per result with its verdict and counts', () => {
@@ -530,14 +559,17 @@ describe('#2867 per-collection mixed id counts', () => {
           ...found(pathCount('timeout')),
           collection: 'c',
         },
+        { verdict: 'inspect', ...found(pathCount(0, 3)), collection: 'd' },
+        { verdict: 'not-found', collection: 'e', found: false },
       ];
 
       const text = formatMixedIdSummary(results, plan);
 
       expect(text).toContain(
-        'ready=1 backfill=1 inspect=0 incomplete=1 not-found=0',
+        'ready=1 backfill=1 inspect=1 incomplete=1 not-found=1',
       );
-      expect(text).toContain('ready in this database: a');
+      expect(text).toMatch(/^ready in this database: a$/m);
+      expect(text).toContain('Count again just before the deploy');
       expect(text).toContain('--collection=c --max-time-ms=600000');
       expect(text).toContain('the other environment');
       expect(text).toContain('every filter that passes a path a string id');
@@ -547,9 +579,18 @@ describe('#2867 per-collection mixed id counts', () => {
       const results: MixedIdCollectionResult[] = [
         { verdict: 'ready', ...found(pathCount(0)), collection: 'a' },
         { verdict: 'backfill', ...found(pathCount(2)), collection: 'b' },
+        { verdict: 'inspect', ...found(pathCount(0, 1)), collection: 'c' },
+        {
+          verdict: 'incomplete',
+          ...found(pathCount('timeout')),
+          collection: 'd',
+        },
+        { verdict: 'not-found', collection: 'e', found: false },
       ];
 
       const report = buildMixedIdReport('h1/db', plan, results);
+
+      expect(report.ready).toEqual(['a']);
 
       expect(report).toMatchObject({
         target: 'h1/db',
@@ -594,14 +635,19 @@ describe('#2867 per-collection mixed id counts', () => {
     }
 
     it('is a dry run by default: it never connects, even with MONGO_URI set and the right target', async () => {
-      for (const argv of [[], [`--confirm-target=${TARGET}`], ['--dry-run']]) {
+      const cases: Array<[string[], Record<string, string>]> = [
+        [[], { MONGO_URI: URI }],
+        [[`--confirm-target=${TARGET}`], { MONGO_URI: URI }],
+        [['--dry-run'], { MONGO_URI: URI }],
+        // The plan needs no URI at all and never looks at one.
+        [[], {}],
+        [[], { MONGO_URI: 'not-a-uri' }],
+        [[], { MONGO_URI: 'mongodb://auditor:s3cretpw@db1.example.test/db#x' }],
+      ];
+      for (const [argv, env] of cases) {
         const h = harness();
 
-        const code = await runMixedIdCollectionsCli(
-          argv,
-          { MONGO_URI: URI },
-          h.deps,
-        );
+        const code = await runMixedIdCollectionsCli(argv, env, h.deps);
 
         expect(code).toBe(0);
         expect(h.connect).not.toHaveBeenCalled();
@@ -639,6 +685,60 @@ describe('#2867 per-collection mixed id counts', () => {
         expect(h.err.join('\n')).toContain(message);
         expect(h.connect).not.toHaveBeenCalled();
       }
+    });
+
+    it('refuses a MONGO_URI with a # fragment: the driver drops it, so the confirmed target would name a database it does not read', async () => {
+      const h = harness();
+
+      const code = await runMixedIdCollectionsCli(
+        ['--run', '--confirm-target=db1.example.test/gogocash#preview'],
+        {
+          MONGO_URI:
+            'mongodb://auditor:s3cretpw@db1.example.test/gogocash#preview',
+        },
+        h.deps,
+      );
+
+      expect(code).toBe(2);
+      expect(h.err.join('\n')).toContain('fragment');
+      expect(h.connect).not.toHaveBeenCalled();
+    });
+
+    it('prints the target to type back even when the user name equals the database or a host label', async () => {
+      for (const user of ['gogocash', 'db1']) {
+        const h = harness();
+
+        const code = await runMixedIdCollectionsCli(
+          ['--run', '--confirm-target=wrong/db'],
+          {
+            MONGO_URI: `mongodb://${user}:s3cretpw@db1.example.test:27017/gogocash`,
+          },
+          h.deps,
+        );
+
+        expect(code).toBe(2);
+        expect(h.err.join('\n')).toContain(
+          'Run with --confirm-target=db1.example.test:27017/gogocash.',
+        );
+        expect(h.err.join('\n')).not.toContain('s3cretpw');
+        expect(h.connect).not.toHaveBeenCalled();
+      }
+    });
+
+    it('redacts a credential that a usage error would echo', async () => {
+      const h = harness();
+
+      const code = await runMixedIdCollectionsCli(
+        ['--run', `--confirm-target=${TARGET}`, `--collection=${URI}`],
+        { MONGO_URI: URI },
+        h.deps,
+      );
+
+      expect(code).toBe(2);
+      const text = h.err.join('\n');
+      expect(text).toContain('is not a listed collection');
+      expect(text).not.toContain('s3cretpw');
+      expect(text).not.toContain(URI);
     });
 
     it('refuses a write flag and a founder-locked collection before it connects', async () => {
@@ -693,6 +793,7 @@ describe('#2867 per-collection mixed id counts', () => {
           (r: { collection: string }) => r.collection === b.collection,
         ).verdict,
       ).toBe('backfill');
+      expect(report.ready).not.toContain(a.collection);
       expect(report.ready).not.toContain(b.collection);
       expect(report.founderLockedLeftOut).toHaveLength(
         plan.lockedLeftOut.length,

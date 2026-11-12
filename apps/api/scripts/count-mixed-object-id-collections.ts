@@ -16,11 +16,16 @@
  *   MONGO_URI='<read-only uri naming its database>' \
  *     npm run audit:mixed-object-id-collections -w gogocash-api -- \
  *     --run --confirm-target=<hosts>/<database>
+ * In the API image there is no npm (and MONGO_URI is already set there):
+ *   cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs \
+ *     scripts/count-mixed-object-id-collections.ts --run --confirm-target=<hosts>/<database>
  * One collection: add --collection=<name> (repeatable). One that timed out:
  * --collection=<name> --max-time-ms=600000. Progress and the summary go to
  * stderr; stdout carries one JSON report, so `> preview.json` keeps it clean.
  * Run it on preview and on production: a switch needs `ready` from both.
- * Exit codes: 0 done, 1 failed while connected, 2 refused before connecting.
+ * Exit codes: 0 done (even when some collections read incomplete or not-found:
+ * read the verdicts, not the exit code), 1 failed while connecting or counting,
+ * 2 refused before connecting.
  */
 import mongoose from 'mongoose';
 
@@ -69,6 +74,11 @@ function expectedTarget(uri: string | undefined): string {
   if (!uri) {
     throw new ReadOnlyAuditUsageError(
       'MONGO_URI is required (use a read-only user).',
+    );
+  }
+  if (uri.includes('#')) {
+    throw new ReadOnlyAuditUsageError(
+      "MONGO_URI contains a '#' fragment, which the driver ignores. Remove it so the confirmed target names the database that is read.",
     );
   }
   const target = describeMongoTarget(uri);
@@ -126,7 +136,10 @@ export async function runMixedIdCollectionsCli(
     }
     const target = expectedTarget(env.MONGO_URI);
     if (options.confirmTarget !== target) {
-      throw new ReadOnlyAuditUsageError(`Run with --confirm-target=${target}.`);
+      // Printed as it is, not thrown: redaction would hide the hint whenever the
+      // user name equals the database or a host label, and it holds no credential.
+      deps.err(`${TAG} Run with --confirm-target=${target}.`);
+      return 2;
     }
     deps.err(
       `${TAG} mode: READ ONLY (this tool never writes); target ${target}; ${plan.planned.length} collections`,

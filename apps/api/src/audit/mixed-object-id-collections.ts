@@ -290,8 +290,9 @@ export function formatMixedIdDryRun(plan: MixedIdPlan): string {
     ...plan.lockedLeftOut.map(planLine),
     '',
     'To count: MONGO_URI=<read-only uri naming its database> npm run audit:mixed-object-id-collections -w gogocash-api -- --run --confirm-target=<hosts>/<database>',
+    'In the API image: cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/count-mixed-object-id-collections.ts --run --confirm-target=<hosts>/<database>',
     'Narrow it with --collection=<name> (repeatable). A collection that timed out: --collection=<name> --max-time-ms=600000.',
-    'The founder counts a locked collection with audit:mixed-object-id-strings --collection=<name>.',
+    'The founder counts a locked collection with audit:mixed-object-id-strings --collection=<name>, with readPreference=secondaryPreferred added to its MONGO_URI so it does not read the primary.',
     '',
     'Verdicts:',
     ...VERDICTS.map(
@@ -345,7 +346,7 @@ export function formatMixedIdSummary(
     );
   }
   lines.push(
-    'A switch needs ready here and on the other environment (preview and production), and its PR lists every filter that passes a path a string id.',
+    'A switch needs ready here and on the other environment (preview and production), and its PR lists every filter that passes a path a string id. Count again just before the deploy: a count is a point in time.',
   );
   return lines.join('\n');
 }
