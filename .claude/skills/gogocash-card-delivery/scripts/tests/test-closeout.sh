@@ -103,8 +103,27 @@ if type proof_lines >/dev/null 2>&1; then
     "founder proof" "founder-check" "founder sign-off" "founder signoff" "founder approval"; do
     [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
   done
+  # #5494: the notes on the tickets bulk-closed on 31 Oct and 1 Nov said "stays open" in these
+  # words, and none of them matched the patterns above.
+  for s in "Ticket stays open." "the card stays open" "this issue stays open" "#3473 stays open" \
+    "Still open on #3133: the promote" "Still open on this ticket: the Held screen" "Still open for this ticket: tomorrow's check" \
+    "Still open on this card: x" "still open for this issue: x" "after the founder step" "(person steps)" "the person-step" "a founder step."; do
+    [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
+  done
+  # The final notes on #3108, #3110 and #3113 and the 1 Nov Ready checks on #2874, #2877 and
+  # #3435, in their own words (review of #5494's guard). One alternative per line.
+  for s in "- Needs a person / founder (unchanged):" "- Still left on #3110 (founder):" "Still left on this ticket:" "still left: x" \
+    "Still open: the copy" "- Still open (founder): x" "(a founder call)" "the four founder calls" "- Do not close." "Do not close" \
+    "Do not close until the rollout is done" "do not close this ticket" "(who: a person)" "(who: founder)" "**Who acts next:** Founder (switch)" \
+    "**Lane:** person." "only the founder's key step is left" "the founder’s step" "the epic stays open"; do
+    [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
+  done
   for s in "- Not done / needs a human: nothing" '- **Not done / needs a human:** "nothing"' "Not done / needs a human: none." \
-    "- Not done / needs a human: N/A" "Merged in #5313. Lows: none." "the founder approved it on 2 Nov"; do
+    "- Not done / needs a human: N/A" "Merged in #5313. Lows: none." "the founder approved it on 2 Nov" \
+    "the modal stays open after a tap" "the founder stepped in" "a person stepped away" "the sheet is still open on iOS" \
+    "Still open questions: none" "#34730 is still open for review" "the label is still left-aligned" "the icon is still left of the title" \
+    "Do not close the app while it syncs" "the founder called it" "the founder approved the next step" "**Who acts next:** Claude for (1)" \
+    "**Lane:** claude" "the founder's go-ahead came on 3 Nov"; do
     [ -z "$(proof_lines "$s")" ] && ok "no proof owed: $s" || bad "proof wrongly seen: $s"
   done
 else

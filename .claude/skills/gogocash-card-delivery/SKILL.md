@@ -133,10 +133,13 @@ proof check looks for the last one), then run
   or ANY comment on the card, whoever posted it and whenever, owes a founder
   or device check (a
   "Not done / needs a human:" line with anything but "nothing", or "awaiting
-  founder/device", "device check" and the like). No comment counts as settled:
+  founder/device", "device check", "Ticket stays open", "Still open on #N",
+  "Still left on", "founder step", "Do not close" and the like; the full list
+  is `proof_lines` in `closeout.sh`). No comment counts as settled:
   keeping a card open by mistake is cheap, closing it by mistake is not. The
   script prints each `proof owed:` line it found; once the check is done, a
-  human closes the card.
+  human closes the card. A close outside this script runs the same rule first:
+  `close-guard.sh` (`gogocash-solve-issue`, step 6).
 - The claim stays while another open PR cites the card, and comes off with the
   last one. Every open PR is listed (GitHub search lags new PRs). When none of
   the PRs it names is this session's, remove the claim by hand.

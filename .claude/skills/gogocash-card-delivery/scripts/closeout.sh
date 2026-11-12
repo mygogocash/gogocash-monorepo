@@ -30,8 +30,9 @@
 #     how to remove it by hand when none of those PRs is this session's;
 #   - --close-card sets Status Done and closes the card, unless a proof is pending (the label
 #     awaiting-founder-proof, or a line in this note or in ANY comment on the card, whoever
-#     posted it and whenever, says "needs a human" other than "nothing", or awaits a founder
-#     or device check) or another open PR cites the card. Keeping a card open by mistake is
+#     posted it and whenever, says "needs a human" other than "nothing", awaits a founder
+#     or device check, says the ticket "stays open" or is "still open on" it, or names a
+#     founder or person step) or another open PR cites the card. Keeping a card open by mistake is
 #     cheap and closing it by mistake is not, so no comment counts as settled: once the
 #     check is done, a human closes the card;
 #   - a card left open gets Status In review, plus awaiting-founder-proof when a proof is
@@ -149,12 +150,23 @@ fi
 
 fail=0
 failed() { echo "FAILED: $*" >&2; fail=1; }
-# proof_lines <text>: print the lines that owe a founder or device check. A "Not done /
-# needs a human: nothing" line (the gogocash-solve-issue template) does not count.
+# proof_lines <text>: print the lines that owe a founder or device check, or keep the ticket
+# open in so many words. The patterns come from the notes on the tickets bulk-closed on 31 Oct
+# and 1 Nov (#5494) and from the 1 Nov Ready checks: "Ticket stays open.", "Still open on
+# #3473 (person steps)", "until the founder step after deploy", "Still left on #3110
+# (founder):", "Needs a person / founder", "(a founder call)", "Do not close.", "(who: a
+# person)", "**Lane:** person.", "only the founder's key step is left". A "Not done / needs a
+# human: nothing" line (the gogocash-solve-issue template) does not count. close-guard.sh runs
+# this same function, extracted from this file. Each -e is one group of alternatives.
 proof_lines() {
   printf '%s\n' "$1" \
     | awk '{ l = tolower($0) } l !~ /not done[[:space:]]*\/[[:space:]]*needs a human[*_:"[:space:]]*(nothing|none|n\/a)[*_."[:space:]]*$/' \
-    | grep -Ei 'needs a human|awaiting[- ](founder|device)|device[- ](check|test|proof)|founder[- ](proof|check|sign-?off|approval)'
+    | grep -Ei -e 'needs a human|needs a person|awaiting[- ](founder|device)' \
+        -e 'device[- ](check|test|proof)|founder[- ](proof|check|sign-?off|approval)|founder[- ]calls?([^[:alnum:]]|$)' \
+        -e '(founder|person)(('\''|’)s)?([- ][[:alpha:]]+)?[- ]steps?([^[:alnum:]]|$)' \
+        -e '(ticket|card|issue|epic|#[0-9]+) stays open|do not close( (this|the) (ticket|card|issue|epic)|[[:space:]]*[.:]|[[:space:]]*$| until)' \
+        -e 'still open( (on|for) (this (ticket|card|issue)|#[0-9]+)|[[:space:]]*[:(])|still left( (on|for) |[[:space:]]*:)' \
+        -e 'who( acts next)?:[*_[:space:]]*(a |the )?(person|founder)|lane:[*_[:space:]]*person'
 }
 # A proof is pending: the label, or a line in ANY comment on the card or in this note. No
 # comment counts as settled.

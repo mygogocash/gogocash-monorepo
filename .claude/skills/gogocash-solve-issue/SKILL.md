@@ -126,10 +126,48 @@ Then set the state:
 
 | Outcome | Action |
 | --- | --- |
-| Fully solved and merged | `gh issue close <n> --reason completed` |
+| Fully solved, merged and live on production | Close guard OK, closing comment, then `gh issue close <n> --reason completed` |
 | Merged, but needs device or founder proof | Leave open, add `awaiting-founder-proof` |
 | PR open, not merged | Leave open; the comment links the PR |
-| Not reproducible or already fixed elsewhere | Comment with evidence, then `gh issue close <n> --reason "not planned"` |
+| Not reproducible or already fixed elsewhere | Close guard OK, closing comment with the evidence, then `gh issue close <n> --reason "not planned"` |
+
+### Before any close: run the close guard
+
+Run this before every `gh issue close`, whether by hand, in a batch or in a sweep:
+
+```bash
+.claude/skills/gogocash-card-delivery/scripts/close-guard.sh --note /tmp/issue-<n>-close.md <n>
+```
+
+- `OK` (exit 0): post the closing comment, then close.
+- `HOLD` (exit 1): do not close. A person step is still owed. That means the
+  label `awaiting-founder-proof`, or a line in any comment on the ticket or in
+  your closing comment: a "Not done / needs a human:" step other than
+  "nothing", a founder or device check, "Ticket stays open", "Still open on
+  #N", "Still left on", "Do not close", or a founder or person step (the full
+  list is `proof_lines` in `closeout.sh`). Add `awaiting-founder-proof` if it is
+  missing, leave the ticket open, and give the founder the HOLD lines. The
+  founder closes it once the step is done. Otherwise the founder names that
+  exact ticket in the OK ("close #N"); quote that OK in the closing comment.
+- `ERROR` (exit 2): nothing was checked. Do not close.
+
+No comment counts as settled: a later "done" does not clear an earlier "stays
+open". `closeout.sh --close-card` applies the same rule. Keeping a ticket open by
+mistake is cheap. Closing it by mistake hides the step: on 31 Oct and 1 Nov, 14
+P0/P1 tickets were closed while their notes said "stays open", one of them with
+members' orders still held (#5494).
+
+Every close gets a closing comment of one or two lines. It says what was
+checked on production: live data, a production log line, or the deployed SHA
+that contains the merge. Merged code alone is not evidence, because merged is
+not live. Write the evidence as what you observed. A closing comment that says
+"device check" or "founder step" makes the guard hold, even when the check
+passed.
+
+```markdown
+**Closing:** checked on production <date>: <what was observed>. Production runs `<deployed-sha>`, which contains `<merge-sha>`.
+- Not done / needs a human: nothing
+```
 
 Remove your `claimed:<agent-or-session>` label when the PR merges, when you
 close the ticket as already fixed or not planned, or when you abandon the card
@@ -151,7 +189,12 @@ in batches with one founder OK each.
 3. Before posting, re-read each draft against everything learned since it was
    written. A draft that has gone stale gets corrected first, and you say so.
 4. Fill placeholders at post time (`#PR_NUMBER`, a new issue's number), then
-   post with a script: comments first, then closes.
+   post with a script: comments first, then closes. A close is three steps in
+   this order: `close-guard.sh --note <that ticket's closing draft> <n>`, then
+   the closing comment, then the close. On any exit other than 0, the script
+   posts neither the comment nor the close for that ticket, and prints the
+   HOLD or ERROR lines for the founder. The founder's batch OK covers only the
+   closes the guard passed, plus any ticket the founder named ("close #N").
 5. Read back each ticket's last comment and state. A posted correction beats a
    wrong claim left on the ticket.
 
@@ -165,6 +208,9 @@ a table: `issue | PR | merged SHA | ticket state`.
 
 - Telling the founder "fixed" while the ticket still reads open with no comment.
 - Closing with "done" and no PR, SHA, or verification.
+- Closing a ticket whose comments still say "stays open" or list a person step.
+  Two runs on 31 Oct and 1 Nov closed 14 P0/P1 tickets that way, with no
+  closing comment (#5494). Run `close-guard.sh` first.
 - Building on the ticket's baseline without tracing it. #2608's premise cost a
   merged PR plus a correction.
 - Starting a card that already has an open `Part of #<n>` PR or a `claimed:`
