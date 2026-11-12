@@ -313,7 +313,9 @@ describe("mapListCheckToWalletTxRows", () => {
    * filter, "On hold" pill, review fallback — unless the original network
    * status was already a rejection.
    */
-  it("maps quarantined leftover rows to failed / On hold, not pending", () => {
+  // Owner rule D1 (12 Nov 2026): members never see "On hold". A held order
+  // the shop has not rejected is still in process, so it reads Pending.
+  it("maps quarantined rows the shop did not reject to Pending, never On hold", () => {
     const [held] = mapListCheckToWalletTxRows({
       allConversions: [
         conv({
@@ -325,8 +327,8 @@ describe("mapListCheckToWalletTxRows", () => {
       ],
       withdrawList: [],
     });
-    expect(held.status).toBe("failed");
-    expect(held.statusLabel).toBe("On hold");
+    expect(held.status).toBe("pending");
+    expect(held.statusLabel).toBe("Pending");
   });
 
   it("maps quarantined leftover rows whose original was rejected to Failed", () => {

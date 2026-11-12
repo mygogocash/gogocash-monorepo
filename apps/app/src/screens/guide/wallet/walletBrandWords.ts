@@ -15,7 +15,6 @@ export type WalletWords = { readonly text: string; readonly values?: Readonly<Re
 export const WALLET_BRAND_COPY = {
   waiting: "Waiting for {brand} to confirm",
   confirmed: "{brand} confirmed · ready to withdraw",
-  onHold: "On hold for checking",
   rejected: "{brand} rejected",
   tookBack: "{brand} took it back",
   cashbackBack: "Cashback is back",
@@ -26,9 +25,6 @@ export const WALLET_BRAND_COPY = {
   reasonFrom: "Reason from {brand}",
   nextTime: "Next time: open the store from GoGoCash and finish buying in one go.",
   wrongChat: "Think this is wrong? Chat with us",
-  checking: "We're checking this order",
-  checkingBody: "GoGoCash checks before confirming. Nothing to do; we'll tell you when it's done.",
-  questionsChat: "Questions? Chat with us",
   whyTakenBack: "Why it was taken back",
   takenBackBody: "{brand} cancelled this order after confirming, so this cashback came off your balance.",
   comesBack: "If {brand} confirms again, the cashback comes back automatically.",
@@ -36,7 +32,8 @@ export const WALLET_BRAND_COPY = {
   mayAdjust: "{brand} may adjust the amount if the order is cancelled or returned",
 } as const;
 
-type ReasonWords = { readonly title: string; readonly detail: string | null; readonly nextTime: boolean };
+/** `chat` replaces the default "Think this is wrong?" link under the reason, when set. */
+type ReasonWords = { readonly title: string; readonly detail: string | null; readonly nextTime: boolean; readonly chat?: string };
 
 /**
  * The member's words for each reason the API sends (`failureReason`, shared with
@@ -64,6 +61,14 @@ const REASON_WORDS: Readonly<Record<string, ReasonWords>> = {
     detail: "It didn't match {brand}'s sales report, e.g. cancelled, returned, or another link clicked before paying",
     nextTime: false,
   },
+  // #5455, owner wording B (12 Nov 2026): the shop's decision under its own
+  // checks. The words never name the check, so nothing reads as an accusation.
+  "The store decided this order is outside its cashback terms": {
+    title: "{brand} decided this order is outside its cashback terms",
+    detail: "This decision comes from {brand}",
+    nextTime: false,
+    chat: "Want to know more? Chat with us",
+  },
   "Repeat order": {
     title: "More than 1 order per link click",
     detail: "{brand} pays cashback only on the first order after a click. Click the link again for every new order.",
@@ -76,10 +81,6 @@ const REASON_FALLBACK: ReasonWords = { title: "{brand} didn't confirm this order
 function brandOf(row: WalletTxRow): string | null {
   if (row.partnerNotice) return row.partnerNotice.brand;
   return walletRowKind(row) === "shop" && !row.brandIsLabel ? row.brand : null;
-}
-
-function isOnHold(row: WalletTxRow): boolean {
-  return row.statusLabel === "On hold";
 }
 
 function isTakeBack(row: WalletTxRow): boolean {
@@ -98,15 +99,20 @@ export function walletStatusWords(row: WalletTxRow): WalletWords {
   if (!brand || walletRowKind(row) !== "shop") return words(WALLET_STATUS_WORD[row.status], null);
   if (row.status === "pending") return words(WALLET_BRAND_COPY.waiting, brand);
   if (row.status === "success") return words(WALLET_BRAND_COPY.confirmed, brand);
-  return isOnHold(row) ? words(WALLET_BRAND_COPY.onHold, null) : words(WALLET_BRAND_COPY.rejected, brand);
+  return words(WALLET_BRAND_COPY.rejected, brand);
 }
 
 /** A rejected order's reason in the member's words, or null for any other row. */
-export function walletReasonWords(row: WalletTxRow): { title: WalletWords; detail: WalletWords | null; nextTime: boolean } | null {
+export function walletReasonWords(row: WalletTxRow): { title: WalletWords; detail: WalletWords | null; nextTime: boolean; chat: WalletWords } | null {
   const brand = brandOf(row);
-  if (!brand || !row.failureReason || isOnHold(row)) return null;
+  if (!brand || !row.failureReason) return null;
   const reason = REASON_WORDS[row.failureReason] ?? REASON_FALLBACK;
-  return { detail: reason.detail ? words(reason.detail, brand) : null, nextTime: reason.nextTime, title: words(reason.title, brand) };
+  return {
+    chat: words(reason.chat ?? WALLET_BRAND_COPY.wrongChat, null),
+    detail: reason.detail ? words(reason.detail, brand) : null,
+    nextTime: reason.nextTime,
+    title: words(reason.title, brand),
+  };
 }
 
 /** The row's second line when the brand's words replace it, or null to keep the product line. */
@@ -129,7 +135,7 @@ export type WalletSheetNote = {
   readonly chat: WalletWords | null;
 };
 
-/** The explanation block on a row's sheet: waiting, rejected, on hold or taken back. */
+/** The explanation block on a row's sheet: waiting, rejected or taken back (no On hold, owner rule D1). */
 export function walletSheetNote(row: WalletTxRow): WalletSheetNote | null {
   const brand = brandOf(row);
   if (!brand) return null;
@@ -153,19 +159,10 @@ export function walletSheetNote(row: WalletTxRow): WalletSheetNote | null {
     };
   }
   if (row.status !== "failed") return null;
-  if (isOnHold(row)) {
-    return {
-      chat: words(WALLET_BRAND_COPY.questionsChat, null),
-      heading: null,
-      lines: [words(WALLET_BRAND_COPY.checkingBody, null)],
-      testID: "guide-wallet-on-hold-note",
-      title: words(WALLET_BRAND_COPY.checking, null),
-    };
-  }
   const reason = walletReasonWords(row);
   if (!reason) return null;
   return {
-    chat: words(WALLET_BRAND_COPY.wrongChat, null),
+    chat: reason.chat,
     heading: words(WALLET_BRAND_COPY.reasonFrom, brand),
     lines: [...(reason.detail ? [reason.detail] : []), ...(reason.nextTime ? [words(WALLET_BRAND_COPY.nextTime, null)] : [])],
     testID: "guide-wallet-failure-reason",
@@ -176,6 +173,6 @@ export function walletSheetNote(row: WalletTxRow): WalletSheetNote | null {
 /** Every line this file can render, for the Thai and Vietnamese check. */
 export const WALLET_BRAND_COPY_LIST: readonly string[] = [
   ...Object.values(WALLET_BRAND_COPY),
-  ...Object.values(REASON_WORDS).flatMap((reason) => [reason.title, ...(reason.detail ? [reason.detail] : [])]),
+  ...Object.values(REASON_WORDS).flatMap((reason) => [reason.title, ...(reason.detail ? [reason.detail] : []), ...(reason.chat ? [reason.chat] : [])]),
   REASON_FALLBACK.title,
 ];

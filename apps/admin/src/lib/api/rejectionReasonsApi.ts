@@ -32,6 +32,7 @@ export const REJECTION_REASON_TYPE_LABEL: Readonly<
   item_no_earn: "Item doesn't earn cashback",
   shop_cant_find: "Shop can't find the order",
   repeat: "Repeat order",
+  shop_decided: "Shop's decision (fraud check)",
   other: "Other",
 };
 
