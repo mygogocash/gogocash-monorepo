@@ -1021,6 +1021,73 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
       );
 
       rsOnly(
+        'on a frozen wallet > the same key with another amount answers the key conflict, not the frozen 403',
+        async () => {
+          jest
+            .spyOn(service, 'createRecordOnChain')
+            .mockResolvedValue('0xonchainhash');
+          const { userId, conversionId } = await openMember(
+            'int-fb-5440-onchain-mismatch',
+          );
+          const key = keyFor('onchain-mismatch');
+          await service.create(onChainDto(conversionId) as never, userId, key);
+          await freeze(userId);
+
+          const refused = await refusalOf(
+            service.create(
+              {
+                ...onChainDto(conversionId),
+                amount_net: 61,
+                amount_total: 61,
+              } as never,
+              userId,
+              key,
+            ),
+          );
+
+          expect(refused.status).toBe(409);
+          expect(refused.body).toMatchObject({
+            message:
+              'This Idempotency-Key is already bound to a different withdrawal.',
+          });
+          expect(await withdrawalsOf(userId)).toBe(1);
+        },
+      );
+
+      rsOnly(
+        'failed on chain, retried after a freeze > answers its failure, as on an open account',
+        async () => {
+          jest
+            .spyOn(service, 'createRecordOnChain')
+            .mockResolvedValue('0xonchainhash');
+          const { userId, conversionId } = await openMember(
+            'int-fb-5440-onchain-failed',
+          );
+          const key = keyFor('onchain-failed');
+          const first = await service.create(
+            onChainDto(conversionId) as never,
+            userId,
+            key,
+          );
+          await withdrawModel.updateOne(
+            { _id: first.data._id },
+            { $set: { chain_record_state: 'failed' } },
+          );
+          await freeze(userId);
+
+          const refused = await refusalOf(
+            service.create(onChainDto(conversionId) as never, userId, key),
+          );
+
+          expect(refused.status).toBe(409);
+          expect(refused.body).toMatchObject({
+            message:
+              'This withdrawal command previously failed. Start a new withdrawal to retry.',
+          });
+        },
+      );
+
+      rsOnly(
         'still recording on chain, retried after a freeze > keeps the frozen 403: finishing the record pays out',
         async () => {
           jest
