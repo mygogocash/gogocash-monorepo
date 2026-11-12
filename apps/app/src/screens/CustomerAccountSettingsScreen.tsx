@@ -4,6 +4,7 @@ import {
   Mail as MailIcon,
   Trash as TrashIcon,
 } from "@mobile/theme/icons";
+import { goGoPassDeletionWarning } from "@mobile/account/storeBillingCopy";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import { Link } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -1456,9 +1457,8 @@ function PdpaDataRightsSection() {
           {confirmingDeletion && deletionBillingCheck === "active" ? (
             <View style={styles.deletionBillingWarning}>
               <Text style={styles.deletionBillingWarningText}>
-                {tc(
-                  "Deleting your GoGoCash account does not cancel App Store, Google Play, or web subscription billing. Manage or cancel GoGoPass first.",
-                )}
+                {/* iOS never names Google Play (App Review 2.3.10, #5116). */}
+                {tc(goGoPassDeletionWarning(Platform.OS))}
               </Text>
               {isGoGoPassEnabled() ? (
                 <Link asChild href="/membership">
