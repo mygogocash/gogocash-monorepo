@@ -6,7 +6,8 @@ import {
 
 /**
  * #3107 follow-up 5: the one member word rule. Pending, Confirmed (sent as
- * `approved`) or Rejected; a hold no release can pay keeps `quarantined`.
+ * `approved`) or Rejected; a held order reads Rejected only when the shop
+ * rejected it, otherwise Pending (owner rule D1, 12 Nov 2026).
  */
 const FROM = new Date('2026-11-09T17:00:00.000Z'); // 2026-11-10 00:00 Asia/Bangkok
 const BEFORE = new Date('2026-11-01T03:00:00.000Z');
@@ -90,31 +91,40 @@ describe('memberConversionStatusWord (#3107, #3095)', () => {
     ).toBe('pending');
   });
 
-  it('given a hold no release can pay > then it keeps quarantined', () => {
-    expect(
-      memberConversionStatusWord(
-        {
-          conversion_status: 'quarantined',
-          original_conversion_status: 'rejected',
-        },
-        RELEASABLE,
-        undefined,
-        null,
-      ),
-    ).toBe('quarantined');
-    expect(
-      memberConversionStatusWord(
+  it('given a hold the shop rejected > then it reads rejected (owner rule D1, 12 Nov 2026)', () => {
+    for (const original of [
+      'rejected',
+      ' Reversed ',
+      'declined',
+      'cancelled',
+      'failed',
+    ]) {
+      expect(
+        memberConversionStatusWord(
+          {
+            conversion_status: 'quarantined',
+            original_conversion_status: original,
+          },
+          RELEASABLE,
+          undefined,
+          null,
+        ),
+      ).toBe('rejected');
+    }
+  });
+
+  it('given any other hold, even one no release can pay > then it reads pending, never On hold (owner rule D1, 12 Nov 2026)', () => {
+    const others: Array<
+      [Record<string, unknown>, Record<string, unknown> | undefined]
+    > = [
+      [
         {
           conversion_status: 'quarantined',
           original_conversion_status: 'approved',
         },
         { flag_reason: 'order_compensated' },
-        undefined,
-        null,
-      ),
-    ).toBe('quarantined');
-    expect(
-      memberConversionStatusWord(
+      ],
+      [
         {
           conversion_status: 'quarantined',
           original_conversion_status: 'approved',
@@ -123,12 +133,8 @@ describe('memberConversionStatusWord (#3107, #3095)', () => {
           flag_reason: 'unmatched_attribution',
           release_refused_reason: 'lifecycle_quarantined',
         },
-        undefined,
-        null,
-      ),
-    ).toBe('quarantined');
-    expect(
-      memberConversionStatusWord(
+      ],
+      [
         {
           conversion_status: 'quarantined',
           original_conversion_status: 'approved',
@@ -141,32 +147,44 @@ describe('memberConversionStatusWord (#3107, #3095)', () => {
             reason: 'unmatched_attribution',
           },
         },
-        undefined,
-        null,
-      ),
-    ).toBe('quarantined');
-    expect(
-      memberConversionStatusWord(
+      ],
+      [
         {
           conversion_status: 'quarantined',
           original_conversion_status: 'approved',
         },
         undefined,
-        undefined,
-        null,
-      ),
-    ).toBe('quarantined');
-    expect(
-      memberConversionStatusWord(
+      ],
+      [
         {
           conversion_status: ' Quarantined ',
           original_conversion_status: 'approved',
         },
         RELEASABLE,
-        undefined,
-        null,
-      ),
-    ).toBe(' Quarantined ');
+      ],
+      [{ conversion_status: 'quarantined' }, RELEASABLE],
+    ];
+    for (const [row, facts] of others) {
+      expect(memberConversionStatusWord(row, facts, undefined, null)).toBe(
+        'pending',
+      );
+    }
+  });
+
+  it('given a hold the shop already paid, held for a missing click > then it reads pending, like an approved one', () => {
+    for (const paid of ['paid']) {
+      expect(
+        memberConversionStatusWord(
+          {
+            conversion_status: 'quarantined',
+            original_conversion_status: paid,
+          },
+          RELEASABLE,
+          undefined,
+          null,
+        ),
+      ).toBe('pending');
+    }
   });
 
   it('given the cut-over unset > then an Involve order approved after it reads approved', () => {
@@ -312,7 +330,7 @@ describe('memberConversionStatusWord: held (flagged) orders (#3108 item 4)', () 
     }
   });
 
-  it('given the switch on and an approved or legacy paid order with the flag set > then it reads quarantined (On hold), with or without the cut-over', () => {
+  it('given the switch on and an approved or legacy paid order with the flag set > then it reads pending (no On hold, owner rule D1), with or without the cut-over', () => {
     for (const status of ['approved', 'paid', ' Paid ']) {
       for (const from of [null, FROM]) {
         expect(
@@ -322,7 +340,7 @@ describe('memberConversionStatusWord: held (flagged) orders (#3108 item 4)', () 
             { ...WAITING, partner_paid_at: AFTER },
             from,
           ),
-        ).toBe('quarantined');
+        ).toBe('pending');
       }
     }
   });
@@ -416,7 +434,7 @@ describe('memberConversionStatusWord: held (flagged) orders (#3108 item 4)', () 
     ).toBe('approved');
   });
 
-  it('given heldOrdersExcluded true with the switch unset > then the argument wins and the order reads quarantined', () => {
+  it('given heldOrdersExcluded true with the switch unset > then the argument wins and the order reads pending', () => {
     delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
     expect(
       memberConversionStatusWord(
@@ -426,6 +444,6 @@ describe('memberConversionStatusWord: held (flagged) orders (#3108 item 4)', () 
         null,
         true,
       ),
-    ).toBe('quarantined');
+    ).toBe('pending');
   });
 });

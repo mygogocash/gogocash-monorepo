@@ -62,11 +62,12 @@ describe("Wallet · the brand decides", () => {
     expect(walletReasonWords(row)?.detail).toBeNull();
   });
 
-  it("status > given our own hold > then it is on hold for checking, never the brand's refusal", () => {
+  // Owner rule D1 (12 Nov 2026): no On hold. Our own hold reads Pending.
+  it("status > given our own hold the shop did not reject > then it reads as pending, never On hold or the brand's refusal", () => {
     const row = one({ conversion_status: "quarantined", original_conversion_status: "pending" });
-    expect(th(walletStatusWords(row))).toBe("ระงับไว้ตรวจสอบ");
+    expect(th(walletStatusWords(row))).toBe("รอ Shopee ยืนยัน");
     expect(walletReasonWords(row)).toBeNull();
-    expect(walletSheetNote(row)?.testID).toBe("guide-wallet-on-hold-note");
+    expect(walletSheetNote(row)?.testID).toBe("guide-wallet-waiting-note");
   });
 
   it("take back > given the brand took confirmed cashback back > then the row says the brand's notice and that it cancelled after confirming", () => {

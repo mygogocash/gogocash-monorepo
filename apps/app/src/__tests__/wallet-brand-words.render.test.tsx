@@ -70,11 +70,14 @@ describe("Wallet · the brand decides (on screen)", () => {
     expect(note.textContent).toContain("Shopee ขอสงวนสิทธิ์");
   });
 
-  it("sheet > given our own hold > then it says we are checking, with no brand reason", () => {
+  // Owner rule D1 (12 Nov 2026): no On hold. Our own hold reads Pending.
+  it("sheet > given our own hold the shop did not reject > then it reads as pending, with no On hold and no brand reason", () => {
     renderRows([conversion({ conversion_status: "quarantined", original_conversion_status: "pending" })]);
-    expect(screen.getByTestId("guide-wallet-row").textContent).toContain("ระงับไว้ตรวจสอบ");
+    expect(screen.getByTestId("guide-wallet-row").textContent).toContain("รอ Shopee ยืนยัน");
+    expect(screen.getByTestId("guide-wallet-row").textContent).not.toContain("ระงับไว้ตรวจสอบ");
     fireEvent.click(screen.getByTestId("guide-wallet-row"));
-    expect(screen.getByTestId("guide-wallet-on-hold-note").textContent).toContain("เรากำลังตรวจสอบคำสั่งซื้อนี้");
+    expect(screen.getByTestId("guide-wallet-waiting-note")).toBeTruthy();
+    expect(screen.queryByTestId("guide-wallet-on-hold-note")).toBeNull();
     expect(screen.queryByTestId("guide-wallet-failure-reason")).toBeNull();
   });
 

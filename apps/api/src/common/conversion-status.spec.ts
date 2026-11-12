@@ -246,12 +246,14 @@ describe('canonicalConversionStatus <-> approvedConversionStatusMongoMatch parit
  * folded) stays put.
  */
 describe('isReleasableOriginalConversionStatus (#1874 release allowlist)', () => {
-  it('allows only the two statuses a release may restore', () => {
+  it('allows only the three statuses a release may restore, legacy paid included (#3095, 12 Nov 2026)', () => {
     expect([...RELEASABLE_QUARANTINE_ORIGINAL_STATUSES]).toEqual([
       'approved',
+      'paid',
       'pending',
     ]);
     expect(isReleasableOriginalConversionStatus('approved')).toBe(true);
+    expect(isReleasableOriginalConversionStatus('paid')).toBe(true);
     expect(isReleasableOriginalConversionStatus('pending')).toBe(true);
   });
 
@@ -260,7 +262,7 @@ describe('isReleasableOriginalConversionStatus (#1874 release allowlist)', () =>
     'reversed',
     'cancelled',
     'declined',
-    'paid',
+    'Paid',
     'quarantined',
     'some_future_status',
     '',
