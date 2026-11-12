@@ -11,6 +11,7 @@ import type { ResCategoryList } from "@/types/category";
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
 import Notice from "../ui/Notice";
 import SortableList from "../ui/SortableList";
@@ -58,8 +59,9 @@ export default function CategoryPage() {
   const [orderError, setOrderError] = useState<string | null>(null);
   const [draftOrder, setDraftOrder] = useState<string[] | null>(null);
 
+  const listKey = ["categories", "list", search] as const;
   const listQ = useQuery({
-    queryKey: ["categories", "list", search],
+    queryKey: listKey,
     queryFn: () => listCategories(search),
     retry: false,
   });
@@ -117,8 +119,16 @@ export default function CategoryPage() {
     setPanel({ kind: "edit", id: category._id });
   }, []);
 
+  const listReadFailed = () =>
+    queryClient.getQueryState(listKey)?.status === "error";
+
   const saveMutation = useMutation({
     mutationFn: async () => {
+      // A failed re-read still holds the list from before the save. Refuse
+      // the write until that read succeeds, so Save cannot put it back.
+      if (listReadFailed()) {
+        throw new Error("Reload categories before saving.");
+      }
       if (panel?.kind === "add") {
         const created = await createCategory(draft.name);
         if (draft.bannerFile) {
@@ -141,9 +151,14 @@ export default function CategoryPage() {
     },
     onSuccess: async (name) => {
       setSaveError(null);
+      try {
+        await queryClient.invalidateQueries({ queryKey: ["categories"] });
+      } catch {
+        // The read line shows the failed refetch. Do not claim Saved.
+      }
+      if (listReadFailed()) return;
       setSaved(name || "Category");
       setPanel(null);
-      await queryClient.invalidateQueries({ queryKey: ["categories"] });
     },
     onError: (error) => {
       const message = getApiErrorMessage(error, "Could not save this category");
@@ -152,12 +167,24 @@ export default function CategoryPage() {
   });
 
   const orderMutation = useMutation({
-    mutationFn: (order: string[]) => saveCategoryOrder(order),
+    mutationFn: (order: string[]) => {
+      if (listReadFailed()) {
+        throw new Error("Reload categories before saving.");
+      }
+      return saveCategoryOrder(order);
+    },
     onSuccess: async () => {
       setOrderError(null);
+      try {
+        await queryClient.invalidateQueries({
+          queryKey: ["categories", "list"],
+        });
+      } catch {
+        // The read line shows the failed refetch. Do not claim the order saved.
+      }
+      if (listReadFailed()) return;
       setOrderNotice("Category order saved.");
       setDraftOrder(null);
-      await queryClient.invalidateQueries({ queryKey: ["categories", "list"] });
     },
     onError: (error) => {
       setOrderNotice(null);
@@ -173,7 +200,11 @@ export default function CategoryPage() {
   });
 
   const canReorder =
-    mayWrite && !searching && rows.length > 1 && !orderMutation.isPending;
+    mayWrite &&
+    !searching &&
+    rows.length > 1 &&
+    !orderMutation.isPending &&
+    !listQ.isError;
 
   const onReorder = useCallback(
     (next: CategoryListRow[]) => {
@@ -197,6 +228,9 @@ export default function CategoryPage() {
             ? ` · ${missingBanners.toLocaleString()} lack a banner`
             : ""
         }`;
+
+  const hasList = listQ.data !== undefined;
+  const waiting = !hasList && listQ.isPending;
 
   const editBrandCount =
     panel?.kind === "edit"
@@ -256,6 +290,17 @@ export default function CategoryPage() {
         </p>
       ) : null}
 
+      {/* Stays mounted for the page's life. A failed read is passed through
+          even when the cached list is still on screen, and the list stays under it. */}
+      <ErrorLine
+        error={listQ.isError ? listQ.error : null}
+        op="read"
+        about="Could not load categories."
+        onRetry={() => void listQ.refetch()}
+        onReload={() => void listQ.refetch()}
+        listHref="/category"
+      />
+
       <FilterBar
         searchLabel="Search categories"
         searchPlaceholder="Category name"
@@ -267,26 +312,11 @@ export default function CategoryPage() {
         height={36}
       />
 
-      {listQ.isLoading ? (
+      {waiting ? (
         <StateBlock variant="loading" shape="rows" label="Loading categories" />
       ) : null}
 
-      {listQ.isError ? (
-        <StateBlock
-          variant="error"
-          what="categories"
-          reason={getApiErrorMessage(
-            listQ.error,
-            "The categories request failed",
-          )}
-          onRetry={() => void listQ.refetch()}
-        />
-      ) : null}
-
-      {!listQ.isLoading &&
-      !listQ.isError &&
-      categories.length === 0 &&
-      searching ? (
+      {listQ.isSuccess && categories.length === 0 && searching ? (
         // A search with no match is not an empty list (#5812 review r3, L7).
         <StateBlock
           variant="empty"
@@ -299,10 +329,7 @@ export default function CategoryPage() {
         />
       ) : null}
 
-      {!listQ.isLoading &&
-      !listQ.isError &&
-      categories.length === 0 &&
-      !searching ? (
+      {listQ.isSuccess && categories.length === 0 && !searching ? (
         <StateBlock
           variant="empty"
           title="No categories yet"
@@ -317,7 +344,7 @@ export default function CategoryPage() {
         />
       ) : null}
 
-      {!listQ.isLoading && !listQ.isError && rows.length > 0 ? (
+      {hasList && rows.length > 0 ? (
         <SortableList
           label="Categories in browse order"
           items={rows.map((row) => ({ id: row.id, label: row.name }))}
@@ -388,7 +415,10 @@ export default function CategoryPage() {
             setPanel(null);
             setSaveError(null);
           }}
-          onSave={() => saveMutation.mutate()}
+          onSave={() => {
+            if (listQ.isError) return;
+            saveMutation.mutate();
+          }}
           busy={saveMutation.isPending}
           readOnly={!mayWrite}
           error={saveError}
