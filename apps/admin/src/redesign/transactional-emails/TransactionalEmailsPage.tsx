@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   AdminV2EmailCatalogEvent,
   AdminV2EmailSystemEmail,
@@ -17,6 +17,8 @@ import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import { isRefusal } from "../ui/refusal";
+import { useAddressView } from "../ui/useAddressView";
+import { messageCorrection, messageHref } from "./catalogAddress";
 import {
   ALERT_ROUTING_PATH,
   audienceWord,
@@ -152,6 +154,20 @@ function SystemEmails({
 }
 
 /**
+ * The history state of an entry `openMessage` pushed. The entry behind it is
+ * the closed catalog, so Close can step Back to it. The mark lives in the
+ * entry, as the kit's does, so it survives Back, Forward and a remount.
+ */
+const OPENED_HERE = "ggcOpenedMessage";
+
+function openedHere(): unknown {
+  const state: unknown = window.history.state;
+  return state && typeof state === "object"
+    ? (state as Record<string, unknown>)[OPENED_HERE]
+    : undefined;
+}
+
+/**
  * Page 79, Transactional emails (#4271): every message GoGoCash sends by
  * itself, how it is sent, and whether members can turn it off. Read only.
  * #5723 marks a message no code sends as "Not sent yet" and lists the system
@@ -165,7 +181,30 @@ export default function TransactionalEmailsPage() {
     queryKey: ["admin", "emails", "catalog"],
     queryFn: getEmailCatalog,
   });
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // Catalog keys contain dots, so they are not legal `open` ids. The open
+  // message is `message` on the current address, and the route keeps `tab`.
+  const address = useAddressView();
+  const rawMessage = address.params.get("message");
+  const closing = useRef<string | null>(null);
+  const [closingKey, setClosingKey] = useState<string | null>(null);
+  const [seenMessage, setSeenMessage] = useState(rawMessage);
+  if (rawMessage !== seenMessage) {
+    setSeenMessage(rawMessage);
+    if (closingKey !== null && rawMessage !== closingKey) setClosingKey(null);
+  }
+  const messageKey =
+    rawMessage !== null && rawMessage !== "" && rawMessage !== closingKey
+      ? rawMessage
+      : null;
+  // A Safari tap never focuses the row it presses, and the address opens the
+  // panel a task after the press, so the panel records no opener. Close then
+  // hands focus to the last opened message's row (DetailPanel's
+  // `returnFocus`), read when the panel closes, after `messageKey` is null.
+  const rows = useRef(new Map<string, HTMLButtonElement>());
+  const lastOpened = useRef<string | null>(null);
+  useEffect(() => {
+    if (messageKey !== null) lastOpened.current = messageKey;
+  }, [messageKey]);
   const refused = catalog.isError && isRefusal(catalog.error);
   // A Try again that comes back refused takes the button away with it, so
   // focus goes to the refusal's words, never the page body (rule 8).
@@ -174,9 +213,55 @@ export default function TransactionalEmailsPage() {
   const events = catalog.data?.events ?? [];
   const systemEmails = systemEmailsOf(catalog.data);
   const selected =
-    events.find((event) => event.key === selectedKey) ??
+    events.find((event) => event.key === messageKey) ??
     (null as AdminV2EmailCatalogEvent | null);
   const groups = groupEvents(events);
+
+  useEffect(() => {
+    if (closing.current !== rawMessage) closing.current = null;
+  }, [rawMessage]);
+
+  useEffect(() => {
+    const known = catalog.data
+      ? (catalog.data.events ?? []).map((event) => event.key)
+      : null;
+    const patch = messageCorrection(address.params, known);
+    if (Object.keys(patch).length > 0) address.replace(patch);
+  }, [address, catalog.data]);
+
+  function openMessage(key: string) {
+    const current = new URLSearchParams(window.location.search).get("message");
+    if (current === key) return;
+    const href = messageHref(key);
+    // Each write hands history a state of its own, never `history.state`.
+    if (current === null || current === "") {
+      window.history.pushState({ [OPENED_HERE]: key }, "", href);
+      return;
+    }
+    // One entry per open panel: it keeps its mark only if it had one, so a
+    // deep link stays a rewrite.
+    const mark = openedHere() ? { [OPENED_HERE]: key } : {};
+    window.history.replaceState(mark, "", href);
+  }
+
+  function closeMessage() {
+    const current = new URLSearchParams(window.location.search).get("message");
+    if (current === null || current === "" || closing.current === current) {
+      return;
+    }
+    setClosingKey(current);
+    if (openedHere() === current) {
+      closing.current = current;
+      window.history.back();
+      return;
+    }
+    address.replace({ message: null });
+  }
+
+  function openedRow(): HTMLElement | null {
+    const key = lastOpened.current;
+    return key === null ? null : (rows.current.get(key) ?? null);
+  }
 
   let body: ReactNode;
   if (catalog.isPending) {
@@ -229,8 +314,12 @@ export default function TransactionalEmailsPage() {
                   <button
                     type="button"
                     className="font-ggc hover:bg-ggc-subtle focus-visible:outline-ggc-focus flex w-full flex-col gap-1 px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] sm:flex-row sm:items-start sm:justify-between sm:gap-4"
-                    onClick={() => setSelectedKey(event.key)}
-                    aria-pressed={selectedKey === event.key}
+                    ref={(node) => {
+                      if (node) rows.current.set(event.key, node);
+                      else rows.current.delete(event.key);
+                    }}
+                    onClick={() => openMessage(event.key)}
+                    aria-pressed={messageKey === event.key}
                   >
                     <div className="min-w-0">
                       <p className="text-ggc-body text-ggc-ink m-0 font-medium">
@@ -269,7 +358,11 @@ export default function TransactionalEmailsPage() {
       />
       {body}
       <DetailPanelDock>
-        <MessagePanel event={selected} onClose={() => setSelectedKey(null)} />
+        <MessagePanel
+          event={selected}
+          onClose={closeMessage}
+          returnFocus={openedRow}
+        />
       </DetailPanelDock>
     </PageContainer>
   );

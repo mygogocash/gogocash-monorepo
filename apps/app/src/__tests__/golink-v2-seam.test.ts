@@ -194,14 +194,15 @@ describe("golink v2 seam (presentation only)", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it("CustomerGoLinkScreen > the consent wall keeps its #1390 props and never offers a retry", () => {
+  it("CustomerGoLinkScreen > the consent wall keeps its #1390 props, with Go back only (owner, 13 Nov 2026)", () => {
     const start = component.indexOf("const consentWallOverlay = ");
     const wall = component.slice(start, component.indexOf("/>", start) + 2);
     expect(wall).toContain("brand={goLinkConsentWallBrand(consentWallOffer)}");
-    expect(wall).toContain('failureKind="consent"');
-    expect(wall).toContain("logoUri={resolvePublicOfferLogo(consentWallOffer)}");
+    expect(wall).toContain(
+      "logoUri={resolvePublicOfferLogo(consentWallOffer)}",
+    );
     expect(wall).toContain("onCancel={() => setConsentWallOffer(null)}");
-    expect(wall).toContain("onReviewTerms={reviewTermsForConsentWall}");
+    expect(wall).not.toContain("onReviewTerms");
     expect(wall).not.toContain("onRetry");
   });
 

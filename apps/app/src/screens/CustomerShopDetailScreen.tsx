@@ -160,12 +160,6 @@ import {
   ShopRedirectOverlay,
   type PendingRedirectTimeout,
 } from "@mobile/components/ShopRedirectOverlay";
-import {
-  isRetryableMintFailureKind,
-  mintFailureKind,
-  type MintFailureKind,
-} from "@mobile/features/mintFailureKind";
-import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -273,8 +267,6 @@ export function CustomerShopDetailScreen({
   // #1251: whether the LAST mint failure is worth retrying. Kept separate from
   // `redirectFailed` because the wall is shown for every failure, but only a
   // transient one may advertise recovery.
-  const [failureKind, setFailureKind] = useState<MintFailureKind | null>(null);
-  const [retryExhausted, setRetryExhausted] = useState(false);
   const [pendingEpoch, setPendingEpoch] = useState(0);
   // Shop Now could not open the shop: one failure haptic each time the
   // fail-closed wall appears (mint refused, open refused, or the account
@@ -448,7 +440,6 @@ export function CustomerShopDetailScreen({
   const abandonStaleClickout = () => {
     setRedirecting(false);
     setRedirectFailed(false);
-    setFailureKind(null);
     redirectOpenedRef.current = false;
     clickoutInFlightRef.current = false;
     if (activationStartedAtRef.current !== null) {
@@ -487,7 +478,6 @@ export function CustomerShopDetailScreen({
       )
     ) {
       setRedirectFailed(true);
-      setFailureKind("unrecoverable");
       clickoutInFlightRef.current = false;
       trackAffiliateLinkFailed(null, {
         brandId: shop.id,
@@ -561,8 +551,9 @@ export function CustomerShopDetailScreen({
     }
     // Genuinely reachable now, on both platforms: a native openURL rejection or
     // a web location.assign throw. Show the same fail-closed wall a mint
-    // failure shows and HOLD the single-flight guard: `retryFailedRedirect` is
-    // the sole releaser, exactly as on the mint-failure path.
+    // failure shows and HOLD the single-flight guard: "Go back"
+    // (`cancelFailedRedirect`) is the sole releaser, exactly as on the
+    // mint-failure path.
     redirectOpenedRef.current = false;
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
@@ -591,7 +582,6 @@ export function CustomerShopDetailScreen({
     });
     if (recovery !== "show") return;
     setRedirectFailed(true);
-    setFailureKind("transient");
   };
 
   // Redirect the moment the mint resolves. A failed/slow mint holds the overlay
@@ -647,9 +637,6 @@ export function CustomerShopDetailScreen({
       reason,
       ...(typeof detail?.status === "number" ? { status: detail.status } : {}),
     };
-    if (!attempt.dismissed) {
-      setFailureKind(mintFailureKind(reason, detail?.status));
-    }
     if (frozenTrackingShouldReturnHome(reason, detail?.status)) {
       toast.show(tc(FROZEN_SHOP_COPY));
       router.replace(FROZEN_SHOP_HOME_HREF as never);
@@ -706,8 +693,6 @@ export function CustomerShopDetailScreen({
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
-    setFailureKind(null);
-    setRetryExhausted(false);
     retryExhaustedRef.current = false;
     loginResumeRef.current = { kind: "shop" };
     retryRedirectRef.current = beginShopNowRedirect;
@@ -741,8 +726,8 @@ export function CustomerShopDetailScreen({
       // #1390 — this branch used to pass no `onFallback` and report a flat
       // `network_error` for every failure. That classes `transient`, so an Xtra
       // member behind a 428 Terms gate was told "Trying again usually works"
-      // above a button that re-fired the same refusal forever, while the
-      // consent wall sat unreachable behind `failureKind === "consent"`.
+      // above a button that re-fired the same refusal forever. Since 13 Nov
+      // 2026 every failure shows one screen with Go back only.
       let xtraFallbackReported = false;
       mintedLinkRef.current = registerXtraClick({
         apiUrl: getMobileEnv().apiUrl,
@@ -809,8 +794,6 @@ export function CustomerShopDetailScreen({
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
-    setFailureKind(null);
-    setRetryExhausted(false);
     retryExhaustedRef.current = false;
     loginResumeRef.current = { kind: "coupon", couponId: coupon.id };
     // Capture THIS coupon so a retry re-runs the coupon click-out.
@@ -853,8 +836,6 @@ export function CustomerShopDetailScreen({
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
-    setFailureKind(null);
-    setRetryExhausted(false);
     retryExhaustedRef.current = false;
     loginResumeRef.current = { kind: "shop_link" };
     // Capture THIS shop so a retry re-opens the same shop page, never the home page.
@@ -878,7 +859,6 @@ export function CustomerShopDetailScreen({
   };
 
   const clearRetryWall = () => {
-    setRetryExhausted(false);
     retryExhaustedRef.current = false;
   };
 
@@ -923,7 +903,6 @@ export function CustomerShopDetailScreen({
 
     setRedirecting(false);
     setRedirectFailed(false);
-    setFailureKind(null);
     clearRetryWall();
     clickoutInFlightRef.current = false;
     redirectOpenedRef.current = false;
@@ -934,7 +913,6 @@ export function CustomerShopDetailScreen({
     const retry = retryRedirectRef.current;
     if (!retry) return;
     setRedirectFailed(false);
-    setFailureKind(null);
     clearRetryWall();
     clickoutInFlightRef.current = false;
     retry();
@@ -946,7 +924,6 @@ export function CustomerShopDetailScreen({
     retryTerminalRef.current = "failed";
     trackMintRetryFailed(null, { stage, reason });
     retryExhaustedRef.current = true;
-    setRetryExhausted(true);
     exhaustedLastStageRef.current =
       stage === "redirect_stalled" ? "redirect_stalled" : "mint_failed";
   };
@@ -1039,7 +1016,6 @@ export function CustomerShopDetailScreen({
     if (recovery === "retrying" || recovery === "routed") {
       return "retrying";
     }
-    setFailureKind("transient");
     setRedirectFailed(true);
     return "show_continue";
   };
@@ -1198,20 +1174,6 @@ export function CustomerShopDetailScreen({
   };
 
   /**
-   * Re-run the exact click-out that just failed (#1251).
-   *
-   * `clickoutInFlightRef` is still true here — the failure branch of
-   * `openMerchantUrl` deliberately leaves it set so nothing else can start a
-   * competing click-out while the wall is up. Releasing it is therefore part of
-   * retrying, not a separate cleanup: without this the begin* guard would
-   * swallow the retry silently and the button would look broken.
-   */
-  const retryFailedRedirect = () => {
-    resetAutoRetryBudget();
-    replayClickout();
-  };
-
-  /**
    * Close the mint wall and file why this activation attempt ended.
    *
    * `lastStage` is the ONLY thing that distinguishes the two ways out of the
@@ -1231,7 +1193,6 @@ export function CustomerShopDetailScreen({
     }
     setRedirecting(false);
     setRedirectFailed(false);
-    setFailureKind(null);
     clearRetryWall();
     clickoutInFlightRef.current = false;
     if (activationStartedAtRef.current !== null) {
@@ -1250,44 +1211,6 @@ export function CustomerShopDetailScreen({
         : "mint_failed",
     );
   const stopWaitingForRedirect = () => finishFailedRedirect("redirect_stalled");
-
-  /**
-   * #1398 — the member tapped "Review Terms now" on a 428 consent wall.
-   *
-   * Asks the gate to present FIRST and only tears the wall down once at least
-   * one gate has taken the request. The old order — teardown, then a
-   * fire-and-forget broadcast — could not tell the difference between "the
-   * Terms are on their way" and "nothing is listening", and unconditionally
-   * removed the only thing on screen explaining the block. A member whose gate
-   * was unmounted tapped a remedy and watched the screen go back to normal with
-   * no notice, no wall, and no toast: the exact dead end this PR removes,
-   * rebuilt one layer down. When the channel reports zero reach the wall stays
-   * up, so the cause is still on screen, and the toast says why the remedy did
-   * not open.
-   *
-   * Ordering within this handler is safe: both calls land in the same React
-   * batch, so the teardown is still committed before the gate's notice paints —
-   * which it has to be, because the overlay is zIndex 100 against the notice
-   * layer's 80 and on react-native-web nothing between them opens a stacking
-   * context. The teardown also releases `clickoutInFlightRef`, without which
-   * the post-acceptance Shop Now re-tap is swallowed by the in-flight guard in
-   * `beginShopNowRedirect`.
-   *
-   * The gate owns the other half of the promise: a request it accepts but
-   * cannot present (status refetch failed) surfaces its own notice rather than
-   * resolving to silence.
-   */
-  const reviewTermsForFailedRedirect = () => {
-    if (requestLegalAcceptancePrompt() === 0) {
-      toast.show(
-        tc(
-          "We could not open the Terms right now. Please try again in a moment.",
-        ),
-      );
-      return;
-    }
-    finishFailedRedirect("mint_failed_terms_review");
-  };
 
   /**
    * bfcache safety net for the web same-tab click-out (#1405).
@@ -1315,7 +1238,6 @@ export function CustomerShopDetailScreen({
       if (!event.persisted) return;
       setRedirecting(false);
       setRedirectFailed(false);
-      setFailureKind(null);
       redirectOpenedRef.current = false;
       clickoutInFlightRef.current = false;
     };
@@ -1342,7 +1264,6 @@ export function CustomerShopDetailScreen({
       navigationLeftRef.current = false;
       setRedirecting(false);
       setRedirectFailed(false);
-      setFailureKind(null);
       redirectOpenedRef.current = false;
       clickoutInFlightRef.current = false;
     };
@@ -1357,7 +1278,6 @@ export function CustomerShopDetailScreen({
       if (next !== "active" || !redirectOpenedRef.current) return;
       setRedirecting(false);
       setRedirectFailed(false);
-      setFailureKind(null);
       redirectOpenedRef.current = false;
       clickoutInFlightRef.current = false;
     });
@@ -1770,21 +1690,13 @@ export function CustomerShopDetailScreen({
 
   const redirectOverlay = redirecting ? (
     <ShopRedirectOverlay
-      failureKind={failureKind ?? "unrecoverable"}
       brand={shop.brand}
       failed={redirectFailed}
       logoUri={shop.logoUri}
       onCancel={cancelFailedRedirect}
       onCancelPending={stopWaitingForRedirect}
       onPendingTimeout={handlePendingTimeout}
-      onRetry={
-        isRetryableMintFailureKind(failureKind)
-          ? retryFailedRedirect
-          : undefined
-      }
-      onReviewTerms={reviewTermsForFailedRedirect}
       pendingEpoch={pendingEpoch}
-      retryExhausted={retryExhausted}
     />
   ) : null;
 

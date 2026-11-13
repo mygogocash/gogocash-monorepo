@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export const AFFILIATE_MINT_RESERVATION_COLLECTION =
   'affiliate_mint_reservations';
@@ -65,7 +65,7 @@ export class AffiliateMintReservation {
   @Prop({ type: String, required: true, enum: ['involve'] })
   source: 'involve';
 
-  @Prop({ type: Types.ObjectId, required: true, ref: 'User' })
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: true, ref: 'User' })
   user_id: Types.ObjectId;
 
   @Prop({ type: Number, required: true })

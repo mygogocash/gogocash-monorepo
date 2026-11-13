@@ -23,6 +23,12 @@ import EmailPreviewDialog from "./EmailPreviewDialog";
 type Props = {
   event: AdminV2EmailCatalogEvent | null;
   onClose: () => void;
+  /**
+   * Where focus goes on close when the panel has no opener of its own (a
+   * Safari tap never focuses the row it presses; a copied link has no row):
+   * the message's row (DetailPanel's `returnFocus`).
+   */
+  returnFocus?: () => HTMLElement | null;
 };
 
 function WordsBlock({
@@ -60,9 +66,17 @@ function MissingWords({ text }: { text: string }) {
  * server did not send says it is not available yet. Preview email (#5723
  * slice 2.2) opens the email the server renders for a send.
  */
-export default function MessagePanel({ event, onClose }: Props) {
-  // The message whose preview is open: opening another message closes it.
+export default function MessagePanel({ event, onClose, returnFocus }: Props) {
+  // The message whose preview is open. It is forgotten when the open message
+  // changes or closes: a Back closes the message under its preview without
+  // touching this, and opening that message again would draw the preview.
   const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const eventKey = event?.key ?? null;
+  const [shownKey, setShownKey] = useState(eventKey);
+  if (eventKey !== shownKey) {
+    setShownKey(eventKey);
+    setPreviewKey(null);
+  }
   const open = Boolean(event);
   const waiting = event ? wordsMissing(event) : false;
   const en = event ? englishWords(event.words) : null;
@@ -86,6 +100,7 @@ export default function MessagePanel({ event, onClose }: Props) {
       closeLabel="Close message"
       recordId={event?.key}
       onClose={onClose}
+      returnFocus={returnFocus}
       status={pills}
     >
       {event ? (
