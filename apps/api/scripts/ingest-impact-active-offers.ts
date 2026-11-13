@@ -1,6 +1,13 @@
 /**
  * Ingest Impact My Brands Active contracts as `source=impact` Offers.
  *
+ * The export's path is the one required argument: any file the portal
+ * produces, not one fixed date. Columns are read by header name, and a file
+ * that lacks a required column stops the run with a message naming it (see
+ * impact-offer-seed.ts). A programme's currency comes from the file's currency
+ * column when it has one; USD is only the stated fallback, and the summary
+ * lists every row that would use it.
+ *
  * Default is dry-run / seed-write. Mongo writes require `--apply --confirm`
  * and `MONGO_URI`. New rows are `pending_review` + `disabled: true` so they
  * cannot mint or appear on the customer catalogue until an admin Live toggle.
@@ -15,9 +22,15 @@
  * use the 30% default fee; --apply reads Fee Structure first and logs the fee
  * it used.
  *
- *   npm run ingest:impact-active -- --write-seed
- *   MONGO_URI='…' npm run ingest:impact-active:dry
- *   MONGO_URI='…' npm run ingest:impact-active:apply
+ * The dry run reads no database, so it needs no MONGO_URI. Use an absolute
+ * path: a relative one resolves from the current directory, and `npm -w`
+ * runs this script in apps/api.
+ *
+ *   npm run ingest:impact-active:dry -w gogocash-api -- /abs/path/export.csv
+ *   npm run ingest:impact-active -w gogocash-api -- --write-seed /abs/path/export.csv
+ *   MONGO_URI='…' npm run ingest:impact-active:apply -w gogocash-api -- /abs/path/export.csv
+ *
+ * `--write-seed` writes `<export name>.seed.json` next to the export.
  */
 
 import 'dotenv/config';
@@ -26,31 +39,27 @@ import { resolve } from 'node:path';
 import mongoose, { Model } from 'mongoose';
 
 import {
+  IMPACT_FALLBACK_CURRENCY,
   impactSeedsAtStoredFee,
   impactSeedUpsert,
   parseImpactIngestCliOptions,
-  seedImpactOffersFromCsv,
+  planImpactIntake,
+  seedPathFor,
   type ImpactOfferSeedDoc,
 } from '../src/impact/impact-offer-seed';
 import { DEFAULT_SYSTEM_FEE_PERCENT } from '../src/offer/member-rate-rule';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
 import { FeeRate, FeeRateSchema } from '../src/withdraw/schemas/feeRate.schema';
 
-const REPO_ROOT = resolve(__dirname, '../../..');
-const CSV_PATH = resolve(
-  REPO_ROOT,
-  'docs/ops/exports/impact-my-brands-2026-09-06.csv',
-);
-const SEED_PATH = resolve(
-  REPO_ROOT,
-  'docs/ops/exports/impact-active-offers-seed-2026-09-06.json',
-);
-
-function loadSeed(
-  feePercent: number,
-): ReturnType<typeof seedImpactOffersFromCsv> {
-  const csvText = readFileSync(CSV_PATH, 'utf8');
-  return seedImpactOffersFromCsv(csvText, feePercent);
+function readExport(csvPath: string): string {
+  try {
+    return readFileSync(csvPath, 'utf8');
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? 'unknown error';
+    throw new Error(
+      `Cannot read the export at ${csvPath} (${code}). Pass its absolute path: a relative path resolves from the current directory, and npm -w runs this script in apps/api.`,
+    );
+  }
 }
 
 async function applySeeds(
@@ -73,19 +82,54 @@ async function applySeeds(
 
 async function main(): Promise<void> {
   const opts = parseImpactIngestCliOptions(process.argv.slice(2));
-  const { offers, skipped } = loadSeed(DEFAULT_SYSTEM_FEE_PERCENT);
+  const csvPath = resolve(opts.file);
+  const csvText = readExport(csvPath);
+  const plan = planImpactIntake(csvText, DEFAULT_SYSTEM_FEE_PERCENT);
+  if (plan.rows.length === 0) {
+    throw new Error(`${csvPath} has a header but no data rows.`);
+  }
+
+  const offers: ImpactOfferSeedDoc[] = [];
+  const skippedReasons: Record<string, number> = {};
+  const fallbackRows: {
+    row: number;
+    programId: string;
+    programName: string;
+  }[] = [];
+  for (const { row, programId, programName, decision } of plan.rows) {
+    if (decision.kind !== 'candidate') {
+      skippedReasons[decision.reason] =
+        (skippedReasons[decision.reason] ?? 0) + 1;
+      continue;
+    }
+    offers.push(decision.offer);
+    if (decision.currencySource === 'fallback') {
+      fallbackRows.push({ row, programId, programName });
+    }
+  }
 
   console.log(
     JSON.stringify(
       {
-        csv: CSV_PATH,
+        csv: csvPath,
+        rowCount: plan.rows.length,
         offerCount: offers.length,
-        skippedCount: skipped.length,
-        skippedReasons: skipped.reduce<Record<string, number>>((acc, row) => {
-          acc[row.reason] = (acc[row.reason] ?? 0) + 1;
-          return acc;
-        }, {}),
+        skippedCount: plan.rows.length - offers.length,
+        skippedReasons,
         sample: offers[0] ?? null,
+        columns: { found: plan.headers },
+        currency: {
+          column: plan.currencyColumn,
+          fallback: IMPACT_FALLBACK_CURRENCY,
+          note:
+            plan.currencyColumn === null
+              ? `no currency column in this file: every row to be written uses the ${IMPACT_FALLBACK_CURRENCY} fallback`
+              : `a row with a blank currency cell uses the ${IMPACT_FALLBACK_CURRENCY} fallback`,
+          fallbackRowCount: fallbackRows.length,
+          // With no currency column every written row falls back, so listing
+          // them all would only bury the one line above.
+          ...(plan.currencyColumn === null ? {} : { fallbackRows }),
+        },
         memberRate: {
           rule: 'low end of the first percent x (1 - fee), cut to 2 decimals; none when a later percent is lower or a fixed amount comes first (#3112)',
           feePercent: DEFAULT_SYSTEM_FEE_PERCENT,
@@ -104,8 +148,9 @@ async function main(): Promise<void> {
   );
 
   if (opts.writeSeed) {
-    writeFileSync(SEED_PATH, `${JSON.stringify(offers, null, 2)}\n`);
-    console.error(`[ingest-impact-active] wrote seed ${SEED_PATH}`);
+    const seedPath = seedPathFor(csvPath);
+    writeFileSync(seedPath, `${JSON.stringify(offers, null, 2)}\n`);
+    console.error(`[ingest-impact-active] wrote seed ${seedPath}`);
   }
 
   if (!opts.apply) {
@@ -138,7 +183,7 @@ async function main(): Promise<void> {
       system?: unknown;
     } | null;
     const { feePercent, offers: seedsAtFee } = impactSeedsAtStoredFee(
-      readFileSync(CSV_PATH, 'utf8'),
+      csvText,
       fee,
     );
     console.error(

@@ -48,18 +48,41 @@ only): [affiliate-networks](./affiliate-networks.md).
 
 ## Catalog ingest (ops)
 
-Portal My Brands CSV (`docs/ops/exports/impact-my-brands-2026-09-06.csv`)
-seeds Offers via:
+Any portal My Brands CSV seeds Offers. Its path is the one required argument,
+so a new export needs no code change. The 6 Sep export
+(`docs/ops/exports/impact-my-brands-2026-09-06.csv`, 160 rows) stays committed
+as the pinned test reference. Use an absolute path: a relative one resolves
+from the current directory, and `npm -w` runs the script in `apps/api`.
 
 ```
-npm run ingest:impact-active -w gogocash-api -- --write-seed
-MONGO_URI=… npm run ingest:impact-active:dry -w gogocash-api
-MONGO_URI=… npm run ingest:impact-active:apply -w gogocash-api
+npm run ingest:impact-active:dry -w gogocash-api -- /abs/path/export.csv
+npm run ingest:impact-active -w gogocash-api -- --write-seed /abs/path/export.csv
+MONGO_URI=… npm run ingest:impact-active:apply -w gogocash-api -- /abs/path/export.csv
 ```
+
+The dry run reads no database, so it needs no `MONGO_URI`. `--write-seed` writes
+`<export name>.seed.json` next to the export, never over the committed 6 Sep seed.
 
 Inserts are `pending_review` + `disabled: true`. Customer Live still needs
 admin approve + Live toggle. Do not set `IMPACT_ACTIVE_CONTRACT_GATE=1`
 until credentials are on API+worker **and** at least one row is approved.
+
+Columns are read by header name (case and padding ignored, extra columns
+ignored). Required: `Advertiser URL`, `Advertiser Category`, `Program ID`,
+`Program Name`, `Contract Status`, `Tracking Link`, `Allows Deep Linking` and
+`Payout`. A file with no header, a missing column or a column named twice stops
+the run with a message naming it and the headers found. Only `Active` rows are
+seeded. A row whose cell count differs from the header's is refused rather than
+read with shifted columns, and of two Active rows for one Program ID the first
+wins.
+
+Currency: a programme's currency comes from the file's `Currency` column. A
+blank cell, or a file with no such column, falls back to `USD`: the dry-run
+summary lists every row that would use the fallback, or says once that the file
+has no currency column. A cell that is not a three-letter code refuses its row,
+because a re-run never corrects a stored currency. The portal's own name for
+this column is not confirmed (the 6 Sep export has none), so check the
+summary's `currency.column` on the first run of a new export.
 
 Rates (#3112): each row stores the partner's percent as the partner's terms
 (`commissions`, for example `[{ "Commission": "35% - 45%" }]`) and a member
