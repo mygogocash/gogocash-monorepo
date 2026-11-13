@@ -28,7 +28,11 @@ case "$1 $2" in
     esac ;;
   "issue view")
     case " $* " in *" --json state "*) [ "$(behaviour stateread)" = ok ] || { echo "HTTP 502" >&2; exit 1; } ;; esac
-    jq -r "$jqexpr" "$S/issue.json" ;;
+    # close-guard.sh reads several issues: issue-<n>.json when it exists. issueread, or
+    # issueread-<n> for one issue, set to anything but ok fails the read.
+    { [ "$(behaviour issueread)" = ok ] && [ "$(behaviour "issueread-$3")" = ok ]; } || { echo "HTTP 502" >&2; exit 1; }
+    f="$S/issue.json"; [ -e "$S/issue-$3.json" ] && f="$S/issue-$3.json"
+    jq -r "$jqexpr" "$f" ;;
   "pr ready")
     case " $* " in
       *" --undo "*)

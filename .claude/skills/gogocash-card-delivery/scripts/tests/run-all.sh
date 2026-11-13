@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # run-all.sh: every offline test for the card-delivery scripts. Throwaway repos and a stub gh
 # only; nothing talks to GitHub. Needs git, jq, python3 and node; zsh when it is installed.
-# It runs under bash or zsh (`zsh run-all.sh`), and runs the closeout, gate, ship and step 0
-# tests twice: once with the scripts started by bash and once by zsh. Without zsh (a CI
+# It runs under bash or zsh (`zsh run-all.sh`), and runs the closeout, close guard, gate, ship
+# and step 0 tests twice: once with the scripts started by bash and once by zsh. Without zsh (a CI
 # runner may lack it) the zsh passes print SKIP and the rest still runs.
 # CI runs it in the `delivery scripts · guards` job (.depot/workflows/ci.yml).
 set -u
@@ -13,7 +13,7 @@ rc=0
 # split into words under zsh, so each loop names both shells.)
 zsh=1; command -v zsh >/dev/null 2>&1 || { zsh=0; echo "SKIP  zsh passes (zsh is not installed)"; }
 skip() { [ "$1" = zsh ] && [ "$zsh" = 0 ]; }
-for f in closeout.sh gate.sh ship.sh; do
+for f in closeout.sh close-guard.sh gate.sh ship.sh; do
   for sh in bash zsh; do
     skip "$sh" && continue
     if "$sh" -n "$S/$f"; then echo "PASS  $sh -n $f"; else echo "FAIL  $sh -n $f"; rc=1; fi
@@ -29,7 +29,7 @@ summary() {
 out=$("$HERE/test-clean-status.sh" 2>&1); summary bash $? "$out"
 for sh in bash zsh; do
   skip "$sh" && continue
-  for t in test-closeout.sh test-gate.sh test-ship.sh test-skill-step0.sh; do
+  for t in test-closeout.sh test-close-guard.sh test-gate.sh test-ship.sh test-skill-step0.sh; do
     out=$(CARD_TEST_SHELL=$sh "$HERE/$t" 2>&1); summary "$sh" $? "$out"
   done
 done

@@ -132,6 +132,7 @@ import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { isConversionMerchantOrderClaimsReady } from 'src/quest-task-engine/merchant-order-claim';
 
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import { User } from 'src/user/schemas/user.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
@@ -1392,17 +1393,27 @@ export class AdminService {
         }
 
         if (statusChanged && nextStatus === 'approved') {
+          // #5441: the same member lock as WithdrawService.runSerializedWithdraw,
+          // so a merged (closed) account is never locked and nothing is
+          // approved on it (`merged-account-lock.ts`).
           const payoutUser = await this.userModel
             .findOneAndUpdate(
               {
                 _id: existing.user_id,
                 wallet_frozen: { $ne: true },
+                ...NOT_MERGED,
               },
               { $inc: { withdraw_lock_seq: 1 } },
               { returnDocument: 'after', session },
             )
             .exec();
           if (!payoutUser) {
+            // The merged check first, through the shared lean read: a hydrated
+            // read drops a pointer that is not an id, which would answer
+            // "frozen" or "not found" instead of the merged 409 (#5199 round 2).
+            if (existing.user_id) {
+              await refuseIfMerged(this.userModel, existing.user_id, session);
+            }
             const currentUser = await this.userModel
               .findById(existing.user_id)
               .session(session)
@@ -1427,6 +1438,10 @@ export class AdminService {
           // createBankTransfer running now conflicts with this transaction and
           // retries after it, so it sees the returned-account block (#3113).
           // No frozen-wallet check: money coming back is not a payout.
+          // #5441, decided: no NOT_MERGED either. A merged account cannot
+          // start a bank transfer (runSerializedWithdraw refuses it), and the
+          // bank has already sent this one back, so refusing would only leave
+          // a real return unrecorded.
           await this.userModel
             .updateOne(
               { _id: existing.user_id },

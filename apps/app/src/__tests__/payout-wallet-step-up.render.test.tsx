@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+import { router } from "expo-router";
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -9,7 +11,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * spy (the sheet has its own tests), the backend by a mocked POST and Play
  * Integrity by a stub, as in play-integrity-withdraw.render.test.tsx.
  */
-const backend = vi.hoisted(() => ({ post: vi.fn() }));
+// Every method of the real API client (apps/app/src/api/client.ts), so a
+// request made with any of them is recorded, never a TypeError.
+const backend = vi.hoisted(() => ({
+  delete: vi.fn(),
+  get: vi.fn(),
+  patch: vi.fn(),
+  post: vi.fn(),
+  postFormData: vi.fn(),
+  postFormDataWithProgress: vi.fn(),
+  put: vi.fn(),
+}));
 const integrity = vi.hoisted(() => ({
   getPlayIntegrityHeaders: vi.fn(),
   maybeShowPlayIntegrityRemediation: vi.fn(),
@@ -50,11 +62,7 @@ vi.mock("@mobile/config/env", () => ({
 }));
 
 vi.mock("@mobile/api/sharedClient", () => ({
-  getSharedMobileApiClient: async () => ({
-    get: vi.fn(),
-    patch: vi.fn(),
-    post: backend.post,
-  }),
+  getSharedMobileApiClient: async () => backend,
 }));
 
 vi.mock("@mobile/auth/sharedSessionStore", () => ({
@@ -209,7 +217,7 @@ function answerManual(...answers: Array<() => Promise<unknown>>) {
 
 describe("manual MiniPay withdrawal > the payout wallet rule (#4661)", () => {
   beforeEach(() => {
-    backend.post.mockReset();
+    for (const spy of Object.values(backend)) spy.mockReset();
     auth.getSession.mockReset();
     auth.getSession.mockResolvedValue(auth.session);
     observability.captureHandledException.mockReset();
@@ -329,3 +337,259 @@ describe("manual MiniPay withdrawal > the payout wallet rule (#4661)", () => {
     );
   });
 });
+
+/*
+ * #5155: three mutants of #5151 that no test caught. The merged code is right
+ * on each point; these pin it. The fourth (the sheet is drawn on the form) needs
+ * the real hook, so it lives in payout-wallet-step-up-sheet.render.test.tsx.
+ */
+describe("manual MiniPay withdrawal > the retry after Confirm it's you (#5155)", () => {
+  beforeEach(() => {
+    for (const spy of Object.values(backend)) spy.mockReset();
+    auth.getSession.mockReset();
+    auth.getSession.mockResolvedValue(auth.session);
+    observability.captureHandledException.mockReset();
+    integrity.getPlayIntegrityHeaders.mockReset();
+    integrity.getPlayIntegrityHeaders.mockResolvedValue(INTEGRITY_RESULT);
+    integrity.maybeShowPlayIntegrityRemediation.mockReset();
+    integrity.maybeShowPlayIntegrityRemediation.mockResolvedValue(false);
+    stepUp.requestProof.mockReset();
+    for (const spy of Object.values(analytics)) spy.mockReset();
+    globalThis.localStorage.clear();
+    globalThis.sessionStorage.clear();
+  });
+
+  it("#5155: each attempt asks Play Integrity for its own nonce > the retry carries the second one, never the first attempt's spent one", async () => {
+    // A Play Integrity nonce is single use: in enforce mode a retry that
+    // carries the first attempt's headers is refused every time.
+    const attempt = (n: 1 | 2) => ({
+      handle: `fake-handle-${n}`,
+      headers: {
+        "X-Play-Integrity-Nonce": `FAKEnonce${n}FAKEnonce${n}FAKEnonce${n}FAKEnonce${n}FAKE`,
+        "X-Play-Integrity-Token": `fake.integrity.token.${n}`,
+      },
+    });
+    integrity.getPlayIntegrityHeaders
+      .mockReset()
+      .mockResolvedValueOnce(attempt(1))
+      .mockResolvedValueOnce(attempt(2));
+    answerManual(
+      () => Promise.reject(proofRequired()),
+      () => Promise.resolve(ACCEPTED),
+    );
+    stepUp.requestProof.mockResolvedValue(FAKE_PROOF);
+
+    renderScreen();
+    await submitManualWithdrawal();
+
+    expect(await screen.findByText(containing(COOLDOWN_WORDS))).toBeTruthy();
+    expect(manualCalls()).toHaveLength(2);
+    const [[, , firstHeaders], [, , retryHeaders]] = manualCalls();
+    const key = (firstHeaders as Record<string, string>)["Idempotency-Key"];
+    // A key that exists, so the equalities below are not undefined against
+    // undefined.
+    expect(key).toEqual(expect.any(String));
+    expect(key).not.toBe("");
+    expect(firstHeaders).toEqual({
+      "Idempotency-Key": key,
+      ...attempt(1).headers,
+    });
+    // The retry keeps the command's key and carries ITS OWN nonce and token.
+    expect(retryHeaders).toEqual({
+      "Idempotency-Key": key,
+      ...attempt(2).headers,
+    });
+    expect(
+      (retryHeaders as Record<string, string>)["X-Play-Integrity-Nonce"],
+    ).not.toBe(attempt(1).headers["X-Play-Integrity-Nonce"]);
+  });
+
+  it("#5155: the account changed while the sheet was open > the retry is not sent, and the proof goes nowhere", async () => {
+    const otherAccount = {
+      _id: "customer-2",
+      access_token: "other-backend-jwt",
+      market: "VN",
+    };
+    answerManual(
+      () => Promise.reject(proofRequired()),
+      () => Promise.resolve(ACCEPTED),
+    );
+    // The member confirms it is them in the sheet, and meanwhile another
+    // account is the signed-in one: every later session read answers with it.
+    stepUp.requestProof.mockImplementation(async () => {
+      auth.getSession.mockResolvedValue(otherAccount);
+      return FAKE_PROOF;
+    });
+
+    renderScreen();
+    await submitManualWithdrawal();
+
+    expect(
+      await screen.findByText(/Could not complete withdrawal/),
+    ).toBeTruthy();
+    expect(stepUp.requestProof).toHaveBeenCalledTimes(1);
+    // Only the first attempt reached the server, and the proof was never sent.
+    expect(manualCalls()).toHaveLength(1);
+    expect(manualCalls()[0][1]).not.toHaveProperty("reauth_proof");
+    expect(
+      backend.post.mock.calls.some(
+        ([, body]) =>
+          typeof body === "object" && body !== null && "reauth_proof" in body,
+      ),
+    ).toBe(false);
+    // Nothing says it succeeded.
+    expect(screen.queryByText(/to MiniPay submitted successfully!/)).toBeNull();
+  });
+
+  it.each([
+    [
+      "the retry is accepted",
+      () => Promise.resolve(ACCEPTED),
+      () => screen.findByText(containing(COOLDOWN_WORDS)),
+      false,
+    ],
+    [
+      // The failure path hands the error to the error report: a proof that
+      // leaked only into a failing retry would show up there.
+      "the retry fails with a 500",
+      () =>
+        Promise.reject(
+          new ApiError("The server could not process the request.", 500),
+        ),
+      () => screen.findByText(/Could not complete withdrawal/),
+      true,
+    ],
+  ])(
+    "#5155: the proof rides on the retry request and on nothing else, when %s > no analytics, no error report, no console, no storage",
+    async (_outcome, retryAnswer, settled, reported) => {
+      // Every function the console has, not a list of the usual ones: a
+      // `console.dir(proof)` writes straight to the stream.
+      const consoleMethods = (
+        Object.keys(console) as Array<keyof Console>
+      ).filter(
+        (key) => /^[a-z]/.test(key) && typeof console[key] === "function",
+      );
+      expect(consoleMethods).toEqual(
+        expect.arrayContaining([
+          "debug",
+          "dir",
+          "error",
+          "info",
+          "log",
+          "warn",
+        ]),
+      );
+      // The router stub's methods call through (they do nothing); a proof put
+      // in a URL would arrive here, `router.setParams({ proof })` for one. A
+      // stub without functions would watch nothing, so the list is pinned too.
+      const routerMethods = (
+        Object.keys(router) as Array<keyof typeof router>
+      ).filter((key) => typeof router[key] === "function");
+      expect(routerMethods).toEqual(
+        expect.arrayContaining(["back", "push", "replace", "setParams"]),
+      );
+      const consoleSpies = consoleMethods.map((method) =>
+        vi.spyOn(console, method as "log").mockImplementation(() => {}),
+      );
+      const routerSpies = routerMethods.map((method) =>
+        vi.spyOn(router, method as "push"),
+      );
+      try {
+        answerManual(() => Promise.reject(proofRequired()), retryAnswer);
+        stepUp.requestProof.mockResolvedValue(FAKE_PROOF);
+
+        renderScreen();
+        await submitManualWithdrawal();
+
+        expect(await settled()).toBeTruthy();
+        // The failing retry's error really reached the error report, so the
+        // check on that sink below reads something.
+        if (reported) {
+          expect(observability.captureHandledException).toHaveBeenCalled();
+        }
+        // The probe is not blind: the proof IS in the one place it belongs.
+        expect(manualCalls()[1][1]).toHaveProperty("reauth_proof", FAKE_PROOF);
+        expect(mentionsProof(backend.post.mock.calls)).toBe(true);
+
+        // In the retry's BODY, and in no other part of any request: not in the
+        // first attempt, not in the retry's path or headers, not in any other
+        // request or fetch.
+        expect(mentionsProof(manualCalls()[0]), "first attempt").toBe(false);
+        expect(
+          mentionsProof([manualCalls()[1][0], manualCalls()[1][2]]),
+          "retry path and headers",
+        ).toBe(false);
+        // Every other call of the API client, whatever the method or the path.
+        const otherRequests = Object.entries(backend).flatMap(
+          ([method, spy]) =>
+            method === "post"
+              ? spy.mock.calls.filter(
+                  ([path]) => path !== "/withdraw/request-manual",
+                )
+              : spy.mock.calls,
+        );
+        expect(mentionsProof(otherRequests), "other requests").toBe(false);
+        // The screen's own fetches (chrome, countries) carry an AbortSignal, and
+        // `showHidden` on one walks into the DOM classes, whose `href` getter
+        // throws on a prototype: look at everything but the signal.
+        expect(
+          mentionsProof(
+            vi
+              .mocked(globalThis.fetch)
+              .mock.calls.map(([url, init]) => [
+                url,
+                { ...init, signal: undefined },
+              ]),
+          ),
+          "fetch",
+        ).toBe(false);
+
+        // And in none of these. `inspect` reads an Error's message and stack and
+        // every nested value, which JSON.stringify would not.
+        for (const [name, spy] of Object.entries(analytics)) {
+          expect(mentionsProof(spy.mock.calls), `analytics ${name}`).toBe(
+            false,
+          );
+        }
+        expect(
+          mentionsProof(observability.captureHandledException.mock.calls),
+          "captureHandledException",
+        ).toBe(false);
+        for (const spy of consoleSpies) {
+          expect(mentionsProof(spy.mock.calls), "console").toBe(false);
+        }
+        for (const spy of routerSpies) {
+          expect(mentionsProof(spy.mock.calls), "router").toBe(false);
+        }
+        expect(
+          mentionsProof([window.location.href, window.history.state]),
+          "address",
+        ).toBe(false);
+        for (const storage of [
+          globalThis.localStorage,
+          globalThis.sessionStorage,
+        ]) {
+          for (let index = 0; index < storage.length; index += 1) {
+            const key = storage.key(index) ?? "";
+            expect(`${key}=${storage.getItem(key)}`).not.toContain(FAKE_PROOF);
+          }
+        }
+      } finally {
+        for (const spy of consoleSpies) spy.mockRestore();
+        for (const spy of routerSpies) spy.mockRestore();
+      }
+    },
+  );
+});
+
+/** True when the fake proof appears anywhere in what a spy was called with. */
+function mentionsProof(calls: unknown[]): boolean {
+  // No depth, array or string limit; getters and hidden properties read too.
+  return inspect(calls, {
+    depth: null,
+    getters: true,
+    maxArrayLength: null,
+    maxStringLength: null,
+    showHidden: true,
+  }).includes(FAKE_PROOF);
+}

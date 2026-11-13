@@ -117,7 +117,8 @@ proof check looks for the last one), then run
   it with a closing keyword (in its body, its title or a commit message, which
   the squash message carries) or links it under Development. `closeout.sh`
   refuses such a PR before marking it ready (exit 5), unless `--close-card` is
-  passed, no proof is pending and no other open PR cites the card. If this
+  passed, no proof is pending, no other open PR cites the card and the card
+  has no `p0`, `cashback` or `ledger` label (any case; option B). If this
   PR's merge closes a card that must stay open anyway (the card's latest close
   event names this PR or its merge commit), the script reopens it and reports
   the step FAILED (exit 6). A card that someone else closed (a sibling PR's
@@ -133,10 +134,17 @@ proof check looks for the last one), then run
   or ANY comment on the card, whoever posted it and whenever, owes a founder
   or device check (a
   "Not done / needs a human:" line with anything but "nothing", or "awaiting
-  founder/device", "device check" and the like). No comment counts as settled:
+  founder/device", "device check", "Ticket stays open", "Still open on #N",
+  "Still left on", "founder step", "Do not close" and the like; the full list
+  is `proof_lines` in `closeout.sh`). No comment counts as settled:
   keeping a card open by mistake is cheap, closing it by mistake is not. The
   script prints each `proof owed:` line it found; once the check is done, a
-  human closes the card.
+  human closes the card. A close outside this script runs the same rule first:
+  `close-guard.sh` (`gogocash-solve-issue`, step 6).
+- A card labelled `p0`, `cashback` or `ledger` never closes from an agent, even
+  with `--close-card`. It stays open, labelled `awaiting-founder-proof`, and the
+  founder closes P0 and money tickets himself (founder decision 12 Nov 2026,
+  option B, #5494).
 - The claim stays while another open PR cites the card, and comes off with the
   last one. Every open PR is listed (GitHub search lags new PRs). When none of
   the PRs it names is this session's, remove the claim by hand.

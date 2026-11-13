@@ -20,6 +20,7 @@ import {
   routeHtmlFilename,
   stampRouteUrls,
 } from "./webRouteHtml.mjs";
+import { hydrates } from "./webStaticExport.mjs";
 
 const mobileRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -41,6 +42,18 @@ export function finalizeWebRoutes({
     );
   }
   const shellHtml = fs.readFileSync(shellPath, "utf8");
+  // #4020: Expo also reads apps/app/.env* files, so EXPO_WEB_OUTPUT=static
+  // set there renders a static export while export:web's shell, which reads
+  // no .env file, picks this single-page step. Name that cause instead of
+  // failing later on the shape of a document this step never expected.
+  if (hydrates(shellHtml)) {
+    throw new Error(
+      `${shellPath} is a page of a static export (it carries Expo's hydrate flag), but export:web ran ` +
+        'the single-page step because EXPO_WEB_OUTPUT is not "static" in its shell. Expo also reads ' +
+        "apps/app/.env* files, so EXPO_WEB_OUTPUT=static in one of them turns static rendering on for " +
+        "Expo alone. Set EXPO_WEB_OUTPUT in the build environment, not in a .env file.",
+    );
+  }
   const written = [];
   for (const [webPath, page] of Object.entries(metadata)) {
     if (webPath === "/") {
