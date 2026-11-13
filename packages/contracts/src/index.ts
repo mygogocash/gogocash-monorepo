@@ -197,9 +197,11 @@ export {
   MISSING_ORDER_ALREADY_CLAIMED_CODE,
   MISSING_ORDER_ALREADY_TRACKED_CODE,
   MISSING_ORDER_PARTNER_PAYMENTS,
+  MISSING_ORDER_REJECTION_REASONS,
   MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
   MISSING_ORDER_STATUSES,
   MISSING_ORDER_TRACKED_STATUSES,
+  isMissingOrderRejectionReason,
   isMissingOrderTrackedStatus,
 } from "./missing-order.ts";
 export type {
@@ -211,6 +213,7 @@ export type {
   MissingOrderPartnerSettlement,
   MissingOrderPartnerTap,
   MissingOrderPartnerTracking,
+  MissingOrderRejectionReason,
   MissingOrderStatus,
   MissingOrderTrackedConversion,
   MissingOrderTrackedStatus,

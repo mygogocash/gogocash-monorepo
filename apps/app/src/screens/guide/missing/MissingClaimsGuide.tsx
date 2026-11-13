@@ -251,7 +251,10 @@ function DetailsSheet({
         </GText>
       </View>
       <MissingCard>
-        <MissingSteps steps={missingClaimSteps(claim, locale, undefined, g)} />
+        <MissingSteps
+          brand={claim.merchantName}
+          steps={missingClaimSteps(claim, locale, undefined, g)}
+        />
       </MissingCard>
       <View style={styles.detailsLines}>
         <MissingCard compact>
