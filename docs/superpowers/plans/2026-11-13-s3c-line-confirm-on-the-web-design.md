@@ -1,6 +1,6 @@
 # s3c design note: confirm it's you with LINE on the web (#3670)
 
-Status: DRAFT, revision 4 (after three fresh security reviews). The founder approved revision 3 on 13 Nov 2026 (`3670 note approved`, recorded on the card), so the code may start; revision 4 fixes the one Medium left by review round 3 and the Low that shares its mechanism. Docs only: no code, no LINE console change, no switch change, no env change.
+Status: DRAFT, revision 5 (after four fresh security reviews). The founder approved revision 3 on 13 Nov 2026 (`3670 note approved`, recorded on the card). Revisions 4 and 5 fix the Medium that review round 3 left and what round 4 found in that fix. The page's own replace after a resolved `init` is new since the approval, so it needs a passing fresh review of its own. Docs only: no code, no LINE console change, no switch change, no env change.
 Written 13 Nov 2026 against main `ed02b440d5` (production is on `f3dc3f7561`). Card #3670, slice s3c.
 Every code claim cites `path:lines` at that commit. Every claim about LINE cites LINE's own pages (Sources).
 What could not be checked is listed under UNVERIFIED, each with the check that settles it.
@@ -22,9 +22,8 @@ What could not be checked is listed under UNVERIFIED, each with the check that s
   `liff.login()` documents no such option, and the phone apps shipped in s3b most likely share the limit (LINE documents
   its automatic login as including the LINE SDK). So turning a switch on moves LINE-only members from manual support
   confirmation (slow, strong) to LINE confirmation (fast, passes with an unlocked device).
-- Decision needed: D1 to D3 below: approve A as a parity slice, or ask for B (also stops an unlocked browser, size L, a new
-  secret) or C (keep the support path). After the code lands, the LINE console steps, the browser checks and the Thai and
-  Vietnamese review stay yours (Founder gates).
+- Decision needed: none for D1 to D3: the founder approved A as a parity slice on revision 3 (B and C stay below). After
+  the code lands, the LINE console steps, the browser checks and the Thai and Vietnamese review stay yours (Founder gates).
 
 ## Decision brief
 
@@ -53,8 +52,8 @@ What could not be checked is listed under UNVERIFIED, each with the check that s
 - Reversibility: A is one reverted web PR, or both step-up switches off (instant: the way is listed only while one is on),
   or the proof LIFF id unset (next web deploy). No data or schema change. B adds a route and a secret that need their own
   rollback.
-- After approval: build s3c-1 test-first (Test plan), Draft PR, fresh security review, web promote. Switches stay off until
-  the founder gates pass.
+- After approval (given on revision 3): build s3c-1 test-first (Test plan), Draft PR, fresh security review, web promote.
+  Switches stay off until the founder gates pass.
 
 ## What exists today (main `ed02b440d5`)
 
@@ -104,7 +103,7 @@ App:
   (`apps/app/src/auth/lineMiniApp.ts:134`).
 - `requestLineLogin` redirects only when `liff.isLoggedIn()` is false, so a warm LIFF session is reused as it is
   (`apps/app/src/auth/lineLogin.ts:553-584`). The return trip, `resumeLineLogin`, spends a single-use snapshot of the
-  return URL, then `liff.init()` redeems the code and navigates again, and it fails closed with no session
+  return URL, then `liff.init()` redeems the code and may navigate again (U9), and it fails closed with no session
   (`apps/app/src/auth/lineLogin.ts:598-635`). LIFF keeps its own session in `localStorage` under `LIFF_STORE`, and
   `clearLineAuthState` (which calls `liff.logout()` and sweeps those keys) runs only at logout
   (`apps/app/src/auth/lineLogin.ts:396-483`, `apps/app/src/auth/session.ts:996-1004`).
@@ -128,8 +127,8 @@ Native resolves `signInWithLine()` in process. On the web the page unloads, and 
    host and Railway hosts (`apps/app/src/auth/canonicalWebOrigin.ts:126-130`), and only the auth paths for apex, www and
    beta (`apps/app/src/auth/canonicalWebOrigin.ts:110-120`). A member on such a host can come back to an origin that holds
    neither their session nor the pending marker.
-3. Two loads on return, and the first may land on the Endpoint URL. LIFF's `init()` redeems the one-time code, then
-   navigates again (`apps/app/src/auth/lineLogin.ts:598-635`). The handoff from an Endpoint landing copies only top-level
+3. Up to two loads on return, and the first may land on the Endpoint URL. LIFF's `init()` redeems the one-time code and
+   may then navigate again (U9, `apps/app/src/auth/lineLogin.ts:598-635`). The handoff from an Endpoint landing copies only top-level
    parameters (`apps/app/src/auth/lineLogin.ts:294-323`), so `intent` can arrive only inside `liffRedirectUri` on that load
    (`apps/app/src/__tests__/line-login.test.ts:224-259`).
 4. In-app browsers. In LINE's own browser the Mini App auto-login never redirects
@@ -175,15 +174,16 @@ Sheet "Confirm it's you" -> member taps "Confirm with LINE"
 LINE: auto login, one SSO click, or a login screen. The code load can land on /auth/line-callback or on the Endpoint
 URL, where intent=proof arrives only inside liffRedirectUri
   | 4. a load is a proof return only with a live marker AND intent=proof (top level, or inside a same-origin liffRedirectUri)
-  | 5. code load (the URL it arrived with carries LIFF return parameters): set phase "redeeming", then liff.init() redeems
-  |    the code and may navigate away. Stop: no spend, no POST, even if init resolves first. init rejects: fail closed.
-  |    init resolves: replace the location with /auth/line-callback?intent=proof on this origin, then stop.
-  |    No timer clears anything
-  | 6. final load (phase "redeeming", no return parameter in the URL it arrived with): init resolves with a session;
+  | 5. code load (arrived with LIFF return parameters, read once into memory): set phase "redeeming", spend the return snapshot,
+  |    then liff.init() redeems the code and may navigate away. Stop: no spend, no POST, even if init resolves first.
+  |    init rejects: fail closed. init resolves: set the address bar to /auth/line-callback?intent=proof (history.replaceState),
+  |    replace the location with /auth/line-callback?intent=proof on this origin, then stop. No timer clears anything
+  | 6. final load (phase "redeeming", arrived without return parameters): init resolves with a session;
   |    only now spend the marker (read, then delete); same account scope; usable session
   | 7. liff.getIDToken()    (null: openid missing on the proof app, a dead end, the support path)
   | 8. POST /auth/reauth/add-sign-in { purpose, line_id_token } -> reauth_proof
   | 9. clearLineAuthState() whatever happened; hold the proof in memory; soft navigate to the return path
+  | 10. "Start again" (a tap, after 15 seconds of waiting or a failure): clearLineAuthState(), soft navigate to the return path
   v
 Add phone: number -> ONE SMS -> code -> POST /auth/firebase carries the held reauth_proof on the first attempt
 ```
@@ -192,7 +192,7 @@ Add phone: number -> ONE SMS -> code -> POST /auth/firebase carries the held rea
 
 | Item | Where | Crosses? | Rule |
 | --- | --- | --- | --- |
-| Pending marker: purpose, which add, owner scope, return path, start time, phase | `sessionStorage`, a new key beside `LINE_AUTH_RETURN_HREF_KEY` | yes | non-secret; written only by a tap; peeked on every proof return; phase goes `started` to `redeeming` on the code load; deleted on the final load that reads the token, never cleared by a timer; ignored after 15 minutes so a slow LINE login (QR, 2FA) still works; also cleared at logout |
+| Pending marker: purpose, which add, owner scope, return path, start time, phase | `sessionStorage`, a new key beside `LINE_AUTH_RETURN_HREF_KEY` | yes | non-secret; written only by a tap; peeked on every proof return; phase goes `started` to `redeeming` on the code load; deleted on the final load that reads the token, on every failure and on "Start again", never cleared by a timer; ignored after 15 minutes so a slow LINE login (QR, 2FA) still works; also cleared at logout |
 | Proof LIFF session (access and ID token) | LIFF's `localStorage` (`LIFF_STORE`) | yes, LIFF's own | exists only inside a proof; cleared at step 9, by the sweep below, and at logout |
 | LINE ID token | memory of the return page | no | sent once, in the body; never logged, stored or put in a URL |
 | `reauth_proof` | module memory (a held proof) | no, created after the redirect | bound to the purpose, the account and the add that started it; released only to that add; dropped 9.5 minutes after receipt |
@@ -249,20 +249,25 @@ Every failure below clears the marker and the proof LIFF session, shows a messag
   cannot capture a later sign-in.
 - `intent=proof` with no live marker sweeps LIFF state and stops, without calling `liff.init()`, so a trip that died
   between init and step 9 leaves no token behind.
-- The marker carries a phase, and each load is classified once, from the URL it arrived with, because LIFF leaves its return
-  parameters in the address bar (U9). A code load still carries LIFF return parameters (`hasLineAuthReturnParams`,
-  `apps/app/src/auth/lineLogin.ts:245-260`, over the keys at `apps/app/src/auth/lineLogin.ts:65-72`; the callback already
-  snapshots the URL before Expo Router can clean it, `apps/app/src/auth/lineLogin.ts:262-283`). It sets `redeeming` before it
-  calls `liff.init()` with the proof id, then stops: `init()` redeems the code and may then navigate away, so anything after
-  it may never run (`apps/app/src/auth/lineLogin.ts:598-635`), and the existing test models that as a rejection, which hides
-  an `init` that resolves first (`apps/app/src/__tests__/line-login.test.ts:487-498`). Only a final load spends the marker and
-  posts: phase `redeeming` and no return parameter in the URL it arrived with. A reload of the code load, or a second code
-  load after the back button, is never final.
+- The marker carries a phase, and each load is classified once, from the URL it arrived with, held in memory: the route reads
+  whether that URL carried LIFF return parameters when its module is evaluated (what `captureLineAuthReturnHref` returns,
+  `apps/app/src/auth/lineLogin.ts:262-283`, called at `apps/app/app/auth/line-callback.tsx:6`) and passes that one fact down.
+  It is never read back from storage and never recomputed, so a leftover snapshot, Expo Router cleaning the address bar or an
+  effect that runs twice cannot change it, and the flow runs once per document. A code load arrived with the parameters
+  (`hasLineAuthReturnParams`, `apps/app/src/auth/lineLogin.ts:245-260`, over the keys at `apps/app/src/auth/lineLogin.ts:65-72`).
+  It sets `redeeming` and spends the return snapshot before it calls `liff.init()` with the proof id, then stops: `init()`
+  redeems the code and may then navigate away, so anything after it may never run (`apps/app/src/auth/lineLogin.ts:598-635`),
+  and the existing test models that as a rejection, which hides an `init` that resolves first
+  (`apps/app/src/__tests__/line-login.test.ts:487-498`). Only a final load spends the marker and posts: phase `redeeming` and
+  arrived without return parameters. A reload of the code load, or a second code load after the back button, is never final.
+  A load with a live marker and `intent=proof` in phase `started` and no return parameters is neither: it fails closed with the sweep.
 - No timer clears the marker or LIFF state: a slow link only makes the member wait. `init()` rejecting fails closed at once.
-  `init()` resolving on a code load means the redeem is done but no spend is allowed here, so the page replaces the location
-  with `/auth/line-callback?intent=proof` on its own origin (the `redirectUri` given to `liff.login()`, so a LIFF navigation
-  to the same place changes nothing) and stops; the final load spends. A page still waiting after 15 seconds offers
-  "Start again", a tap that clears everything and returns to the entry gate. The marker also expires after 15 minutes.
+  `init()` resolving on a code load means the redeem is done but no spend is allowed here, so the page first sets the address
+  bar to `/auth/line-callback?intent=proof` with `history.replaceState`, then replaces the location with
+  `/auth/line-callback?intent=proof` on its own origin and stops; the final load spends. The bar comes first because LIFF's
+  Android step (U9) reads the referrer: a referrer that still holds `liffClientId` can make the final load's `init()` wait
+  behind a LINE alert that never settles. A page still waiting after 15 seconds offers "Start again", a tap that clears
+  everything and goes back to the marker's return path. The marker also expires after 15 minutes.
 - No session, or an account scope that differs from the marker's: session-expired words. No server call.
 - `getIDToken()` is null (`openid` missing on the proof app): the way cannot confirm. A LINE-only member lands on the support
   path, as native does (`apps/app/src/screens/guide/profileInfo/addSignInStepUpFlow.ts:416-438`).
@@ -270,8 +275,8 @@ Every failure below clears the marker and the proof LIFF session, shows a messag
   logs in on its own and skips our callback handoff. The return path is sanitized with `sanitizeCallbackPath` when written
   and again when used (`apps/app/src/auth/lineLogin.ts:142-161`).
 - Single flight: the marker is deleted on the final load that reads the token, before the exchange. A reload or a second tab
-  then finds nothing, calls nothing and fails closed. Without this, a double submit would answer `FRESH_SIGN_IN_REQUIRED`
-  after a success, because the server burns the token.
+  then finds nothing, calls nothing and fails closed. A tab that LIFF's Android alert opens with `window.open` copies
+  `sessionStorage`, marker included, so a copy can post once more; the server's burn answers that with `FRESH_SIGN_IN_REQUIRED`.
 - After success, navigate with a soft `replace`. The hard document load used after a sign-in would drop the held proof.
 - Support rule for the sheet: web LINE is offered only when the proof LIFF id is configured, the browser is not a restricted
   in-app browser, and the page origin is the origin LINE returns to. On an alias host the way is hidden. LINE's own browser
@@ -289,7 +294,7 @@ Every failure below clears the marker and the proof LIFF session, shows a messag
 | T5 Open redirect through the return path | `sanitizeCallbackPath` at write and at use | unit test with hostile paths |
 | T6 Return to the wrong origin | the way is hidden unless the page origin is the return origin | unit test: an alias host hides the way |
 | T7 Stale or foreign LIFF session supplies a token | proof LIFF session cleared before login; `SIGN_IN_MISMATCH` clears | render test |
-| T8 Tokens left at rest in `localStorage` | `clearLineAuthState()` at step 9 whatever happened, at logout, and by the sweep on a marker-less proof load | render test: no `LIFF_STORE` value after a proof, success, failure or a trip that died |
+| T8 Tokens left at rest in `localStorage` | `clearLineAuthState()` at step 9 whatever happened, on every failure, on "Start again", at logout, and by the sweep on a marker-less proof load | render test: no `LIFF_STORE` value after a proof, success, failure or a trip that died |
 | T9 Double submit or two tabs | marker deleted before the exchange; single flight | render test |
 | T10 Redirect loop | no automatic second redirect to LINE; `resumeLineLogin` never logs in; the page's one own replace targets a URL with no return parameters, and a final load never replaces | render test: one `liff.login` at most and one replace at most |
 | T11 Account switch mid trip | owner scope checked on return and again when the held proof is taken | render test |
@@ -303,15 +308,17 @@ Every failure below clears the marker and the proof LIFF session, shows a messag
 
 - App, JavaScript only. It reaches the web with the next promote; the phones receive the same JavaScript with their next OTA,
   but no new behaviour runs there. Files: `apps/app/src/auth/lineLogin.ts` (`getIDToken` in the `LiffSdk` type, proof start and
-  return helpers, the new marker key added to `clearLineAuthState`), a new small module beside it for the marker and the held
-  proof, `apps/app/src/screens/CustomerLineAuthCallbackScreen.tsx` (the `intent=proof` branch), `apps/app/src/auth/addSignInProof.ts`
-  (the web support rule), `apps/app/src/screens/guide/profileInfo/addSignInStepUpFlow.ts` and
+  return helpers, the new marker key added to `clearLineAuthState`), two new small modules beside it (the marker and the held
+  proof; the start and return flow), the callback route `apps/app/app/auth/line-callback.tsx` (it picks a new proof page,
+  `apps/app/src/screens/CustomerLineProofCallbackScreen.tsx`, by intent, so the sign-in and link screen stays as it is),
+  `apps/app/src/auth/addSignInProof.ts` (the web support rule), `apps/app/src/screens/guide/profileInfo/addSignInStepUpFlow.ts` and
   `apps/app/src/screens/guide/profileInfo/useAddSignInStepUp.tsx` (web `signInWithLine` starts the redirect; `requestProof`
   takes a held proof first), `apps/app/src/screens/CustomerProfilePhoneScreen.tsx` (entry gate, held proof on the first
   attempt) and the message files, starting with `apps/app/src/messages/mobile-overlay.en.json` (the `th` and `vi` files too).
 - Words: reuse the shipped "Confirm with LINE" button. New lines (English draft; Thai and Vietnamese need native review, and
   member-facing wording is the founder's call): "Opening LINE", "This confirmation expired. Start again.", "Confirmed with
-  LINE. Add your number now.", "Open GoGoCash in Safari or Chrome to confirm with LINE."
+  LINE. Add your number now.", "Open GoGoCash in Safari or Chrome to confirm with LINE." The return page reuses shipped lines
+  only (the sheet's title and per-add words, its expired, unavailable, mismatch and support answers, "Start again", "Back to profile").
 - Config: one public value, the proof LIFF id, on the web service per environment. Not a secret; no server env var, no new switch.
 - Server: nothing for A. LINE console: a second LIFF app on the existing channel with `openid`; the existing sign-in LIFF app is untouched.
 - Founder-locked paths: none touched. `payout_wallet` is excluded because its code is locked.
@@ -322,9 +329,9 @@ Existing homes: `apps/app/src/__tests__/line-login.test.ts`, `apps/app/src/__tes
 `apps/app/src/__tests__/line-link-step-up.render.test.tsx`, `apps/app/src/__tests__/add-sign-in-step-up-line.render.test.tsx`,
 `apps/app/src/__tests__/add-sign-in-step-up-flow.test.ts`, `apps/app/src/__tests__/customer-profile-phone.render.test.tsx`.
 
-1. Marker: peeked on every proof return; phase goes `started` to `redeeming` on the code load; deleted only on the final load that reads the token; expires at 15 minutes; malformed refused; purpose allowlist; hostile return path sanitized; cleared at logout.
+1. Marker: peeked on every proof return; phase goes `started` to `redeeming` on the code load; deleted on the final load that reads the token, on every failure and on Start again; expires at 15 minutes; malformed refused; purpose allowlist; hostile return path sanitized; cleared at logout.
 2. Both signals: `intent=proof` with no marker sweeps LIFF state and calls no `liff.init` and no POST; a stale marker with a sign-in or link callback leaves those flows unchanged (regression pin).
-3. Two loads: the Endpoint-landing fixture (`intent=proof` only inside `liffRedirectUri`) is a proof return; a render test whose mocked `init` navigates on the code load, one whose mocked `init` never settles (a navigation in flight) with the clock moved past 5 seconds and past 14 minutes, one whose `init` rejects and one whose `init` resolves on the code load never spend the marker and never post, and none of them clears the marker or LIFF state on a timer; a resolved `init` replaces the location once with `/auth/line-callback?intent=proof`; the final load posts once; a reload of the code load and a second code load after the phase flip are not final; a final load with no session fails closed; "Start again" clears and returns to the entry gate.
+3. Two loads: the Endpoint-landing fixture (`intent=proof` only inside `liffRedirectUri`) is a proof return; a render test whose mocked `init` navigates on the code load, one whose mocked `init` never settles (a navigation in flight) with the clock moved past 5 seconds and past 14 minutes, one whose `init` rejects and one whose `init` resolves on the code load never spend the marker and never post, and none of them clears the marker or LIFF state on a timer; a resolved `init` replaces the location once with `/auth/line-callback?intent=proof`; the final load posts once; a reload of the code load and a second code load after the phase flip are not final; a final load with no session fails closed; the arrival fact is read once and never from storage: a final load with a leftover snapshot stays final and does not replace, and a code load whose effect runs again after the address bar was cleaned does not spend; phase `started` with no return parameters fails closed with the sweep; a resolved `init` sets the address bar before it replaces the location; the flow runs once per document; "Start again" appears at 15 seconds and clears nothing until it is tapped, then clears and goes back to the marker's return path.
 4. Held proof: bound to purpose, account and add; released only to that add; kept through a 409 or a network failure; gone once the server refuses it; dropped at 9.5 minutes on whichever of the monotonic clock or the device date passes first (a test freezes the monotonic clock); cleared on sign out, account change and leaving the flow.
 5. Entry gate: shown only when `line` is listed and the account shows no phone; Send code disabled until a proof is held and allowed only in the first 3 minutes; an `ADD_PHONE_PROOF_REQUIRED` answer returns to the gate whatever the app read as the phone; a failure after the spend returns to the gate; a failing `GET /auth/social-links` falls back to today's behaviour; one SMS in total on the happy path.
 6. Return: exactly one `POST /auth/reauth/add-sign-in` with `purpose` and `line_id_token` and no LINE access token anywhere; no marker, wrong account, expired marker or null token means no POST and everything cleared; `FRESH_SIGN_IN_REQUIRED` ends in "try again" with no second `liff.login`; `SIGN_IN_MISMATCH` clears LIFF state.
@@ -345,7 +352,7 @@ Mutants: break each guard in turn (marker phase, both-signals rule, owner scope,
 ## Founder gates (before any switch goes on)
 
 1. LINE console, staging first, then production: add the proof LIFF app on the existing channel with `openid` and an Endpoint URL on the app origin, and set its id as the public config value on the web service. Do not add `openid` to the existing sign-in LIFF app.
-2. Browser checks on Safari (iPhone), Chrome (Android) and desktop Chrome: the flow completes in under a minute; record `amr` (U1); run a proof first, then a normal LINE sign-in and a Mini App launch inside LINE with the same account, and confirm `liff.getIDToken()` is null (U6); the two URLs of a proof return match the design (U9); an alias host hides the way; back button and reload fail closed.
+2. Browser checks on Safari (iPhone), Chrome (Android) and desktop Chrome: the flow completes in under a minute; record `amr` (U1); run a proof first, then a normal LINE sign-in and a Mini App launch inside LINE with the same account, and confirm `liff.getIDToken()` is null (U6); the two URLs of a proof return match the design (U9); an alias host hides the way. Back button and reload, case by case: a reload of the code load replaces once and completes; a reload of the final load before the spend completes; a load after the spend or after a failure fails closed with no POST. On Chrome Android run the proof once through SSO or a typed password (LINE app not signed in) and once through the LINE app, and record whether LINE's alert appears and whether `lineAppVersion` is in the return URL (U9).
 3. Thai and Vietnamese review of the new lines.
 4. The gates already on the card stay: the Android and iOS device checks, `LINE_NATIVE_CHANNEL_ID` on staging and production, the LINE console provider check for channel 2009098578, and the support runbook reading ready (`docs/runbooks/support-required-confirm-member.md:21` says why the step-up exists: to stop someone who holds the member's unlocked app, which is also the limit of A).
 
@@ -359,7 +366,7 @@ Mutants: break each guard in turn (marker phase, both-signals rule, owner scope,
 - U6. Two LIFF apps on one channel. LINE states the 30-app cap. It does not state whether scopes and stored tokens are separate per app, whether two apps can share one Endpoint URL, or what a page does that initializes a second app after the first. Check: on staging, create the proof app and run a proof first (this grants `openid` on the channel to that LINE account), then sign in on the web with the existing app and launch GoGoCash inside LINE with the same account, and confirm `liff.getIDToken()` is null and no `LIFF_STORE` value holds a token; then initialize both ids in one page load and note what `init` does. If any of it fails, use the fallback in "The ID token must not outlive the proof".
 - U7. That the production LIFF channel id equals the production `LINE_CHANNEL_ID`. The value was not read. Web LINE sign-in working in production implies it. Check: compare the two ids in the console and in Railway (ids only, no secrets).
 - U8. The audience: how many LINE-only members add a phone on the external web, in LINE's browser and on the phones. Check: the member sign-in log is written only while `MEMBER_SIGN_IN_LOG_ENABLED=1`, default off (`knowledge/delivery/kill-switches.md:31`), and it logs sign-ins, not phone adds, so first confirm it has rows. If it has none, count LINE-only members from the member records and ask support how many add-phone requests they handle. Either needs the founder's go.
-- U9. Where LINE lands after a proof login, and the exact URLs of both loads. LIFF documents only "performs the login process"; the repo's fixtures show a landing on the Endpoint URL with the target inside `liffRedirectUri`. LINE's own SDK (version string 2.32.0, read in its minified source on 13 Nov 2026) redeems the code in `init()` and calls `location.replace` only when the URL carries `liff.state`, after which `init()` never settles; without it `init()` resolves on the same load and leaves `code`, `liffClientId` and `liffRedirectUri` in the address bar. Step 5 handles both shapes. Check: on staging with the network panel open, run a proof and record the first URL after LINE and the next one (path and parameter names only, no values); confirm `intent=proof` is where the design expects it, whether `liff.state` is present, and which parameters remain on the final load.
+- U9. Where LINE lands after a proof login, and the exact URLs of both loads. LIFF documents only "performs the login process"; the repo's fixtures show a landing on the Endpoint URL with the target inside `liffRedirectUri`. LINE's own SDK (version string 2.32.0, read in its minified source on 13 Nov 2026) redeems the code in `init()` and calls `location.replace` only when the URL carries `liff.state`, after which `init()` never settles; without it `init()` usually resolves on the same load and leaves `code`, `liffClientId` and `liffRedirectUri` in the address bar. On Android outside LINE `init()` also runs one more step after the exchange (`autoLoginWorkaround` in its strings): unless `lineAppVersion` 13.10.0 or later is in the URL or the referrer, or the URL has `liffIsEscapedFromApp`, it either navigates to the same URL with `liffIsEscapedFromApp=true` added (the URL has `liffClientId` and the referrer contains `access.line.me`) or shows LINE's alert and never settles (the referrer holds `liffClientId`, or the URL has `liffClientId` and the referrer is an `android-app://` URL or empty with one history entry); the alert's button opens the same URL with `liffIsEscapedFromApp=true` in a new tab and closes the page. Step 5 handles both shapes and keeps the final load's referrer free of `liffClientId`. Check: on staging with the network panel open, run a proof and record the first URL after LINE and the next one (path and parameter names only, no values); confirm `intent=proof` is where the design expects it, whether `liff.state` and `lineAppVersion` are present, which parameters remain on the final load, and, on Chrome Android, whether the alert appears.
 
 ## Out of scope
 
@@ -374,5 +381,5 @@ Checked 13 Nov 2026.
 - ID token, https://developers.line.biz/en/docs/line-login/verify-id-token/ : claims `iss`, `sub`, `aud`, `exp`, `iat`; `auth_time` only when `max_age` was sent; `nonce` only when sent; `amr` values `pwd`, `lineautologin`, `lineqr`, `linesso`, `mfa`, and "Not included in the payload under certain conditions".
 - LINE Login, https://developers.line.biz/en/docs/line-login/integrate-line-login/ : auto login ("The LINE Login screen or the confirmation screen isn't displayed", while logged in to LINE's smartphone app; "auto login will take precedence"); SSO in a browser used for LINE before ("The user can log in only by clicking the login button"); `prompt=login` ("auto login is disabled", the screen shows even with an SSO session); `max_age`, `nonce`, `state` and PKCE `S256` on the direct authorize endpoint.
 - Token endpoint, https://developers.line.biz/en/reference/line-login/ : "you must authenticate the client" with `client_id` and `client_secret` (Basic header or body); no PKCE-only exception is stated.
-- LIFF SDK, https://static.line-scdn.net/liff/edge/2/sdk.js : read in its minified form on 13 Nov 2026 (version string 2.32.0). `init()` exchanges the `code` only when the URL has one, no session exists and a stored PKCE verifier exists, taking `redirect_uri` from the `liffRedirectUri` parameter; its `location.replace` during `init()` happens only when the URL carries `liff.state`, after which `init()` never settles; its address-bar cleaner removes hash tokens and `liff.utm_` parameters only. LINE serves the floating `edge/2` version, so this can change without notice here.
+- LIFF SDK, https://static.line-scdn.net/liff/edge/2/sdk.js : read in its minified form on 13 Nov 2026 (version string 2.32.0). `init()` exchanges the `code` only when the URL has one, no session exists and a stored PKCE verifier exists, taking `redirect_uri` from the `liffRedirectUri` parameter; its `location.replace` during `init()` happens only when the URL carries `liff.state`, after which `init()` never settles; its address-bar cleaner removes hash tokens and `liff.utm_` parameters only. On Android outside LINE it also runs a step that reads `lineAppVersion`, the referrer and `liffIsEscapedFromApp` and either navigates to the same URL with `liffIsEscapedFromApp=true` or shows an alert through a promise that never settles (U9). LINE serves the floating `edge/2` version, so this can change without notice here.
 - In the repo: `docs/line-login-channel.md:86-91` (callback URL and the LIFF scope `profile`, `openid` already documented for staging).
