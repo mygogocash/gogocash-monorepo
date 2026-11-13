@@ -48,6 +48,7 @@ export type CustomerMissingOrderClaim = Pick<
   | "status"
   | "submittedDate"
   | "resolvedAt"
+  | "rejectionReasonType"
 >;
 
 export type CustomerMissingOrderPage = {
