@@ -399,7 +399,7 @@ describe('#2867 @Prop id paths that are Mixed', () => {
 
     // #2867 ratchet: lower this number when a row is removed; never raise it.
     it('then the allowlist does not grow past its ratchet', () => {
-      expect(MIXED_OBJECT_ID_PATHS.length).toBeLessThanOrEqual(100);
+      expect(MIXED_OBJECT_ID_PATHS.length).toBeLessThanOrEqual(97);
     });
 
     it('then every listed path is Mixed today, in the collection named', () => {
