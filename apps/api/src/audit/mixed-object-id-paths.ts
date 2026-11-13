@@ -39,13 +39,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     collection: 'creditscoreaudits',
   },
   {
-    file: 'admin/schemas/admin-token.schema.ts',
-    declaredAt: 'AdminToken.adminId',
-    schema: 'AdminTokenSchema',
-    path: 'adminId',
-    collection: 'admintokens',
-  },
-  {
     file: 'admin/subscriptions/schemas/subscription.schema.ts',
     declaredAt: 'Subscription.user_id',
     schema: 'SubscriptionSchema',
@@ -93,13 +86,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'DailyCheckinSchema',
     path: 'user_id',
     collection: 'daily_checkins',
-  },
-  {
-    file: 'involve/schemas/affiliate-mint-reservation.schema.ts',
-    declaredAt: 'AffiliateMintReservation.user_id',
-    schema: 'AffiliateMintReservationSchema',
-    path: 'user_id',
-    collection: 'affiliate_mint_reservations',
   },
   {
     file: 'involve/schemas/deeplink.schema.ts',
@@ -205,13 +191,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'PushOutboxSchema',
     path: 'device_id',
     collection: 'push_outbox',
-  },
-  {
-    file: 'offer/schemas/coupon-activity.schema.ts',
-    declaredAt: 'CouponActivity.coupon_id',
-    schema: 'CouponActivitySchema',
-    path: 'coupon_id',
-    collection: 'coupon_activities',
   },
   {
     file: 'offer/schemas/coupon.schema.ts',
