@@ -102,13 +102,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     collection: 'daily_checkins',
   },
   {
-    file: 'involve/schemas/affiliate-mint-reservation.schema.ts',
-    declaredAt: 'AffiliateMintReservation.user_id',
-    schema: 'AffiliateMintReservationSchema',
-    path: 'user_id',
-    collection: 'affiliate_mint_reservations',
-  },
-  {
     file: 'involve/schemas/deeplink.schema.ts',
     declaredAt: 'Deeplink.user_id',
     schema: 'DeeplinkSchema',
