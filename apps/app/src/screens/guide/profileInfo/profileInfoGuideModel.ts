@@ -25,9 +25,9 @@ export function countryWords(country: string, locale: Locale): string {
  * Whether the server can change a linked email or phone yet. Until it can, the
  * row shows no เปลี่ยน button (owner, 2026-10-16: "built > hide … once the
  * server works > turn it up"). Turn each on with its ticket:
- * email #3518, phone #3519.
+ * email #3664, phone #3665.
  */
-export const PROFILE_INFO_CHANGE_READY = { email: false, phone: false } as const;
+export const PROFILE_INFO_CHANGE_READY = { email: false, phone: true } as const;
 
 export type ContactAction = "add" | "change" | null;
 

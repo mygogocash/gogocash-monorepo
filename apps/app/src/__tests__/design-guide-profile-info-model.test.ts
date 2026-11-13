@@ -70,8 +70,8 @@ describe("Personal Information design · model", () => {
     expect(contactAction("+66812345678", true)).toBe("change");
   });
 
-  it("change flows > given today > then email (#3518) and phone (#3519) change stay hidden", () => {
-    expect(PROFILE_INFO_CHANGE_READY).toEqual({ email: false, phone: false });
+  it("change flows > given today > then email change (#3664) stays hidden and phone change (#3665) is on", () => {
+    expect(PROFILE_INFO_CHANGE_READY).toEqual({ email: false, phone: true });
   });
 
   it("shortUserId > given a long ID > then keeps the first 8 and last 4 around an ellipsis", () => {

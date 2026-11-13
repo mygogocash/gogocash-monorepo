@@ -6,8 +6,8 @@ import { describe, expect, it, vi } from "vitest";
  * Personal Information, design H (canvas v200, approved 2026-10-15/16) with
  * the Home band header, the sign-up photo badge and change password option 1:
  * three cards that open in place, the sign-in switches, the privacy line and
- * two other pages. Email and phone change stay hidden until the server can do
- * them (#3518, #3519).
+ * two other pages. Email change stays hidden until the server can do it
+ * (#3664); phone change is on (#3665).
  */
 
 vi.mock("expo-localization", () => ({
@@ -216,15 +216,15 @@ describe("Personal Information · design H · contact details", () => {
     expect(props.onAddEmail).toHaveBeenCalledTimes(1);
   });
 
-  it("phone > given a linked phone > then no Change button until the server can change it (#3519)", () => {
+  it("phone > given a linked phone and no change actions wired > then no Change button (#3665)", () => {
     renderPage({ phone: "+66812345678" });
     expect(within(screen.getByTestId("profile-info-phone-row")).queryByRole("button")).toBeNull();
   });
 
-  it("phone > given change actions while PROFILE_INFO_CHANGE_READY.phone is off > then no Change button and nothing starts (#3665)", () => {
+  it("phone > given change actions while PROFILE_INFO_CHANGE_READY.phone is on > then the row offers Change phone number and nothing starts (#3665)", () => {
     const start = vi.fn();
     renderPage({ phone: "+66812345678", phoneChange: { currentPhone: "+66812345678", onChanged: vi.fn(), start } });
-    expect(within(screen.getByTestId("profile-info-phone-row")).queryByRole("button")).toBeNull();
+    expect(within(screen.getByTestId("profile-info-phone-row")).getByRole("button", { name: "Change phone number" })).toBeTruthy();
     expect(start).not.toHaveBeenCalled();
   });
 
