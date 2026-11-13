@@ -5155,6 +5155,7 @@ describe('OfferService', () => {
           status: 'under_review',
           submittedDate: '2026-07-02T00:00:00.000Z',
           resolvedAt: null,
+          rejectionReasonType: null,
         },
       ]);
       expect(JSON.stringify(result.data)).not.toMatch(
@@ -6203,6 +6204,7 @@ describe('OfferService', () => {
         status: 'pending',
         submittedDate: '2026-01-02T03:04:05.000Z',
         resolvedAt: null,
+        rejectionReasonType: null,
       });
       expect(result).not.toHaveProperty('user_id');
       expect(result).not.toHaveProperty('customer_snapshot');
