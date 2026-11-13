@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type CouponDocument = HydratedDocument<Coupon>;
 
@@ -17,7 +17,7 @@ export class Coupon {
   @Prop({ required: false, type: Boolean })
   code_enabled?: boolean;
 
-  @Prop({ type: Types.ObjectId, ref: 'Offer' })
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Offer' })
   offer_id: Types.ObjectId;
 
   @Prop({ required: true })
