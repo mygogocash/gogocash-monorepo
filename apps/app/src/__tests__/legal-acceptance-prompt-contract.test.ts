@@ -35,6 +35,18 @@ function filesMentioning(needle: string): string[] {
 // declares them; everything else that names them is a call site.
 const CHANNEL_MODULE = "legal/legalAcceptanceRecheck.ts";
 
+// Every member-tapped caller, in the order `filesMentioning` sorts them. One
+// list for both checks below, so the exact-set check and the reach check
+// cannot drift apart.
+const MEMBER_TAPPED_CALLERS = [
+  "account/CustomerAccountResourceState.tsx",
+  "hooks/useProfileAvatarUpload.ts",
+  "rewards/dailyCheckin/useDailyCheckin.ts",
+  "screens/CustomerGoLinkScreen.tsx",
+  "screens/CustomerHomeScreen.tsx",
+  "screens/CustomerShopDetailScreen.tsx",
+];
+
 /**
  * #1398 — the two legal-acceptance channels answer different questions, and the
  * difference is only enforceable at the call sites.
@@ -81,10 +93,14 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
 
     /*
      * #1390 added the two GoGoLink screens and Shop Detail had its own "Review
-     * Terms now" tap on the failed-link screen. All three left this list on
-     * 13 Nov 2026 (owner decision): every failed link now shows one screen with
-     * "Go back" only, and GoGoCash Terms changes are announced by popup or
-     * notification instead.
+     * Terms now" tap on the failed-link screen. The button left on 13 Nov 2026
+     * (owner decision: one screen with "Go back" only) and the three screens
+     * left this list with it. They are back for a different tap: Go back on the
+     * 428 screen is a member tap. The gate hides its Terms notice for the rest
+     * of the session after "Not now" (#1361) and only this channel brings it
+     * back (review of #6300, M1). Each fires only from the overlay's `onCancel`
+     * (Shop Detail only when this attempt's mint failure was `terms_required`),
+     * never from a 428, a mount, an effect or a poll.
      *
      * #1440 added the two `/profile*` surfaces, and they belong here for the
      * same reason. Both fire from a control the member is looking at and that
@@ -110,15 +126,11 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
      * it renders on Home, where the gate already answers this channel.
      *
      * The set stays exact. A caller added without a member tap behind it is
-     * still the failure this test exists to catch, and three entries make that
+     * still the failure this test exists to catch, and six entries make that
      * easier to slip past than one — so the justification above has to be
      * extended, not the list quietly appended to.
      */
-    expect(callers).toEqual([
-      "account/CustomerAccountResourceState.tsx",
-      "hooks/useProfileAvatarUpload.ts",
-      "rewards/dailyCheckin/useDailyCheckin.ts",
-    ]);
+    expect(callers).toEqual(MEMBER_TAPPED_CALLERS);
   });
 
   /*
@@ -151,14 +163,12 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
   /*
    * #1398 — a remedy tap must branch on the channel's reach. Firing and
    * tearing the screen down regardless is what left a member with an unmounted
-   * gate tapping a button and observing nothing at all.
+   * gate tapping a button and observing nothing at all. Go back on the 428
+   * screen always leaves, so its zero branch says why nothing opened instead of
+   * keeping the screen up.
    */
-  it("every remaining caller keeps its screen up when nothing took the request", () => {
-    for (const rel of [
-      "account/CustomerAccountResourceState.tsx",
-      "hooks/useProfileAvatarUpload.ts",
-      "rewards/dailyCheckin/useDailyCheckin.ts",
-    ]) {
+  it("every caller branches on the channel's reach, so a request nobody took is never silent", () => {
+    for (const rel of MEMBER_TAPPED_CALLERS) {
       expect(read(rel), rel).toMatch(
         /requestLegalAcceptancePrompt\(\)\s*===\s*0/,
       );
