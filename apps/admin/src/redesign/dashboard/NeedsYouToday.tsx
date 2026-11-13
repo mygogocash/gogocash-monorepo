@@ -130,7 +130,7 @@ export default function NeedsYouToday({
         aria-hidden="true"
         className="rounded-ggc-lg bg-ggc-warning-soft text-ggc-warning flex h-8 w-8 flex-[0_0_32px] items-center justify-center"
       >
-        <DashboardIcon name="alert" strokeWidth={2} />
+        <DashboardIcon name="alert" />
       </span>
       <span
         id="dashboard-todo-title"
@@ -181,7 +181,7 @@ export default function NeedsYouToday({
                 <span className="text-ggc-body text-ggc-accent flex items-center gap-0.5 font-medium">
                   {expanded ? "Hide" : "Show"}
                   <span className={expanded ? "rotate-180" : ""}>
-                    <FrameIcon name="chevronDown" size={16} strokeWidth={2} />
+                    <FrameIcon name="chevronDown" size={16} />
                   </span>
                 </span>
               </button>

@@ -419,7 +419,7 @@ export default function InventoryPage() {
     <PageContainer width="wide">
       <PageHeader
         title="Inventory"
-        icon="layers"
+        icon="inventory"
         tile="accent"
         subtitle="Know how many of each product and size the store has, and add stock before it sells out."
         sample

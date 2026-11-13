@@ -39,12 +39,7 @@ function YesNo({ on, note }: { on: boolean; note: string }) {
     <span className="flex flex-col gap-0.5">
       <span className="inline-flex items-center gap-1.5">
         {on ? (
-          <FrameIcon
-            name="check"
-            size={16}
-            strokeWidth={2}
-            className="text-ggc-accent"
-          />
+          <FrameIcon name="check" size={16} className="text-ggc-accent" />
         ) : null}
         {on ? "Yes" : "No"}
       </span>
@@ -67,12 +62,7 @@ function AutoTagRow({
     <span className="flex flex-col gap-0.5">
       <span className="inline-flex items-center gap-1.5">
         {on ? (
-          <FrameIcon
-            name="check"
-            size={16}
-            strokeWidth={2}
-            className="text-ggc-accent"
-          />
+          <FrameIcon name="check" size={16} className="text-ggc-accent" />
         ) : null}
         <span className={on ? "text-ggc-ink" : "text-ggc-ink-muted"}>
           {value}

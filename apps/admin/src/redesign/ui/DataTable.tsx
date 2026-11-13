@@ -1437,7 +1437,6 @@ function StackedCard<Row>({
             <FrameIcon
               name="chevronDown"
               size={16}
-              strokeWidth={2}
               className="group-open:rotate-180"
             />
             More details<span className="sr-only">{` for ${name}`}</span>

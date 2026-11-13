@@ -167,7 +167,7 @@ function lookFor(
       help: `${found} This account is disabled.`,
     };
   }
-  return { state: "valid", icon: "tickCircle", help: found };
+  return { state: "valid", icon: "check", help: found };
 }
 
 /**

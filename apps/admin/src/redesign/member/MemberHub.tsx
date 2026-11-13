@@ -64,7 +64,7 @@ function BackLink({ href, label }: { href: string; label: string }) {
       href={href}
       className="text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus inline-flex items-center gap-1.5 self-start font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
     >
-      <FrameIcon name="arrowLeft" size={16} strokeWidth={2} />
+      <FrameIcon name="arrowLeft" size={16} />
       {label}
     </Link>
   );
@@ -210,7 +210,7 @@ function Card({
           aria-hidden="true"
           className={`rounded-ggc-md flex h-8 w-8 shrink-0 items-center justify-center ${tile}`}
         >
-          <FrameIcon name={icon} size={18} strokeWidth={1.75} />
+          <FrameIcon name={icon} size={18} />
         </span>
         <h2 className="text-ggc-card-title text-ggc-ink m-0 flex-1 font-bold">
           {title}
@@ -252,7 +252,7 @@ function Attention({
             aria-hidden="true"
             className={`rounded-ggc-lg flex h-9 w-9 shrink-0 items-center justify-center ${TILE.pending}`}
           >
-            <FrameIcon name="wallet" size={18} strokeWidth={1.75} />
+            <FrameIcon name="wallet" size={18} />
           </span>
           <span className="flex min-w-0 flex-[1_1_220px] flex-col">
             <span className="text-ggc-body text-ggc-ink font-bold">
@@ -488,7 +488,6 @@ function MoreActions({ mergeHref }: { mergeHref: string | null }) {
         icon="more"
         size={36}
         bordered
-        strokeWidth={2.5}
         aria-disabled="true"
       />
     );
@@ -512,7 +511,6 @@ function MoreActions({ mergeHref }: { mergeHref: string | null }) {
         icon="more"
         size={36}
         bordered
-        strokeWidth={2.5}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}

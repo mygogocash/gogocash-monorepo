@@ -177,7 +177,7 @@ export default function ChipsInput({
                   onClick={() => remove(word)}
                   className="rounded-ggc-pill text-ggc-ink-muted hover:bg-ggc-line hover:text-ggc-ink focus-visible:outline-ggc-focus inline-flex h-6 w-6 shrink-0 items-center justify-center border-0 bg-transparent p-0 focus-visible:outline-2 disabled:cursor-not-allowed"
                 >
-                  <FrameIcon name="close" size={12} strokeWidth={2} />
+                  <FrameIcon name="close" size={12} />
                 </button>
               </li>
             ))}

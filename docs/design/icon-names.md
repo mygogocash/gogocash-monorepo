@@ -15,8 +15,9 @@ design or ticket says "the wallet icon", use the names in the row below.
   file and fails on one that does. To add a glyph, add one line to the
   wrapper's map.
 - **Admin redesign (`apps/admin/src/redesign`).** Every icon is drawn by
-  `FrameIcon` (`apps/admin/src/redesign/frame/frameIcons.tsx`), path for path
-  from the approved boards (#3957). The Platform dashboard adds its own tile
+  `FrameIcon` (`apps/admin/src/redesign/frame/frameIcons.tsx`). Since 13 Nov
+  2026 they are Phosphor too, regular weight, each one picked by the owner,
+  so the admin and the app share one icon family. The Platform dashboard adds its own tile
   and arrow icons through `DashboardIcon`
   (`apps/admin/src/redesign/dashboard/dashboardIcons.tsx`). Both take a
   `name`; the admin column below lists those names. The Icons guide card
@@ -33,17 +34,17 @@ design or ticket says "the wallet icon", use the names in the row below.
 
 ## Shared names
 
-| Concept | App (`@mobile/theme/icons`) | Phosphor glyph | Admin (`FrameIcon` name) | Seen in |
-| --- | --- | --- | --- | --- |
-| Wallet | `Wallet` | `Wallet` | `wallet` | App: the dock's Wallet tab. Admin: the Money section and Withdraw requests. The app's wallet balance card uses `WalletCards`, the same glyph; the admin dashboard's `DashboardIcon` `money` is the same drawing. |
-| Cashback earned | `Coins` | `Coins` | `coins` | App: FAQs "How to get cashback", Withdraw rules. Admin: Give rewards, Give points. |
-| Cashback rate | `BadgePercent` | `SealPercent` | none yet | App: the shop page's rates card. The admin has no rate icon; add one to `FrameIcon` from a board before using it. |
-| Brand | `Storefront` | `Storefront` | `store` | App: the desktop header's shops link, the default brand tile on missing-order pages. Admin: the Brands section, Brands and Shops pages. `Store` in the app is the same glyph; prefer `Storefront`. |
-| Status: waiting | `Hourglass` | `Hourglass` | `clock` | App: the Pending, MyCashback and withdrawable cards in Wallet, the review tab of missing orders. Admin: Held conversions, the withdraw Pending page; the dashboard's `DashboardIcon` `clock`. |
-| Status: done | `CheckCircle` | `CheckCircle` | `checkCircle` | App: missing order sent. Admin: the withdraw Transferred page, a found link in Create brand. Admin toasts use `tickCircle`, a slightly smaller tick in the same circle. |
-| Status: refused or failed | `XCircle` | `XCircle` | `crossCircle` | Admin: a Member ID or link not found. Every "Could not load" box, the kit's StateBlock and the Brands pages, draws `warning` (founder decision, 7 Nov 2026). The app shows `XCircle` today only as a clear-field button. |
-| Status: needs attention | `AlertCircle` | `WarningCircle` | `warning` | App: a screen that could not load (`CustomerRouteState`). Admin: the menu lines and page headers of MyCashback contested and No-offer brands, the Missing conversions menu line (its page header draws its board's magnifier with a minus, `searchMinus`); the dashboard's `DashboardIcon` `alert`. |
-| Day and night switch | none yet | none yet | `sun`, `moon` | Admin: the switch under Settings on the rail and in the phone More sheet (#5705 S5b). The icon shows the mode a click moves to: a moon while light, a sun while dark. |
+| Concept                   | App (`@mobile/theme/icons`) | Phosphor glyph  | Admin (`FrameIcon` name) | Seen in                                                                                                                                                                                                                                                                                             |
+| ------------------------- | --------------------------- | --------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wallet                    | `Wallet`                    | `Wallet`        | `wallet`                 | App: the dock's Wallet tab. Admin: the Money section and Withdraw requests. The app's wallet balance card uses `WalletCards`, the same glyph; the admin dashboard's `DashboardIcon` `money` is the same drawing.                                                                                    |
+| Cashback earned           | `Coins`                     | `Coins`         | `coins`                  | App: FAQs "How to get cashback", Withdraw rules. Admin: Give rewards, Give points.                                                                                                                                                                                                                  |
+| Cashback rate             | `BadgePercent`              | `SealPercent`   | none yet                 | App: the shop page's rates card. The admin has no rate icon; add one to `FrameIcon` from a board before using it.                                                                                                                                                                                   |
+| Brand                     | `Storefront`                | `Storefront`    | `store` (a medal)        | App: the desktop header's shops link, the default brand tile on missing-order pages. Admin: the Brands section and Brands page; the admin's shop front is `shop` (Shops, Marketplace shops). `Store` in the app is the same glyph; prefer `Storefront`.                                             |
+| Status: waiting           | `Hourglass`                 | `Hourglass`     | `clock`                  | App: the Pending, MyCashback and withdrawable cards in Wallet, the review tab of missing orders. Admin: Held conversions, the withdraw Pending page; the dashboard's `DashboardIcon` `clock`.                                                                                                       |
+| Status: done              | `CheckCircle`               | `CheckCircle`   | `checkCircle`            | App: missing order sent. Admin: the withdraw Transferred page, a found link in Create brand. Admin toasts use `tickCircle`, a slightly smaller tick in the same circle.                                                                                                                             |
+| Status: refused or failed | `XCircle`                   | `XCircle`       | `crossCircle`            | Admin: a Member ID or link not found. Every "Could not load" box, the kit's StateBlock and the Brands pages, draws `warning` (founder decision, 7 Nov 2026). The app shows `XCircle` today only as a clear-field button.                                                                            |
+| Status: needs attention   | `AlertCircle`               | `WarningCircle` | `warning`                | App: a screen that could not load (`CustomerRouteState`). Admin: the menu lines and page headers of MyCashback contested and No-offer brands, the Missing conversions menu line (its page header draws its board's magnifier with a minus, `searchMinus`); the dashboard's `DashboardIcon` `alert`. |
+| Day and night switch      | none yet                    | none yet        | `sun`, `moon`            | Admin: the switch under Settings on the rail and in the phone More sheet (#5705 S5b). The icon shows the mode a click moves to: a moon while light, a sun while dark.                                                                                                                               |
 
 Names in the app column are wrapper exports, never phosphor imports. If a new
 shared concept needs an icon, add a row here in the same PR that adds the

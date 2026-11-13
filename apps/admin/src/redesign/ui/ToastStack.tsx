@@ -181,9 +181,8 @@ function InfoToast({
       {...hold}
     >
       <FrameIcon
-        name="tickCircle"
+        name="check"
         size={20}
-        strokeWidth={2}
         className="text-ggc-accent mt-0.5 shrink-0"
       />
       <span key={round} className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -229,7 +228,6 @@ function ErrorToast({
         <FrameIcon
           name="clock"
           size={20}
-          strokeWidth={2}
           className="text-ggc-notice-ink mt-0.5 shrink-0"
         />
       ) : null}

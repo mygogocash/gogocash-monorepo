@@ -90,7 +90,7 @@ function rowKey(row: QuestLeaderboardRow): string {
 function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
-      <PageHeader title={TITLE} icon="star" subtitle={SUBTITLE} />
+      <PageHeader title={TITLE} icon="crown" subtitle={SUBTITLE} />
       {children}
     </div>
   );

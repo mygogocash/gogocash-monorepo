@@ -106,7 +106,7 @@ export default function CampaignsPage() {
     <div className="relative flex min-w-0 flex-col gap-6">
       <PageHeader
         title="Campaigns and email"
-        icon="chat"
+        icon="email"
         tile="info"
         subtitle={SUBTITLE}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}

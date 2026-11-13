@@ -114,7 +114,7 @@ export default function WithdrawTotals({
           <TotalLine text={pending.total} />
           {pending.oldest ? (
             <span className="text-ggc-caption text-ggc-warning mt-2 flex items-center gap-1.5">
-              <FrameIcon name="clock" size={14} strokeWidth={2} />
+              <FrameIcon name="clock" size={14} />
               {pending.oldest}
             </span>
           ) : null}

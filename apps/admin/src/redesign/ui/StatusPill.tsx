@@ -59,7 +59,7 @@ export default function StatusPill(props: Props) {
           className="rounded-ggc-pill h-1.5 w-1.5 shrink-0 bg-current"
         />
       ) : null}
-      {icon ? <FrameIcon name={icon} size={12} strokeWidth={2.25} /> : null}
+      {icon ? <FrameIcon name={icon} size={12} /> : null}
       {label}
     </span>
   );

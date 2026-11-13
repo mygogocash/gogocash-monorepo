@@ -53,7 +53,6 @@ export function ExpiryNote({ expiry }: { expiry: PayoutExpiry }) {
       <FrameIcon
         name="clock"
         size={18}
-        strokeWidth={2}
         className="text-ggc-info mt-px shrink-0"
       />
       <div className="flex flex-col gap-0.5">

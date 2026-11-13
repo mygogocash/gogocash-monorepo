@@ -692,7 +692,7 @@ export default function RankPrizesPage() {
       cell: (row) =>
         locked.has(row.rank) ? (
           <span className="text-ggc-caption text-ggc-ink-muted inline-flex items-center gap-1">
-            <FrameIcon name="lock" size={16} strokeWidth={2} />
+            <FrameIcon name="lock" size={16} />
             <span className="sr-only">Locked</span>
           </span>
         ) : canEdit ? (

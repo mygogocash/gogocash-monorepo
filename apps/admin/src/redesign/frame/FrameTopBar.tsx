@@ -159,7 +159,7 @@ export default function FrameTopBar({
           >
             <div className="relative">
               <span className={SEARCH_CLASSES.icon}>
-                <FrameIcon name="search" size={16} strokeWidth={2} />
+                <FrameIcon name="search" size={16} />
               </span>
               <input
                 type="search"
@@ -260,7 +260,6 @@ export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
               <FrameIcon
                 name="chevronRight"
                 size={14}
-                strokeWidth={2}
                 className="shrink-0 max-sm:hidden"
               />
             ) : null}

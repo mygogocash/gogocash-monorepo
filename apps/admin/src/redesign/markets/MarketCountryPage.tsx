@@ -342,7 +342,7 @@ function CountryView({ market }: { market: string }) {
     <div className="font-ggc text-ggc-body text-ggc-ink relative flex w-full flex-col gap-6">
       <PageHeader
         title={`${countryCodeToFlagEmoji(market)} ${name}`}
-        icon="world"
+        icon="globe"
         subtitle={[market, row?.isHome ? "Home country" : null, row?.timezone]
           .filter(Boolean)
           .join(" · ")}

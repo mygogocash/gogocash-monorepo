@@ -54,9 +54,7 @@ export default function MemberStat({
       <span className="text-ggc-body text-ggc-ink-muted flex items-center gap-1.5">
         <FrameIcon name={icon} size={16} className="shrink-0" />
         <span className="flex-auto">{label}</span>
-        {chevron ? (
-          <FrameIcon name="chevronRight" size={16} strokeWidth={2} />
-        ) : null}
+        {chevron ? <FrameIcon name="chevronRight" size={16} /> : null}
       </span>
       <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className={`text-ggc-section-title font-bold ${look.value}`}>

@@ -93,11 +93,9 @@ function Inner({
 }: Pick<LookProps, "icon" | "trailingIcon" | "children">) {
   return (
     <>
-      {icon ? <FrameIcon name={icon} size={16} strokeWidth={2} /> : null}
+      {icon ? <FrameIcon name={icon} size={16} /> : null}
       {children}
-      {trailingIcon ? (
-        <FrameIcon name={trailingIcon} size={16} strokeWidth={2} />
-      ) : null}
+      {trailingIcon ? <FrameIcon name={trailingIcon} size={16} /> : null}
     </>
   );
 }
@@ -189,8 +187,6 @@ export type IconButtonProps = Omit<
   bordered?: boolean;
   /** The bordered icon in `ink-muted`, as the Withdraw panel's close draws it. */
   muted?: boolean;
-  /** Stroke width; More actions uses 2.5 for its dots. */
-  strokeWidth?: number;
 };
 
 /** An icon-only button. The label is required and is both name and tooltip. */
@@ -200,7 +196,6 @@ export function IconButton({
   size = 36,
   bordered = false,
   muted = false,
-  strokeWidth = 2,
   className,
   type = "button",
   ...rest
@@ -216,7 +211,7 @@ export function IconButton({
       className={`disabled:text-ggc-ink-disabled inline-flex shrink-0 items-center justify-center p-0 disabled:cursor-not-allowed ${ICON_BUTTON_CLASSES[size]} ${look} ${PRESS} ${FOCUS}${className ? ` ${className}` : ""}`}
       {...rest}
     >
-      <FrameIcon name={icon} size={ICON_SIZE[size]} strokeWidth={strokeWidth} />
+      <FrameIcon name={icon} size={ICON_SIZE[size]} />
     </button>
   );
 }

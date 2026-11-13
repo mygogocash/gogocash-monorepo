@@ -38,7 +38,7 @@ function DeltaText({ delta }: { delta: Delta }) {
     <span
       className={`text-ggc-caption flex items-center gap-1 font-medium ${DELTA_INK[delta.direction]}`}
     >
-      <DashboardIcon name={delta.direction} size={14} strokeWidth={2.25} />
+      <DashboardIcon name={delta.direction} size={14} />
       {delta.text}
     </span>
   );

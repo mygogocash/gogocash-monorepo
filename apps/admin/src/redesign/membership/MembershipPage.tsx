@@ -476,7 +476,7 @@ export default function MembershipPage() {
     <div className="relative flex min-w-0 flex-col gap-6">
       <PageHeader
         title="Membership"
-        icon="star"
+        icon="membership"
         tile="accent"
         subtitle={SUBTITLE}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}

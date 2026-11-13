@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { ComponentProps, ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { boardHeaderPath } from "./testing/boardIcons";
+import { FRAME_ICON_PATHS } from "./frame/frameIcons";
 import {
   WithdrawLeadHeader,
   WithdrawSubHeader,
@@ -50,21 +50,21 @@ function tilePath(ui: ReactElement, title: string) {
 }
 
 describe("the Withdraw page heads' tiles (#5739 I1)", () => {
-  it("given the request list > then its tile draws the board's wallet", () => {
+  it("given the request list > then its tile draws the wallet", () => {
     expect(
       tilePath(
         <WithdrawLeadHeader title="Withdrawal requests" subtitle="Sub" />,
         "Withdrawal requests",
       ),
-    ).toBe(boardHeaderPath("Option2.dc.html", "Withdrawal requests"));
+    ).toBe(FRAME_ICON_PATHS.wallet);
   });
 
   it.each([
-    ["pending", "Pending"],
-    ["transferred", "Transferred"],
+    ["pending", "Pending", "clock"],
+    ["transferred", "Transferred", "checkCircle"],
   ] as const)(
-    "given the %s view > then its tile draws the board's picture for %s",
-    (look, title) => {
+    "given the %s view > then its tile draws %s's picture, %s",
+    (look, title, icon) => {
       expect(
         tilePath(
           <WithdrawSubHeader
@@ -75,7 +75,7 @@ describe("the Withdraw page heads' tiles (#5739 I1)", () => {
           />,
           title,
         ),
-      ).toBe(boardHeaderPath("Option2.dc.html", title));
+      ).toBe(FRAME_ICON_PATHS[icon]);
     },
   );
 });

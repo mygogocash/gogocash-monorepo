@@ -353,7 +353,7 @@ export default function TransactionalEmailsPage() {
     <PageContainer width="wide" className="relative">
       <PageHeader
         title="Transactional emails"
-        icon="chat"
+        icon="email"
         subtitle="Every message and email GoGoCash sends by itself, how it is sent, and whether members can turn it off. Words and sending are set in the server."
       />
       {body}

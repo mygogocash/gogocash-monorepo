@@ -227,7 +227,7 @@ export default function ReferralOfferPage() {
     <PageContainer width="wide" className="relative">
       <PageHeader
         title="Referral offer"
-        icon="tag"
+        icon="referral"
         tile="accent"
         subtitle="The words members read on the referral card in the app, in English and Thai. The numbers come from the Referral program and fill in on their own."
       />
