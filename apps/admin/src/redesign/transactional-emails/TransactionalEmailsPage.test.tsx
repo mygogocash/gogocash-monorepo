@@ -998,6 +998,20 @@ describe("Transactional emails keeps the open message in the address (#5707 S13)
     },
   );
 
+  it("once Back has landed, the same message opened again closes with Back again", async () => {
+    const user = userEvent.setup();
+    await openFromRow(user);
+    await user.click(screen.getByRole("button", { name: "Close message" }));
+    await waitFor(() => expect(address()).toBe(CATALOG));
+    await user.click(
+      await screen.findByRole("button", { name: /Cashback tracked/i }),
+    );
+    await screen.findByRole("dialog", { name: "Cashback tracked" });
+    await user.click(screen.getByRole("button", { name: "Close message" }));
+    await waitFor(() => expect(address()).toBe(CATALOG));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("Close takes the panel away at once, before the browser's Back reaches the page", async () => {
     await openFromRow(userEvent.setup());
     lagAddress();
