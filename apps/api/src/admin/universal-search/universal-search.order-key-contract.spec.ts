@@ -3,22 +3,29 @@ import {
   normalizeClaimOrderNumber,
   trackedOrderIdentity,
 } from 'src/offer/missing-order-tracked-order';
+import { readMerchantOrder } from 'src/quest-task-engine/merchant-order-claim';
 
 type Row = Record<string, unknown>;
 
 /**
- * #3132, the contract step. The universal search used to follow a claim on an
- * order number to the claimant's own partner records (the claim trace, #3094)
- * next to its read of the stored `order_number_keys`. The trace returned a
- * record only when `trackedOrderIdentity(row, N)` held for the claim's number N.
+ * #3132, the contract step. The universal search reads a partner record by its
+ * order number through the stored `order_number_keys`, and follows a claim on
+ * the number to the claimant's own records (the claim trace, #3094) only when
+ * the key read did not show the claimant a record of it. The trace returns a
+ * record only when `trackedOrderIdentity(row, N)` holds for the claim's number N.
  *
- * Dropping the trace loses no record while two things stay true, and this file
+ * Skipping the trace loses no record while two things stay true, and this file
  * pins both on the readers themselves (the stored keys are `orderNumberKeysOf`
  * of the row, as the ingest and the backfill write them):
  *
  * 1. every N the trace could return a row for is on that row's key list;
  * 2. a row whose key list is empty (the 94 rows the 13 Nov backfill left with
  *    `order_number_keys: []`) is a row the trace could never return.
+ *
+ * Both hold for a list written from the row as stored. A write that keys a row
+ * from a read taken before another write of it landed can leave the list stale
+ * (#6299 review M2); the readers cannot show that, which is why the trace stays
+ * for a claim the key did not answer (universal-search.service.spec.ts).
  *
  * The case table is the shapes the merchant-order reader knows (#3093): a plain
  * programme, a Shopee `checkout|order` pair, a Trip.com booking, a line-item
@@ -91,7 +98,7 @@ const CASES: Case[] = [
     emptyList: false,
   },
   {
-    name: 'a Shopee order: the second part of adv_sub1, never the checkout id',
+    name: 'a Shopee order: the trace reads the second part of adv_sub1; the list holds the checkout id too',
     row: {
       conversion_id: 9100000001,
       offer_name: 'Shopee TH',
@@ -247,5 +254,26 @@ describe('the order key holds every record the claim trace could return (#3132 c
       expect(trackedOrderIdentity(row, NOT_AN_ORDER)).toBeNull();
       expect(orderNumberKeysOf(row)).not.toContain(NOT_AN_ORDER);
     }
+  });
+
+  // #6299 review M1: the list is the compensation hold's, wider than the
+  // order. The search therefore keeps a key-read record only for the number
+  // the reader names ("a value that is a key but not the order" in
+  // universal-search.service.spec.ts).
+  it('holds a Shopee checkout id and shop id, which the reader never names as the order', () => {
+    const row: Row = {
+      conversion_id: 9100000012,
+      offer_name: 'Shopee TH',
+      merchant_id: 7,
+      adv_sub1: '9900112233|SPE-7001',
+      adv_sub5: '88001234|PREFERRED_CB|ORDERED_IN_DIFFERENT_SHOP',
+    };
+
+    expect(orderNumberKeysOf(row)).toEqual(
+      expect.arrayContaining(['SPE-7001', '9900112233', '88001234']),
+    );
+    expect(readMerchantOrder(row)?.normalizedOrderId).toBe('SPE-7001');
+    expect(trackedOrderIdentity(row, '9900112233')).toBeNull();
+    expect(trackedOrderIdentity(row, '88001234')).toBeNull();
   });
 });

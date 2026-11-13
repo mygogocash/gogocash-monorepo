@@ -1,6 +1,7 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { orderNumberKeysOf } from 'src/admin/rewards/compensation-order';
 import { CONVERSION_ORDER_NUMBER_KEYS_INDEX } from 'src/withdraw/schemas/conversion.schema';
 import { TRACKING_TAP_MEMBER_OFFER_TIME_INDEX } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -647,24 +648,28 @@ describe('UniversalSearchService (#3132)', () => {
           { orderId: { $regex: '^\\s*LZD-555\\s*$', $options: 'i' } },
         ],
       });
-      // Never looked up across every partner record without an index: the one
+      // Never looked up across every partner record without an index: the
       // order-number read on partner records is the key read, pinned to its
-      // index (#3132). No read matches the number as an adv_sub pattern, at
-      // any depth of the filter (the contract step dropped the claim trace).
+      // index (#3132). The fixture's record carries no stored key, so the key
+      // read does not show the claimant the claimed order and the claim is
+      // traced (#3094): an adv_sub pattern only ever filters one member's own
+      // rows, user_id first.
       for (const call of models.conversion.calls) {
-        expect(JSON.stringify(call.filter)).not.toMatch(/adv_sub/);
-        if (JSON.stringify(call.filter).includes('order_number_keys')) {
+        const filter = JSON.stringify(call.filter);
+        if (filter.includes('order_number_keys')) {
           expect(call.hint).toBe(CONVERSION_ORDER_NUMBER_KEYS_INDEX);
           continue;
         }
-        expect(JSON.stringify(call.filter)).toMatch(/user_id|conversion_id/);
+        expect(filter).toMatch(/user_id|conversion_id/);
+        if (filter.includes('adv_sub')) {
+          expect(Object.keys(call.filter)[0]).toBe('user_id');
+        }
       }
       const chain = result.chains[0];
       expect(chain.matched_by).toContain('order_number');
       expect(chain.claims[0]._id).toBe(String(data.claims[0]._id));
-      // On the claimant's chain through the claimant's own records and the
-      // partner record ids the fixture claim links (#3115), not through a read
-      // by its order number (the "no claim trace" tests below pin that).
+      // On the claimant's chain through the claimant's own records, the
+      // partner record ids the fixture claim links (#3115) and the trace.
       expect(chain.conversions.map((c) => c.conversion_id)).toContain(
         '763322654',
       );
@@ -797,13 +802,131 @@ describe('UniversalSearchService (#3132)', () => {
       expect(result.chains).toEqual([]);
     });
 
-    // The contract step: the search reads a partner record by its order number
-    // through the key and nothing else. A claim on the number no longer sends a
-    // read of the claimant's records after it (the claim trace, #3094).
-    describe('no claim trace', () => {
+    it('says the list was cut when the order-key read comes back full', async () => {
+      // 25 records with no member that name one order number: no member chain
+      // reads them, so only the key read can tell there were more.
+      const records = Array.from({ length: 25 }, (_, i) => ({
+        conversion_id: 840000000 + i,
+        offer_name: 'Lazada TH',
+        merchant_id: 42,
+        adv_sub2: 'LZD-4242',
+        order_number_keys: ['LZD-4242'],
+        conversion_status: 'pending',
+        market: 'TH',
+      }));
+      const { service } = setup({ extraConversions: records });
+
+      const result = await service.search('LZD-4242', {}, HQ_ACCESS);
+
+      expect(result.truncated).toBe(true);
+      expect(result.chains[0].conversions.length).toBeLessThanOrEqual(5);
+    });
+
+    // #6299 review M1: the stored keys hold every `|` part of every adv_sub
+    // field (`orderNumberKeysOf`, the compensation hold's list), so a Shopee
+    // checkout id, a Shopee TH shop id or a product code is a key too. A record
+    // the key read returns counts only when the merchant-order reader names the
+    // number as its order (#3093).
+    describe('a value that is a key but not the order', () => {
+      const shopeeRecord = (
+        conversionId: number,
+        userId: Types.ObjectId,
+        checkoutId: string,
+        orderId: string,
+      ): Doc => {
+        const row: Doc = {
+          conversion_id: conversionId,
+          offer_name: 'Shopee TH',
+          merchant_id: 103877,
+          adv_sub1: `${checkoutId}|${orderId}`,
+          adv_sub2: 'Cotton shirt',
+          // `<shop id> | <shop type> | <attribution>`, the same on every order
+          // from one shop.
+          adv_sub5: '88001234|PREFERRED_CB|ORDERED_IN_DIFFERENT_SHOP',
+          conversion_status: 'pending',
+          user_id: userId,
+          market: 'TH',
+        };
+        return { ...row, order_number_keys: orderNumberKeysOf(row) };
+      };
+      const mine = shopeeRecord(
+        830000001,
+        thMember,
+        '9900110001',
+        '2511130AAAA01',
+      );
+      const theirs = shopeeRecord(
+        830000002,
+        vnMember,
+        '9900110002',
+        '2511130BBBB02',
+      );
+
+      it.each([
+        ['the shop id two members bought from (adv_sub5)', '88001234'],
+        ["a member's Shopee checkout id (adv_sub1, first part)", '9900110001'],
+      ])('%s finds no partner record by order number', async (_label, q) => {
+        // The key builder does hold it: the search, not the list, refuses it.
+        expect([
+          ...(mine.order_number_keys as string[]),
+          ...(theirs.order_number_keys as string[]),
+        ]).toContain(q);
+        const { service } = setup({ extraConversions: [mine, theirs] });
+
+        const result = await service.search(q, {}, HQ_ACCESS);
+
+        expect(result.chains).toEqual([]);
+      });
+
+      it("still finds the record by its order id, and never the other member's", async () => {
+        const { service } = setup({ extraConversions: [mine, theirs] });
+
+        const result = await service.search('2511130aaaa01', {}, HQ_ACCESS);
+
+        expect(result.chains).toHaveLength(1);
+        expect(result.chains[0].matched_by).toContain('order_key');
+        expect(result.chains[0].member?._id).toBe(thMember.toHexString());
+        expect(
+          result.chains[0].conversions.find(
+            (row) => row.conversion_id === '830000001',
+          )?.order_number,
+        ).toBe('2511130AAAA01');
+        expect(JSON.stringify(result.chains)).not.toContain('830000002');
+      });
+
+      it('finds and shows the order of a record with no merchant id, as its key does', async () => {
+        const { service } = setup({
+          extraConversions: [
+            {
+              conversion_id: 830000003,
+              offer_name: 'Lazada TH',
+              adv_sub2: 'LZD-556',
+              order_number_keys: ['LZD-556'],
+              conversion_status: 'pending',
+              market: 'TH',
+            },
+          ],
+        });
+
+        const result = await service.search('LZD-556', {}, HQ_ACCESS);
+
+        expect(result.chains[0].matched_by).toContain('order_key');
+        expect(result.chains[0].conversions[0]).toMatchObject({
+          conversion_id: '830000003',
+          order_number: 'LZD-556',
+        });
+      });
+    });
+
+    // A claim on the number is traced to the claimant's own records, read live
+    // (#3094), only when the key read did not show the claimant a record of the
+    // claimed order. A stored key can go stale when two writes of one record
+    // overlap (#6299 review M2), and a claim found by its id has no key read at
+    // all: the trace is the backstop for both.
+    describe('the claim trace, only where the key did not show the claimed order', () => {
       // A claim on an order whose own record is not linked on the claim and
       // sits past the member's first 20 rows (the fake returns rows in the
-      // order they were added). Only the key, or a trace, can show it.
+      // order they were added). Only the key, or the trace, can show it.
       const claim = {
         _id: new Types.ObjectId(),
         order_id: 'zz-9001',
@@ -827,9 +950,11 @@ describe('UniversalSearchService (#3132)', () => {
         user_id: thMember,
         market: 'TH',
       };
+      const tracedReads = (calls: FindCall[]) =>
+        calls.filter((call) => JSON.stringify(call.filter).includes('adv_sub'));
 
-      it('shows a record through its key alone, however far down its member it sits', async () => {
-        const { service } = setup({
+      it('shows a record through its key alone, however far down its member it sits, and traces nothing', async () => {
+        const { service, models } = setup({
           extraClaims: [claim],
           extraConversions: [
             ...earlier,
@@ -846,9 +971,61 @@ describe('UniversalSearchService (#3132)', () => {
           expect.arrayContaining(['order_number', 'order_key']),
         );
         expect(chain?.claims.map((c) => c._id)).toContain(String(claim._id));
+        expect(models.conversion.calls.length).toBeGreaterThan(0);
+        expect(tracedReads(models.conversion.calls)).toEqual([]);
       });
 
-      it('leaves out a record with no stored key: a claim on its number does not lead to it', async () => {
+      it('shows a claimed record whose stored key went stale in an overlapping write, and logs the miss', async () => {
+        // The review's case: a pull stored the Shopee pair `checkout | order`
+        // and keyed both; a postback with no adv_sub1, keyed from a read taken
+        // before that insert landed, then set the list to []. The record still
+        // names the order; its stored key no longer does.
+        const stale = {
+          conversion_id: 820001000,
+          offer_name: 'Shopee TH',
+          merchant_id: 103877,
+          adv_sub1: '9900112233|2511130XK9PQRS',
+          adv_sub2: 'Cotton shirt',
+          order_number_keys: [],
+          conversion_status: 'pending',
+          user_id: thMember,
+          market: 'TH',
+        };
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        try {
+          const { service } = setup({
+            extraClaims: [
+              {
+                ...claim,
+                _id: new Types.ObjectId(),
+                order_id: '2511130xk9pqrs',
+              },
+            ],
+            extraConversions: [...earlier, stale],
+          });
+
+          const result = await service.search('2511130XK9PQRS', {}, HQ_ACCESS);
+
+          expect(result.chains).toHaveLength(1);
+          expect(
+            result.chains[0].conversions.map((c) => c.conversion_id),
+          ).toContain('820001000');
+          // The miss is logged with the record id, so the stale key can be
+          // found and re-keyed; the order number itself is not logged.
+          expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining('820001000'),
+          );
+          expect(warn).not.toHaveBeenCalledWith(
+            expect.stringMatching(/2511130XK9PQRS/i),
+          );
+        } finally {
+          warn.mockRestore();
+        }
+      });
+
+      it('shows a claimed record that carries no stored key, through the claimant’s own records', async () => {
         const { service } = setup({
           extraClaims: [claim],
           extraConversions: [...earlier, order],
@@ -856,19 +1033,16 @@ describe('UniversalSearchService (#3132)', () => {
 
         const result = await service.search('ZZ-9001', {}, HQ_ACCESS);
 
-        // The claim is still shown, on its member's chain.
         expect(result.chains).toHaveLength(1);
         expect(result.chains[0].claims.map((c) => c._id)).toContain(
           String(claim._id),
         );
-        // The record is past the member's first 20 rows and not linked on the
-        // claim, and it carries no key, so nothing reaches it.
         expect(
           result.chains[0].conversions.map((c) => c.conversion_id),
-        ).not.toContain('820000999');
+        ).toContain('820000999');
       });
 
-      it('makes no read of partner records that matches the number as an adv_sub pattern', async () => {
+      it('traces with one bounded read of the claimant’s own records, user_id first', async () => {
         const { service, models } = setup({
           extraClaims: [claim],
           extraConversions: [...earlier, order],
@@ -876,10 +1050,29 @@ describe('UniversalSearchService (#3132)', () => {
 
         await service.search('ZZ-9001', {}, HQ_ACCESS);
 
-        expect(models.conversion.calls.length).toBeGreaterThan(0);
-        for (const call of models.conversion.calls) {
-          expect(JSON.stringify(call.filter)).not.toMatch(/adv_sub/);
-        }
+        const traced = tracedReads(models.conversion.calls);
+        expect(traced).toHaveLength(1);
+        expect(Object.keys(traced[0].filter)).toEqual(['user_id', '$or']);
+        expect(String(traced[0].filter.user_id)).toBe(thMember.toHexString());
+        expect(traced[0].limit).toBeLessThanOrEqual(10);
+        expect(traced[0].maxTimeMS).toBe(3_000);
+      });
+
+      it('follows a claim found by its id to the claimant’s record of its order', async () => {
+        const { service } = setup({
+          extraClaims: [claim],
+          extraConversions: [
+            ...earlier,
+            { ...order, order_number_keys: ['ZZ-9001'] },
+          ],
+        });
+
+        const result = await service.search(String(claim._id), {}, HQ_ACCESS);
+
+        expect(result.chains[0].matched_by).toContain('claim');
+        expect(
+          result.chains[0].conversions.map((c) => c.conversion_id),
+        ).toContain('820000999');
       });
     });
   });
@@ -927,9 +1120,12 @@ describe('UniversalSearchService (#3132)', () => {
         () => new Types.ObjectId(),
       );
       const claimUsers = Array.from({ length: 15 }, () => new Types.ObjectId());
+      // Each record names the order its key holds, as the ingest keys it.
       const extraConversions = orderKeyUsers.map((userId, i) => ({
         conversion_id: 810000000 + i,
         offer_name: 'Lazada TH',
+        merchant_id: 42,
+        adv_sub2: orderKey,
         conversion_status: 'pending',
         user_id: userId,
         market: 'TH',
@@ -1045,6 +1241,10 @@ describe('UniversalSearchService (#3132)', () => {
 
       for (const call of models.conversion.calls) {
         expect(JSON.stringify(call.filter)).not.toContain('900000001');
+        // Nor trace it to the claimant's own records.
+        expect(JSON.stringify(call.filter)).not.toContain(
+          vnMember.toHexString(),
+        );
       }
     });
 
