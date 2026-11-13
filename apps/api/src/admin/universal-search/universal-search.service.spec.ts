@@ -314,6 +314,7 @@ function setup(
     tapIndexMissing?: boolean;
     claimsFail?: boolean;
     extraConversions?: Doc[];
+    extraClaims?: Doc[];
     compensationsFail?: boolean;
     extraWalletAdjustments?: Doc[];
     orderKeyIndexMissing?: boolean;
@@ -321,6 +322,7 @@ function setup(
 ) {
   const data = fixtures();
   data.conversions.push(...(opts.extraConversions ?? []));
+  data.claims.push(...(opts.extraClaims ?? []));
   data.walletAdjustments.push(...(opts.extraWalletAdjustments ?? []));
   const models = {
     user: fakeModel(data.users),
@@ -634,7 +636,7 @@ describe('UniversalSearchService (#3132)', () => {
   });
 
   describe('order number and claim', () => {
-    it('finds the claim by its whole order number, case-blind, and traces the order', async () => {
+    it('finds the claim by its whole order number, case-blind, and the record the claim links', async () => {
       const { service, models, data } = setup();
 
       const result = await service.search('LZD-555', {}, HQ_ACCESS);
@@ -647,9 +649,10 @@ describe('UniversalSearchService (#3132)', () => {
       });
       // Never looked up across every partner record without an index: the one
       // order-number read on partner records is the key read, pinned to its
-      // index (#3132).
+      // index (#3132). No read matches the number as an adv_sub pattern, at
+      // any depth of the filter (the contract step dropped the claim trace).
       for (const call of models.conversion.calls) {
-        expect(call.filter).not.toHaveProperty('adv_sub2');
+        expect(JSON.stringify(call.filter)).not.toMatch(/adv_sub/);
         if (JSON.stringify(call.filter).includes('order_number_keys')) {
           expect(call.hint).toBe(CONVERSION_ORDER_NUMBER_KEYS_INDEX);
           continue;
@@ -659,6 +662,9 @@ describe('UniversalSearchService (#3132)', () => {
       const chain = result.chains[0];
       expect(chain.matched_by).toContain('order_number');
       expect(chain.claims[0]._id).toBe(String(data.claims[0]._id));
+      // On the claimant's chain through the claimant's own records and the
+      // partner record ids the fixture claim links (#3115), not through a read
+      // by its order number (the "no claim trace" tests below pin that).
       expect(chain.conversions.map((c) => c.conversion_id)).toContain(
         '763322654',
       );
@@ -748,7 +754,7 @@ describe('UniversalSearchService (#3132)', () => {
       expect(result.order_key_unavailable).toBeUndefined();
     });
 
-    it('says the order key is unavailable while its index is missing, scans nothing, and still traces the claim', async () => {
+    it('says the order key is unavailable while its index is missing, scans nothing, and still shows the claim and the records it links', async () => {
       const { service } = setup({
         extraConversions: [keyed],
         orderKeyIndexMissing: true,
@@ -789,6 +795,92 @@ describe('UniversalSearchService (#3132)', () => {
       const result = await service.search('VN-321', {}, TH_ONLY);
 
       expect(result.chains).toEqual([]);
+    });
+
+    // The contract step: the search reads a partner record by its order number
+    // through the key and nothing else. A claim on the number no longer sends a
+    // read of the claimant's records after it (the claim trace, #3094).
+    describe('no claim trace', () => {
+      // A claim on an order whose own record is not linked on the claim and
+      // sits past the member's first 20 rows (the fake returns rows in the
+      // order they were added). Only the key, or a trace, can show it.
+      const claim = {
+        _id: new Types.ObjectId(),
+        order_id: 'zz-9001',
+        status: 'pending',
+        user_id: thMember,
+      };
+      const earlier = Array.from({ length: 25 }, (_, i) => ({
+        conversion_id: 820000000 + i,
+        offer_name: 'Lazada TH',
+        merchant_id: 42,
+        conversion_status: 'pending',
+        user_id: thMember,
+        market: 'TH',
+      }));
+      const order = {
+        conversion_id: 820000999,
+        offer_name: 'Lazada TH',
+        merchant_id: 42,
+        adv_sub2: 'ZZ-9001',
+        conversion_status: 'pending',
+        user_id: thMember,
+        market: 'TH',
+      };
+
+      it('shows a record through its key alone, however far down its member it sits', async () => {
+        const { service } = setup({
+          extraClaims: [claim],
+          extraConversions: [
+            ...earlier,
+            { ...order, order_number_keys: ['ZZ-9001'] },
+          ],
+        });
+
+        const result = await service.search('ZZ-9001', {}, HQ_ACCESS);
+
+        const chain = result.chains.find((c) =>
+          c.conversions.some((row) => row.conversion_id === '820000999'),
+        );
+        expect(chain?.matched_by).toEqual(
+          expect.arrayContaining(['order_number', 'order_key']),
+        );
+        expect(chain?.claims.map((c) => c._id)).toContain(String(claim._id));
+      });
+
+      it('leaves out a record with no stored key: a claim on its number does not lead to it', async () => {
+        const { service } = setup({
+          extraClaims: [claim],
+          extraConversions: [...earlier, order],
+        });
+
+        const result = await service.search('ZZ-9001', {}, HQ_ACCESS);
+
+        // The claim is still shown, on its member's chain.
+        expect(result.chains).toHaveLength(1);
+        expect(result.chains[0].claims.map((c) => c._id)).toContain(
+          String(claim._id),
+        );
+        // The record is past the member's first 20 rows and not linked on the
+        // claim, and it carries no key, so nothing reaches it.
+        expect(
+          result.chains[0].conversions.map((c) => c.conversion_id),
+        ).not.toContain('820000999');
+      });
+
+      it('makes no read of partner records that matches the number as an adv_sub pattern', async () => {
+        const { service, models } = setup({
+          extraClaims: [claim],
+          extraConversions: [...earlier, order],
+        });
+
+        await service.search('ZZ-9001', {}, HQ_ACCESS);
+
+        expect(models.conversion.calls.length).toBeGreaterThan(0);
+        for (const call of models.conversion.calls) {
+          expect(JSON.stringify(call.filter)).not.toMatch(/adv_sub/);
+        }
+      });
     });
   });
 

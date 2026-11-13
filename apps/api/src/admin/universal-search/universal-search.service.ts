@@ -17,8 +17,6 @@ import {
 import {
   TRACKED_ORDER_PROJECTION,
   normalizeClaimOrderNumber,
-  trackedOrderFilter,
-  trackedOrderIdentity,
 } from 'src/offer/missing-order-tracked-order';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import {
@@ -53,8 +51,6 @@ export const UNIVERSAL_SEARCH_MAX_LIMIT = 20;
 const EXPAND_LIMIT = 20;
 /** Rows of one kind shown on one linked chain. */
 const PER_CHAIN_LIMIT = 10;
-/** Claims whose own order number is traced to the claimant's records. */
-const CLAIM_ORDER_TRACE_LIMIT = 5;
 /** Every read is bounded: a slow plan fails instead of holding the pool. */
 const READ_MAX_TIME_MS = 3_000;
 
@@ -230,9 +226,11 @@ type Seeded<T> = {
  * An order number is looked up on partner records only through their stored
  * order-number keys (`order_number_keys`, #3132), pinned to
  * `conversion_order_number_keys_v1` with a hint, so a missing index fails
- * closed instead of scanning. It is also traced through a matching claim (the
- * claimant's own records, `user_id` first, as #3094 does). Compensations are
- * never searched by order number.
+ * closed instead of scanning. A claim on the number is shown as a claim, and
+ * the records it links by id are followed (#3115); it no longer sends a second
+ * read of the claimant's records after the number (the claim trace of #3094,
+ * dropped once the backfill had keyed every row). Compensations are never
+ * searched by order number.
  *
  * Country scope: users, partner records and payouts carry `market` and are
  * filtered by it; claims, taps and compensations are kept only when their
@@ -317,9 +315,6 @@ export class UniversalSearchService {
       .slice(0, limit);
 
     // 3. Follow the links from those members (indexed by member id).
-    const tracedClaims = seedClaims
-      .filter((row) => row.userId && members.has(row.userId))
-      .slice(0, CLAIM_ORDER_TRACE_LIMIT);
     // A claim outside this admin's scope never leads to its partner records.
     // A record with no member of its own (an untagged order) joins the
     // claimant's chain.
@@ -337,7 +332,6 @@ export class UniversalSearchService {
       linkedPayouts,
       linkedCompensationRead,
       recordRead,
-      claimOrderConversions,
     ] = await Promise.all([
       this.conversionsForMembers(expandIds, access),
       this.claimsForMembers(expandIds),
@@ -345,7 +339,6 @@ export class UniversalSearchService {
       this.payoutsForMembers(expandIds, access),
       this.compensationsForMembers(allowCompensations ? expandIds : []),
       this.conversionsByIds([...claimantByRecordId.keys()], access),
-      this.conversionsForClaimOrders(tracedClaims, access),
     ]);
     const linkedClaims = linkedClaimRead ?? [];
     const linkedCompensations = linkedCompensationRead ?? [];
@@ -373,7 +366,6 @@ export class UniversalSearchService {
       ...seedConversions,
       ...seedOrderKeyConversions,
       ...recordConversions,
-      ...claimOrderConversions,
       ...linkedConversions,
     ]) {
       builder.add('conversions', row, (hit) => hit.conversion_id, true);
@@ -485,9 +477,13 @@ export class UniversalSearchService {
    * (`order_number_keys`, written by the ingest and the backfill). Pinned to
    * its index with a hint: until `migrate:conversion-order-number-keys-index`
    * has run here the hint fails, nothing is scanned, and this answers null,
-   * which the result reports as `order_key_unavailable`. A row stored before
-   * the backfill has no key; it is still found through a claim on its number,
-   * its partner record id or its member.
+   * which the result reports as `order_key_unavailable`. This is the one
+   * order-number read of partner records. On production every row carries its
+   * keys since the 13 Nov backfill and the ingest keys each write; on a
+   * database where the backfill has not run, a row stored before the ingest
+   * keyed it has no key, and no order number finds it. A row that names no
+   * order number has an empty list and is reached by its partner record id, its
+   * member, or a claim that links it.
    */
   private async findConversionsByOrderKey(
     query: string,
@@ -554,41 +550,6 @@ export class UniversalSearchService {
       EXPAND_LIMIT,
       access,
     );
-  }
-
-  /**
-   * #3094 — the claimant's own records that are the claim's order. `user_id`
-   * leads, so Mongo seeks on `user_id_1` and the order pattern only filters
-   * that member's rows; the merchant-order reader then decides row by row.
-   */
-  private async conversionsForClaimOrders(
-    claims: Seeded<UniversalSearchClaim>[],
-    access: AdminGeoAccess,
-  ): Promise<Seeded<UniversalSearchConversion>[]> {
-    const reads = claims.map(async (claim) => {
-      const orderNumber = normalizeClaimOrderNumber(claim.hit.order_id);
-      if (!orderNumber || !claim.userId) return [];
-      const rows = (await this.conversionModel
-        .find(
-          mergeMarketScope(
-            trackedOrderFilter(
-              new Types.ObjectId(claim.userId),
-              orderNumber,
-            ) as Row,
-            access.countrySet,
-          ),
-        )
-        .select(CONVERSION_PROJECTION)
-        .sort({ datetime_conversion: -1 })
-        .limit(PER_CHAIN_LIMIT)
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .lean()
-        .exec()) as unknown as Row[];
-      return rows
-        .filter((row) => trackedOrderIdentity(row, orderNumber))
-        .map(toConversion);
-    });
-    return (await Promise.all(reads)).flat();
   }
 
   private async readConversions(

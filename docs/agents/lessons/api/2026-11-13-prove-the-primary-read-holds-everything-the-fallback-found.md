@@ -1,0 +1,5 @@
+# Before a contract step drops a fallback read, prove the primary read already holds everything the fallback could return
+
+- Lesson: Do not decide on the backfill's counts alone. Write a test over the two readers that says every row the fallback can return carries the key the primary read matches (here `trackedOrderIdentity(row, N)` implies the row's `orderNumberKeysOf` holds N), and that a row left with an empty key list can never be returned by the fallback. Then pin one case where only the primary read can surface the row, so the old tests cannot stay green on a second route.
+- Why: "94 rows keyed empty" does not say whether those rows were reachable through the fallback; the answer is in the readers, not the counts. The old "traces the order" test also passed without the trace, because the claim linked the record by id and the member expansion returned it too, so its green said nothing about the fallback.
+- Source: #3132 (the claim trace behind the order-number key, `universal-search.order-key-contract.spec.ts`)
