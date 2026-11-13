@@ -1070,3 +1070,167 @@ describe('notification copy catalog > Bangkok times and days without the runtime
     );
   });
 });
+
+/**
+ * #5726 slice 5.6: the welcome email. These are the words the founder approves
+ * in the PR, so they are pinned verbatim: a later wording change is a visible
+ * edit here, not a silent one in the catalog.
+ */
+describe('notification copy catalog > the welcome email (#5726 slice 5.6)', () => {
+  const WELCOME = {
+    en: {
+      subject: 'Welcome to GoGoCash',
+      lines: [
+        'Your email address is now verified on your GoGoCash account.',
+        'We will email you about important things on your account, such as security alerts and deadlines to update your bank details.',
+        'Other emails, such as cashback updates, are your choice. You can turn them on or off any time in Account Settings.',
+        'If you did not verify this email address, contact support.',
+      ],
+      finePrint:
+        'You are receiving this one-time email because you verified your email address on your GoGoCash account.',
+    },
+    th: {
+      subject: 'ยินดีต้อนรับสู่ GoGoCash',
+      lines: [
+        'อีเมลของคุณได้รับการยืนยันในบัญชี GoGoCash เรียบร้อยแล้ว',
+        'เราจะส่งอีเมลแจ้งเรื่องสำคัญของบัญชีให้คุณ เช่น การแจ้งเตือนด้านความปลอดภัยและกำหนดเวลาอัปเดตข้อมูลบัญชีธนาคาร',
+        'อีเมลอื่น ๆ เช่น การอัปเดตเรื่องเงินคืน เป็นตัวเลือกของคุณ คุณเปิดหรือปิดได้ทุกเมื่อที่การตั้งค่าบัญชี',
+        'หากคุณไม่ได้ยืนยันอีเมลนี้ กรุณาติดต่อฝ่ายช่วยเหลือ',
+      ],
+      finePrint:
+        'คุณได้รับอีเมลฉบับนี้เพียงครั้งเดียว เพราะคุณยืนยันอีเมลของบัญชี GoGoCash ของคุณ',
+    },
+    vi: {
+      subject: 'Chào mừng bạn đến với GoGoCash',
+      lines: [
+        'Email của bạn đã được xác minh trên tài khoản GoGoCash.',
+        'Chúng tôi sẽ gửi email cho bạn về những việc quan trọng của tài khoản, như cảnh báo bảo mật và hạn cập nhật thông tin ngân hàng.',
+        'Các email khác, như cập nhật về hoàn tiền, là lựa chọn của bạn. Bạn có thể bật hoặc tắt bất cứ lúc nào trong Cài đặt tài khoản.',
+        'Nếu bạn không xác minh email này, hãy liên hệ bộ phận hỗ trợ.',
+      ],
+      finePrint:
+        'Bạn nhận được email này một lần duy nhất vì bạn đã xác minh email của tài khoản GoGoCash.',
+    },
+  } as const;
+
+  it.each(USER_LOCALES)(
+    'words > given %s > then the subject, the four lines and the fine print are exactly the approved words',
+    (locale) => {
+      const rendered = renderNotificationCopy('account.welcome', {}, locale);
+
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.subject).toBe(WELCOME[locale].subject);
+      expect(rendered.lines).toEqual(WELCOME[locale].lines);
+      expect(rendered.finePrint).toBe(WELCOME[locale].finePrint);
+    },
+  );
+
+  // "No promotional content" made mechanical. A word list cannot prove a
+  // message is not marketing, but it stops the usual drift: an offer, a
+  // discount, a link, a number to chase. The approved words above are the
+  // real contract; this fails first when someone adds a sales line.
+  const PROMOTIONAL: Record<(typeof USER_LOCALES)[number], RegExp> = {
+    en: /\b(offers?|discounts?|deals?|sales?|promo\w*|coupons?|vouchers?|free|bonus\w*|earn\b|up to|limited|win|prizes?|rewards?|shop now|download|invite)\b|%/i,
+    th: /ส่วนลด|โปรโมชั่น|คูปอง|ฟรี|โบนัส|ข้อเสนอ|รางวัล|ชวนเพื่อน|ช้อปเลย|ดาวน์โหลด|%/,
+    vi: /giảm giá|khuyến mãi|ưu đãi|mã giảm|miễn phí|thưởng|quà tặng|mời bạn bè|mua sắm ngay|tải|%/i,
+  };
+
+  it('no promotion > given a promotional sentence in each language > then the word lists do match it (the guard below is not vacuous)', () => {
+    expect(PROMOTIONAL.en.test('Get 10% off your next purchase today')).toBe(
+      true,
+    );
+    expect(PROMOTIONAL.en.test('Earn a free bonus with this offer')).toBe(true);
+    expect(PROMOTIONAL.th.test('รับส่วนลดและโปรโมชั่นพิเศษ')).toBe(true);
+    expect(PROMOTIONAL.th.test('ฟรี โบนัส ทุกวัน')).toBe(true);
+    expect(PROMOTIONAL.vi.test('Nhận ưu đãi giảm giá hôm nay')).toBe(true);
+    expect(PROMOTIONAL.vi.test('Miễn phí quà tặng')).toBe(true);
+  });
+
+  it.each(USER_LOCALES)(
+    'no promotion > given %s > then there is no offer, link, amount or call to buy anywhere in it',
+    (locale) => {
+      const rendered = renderNotificationCopy(
+        'account.welcome',
+        // Every slot a caller could fill: the welcome must ignore all of them.
+        FULL_VARS,
+        locale,
+      );
+      const everything = [
+        rendered.subject,
+        ...rendered.lines,
+        rendered.finePrint ?? '',
+        rendered.text,
+      ].join('\n');
+
+      expect(everything).not.toMatch(PROMOTIONAL[locale]);
+      expect(everything).not.toMatch(/https?:|www\.|\.com\b|\.co\b/i);
+      // No amount, merchant or reference from the vars leaks into it.
+      expect(everything).not.toContain(FULL_VARS.amount);
+      expect(everything).not.toContain(FULL_VARS.merchant);
+      expect(everything).not.toContain(FULL_VARS.reference);
+    },
+  );
+
+  it.each(USER_LOCALES)(
+    'fine print > given %s > then the plain text ends with the welcome fine print and never claims notifications are on',
+    (locale) => {
+      const rendered = renderNotificationCopy('account.welcome', {}, locale);
+
+      expect(rendered.text.endsWith(WELCOME[locale].finePrint)).toBe(true);
+      // The shared sign-off says email notifications are switched on. The
+      // welcome is sent whether or not they are, so it must not say so.
+      expect(rendered.text).not.toContain(SHARED_SIGN_OFF[locale]);
+      expect(rendered.finePrint).not.toMatch(
+        /notifications? (are|is) (switched )?on|เปิดการแจ้งเตือน|đang được bật/i,
+      );
+      // And it is the plain text only: push has no room for it.
+      expect(rendered.push.body).not.toContain(WELCOME[locale].finePrint);
+    },
+  );
+
+  it.each(USER_LOCALES)(
+    'fine print > given %s > then every other event still ends with the shared opt-out line and has no fine print of its own',
+    (locale) => {
+      for (const key of NOTIFICATION_EVENT_KEYS) {
+        if (key === 'account.welcome') continue;
+        const rendered = renderNotificationCopy(key, FULL_VARS, locale);
+        expect(rendered.finePrint).toBeUndefined();
+        expect(rendered.text).toContain(SHARED_SIGN_OFF[locale]);
+      }
+    },
+  );
+
+  it('fallback > given a language with no translation > then the whole welcome, fine print included, is English', () => {
+    const rendered = renderNotificationCopy('account.welcome', {}, 'fr');
+
+    expect(rendered.locale).toBe('en');
+    expect(rendered.subject).toBe(WELCOME.en.subject);
+    expect(rendered.finePrint).toBe(WELCOME.en.finePrint);
+    expect(rendered.text.endsWith(WELCOME.en.finePrint)).toBe(true);
+  });
+
+  it('given a translation without its own fine print > then English wording is used whole, never a Thai body over an English fine print', () => {
+    // Whole-message fallback: the fine print follows the entry that rendered.
+    const original = NOTIFICATION_COPY_CATALOG.th['account.welcome'];
+    try {
+      (NOTIFICATION_COPY_CATALOG.th as Record<string, unknown>)[
+        'account.welcome'
+      ] = { subject: () => '', lines: () => [] };
+      const rendered = renderNotificationCopy('account.welcome', {}, 'th');
+      expect(rendered.locale).toBe('en');
+      expect(rendered.lines).toEqual(WELCOME.en.lines);
+      expect(rendered.finePrint).toBe(WELCOME.en.finePrint);
+    } finally {
+      (NOTIFICATION_COPY_CATALOG.th as Record<string, unknown>)[
+        'account.welcome'
+      ] = original;
+    }
+  });
+});
+
+/** The shared fine print each locale appends to the plain text (first line). */
+const SHARED_SIGN_OFF = {
+  en: 'You are receiving this because email notifications are switched on for your GoGoCash account.',
+  th: 'คุณได้รับอีเมลนี้เพราะเปิดการแจ้งเตือนทางอีเมลไว้สำหรับบัญชี GoGoCash ของคุณ',
+  vi: 'Bạn nhận được email này vì thông báo qua email đang được bật cho tài khoản GoGoCash của bạn.',
+} as const;

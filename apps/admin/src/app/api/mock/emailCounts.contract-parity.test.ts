@@ -44,6 +44,7 @@ const SERVICE =
 const CONTROLLER =
   "apps/api/src/notification-campaign/admin-email-counts.controller.ts";
 const CONTRACT = "packages/contracts/src/admin-v2-email-counts.ts";
+const EVENT_CATALOG = "apps/api/src/notification/notification-event.catalog.ts";
 
 function apiOpsKeys(): string[] {
   const block = source(OPS_CATALOG).match(
@@ -145,6 +146,24 @@ describe("email counts mock matches the API (#5723 slice 2.3)", () => {
     ).toEqual(events.map((e) => `${e.key}:${e.channels.join(",")}`));
   });
 
+  it("gives no in_app row to exactly the messages the API's catalog marks inApp: false (#5726 slice 5.6)", () => {
+    // Read from the API's own source, so the mock cannot drift from it: a
+    // message with no Activity row has no in_app row in the counts either.
+    const apiWithoutRow = [
+      ...source(EVENT_CATALOG).matchAll(
+        /'([a-z_.]+)': \{\s*key: '[^']+',[^}]*?\binApp: false/g,
+      ),
+    ].map((match) => match[1]);
+    expect(apiWithoutRow).toEqual(["account.welcome"]);
+    expect(
+      MOCK_EMAIL_COUNT_MESSAGES.filter((m) => m.inApp === false).map(
+        (m) => m.key,
+      ),
+    ).toEqual(apiWithoutRow);
+    const rows = ok().rows.filter((r) => r.event_key === "account.welcome");
+    expect(rows.map((r) => r.channel)).toEqual(["email"]);
+  });
+
   it("answers the API's shape: every message on its channels then in_app, then every ops kind by email", () => {
     const body = ok();
     // #5813: the API's counter is set up, so the skip fields ride along.
@@ -164,7 +183,9 @@ describe("email counts mock matches the API (#5723 slice 2.3)", () => {
       body.rows.map((r) => `${r.ledger}:${r.event_key}:${r.channel}`),
     ).toEqual([
       ...MOCK_EMAIL_COUNT_MESSAGES.flatMap((m) =>
-        [...m.channels, "in_app"].map((c) => `member:${m.key}:${c}`),
+        [...m.channels, ...(m.inApp === false ? [] : ["in_app"])].map(
+          (c) => `member:${m.key}:${c}`,
+        ),
       ),
       ...MOCK_OPS_ALERT_KEYS.map((key) => `ops:${key}:email`),
     ]);

@@ -378,6 +378,7 @@ function seedClaims(): AdminV2MissingOrderClaim[] {
     notes: [],
     resolutionNote: null,
     rejectionReason: null,
+    rejectionReasonType: null,
     resolvedAt: null,
     schemaVersion: 2,
     partnerTracking: null,

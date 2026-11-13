@@ -7,7 +7,8 @@
  *   GET /admin/emails/counts   key email-counts
  *
  * Rows as the API sends them: every catalog message on each channel the
- * catalog gives it, then `in_app`, in catalog order; then every ops alert
+ * catalog gives it, then `in_app` (except a message with no Activity row, the
+ * welcome), in catalog order; then every ops alert
  * kind on email; zeros included. The parity test pins the messages and their
  * channels to the catalog mock and the ops kinds to the API's list. Sent
  * times are a few hours to days before the request, inside the window.
@@ -87,6 +88,7 @@ const DAY_MS = 24 * HOUR_MS;
 const SKIPS_COUNTED_DAYS_AGO = 12;
 
 /** The catalog's messages and channels, in its order (pinned to the catalog mock). */
+const EMAIL_ONLY: readonly AdminV2EmailCountChannel[] = ["email"];
 const EMAIL_AND_LINE: readonly AdminV2EmailCountChannel[] = ["email", "line"];
 const EMAIL_PUSH_AND_LINE: readonly AdminV2EmailCountChannel[] = [
   "email",
@@ -96,6 +98,8 @@ const EMAIL_PUSH_AND_LINE: readonly AdminV2EmailCountChannel[] = [
 export const MOCK_EMAIL_COUNT_MESSAGES: readonly {
   key: string;
   channels: readonly AdminV2EmailCountChannel[];
+  /** `false` = the message writes no Activity row, so it has no `in_app` row (the API's `inApp: false`). */
+  inApp?: false;
 }[] = [
   { key: "cashback.tracked", channels: EMAIL_AND_LINE },
   { key: "cashback.confirmed", channels: EMAIL_PUSH_AND_LINE },
@@ -114,6 +118,8 @@ export const MOCK_EMAIL_COUNT_MESSAGES: readonly {
   { key: "referral.bonus_restored", channels: EMAIL_PUSH_AND_LINE },
   { key: "security.email_changed", channels: EMAIL_AND_LINE },
   { key: "security.new_sign_in", channels: EMAIL_AND_LINE },
+  // #5726 slice 5.6: the welcome, an email only with no Activity row.
+  { key: "account.welcome", channels: EMAIL_ONLY, inApp: false },
 ];
 
 /** The API's `OPS_ALERT_EVENT_KEYS`, in its order (the parity test pins it). */
@@ -237,6 +243,7 @@ const TALLIES: Readonly<Record<string, Tally>> = {
     skipped: [{ reason: "opted_out", count: 51 }],
   },
   "member:security.new_sign_in:in_app": { sent: 16, lastSentHoursAgo: 30 },
+  "member:account.welcome:email": { sent: 9, lastSentHoursAgo: 3 },
   "ops:ops.withdrawal.requested:email": {
     sent: 48,
     failed: [{ kind: "provider_error", count: 1 }],
@@ -336,7 +343,10 @@ export function mockEmailCounts(
     },
     rows: [
       ...MOCK_EMAIL_COUNT_MESSAGES.flatMap((message) =>
-        [...message.channels, "in_app" as const].map((channel) =>
+        [
+          ...message.channels,
+          ...(message.inApp === false ? [] : (["in_app"] as const)),
+        ].map((channel) =>
           row("member", message.key, channel, now, empty, skipsRecorded),
         ),
       ),

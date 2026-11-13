@@ -1,0 +1,5 @@
+# Two checks that guard one condition hide each other from a test: hand the bad input to one call only
+
+- Lesson: When two code paths both reject the same bad input (a per-batch read and a last look before the write, each throwing on an unreadable entry), a test that returns the bad input on every call passes even if either check is deleted. Use a stub that counts calls and returns the bad input on exactly one of them, then assert the run stops and nothing was written. Prove it by disabling each check alone and watching a test go red.
+- Why: In #2229 the mutants "junk in the per-batch link read no longer stops the run" and "junk in the last look no longer stops the run" both survived 208 green tests, because the one junk test fed every call and the other check covered for the removed one. Two call-counting tests killed both. The same run also showed that a test input can be hidden by a sibling rule: a "name too long" case used hex digits, so the hex rule masked it and the length bound was never exercised. Pick input that only the rule under test can catch.
+- Source: #2229 (`minimise-usermycashbacks.spec.ts`)

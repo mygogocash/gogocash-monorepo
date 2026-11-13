@@ -1752,6 +1752,17 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     "มีการเข้าสู่ระบบบัญชี GoGoCash ของคุณ",
     "Có phiên đăng nhập mới vào tài khoản GoGoCash của bạn",
   ),
+  // #5726 slice 5.6: one welcome per account, an email only, always sent.
+  message(
+    "account.welcome",
+    "Welcome",
+    "welcome",
+    ["email"],
+    true,
+    "Welcome to GoGoCash",
+    "ยินดีต้อนรับสู่ GoGoCash",
+    "Chào mừng bạn đến với GoGoCash",
+  ),
 ];
 
 /* ---------- #5723 slice 2.2: a message's preview ---------- */

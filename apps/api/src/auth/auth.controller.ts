@@ -69,6 +69,7 @@ import {
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { NotificationService } from 'src/notification/notification.service';
+import { WelcomeEmailService } from 'src/notification/welcome-email.service';
 import { UserService } from 'src/user/user.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
@@ -116,6 +117,12 @@ export class AuthController {
      * records nothing, never fails a sign-in.
      */
     @Optional() private readonly memberSignIns?: MemberSignInService,
+    /**
+     * #5726 slice 5.6: the welcome email, started after an email link that
+     * newly verified the address. Optional like the two above; NotificationModule
+     * always supplies it. A missing service sends no welcome, never fails a link.
+     */
+    @Optional() private readonly welcomeEmail?: WelcomeEmailService,
   ) {}
 
   /**
@@ -767,12 +774,30 @@ export class AuthController {
     if (!body.temp_token) {
       throw new UnauthorizedException('Missing email verification token');
     }
-    return this.auth.linkEmailPassword(
-      body.idToken,
-      id,
-      body.temp_token,
-      body.reauth_proof,
-    );
+    const { email_newly_verified: newlyVerified, ...answer } =
+      await this.auth.linkEmailPassword(
+        body.idToken,
+        id,
+        body.temp_token,
+        body.reauth_proof,
+      );
+    // Started, not awaited: a slow mailer must not hold up the member's link.
+    // Only when THIS link verified the address; the answer below is unchanged.
+    if (newlyVerified === true) void this.welcomeAfterEmailLink(id);
+    return answer;
+  }
+
+  /**
+   * #5726 slice 5.6: the welcome email after an email link that newly verified
+   * the address (behind WELCOME_EMAIL_ENABLED, checked by the service). Never
+   * throws, so the caller may leave it running: the link has already landed.
+   */
+  private async welcomeAfterEmailLink(userId: string): Promise<void> {
+    try {
+      await this.welcomeEmail?.sendAfterEmailVerified(userId);
+    } catch {
+      // Swallowed by design: see the note above.
+    }
   }
 
   // ── Change email (#3664) ───────────────────────────────────────────────────

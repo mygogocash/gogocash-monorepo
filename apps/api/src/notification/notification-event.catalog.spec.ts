@@ -17,6 +17,7 @@ describe('notification event catalog', () => {
     // The catalog is the contract: wiring can lag, the catalogue may not.
     expect([...NOTIFICATION_EVENT_KEYS].sort()).toEqual(
       [
+        'account.welcome',
         'cashback.confirmed',
         'cashback.tracked',
         'referral.bonus_credited',
@@ -144,16 +145,40 @@ describe('notification event catalog', () => {
     }
   });
 
-  it('catalog > lists LINE on every event, and every event is transactional', () => {
+  it('catalog > lists LINE on every event but the welcome, and every other event is money, rewards or security', () => {
     // LINE may carry transactional messages only (policy: no LINE promo). The
-    // catalog holds nothing else, so listing it everywhere is safe; the flag,
-    // the token, a linked account and the member opt-in still gate each send.
+    // catalog holds nothing else, so listing it is safe; the flag, the token,
+    // a linked account and the member opt-in still gate each send. The welcome
+    // (#5726 slice 5.6) is an email only, so it is the one event that does not
+    // list LINE, and its own category keeps it out of the LINE gate as well.
     for (const key of NOTIFICATION_EVENT_KEYS) {
+      if (key === 'account.welcome') continue;
       expect(NOTIFICATION_EVENT_CATALOG[key].channels).toContain('line');
       expect(['money', 'rewards', 'security']).toContain(
         NOTIFICATION_EVENT_CATALOG[key].category,
       );
     }
+  });
+
+  it('catalog > given the welcome (#5726 slice 5.6) > then it is an email only, always sent, with no Activity row', () => {
+    const welcome = NOTIFICATION_EVENT_CATALOG['account.welcome'];
+    expect(welcome.category).toBe('welcome');
+    // No push and no LINE: it is one email, not a message on every channel.
+    expect(welcome.channels).toEqual(['email']);
+    // A new member has no preference row and email_enabled is off by default,
+    // so under the opt-in the welcome would reach almost nobody.
+    expect(welcome.alwaysSend).toBe(true);
+    // The Activity screen lists money and security events; a welcome row would
+    // need a new Activity category in the shared contract and the app.
+    expect(welcome.inApp).toBe(false);
+    expect(welcome.label).toBe('Welcome');
+  });
+
+  it('catalog > given any event but the welcome > then it keeps its Activity row', () => {
+    const withoutRow = NOTIFICATION_EVENT_KEYS.filter(
+      (key) => NOTIFICATION_EVENT_CATALOG[key].inApp === false,
+    );
+    expect(withoutRow).toEqual(['account.welcome']);
   });
 
   it('render > given a withdrawal.paid payload > then subject and bodies interpolate it', () => {

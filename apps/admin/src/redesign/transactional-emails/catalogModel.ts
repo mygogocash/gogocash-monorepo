@@ -7,11 +7,12 @@ import type {
   AdminV2EmailWordLocale,
 } from "@gogocash/contracts";
 
-/** Board groups on page 79. `security` draws as Safety. */
+/** Board groups on page 79. `security` draws as Safety; `welcome` is the welcome email (#5726 slice 5.6). */
 export const CATALOG_GROUPS = [
   { category: "money" as const, title: "Money" },
   { category: "rewards" as const, title: "Rewards" },
   { category: "security" as const, title: "Safety" },
+  { category: "welcome" as const, title: "Welcome" },
 ] as const;
 
 export type CatalogGroupTitle = (typeof CATALOG_GROUPS)[number]["title"];

@@ -1,0 +1,5 @@
+# A spec that reads the field list from the script stays green when the list is wrong: write the decision's list out in the spec
+
+- Lesson: When a script acts on a table of fields (which ones to strip) and a decision changes that table, write the decision's field list out as a literal in the spec and build the fixtures and expectations from the literal, not from the script's exported list. Seed each field per fixture, not on every row, so a row built to have nothing to remove still means that. Then run the spec against the old table first and watch it go red.
+- Why: In #2229 the founder added seven fields to the strip on 13 Nov. The real-Mongo spec seeded three of them on every row and derived "what must be stripped" from the script's own list, so the old spec passed 21 of 21 against the new table: flipping the table alone would have left every check green. With the founder's list written out and each fixture seeded on purpose, the same suite failed 7 of 21 against the old table, and each of the seven fields has a test that fails when only that field is put back.
+- Source: #2229 (`minimise-usermycashbacks.spec.ts`, `minimise-usermycashbacks.mongo.spec.ts`)

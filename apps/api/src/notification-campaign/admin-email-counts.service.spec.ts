@@ -130,6 +130,18 @@ describe('the count plans (#5723 slice 2.3)', () => {
     expect(tracked?.channels).toEqual(['email', 'line', 'in_app']);
   });
 
+  it('lists the welcome on email only: it writes no Activity row, so there is no in_app row to count (#5726 slice 5.6)', () => {
+    const plan = memberCountPlan();
+
+    const welcome = plan.find((entry) => entry.event_key === 'account.welcome');
+    expect(welcome?.channels).toEqual(['email']);
+    // Every other event keeps the Activity row its occurrences write.
+    for (const entry of plan) {
+      if (entry.event_key === 'account.welcome') continue;
+      expect(entry.channels[entry.channels.length - 1]).toBe('in_app');
+    }
+  });
+
   it('lists every ops alert kind once, on email', () => {
     const plan = opsCountPlan();
     expect(plan.map((entry) => entry.event_key)).toEqual([

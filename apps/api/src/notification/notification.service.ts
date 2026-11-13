@@ -14,6 +14,7 @@ import { memberLogRef } from 'src/common/member-log-ref';
 import { User } from 'src/user/schemas/user.schema';
 import {
   NOTIFICATION_ACTIVITY_CHANNEL,
+  isNotificationActivityEventKey,
   normalizeUserLocale,
   resolveNotificationActivityPath,
   type AdminV2EmailSkipChannel,
@@ -362,6 +363,9 @@ export class NotificationService {
   ): Promise<void> {
     const definition = NOTIFICATION_EVENT_CATALOG[input.event];
     if (!definition) return;
+    // #5726 slice 5.6: an event that is not on the Activity screen (the
+    // welcome) writes no row. Absent means it has one.
+    if (definition.inApp === false) return;
 
     const occurrenceId = input.occurrenceId?.trim() ?? '';
     if (!occurrenceId) return;
@@ -460,6 +464,11 @@ export class NotificationService {
 
     const definition = NOTIFICATION_EVENT_CATALOG[input.event];
     if (!definition?.channels.includes('push')) return;
+    // A push opens the page its Activity row opens, so an event with no row
+    // has nowhere to send the tap and no push (the welcome, #5726 slice 5.6,
+    // lists none anyway). Refused here rather than sent with a guessed path.
+    const activityEvent = input.event;
+    if (!isNotificationActivityEventKey(activityEvent)) return;
     // #5813: the skips counted below are consent, rollout, kill-switch and
     // repeat decisions. A push with no occurrence id or a malformed member id
     // is a malformed call, not a skip, and counts nothing; neither does a
@@ -533,7 +542,7 @@ export class NotificationService {
       // the same page, and a new event cannot get one without the other.
       payload: (locale) => ({
         ...renderNotificationCopy(input.event, input.vars ?? {}, locale).push,
-        path: resolveNotificationActivityPath(input.event),
+        path: resolveNotificationActivityPath(activityEvent),
       }),
     });
 
@@ -780,6 +789,10 @@ export class NotificationService {
         // untranslated key falls back to English, and the template chrome must
         // follow the body rather than contradict it.
         locale: rendered.locale,
+        // The event's own fine print, when it has one (the welcome, which is
+        // sent whether or not email notifications are on). Absent keeps the
+        // shared opt-out line.
+        finePrint: rendered.finePrint,
       });
       ({ providerMessageId } = await this.emailService.sendEmail({
         to: recipient,

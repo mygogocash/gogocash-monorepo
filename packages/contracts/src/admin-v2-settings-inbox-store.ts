@@ -684,6 +684,8 @@ export const ADMIN_V2_EMAIL_CATEGORIES = [
   "money",
   "rewards",
   "security",
+  // #5726 slice 5.6: the welcome email, the one that is none of the three.
+  "welcome",
 ] as const;
 export type AdminV2EmailCategory = (typeof ADMIN_V2_EMAIL_CATEGORIES)[number];
 

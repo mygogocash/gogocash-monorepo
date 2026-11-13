@@ -3083,7 +3083,16 @@ export class AuthService {
         'Your session has expired. Sign in again before linking an email.',
       );
     }
-    return { uid: passwordUid, user: userUpdate };
+    return {
+      uid: passwordUid,
+      user: userUpdate,
+      // #5726 slice 5.6: whether THIS link is what verified the address, read
+      // from the account as it was before the write. The controller starts the
+      // welcome email only then, and removes this field from the answer. A
+      // member whose address was verified earlier (Google, an earlier code)
+      // who now adds a password is not welcomed.
+      email_newly_verified: user.email_verified !== true,
+    };
   }
 
   // ─────────────────────────────────────────────────────────────────────────

@@ -161,7 +161,7 @@ export class AdminEmailsService {
   }
 
   /**
-   * #5723 (slice 2.1): every email the API sends, once. The 17 member events
+   * #5723 (slice 2.1): every email the API sends, once. The 18 member events
    * say whether code sends them (`sent_by_code`) and carry English, Thai and
    * Vietnamese sample words; `system_emails` lists the rest; ops alerts are
    * a count, since Alert routing lists them. Built fresh on each call.

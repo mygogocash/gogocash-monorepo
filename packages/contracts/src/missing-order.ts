@@ -15,6 +15,35 @@ export const MISSING_ORDER_STATUSES = [
 export type MissingOrderStatus = (typeof MISSING_ORDER_STATUSES)[number];
 
 /**
+ * Why a partner rejected a member's claim, in the reasons the owner worded
+ * (13 Nov 2026). The member's words live in the app catalogue. The API keeps
+ * its own copy (`apps/api/src/offer/missing-order-rejection-reason.ts`); a
+ * parity spec keeps the two identical.
+ */
+export const MISSING_ORDER_REJECTION_REASONS = [
+  "no_matching_click",
+  "cancelled_or_returned",
+  "terms_not_met",
+  "cannot_track",
+  "campaign_stopped",
+  "wrong_details",
+  "past_window",
+  "already_tracked",
+] as const;
+
+export type MissingOrderRejectionReason =
+  (typeof MISSING_ORDER_REJECTION_REASONS)[number];
+
+export function isMissingOrderRejectionReason(
+  value: unknown,
+): value is MissingOrderRejectionReason {
+  return (
+    typeof value === "string" &&
+    (MISSING_ORDER_REJECTION_REASONS as readonly string[]).includes(value)
+  );
+}
+
+/**
  * One selectable brand in the Missing Conversions claim form (#1093).
  *
  * The claim form must offer EVERY brand, live or not: a user files a claim for a
@@ -226,6 +255,8 @@ export interface MissingOrderClaim {
   resolutionNote: string | null;
   rejectionReason: string | null;
   resolvedAt: string | null;
+  /** Customer read: why the partner rejected the claim (owner wording, 13 Nov 2026). */
+  rejectionReasonType?: MissingOrderRejectionReason | null;
   schemaVersion: number;
   /** Admin only: which partner and programme the purchase went through. */
   partnerTracking?: MissingOrderPartnerTracking | null;

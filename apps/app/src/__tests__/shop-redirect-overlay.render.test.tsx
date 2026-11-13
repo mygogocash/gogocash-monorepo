@@ -20,7 +20,11 @@ function renderOverlay(
   );
 }
 
-describe("ShopRedirectOverlay failed mint disclosure (#1082)", () => {
+const NOT_WORKING_A11Y = "Shopee tracking isn't working";
+const TEMPORARY_LINE =
+  "Cashback tracking is temporarily unavailable for this shop. Please try again shortly.";
+
+describe("ShopRedirectOverlay while the link is being made (#1082)", () => {
   it("ShopRedirectOverlay > given mint still in progress > then shows the keep-open copy and no cashback bypass", () => {
     renderOverlay({ failed: false });
 
@@ -33,172 +37,41 @@ describe("ShopRedirectOverlay failed mint disclosure (#1082)", () => {
     expect(screen.queryByText("Continue without cashback")).toBeNull();
     expect(screen.queryByText("Stay on GoGoCash")).toBeNull();
   });
-
-  it("ShopRedirectOverlay > given mint failed > then offers no untracked cashback bypass", () => {
-    const onCancel = vi.fn();
-
-    renderOverlay({
-      failed: true,
-      onCancel,
-    });
-
-    expect(
-      screen.getByLabelText("Cashback tracking unavailable for Shopee"),
-    ).toBeTruthy();
-    expect(screen.getByText("Cashback tracking unavailable")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
-      ),
-    ).toBeTruthy();
-
-    fireEvent.click(screen.getByText("Stay on GoGoCash"));
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Continue without cashback")).toBeNull();
-    expect(screen.queryByText("Search on Google")).toBeNull();
-  });
-
-  it("ShopRedirectOverlay > given no safe continue URL > then only offers Stay on GoGoCash", () => {
-    renderOverlay({
-      failed: true,
-      onCancel: vi.fn(),
-    });
-
-    expect(screen.getByText("Stay on GoGoCash")).toBeTruthy();
-    expect(screen.queryByText("Continue without cashback")).toBeNull();
-    expect(screen.queryByText("Search on Google")).toBeNull();
-  });
-});
-
-const TIMEOUT_COPY = /did not activate in time/i;
-const PROVIDER_COPY = /temporarily unavailable for this shop/i;
-const UNRECOVERABLE_COPY = /could not be activated/i;
-
-describe("ShopRedirectOverlay failure copy is keyed on the failure, not the callback", () => {
-  it("says 'did not activate in time' only for a transient failure", () => {
-    renderOverlay({
-      failed: true,
-      failureKind: "transient",
-      onRetry: () => {},
-    });
-
-    expect(screen.getByText(TIMEOUT_COPY)).toBeTruthy();
-    expect(screen.queryByText(PROVIDER_COPY)).toBeNull();
-  });
-
-  it("names a provider outage as temporary, and still offers a retry", () => {
-    renderOverlay({
-      failed: true,
-      failureKind: "provider",
-      onRetry: () => {},
-    });
-
-    expect(screen.getByText(PROVIDER_COPY)).toBeTruthy();
-    expect(screen.queryByText(TIMEOUT_COPY)).toBeNull();
-    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
-  });
-
-  /*
-   * The defect. Previously the copy came from `onRetry ? ... : ...`, so an
-   * unrecoverable failure that had been misclassified as retryable told the
-   * member "trying again usually works" above a button that could not work.
-   * The copy must follow the failure even if a caller passes onRetry.
-   */
-  it("never promises a retry works for an unrecoverable failure, even if onRetry is passed", () => {
-    renderOverlay({
-      failed: true,
-      failureKind: "unrecoverable",
-      onRetry: () => {},
-    });
-
-    expect(screen.getByText(UNRECOVERABLE_COPY)).toBeTruthy();
-    expect(screen.queryByText(TIMEOUT_COPY)).toBeNull();
-    expect(screen.queryByText(PROVIDER_COPY)).toBeNull();
-  });
-
-  it("defaults to the unrecoverable copy when no kind is supplied", () => {
-    renderOverlay({ failed: true });
-
-    expect(screen.getByText(UNRECOVERABLE_COPY)).toBeTruthy();
-  });
 });
 
 /*
- * #1398. A 428 `TERMS_REACCEPTANCE_REQUIRED` used to classify as
- * `unrecoverable`, so the wall read "Stay on GoGoCash and try again later" —
- * false for a gate the member clears themselves by accepting the Terms, and a
- * dead end for anyone who had already dismissed the non-blocking reminder.
- *
- * The consent kind exists to carry a different sentence and a third button. It
- * must NOT bring back the retry: #1359's verdict is that retrying a 428
- * reproduces it exactly.
+ * Owner decision, 13 Nov 2026: a failed link never opens the shop, and every
+ * failure shows one screen — "การติดตามของ [brand] ไม่ทำงาน", the temporary
+ * line, and a single "กลับ" button. No Try again, no Review Terms: GoGoCash
+ * Terms changes are announced by popup or notification instead.
  */
-describe("ShopRedirectOverlay consent gate (#1398)", () => {
-  const CONSENT_COPY = /updated Terms of Service/;
-  const GIVE_UP_COPY = /try again later/i;
+describe("ShopRedirectOverlay failed link (owner wording, 13 Nov 2026)", () => {
+  it("ShopRedirectOverlay > given the link failed > then names the shop's tracking as not working", () => {
+    renderOverlay({ failed: true, onCancel: vi.fn() });
 
-  it("names the Terms as the cause and offers a way to review them, not a retry", () => {
-    const onReviewTerms = vi.fn();
+    expect(screen.getByLabelText(NOT_WORKING_A11Y)).toBeTruthy();
+    expect(screen.getByText(TEMPORARY_LINE)).toBeTruthy();
+  });
 
-    renderOverlay({
-      failed: true,
-      failureKind: "consent",
-      onCancel: vi.fn(),
-      onReviewTerms,
-    });
+  it("ShopRedirectOverlay > given the link failed > then Go back is the only button and it returns to GoGoCash", () => {
+    const onCancel = vi.fn();
+    renderOverlay({ failed: true, onCancel });
 
-    expect(screen.queryByText(GIVE_UP_COPY)).toBeNull();
-    expect(screen.getByText(CONSENT_COPY)).toBeTruthy();
-    expect(screen.getByText("Accept the updated Terms")).toBeTruthy();
-    expect(
-      screen.getByLabelText("Accept the updated Terms to shop Shopee"),
-    ).toBeTruthy();
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
 
-    const cta = screen.getByRole("button", { name: /review terms now/i });
-    expect(cta).toBeTruthy();
+  it("ShopRedirectOverlay > given the link failed > then offers no way into the shop without our link", () => {
+    renderOverlay({ failed: true, onCancel: vi.fn() });
+
+    expect(screen.queryByText("Continue without cashback")).toBeNull();
+    expect(screen.queryByText("Search on Google")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-
-    fireEvent.click(cta);
-    expect(onReviewTerms).toHaveBeenCalledTimes(1);
-    // The member must still be able to walk away without forfeiting anything.
-    expect(screen.getByText("Stay on GoGoCash")).toBeTruthy();
-  });
-
-  // Same decoupling #1251 pinned for the other kinds: the sentence follows the
-  // failure, never which callbacks a caller happened to pass.
-  it("keeps the consent copy even if a caller also passes onRetry", () => {
-    renderOverlay({
-      failed: true,
-      failureKind: "consent",
-      onRetry: vi.fn(),
-      onReviewTerms: vi.fn(),
-    });
-
-    expect(screen.getByText(CONSENT_COPY)).toBeTruthy();
-    expect(screen.queryByText(TIMEOUT_COPY)).toBeNull();
-    expect(screen.queryByText(PROVIDER_COPY)).toBeNull();
-    expect(screen.queryByText(UNRECOVERABLE_COPY)).toBeNull();
     expect(
-      screen.getByRole("button", { name: /review terms now/i }),
-    ).toBeTruthy();
-  });
-
-  // The callback alone must not conjure the CTA: a screen that passes it on
-  // every mount would otherwise offer "Review Terms now" for a 503.
-  it("shows no consent CTA for a failure that is not a consent gate", () => {
-    renderOverlay({
-      failed: true,
-      failureKind: "unrecoverable",
-      onReviewTerms: vi.fn(),
-    });
-
-    expect(
-      screen.queryByRole("button", { name: /review terms now/i }),
+      screen.queryByRole("button", { name: "Review Terms now" }),
     ).toBeNull();
-    expect(screen.getByText(UNRECOVERABLE_COPY)).toBeTruthy();
-    expect(
-      screen.getByLabelText("Cashback tracking unavailable for Shopee"),
-    ).toBeTruthy();
   });
 });
 
@@ -231,10 +104,9 @@ describe("ShopRedirectOverlay pending escape (#1405)", () => {
     expect(onCancelPending).toHaveBeenCalledTimes(1);
   });
 
-  it("does not add a second escape to an existing failure wall", async () => {
+  it("does not add a second button to a failure screen", async () => {
     renderOverlay({
       failed: true,
-      failureKind: "unrecoverable",
       onCancel: vi.fn(),
       onCancelPending: vi.fn(),
       pendingEscapeAfterMs: 10,
@@ -242,63 +114,7 @@ describe("ShopRedirectOverlay pending escape (#1405)", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 30));
 
-    expect(
-      screen.getAllByRole("button", { name: "Stay on GoGoCash" }),
-    ).toHaveLength(1);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
   });
-});
-
-/*
- * #5242: after the automatic retry the wall can say "The cashback
- * link did not open. Try again, or go back." That sentence promises a Try
- * again button, so like every sentence here it follows the failure kind: only
- * a kind a retry can help gets it. Every other wall keeps its own disclosure
- * and "Stay on GoGoCash".
- */
-describe("ShopRedirectOverlay after the automatic retry (#5242)", () => {
-  const EXHAUSTED_COPY =
-    "The cashback link did not open. Try again, or go back.";
-
-  it.each(["transient", "provider"] as const)(
-    "a %s failure says the link did not open and offers Try again or Go back",
-    (failureKind) => {
-      renderOverlay({
-        failed: true,
-        failureKind,
-        onCancel: vi.fn(),
-        onRetry: vi.fn(),
-        retryExhausted: true,
-      });
-
-      expect(screen.getByText(EXHAUSTED_COPY)).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
-      expect(screen.queryByText("Stay on GoGoCash")).toBeNull();
-    },
-  );
-
-  it.each([
-    ["unrecoverable", UNRECOVERABLE_COPY],
-    ["quota", /cashback-link budget for new shops is used up/],
-    ["consent", /updated Terms of Service/],
-  ] as const)(
-    "a %s failure keeps its own disclosure and Stay on GoGoCash",
-    (failureKind, disclosure) => {
-      renderOverlay({
-        failed: true,
-        failureKind,
-        onCancel: vi.fn(),
-        onReviewTerms: vi.fn(),
-        retryExhausted: true,
-      });
-
-      expect(screen.getByText(disclosure)).toBeTruthy();
-      expect(screen.queryByText(EXHAUSTED_COPY)).toBeNull();
-      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Go back" })).toBeNull();
-      expect(
-        screen.getByRole("button", { name: "Stay on GoGoCash" }),
-      ).toBeTruthy();
-    },
-  );
 });

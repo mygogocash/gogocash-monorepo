@@ -34,6 +34,14 @@ const appleSignInEntitlementEnabled = true;
 const workspaceRoot =
   process.env.GITHUB_WORKSPACE || process.cwd().replace(/\/apps\/app$/, "");
 
+// Build-time switch for the web export (#4020). Only the exact value "static"
+// turns on Expo Router static rendering: an HTML file per route through
+// app/+html.tsx. Unset (production today) or any other value keeps the
+// single-page export and leaves this config exactly as it was, so that build's
+// output stays byte for byte the same. package.json export:web makes the same
+// comparison to pick its post-export step.
+const staticWebOutput = process.env.EXPO_WEB_OUTPUT === "static";
+
 // Native Firebase (phone OTP via @react-native-firebase/auth) needs the
 // platform config files at prebuild. They come from an EAS file secret
 // (GOOGLE_SERVICES_JSON / GOOGLE_SERVICE_INFO_PLIST) or, outside production,
@@ -511,6 +519,8 @@ const mobileExpoConfig = ({ config }) => ({
   },
   web: {
     bundler: "metro",
+    // No key at all unless the export is static (see staticWebOutput).
+    ...(staticWebOutput ? { output: "static" } : {}),
     // Fallback only: Expo skips generating a favicon when public/favicon.ico
     // exists (that committed file is the canonical tab icon for every device).
     favicon: "./assets/nav/logo.png",
@@ -602,7 +612,10 @@ const mobileExpoConfig = ({ config }) => ({
     // native module; the plugin is what writes iOS remote-notification support
     // into the IPA. Background silent pushes stay off (default).
     "expo-notifications",
-    "expo-router",
+    // Static output only: without `sitemap: false` the generated /_sitemap
+    // route exports as a crawlable _sitemap.html. The single-page build keeps
+    // the plain entry, so its config and bundle are unchanged.
+    staticWebOutput ? ["expo-router", { sitemap: false }] : "expo-router",
     // iOS Live Activity (click-out session card) and the GoGoCash Wallet
     // home-screen widget. Generates the ExpoWidgetsTarget app-extension at
     // prebuild; a Live Activity's UI cannot live in an Expo local module, which
