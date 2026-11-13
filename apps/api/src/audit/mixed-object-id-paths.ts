@@ -466,27 +466,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     collection: 'saved_items',
   },
   {
-    file: 'sponsor/schemas/attribution-event.schema.ts',
-    declaredAt: 'AttributionEvent.link_id',
-    schema: 'AttributionEventSchema',
-    path: 'link_id',
-    collection: 'attribution_events',
-  },
-  {
-    file: 'sponsor/schemas/attribution-event.schema.ts',
-    declaredAt: 'AttributionEvent.mission_id',
-    schema: 'AttributionEventSchema',
-    path: 'mission_id',
-    collection: 'attribution_events',
-  },
-  {
-    file: 'sponsor/schemas/attribution-event.schema.ts',
-    declaredAt: 'AttributionEvent.sponsor_campaign_id',
-    schema: 'AttributionEventSchema',
-    path: 'sponsor_campaign_id',
-    collection: 'attribution_events',
-  },
-  {
     file: 'sponsor/schemas/sponsor-campaign.schema.ts',
     declaredAt: 'SponsorCampaign.account_id',
     schema: 'SponsorCampaignSchema',
