@@ -1,0 +1,879 @@
+/**
+ * #2229 decision 1 (founder, 13 Nov 2026): replace `usermycashbacks.buyerId` and
+ * `conversions.aff_sub1` with one keyed hash, applied the same way to both, so
+ * the reward join keeps working. For a MyCashBack buyer both hold `tmn.` plus the
+ * member's phone. The hash (mycashback-buyer-id-hash.ts) keeps the prefix and is
+ * written as 32 digits, so everything that reads the shape still does.
+ *
+ * DRY RUN IS THE DEFAULT and prints counts only: no id, no phone, no hash, no
+ * key. A dry run needs no key. This script does not run itself against anything;
+ * running it is the founder's go, after a backup.
+ *
+ * HOW IT KEEPS THE JOIN WHOLE
+ *  - A buyer that has conversions is rewritten together with them in ONE
+ *    transaction, so no reader ever sees the row hashed and its conversions not
+ *    (or the other way round).
+ *  - A row with no conversion needs no such care and goes in batches.
+ *  - The hash of an id is the same in both collections, and a hashed id is never
+ *    hashed again, so a stopped run is finished by running it again.
+ *  - Before and after, the run counts the join the way the reward reconciler
+ *    reads it (distinct ids in conversions, and how many have a row), and is not
+ *    ok when it got worse: a match lost, or a new id left behind. A run that
+ *    repairs a half-done buyer may merge a plain id with its hash, so the counts
+ *    need not be equal.
+ *
+ * WHAT IT REFUSES TO WRITE OVER (nothing is written; the dry run reports the same)
+ *  - ids that look like phone ids in another spelling (padded, upper case): some
+ *    reader treats them as phones, so a person decides what they are;
+ *  - a plain conversion created or updated in the last `--quiet-days` days (35):
+ *    `aff_sub1` is write-once in the partner ingest, so a re-pull that still
+ *    carries the plain value against a hashed stored one is parked as
+ *    `immutable_attribution_conflict`, with the plain id in the quarantine row;
+ *  - a target that is not a replica set, or has no unique index on buyerId.
+ */
+import mongoose from 'mongoose';
+import { describeMongoTarget } from './read-only-audit-cli';
+import {
+  MinimiseUsageError,
+  UnsafeStateError,
+  assertApplyAllowed,
+  effectiveDatabase,
+  linkKey,
+  parseMinimiseOptions,
+} from './minimise-usermycashbacks';
+import type {
+  CliConnection,
+  CliDeps,
+  MinimiseOptions,
+} from './minimise-usermycashbacks';
+import {
+  HASHED_BUYER_ID_REGEX,
+  HASH_KEY_ENV,
+  HashInputError,
+  HashKeyError,
+  LOOK_ALIKE_BUYER_ID_REGEX,
+  OTHER_PREFIX_BUYER_ID_REGEX,
+  PLAIN_BUYER_ID_REGEX,
+  classifyBuyerId,
+  hashBuyerId,
+  parseHashKey,
+} from './mycashback-buyer-id-hash';
+
+export type HashOptions = MinimiseOptions & {
+  /** A plain conversion touched this recently blocks an apply. 0 to 365. */
+  quietDays: number;
+};
+
+const DAY_MS = 86_400_000;
+const DEFAULT_QUIET_DAYS = 35;
+const MAX_QUIET_DAYS = 365;
+
+/**
+ * The Minimise script's flags, plus `--quiet-days`. The rest of the line is
+ * parsed by the Minimise parser, so every refusal there (unknown flag, repeated
+ * flag, a value out of range, `--dry-run` beating `--apply`) is the same here.
+ */
+export function parseHashOptions(argv: readonly string[]): HashOptions {
+  let quietDays = DEFAULT_QUIET_DAYS;
+  let seen = false;
+  const rest: string[] = [];
+  for (const arg of argv) {
+    const match = /^--quiet-days(?:=(.*))?$/.exec(arg);
+    if (!match) {
+      rest.push(arg);
+      continue;
+    }
+    if (seen) {
+      throw new MinimiseUsageError('--quiet-days was given more than once');
+    }
+    seen = true;
+    const value = match[1];
+    if (value === undefined || value === '') {
+      throw new MinimiseUsageError(
+        `--quiet-days needs a value: --quiet-days=<0-${MAX_QUIET_DAYS}>`,
+      );
+    }
+    const parsed = /^\d+$/.test(value) ? Number(value) : NaN;
+    if (!Number.isSafeInteger(parsed) || parsed > MAX_QUIET_DAYS) {
+      throw new MinimiseUsageError(
+        `--quiet-days must be a whole number from 0 to ${MAX_QUIET_DAYS}`,
+      );
+    }
+    quietDays = parsed;
+  }
+  return { ...parseMinimiseOptions(rest), quietDays };
+}
+
+export type Census = {
+  usermycashbacks: {
+    scanned: number;
+    plain: number;
+    hashed: number;
+    other_prefix: number;
+    look_alike: number;
+    other: number;
+  };
+  conversions: {
+    plain_rows: number;
+    plain_values: number;
+    hashed_rows: number;
+    look_alike_rows: number;
+    /** Plain rows created, updated or converted inside the quiet window. */
+    plain_rows_recent: number;
+    /**
+     * Conversions whose `raw` payload also holds a plain id, under `aff_sub1` or
+     * `aff_sub`: a postback stores its whole query there. Counted and left alone:
+     * nothing reads them back, but rewriting an audit payload is the founder's call.
+     */
+    raw_aff_sub1_plain_rows: number;
+    raw_aff_sub_plain_rows: number;
+    /** The newest of those dates over all plain rows, as a UTC day: never a time or an id. */
+    newest_plain_activity: string | null;
+  };
+};
+
+/** The join as the reward reconciler reads it: the distinct ids in conversions, and how many of them name a row. */
+export type JoinCounts = { values: number; matched: number };
+
+export type Preflight = {
+  replica_set: boolean;
+  buyer_id_unique_index: boolean;
+};
+
+export type HashReads = {
+  preflight(): Promise<Preflight>;
+  census(since: Date): Promise<Census>;
+  joinCounts(): Promise<JoinCounts>;
+  /** The distinct plain ids in conversions. Held in memory and never printed. */
+  plainConversionValues(): Promise<string[]>;
+  plainRowBatch(
+    afterId: string | null,
+    limit: number,
+  ): Promise<Array<{ id: string; buyerId: string }>>;
+};
+
+export type HashWrites = {
+  /** ONE transaction: the row named `plain` and every conversion that carries it. */
+  hashBuyer(
+    plain: string,
+    hashed: string,
+  ): Promise<{ rows: number; conversions: number }>;
+  /** One batch of rows with no conversion, each written only while it still holds `plain`. */
+  hashRows(
+    rows: ReadonlyArray<{ id: string; plain: string; hashed: string }>,
+  ): Promise<{ matched: number; modified: number }>;
+};
+
+export type HashReport = {
+  mode: 'dry-run' | 'apply';
+  /** False when the run stopped early (--max-batches or a failure). A rerun continues. */
+  complete: boolean;
+  /** Finished batches: groups of buyers with conversions, then batches of rows. */
+  steps: number;
+  quiet_days: number;
+  preflight: Preflight;
+  before: Census;
+  after: Census | null;
+  join: { before: JoinCounts; after: JoinCounts | null };
+  would_rewrite: {
+    rows: number;
+    conversion_values: number;
+    conversion_rows: number;
+  };
+  rewritten: {
+    rows: number;
+    conversion_rows: number;
+    buyers_in_one_step: number;
+  };
+  /** Rows that changed between being read and being written, so were left. */
+  skipped_changed_rows: number;
+  ok: boolean;
+  problems: string[];
+};
+
+/** What an apply must not start over. A dry run reports the same, as problems. */
+function blockingProblems(
+  preflight: Preflight,
+  census: Census,
+  quietDays: number,
+): string[] {
+  const problems: string[] = [];
+  if (!preflight.replica_set) {
+    problems.push(
+      'The target is not a replica set, so a buyer and its conversions cannot be rewritten in one transaction.',
+    );
+  }
+  if (!preflight.buyer_id_unique_index) {
+    problems.push(
+      'usermycashbacks has no unique index on buyerId, so a clash between two hashed ids could not be caught.',
+    );
+  }
+  const lookRows = census.usermycashbacks.look_alike;
+  const lookConversions = census.conversions.look_alike_rows;
+  if (lookRows + lookConversions > 0) {
+    problems.push(
+      `${lookRows + lookConversions} stored id(s) look like phone ids in another spelling (padded or upper case): ${lookRows} row(s) in usermycashbacks and ${lookConversions} in conversions. A person must decide what they are before anything is rewritten.`,
+    );
+  }
+  if (census.conversions.plain_rows_recent > 0) {
+    problems.push(
+      `${census.conversions.plain_rows_recent} conversion(s) with a plain id were created or updated in the last ${quietDays} days. A partner re-pull of one would be parked as an immutable attribution conflict, with the plain id in the quarantine row.`,
+    );
+  }
+  return problems;
+}
+
+/** The error's name and code name, never its message: a duplicate-key message carries the value. */
+function errorName(error: unknown): string {
+  const e = error as { name?: string; codeName?: string };
+  return typeof e?.codeName === 'string'
+    ? `${e.name ?? 'Error'} ${e.codeName}`
+    : (e?.name ?? 'Error');
+}
+
+export async function runHashMigration(args: {
+  reads: HashReads;
+  writes: HashWrites | null;
+  options: HashOptions;
+  key: Buffer | null;
+  now?: Date;
+  log?: (line: string) => void;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<HashReport> {
+  const { reads, writes, options, key } = args;
+  const now = args.now ?? new Date();
+  const log = args.log ?? (() => undefined);
+  const sleep =
+    args.sleep ?? ((ms: number) => new Promise((done) => setTimeout(done, ms)));
+  if (writes && key === null) {
+    throw new MinimiseUsageError(`Apply needs ${HASH_KEY_ENV}.`);
+  }
+
+  const since = new Date(now.getTime() - options.quietDays * DAY_MS);
+  const preflight = await reads.preflight();
+  const before = await reads.census(since);
+  const joinBefore = await reads.joinCounts();
+  const blocking = blockingProblems(preflight, before, options.quietDays);
+
+  const report: HashReport = {
+    mode: writes ? 'apply' : 'dry-run',
+    complete: true,
+    steps: 0,
+    quiet_days: options.quietDays,
+    preflight,
+    before,
+    after: null,
+    join: { before: joinBefore, after: null },
+    would_rewrite: {
+      rows: before.usermycashbacks.plain,
+      conversion_values: before.conversions.plain_values,
+      conversion_rows: before.conversions.plain_rows,
+    },
+    rewritten: { rows: 0, conversion_rows: 0, buyers_in_one_step: 0 },
+    skipped_changed_rows: 0,
+    ok: true,
+    problems: [],
+  };
+  log(
+    `mode ${report.mode}; ${before.usermycashbacks.scanned} row(s), ${before.usermycashbacks.plain} plain; ${before.conversions.plain_rows} plain conversion(s) for ${before.conversions.plain_values} buyer(s)`,
+  );
+
+  if (!writes || key === null) {
+    report.problems.push(...blocking);
+    report.ok = report.problems.length === 0;
+    log(
+      `done: dry-run, ${report.ok ? 'ok' : `${report.problems.length} problem(s)`}`,
+    );
+    return report;
+  }
+  if (blocking.length > 0) {
+    throw new UnsafeStateError(`${blocking.join(' ')} Nothing was written.`);
+  }
+
+  const stopEarly = (): boolean => {
+    if (options.maxBatches !== null && report.steps >= options.maxBatches) {
+      report.complete = false;
+      return true;
+    }
+    return false;
+  };
+  const hashOf = (plain: string): string => {
+    try {
+      return hashBuyerId(key, plain);
+    } catch (error) {
+      if (error instanceof HashInputError) {
+        throw new UnsafeStateError(
+          'A read returned an id that is not a plain MyCashBack id. Nothing more was written.',
+        );
+      }
+      throw error;
+    }
+  };
+
+  try {
+    // Buyers that have conversions, one transaction each, in groups.
+    const values = (await reads.plainConversionValues()).slice().sort();
+    for (let start = 0; start < values.length; start += options.batchSize) {
+      if (stopEarly()) break;
+      for (const plain of values.slice(start, start + options.batchSize)) {
+        const result = await writes.hashBuyer(plain, hashOf(plain));
+        report.rewritten.rows += result.rows;
+        report.rewritten.conversion_rows += result.conversions;
+        report.rewritten.buyers_in_one_step += 1;
+      }
+      report.steps += 1;
+      log(
+        `buyers with conversions: ${report.rewritten.buyers_in_one_step} of ${values.length} done`,
+      );
+      if (options.sleepMs > 0) await sleep(options.sleepMs);
+    }
+
+    // Rows that have none, in batches, by _id so a skipped row cannot loop.
+    let after: string | null = null;
+    while (report.complete) {
+      if (stopEarly()) break;
+      const page = await reads.plainRowBatch(after, options.batchSize);
+      if (page.length === 0) break;
+      const batch = page.map((row) => {
+        if (classifyBuyerId(row.buyerId) !== 'plain') {
+          throw new UnsafeStateError(
+            'A read returned a row whose id is not a plain MyCashBack id. Nothing more was written.',
+          );
+        }
+        return { id: row.id, plain: row.buyerId, hashed: hashOf(row.buyerId) };
+      });
+      const result = await writes.hashRows(batch);
+      report.rewritten.rows += result.modified;
+      report.skipped_changed_rows += batch.length - result.matched;
+      report.steps += 1;
+      after = page[page.length - 1].id;
+      if (report.steps === 1 || report.steps % 20 === 0) {
+        log(`rows: ${report.rewritten.rows} rewritten so far`);
+      }
+      if (page.length < options.batchSize) break;
+      if (options.sleepMs > 0) await sleep(options.sleepMs);
+    }
+  } catch (error) {
+    // A mistake about WHAT is safe to act on stops the run. Anything else (a
+    // timeout, a dropped connection, a clash) keeps the report of what was done:
+    // every finished step is complete and a buyer is never half done.
+    if (
+      error instanceof UnsafeStateError ||
+      error instanceof MinimiseUsageError
+    ) {
+      throw error;
+    }
+    report.complete = false;
+    report.problems.push(
+      `stopped after ${report.steps} finished step${report.steps === 1 ? '' : 's'} by ${errorName(error)}. If the cause was a timeout or a dropped connection, run again; otherwise fix it first.`,
+    );
+  }
+
+  const attempt = async <T>(
+    what: string,
+    read: () => Promise<T>,
+  ): Promise<T | null> => {
+    try {
+      return await read();
+    } catch (error) {
+      report.problems.push(
+        `${what} could not run (${errorName(error)}); check it with a dry run.`,
+      );
+      return null;
+    }
+  };
+  report.after = await attempt('the final recount', () => reads.census(since));
+  report.join.after = await attempt('the final join count', () =>
+    reads.joinCounts(),
+  );
+
+  if (report.skipped_changed_rows > 0) {
+    report.problems.push(
+      `${report.skipped_changed_rows} row(s) changed between being read and being written and were not hashed; run again to finish them.`,
+    );
+  }
+  if (report.complete && report.after) {
+    const rowsLeft = report.after.usermycashbacks.plain;
+    const conversionsLeft = report.after.conversions.plain_rows;
+    if (rowsLeft + conversionsLeft > 0) {
+      report.problems.push(
+        `${rowsLeft} row(s) and ${conversionsLeft} conversion(s) still hold a plain id after a complete run; run again.`,
+      );
+    }
+  }
+  if (report.join.after) {
+    const was = report.join.before;
+    const is = report.join.after;
+    // A run may merge a plain id with its hash (fewer ids) and may match more
+    // (it repaired a buyer that was half done). It must never lose a match or
+    // leave a new id: that is a join that got worse.
+    if (is.matched < was.matched || is.values > was.values) {
+      report.problems.push(
+        `The reward join is worse after the run (ids in conversions ${was.values} to ${is.values}, with a row ${was.matched} to ${is.matched}). Check it before anything reads it.`,
+      );
+    }
+  }
+  report.ok = report.problems.length === 0;
+  log(
+    `done: apply, ${report.complete ? 'complete' : 'stopped early'}, ${report.rewritten.rows} row(s) and ${report.rewritten.conversion_rows} conversion(s) rewritten, ${report.ok ? 'ok' : `${report.problems.length} problem(s)`}`,
+  );
+  return report;
+}
+
+const ObjectId = mongoose.Types.ObjectId;
+const DEFAULT_MAX_TIME_MS = 120_000;
+const DEFAULT_COMMIT_TIME_MS = 30_000;
+/** Ids per `$in` when the join is counted. */
+const JOIN_CHUNK = 1000;
+
+const PLAIN = { $regex: PLAIN_BUYER_ID_REGEX };
+const HASHED = { $regex: HASHED_BUYER_ID_REGEX };
+/** Every spelling of a phone id: plain, hashed and the look-alikes. */
+const PHONE_SHAPE = { $regex: LOOK_ALIKE_BUYER_ID_REGEX, $options: 'i' };
+
+/** Exactly one key, `buyerId`, unique and not partial: the index that catches a clash. */
+function isBuyerIdUniqueIndex(index: unknown): boolean {
+  const entry = index as {
+    key?: Record<string, unknown>;
+    unique?: unknown;
+    partialFilterExpression?: unknown;
+  };
+  const keys = Object.keys(entry.key ?? {});
+  return (
+    keys.length === 1 &&
+    keys[0] === 'buyerId' &&
+    entry.unique === true &&
+    entry.partialFilterExpression === undefined
+  );
+}
+
+/** The row's own _id: an ObjectId and nothing else, or the run stops. */
+function rowId(value: unknown): string {
+  const key =
+    typeof value === 'object' && value !== null ? linkKey(value) : null;
+  if (key === null) {
+    throw new UnsafeStateError(
+      'A usermycashbacks row has an _id that is not an ObjectId. Nothing more was written.',
+    );
+  }
+  return key;
+}
+
+const onlyText = (values: readonly unknown[]): string[] =>
+  values.filter((value): value is string => typeof value === 'string');
+
+/**
+ * Reads. Counts and the plain ids only; nothing here prints, and `plainRowBatch`
+ * and `plainConversionValues` hand ids to the run, which never prints them. Every
+ * read carries a time limit.
+ */
+export function mongoHashReads(
+  db: mongoose.mongo.Db,
+  maxTimeMS: number = DEFAULT_MAX_TIME_MS,
+): HashReads {
+  const rows = () => db.collection('usermycashbacks');
+  const conversions = () => db.collection('conversions');
+  const options = { maxTimeMS };
+
+  return {
+    async preflight() {
+      const hello = (await db.command({ hello: 1 })) as { setName?: unknown };
+      const indexes = await rows().indexes();
+      return {
+        replica_set: typeof hello.setName === 'string' && hello.setName !== '',
+        buyer_id_unique_index: indexes.some(isBuyerIdUniqueIndex),
+      };
+    },
+
+    async census(since) {
+      // One query at a time: each reads the whole collection, and this runs
+      // against production.
+      const scanned = await rows().countDocuments({}, options);
+      const plain = await rows().countDocuments({ buyerId: PLAIN }, options);
+      const hashed = await rows().countDocuments({ buyerId: HASHED }, options);
+      const otherPrefix = await rows().countDocuments(
+        { buyerId: { $regex: OTHER_PREFIX_BUYER_ID_REGEX } },
+        options,
+      );
+      const phoneShaped = await rows().countDocuments(
+        { buyerId: PHONE_SHAPE },
+        options,
+      );
+      const lookAlike = Math.max(0, phoneShaped - plain - hashed);
+
+      const plainRows = await conversions().countDocuments(
+        { aff_sub1: PLAIN },
+        options,
+      );
+      const hashedRows = await conversions().countDocuments(
+        { aff_sub1: HASHED },
+        options,
+      );
+      const phoneShapedRows = await conversions().countDocuments(
+        { aff_sub1: PHONE_SHAPE },
+        options,
+      );
+      const plainValues = onlyText(
+        await conversions().distinct('aff_sub1', { aff_sub1: PLAIN }, options),
+      );
+      const recent = await conversions().countDocuments(
+        {
+          aff_sub1: PLAIN,
+          $or: [
+            { createdAt: { $gte: since } },
+            { updatedAt: { $gte: since } },
+            { datetime_conversion: { $gte: since } },
+          ],
+        },
+        options,
+      );
+      const rawAffSub1 = await conversions().countDocuments(
+        { 'raw.aff_sub1': PLAIN },
+        options,
+      );
+      const rawAffSub = await conversions().countDocuments(
+        { 'raw.aff_sub': PLAIN },
+        options,
+      );
+      const newest = (await conversions()
+        .aggregate(
+          [
+            { $match: { aff_sub1: PLAIN } },
+            {
+              $group: {
+                _id: null,
+                newest: {
+                  $max: {
+                    $max: ['$createdAt', '$updatedAt', '$datetime_conversion'],
+                  },
+                },
+              },
+            },
+          ],
+          options,
+        )
+        .toArray()) as Array<{ newest?: unknown }>;
+      const newestDate = newest[0]?.newest;
+
+      return {
+        usermycashbacks: {
+          scanned,
+          plain,
+          hashed,
+          other_prefix: otherPrefix,
+          look_alike: lookAlike,
+          other: Math.max(
+            0,
+            scanned - plain - hashed - otherPrefix - lookAlike,
+          ),
+        },
+        conversions: {
+          plain_rows: plainRows,
+          plain_values: plainValues.length,
+          hashed_rows: hashedRows,
+          look_alike_rows: Math.max(
+            0,
+            phoneShapedRows - plainRows - hashedRows,
+          ),
+          plain_rows_recent: recent,
+          raw_aff_sub1_plain_rows: rawAffSub1,
+          raw_aff_sub_plain_rows: rawAffSub,
+          newest_plain_activity:
+            newestDate instanceof Date
+              ? newestDate.toISOString().slice(0, 10)
+              : null,
+        },
+      };
+    },
+
+    async joinCounts() {
+      const values = onlyText(
+        await conversions().distinct(
+          'aff_sub1',
+          { $or: [{ aff_sub1: PLAIN }, { aff_sub1: HASHED }] },
+          options,
+        ),
+      );
+      let matched = 0;
+      for (let start = 0; start < values.length; start += JOIN_CHUNK) {
+        matched += await rows().countDocuments(
+          { buyerId: { $in: values.slice(start, start + JOIN_CHUNK) } },
+          options,
+        );
+      }
+      return { values: values.length, matched };
+    },
+
+    async plainConversionValues() {
+      return onlyText(
+        await conversions().distinct('aff_sub1', { aff_sub1: PLAIN }, options),
+      );
+    },
+
+    async plainRowBatch(afterId, limit) {
+      const found = await rows()
+        .find(
+          {
+            ...(afterId === null
+              ? {}
+              : { _id: { $gt: new ObjectId(afterId) } }),
+            buyerId: PLAIN,
+          },
+          {
+            projection: { _id: 1, buyerId: 1 },
+            sort: { _id: 1 },
+            limit,
+            maxTimeMS,
+          },
+        )
+        .toArray();
+      return found.map((doc) => ({
+        id: rowId(doc._id),
+        buyerId: doc.buyerId as string,
+      }));
+    },
+  };
+}
+
+/**
+ * Writes. Only `$set` of the one id field: nothing here deletes, inserts,
+ * replaces or drops, and no timestamp is touched, because the driver does not
+ * run Mongoose timestamps. Each write names the plain value it replaces, so a
+ * row or conversion that changed since it was read, or was hashed by another run,
+ * simply does not match.
+ */
+export function mongoHashWrites(
+  db: mongoose.mongo.Db,
+  maxCommitTimeMS: number = DEFAULT_COMMIT_TIME_MS,
+): HashWrites {
+  const rows = () => db.collection('usermycashbacks');
+  const conversions = () => db.collection('conversions');
+
+  return {
+    async hashBuyer(plain, hashed) {
+      const session = db.client.startSession();
+      try {
+        let result = { rows: 0, conversions: 0 };
+        await session.withTransaction(
+          async () => {
+            const row = await rows().updateOne(
+              { buyerId: plain },
+              { $set: { buyerId: hashed } },
+              { session },
+            );
+            const converted = await conversions().updateMany(
+              { aff_sub1: plain },
+              { $set: { aff_sub1: hashed } },
+              { session },
+            );
+            // Set on every attempt: the callback may run again after a
+            // transient error, and only the committed attempt is reported.
+            result = {
+              rows: row.modifiedCount,
+              conversions: converted.modifiedCount,
+            };
+          },
+          {
+            readConcern: { level: 'snapshot' },
+            writeConcern: { w: 'majority' },
+            maxCommitTimeMS,
+          },
+        );
+        return result;
+      } finally {
+        await session.endSession();
+      }
+    },
+
+    async hashRows(batch) {
+      const result = await rows().bulkWrite(
+        batch.map((entry) => ({
+          updateOne: {
+            filter: { _id: new ObjectId(entry.id), buyerId: entry.plain },
+            update: { $set: { buyerId: entry.hashed } },
+          },
+        })),
+        { ordered: false },
+      );
+      return { matched: result.matchedCount, modified: result.modifiedCount };
+    },
+  };
+}
+
+/** A dry run is never given a write port: there is nothing to call. */
+export function buildHashPorts(
+  db: mongoose.mongo.Db,
+  options: HashOptions,
+): { reads: HashReads; writes: HashWrites | null } {
+  return {
+    reads: mongoHashReads(db, options.scanTimeoutSec * 1000),
+    writes: options.apply ? mongoHashWrites(db) : null,
+  };
+}
+
+export const HASH_USAGE = `migrate-mycashback-buyer-id-hash (#2229, decision 1)
+
+Replaces usermycashbacks.buyerId and conversions.aff_sub1 for MyCashBack buyers
+("tmn." and a phone) with one keyed hash, applied the same way to both, so the
+reward join keeps working. The hash keeps the prefix and is 32 digits. A dry run
+is the default: it needs no key, prints counts only and changes nothing.
+
+  --dry-run                      the default; it beats --apply when both are given
+  --apply                        write; needs the three confirmations below and the key
+  --database=<name>              the database, when MONGO_URI names none (preview
+                                 runs on "test"); it must match one that is named
+  --confirm-target=<hosts>/<db>  the target exactly as a dry run prints it
+  --confirm-environment=<name>   the Railway environment you are in (production,
+                                 preview): it must equal RAILWAY_ENVIRONMENT_NAME
+  --confirm-backup=<reference>   your reference for the backup taken for this run
+  --quiet-days=<0-365>           refuse while a plain conversion was created or
+                                 updated this many days ago or less (default 35)
+  --batch-size=<1-5000>          buyers per group, then rows per batch (default 1000)
+  --sleep-ms=<0-5000>            pause between batches (default 25)
+  --max-batches=<n>              stop after n batches, for a staged first run
+  --scan-timeout-sec=<60-7200>   time limit for each read over a whole collection;
+                                 default 600
+
+Reads MONGO_URI from the environment. An apply also reads ${HASH_KEY_ENV}:
+at least 32 random bytes as hex digits (for example "openssl rand -hex 32"),
+kept in the secret store and never a flag. Exit codes: 0 ok, 1 failed, 2 usage,
+3 unsafe state, a failed check, or a run that stopped part way (the report says
+which). Take a backup before --apply.`;
+
+const TAG = '[migrate-mycashback-buyer-id-hash]';
+
+/** The connection options, in one place so a spec can pin them: the primary, and majority writes. */
+export function hashConnectionOptions(database: string | null) {
+  return {
+    appName: 'migrate-mycashback-buyer-id-hash',
+    readPreference: 'primary' as const,
+    writeConcern: { w: 'majority' as const },
+    ...(database ? { dbName: database } : {}),
+  };
+}
+
+/**
+ * The whole command, with its connection and printing handed in so the order of
+ * refusals can be tested: help, then flags, then MONGO_URI, then the apply gate
+ * and the key, and only then a connection. Returns the exit code: 0 ok, 1
+ * failed, 2 usage, 3 unsafe state, a failed check, or a run that stopped part way.
+ */
+export async function runHashMigrationCli(
+  argv: readonly string[],
+  env: {
+    MONGO_URI?: string;
+    RAILWAY_ENVIRONMENT_NAME?: string;
+    MYCASHBACK_BUYER_ID_HASH_KEY?: string;
+  },
+  deps: CliDeps,
+): Promise<number> {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    deps.out(HASH_USAGE);
+    return 0;
+  }
+
+  let options: HashOptions;
+  try {
+    options = parseHashOptions(argv);
+  } catch (error) {
+    deps.err(`${TAG} ${(error as Error).message}`);
+    return 2;
+  }
+
+  const uri = env.MONGO_URI;
+  if (!uri) {
+    deps.err(`${TAG} MONGO_URI is not set. Aborting.`);
+    return 2;
+  }
+  const target = describeMongoTarget(uri);
+  if (!target) {
+    deps.err(
+      `${TAG} MONGO_URI is not a mongodb:// or mongodb+srv:// URI this script can describe safely. Refusing to connect.`,
+    );
+    return 2;
+  }
+  let database: string | null;
+  let key: Buffer | null = null;
+  try {
+    database = effectiveDatabase(target, options);
+    if (options.apply) {
+      assertApplyAllowed(options, uri, env);
+      key = parseHashKey(env[HASH_KEY_ENV]);
+    }
+  } catch (error) {
+    // A usage error and a key error say what is wrong and never the value.
+    deps.err(`${TAG} ${(error as Error).message}`);
+    return 2;
+  }
+
+  const label = `${target.hosts.join(',')}/${database ?? '(driver default)'}`;
+  deps.out(
+    `${TAG} mode: ${options.apply ? 'APPLY (writes)' : 'DRY RUN (writes nothing)'}; target ${label}${
+      options.apply ? `; backup reference ${options.confirmBackup}` : ''
+    }`,
+  );
+  if (!database) {
+    deps.out(
+      `${TAG} MONGO_URI names no database, so the driver's default is used. To apply, name the database with --database=<name>.`,
+    );
+  }
+
+  let connection: CliConnection | undefined;
+  try {
+    connection = await deps.connect(uri, options.database);
+    const { reads, writes } = buildHashPorts(connection.db, options);
+    const report = await runHashMigration({
+      reads,
+      writes,
+      options,
+      key,
+      log: (line) => deps.out(`${TAG} ${line}`),
+    });
+    deps.out(JSON.stringify(report, null, 2));
+    for (const problem of report.problems) {
+      deps.err(`${TAG} problem: ${problem}`);
+    }
+    return report.ok ? 0 : 3;
+  } catch (error) {
+    if (error instanceof UnsafeStateError) {
+      // Its message is written here and holds counts only.
+      deps.err(`${TAG} stopped: ${error.message}`);
+      return 3;
+    }
+    // A database error can carry a stored value (a duplicate-key message names
+    // it), so only its name is printed.
+    deps.err(
+      `${TAG} failed: ${errorName(error)} (the message is not printed: a database error can carry a stored id)`,
+    );
+    return error instanceof HashKeyError ? 2 : 1;
+  } finally {
+    await connection?.close().catch(() => undefined);
+  }
+}
+
+async function main(): Promise<void> {
+  process.exitCode = await runHashMigrationCli(
+    process.argv.slice(2),
+    process.env,
+    {
+      connect: async (uri, database) => {
+        const connection = await mongoose
+          .createConnection(uri, hashConnectionOptions(database))
+          .asPromise();
+        return {
+          db: connection.db!,
+          close: async () => {
+            await connection.close();
+          },
+        };
+      },
+      out: (line) => console.log(line),
+      err: (line) => console.error(line),
+    },
+  );
+}
+
+// Guard so the exported helpers can be unit-tested without connecting to Mongo.
+if (require.main === module) {
+  void main();
+}

@@ -1,0 +1,713 @@
+import type mongoose from 'mongoose';
+import { Types } from 'mongoose';
+import { UnsafeStateError } from '../../scripts/minimise-usermycashbacks';
+import {
+  HASH_USAGE,
+  buildHashPorts,
+  mongoHashReads,
+  mongoHashWrites,
+  parseHashOptions,
+  runHashMigrationCli,
+} from '../../scripts/migrate-mycashback-buyer-id-hash';
+import {
+  HASHED_BUYER_ID_REGEX,
+  HASH_KEY_ENV,
+  LOOK_ALIKE_BUYER_ID_REGEX,
+  OTHER_PREFIX_BUYER_ID_REGEX,
+  PLAIN_BUYER_ID_REGEX,
+} from '../../scripts/mycashback-buyer-id-hash';
+
+/**
+ * #2229 decision 1: the queries behind the migration, and its command line. CI
+ * sets no Mongo, so the first half pins the SHAPE of every query and write; what
+ * Mongo makes of them (a transaction that rolls back, the unique index, a
+ * newline at the end of an id, the real reward reader) is proved on a real
+ * server in migrate-mycashback-buyer-id-hash.mongo.spec.ts.
+ */
+
+type Call = { collection: string; op: string; args: unknown[] };
+
+function recordingDb(
+  seed: {
+    hello?: Record<string, unknown>;
+    indexes?: unknown[];
+    find?: Record<string, unknown[]>;
+    distinct?: Record<string, unknown[]>;
+    counts?: number[];
+    aggregate?: unknown[];
+    updateOne?: { modifiedCount: number };
+    updateMany?: { modifiedCount: number };
+    bulk?: { matchedCount: number; modifiedCount: number };
+    failUpdateMany?: boolean;
+  } = {},
+) {
+  const calls: Call[] = [];
+  const events: string[] = [];
+  const counts = [...(seed.counts ?? [])];
+  const session = {
+    withTransaction: async (fn: () => Promise<void>, options: unknown) => {
+      events.push('begin');
+      calls.push({
+        collection: '(session)',
+        op: 'withTransaction',
+        args: [options],
+      });
+      await fn();
+      events.push('commit');
+    },
+    endSession: async () => {
+      events.push('end');
+    },
+  };
+  const db = {
+    command: async (...args: unknown[]) => {
+      calls.push({ collection: '(db)', op: 'command', args });
+      return seed.hello ?? { setName: 'rs0' };
+    },
+    client: {
+      startSession: () => {
+        events.push('start');
+        return session;
+      },
+    },
+    collection: (collection: string) => {
+      const record = (op: string, args: unknown[]) =>
+        calls.push({ collection, op, args });
+      return {
+        find: (...args: unknown[]) => {
+          record('find', args);
+          return { toArray: async () => seed.find?.[collection] ?? [] };
+        },
+        distinct: async (...args: unknown[]) => {
+          record('distinct', args);
+          return seed.distinct?.[collection] ?? [];
+        },
+        countDocuments: async (...args: unknown[]) => {
+          record('countDocuments', args);
+          return counts.length > 0 ? (counts.shift() as number) : 0;
+        },
+        aggregate: (...args: unknown[]) => {
+          record('aggregate', args);
+          return { toArray: async () => seed.aggregate ?? [] };
+        },
+        indexes: async () => {
+          record('indexes', []);
+          return (
+            seed.indexes ?? [
+              { name: '_id_', key: { _id: 1 } },
+              { name: 'buyerId_1', key: { buyerId: 1 }, unique: true },
+            ]
+          );
+        },
+        updateOne: async (...args: unknown[]) => {
+          record('updateOne', args);
+          return { modifiedCount: seed.updateOne?.modifiedCount ?? 1 };
+        },
+        updateMany: async (...args: unknown[]) => {
+          record('updateMany', args);
+          if (seed.failUpdateMany) throw new Error('boom');
+          return { modifiedCount: seed.updateMany?.modifiedCount ?? 2 };
+        },
+        bulkWrite: async (...args: unknown[]) => {
+          record('bulkWrite', args);
+          return seed.bulk ?? { matchedCount: 0, modifiedCount: 0 };
+        },
+      };
+    },
+  } as unknown as mongoose.mongo.Db;
+  return { db, calls, events, session };
+}
+
+const HEX1 = '65a1b2c3d4e5f60718293a4b';
+const PLAIN = { $regex: PLAIN_BUYER_ID_REGEX };
+const HASHED = { $regex: HASHED_BUYER_ID_REGEX };
+const PHONE_SHAPE = { $regex: LOOK_ALIKE_BUYER_ID_REGEX, $options: 'i' };
+
+describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
+  it('given the preflight > then it asks the server who it is and reads the index list of usermycashbacks, nothing else', async () => {
+    const { db, calls } = recordingDb();
+    expect(await mongoHashReads(db).preflight()).toEqual({
+      replica_set: true,
+      buyer_id_unique_index: true,
+    });
+    expect(calls).toEqual([
+      { collection: '(db)', op: 'command', args: [{ hello: 1 }] },
+      { collection: 'usermycashbacks', op: 'indexes', args: [] },
+    ]);
+  });
+
+  it.each([
+    ['a standalone server', { hello: {} }, { replica_set: false }],
+    ['an empty set name', { hello: { setName: '' } }, { replica_set: false }],
+    [
+      'an index that is not unique',
+      { indexes: [{ key: { buyerId: 1 } }] },
+      { buyer_id_unique_index: false },
+    ],
+    [
+      'a partial unique index',
+      {
+        indexes: [
+          {
+            key: { buyerId: 1 },
+            unique: true,
+            partialFilterExpression: { buyerId: { $exists: true } },
+          },
+        ],
+      },
+      { buyer_id_unique_index: false },
+    ],
+    [
+      'a unique index on more than buyerId',
+      { indexes: [{ key: { buyerId: 1, publisherId: 1 }, unique: true }] },
+      { buyer_id_unique_index: false },
+    ],
+    ['no indexes', { indexes: [] }, { buyer_id_unique_index: false }],
+  ])('given %s > then the preflight says so', async (_name, seed, expected) => {
+    const { db } = recordingDb(seed);
+    expect(await mongoHashReads(db).preflight()).toMatchObject(expected);
+  });
+
+  it('given a first page > then it reads only _id and buyerId of plain ids, sorted by _id, under a limit and a time cap', async () => {
+    const { db, calls } = recordingDb({
+      find: {
+        usermycashbacks: [
+          { _id: new Types.ObjectId(HEX1), buyerId: 'tmn.0812345001' },
+        ],
+      },
+    });
+    const page = await mongoHashReads(db, 1234).plainRowBatch(null, 500);
+    expect(calls).toEqual([
+      {
+        collection: 'usermycashbacks',
+        op: 'find',
+        args: [
+          { buyerId: PLAIN },
+          {
+            projection: { _id: 1, buyerId: 1 },
+            sort: { _id: 1 },
+            limit: 500,
+            maxTimeMS: 1234,
+          },
+        ],
+      },
+    ]);
+    expect(page).toEqual([{ id: HEX1, buyerId: 'tmn.0812345001' }]);
+  });
+
+  it('given a later page > then it continues strictly after the last _id', async () => {
+    const { db, calls } = recordingDb();
+    await mongoHashReads(db).plainRowBatch(HEX1, 10);
+    const [filter] = calls[0].args as [Record<string, unknown>];
+    expect(filter).toEqual({
+      _id: { $gt: new Types.ObjectId(HEX1) },
+      buyerId: PLAIN,
+    });
+  });
+
+  it.each([
+    ['hex text', HEX1],
+    ['a number', 7],
+    ['null', null],
+  ])(
+    'given a row whose _id is %s > then the read refuses',
+    async (_name, id) => {
+      const { db } = recordingDb({
+        find: { usermycashbacks: [{ _id: id, buyerId: 'tmn.0812345001' }] },
+      });
+      await expect(mongoHashReads(db).plainRowBatch(null, 10)).rejects.toThrow(
+        UnsafeStateError,
+      );
+    },
+  );
+
+  it('given the plain ids in conversions > then it asks Mongo for the distinct values of aff_sub1 that are plain, and keeps only text', async () => {
+    const { db, calls } = recordingDb({
+      distinct: { conversions: ['tmn.0812345001', 7, null, 'tmn.0812345002'] },
+    });
+    const values = await mongoHashReads(db, 1234).plainConversionValues();
+    expect(values).toEqual(['tmn.0812345001', 'tmn.0812345002']);
+    expect(calls).toEqual([
+      {
+        collection: 'conversions',
+        op: 'distinct',
+        args: ['aff_sub1', { aff_sub1: PLAIN }, { maxTimeMS: 1234 }],
+      },
+    ]);
+  });
+
+  it('given the join > then the ids are the plain and the hashed ones in conversions, and the rows are counted a thousand ids at a time', async () => {
+    const ids = Array.from({ length: 2500 }, (_, n) => `tmn.${n}`);
+    const { db, calls } = recordingDb({
+      distinct: { conversions: ids },
+      counts: [1000, 900, 400],
+    });
+    const join = await mongoHashReads(db, 99).joinCounts();
+    expect(join).toEqual({ values: 2500, matched: 2300 });
+    expect(calls[0]).toEqual({
+      collection: 'conversions',
+      op: 'distinct',
+      args: [
+        'aff_sub1',
+        { $or: [{ aff_sub1: PLAIN }, { aff_sub1: HASHED }] },
+        { maxTimeMS: 99 },
+      ],
+    });
+    const counts = calls.slice(1);
+    expect(counts.map((call) => `${call.collection}.${call.op}`)).toEqual([
+      'usermycashbacks.countDocuments',
+      'usermycashbacks.countDocuments',
+      'usermycashbacks.countDocuments',
+    ]);
+    expect(
+      counts.map(
+        (call) =>
+          (call.args[0] as { buyerId: { $in: string[] } }).buyerId.$in.length,
+      ),
+    ).toEqual([1000, 1000, 500]);
+    expect(counts[0].args[1]).toEqual({ maxTimeMS: 99 });
+  });
+
+  it('given the census > then every count is one query, in this order, and the other spellings are the phone-shaped ones that are neither plain nor hashed', async () => {
+    const since = new Date('2026-10-16T00:00:00.000Z');
+    const { db, calls } = recordingDb({
+      // rows: scanned, plain, hashed, other prefix, phone-shaped;
+      // conversions: plain, hashed, phone-shaped, recent, raw.aff_sub1, raw.aff_sub
+      counts: [100, 60, 30, 4, 93, 50, 5, 57, 7, 3, 1],
+      distinct: { conversions: ['tmn.1', 'tmn.2'] },
+      aggregate: [{ _id: null, newest: new Date('2026-11-01T10:00:00.000Z') }],
+    });
+    const census = await mongoHashReads(db, 777).census(since);
+    expect(census).toEqual({
+      usermycashbacks: {
+        scanned: 100,
+        plain: 60,
+        hashed: 30,
+        other_prefix: 4,
+        look_alike: 3,
+        other: 3,
+      },
+      conversions: {
+        plain_rows: 50,
+        plain_values: 2,
+        hashed_rows: 5,
+        look_alike_rows: 2,
+        plain_rows_recent: 7,
+        raw_aff_sub1_plain_rows: 3,
+        raw_aff_sub_plain_rows: 1,
+        newest_plain_activity: '2026-11-01',
+      },
+    });
+    const t = { maxTimeMS: 777 };
+    expect(calls).toEqual([
+      { collection: 'usermycashbacks', op: 'countDocuments', args: [{}, t] },
+      {
+        collection: 'usermycashbacks',
+        op: 'countDocuments',
+        args: [{ buyerId: PLAIN }, t],
+      },
+      {
+        collection: 'usermycashbacks',
+        op: 'countDocuments',
+        args: [{ buyerId: HASHED }, t],
+      },
+      {
+        collection: 'usermycashbacks',
+        op: 'countDocuments',
+        args: [{ buyerId: { $regex: OTHER_PREFIX_BUYER_ID_REGEX } }, t],
+      },
+      {
+        collection: 'usermycashbacks',
+        op: 'countDocuments',
+        args: [{ buyerId: PHONE_SHAPE }, t],
+      },
+      {
+        collection: 'conversions',
+        op: 'countDocuments',
+        args: [{ aff_sub1: PLAIN }, t],
+      },
+      {
+        collection: 'conversions',
+        op: 'countDocuments',
+        args: [{ aff_sub1: HASHED }, t],
+      },
+      {
+        collection: 'conversions',
+        op: 'countDocuments',
+        args: [{ aff_sub1: PHONE_SHAPE }, t],
+      },
+      {
+        collection: 'conversions',
+        op: 'distinct',
+        args: ['aff_sub1', { aff_sub1: PLAIN }, t],
+      },
+      {
+        collection: 'conversions',
+        op: 'countDocuments',
+        args: [
+          {
+            aff_sub1: PLAIN,
+            $or: [
+              { createdAt: { $gte: since } },
+              { updatedAt: { $gte: since } },
+              { datetime_conversion: { $gte: since } },
+            ],
+          },
+          t,
+        ],
+      },
+      {
+        collection: 'conversions',
+        op: 'countDocuments',
+        args: [{ 'raw.aff_sub1': PLAIN }, t],
+      },
+      {
+        collection: 'conversions',
+        op: 'countDocuments',
+        args: [{ 'raw.aff_sub': PLAIN }, t],
+      },
+      {
+        collection: 'conversions',
+        op: 'aggregate',
+        args: [
+          [
+            { $match: { aff_sub1: PLAIN } },
+            {
+              $group: {
+                _id: null,
+                newest: {
+                  $max: {
+                    $max: ['$createdAt', '$updatedAt', '$datetime_conversion'],
+                  },
+                },
+              },
+            },
+          ],
+          t,
+        ],
+      },
+    ]);
+  });
+
+  it('given no plain conversion at all > then there is no newest date', async () => {
+    const { db } = recordingDb({ aggregate: [] });
+    const census = await mongoHashReads(db).census(new Date());
+    expect(census.conversions.newest_plain_activity).toBeNull();
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: the Mongo writes', () => {
+  const PLAIN_ID = 'tmn.0812345001';
+  const HASHED_ID = `tmn.${'3'.repeat(32)}`;
+
+  it('given a buyer > then the row and its conversions are written in ONE transaction, snapshot read, majority write, and the session is ended', async () => {
+    const { db, calls, events, session } = recordingDb({
+      updateOne: { modifiedCount: 1 },
+      updateMany: { modifiedCount: 3 },
+    });
+    const result = await mongoHashWrites(db, 5000).hashBuyer(
+      PLAIN_ID,
+      HASHED_ID,
+    );
+    expect(result).toEqual({ rows: 1, conversions: 3 });
+    expect(events).toEqual(['start', 'begin', 'commit', 'end']);
+    expect(calls.map((call) => `${call.collection}.${call.op}`)).toEqual([
+      '(session).withTransaction',
+      'usermycashbacks.updateOne',
+      'conversions.updateMany',
+    ]);
+    expect(calls[0].args).toEqual([
+      {
+        readConcern: { level: 'snapshot' },
+        writeConcern: { w: 'majority' },
+        maxCommitTimeMS: 5000,
+      },
+    ]);
+    // Each write names the plain value it replaces, sets that one field and
+    // nothing else (no timestamp), and runs inside the transaction's session.
+    expect(calls[1].args).toEqual([
+      { buyerId: PLAIN_ID },
+      { $set: { buyerId: HASHED_ID } },
+      { session },
+    ]);
+    expect(calls[2].args).toEqual([
+      { aff_sub1: PLAIN_ID },
+      { $set: { aff_sub1: HASHED_ID } },
+      { session },
+    ]);
+    expect((calls[1].args[2] as { session: unknown }).session).toBe(session);
+  });
+
+  it('given a write that fails inside the transaction > then nothing is committed, the session is still ended, and the error goes up', async () => {
+    const { db, events } = recordingDb({ failUpdateMany: true });
+    await expect(
+      mongoHashWrites(db).hashBuyer(PLAIN_ID, HASHED_ID),
+    ).rejects.toThrow('boom');
+    expect(events).toEqual(['start', 'begin', 'end']);
+  });
+
+  it('given a batch of rows > then it is one unordered bulk write, each row matched by _id AND the plain id it was read with', async () => {
+    const { db, calls } = recordingDb({
+      bulk: { matchedCount: 2, modifiedCount: 2 },
+    });
+    const result = await mongoHashWrites(db).hashRows([
+      { id: HEX1, plain: PLAIN_ID, hashed: HASHED_ID },
+      {
+        id: '65a1b2c3d4e5f60718293a4c',
+        plain: 'tmn.0812345002',
+        hashed: `tmn.${'4'.repeat(32)}`,
+      },
+    ]);
+    expect(result).toEqual({ matched: 2, modified: 2 });
+    expect(calls).toEqual([
+      {
+        collection: 'usermycashbacks',
+        op: 'bulkWrite',
+        args: [
+          [
+            {
+              updateOne: {
+                filter: { _id: new Types.ObjectId(HEX1), buyerId: PLAIN_ID },
+                update: { $set: { buyerId: HASHED_ID } },
+              },
+            },
+            {
+              updateOne: {
+                filter: {
+                  _id: new Types.ObjectId('65a1b2c3d4e5f60718293a4c'),
+                  buyerId: 'tmn.0812345002',
+                },
+                update: { $set: { buyerId: `tmn.${'4'.repeat(32)}` } },
+              },
+            },
+          ],
+          { ordered: false },
+        ],
+      },
+    ]);
+  });
+
+  it('given a dry run > then there is no write port to call; given an apply there is one, and the reads carry the scan time limit', async () => {
+    const dry = buildHashPorts(recordingDb().db, parseHashOptions([]));
+    expect(dry.writes).toBeNull();
+    const apply = buildHashPorts(
+      recordingDb().db,
+      parseHashOptions(['--apply', '--scan-timeout-sec=90']),
+    );
+    expect(apply.writes).not.toBeNull();
+    const { db, calls } = recordingDb();
+    await buildHashPorts(
+      db,
+      parseHashOptions(['--scan-timeout-sec=90']),
+    ).reads.plainConversionValues();
+    expect(calls[0].args[2]).toEqual({ maxTimeMS: 90_000 });
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: the command line', () => {
+  const URI =
+    'mongodb://app:s3cr3t%2Fpw@mongodb.railway.internal:27017/gogocash';
+  const LABEL = 'mongodb.railway.internal:27017/gogocash';
+  const BACKUP = 'snapshot-2026-11-16T0300Z';
+  const KEY = '0123456789abcdef'.repeat(4);
+  const ENV = { MONGO_URI: URI, RAILWAY_ENVIRONMENT_NAME: 'production' };
+  const APPLY = [
+    '--apply',
+    `--confirm-target=${LABEL}`,
+    '--confirm-environment=production',
+    `--confirm-backup=${BACKUP}`,
+  ];
+
+  function cli(
+    argv: string[],
+    options: {
+      env?: Record<string, string | undefined>;
+      seed?: Parameters<typeof recordingDb>[0];
+      connectError?: Error;
+    } = {},
+  ) {
+    const { db, calls } = recordingDb(options.seed);
+    const out: string[] = [];
+    const err: string[] = [];
+    const stats = { connects: 0, closes: 0 };
+    const code = () =>
+      runHashMigrationCli(argv, options.env ?? ENV, {
+        connect: async () => {
+          stats.connects += 1;
+          if (options.connectError) throw options.connectError;
+          return {
+            db,
+            close: async () => {
+              stats.closes += 1;
+            },
+          };
+        },
+        out: (line) => out.push(line),
+        err: (line) => err.push(line),
+      });
+    const writes = () =>
+      calls.filter((call) =>
+        ['updateOne', 'updateMany', 'bulkWrite'].includes(call.op),
+      );
+    return { code, out, err, calls, stats, writes };
+  }
+
+  it('given --help > then it prints the usage and never connects', async () => {
+    const run = cli(['--help']);
+    expect(await run.code()).toBe(0);
+    expect(run.stats.connects).toBe(0);
+    const usage = run.out.join('\n');
+    expect(usage).toBe(HASH_USAGE);
+    for (const word of [
+      '--apply',
+      '--dry-run',
+      '--quiet-days',
+      '--confirm-target',
+      '--confirm-environment',
+      '--confirm-backup',
+      '--max-batches',
+      HASH_KEY_ENV,
+      'dry run',
+    ]) {
+      expect(usage).toContain(word);
+    }
+  });
+
+  it.each([
+    [['--no-such-flag=1']],
+    [['--quiet-days=999']],
+    [['--apply', '--apply=1']],
+  ])('given %j > then it exits 2 and never connects', async (argv) => {
+    const run = cli(argv);
+    expect(await run.code()).toBe(2);
+    expect(run.stats.connects).toBe(0);
+    expect(run.err.length).toBeGreaterThan(0);
+  });
+
+  it('given no MONGO_URI > then it exits 2 and never connects', async () => {
+    const run = cli([], { env: { RAILWAY_ENVIRONMENT_NAME: 'production' } });
+    expect(await run.code()).toBe(2);
+    expect(run.stats.connects).toBe(0);
+  });
+
+  it('given a dry run > then it needs no key, connects, writes nothing, prints counts as JSON and exits 0', async () => {
+    const run = cli([]);
+    expect(await run.code()).toBe(0);
+    expect(run.stats).toEqual({ connects: 1, closes: 1 });
+    expect(run.writes()).toEqual([]);
+    const report = JSON.parse(
+      run.out.find((line) => line.startsWith('{')) ?? '{}',
+    );
+    expect(report).toMatchObject({ mode: 'dry-run', ok: true, complete: true });
+    expect(run.out.join('\n')).toContain(`target ${LABEL}`);
+  });
+
+  it('given a dry run on a server that is not a replica set > then the report is not ok and it exits 3', async () => {
+    const run = cli([], { seed: { hello: {} } });
+    expect(await run.code()).toBe(3);
+    expect(run.err.join('\n')).toMatch(/replica set/);
+  });
+
+  it.each([
+    [['--apply']],
+    [['--apply', `--confirm-target=${LABEL}`]],
+    [
+      [
+        '--apply',
+        `--confirm-target=${LABEL}`,
+        '--confirm-environment=production',
+      ],
+    ],
+    [
+      [
+        '--apply',
+        '--confirm-target=wrong.host:27017/gogocash',
+        '--confirm-environment=production',
+        `--confirm-backup=${BACKUP}`,
+      ],
+    ],
+    [
+      [
+        '--apply',
+        `--confirm-target=${LABEL}`,
+        '--confirm-environment=preview',
+        `--confirm-backup=${BACKUP}`,
+      ],
+    ],
+  ])(
+    'given an apply with a missing or wrong confirmation, even with a good key > then it exits 2 before it connects',
+    async (argv) => {
+      const run = cli(argv, { env: { ...ENV, [HASH_KEY_ENV]: KEY } });
+      expect(await run.code()).toBe(2);
+      expect(run.stats.connects).toBe(0);
+    },
+  );
+
+  it('given the confirmations but no --apply > then it is a dry run: nothing is written', async () => {
+    const run = cli(
+      [
+        `--confirm-target=${LABEL}`,
+        '--confirm-environment=production',
+        `--confirm-backup=${BACKUP}`,
+      ],
+      { env: { ...ENV, [HASH_KEY_ENV]: KEY } },
+    );
+    expect(await run.code()).toBe(0);
+    expect(run.writes()).toEqual([]);
+    expect(run.out.join('\n')).toContain('DRY RUN');
+  });
+
+  it('given an apply with the confirmations and no key > then it exits 2 before it connects, and says which variable', async () => {
+    const run = cli(APPLY);
+    expect(await run.code()).toBe(2);
+    expect(run.stats.connects).toBe(0);
+    expect(run.err.join('\n')).toContain(HASH_KEY_ENV);
+  });
+
+  it.each([
+    ['text', 'not-a-hex-key-at-all'],
+    ['too short', 'ab12'.repeat(8)],
+    ['one repeated digit', 'a'.repeat(64)],
+  ])(
+    'given an apply with a key that is %s > then it exits 2 before it connects and never repeats the key',
+    async (_name, key) => {
+      const run = cli(APPLY, { env: { ...ENV, [HASH_KEY_ENV]: key } });
+      expect(await run.code()).toBe(2);
+      expect(run.stats.connects).toBe(0);
+      expect([...run.out, ...run.err].join('\n')).not.toContain(key);
+    },
+  );
+
+  it('given an apply with everything > then it connects, runs and exits 0 on an empty target', async () => {
+    const run = cli(APPLY, { env: { ...ENV, [HASH_KEY_ENV]: KEY } });
+    expect(await run.code()).toBe(0);
+    expect(run.stats).toEqual({ connects: 1, closes: 1 });
+    expect(run.out.join('\n')).toContain('APPLY');
+    expect(run.out.join('\n')).toContain(`backup reference ${BACKUP}`);
+  });
+
+  it('given a connection that fails > then it exits 1, closes nothing it did not open, and prints the error name and not its message', async () => {
+    const error = new Error('connect failed for tmn.0812345001 at 10.0.0.1');
+    error.name = 'MongoServerSelectionError';
+    const run = cli([], { connectError: error });
+    expect(await run.code()).toBe(1);
+    const text = [...run.out, ...run.err].join('\n');
+    expect(text).toContain('MongoServerSelectionError');
+    expect(text).not.toContain('0812345001');
+    expect(text).not.toContain('10.0.0.1');
+  });
+
+  it('given any run > then no line holds the key, the password or the URI', async () => {
+    for (const run of [
+      cli([], { env: { ...ENV, [HASH_KEY_ENV]: KEY } }),
+      cli(APPLY, { env: { ...ENV, [HASH_KEY_ENV]: KEY } }),
+      cli(['--apply'], { env: { ...ENV, [HASH_KEY_ENV]: KEY } }),
+    ]) {
+      await run.code();
+      const text = [...run.out, ...run.err].join('\n');
+      expect(text).not.toContain(KEY);
+      expect(text).not.toContain('s3cr3t');
+      expect(text).not.toContain('mongodb://');
+    }
+  });
+});

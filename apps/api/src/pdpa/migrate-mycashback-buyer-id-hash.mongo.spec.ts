@@ -1,0 +1,708 @@
+import mongoose from 'mongoose';
+
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from 'src/test-support/local-mongo-uri';
+
+import { UnsafeStateError } from '../../scripts/minimise-usermycashbacks';
+import {
+  mongoHashReads,
+  mongoHashWrites,
+  parseHashOptions,
+  runHashMigration,
+  type HashReads,
+  type HashWrites,
+} from '../../scripts/migrate-mycashback-buyer-id-hash';
+import {
+  HASHED_BUYER_ID_REGEX,
+  LOOK_ALIKE_BUYER_ID_REGEX,
+  OTHER_PREFIX_BUYER_ID_REGEX,
+  PLAIN_BUYER_ID_REGEX,
+  classifyBuyerId,
+  hashBuyerId,
+} from '../../scripts/mycashback-buyer-id-hash';
+import {
+  buildLegacyRewardReconciliationPlan,
+  type LegacyRewardReconciliationSnapshot,
+} from '../tasks/legacy-reward-reconciliation';
+import { MongoLegacyRewardReconciliationStore } from '../tasks/legacy-reward-reconciliation.mongo';
+import { UserMyCashbackSchema } from '../user/schemas/user-my-cashback.schema';
+
+/**
+ * #2229 decision 1 on a REAL replica set. The unit specs prove the decisions with
+ * in-memory ports; this proves what Mongo makes of them: that a buyer and its
+ * conversions move in one transaction that rolls back, that the unique index
+ * stops a clash, that the server's regex engine agrees with the JavaScript
+ * classifier (a trailing newline included), and, above all, that the reward
+ * reconciler's own reader finds the same buyers and users after the migration as
+ * before.
+ *
+ * Every expectation below comes from how a fixture was BUILT, not from running
+ * the code under test. Skipped unless QA_LOCAL_MONGO_URI is a loopback replica
+ * set, like the other *.mongo.spec.ts suites (CI sets none). Run it with
+ * `npm run test:mongo -w gogocash-api -- src/pdpa/migrate-mycashback-buyer-id-hash.mongo.spec.ts`.
+ * It runs in its own database, dropped in afterAll, and touches nothing else.
+ */
+const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
+const suite = baseMongoUri ? describe : describe.skip;
+
+const { ObjectId } = mongoose.Types;
+
+const KEY = Buffer.from('0123456789abcdef'.repeat(4), 'hex');
+const NOW = new Date('2026-11-20T00:00:00.000Z');
+const OLD = new Date('2025-01-01T00:00:00.000Z');
+const hex = (n: number) => (0xa1b2c3 * 4096 + n).toString(16).padStart(24, '0');
+const phoneId = (n: number) => `tmn.0812345${String(n).padStart(3, '0')}`;
+const H = (n: number) => hashBuyerId(KEY, phoneId(n));
+const MEMBER_SUB = 'user_id:65a1b2c3d4e5f60718293a4b';
+
+type Doc = Record<string, unknown>;
+
+const rowOf = (n: number, buyerId: string, extra: Doc = {}): Doc => ({
+  _id: new ObjectId(hex(n)),
+  buyerId,
+  buyerToken: `TOKEN-${n}`,
+  phoneNumber: `+6680000${n}`,
+  firstName: `First${n}`,
+  balance: [{ amount: 0, currency: 'THB' }],
+  createdAt: new Date('2020-01-01T00:00:00Z'),
+  updatedAt: new Date('2021-02-03T04:05:06Z'),
+  ...extra,
+});
+
+const conversionOf = (n: number, affSub1: string, extra: Doc = {}): Doc => ({
+  _id: new ObjectId(hex(1000 + n)),
+  conversion_id: 9000 + n,
+  aff_sub1: affSub1,
+  conversion_status: 'approved',
+  offer_name: 'merchant',
+  currency: 'THB',
+  sale_amount: 120,
+  payout: 5,
+  datetime_conversion: OLD,
+  createdAt: OLD,
+  updatedAt: OLD,
+  lifecycle_payload_hash: `payload-hash-${n}`,
+  raw: { kept: true },
+  ...extra,
+});
+
+// Buyers 1 to 3 have conversions (buyer 1 is linked to a member; the conversion
+// of 99 has no row at all); the rest do not. Rows 4 to 6 must be left alone.
+const ROWS = (): Doc[] => [
+  rowOf(1, phoneId(1)),
+  rowOf(2, phoneId(2), { balance: [{ amount: 40, currency: 'THB' }] }),
+  rowOf(3, phoneId(3)),
+  rowOf(4, H(4)),
+  rowOf(5, 'abc.0812345005'),
+  rowOf(6, MEMBER_SUB),
+  ...Array.from({ length: 25 }, (_, i) => rowOf(20 + i, phoneId(20 + i))),
+];
+const CONVERSIONS = (): Doc[] => [
+  conversionOf(1, phoneId(1)),
+  conversionOf(2, phoneId(1)),
+  conversionOf(3, phoneId(2)),
+  conversionOf(4, phoneId(99)),
+  conversionOf(5, MEMBER_SUB),
+  conversionOf(6, H(4)),
+];
+const PLAIN_IDS = [
+  1,
+  2,
+  3,
+  99,
+  ...Array.from({ length: 25 }, (_, i) => 20 + i),
+];
+
+/** What a stored document must look like after a complete apply: its one id field, and nothing else. */
+function expectedAfter(original: Doc, field: 'buyerId' | 'aff_sub1'): Doc {
+  const mapped = new Map(PLAIN_IDS.map((n) => [phoneId(n), H(n)]));
+  const value = original[field];
+  return {
+    ...original,
+    [field]: typeof value === 'string' ? (mapped.get(value) ?? value) : value,
+  };
+}
+
+// The same spellings the helper spec pins on the JavaScript side.
+const SAMPLES: string[] = [
+  'tmn.0812345678',
+  'tmn.66812345678',
+  'tmn.0',
+  `tmn.${'7'.repeat(31)}`,
+  `tmn.${'7'.repeat(32)}`,
+  `tmn.${'7'.repeat(33)}`,
+  'abc.0812345678',
+  'TMN.0812345678',
+  'Tmn.0812345678',
+  ' tmn.0812345678',
+  'tmn.0812345678 ',
+  '\ttmn.0812345678\n',
+  'tmn.0812345678\n',
+  'tmn.',
+  'tmn.abc',
+  'tmn.0812345678x',
+  'tmn.081 2345678',
+  'tmn-0812345678',
+  'user_id:65a1b2c3d4e5f60718293a4b',
+  '65a1b2c3d4e5f60718293a4b',
+];
+
+suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
+  jest.setTimeout(120_000);
+
+  const database = `hashmig_${process.pid}_${Date.now()}`;
+  const mongoUri = baseMongoUri
+    ? localMongoDatabaseUri(baseMongoUri, database)
+    : '';
+  let connection: mongoose.Connection;
+  let db: mongoose.mongo.Db;
+
+  const rows = () => db.collection('usermycashbacks');
+  const conversions = () => db.collection('conversions');
+  const users = () => db.collection('users');
+  const snapshotOf = async () => ({
+    rows: await rows().find({}).sort({ _id: 1 }).toArray(),
+    conversions: await conversions().find({}).sort({ _id: 1 }).toArray(),
+  });
+
+  async function reset(extraRows: Doc[] = [], extraConversions: Doc[] = []) {
+    await rows().deleteMany({});
+    await conversions().deleteMany({});
+    await users().deleteMany({});
+    await rows().insertMany([...ROWS(), ...extraRows]);
+    await conversions().insertMany([...CONVERSIONS(), ...extraConversions]);
+    // Buyer 1 linked a GoGoCash account.
+    await users().insertOne({
+      email: 'member@example.test',
+      mycashback_linked_ids: [new ObjectId(hex(1))],
+    });
+  }
+
+  const options = (extra: Record<string, unknown> = {}) => ({
+    ...parseHashOptions(['--apply']),
+    sleepMs: 0,
+    ...extra,
+  });
+  const dryOptions = (extra: Record<string, unknown> = {}) => ({
+    ...parseHashOptions([]),
+    sleepMs: 0,
+    ...extra,
+  });
+  const apply = (
+    extra: Record<string, unknown> = {},
+    ports: { reads?: HashReads; writes?: HashWrites } = {},
+  ) =>
+    runHashMigration({
+      reads: ports.reads ?? mongoHashReads(db),
+      writes: ports.writes ?? mongoHashWrites(db),
+      options: options(extra),
+      key: KEY,
+      now: NOW,
+    });
+  const dry = (extra: Record<string, unknown> = {}) =>
+    runHashMigration({
+      reads: mongoHashReads(db),
+      writes: null,
+      options: dryOptions(extra),
+      key: null,
+      now: NOW,
+    });
+
+  beforeAll(async () => {
+    connection = await mongoose
+      .createConnection(mongoUri, { autoIndex: false, autoCreate: false })
+      .asPromise();
+    db = connection.db!;
+    // The unique index, taken from the real schema so the spec fails if that
+    // definition ever changes.
+    const found = UserMyCashbackSchema.indexes().find(
+      ([key]) => Object.keys(key).join() === 'buyerId',
+    );
+    expect(found).toBeDefined();
+    const [key, indexOptions] = found!;
+    expect(indexOptions).toMatchObject({ unique: true });
+    await rows().createIndex(
+      key as mongoose.mongo.IndexSpecification,
+      { ...indexOptions } as mongoose.mongo.CreateIndexesOptions,
+    );
+  });
+
+  beforeEach(() => reset());
+
+  afterAll(async () => {
+    await db?.dropDatabase();
+    await connection?.close();
+  });
+
+  it('given the preflight > then this server is a replica set with the unique index, and the preflight sees both', async () => {
+    expect(await mongoHashReads(db).preflight()).toEqual({
+      replica_set: true,
+      buyer_id_unique_index: true,
+    });
+  });
+
+  it('given a dry run over the fixture > then every stored document is unchanged and the counts match how it was built', async () => {
+    const before = await snapshotOf();
+    const report = await dry();
+    expect(await snapshotOf()).toEqual(before);
+    expect(report).toMatchObject({
+      mode: 'dry-run',
+      complete: true,
+      before: {
+        usermycashbacks: {
+          scanned: ROWS().length,
+          // buyers 1 to 3 and the 25 with no conversion
+          plain: 28,
+          hashed: 1,
+          other_prefix: 1,
+          look_alike: 0,
+          other: 1,
+        },
+        conversions: {
+          // c1, c2, c3 and the one with no row
+          plain_rows: 4,
+          plain_values: 3,
+          hashed_rows: 1,
+          look_alike_rows: 0,
+          plain_rows_recent: 0,
+          newest_plain_activity: '2025-01-01',
+        },
+      },
+      // Four ids in conversions (three plain, one hashed); three of them have a row.
+      join: { before: { values: 4, matched: 3 }, after: null },
+      would_rewrite: { rows: 28, conversion_values: 3, conversion_rows: 4 },
+      ok: true,
+      problems: [],
+    });
+  });
+
+  it.each([7, 1000])(
+    'given apply in batches of %s > then each document ends exactly as it was built to: its id replaced by the hash, every other field and updatedAt untouched',
+    async (batchSize) => {
+      const before = await snapshotOf();
+      const report = await apply({ batchSize });
+      const after = await snapshotOf();
+
+      expect(after.rows).toEqual(
+        before.rows.map((row) => expectedAfter(row, 'buyerId')),
+      );
+      expect(after.conversions).toEqual(
+        before.conversions.map((conv) => expectedAfter(conv, 'aff_sub1')),
+      );
+      expect(report).toMatchObject({
+        mode: 'apply',
+        complete: true,
+        rewritten: { rows: 28, conversion_rows: 4, buyers_in_one_step: 3 },
+        skipped_changed_rows: 0,
+        after: {
+          usermycashbacks: { plain: 0, hashed: 29, other_prefix: 1, other: 1 },
+          conversions: { plain_rows: 0, hashed_rows: 5 },
+        },
+        join: {
+          before: { values: 4, matched: 3 },
+          after: { values: 4, matched: 3 },
+        },
+        ok: true,
+        problems: [],
+      });
+    },
+  );
+
+  it('given a second apply over the first > then not one stored byte changes', async () => {
+    await apply({ batchSize: 5 });
+    const settled = await snapshotOf();
+    const second = await apply({ batchSize: 5 });
+    expect(await snapshotOf()).toEqual(settled);
+    expect(second).toMatchObject({
+      complete: true,
+      rewritten: { rows: 0, conversion_rows: 0, buyers_in_one_step: 0 },
+      would_rewrite: { rows: 0, conversion_values: 0, conversion_rows: 0 },
+      ok: true,
+    });
+  });
+
+  describe('the reward join, read by the reconciler itself', () => {
+    const planCounts = (snapshot: LegacyRewardReconciliationSnapshot) =>
+      buildLegacyRewardReconciliationPlan(snapshot, NOW).counts;
+
+    it('given the migration > then the reconciler resolves the same buyer to the same member, and plans the same exclusions, as before', async () => {
+      // The store takes the top-level `mongodb` package's `Db`, and this one comes
+      // from the copy nested in mongoose: the same class at run time, two
+      // declarations of a private property for the compiler.
+      const store = new MongoLegacyRewardReconciliationStore(
+        db as unknown as ConstructorParameters<
+          typeof MongoLegacyRewardReconciliationStore
+        >[0],
+      );
+      const before = await store.readSnapshot();
+      await apply();
+      const after = await store.readSnapshot();
+
+      const member = (
+        await users().findOne({ email: 'member@example.test' })
+      )?._id.toHexString();
+      // Buyer 1 is the one linked buyer, under its old id and under its hash.
+      expect(before.myCashbackLinks).toEqual([
+        { buyer_id: phoneId(1), user_id: member },
+      ]);
+      expect(after.myCashbackLinks).toEqual([
+        { buyer_id: H(1), user_id: member },
+      ]);
+      expect(after.conversions.map((conv) => conv.aff_sub1)).toEqual([
+        H(1),
+        H(1),
+        H(2),
+        H(99),
+        MEMBER_SUB,
+        H(4),
+      ]);
+      // And the planner, which only reads that snapshot: the approved purchases of
+      // buyers 2, 99 and 4 belong to no member (4 is the row whose id is already
+      // a hash in the fixture), so three are excluded, before and after alike. A
+      // hashed id that stopped being recognised as MyCashback would change this.
+      expect(planCounts(before).mycashback_conversions_excluded).toBe(3);
+      expect(planCounts(after)).toEqual(planCounts(before));
+      expect(
+        buildLegacyRewardReconciliationPlan(after, NOW).quarantine,
+      ).toEqual(buildLegacyRewardReconciliationPlan(before, NOW).quarantine);
+    });
+  });
+
+  describe('one buyer, one transaction', () => {
+    /**
+     * A db whose conversions collection fails its `updateMany`, as a server fault
+     * would: `instead` throws without writing, `after` runs the real write inside
+     * the transaction and THEN throws, as a dropped connection after the write
+     * would.
+     */
+    const faulty = (
+      target: mongoose.mongo.Db,
+      when: 'instead' | 'after' = 'instead',
+    ): mongoose.mongo.Db =>
+      new Proxy(target, {
+        get(t, prop) {
+          if (prop === 'collection') {
+            return (name: string) => {
+              const collection = t.collection(name);
+              if (name !== 'conversions') return collection;
+              return new Proxy(collection, {
+                get(c, cprop) {
+                  if (cprop === 'updateMany') {
+                    return async (...args: unknown[]) => {
+                      if (when === 'after') {
+                        await (
+                          c.updateMany as unknown as (
+                            ...a: unknown[]
+                          ) => Promise<unknown>
+                        ).apply(c, args);
+                      }
+                      throw Object.assign(new Error('injected fault'), {
+                        name: 'InjectedFault',
+                      });
+                    };
+                  }
+                  const value = Reflect.get(c, cprop);
+                  return typeof value === 'function' ? value.bind(c) : value;
+                },
+              });
+            };
+          }
+          const value = Reflect.get(t, prop);
+          return typeof value === 'function' ? value.bind(t) : value;
+        },
+      });
+
+    it('given the conversions write fails after the row write succeeded > then the server rolls the row back too, so the buyer is never half done', async () => {
+      const before = await snapshotOf();
+      await expect(
+        mongoHashWrites(faulty(db)).hashBuyer(phoneId(1), H(1)),
+      ).rejects.toThrow('injected fault');
+      expect(await snapshotOf()).toEqual(before);
+      // The row really was written inside the transaction before the fault.
+      expect(await rows().countDocuments({ buyerId: phoneId(1) })).toBe(1);
+      expect(await rows().countDocuments({ buyerId: H(1) })).toBe(0);
+    });
+
+    it('given the conversions write has already succeeded and the call then fails > then the server rolls both collections back, so the conversions were written inside the transaction', async () => {
+      const before = await snapshotOf();
+      await expect(
+        mongoHashWrites(faulty(db, 'after')).hashBuyer(phoneId(1), H(1)),
+      ).rejects.toThrow('injected fault');
+      // Had the conversions write run outside the transaction it would have stayed.
+      expect(await snapshotOf()).toEqual(before);
+      expect(await conversions().countDocuments({ aff_sub1: phoneId(1) })).toBe(
+        2,
+      );
+      expect(await conversions().countDocuments({ aff_sub1: H(1) })).toBe(0);
+    });
+
+    it('given a whole run on that faulty server > then it stops with the error name, leaves the join whole, and a rerun on a good one finishes', async () => {
+      const report = await apply({}, { writes: mongoHashWrites(faulty(db)) });
+      expect(report.complete).toBe(false);
+      expect(report.ok).toBe(false);
+      expect(report.problems.join(' ')).toMatch(/InjectedFault/);
+      expect(report.join.after).toEqual(report.join.before);
+      const rerun = await apply();
+      expect(rerun).toMatchObject({ complete: true, ok: true });
+      expect((await snapshotOf()).rows.map((row) => row.buyerId)).toEqual(
+        (await snapshotOf()).rows.map(
+          (row) => expectedAfter(row, 'buyerId').buyerId,
+        ),
+      );
+    });
+
+    it('given the hashed id is already taken by another row > then the unique index refuses the write, the conversions stay as they were, and the run stops without printing a value', async () => {
+      // An adversarial row that already holds buyer 1's hash.
+      await rows().insertOne(rowOf(60, H(1)));
+      const before = await snapshotOf();
+      const report = await apply();
+      expect(report.complete).toBe(false);
+      expect(report.ok).toBe(false);
+      expect(report.problems.join(' ')).toMatch(/MongoServerError/);
+      const text = JSON.stringify(report);
+      expect(text).not.toMatch(/0812345/);
+      expect(text).not.toContain('E11000');
+      expect(text).not.toContain('dup key');
+      // Buyer 1's row and both of its conversions are exactly as they were.
+      const after = await snapshotOf();
+      for (const id of [hex(1), hex(1001), hex(1002)]) {
+        expect(
+          after.rows
+            .concat(after.conversions)
+            .find((d) => String(d._id) === id),
+        ).toEqual(
+          before.rows
+            .concat(before.conversions)
+            .find((d) => String(d._id) === id),
+        );
+      }
+    });
+  });
+
+  it('given conversions whose raw payload also holds the plain id > then the census counts them under each key, an apply leaves raw as it is, and the report is still ok', async () => {
+    // A postback stores its whole query in `raw`, so the id can sit there a second
+    // time. This script counts that copy and does not rewrite it.
+    await reset(
+      [],
+      [
+        conversionOf(80, phoneId(1), {
+          raw: { aff_sub1: phoneId(1), source: 'involve_postback' },
+        }),
+        conversionOf(81, phoneId(1), { raw: { aff_sub: phoneId(1) } }),
+        conversionOf(82, phoneId(1), { raw: { aff_sub1: MEMBER_SUB } }),
+      ],
+    );
+    const dryReport = await dry();
+    expect(dryReport.before.conversions).toMatchObject({
+      raw_aff_sub1_plain_rows: 1,
+      raw_aff_sub_plain_rows: 1,
+    });
+    const before = await snapshotOf();
+    const report = await apply();
+    const after = await snapshotOf();
+    // The top-level id moved; the raw copies are exactly as they were.
+    expect(after.conversions).toEqual(
+      before.conversions.map((conv) => expectedAfter(conv, 'aff_sub1')),
+    );
+    expect(report.after?.conversions).toMatchObject({
+      plain_rows: 0,
+      raw_aff_sub1_plain_rows: 1,
+      raw_aff_sub_plain_rows: 1,
+    });
+    expect(report.ok).toBe(true);
+  });
+
+  it('given a row that changes between the read and the write > then the write does not match it, it is counted and left, and the run says so', async () => {
+    const reads = mongoHashReads(db);
+    let raced = false;
+    const racing: HashReads = {
+      ...reads,
+      plainRowBatch: async (...args) => {
+        const page = await reads.plainRowBatch(...args);
+        if (!raced && page.length > 0) {
+          raced = true;
+          // Someone replaced one row's id after it was read.
+          await rows().updateOne(
+            { _id: new ObjectId(page[0].id) },
+            { $set: { buyerId: 'abc.0000000001' } },
+          );
+        }
+        return page;
+      },
+    };
+    const report = await apply({}, { reads: racing });
+    expect(report.skipped_changed_rows).toBe(1);
+    expect(report.ok).toBe(false);
+    expect(report.problems.join(' ')).toMatch(/1 row\(s\) changed/);
+    // The row that changed was left exactly as the other writer left it.
+    expect(await rows().countDocuments({ buyerId: 'abc.0000000001' })).toBe(1);
+  });
+
+  it('given a conversion that arrives with the plain id after its buyer was moved > then the run says it is not whole, and running it again hashes that conversion and restores the join', async () => {
+    const writes = mongoHashWrites(db);
+    let late = 0;
+    const lateWriter: HashWrites = {
+      ...writes,
+      hashBuyer: async (plain, hashed) => {
+        const result = await writes.hashBuyer(plain, hashed);
+        if (plain === phoneId(2)) {
+          late += 1;
+          await conversions().insertOne(conversionOf(70, plain));
+        }
+        return result;
+      },
+    };
+    const first = await apply({}, { writes: lateWriter });
+    expect(late).toBe(1);
+    expect(first.complete).toBe(true);
+    expect(first.ok).toBe(false);
+    expect(first.problems.join(' ')).toMatch(/still hold/);
+
+    const second = await apply();
+    expect(second).toMatchObject({ complete: true, ok: true });
+    // The first run left a plain id beside its buyer's hash; the second merged
+    // them, so the join is the clean one again: four ids, three with a row.
+    expect(second.join.before.values).toBeGreaterThan(
+      second.join.after!.values,
+    );
+    expect(second.join.after).toEqual({ values: 4, matched: 3 });
+    // Buyer 2's late conversion now carries the hash and joins to its row.
+    expect(
+      await conversions().countDocuments({
+        _id: new ObjectId(hex(1070)),
+        aff_sub1: H(2),
+      }),
+    ).toBe(1);
+    expect(await rows().countDocuments({ buyerId: H(2) })).toBe(1);
+  });
+
+  describe('what stops an apply', () => {
+    it('given the unique index is gone > then the preflight says so and an apply refuses, writing nothing', async () => {
+      await rows().dropIndex('buyerId_1');
+      try {
+        const before = await snapshotOf();
+        expect(await mongoHashReads(db).preflight()).toMatchObject({
+          buyer_id_unique_index: false,
+        });
+        await expect(apply()).rejects.toThrow(UnsafeStateError);
+        expect(await snapshotOf()).toEqual(before);
+      } finally {
+        await rows().createIndex(
+          { buyerId: 1 },
+          { unique: true, name: 'buyerId_1' },
+        );
+      }
+    });
+
+    it('given a plain conversion updated inside the quiet window > then the dry run reports it and an apply refuses', async () => {
+      await conversions().updateOne(
+        { _id: new ObjectId(hex(1003)) },
+        { $set: { updatedAt: new Date('2026-11-10T00:00:00.000Z') } },
+      );
+      const report = await dry();
+      expect(report.before.conversions).toMatchObject({
+        plain_rows_recent: 1,
+        newest_plain_activity: '2026-11-10',
+      });
+      expect(report.ok).toBe(false);
+      const before = await snapshotOf();
+      await expect(apply()).rejects.toThrow(UnsafeStateError);
+      expect(await snapshotOf()).toEqual(before);
+      // A shorter window that excludes it lets the run through.
+      const allowed = await apply({ quietDays: 5 });
+      expect(allowed.ok).toBe(true);
+    });
+
+    it('given other spellings of a phone id > then the census counts each one, a trailing newline included, and an apply refuses', async () => {
+      await reset(
+        [
+          rowOf(80, ' tmn.0812345080'),
+          rowOf(81, 'TMN.0812345081'),
+          rowOf(82, 'tmn.0812345082\n'),
+          rowOf(83, 'tmn.0812345083 '),
+        ],
+        [conversionOf(80, '\ttmn.0812345084\n')],
+      );
+      const report = await dry();
+      expect(report.before.usermycashbacks.look_alike).toBe(4);
+      expect(report.before.conversions.look_alike_rows).toBe(1);
+      // The newline-terminated ones are NOT plain on this server either.
+      expect(report.before.usermycashbacks.plain).toBe(28);
+      expect(report.ok).toBe(false);
+      await expect(apply()).rejects.toThrow(UnsafeStateError);
+    });
+  });
+
+  it('given every spelling in the helper spec > then the server counts each one under exactly the filters the JavaScript classifier gives it', async () => {
+    await rows().deleteMany({});
+    await rows().insertMany(
+      SAMPLES.map((value, index) => ({
+        _id: new ObjectId(hex(500 + index)),
+        buyerId: value,
+      })),
+    );
+    const count = (filter: Doc) => rows().countDocuments(filter);
+    const plain = SAMPLES.filter((v) => classifyBuyerId(v) === 'plain').length;
+    const hashed = SAMPLES.filter(
+      (v) => classifyBuyerId(v) === 'hashed',
+    ).length;
+    const otherPrefix = SAMPLES.filter(
+      (v) => classifyBuyerId(v) === 'other_prefix',
+    ).length;
+    const phoneShaped = SAMPLES.filter((v) =>
+      ['plain', 'hashed', 'look_alike'].includes(classifyBuyerId(v)),
+    ).length;
+    expect(plain).toBeGreaterThan(0);
+    expect(await count({ buyerId: { $regex: PLAIN_BUYER_ID_REGEX } })).toBe(
+      plain,
+    );
+    expect(await count({ buyerId: { $regex: HASHED_BUYER_ID_REGEX } })).toBe(
+      hashed,
+    );
+    expect(
+      await count({ buyerId: { $regex: OTHER_PREFIX_BUYER_ID_REGEX } }),
+    ).toBe(otherPrefix);
+    expect(
+      await count({
+        buyerId: { $regex: LOOK_ALIKE_BUYER_ID_REGEX, $options: 'i' },
+      }),
+    ).toBe(phoneShaped);
+    // Value by value, so a pair that cancels out cannot hide.
+    for (const value of SAMPLES) {
+      const [doc] = await rows()
+        .find({ buyerId: value })
+        .project({ _id: 1 })
+        .toArray();
+      const only = (regex: Doc) => count({ _id: doc._id, buyerId: regex });
+      const kind = classifyBuyerId(value);
+      expect({
+        value,
+        plain: await only({ $regex: PLAIN_BUYER_ID_REGEX }),
+        hashed: await only({ $regex: HASHED_BUYER_ID_REGEX }),
+        otherPrefix: await only({ $regex: OTHER_PREFIX_BUYER_ID_REGEX }),
+        phoneShaped: await only({
+          $regex: LOOK_ALIKE_BUYER_ID_REGEX,
+          $options: 'i',
+        }),
+      }).toEqual({
+        value,
+        plain: kind === 'plain' ? 1 : 0,
+        hashed: kind === 'hashed' ? 1 : 0,
+        otherPrefix: kind === 'other_prefix' ? 1 : 0,
+        phoneShaped: ['plain', 'hashed', 'look_alike'].includes(kind) ? 1 : 0,
+      });
+    }
+  });
+
+  it('given a complete apply and a dry run > then no id, phone digit or hash appears anywhere in either report', async () => {
+    const dryReport = JSON.stringify(await dry());
+    const appliedReport = JSON.stringify(await apply());
+    for (const text of [dryReport, appliedReport]) {
+      expect(text).not.toMatch(/0812345/);
+      expect(text).not.toMatch(/\d{16,}/);
+      for (const n of PLAIN_IDS) expect(text).not.toContain(H(n));
+    }
+  });
+});

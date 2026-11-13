@@ -625,7 +625,9 @@ describe('minimise-usermycashbacks: the run', () => {
   };
   // A JS stand-in for the regex the Mongo adapter uses; the regex itself is
   // proved on a real server in minimise-usermycashbacks.mongo.spec.ts.
-  const PHONE_BUYER_ID = /^\s*tmn\.\d+\s*$/i;
+  // An id with exactly 32 digits is a hash (#2229 decision 1, the keyed-hash
+  // migration): it has the shape of a phone id and holds no phone.
+  const PHONE_BUYER_ID = /^\s*tmn\.(?!\d{32}\s*$)\d+\s*$/i;
 
   // One sentinel per identity field the script may strip, whatever the list is.
   const identityOf = (n: number): Record<string, unknown> =>
@@ -1109,6 +1111,9 @@ describe('minimise-usermycashbacks: the run', () => {
         // Kept rows keep their phone on purpose; they are not the question.
         person(4, { buyerId: 'tmn.0812345004' }),
         person(5, { buyerId: 'tmn.0812345005', balance: [{ amount: 7 }] }),
+        // Eligible, with an id in the shape of a phone id and a hash inside: no
+        // phone survives in it, so it is not counted.
+        person(6, { buyerId: `tmn.${'7'.repeat(32)}` }),
       ],
       { users: [[hex(4)]] },
     );
@@ -1116,14 +1121,15 @@ describe('minimise-usermycashbacks: the run', () => {
       // One batch: the kept rows that carry a phone sit beside the eligible
       // ones, so a count over every row of the batch would show.
       const { report } = await run(world, mode, { batchSize: 10 });
-      expect(report.eligible).toBe(3);
+      expect(report.eligible).toBe(4);
       // 1 and 3 are eligible and carry a phone in the buyer id: the number the
-      // founder needs, because that phone survives the strip.
+      // founder needs, because that phone survives the strip. 6 does not.
       expect(report.eligible_buyer_id_carries_phone).toBe(2);
     }
     // Only eligible rows are ever asked about.
     for (const ids of world.calls.buyerIdChecks) {
-      for (const id of ids) expect([hex(1), hex(2), hex(3)]).toContain(id);
+      for (const id of ids)
+        expect([hex(1), hex(2), hex(3), hex(6)]).toContain(id);
     }
   });
 
@@ -1912,7 +1918,7 @@ describe('minimise-usermycashbacks: the Mongo adapters', () => {
     });
   });
 
-  it('given eligible ids > then the buyer id check counts, in those rows, a buyer id that is "tmn." and digits, in any case', async () => {
+  it('given eligible ids > then the buyer id check counts, in those rows, a buyer id that is "tmn." and digits, in any case, unless it has exactly 32 digits, which is a hash', async () => {
     const { db, calls } = recordingDb({ counts: [2] });
     expect(await mongoReads(db, 5).buyerIdsCarryingPhone([HEX1, HEX2])).toBe(2);
     const [filter, options] = calls[0].args as [
@@ -1925,8 +1931,9 @@ describe('minimise-usermycashbacks: the Mongo adapters', () => {
     expect(calls[0].op).toBe('countDocuments');
     expect(Object.keys(filter).sort()).toEqual(['_id', 'buyerId']);
     expect(filter._id.$in.map((id) => id.toHexString())).toEqual([HEX1, HEX2]);
+    // Written out, not read from the helper: a hashed id (32 digits) is left out.
     expect(filter.buyerId).toEqual({
-      $regex: '^\\s*tmn\\.\\d+\\s*$',
+      $regex: '^\\s*(?:tmn)\\.(?!\\d{32}\\s*(?![\\s\\S]))\\d+\\s*(?![\\s\\S])',
       $options: 'i',
     });
     expect(options).toEqual({ maxTimeMS: 5 });

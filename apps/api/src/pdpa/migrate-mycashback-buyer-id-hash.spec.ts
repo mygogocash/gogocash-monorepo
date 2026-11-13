@@ -1,0 +1,993 @@
+import {
+  MinimiseUsageError,
+  UnsafeStateError,
+} from '../../scripts/minimise-usermycashbacks';
+import {
+  parseHashOptions,
+  runHashMigration,
+  type Census,
+  type HashReads,
+  type HashReport,
+  type HashWrites,
+} from '../../scripts/migrate-mycashback-buyer-id-hash';
+import {
+  classifyBuyerId,
+  hashBuyerId,
+} from '../../scripts/mycashback-buyer-id-hash';
+
+/**
+ * #2229 decision 1 (founder, 13 Nov 2026): the keyed-hash migration of
+ * `usermycashbacks.buyerId` and `conversions.aff_sub1`. It rewrites two
+ * collections that a reward join reads together, so this spec pins what a person
+ * running it must be able to rely on, independently of a database: how it is
+ * asked to run, that nothing is written without the confirmations, that the join
+ * is the same before and after, that a second run changes nothing, and that no
+ * report or log line ever holds a phone number, an id or a hash. The queries are
+ * proved on a real server in migrate-mycashback-buyer-id-hash.mongo.spec.ts.
+ */
+
+const KEY = Buffer.from('0123456789abcdef'.repeat(4), 'hex');
+const NOW = new Date('2026-11-20T00:00:00.000Z');
+const DAY = 86_400_000;
+const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY);
+// A conversion nobody has touched for over a year.
+const OLD = daysAgo(400);
+
+const hex = (n: number) => (0xa1b2c3 * 4096 + n).toString(16).padStart(24, '0');
+const phoneId = (n: number) => `tmn.0812345${String(n).padStart(3, '0')}`;
+const MEMBER = 'user_id:65a1b2c3d4e5f60718293a4b';
+
+describe('migrate-mycashback-buyer-id-hash: options', () => {
+  it('given no flags > then it is a dry run with the defaults, and a 35 day quiet window', () => {
+    expect(parseHashOptions([])).toEqual({
+      apply: false,
+      batchSize: 1000,
+      sleepMs: 25,
+      maxBatches: null,
+      scanTimeoutSec: 600,
+      database: null,
+      confirmTarget: null,
+      confirmEnvironment: null,
+      confirmBackup: null,
+      quietDays: 35,
+    });
+  });
+
+  it('given --apply > then apply is on and no confirmation is assumed', () => {
+    const options = parseHashOptions(['--apply']);
+    expect(options.apply).toBe(true);
+    expect(options.confirmTarget).toBeNull();
+    expect(options.confirmEnvironment).toBeNull();
+    expect(options.confirmBackup).toBeNull();
+  });
+
+  it('given --dry-run beside --apply > then it is a dry run: ambiguity never resolves to the write', () => {
+    expect(parseHashOptions(['--apply', '--dry-run']).apply).toBe(false);
+    expect(parseHashOptions(['--dry-run', '--apply']).apply).toBe(false);
+  });
+
+  it.each([
+    ['0', 0],
+    ['35', 35],
+    ['365', 365],
+  ])('given --quiet-days=%s > then the window is %s days', (value, days) => {
+    expect(parseHashOptions([`--quiet-days=${value}`]).quietDays).toBe(days);
+  });
+
+  it.each(['-1', '366', 'abc', '1.5', ' 7', ''])(
+    'given --quiet-days=%j > then it is refused',
+    (value) => {
+      expect(() => parseHashOptions([`--quiet-days=${value}`])).toThrow(
+        MinimiseUsageError,
+      );
+    },
+  );
+
+  it('given the flags the Minimise script has too > then they mean the same here', () => {
+    expect(
+      parseHashOptions([
+        '--batch-size=250',
+        '--sleep-ms=0',
+        '--max-batches=3',
+        '--scan-timeout-sec=60',
+        '--database=gogocash',
+        '--confirm-target=h:27017/gogocash',
+        '--confirm-environment=production',
+        '--confirm-backup=backup-2026-11-20',
+      ]),
+    ).toMatchObject({
+      batchSize: 250,
+      sleepMs: 0,
+      maxBatches: 3,
+      scanTimeoutSec: 60,
+      database: 'gogocash',
+      confirmTarget: 'h:27017/gogocash',
+      confirmEnvironment: 'production',
+      confirmBackup: 'backup-2026-11-20',
+    });
+  });
+
+  it.each([
+    ['--batch-size=5001'],
+    ['--batch-size=0'],
+    ['--scan-timeout-sec=59'],
+    ['--no-such-flag=1'],
+    ['--key=0123456789abcdef'],
+    ['--quiet-days=1', '--quiet-days=2'],
+  ])('given %s > then it is refused', (...argv) => {
+    expect(() => parseHashOptions(argv)).toThrow(MinimiseUsageError);
+  });
+
+  it('given a refusal > then the message never repeats what was typed after the flag', () => {
+    for (const argv of [
+      ['--quiet-days=secret-value-123'],
+      ['--key=0123456789abcdef0123456789abcdef'],
+      ['mongodb://user:s3cr3t@host/db'],
+    ]) {
+      let message = '';
+      try {
+        parseHashOptions(argv);
+      } catch (error) {
+        expect(error).toBeInstanceOf(MinimiseUsageError);
+        message = (error as Error).message;
+      }
+      expect(message).not.toBe('');
+      expect(message).not.toContain('secret-value');
+      expect(message).not.toContain('0123456789abcdef0123');
+      expect(message).not.toContain('s3cr3t');
+    }
+  });
+});
+
+type Row = { id: string; buyerId: unknown };
+type Conv = {
+  id: string;
+  aff_sub1: unknown;
+  createdAt?: Date;
+  updatedAt?: Date;
+  datetime_conversion?: Date;
+  /** A postback stores its whole query here, so the id can sit in it a second time. */
+  raw?: Record<string, unknown>;
+};
+
+/**
+ * Both collections as arrays, behind the two ports. `hashBuyer` is one step for
+ * the row and its conversions, as the real one is one transaction; the real
+ * transaction is proved on a real server.
+ */
+function makeWorld(
+  rows: Row[],
+  convs: Conv[] = [],
+  flags: { replicaSet?: boolean; uniqueIndex?: boolean } = {},
+) {
+  const state = {
+    rows: rows.map((row) => ({ ...row })),
+    convs: convs.map((conv) => ({ ...conv })),
+  };
+  const calls = {
+    order: [] as string[],
+    hashBuyer: [] as Array<[string, string]>,
+    hashRows: [] as string[][],
+    rowReads: 0,
+    batchLimits: [] as number[],
+  };
+  const hooks: {
+    beforeHashBuyer?: (plain: string) => void;
+    beforeHashRows?: () => void;
+  } = {};
+
+  const kind = (value: unknown) => classifyBuyerId(value);
+  const activity = (conv: Conv) =>
+    [conv.createdAt, conv.updatedAt, conv.datetime_conversion].filter(
+      (date): date is Date => date instanceof Date,
+    );
+
+  const reads: HashReads = {
+    preflight: async () => ({
+      replica_set: flags.replicaSet ?? true,
+      buyer_id_unique_index: flags.uniqueIndex ?? true,
+    }),
+    census: async (since) => {
+      const rowsOf = (what: string) =>
+        state.rows.filter((row) => kind(row.buyerId) === what).length;
+      const plain = state.convs.filter(
+        (conv) => kind(conv.aff_sub1) === 'plain',
+      );
+      const newest = plain
+        .flatMap(activity)
+        .map((date) => date.getTime())
+        .sort((a, b) => b - a)[0];
+      const census: Census = {
+        usermycashbacks: {
+          scanned: state.rows.length,
+          plain: rowsOf('plain'),
+          hashed: rowsOf('hashed'),
+          other_prefix: rowsOf('other_prefix'),
+          look_alike: rowsOf('look_alike'),
+          other: rowsOf('other'),
+        },
+        conversions: {
+          plain_rows: plain.length,
+          plain_values: new Set(plain.map((conv) => conv.aff_sub1)).size,
+          hashed_rows: state.convs.filter(
+            (conv) => kind(conv.aff_sub1) === 'hashed',
+          ).length,
+          look_alike_rows: state.convs.filter(
+            (conv) => kind(conv.aff_sub1) === 'look_alike',
+          ).length,
+          plain_rows_recent: plain.filter((conv) =>
+            activity(conv).some((date) => date.getTime() >= since.getTime()),
+          ).length,
+          raw_aff_sub1_plain_rows: state.convs.filter(
+            (conv) => kind(conv.raw?.aff_sub1) === 'plain',
+          ).length,
+          raw_aff_sub_plain_rows: state.convs.filter(
+            (conv) => kind(conv.raw?.aff_sub) === 'plain',
+          ).length,
+          newest_plain_activity:
+            newest === undefined
+              ? null
+              : new Date(newest).toISOString().slice(0, 10),
+        },
+      };
+      return census;
+    },
+    joinCounts: async () => {
+      const values = new Set(
+        state.convs
+          .map((conv) => conv.aff_sub1)
+          .filter(
+            (value): value is string =>
+              kind(value) === 'plain' || kind(value) === 'hashed',
+          ),
+      );
+      const buyers = new Set(state.rows.map((row) => row.buyerId));
+      return {
+        values: values.size,
+        matched: [...values].filter((value) => buyers.has(value)).length,
+      };
+    },
+    plainConversionValues: async () => [
+      ...new Set(
+        state.convs
+          .map((conv) => conv.aff_sub1)
+          .filter((value): value is string => kind(value) === 'plain'),
+      ),
+    ],
+    plainRowBatch: async (after, limit) => {
+      calls.rowReads += 1;
+      calls.batchLimits.push(limit);
+      return state.rows
+        .filter(
+          (row) =>
+            kind(row.buyerId) === 'plain' && (after === null || row.id > after),
+        )
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .slice(0, limit)
+        .map((row) => ({ id: row.id, buyerId: row.buyerId as string }));
+    },
+  };
+
+  const writes: HashWrites = {
+    hashBuyer: async (plain, hashed) => {
+      hooks.beforeHashBuyer?.(plain);
+      calls.order.push('A');
+      calls.hashBuyer.push([plain, hashed]);
+      let rowCount = 0;
+      let convCount = 0;
+      for (const row of state.rows) {
+        if (row.buyerId === plain) {
+          row.buyerId = hashed;
+          rowCount += 1;
+        }
+      }
+      for (const conv of state.convs) {
+        if (conv.aff_sub1 === plain) {
+          conv.aff_sub1 = hashed;
+          convCount += 1;
+        }
+      }
+      return { rows: rowCount, conversions: convCount };
+    },
+    hashRows: async (batch) => {
+      hooks.beforeHashRows?.();
+      calls.order.push('B');
+      calls.hashRows.push(batch.map((entry) => entry.id));
+      let matched = 0;
+      for (const entry of batch) {
+        const row = state.rows.find(
+          (candidate) =>
+            candidate.id === entry.id && candidate.buyerId === entry.plain,
+        );
+        if (row) {
+          row.buyerId = entry.hashed;
+          matched += 1;
+        }
+      }
+      return { matched, modified: matched };
+    },
+  };
+
+  return { state, calls, hooks, reads, writes };
+}
+type World = ReturnType<typeof makeWorld>;
+
+/** Three buyers with conversions (one has no row), one without, and rows and conversions that must be left alone. */
+function mixedWorld(flags?: Parameters<typeof makeWorld>[2]) {
+  return makeWorld(
+    [
+      { id: hex(1), buyerId: phoneId(1) },
+      { id: hex(2), buyerId: phoneId(2) },
+      { id: hex(3), buyerId: phoneId(3) },
+      { id: hex(4), buyerId: hashBuyerId(KEY, phoneId(4)) },
+      { id: hex(5), buyerId: 'abc.0812345005' },
+      { id: hex(6), buyerId: MEMBER },
+    ],
+    [
+      { id: 'c1', aff_sub1: phoneId(1), createdAt: OLD, updatedAt: OLD },
+      { id: 'c2', aff_sub1: phoneId(1), createdAt: OLD, updatedAt: OLD },
+      { id: 'c3', aff_sub1: phoneId(2), createdAt: OLD, updatedAt: OLD },
+      { id: 'c4', aff_sub1: phoneId(99), createdAt: OLD, updatedAt: OLD },
+      { id: 'c5', aff_sub1: MEMBER, createdAt: OLD },
+      { id: 'c6', aff_sub1: hashBuyerId(KEY, phoneId(4)), createdAt: OLD },
+    ],
+    flags,
+  );
+}
+
+const DRY = { apply: false };
+const APPLY = { apply: true };
+
+async function run(
+  world: World,
+  mode: { apply: boolean },
+  overrides: Record<string, unknown> = {},
+  key: Buffer | null = KEY,
+) {
+  const logs: string[] = [];
+  const report: HashReport = await runHashMigration({
+    reads: world.reads,
+    writes: mode.apply ? world.writes : null,
+    options: {
+      ...parseHashOptions([]),
+      sleepMs: 0,
+      batchSize: 2,
+      apply: mode.apply,
+      ...overrides,
+    },
+    key: mode.apply ? key : null,
+    now: NOW,
+    log: (line) => logs.push(line),
+    sleep: async () => undefined,
+  });
+  return { report, logs };
+}
+
+const idsIn = (world: World) =>
+  world.state.rows
+    .map((row) => row.buyerId)
+    .concat(world.state.convs.map((conv) => conv.aff_sub1)) as string[];
+
+describe('migrate-mycashback-buyer-id-hash: a dry run', () => {
+  it('given a dry run > then it writes nothing, and the report counts what an apply would rewrite', async () => {
+    const world = mixedWorld();
+    const before = JSON.stringify(world.state);
+    const { report } = await run(world, DRY);
+    expect(JSON.stringify(world.state)).toBe(before);
+    expect(world.calls.order).toEqual([]);
+    expect(report).toMatchObject({
+      mode: 'dry-run',
+      complete: true,
+      steps: 0,
+      quiet_days: 35,
+      preflight: { replica_set: true, buyer_id_unique_index: true },
+      before: {
+        usermycashbacks: {
+          scanned: 6,
+          plain: 3,
+          hashed: 1,
+          other_prefix: 1,
+          look_alike: 0,
+          other: 1,
+        },
+        conversions: {
+          plain_rows: 4,
+          plain_values: 3,
+          hashed_rows: 1,
+          look_alike_rows: 0,
+          plain_rows_recent: 0,
+          raw_aff_sub1_plain_rows: 0,
+          raw_aff_sub_plain_rows: 0,
+          newest_plain_activity: OLD.toISOString().slice(0, 10),
+        },
+      },
+      after: null,
+      // Values in conversions: three plain and one hashed. Rows for three of
+      // them (the plain ones with a row, and the hashed one).
+      join: { before: { values: 4, matched: 3 }, after: null },
+      would_rewrite: { rows: 3, conversion_values: 3, conversion_rows: 4 },
+      rewritten: { rows: 0, conversion_rows: 0, buyers_in_one_step: 0 },
+      skipped_changed_rows: 0,
+      ok: true,
+      problems: [],
+    });
+  });
+
+  it('given a dry run on a target that could not be applied to > then it says so and is not ok, and still writes nothing', async () => {
+    const world = makeWorld(
+      [{ id: hex(1), buyerId: phoneId(1) }],
+      [{ id: 'c1', aff_sub1: phoneId(1), createdAt: OLD }],
+      { replicaSet: false, uniqueIndex: false },
+    );
+    const { report } = await run(world, DRY);
+    expect(world.calls.order).toEqual([]);
+    expect(report.ok).toBe(false);
+    expect(report.problems.join(' ')).toMatch(/replica set/);
+    expect(report.problems.join(' ')).toMatch(/unique index/);
+  });
+
+  it('given ids that look like phone ids in another spelling > then a dry run counts them and is not ok', async () => {
+    const world = makeWorld(
+      [
+        { id: hex(1), buyerId: phoneId(1) },
+        { id: hex(2), buyerId: ' tmn.0812345002' },
+        { id: hex(3), buyerId: 'TMN.0812345003' },
+      ],
+      [{ id: 'c1', aff_sub1: 'tmn.0812345004 ', createdAt: OLD }],
+    );
+    const { report } = await run(world, DRY);
+    expect(report.before.usermycashbacks.look_alike).toBe(2);
+    expect(report.before.conversions.look_alike_rows).toBe(1);
+    expect(report.ok).toBe(false);
+    expect(report.problems.join(' ')).toContain('2 row(s) in usermycashbacks');
+    expect(report.problems.join(' ')).toContain('1 in conversions');
+  });
+
+  it('given a plain conversion touched inside the quiet window > then a dry run says a re-pull would be parked, and is not ok', async () => {
+    const world = makeWorld(
+      [{ id: hex(1), buyerId: phoneId(1) }],
+      [
+        {
+          id: 'c1',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          updatedAt: daysAgo(10),
+        },
+      ],
+    );
+    const { report } = await run(world, DRY);
+    expect(report.before.conversions.plain_rows_recent).toBe(1);
+    expect(report.ok).toBe(false);
+    expect(report.problems.join(' ')).toMatch(/last 35 days/);
+    expect(report.problems.join(' ')).toMatch(/immutable attribution conflict/);
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: an apply', () => {
+  it('given the mixed world > then every plain id becomes its hash in both collections, and nothing else changes', async () => {
+    const world = mixedWorld();
+    const untouched = {
+      rows: world.state.rows.filter((row) =>
+        [4, 5, 6].some((n) => row.id === hex(n)),
+      ),
+      convs: world.state.convs.filter((conv) => ['c5', 'c6'].includes(conv.id)),
+    };
+    const { report } = await run(world, APPLY);
+
+    const h = (n: number) => hashBuyerId(KEY, phoneId(n));
+    expect(world.state.rows.map((row) => row.buyerId)).toEqual([
+      h(1),
+      h(2),
+      h(3),
+      untouched.rows[0].buyerId,
+      untouched.rows[1].buyerId,
+      untouched.rows[2].buyerId,
+    ]);
+    expect(world.state.convs.map((conv) => [conv.id, conv.aff_sub1])).toEqual([
+      ['c1', h(1)],
+      ['c2', h(1)],
+      ['c3', h(2)],
+      ['c4', h(99)],
+      ['c5', MEMBER],
+      ['c6', untouched.convs[1].aff_sub1],
+    ]);
+    expect(world.state.convs[0].updatedAt).toEqual(OLD);
+    expect(report).toMatchObject({
+      mode: 'apply',
+      complete: true,
+      steps: 3,
+      after: {
+        usermycashbacks: { plain: 0, hashed: 4, other_prefix: 1, other: 1 },
+        conversions: { plain_rows: 0, hashed_rows: 5 },
+      },
+      join: {
+        before: { values: 4, matched: 3 },
+        after: { values: 4, matched: 3 },
+      },
+      rewritten: { rows: 3, conversion_rows: 4, buyers_in_one_step: 3 },
+      skipped_changed_rows: 0,
+      ok: true,
+      problems: [],
+    });
+  });
+
+  it('given a buyer that has conversions > then its row is rewritten with them in one step, and only rows with none are rewritten alone', async () => {
+    const world = mixedWorld();
+    await run(world, APPLY);
+    // Buyers 1 and 2 and the one with no row go one by one; the row with no
+    // conversion goes in a batch afterwards.
+    expect(world.calls.order).toEqual(['A', 'A', 'A', 'B']);
+    expect(world.calls.hashBuyer.map(([plain]) => plain)).toEqual([
+      phoneId(1),
+      phoneId(2),
+      phoneId(99),
+    ]);
+    expect(world.calls.hashRows).toEqual([[hex(3)]]);
+  });
+
+  it('given a second apply over the first > then nothing is written and nothing changes', async () => {
+    const world = mixedWorld();
+    await run(world, APPLY);
+    const settled = JSON.stringify(world.state);
+    const writesBefore = world.calls.order.length;
+    const { report } = await run(world, APPLY);
+    expect(JSON.stringify(world.state)).toBe(settled);
+    expect(world.calls.order.length).toBe(writesBefore);
+    expect(report).toMatchObject({
+      complete: true,
+      steps: 0,
+      would_rewrite: { rows: 0, conversion_values: 0, conversion_rows: 0 },
+      rewritten: { rows: 0, conversion_rows: 0, buyers_in_one_step: 0 },
+      ok: true,
+    });
+  });
+
+  it('given a hash already in the data > then it is never hashed again', async () => {
+    const world = mixedWorld();
+    const alreadyHashed = hashBuyerId(KEY, phoneId(4));
+    await run(world, APPLY);
+    await run(world, APPLY);
+    expect(world.state.rows[3].buyerId).toBe(alreadyHashed);
+    expect(world.state.convs[5].aff_sub1).toBe(alreadyHashed);
+  });
+
+  it('given a batch size > then rows with no conversion go in batches no larger than it, each seen once', async () => {
+    const rows = [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+      id: hex(n),
+      buyerId: phoneId(n),
+    }));
+    const world = makeWorld(rows);
+    const { report } = await run(world, APPLY, { batchSize: 3 });
+    expect(world.calls.hashRows.map((batch) => batch.length)).toEqual([
+      3, 3, 1,
+    ]);
+    expect(world.calls.hashRows.flat()).toEqual(rows.map((row) => row.id));
+    expect(new Set(world.calls.batchLimits)).toEqual(new Set([3]));
+    expect(report.steps).toBe(3);
+    expect(report.after?.usermycashbacks.plain).toBe(0);
+  });
+
+  it('given --max-batches > then the run stops there, says it is incomplete, and a second run finishes without hashing anything twice', async () => {
+    const full = mixedWorld();
+    await run(full, APPLY);
+
+    const staged = mixedWorld();
+    const first = await run(staged, APPLY, { maxBatches: 1 });
+    expect(first.report.complete).toBe(false);
+    expect(first.report.steps).toBe(1);
+    expect(first.report.ok).toBe(true);
+    // The join held in the middle of the run: each buyer moves in one step.
+    expect(first.report.join.after).toEqual(first.report.join.before);
+    expect(staged.state).not.toEqual(full.state);
+
+    const second = await run(staged, APPLY);
+    expect(second.report.complete).toBe(true);
+    expect(staged.state).toEqual(full.state);
+  });
+
+  it('given --max-batches 1 > then the first batch of buyers is done whole, the rest is untouched, and the join is as it was', async () => {
+    const world = mixedWorld();
+    await run(world, APPLY, { maxBatches: 1 });
+    const h = (n: number) => hashBuyerId(KEY, phoneId(n));
+    // Buyers 1 and 2, each with its conversions; buyer 3 (no conversion) and the
+    // buyer with no row have not been reached.
+    expect(world.state.rows.slice(0, 3).map((row) => row.buyerId)).toEqual([
+      h(1),
+      h(2),
+      phoneId(3),
+    ]);
+    expect(world.state.convs.slice(0, 4).map((conv) => conv.aff_sub1)).toEqual([
+      h(1),
+      h(1),
+      h(2),
+      phoneId(99),
+    ]);
+    expect(await world.reads.joinCounts()).toEqual({ values: 4, matched: 3 });
+  });
+
+  it('given the hash key > then the values come from that key: another key, other values', async () => {
+    const other = Buffer.from('fedcba9876543210'.repeat(4), 'hex');
+    const a = mixedWorld();
+    const b = mixedWorld();
+    await run(a, APPLY);
+    await run(b, APPLY, {}, other);
+    expect(a.state.rows[0].buyerId).toBe(hashBuyerId(KEY, phoneId(1)));
+    expect(b.state.rows[0].buyerId).toBe(hashBuyerId(other, phoneId(1)));
+    expect(a.state.rows[0].buyerId).not.toBe(b.state.rows[0].buyerId);
+  });
+
+  it('given an apply and no key > then it refuses before any write', async () => {
+    const world = mixedWorld();
+    await expect(run(world, APPLY, {}, null)).rejects.toThrow(
+      MinimiseUsageError,
+    );
+    expect(world.calls.order).toEqual([]);
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: what stops an apply before it writes', () => {
+  const neverWrites = (world: World) => expect(world.calls.order).toEqual([]);
+
+  it('given ids that look like phone ids in another spelling > then apply is refused and writes nothing', async () => {
+    const world = makeWorld(
+      [
+        { id: hex(1), buyerId: phoneId(1) },
+        { id: hex(2), buyerId: 'TMN.0812345002' },
+      ],
+      [{ id: 'c1', aff_sub1: phoneId(1), createdAt: OLD }],
+    );
+    await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
+    neverWrites(world);
+  });
+
+  it('given a plain conversion touched inside the window > then apply is refused and writes nothing', async () => {
+    const world = makeWorld(
+      [{ id: hex(1), buyerId: phoneId(1) }],
+      [
+        {
+          id: 'c1',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          updatedAt: daysAgo(34),
+        },
+      ],
+    );
+    await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
+    neverWrites(world);
+  });
+
+  it('given activity exactly on the edge of the window > then it counts as inside, and one millisecond older does not', async () => {
+    const edge = new Date(NOW.getTime() - 35 * DAY);
+    const inside = makeWorld(
+      [{ id: hex(1), buyerId: phoneId(1) }],
+      [{ id: 'c1', aff_sub1: phoneId(1), createdAt: edge }],
+    );
+    await expect(run(inside, APPLY)).rejects.toThrow(UnsafeStateError);
+
+    const outside = makeWorld(
+      [{ id: hex(1), buyerId: phoneId(1) }],
+      [
+        {
+          id: 'c1',
+          aff_sub1: phoneId(1),
+          createdAt: new Date(edge.getTime() - 1),
+        },
+      ],
+    );
+    const { report } = await run(outside, APPLY);
+    expect(report.ok).toBe(true);
+  });
+
+  it('given a shorter window > then activity that the default window refuses is allowed', async () => {
+    const world = makeWorld(
+      [{ id: hex(1), buyerId: phoneId(1) }],
+      [
+        {
+          id: 'c1',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          updatedAt: daysAgo(10),
+        },
+      ],
+    );
+    const { report } = await run(world, APPLY, { quietDays: 7 });
+    expect(report.ok).toBe(true);
+    expect(report.rewritten.conversion_rows).toBe(1);
+  });
+
+  it('given any one of the three dates inside the window > then the conversion counts as recent', async () => {
+    for (const field of ['createdAt', 'updatedAt', 'datetime_conversion']) {
+      const world = makeWorld(
+        [{ id: hex(1), buyerId: phoneId(1) }],
+        [
+          {
+            id: 'c1',
+            aff_sub1: phoneId(1),
+            createdAt: OLD,
+            updatedAt: OLD,
+            datetime_conversion: OLD,
+            [field]: daysAgo(3),
+          },
+        ],
+      );
+      await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
+      neverWrites(world);
+    }
+  });
+
+  it('given a target that is not a replica set > then apply is refused: the one-step rewrite needs a transaction', async () => {
+    const world = mixedWorld({ replicaSet: false });
+    await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
+    neverWrites(world);
+  });
+
+  it('given no unique index on buyerId > then apply is refused: a clash could not be caught', async () => {
+    const world = mixedWorld({ uniqueIndex: false });
+    await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
+    neverWrites(world);
+  });
+
+  it('given a refusal > then the message holds counts and no value', async () => {
+    const world = makeWorld(
+      [{ id: hex(1), buyerId: 'TMN.0812345001' }],
+      [{ id: 'c1', aff_sub1: ' tmn.0812345002', createdAt: OLD }],
+    );
+    let message = '';
+    try {
+      await run(world, APPLY);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain('1 row(s) in usermycashbacks');
+    expect(message).not.toMatch(/0812345/);
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an apply', () => {
+  it('given a buyer step that fails > then the run stops, the report says how far it got, and it names the error and not its message', async () => {
+    const world = mixedWorld();
+    world.hooks.beforeHashBuyer = (plain) => {
+      if (plain === phoneId(2)) {
+        const error = new Error(
+          `E11000 duplicate key error collection: usermycashbacks dup key: { buyerId: "${phoneId(2)}" }`,
+        );
+        error.name = 'MongoServerError';
+        (error as Error & { codeName?: string }).codeName = 'DuplicateKey';
+        throw error;
+      }
+    };
+    const { report, logs } = await run(world, APPLY);
+    expect(report.complete).toBe(false);
+    expect(report.ok).toBe(false);
+    expect(report.steps).toBe(0);
+    expect(report.problems.join(' ')).toMatch(/MongoServerError DuplicateKey/);
+    // The first buyer of the batch was finished before the second failed.
+    expect(world.state.rows[0].buyerId).toBe(hashBuyerId(KEY, phoneId(1)));
+    expect(world.state.rows[1].buyerId).toBe(phoneId(2));
+    expect(world.calls.order).toEqual(['A']);
+    const text = JSON.stringify({ report, logs });
+    expect(text).not.toMatch(/0812345/);
+    expect(text).not.toContain('E11000');
+    expect(text).not.toContain('dup key');
+    // The join is still whole: a buyer is never left half done.
+    expect(report.join.after).toEqual(report.join.before);
+  });
+
+  it('given a batch of rows that fails > then the report is partial and names the error only', async () => {
+    const world = makeWorld(
+      [1, 2, 3].map((n) => ({ id: hex(n), buyerId: phoneId(n) })),
+    );
+    world.hooks.beforeHashRows = () => {
+      throw Object.assign(new Error(`bulk write failed for ${phoneId(1)}`), {
+        name: 'MongoBulkWriteError',
+      });
+    };
+    const { report, logs } = await run(world, APPLY);
+    expect(report.complete).toBe(false);
+    expect(report.ok).toBe(false);
+    expect(report.problems.join(' ')).toMatch(/MongoBulkWriteError/);
+    expect(JSON.stringify({ report, logs })).not.toMatch(/0812345/);
+  });
+
+  it('given rows that changed between the read and the write > then they are counted, left for a rerun, and the run says so', async () => {
+    const world = makeWorld(
+      [1, 2, 3].map((n) => ({ id: hex(n), buyerId: phoneId(n) })),
+    );
+    world.hooks.beforeHashRows = () => {
+      // Someone changed row 2 after it was read.
+      world.state.rows[1].buyerId = 'abc.0000000002';
+    };
+    const { report } = await run(world, APPLY, { batchSize: 5 });
+    expect(report.skipped_changed_rows).toBe(1);
+    expect(report.rewritten.rows).toBe(2);
+    expect(report.problems.join(' ')).toMatch(/1 row\(s\) changed/);
+    expect(report.ok).toBe(false);
+  });
+
+  it('given a plain id still there after a complete run > then it is a problem to rerun, not a success', async () => {
+    const world = mixedWorld();
+    const original = world.writes.hashBuyer;
+    world.writes.hashBuyer = async (plain, hashed) => {
+      const result = await original(plain, hashed);
+      // A conversion arrives with the plain id just after its buyer moved.
+      world.state.convs.push({ id: 'late', aff_sub1: plain, createdAt: NOW });
+      return result;
+    };
+    const { report } = await run(world, APPLY, {}, KEY);
+    expect(report.complete).toBe(true);
+    expect(report.ok).toBe(false);
+    expect(report.problems.join(' ')).toMatch(/still hold/);
+  });
+
+  it('given the join counts differ after the run > then the run is not ok and says so', async () => {
+    const world = mixedWorld();
+    // A faulty writer: it hashes the conversions of a buyer with another key, so
+    // the two collections stop agreeing. (Leaving the row alone would not do: the
+    // batch phase would find it plain and hash it, healing the join.)
+    const wrongKey = Buffer.from('fedcba9876543210'.repeat(4), 'hex');
+    world.writes.hashBuyer = async (plain) => {
+      const hashed = hashBuyerId(wrongKey, plain);
+      let convCount = 0;
+      for (const conv of world.state.convs) {
+        if (conv.aff_sub1 === plain) {
+          conv.aff_sub1 = hashed;
+          convCount += 1;
+        }
+      }
+      return { rows: 0, conversions: convCount };
+    };
+    const { report } = await run(world, APPLY);
+    expect(report.join.before).toEqual({ values: 4, matched: 3 });
+    expect(report.join.after?.matched).toBeLessThan(3);
+    expect(report.ok).toBe(false);
+    expect(report.problems.join(' ')).toMatch(/join/);
+  });
+
+  it('given a run that repairs a half-done state > then merging a plain id with its hash is not a broken join, and the counts say what improved', async () => {
+    // Buyer 1's row is already hashed, one conversion still carries the plain id
+    // (a conversion that arrived late) and another carries the hash. Before: two
+    // ids in conversions, one with a row. After: one id, with a row. The run
+    // fixed the join, so it must not be reported as breaking it.
+    const world = makeWorld(
+      [{ id: hex(1), buyerId: hashBuyerId(KEY, phoneId(1)) }],
+      [
+        { id: 'c1', aff_sub1: phoneId(1), createdAt: OLD },
+        { id: 'c2', aff_sub1: hashBuyerId(KEY, phoneId(1)), createdAt: OLD },
+      ],
+    );
+    const { report } = await run(world, APPLY);
+    expect(report.join).toEqual({
+      before: { values: 2, matched: 1 },
+      after: { values: 1, matched: 1 },
+    });
+    expect(report.problems).toEqual([]);
+    expect(report.ok).toBe(true);
+  });
+
+  it('given a run after which an id in conversions has no row it had before, or a new id appears > then the join is reported as broken', async () => {
+    // Fewer matched ids: conversions hashed with another key.
+    const lost = mixedWorld();
+    const wrongKey = Buffer.from('fedcba9876543210'.repeat(4), 'hex');
+    lost.writes.hashBuyer = async (plain) => {
+      let converted = 0;
+      for (const conv of lost.state.convs) {
+        if (conv.aff_sub1 === plain) {
+          conv.aff_sub1 = hashBuyerId(wrongKey, plain);
+          converted += 1;
+        }
+      }
+      return { rows: 0, conversions: converted };
+    };
+    const lostRun = await run(lost, APPLY);
+    expect(lostRun.report.join.after?.matched).toBeLessThan(
+      lostRun.report.join.before.matched,
+    );
+    expect(lostRun.report.ok).toBe(false);
+    expect(lostRun.report.problems.join(' ')).toMatch(/join/);
+
+    // More ids: a conversion with a plain id arrives after its buyer moved.
+    const added = mixedWorld();
+    const writes = added.writes.hashBuyer;
+    added.writes.hashBuyer = async (plain, hashed) => {
+      const result = await writes(plain, hashed);
+      added.state.convs.push({
+        id: `late-${plain}`,
+        aff_sub1: plain,
+        createdAt: OLD,
+      });
+      return result;
+    };
+    const addedRun = await run(added, APPLY);
+    expect(addedRun.report.join.after?.values).toBeGreaterThan(
+      addedRun.report.join.before.values,
+    );
+    expect(addedRun.report.ok).toBe(false);
+    expect(addedRun.report.problems.join(' ')).toMatch(/join/);
+  });
+
+  it('given conversions whose raw payload also holds the plain id > then the census counts them under each key, an apply leaves them as they are, and the run is still ok', async () => {
+    // A postback stores its whole query in `raw`, so the id can sit there a second
+    // time, under `aff_sub1` or `aff_sub`. Nothing reads it back, and this script
+    // does not rewrite it: it counts it, so the founder can decide on numbers.
+    const world = makeWorld(
+      [{ id: hex(1), buyerId: phoneId(1) }],
+      [
+        {
+          id: 'c1',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          raw: { aff_sub1: phoneId(1) },
+        },
+        {
+          id: 'c2',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          raw: { aff_sub: phoneId(1), source: 'involve_postback' },
+        },
+        {
+          id: 'c3',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          raw: { aff_sub1: MEMBER },
+        },
+      ],
+    );
+    const dryRun = await run(world, DRY);
+    expect(dryRun.report.before.conversions).toMatchObject({
+      raw_aff_sub1_plain_rows: 1,
+      raw_aff_sub_plain_rows: 1,
+    });
+    const raws = world.state.convs.map((conv) => conv.raw);
+    const applied = await run(world, APPLY);
+    expect(world.state.convs.map((conv) => conv.raw)).toEqual(raws);
+    expect(world.state.convs.map((conv) => conv.aff_sub1)).toEqual([
+      hashBuyerId(KEY, phoneId(1)),
+      hashBuyerId(KEY, phoneId(1)),
+      hashBuyerId(KEY, phoneId(1)),
+    ]);
+    expect(applied.report.after?.conversions).toMatchObject({
+      raw_aff_sub1_plain_rows: 1,
+      raw_aff_sub_plain_rows: 1,
+    });
+    expect(applied.report.ok).toBe(true);
+  });
+
+  it('given the conversions read hands back an id that is not plain > then the run stops and writes nothing', async () => {
+    const world = makeWorld(
+      [{ id: hex(1), buyerId: phoneId(1) }],
+      [{ id: 'c1', aff_sub1: phoneId(1), createdAt: OLD }],
+    );
+    world.reads.plainConversionValues = async () => [
+      hashBuyerId(KEY, phoneId(1)),
+    ];
+    await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
+    expect(world.calls.order).toEqual([]);
+  });
+
+  it('given a read that hands back an id that is not plain > then the run stops and writes nothing for it', async () => {
+    const world = makeWorld([{ id: hex(1), buyerId: phoneId(1) }]);
+    world.reads.plainRowBatch = async () => [
+      { id: hex(1), buyerId: hashBuyerId(KEY, phoneId(1)) },
+    ];
+    await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
+    expect(world.calls.hashRows).toEqual([]);
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: what a report and a log may hold', () => {
+  it('given a complete apply and a dry run > then no id, no phone digit run and no hash appears in the report or the log', async () => {
+    const dry = mixedWorld();
+    const applied = mixedWorld();
+    const plains = idsIn(applied);
+    const dryRun = await run(dry, DRY);
+    const appliedRun = await run(applied, APPLY);
+    const hashes = idsIn(applied);
+    for (const text of [JSON.stringify(dryRun), JSON.stringify(appliedRun)]) {
+      for (const value of [...plains, ...hashes]) {
+        expect(text).not.toContain(value);
+      }
+      expect(text).not.toMatch(/0812345/);
+      expect(text).not.toMatch(/\d{16,}/);
+    }
+  });
+});

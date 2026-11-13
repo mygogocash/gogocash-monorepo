@@ -279,6 +279,9 @@ const BUYER_ID: Record<number, { id: string; phone: boolean }> = {
   4: { id: ' tmn.0812345004 ', phone: true },
   5: { id: 'tmn.', phone: false },
   6: { id: 'tmn.abc', phone: false },
+  // The shape of a phone id with a hash inside (32 digits): no phone survives
+  // in it, so it is not counted (#2229 decision 1, the keyed-hash migration).
+  7: { id: `tmn.${'7'.repeat(32)}`, phone: false },
 };
 const buyerIdOf = (n: number) =>
   BUYER_ID[n]?.id ?? `tmn.0812345${String(n).padStart(3, '0')}`;
