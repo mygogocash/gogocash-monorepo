@@ -186,7 +186,7 @@ describe('AdminEmailsService', () => {
     it('marks cashback.confirmed as not sent by code and every other event as sent', () => {
       const { service } = build();
       const events = service.catalog().events;
-      expect(events).toHaveLength(17);
+      expect(events).toHaveLength(18);
       const notSent = events
         .filter((event) => event.sent_by_code === false)
         .map((event) => event.key);
@@ -270,7 +270,7 @@ describe('AdminEmailsService', () => {
         ...catalog.system_emails.map((email) => email.key),
       ];
       expect(new Set(keys).size).toBe(keys.length);
-      expect(keys).toHaveLength(17 + 10);
+      expect(keys).toHaveLength(18 + 10);
     });
 
     it('returns a fresh copy each time, so a caller cannot change the catalog', () => {

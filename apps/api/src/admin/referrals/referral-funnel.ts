@@ -80,6 +80,44 @@ function percentOf(part: number, whole: number): number | null {
   return Math.round((part / whole) * 100);
 }
 
+/**
+ * The share of a code's opens that showed nothing, as the page prints it, as a
+ * MongoDB expression over `$opened` and `$shown`: `percentOf(opened - shown,
+ * opened)` above, computed where the query sorts and limits, so the twenty
+ * codes it keeps are the twenty this module would put first (#5233).
+ *
+ * `$round` would be shorter, but it rounds a half to the even number (12.5 is
+ * 12) and `Math.round` rounds it up (13), so two codes the page prints as 13%
+ * could be ordered differently by the query and by the page. `$floor` of the
+ * value plus a half is `Math.round` for every positive value. Only codes with
+ * opens reach it, so there is no division by zero. A real-MongoDB spec checks
+ * every pair of opens up to 300 and shown against `percentOf`.
+ */
+export const DEAD_PERCENT_EXPRESSION = {
+  $floor: {
+    $add: [
+      {
+        $multiply: [
+          { $divide: [{ $subtract: ['$opened', '$shown'] }, '$opened'] },
+          100,
+        ],
+      },
+      0.5,
+    ],
+  },
+};
+
+/**
+ * Code-unit order, which is MongoDB's default string order, so the query's
+ * tie-break on the code and this one agree. `localeCompare` ordered a mix of
+ * upper and lower case differently, and the two could then disagree about which
+ * of the tied codes make the cut.
+ */
+function compareCodes(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
 export function shapeReferralFunnel(input: {
   range: string;
   tally: readonly ReferralFunnelTallyRow[];
@@ -147,7 +185,7 @@ export function shapeReferralFunnel(input: {
       (a, b) =>
         b.deadPercent - a.deadPercent ||
         b.opened - a.opened ||
-        a.referralCode.localeCompare(b.referralCode),
+        compareCodes(a.referralCode, b.referralCode),
     );
 
   return {

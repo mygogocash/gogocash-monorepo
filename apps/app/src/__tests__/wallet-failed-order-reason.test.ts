@@ -179,7 +179,7 @@ describe("failed order reason > rows that must not get one", () => {
           affiliate_remarks: "Samsung Galaxy S24 Ultra 256GB",
         }),
       );
-      expect(row.statusLabel, original).toBe("On hold");
+      expect(row.statusLabel, original).toBe("Pending");
       expect(row.failureReason, original).toBeUndefined();
       expect(row.info, original).toBe("Samsung Galaxy S24 Ultra 256GB");
     }

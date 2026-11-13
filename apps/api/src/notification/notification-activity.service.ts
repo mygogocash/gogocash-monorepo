@@ -7,18 +7,19 @@ import { Model, Types } from 'mongoose';
 type QueryFilter = Record<string, unknown>;
 
 import {
+  NOTIFICATION_ACTIVITY_CATEGORIES,
   NOTIFICATION_ACTIVITY_CHANNEL,
+  isNotificationActivityEventKey,
   isUserLocale,
   normalizeUserLocale,
   resolveNotificationActivityPath,
-  type NotificationActivityEventKey,
+  type NotificationActivityCategory,
   type NotificationActivityItem,
   type NotificationActivityListResponse,
 } from '@gogocash/contracts';
 import { User } from 'src/user/schemas/user.schema';
 import {
   NOTIFICATION_EVENT_CATALOG,
-  isNotificationEventKey,
   type NotificationEventVars,
 } from './notification-event.catalog';
 import { renderNotificationCopy } from './notification-copy.catalog';
@@ -160,25 +161,29 @@ function clampPage(value: number | undefined): number {
  * One ledger row as the member sees it, or `null` for a row this build cannot
  * render.
  *
- * A row whose `event_key` is not in the catalog is dropped rather than rendered
- * as its raw key: the only way to hold one is to roll back a deploy that added
- * an event, and showing "cashback.disputed" to a member is worse than showing
- * them one fewer row for the minutes that lasts.
+ * A row whose `event_key` is not an Activity event is dropped rather than
+ * rendered as its raw key: the only way to hold one is to roll back a deploy
+ * that added an event, and showing "cashback.disputed" to a member is worse
+ * than showing them one fewer row for the minutes that lasts. The same goes for
+ * a catalog event with no Activity row (the welcome, #5726 slice 5.6): none is
+ * ever written, and the contract does not know its key or its category.
  */
 function toActivityItem(
   row: StoredActivityRow,
   locale: string,
 ): NotificationActivityItem | null {
   const eventKey = String(row.event_key ?? '');
-  if (!isNotificationEventKey(eventKey)) return null;
+  if (!isNotificationActivityEventKey(eventKey)) return null;
+  const category = NOTIFICATION_EVENT_CATALOG[eventKey].category;
+  if (!isActivityCategory(category)) return null;
 
   const rendered = renderNotificationCopy(eventKey, row.vars ?? {}, locale);
   const occurredAt = row.createdAt ?? row.sent_at ?? null;
 
   return {
     id: String(row._id),
-    eventKey: eventKey as NotificationActivityEventKey,
-    category: NOTIFICATION_EVENT_CATALOG[eventKey].category,
+    eventKey,
+    category,
     title: rendered.subject,
     // The push shape, not the email shape: a push body is already written to be
     // one line next to a title, which is exactly a list row. Using it is how
@@ -186,8 +191,15 @@ function toActivityItem(
     body: rendered.push.body,
     locale: rendered.locale,
     occurredAt: (occurredAt ?? new Date(0)).toISOString(),
-    path: resolveNotificationActivityPath(
-      eventKey as NotificationActivityEventKey,
-    ),
+    path: resolveNotificationActivityPath(eventKey),
   };
+}
+
+/** The catalog's category, when it is one the Activity contract declares. */
+function isActivityCategory(
+  category: string,
+): category is NotificationActivityCategory {
+  return (NOTIFICATION_ACTIVITY_CATEGORIES as readonly string[]).includes(
+    category,
+  );
 }

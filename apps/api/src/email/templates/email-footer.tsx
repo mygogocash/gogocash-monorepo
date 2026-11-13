@@ -60,7 +60,7 @@ export function EmailFooter({ variant, locale, lang }: Props) {
   const copy = COPY[variant][locale];
   const isAdmin = variant === 'admin';
   return (
-    <Section lang={lang} style={{ padding: '20px 28px 24px', backgroundColor: '#FCFDFC' }}>
+    <Section lang={lang} style={{ padding: '20px 28px 24px', backgroundColor: c.footer }}>
       <Row>
         <Column>
           <Text style={{ margin: 0, fontSize: '15px', fontWeight: 700, letterSpacing: '-0.02em' }}>
@@ -79,11 +79,11 @@ export function EmailFooter({ variant, locale, lang }: Props) {
         <Link href={HELP_URL} style={{ color: c.greenSoft, textDecoration: 'none' }}>
           {copy.help}
         </Link>
-        <span style={{ color: '#C7CEC9', padding: '0 6px' }}>·</span>
+        <span style={{ color: c.soft, padding: '0 6px' }}>·</span>
         <Link href={PRIVACY_URL} style={{ color: c.greenSoft, textDecoration: 'none' }}>
           {copy.privacy}
         </Link>
-        <span style={{ color: '#C7CEC9', padding: '0 6px' }}>·</span>
+        <span style={{ color: c.soft, padding: '0 6px' }}>·</span>
         {copy.address}
       </Text>
     </Section>

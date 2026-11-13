@@ -82,22 +82,18 @@ describe("measured costs, recorded as facts (UX-01-AC01/AC06)", () => {
   });
 });
 
-describe("redirect-overlay retry label (UX-01-AC02)", () => {
-  it("uses the passing near-black pair, not raw white, on the green retry fill", () => {
+/*
+ * UX-01-AC02 originally fixed white words on a hand-set #00B14F retry fill.
+ * Since 13 Nov 2026 the failed-link screen has one button, drawn by the design
+ * guide's main button (brand green with the guide's edged white words), so no
+ * off-palette green or hand-made button is left to check.
+ */
+describe("redirect-overlay button (UX-01-AC02)", () => {
+  it("uses the design guide button, with no hand-set green", () => {
     const source = read("src/components/ShopRedirectOverlay.tsx");
-    expect(source).toContain("retryButtonText");
-    const at = source.indexOf("retryButtonText: {");
-    expect(at).toBeGreaterThan(-1);
-    const block = source.slice(at, at + 400);
-    expect(block).toContain("color: colors.onPrimaryDark");
-    expect(block).not.toContain("colors.white");
-  });
-
-  it("records what the pair costs", () => {
-    // Hardcoded #00B14F fill (not the brand button, so outside the founder's
-    // white-on-green call): onPrimaryDark clears 5.87:1 where white was 2.84:1.
-    expect(contrastRatio("#04231B", "#00B14F")).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio("#FFFFFF", "#00B14F")).toBeLessThan(4.5);
+    expect(source).toContain("<GuideButton");
+    expect(source).not.toMatch(/#00B14F/i);
+    expect(source).not.toContain("retryButtonText");
   });
 });
 

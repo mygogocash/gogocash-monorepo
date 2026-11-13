@@ -278,7 +278,9 @@ export class RewardedAdsService {
 
   async getStatus(userId: string, now: Date = new Date()) {
     const userObjectId = this.requireUserObjectId(userId);
-    const { cap } = this.requireMintConfig();
+    const { cap, points } = this.requireMintConfig();
+    // Never rejects (a failed read is null), so it runs beside the permit reads.
+    const earned = this.earnedPoints(userObjectId);
     const dayKey = bangkokDayKey(now);
     const consumed = await this.countConsumed(userObjectId, dayKey);
     const outstanding = await this.findOutstanding(userObjectId, now);
@@ -290,8 +292,38 @@ export class RewardedAdsService {
       remainingToday: Math.max(0, cap - consumed - (outstanding ? 1 : 0)),
       lastGrantAt: last?.updatedAt?.toISOString() ?? null,
       dailyCap: cap,
+      pointsPerAd: points,
+      earnedPoints: await earned,
       double: await this.doubleStatus(userObjectId, now),
     };
+  }
+
+  /**
+   * The member's rewarded-ad points so far: `ad_reward` rows only, so a
+   * double (`daily_checkin_boost`, `quest_task_ad_double`) is not in it. Null
+   * when the ledger read fails, logged, so the status and its Watch ads card
+   * still answer.
+   */
+  private async earnedPoints(
+    userObjectId: Types.ObjectId,
+  ): Promise<number | null> {
+    try {
+      return await this.pointService.netPointsForAction(
+        String(userObjectId),
+        AD_REWARD_ACTION,
+      );
+    } catch (error) {
+      // The error's class and Mongo code only (a maxTimeMS timeout is code
+      // 50), never an id or the message.
+      const name = error instanceof Error ? error.name : typeof error;
+      const code = (error as { code?: unknown } | null)?.code;
+      this.logger.warn(
+        `rewarded_ads_earned_points_unavailable name=${name}${
+          typeof code === 'number' ? ` code=${code}` : ''
+        }`,
+      );
+      return null;
+    }
   }
 
   async handleSsv(input: {

@@ -1102,20 +1102,27 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     }
   });
 
-  it("email catalog: 17 messages, 5 always sent, English and Thai words", () => {
+  it("email catalog: 18 messages, 6 always sent, English and Thai words", () => {
     const events = (
       answer(call("GET", "admin/emails/catalog")).body as {
         events: Body[];
       }
     ).events;
-    expect(events).toHaveLength(17);
+    expect(events).toHaveLength(18);
     expect(events[0]!.key).toBe("cashback.tracked");
     expect(events[16]).toMatchObject({
       key: "security.new_sign_in",
       always_send: true,
     });
+    // #5726 slice 5.6: the welcome is last, an email only, and always sent.
+    expect(events[17]).toMatchObject({
+      key: "account.welcome",
+      category: "welcome",
+      channels: ["email"],
+      always_send: true,
+    });
     expect(events.filter((event) => event.always_send === true)).toHaveLength(
-      5,
+      6,
     );
     const paid = events.find((event) => event.key === "withdrawal.paid")!;
     const words = paid.words as Record<string, Body>;

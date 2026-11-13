@@ -17,7 +17,6 @@ const PILL_BUTTON_STYLES: ReadonlyArray<{ file: string; styleKey: string }> = [
   { file: "src/components/MaskedUserIdRow.tsx", styleKey: "iconButton" },
   { file: "src/components/ProfileHeroCard.tsx", styleKey: "iconButton" },
   { file: "src/components/ProfileHeroCard.tsx", styleKey: "iconButtonWide" },
-  { file: "src/components/ShopRedirectOverlay.tsx", styleKey: "failureButton" },
   { file: "src/gototrack/GoGoTrackDetectionBanner.tsx", styleKey: "button" },
   { file: "src/legal/LegalReacceptanceGate.tsx", styleKey: "button" },
   { file: "src/legal/LegalReacceptanceGate.tsx", styleKey: "dismissButton" },

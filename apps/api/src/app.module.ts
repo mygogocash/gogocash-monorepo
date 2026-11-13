@@ -33,6 +33,7 @@ import { CompareModule } from './compare/compare.module';
 import { RewardedAdsModule } from './ads/rewarded-ads.module';
 import { QuestTaskEngineModule } from './quest-task-engine/quest-task-engine.module';
 import { NotificationModule } from './notification/notification.module';
+import { WelcomeEmailModule } from './notification/welcome-email.module';
 import { ResendWebhookModule } from './email/resend-webhook/resend-webhook.module';
 import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
 import { NotificationCampaignModule } from './notification-campaign/notification-campaign.module';
@@ -81,6 +82,8 @@ import { ShutdownModule } from './common/shutdown/shutdown.module';
     GolinkModule,
     QuestTaskEngineModule,
     NotificationModule,
+    // #5726 slice 5.6: the welcome email service, global (see its module).
+    WelcomeEmailModule,
     NotificationCampaignModule,
     // #5724 slice 3.1: POST /webhooks/resend, fail-closed behind
     // RESEND_WEBHOOK_ENABLED (only the literal 1 opens it).

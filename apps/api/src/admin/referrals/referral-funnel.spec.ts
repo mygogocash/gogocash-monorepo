@@ -242,3 +242,139 @@ describe('ReferralsService.getFunnel window', () => {
     }
   });
 });
+
+/*
+ * #5233: the dead-link list was cut before it was sorted. `$group` hands the
+ * codes back in no order, `$limit: 20` kept the first twenty of them, and only
+ * afterwards did the shaper drop the healthy ones and sort worst first. With
+ * more than twenty busy codes the panel showed an arbitrary twenty, and could
+ * say "No invite code lost anyone in this period." while dead codes existed.
+ * The query has to drop the healthy codes and sort worst first BEFORE it
+ * limits. What the stages do to real rows is pinned against a real MongoDB in
+ * referral-funnel-dead-links.mongo.spec.ts (`npm run test:mongo`); CI skips that
+ * file, so this one pins the order of the stages.
+ */
+describe('ReferralsService.getFunnel dead-link query (#5233)', () => {
+  async function deadLinkPipeline(): Promise<Record<string, unknown>[]> {
+    const opens = jest.fn().mockResolvedValue([]);
+    const service = new ReferralsService(
+      {} as never,
+      {} as never,
+      {} as never,
+      { aggregate: jest.fn().mockResolvedValue([]) } as never,
+      { aggregate: jest.fn().mockResolvedValue([]) } as never,
+      { aggregate: opens } as never,
+    );
+    await service.getFunnel({ range: 'all' }, HQ_ACCESS);
+    return opens.mock.calls[0]?.[0] as Record<string, unknown>[];
+  }
+
+  /** The stage's operator: every stage is an object with one `$` key. */
+  const operatorOf = (stage: Record<string, unknown>) => Object.keys(stage)[0];
+
+  it('drops the codes that lost nobody before it limits, so a healthy code never takes a place', async () => {
+    const pipeline = await deadLinkPipeline();
+    const healthyFilter = pipeline.findIndex(
+      (stage) =>
+        JSON.stringify(stage) ===
+        JSON.stringify({ $match: { $expr: { $lt: ['$shown', '$opened'] } } }),
+    );
+    const limit = pipeline.findIndex((stage) => operatorOf(stage) === '$limit');
+
+    expect(healthyFilter).toBeGreaterThan(-1);
+    expect(limit).toBeGreaterThan(healthyFilter);
+  });
+
+  it('sorts worst first, then most opens, then code, before it limits', async () => {
+    const pipeline = await deadLinkPipeline();
+    const sort = pipeline.findIndex((stage) => operatorOf(stage) === '$sort');
+    const limit = pipeline.findIndex((stage) => operatorOf(stage) === '$limit');
+
+    expect(sort).toBeGreaterThan(-1);
+    expect(limit).toBeGreaterThan(sort);
+    // One object, so the key order is the sort order.
+    expect(pipeline[sort]).toEqual({
+      $sort: { deadPercent: -1, opened: -1, _id: 1 },
+    });
+    expect(Object.keys(pipeline[sort].$sort as object)).toEqual([
+      'deadPercent',
+      'opened',
+      '_id',
+    ]);
+    expect(pipeline[limit]).toEqual({ $limit: 20 });
+  });
+
+  it('computes the rate it sorts by before the sort, and does not send it on', async () => {
+    const pipeline = await deadLinkPipeline();
+    const addFields = pipeline.findIndex(
+      (stage) => operatorOf(stage) === '$addFields',
+    );
+    const sort = pipeline.findIndex((stage) => operatorOf(stage) === '$sort');
+    const last = pipeline[pipeline.length - 1];
+
+    expect(addFields).toBeGreaterThan(-1);
+    expect(addFields).toBeLessThan(sort);
+    expect(Object.keys(pipeline[addFields].$addFields as object)).toEqual([
+      'deadPercent',
+    ]);
+    // The rows keep the shape the shaper reads: code, opens, shown.
+    expect(last).toEqual({
+      $project: { _id: 0, opened: 1, referralCode: '$_id', shown: 1 },
+    });
+  });
+
+  it('keeps the floor under a busy code before it filters or sorts', async () => {
+    const pipeline = await deadLinkPipeline();
+    const floor = pipeline.findIndex(
+      (stage) =>
+        JSON.stringify(stage) ===
+        JSON.stringify({ $match: { opened: { $gte: 5 } } }),
+    );
+    const sort = pipeline.findIndex((stage) => operatorOf(stage) === '$sort');
+
+    expect(floor).toBeGreaterThan(-1);
+    expect(floor).toBeLessThan(sort);
+  });
+});
+
+describe('shapeReferralFunnel dead-link ties (#5233)', () => {
+  /*
+   * The query breaks a tie on the code with MongoDB's default string order,
+   * which is by code unit. The shaper has to break it the same way, or the
+   * twenty the query keeps and the order the shaper shows could disagree at the
+   * cut. `localeCompare` put `a1B2C3` before `A1B2C3` and `B1A2C3`.
+   */
+  it('given equal rates and opens > then codes tie-break in code-unit order, as the query does', () => {
+    const shaped = shapeReferralFunnel({
+      deadLinks: [
+        { referralCode: 'a1B2C3', opened: 10, shown: 5 },
+        { referralCode: 'B1A2C3', opened: 10, shown: 5 },
+        { referralCode: 'A1B2C3', opened: 10, shown: 5 },
+      ],
+      range: '30d',
+      tally: [],
+    });
+
+    expect(shaped.deadLinks.map((link) => link.referralCode)).toEqual([
+      'A1B2C3',
+      'B1A2C3',
+      'a1B2C3',
+    ]);
+  });
+
+  it('given equal rates > then the busier code comes first, whatever the codes', () => {
+    const shaped = shapeReferralFunnel({
+      deadLinks: [
+        { referralCode: 'AAAAAA', opened: 6, shown: 3 },
+        { referralCode: 'ZZZZZZ', opened: 12, shown: 6 },
+      ],
+      range: '30d',
+      tally: [],
+    });
+
+    expect(shaped.deadLinks.map((link) => link.referralCode)).toEqual([
+      'ZZZZZZ',
+      'AAAAAA',
+    ]);
+  });
+});

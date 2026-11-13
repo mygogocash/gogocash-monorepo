@@ -4,6 +4,7 @@ import mongoose, { Types } from 'mongoose';
 
 import { User } from 'src/user/schemas/user.schema';
 import { NotificationActivityService } from './notification-activity.service';
+import { NOTIFICATION_EVENT_CATALOG } from './notification-event.catalog';
 import {
   NotificationDelivery,
   NotificationDeliverySchema,
@@ -193,6 +194,43 @@ describe('NotificationActivityService.list', () => {
 
     expect(page.data).toHaveLength(1);
     expect(page.data[0].eventKey).toBe('cashback.confirmed');
+  });
+
+  it('given a stored row for the welcome, which has no Activity row > then it is dropped, not shown with no page to open (#5726 slice 5.6)', async () => {
+    // The welcome writes no in-app row, so none should exist. If one ever did
+    // (written by hand, or by a later change), the screen has no category or
+    // page for it and must show one fewer row rather than a broken one.
+    const { service } = await buildService({
+      rows: [row({ event_key: 'account.welcome', vars: {} }), row()],
+      total: 2,
+    });
+
+    const page = await service.list(USER_ID);
+
+    expect(page.data).toHaveLength(1);
+    expect(page.data[0].eventKey).toBe('cashback.confirmed');
+  });
+
+  it('given a catalog category the Activity contract does not declare > then the row is dropped rather than shown under it (#5726 slice 5.6)', async () => {
+    // The day a category is added to the catalog without the contract (the
+    // welcome did, and has no row), an event that did have a row would reach
+    // the app under a category its list cannot draw. Exercised with a doctored
+    // catalog entry, restored after, because no real event is in this state.
+    const catalog = NOTIFICATION_EVENT_CATALOG as unknown as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const original = catalog['cashback.confirmed'];
+    catalog['cashback.confirmed'] = { ...original, category: 'welcome' };
+    try {
+      const { service } = await buildService({ rows: [row()], total: 1 });
+
+      const page = await service.list(USER_ID);
+
+      expect(page.data).toHaveLength(0);
+    } finally {
+      catalog['cashback.confirmed'] = original;
+    }
   });
 
   it('given any row > then no delivery or idempotency field reaches the response', async () => {

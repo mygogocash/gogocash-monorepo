@@ -34,12 +34,14 @@ export function isApprovedConversionStatus(value: unknown): boolean {
  * (`apps/api/src/common/conversion-status.ts`). Admin must not import the API
  * package.
  *
- * Exact match only — do not fold `paid`, and do not trim/lowercase. A release
- * restores the status the row already stored; inventing `approved` from
- * `paid` (or from `Approved`) would move money the leftover policy refused.
+ * Exact match only — do not fold `paid` into `approved`, and do not
+ * trim/lowercase. A release restores the status the row already stored.
+ * Legacy `paid` is listed as itself (#3095, 12 Nov 2026): the partner paid
+ * GGC, so the member gets paid; its release restores `paid`.
  */
 export const RELEASABLE_QUARANTINE_ORIGINAL_STATUSES = [
   "approved",
+  "paid",
   "pending",
 ] as const;
 

@@ -1,0 +1,5 @@
+# Sort and filter a grouped list before you limit it, and test it against a real database
+
+- Lesson: In an aggregation, `$group` returns its rows in no order, so a `$limit` placed before the `$sort` keeps an arbitrary subset. Drop the rows the list would not show, compute the key the page sorts by, sort on that key with a tie-break that makes the order total (the group key last), and only then `$limit`. Make the query's sort the shaper's sort: the same rounding (a `$round` rounds a half to even and `Math.round` does not) and the same string order (the default is by code unit, `localeCompare` is not). Prove it on a real MongoDB with more rows than the limit, and check a computed key against the page's own function over a whole range of inputs.
+- Why: The invite funnel's dead-link list grouped link opens by code and applied `$limit: 20` with no `$sort`, then dropped the healthy codes and sorted worst first afterwards. With more than twenty busy codes the panel showed an arbitrary twenty and could say that no code lost anyone while dead codes existed. A mocked `aggregate` cannot see this, because it never runs the stages.
+- Source: #6280 (card #5233)

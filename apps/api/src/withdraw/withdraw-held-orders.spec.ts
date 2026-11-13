@@ -252,22 +252,21 @@ describe('held (flagged) orders are not withdrawable while the switch is on (#31
       expect(Object.keys(project)).not.toContain('partner_reversal_open_at');
     });
 
-    it('given the switch 1 > sends a held approved or legacy paid order as quarantined in the rows, buckets and totals, out of the approved total', async () => {
+    it('given the switch 1 > sends a held approved or legacy paid order as pending in the rows, buckets and totals (no On hold, owner rule D1), out of the approved total', async () => {
       setSwitch('1');
       const { result } = await memberList();
 
       expect(statusesById(result.allConversions)).toEqual({
-        'a-held': 'quarantined',
-        'a-held-paid': 'quarantined',
+        'a-held': 'pending',
+        'a-held-paid': 'pending',
         'a-take-back': 'approved',
         'a-released': 'approved',
         'a-clean': 'approved',
         'p-held': 'pending',
       });
       expect(totalsByStatus(result)).toEqual({
-        quarantined: { count: 2, totalTHB: 45 },
+        pending: { count: 3, totalTHB: 54 },
         approved: { count: 3, totalTHB: 118 },
-        pending: { count: 1, totalTHB: 9 },
       });
     });
 
@@ -307,7 +306,7 @@ describe('held (flagged) orders are not withdrawable while the switch is on (#31
       });
     });
 
-    it('given the switch 1 > the app shows a held order as On hold under Failed, and no hold fact leaves the service', async () => {
+    it('given the switch 1 > the app shows a held order as Pending (no On hold, owner rule D1), and no hold fact leaves the service', async () => {
       setSwitch('1');
       const { result } = await memberList();
 
@@ -316,12 +315,12 @@ describe('held (flagged) orders are not withdrawable while the switch is on (#31
         mapListCheckToWalletTxRows(member).map((row) => [row.id, row] as const),
       );
       expect(wallet.get('conv-a-held')).toMatchObject({
-        status: 'failed',
-        statusLabel: 'On hold',
+        status: 'pending',
+        statusLabel: 'Pending',
       });
       expect(wallet.get('conv-a-held-paid')).toMatchObject({
-        status: 'failed',
-        statusLabel: 'On hold',
+        status: 'pending',
+        statusLabel: 'Pending',
       });
       expect(wallet.get('conv-a-clean')).toMatchObject({
         status: 'success',

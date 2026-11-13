@@ -16,8 +16,9 @@
 #   - merging it does not close the card. GitHub closes a card that the merged PR names with
 #     a closing keyword ("Closes", "Fixes" or "Resolves #<card>", in its body, its title or a
 #     commit message, which the squash message carries) or links in Development. Such a PR is
-#     refused ("use Part of #<card>") unless --close-card is passed, no proof is pending and
-#     no other open PR cites the card.
+#     refused ("use Part of #<card>") unless --close-card is passed, no proof is pending, no
+#     other open PR cites the card and the card has no p0, cashback or ledger label (any
+#     case; option B, 12 Nov 2026).
 # Merge: mark ready, then squash-merge with --match-head-commit. Once the guards have
 # passed, every path that does not end MERGED puts the PR back to Draft (checked, retried
 # once), so cursor[bot] cannot merge an unreviewed head. If that fails, it says so loudly
@@ -30,8 +31,11 @@
 #     how to remove it by hand when none of those PRs is this session's;
 #   - --close-card sets Status Done and closes the card, unless a proof is pending (the label
 #     awaiting-founder-proof, or a line in this note or in ANY comment on the card, whoever
-#     posted it and whenever, says "needs a human" other than "nothing", or awaits a founder
-#     or device check) or another open PR cites the card. Keeping a card open by mistake is
+#     posted it and whenever, is one proof_lines prints: a founder, owner, person or device
+#     step, check, call or undated decision, "needs a human" other than "nothing", or a
+#     ticket that "stays open", is "still open", or has steps "left" or "still owed") or
+#     another open PR cites the card, or the card is labelled p0, cashback or ledger (option B,
+#     12 Nov 2026: the founder closes P0 and money tickets himself). Keeping a card open by mistake is
 #     cheap and closing it by mistake is not, so no comment counts as settled: once the
 #     check is done, a human closes the card;
 #   - a card left open gets Status In review, plus awaiting-founder-proof when a proof is
@@ -149,12 +153,37 @@ fi
 
 fail=0
 failed() { echo "FAILED: $*" >&2; fail=1; }
-# proof_lines <text>: print the lines that owe a founder or device check. A "Not done /
-# needs a human: nothing" line (the gogocash-solve-issue template) does not count.
+# proof_lines <text>: print the lines that owe a founder, owner, person or device step, or
+# keep the ticket open in so many words. The patterns come from real status notes: the
+# tickets bulk-closed on 31 Oct and 1 Nov (#5494), the 1 Nov Ready checks and the 10-12 Nov
+# reviews ("Ticket stays open.", "Still open on #3473 (person steps)", "Left, founder-owned:",
+# "Not done / needs a founder decision:", "owner decision pending", "This stays open.",
+# "Still owed:", "**Who acts next:** Fronk/founder, Dao, Krit", "Leaving open for your
+# confirmation", an unchecked "- [ ]" to-do). Two kinds of line, each only from its start, do
+# not count: a status whose value is only "nothing", "none", "n/a" or "nobody", such as "Not
+# done / needs a human: nothing" (the gogocash-solve-issue template); and a dated record of a
+# decision already made ("Founder decision, 30 Oct: ...", "Decision (founder, 27 Oct): ..."),
+# unless it says pending, needed, waiting, open or owed. An undated decision still counts
+# ("owner decision pending", "Decision needed (founder):"). Keeping a card open by mistake is
+# cheap, so the patterns err wide; close-guard.sh also wants an explicit "nothing" status,
+# because no pattern list catches all prose. close-guard.sh runs this same function, extracted
+# from this file. Each -e is one group of alternatives. The awk has no {n} intervals, which
+# older mawk lacks.
 proof_lines() {
   printf '%s\n' "$1" \
-    | awk '{ l = tolower($0) } l !~ /not done[[:space:]]*\/[[:space:]]*needs a human[*_:"[:space:]]*(nothing|none|n\/a)[*_."[:space:]]*$/' \
-    | grep -Ei 'needs a human|awaiting[- ](founder|device)|device[- ](check|test|proof)|founder[- ](proof|check|sign-?off|approval)'
+    | awk '{ l = tolower($0) }
+        l ~ /^[-*#>[:space:]]*(not done[^:]*|still (open|left|owed)|left|remaining[a-z ]*|what remains[a-z ]*|who acts next)[*_:"`'\''[:space:]]*(nothing|none|n\/a|nobody|no one)[*_."`'\''[:space:]]*$/ { next }
+        l ~ /^[-*#>[:space:]]*((founder|owner)('\''s)? decisions?[^a-z0-9]*([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|[0-9][0-9]? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))|decisions? \((founder|owner)[^)]*[0-9])/ && l !~ /pending|needed|waiting|open|owed|to do|todo/ { next }
+        { print }' \
+    | grep -Ei -e 'needs (a |the )?(human|person|founder|owner)|awaiting[- ](founder|owner|device)|device[- ](check|test|proof)|wait(ing)? (on|for) (an? |the )?(owner|founder|legal|person|human)' \
+        -e '(founder|owner|person|human)(('\''|’)s)?([- ][[:alpha:]]+)?[- ](steps?|calls?|checks?|proofs?|sign-?offs?|approvals?|decisions?|go|rulings?|actions?|owned)([^-[:alnum:]]|$)' \
+        -e '(the |a )?(founder|owner) (runs|sets|checks|confirms|decides|approves|creates|uploads|records|closes|answers|picks|chooses|reviews|turns|signs|tests|merges|promotes|names|enters|adds|removes|posts|sends)([^[:alnum:]]|$)' \
+        -e '[(,][[:space:]]*(founder|owner|human|person)[[:space:]]*[);,]|(^|[^[:alnum:]])(a|the) human([^-[:alnum:]]|$)|(^|[^[:alnum:]])(a|the) person (with|who) ' \
+        -e '(this|ticket|card|issue|epic|#[0-9]+) stays open|(card|ticket) stays (ready|in review)|do not close( (this|the) (ticket|card|issue|epic)|[[:space:]]*[.:]|[[:space:]]*$| until)' \
+        -e 'leav(e|ing) (it |this |the (ticket|card|issue) )?open|(your|founder('\''|’)?s|owner('\''|’)?s) confirmation|^[[:space:]]*([-*+]|[0-9]+\.)[[:space:]]+\[ \]' \
+        -e 'still open( (on|for) (this (ticket|card|issue)|#[0-9]+)|[[:space:]]*[:(]| here| before|\*\*|[[:space:]]*$)|still left( (on|for) |[[:space:]]*[:(])|(is|are) (still )?left([.:]|[[:space:]]*$)|still (needed|needs|owed)[[:space:]]*:' \
+        -e '^[-*[:space:]]*(left|still owed|still needs|remaining[a-z ]*|what remains[a-z ]*)[^:]{0,40}:' \
+        -e 'who( acts next)?:.*(founder|owner|person|human)|lane:[*_[:space:]]*person'
 }
 # A proof is pending: the label, or a line in ANY comment on the card or in this note. No
 # comment counts as settled.
@@ -163,6 +192,11 @@ printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof' && proof=1
 owed=$(proof_lines "$comments
 $(cat "$note")")
 [ -z "$owed" ] || proof=1
+# Founder decision 12 Nov 2026 (option B, #5494): an agent never closes a P0 or money ticket.
+# With --close-card, a card labelled p0, cashback or ledger stays open with
+# awaiting-founder-proof, and the founder closes it himself.
+founder_only=$(printf '%s\n' "$labels" | grep -ixE 'p0|cashback|ledger' | tr '\n' ' ')
+founder_only=${founder_only% }
 # list_others: set others to every other open PR that cites the card. Every open PR is listed
 # and filtered here: GitHub search lags new PRs, so a sibling opened a moment ago would be
 # missed with --search.
@@ -209,6 +243,7 @@ else
     keep=""
     [ "$close_card" = 1 ] || keep="--close-card was not passed"
     [ "$proof" = 1 ] && keep="${keep:+$keep; }a founder or device proof is pending"
+    [ -n "$founder_only" ] && keep="${keep:+$keep; }labelled $founder_only: the founder closes P0 and money tickets (#5494)"
     if [ "$close_card" = 1 ]; then
       list_others || refuse "cannot list open PRs for #$card, so PR $pr may not close it"
       [ -n "$others" ] && keep="${keep:+$keep; }open PRs $others cite it"
@@ -247,6 +282,7 @@ if [ "$card_writes" = 1 ]; then
   if [ "$close_card" = 1 ]; then
     keep=""
     [ "$proof" = 1 ] && keep="a founder or device proof is pending"
+    [ -n "$founder_only" ] && keep="${keep:+$keep; }labelled $founder_only: the founder closes P0 and money tickets (#5494)"
     [ -n "$others" ] && keep="${keep:+$keep; }open PRs $others"
     if [ -z "$keep" ]; then closing=1; else echo "CARD KEPT OPEN: $keep"; fi
   fi
@@ -289,7 +325,8 @@ if [ "$card_writes" = 1 ]; then
     esac
     if [ "$open" = 1 ]; then
       setstatus "In review"
-      if [ "$proof" = 1 ] && ! printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof'; then
+      if { [ "$proof" = 1 ] || { [ "$close_card" = 1 ] && [ -n "$founder_only" ]; }; } \
+        && ! printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof'; then
         ghk issue edit "$card" --repo "$R" --add-label awaiting-founder-proof >/dev/null \
           && echo "#$card labelled awaiting-founder-proof" || failed "label #$card awaiting-founder-proof"
       fi

@@ -11,6 +11,14 @@ import {
 } from './notification-event.catalog';
 
 /**
+ * The catalog events that write an Activity row: all of them, except one that
+ * says `inApp: false` (the welcome, #5726 slice 5.6, which is an email only).
+ */
+const KEYS_WITH_AN_ACTIVITY_ROW = NOTIFICATION_EVENT_KEYS.filter(
+  (key) => NOTIFICATION_EVENT_CATALOG[key].inApp !== false,
+);
+
+/**
  * `packages/contracts` cannot import `apps/api`, so the event keys are
  * written down twice. This file is the reason that is safe: the duplication is
  * a compile-time-free copy held in place by an assertion, not by discipline.
@@ -19,14 +27,26 @@ import {
  * it, a ledger that stores it, and a screen that silently drops it.
  */
 describe('notification activity contract parity', () => {
-  it('given the shared contract > then its event keys are the catalog keys, in order', () => {
+  it('given the shared contract > then its event keys are the catalog keys that have an Activity row, in order', () => {
     expect([...NOTIFICATION_ACTIVITY_EVENT_KEYS]).toEqual([
-      ...NOTIFICATION_EVENT_KEYS,
+      ...KEYS_WITH_AN_ACTIVITY_ROW,
     ]);
   });
 
-  it('given every catalog key > then the contract recognises it', () => {
-    for (const key of NOTIFICATION_EVENT_KEYS) {
+  it('given the welcome, the one email with no Activity row > then the contract does not know it, so no row can be listed for it', () => {
+    // The opt-out is deliberate and narrow: a catalog event that is left off
+    // the screen must say so (`inApp: false`), never just be missing.
+    const withoutRow = NOTIFICATION_EVENT_KEYS.filter(
+      (key) => NOTIFICATION_EVENT_CATALOG[key].inApp === false,
+    );
+    expect(withoutRow).toEqual(['account.welcome']);
+    for (const key of withoutRow) {
+      expect(isNotificationActivityEventKey(key)).toBe(false);
+    }
+  });
+
+  it('given every catalog key that has an Activity row > then the contract recognises it', () => {
+    for (const key of KEYS_WITH_AN_ACTIVITY_ROW) {
       expect(isNotificationActivityEventKey(key)).toBe(true);
     }
   });
@@ -80,8 +100,8 @@ describe('notification activity contract parity', () => {
     }
   });
 
-  it('given the catalog > then every event has a category the contract declares', () => {
-    for (const key of NOTIFICATION_EVENT_KEYS) {
+  it('given the catalog > then every event that has an Activity row has a category the contract declares', () => {
+    for (const key of KEYS_WITH_AN_ACTIVITY_ROW) {
       expect(['money', 'rewards', 'security']).toContain(
         NOTIFICATION_EVENT_CATALOG[key].category,
       );

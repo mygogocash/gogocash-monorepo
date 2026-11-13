@@ -253,7 +253,10 @@ describe('unclaimedAttachBlock', () => {
     for (const status of ['rejected', 'reversed', 'cancelled', 'declined']) {
       expect(ask({ partnerStatus: status })).toBe('partner_rejected');
     }
-    expect(ask({ partnerStatus: 'paid' })).toBe('partner_status_unknown');
+    // Legacy `paid` is approved and attachable (#3095, 12 Nov 2026); a
+    // spelling the allowlist does not hold is still unknown.
+    expect(ask({ partnerStatus: 'paid' })).toBeNull();
+    expect(ask({ partnerStatus: 'Paid' })).toBe('partner_status_unknown');
     expect(ask({ partnerStatus: undefined })).toBe('partner_status_unknown');
   });
 

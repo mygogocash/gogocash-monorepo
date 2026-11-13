@@ -14,6 +14,7 @@ import { UpdatePointDto } from './dto/update-point.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { ClientSession, Model, Types } from 'mongoose';
+import { sumNetLedgerPoints, type NetLedgerRow } from './net-ledger-points';
 import { Point } from './schemas/point.schema';
 import { conversionIdForms } from './conversion-id-forms';
 import {
@@ -528,6 +529,27 @@ export class PointService {
       { projection: { _id: 1 } },
     );
     return found !== null;
+  }
+
+  /**
+   * One member's net points for one ledger action (adds minus removes), such as
+   * the rewarded-ad points `GET /ads/rewarded/status` shows. `point_user_type_v1`
+   * ({ user_id, type }) serves the lookup; the action is a fetch filter.
+   */
+  async netPointsForAction(userId: string, action: string): Promise<number> {
+    const rows = await this.pointModel
+      .find(
+        {
+          user_id: new Types.ObjectId(userId),
+          action,
+          type: { $in: ['add', 'remove'] },
+        },
+        { _id: 0, point: 1, type: 1 },
+        // A display read: bounded, so a slow ledger cannot hold up its caller.
+        { maxTimeMS: 2_000 },
+      )
+      .lean();
+    return sumNetLedgerPoints(rows as NetLedgerRow[]);
   }
 
   async addPointsToUser(

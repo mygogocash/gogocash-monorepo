@@ -125,7 +125,10 @@ export function skipCountsPipeline(input: {
 
 /**
  * Every member message in catalog order, on the channels the catalog gives
- * it, then `in_app`: the Activity row every occurrence writes.
+ * it, then `in_app`: the Activity row every occurrence writes. An event with no
+ * Activity row (`inApp: false`, the welcome, #5726 slice 5.6) has no `in_app`
+ * entry: a row of zeros for a channel that never writes would read as a
+ * message that is failing to reach the screen.
  */
 export function memberCountPlan(): EmailCountPlanEntry[] {
   return Object.values(NOTIFICATION_EVENT_CATALOG).map((event) => ({
@@ -136,7 +139,7 @@ export function memberCountPlan(): EmailCountPlanEntry[] {
           channel !== NOTIFICATION_ACTIVITY_CHANNEL &&
           (event.channels as readonly string[]).includes(channel),
       ),
-      NOTIFICATION_ACTIVITY_CHANNEL,
+      ...(event.inApp === false ? [] : [NOTIFICATION_ACTIVITY_CHANNEL]),
     ],
   }));
 }

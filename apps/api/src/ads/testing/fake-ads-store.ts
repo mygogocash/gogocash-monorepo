@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
+import { sumNetLedgerPoints } from 'src/point/net-ledger-points';
 
 /**
  * In-memory stand-ins for the two collections the rewarded-ad double touches
@@ -364,9 +365,18 @@ function pointModel(collection: FakeCollection) {
   };
 }
 
-/** The idempotent branch of `PointService.addPointsToUser`, over the fake ledger. */
+/**
+ * The idempotent branch of `PointService.addPointsToUser`, and
+ * `PointService.netPointsForAction`, over the fake ledger.
+ */
 function pointService(collection: FakeCollection) {
   return {
+    netPointsForAction: jest.fn(async (userId: string, action: string) => {
+      await yieldTurn();
+      return sumNetLedgerPoints(
+        collection.find({ user_id: new Types.ObjectId(userId), action }),
+      );
+    }),
     addPointsToUser: jest.fn(
       async (
         userId: string,

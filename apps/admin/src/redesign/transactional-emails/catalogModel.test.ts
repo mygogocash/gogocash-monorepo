@@ -69,6 +69,30 @@ describe("catalogModel (#4271)", () => {
     expect(groups[0]!.events[0]!.key).toBe("c");
   });
 
+  it("draws the welcome email under its own Welcome group, after Safety, rather than hiding it (#5726 slice 5.6)", () => {
+    // An event whose category has no group is dropped from the board, so a new
+    // category without a group would make an email the server sends invisible.
+    const groups = groupEvents([
+      event({
+        key: "account.welcome",
+        label: "Welcome",
+        category: "welcome",
+        channels: ["email"],
+        always_send: true,
+      }),
+      event({ key: "b", label: "B", category: "security", always_send: true }),
+      event({ key: "c", label: "C", category: "money" }),
+    ]);
+    expect(groups.map((group) => group.title)).toEqual([
+      "Money",
+      "Safety",
+      "Welcome",
+    ]);
+    expect(groups[2]!.events.map((e) => e.key)).toEqual(["account.welcome"]);
+    expect(channelLine(groups[2]!.events[0]!.channels)).toBe("Email");
+    expect(sendRule(true)).toBe("Always sent");
+  });
+
   it("marks Always sent vs members can turn it off", () => {
     expect(sendRule(true)).toBe("Always sent");
     expect(sendRule(false)).toBe("Members can turn it off");
