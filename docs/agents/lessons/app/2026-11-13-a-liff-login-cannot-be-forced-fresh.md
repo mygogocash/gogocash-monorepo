@@ -1,0 +1,5 @@
+# A LIFF login cannot be forced fresh, and `openid` on a sign-in LIFF app leaves a proof-capable token behind
+
+- Lesson: For "this person signed in to LINE just now" on the web, do not rely on `liff.login()`: it documents only `redirectUri`, and LINE's login page shows no screen for auto login (the LINE app signed in on the phone) and one click for SSO, while `prompt=login` on LINE Login's authorize URL forces a login screen even when SSO is available. Keep `openid` off any LIFF app that also signs members in and use a dedicated proof LIFF app, pending U6 of the design note (`requestLineLogin` in `apps/app/src/auth/lineLogin.ts` already takes the LIFF id as a parameter).
+- Why: an `openid` scope on the sign-in app leaves an ID token in `localStorage` after every sign-in, cleared only at logout, and the server accepts it as a proof for five minutes, so a copied session plus that token passes step 1. A design that promises "a fresh login" with LIFF also overstates its guarantee.
+- Source: #3670 s3c design note (`docs/superpowers/plans/2026-11-13-s3c-line-confirm-on-the-web-design.md`, T2, T14 and U6); LIFF reference https://developers.line.biz/en/reference/liff/

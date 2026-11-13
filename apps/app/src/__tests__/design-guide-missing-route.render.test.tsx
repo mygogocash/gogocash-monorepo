@@ -223,6 +223,31 @@ describe("Missing orders · the picked page on the real screen", () => {
     expect(screen.queryByRole("heading", { name: "Claim sent" })).toBeNull();
   });
 
+  // Owner decision, 13 Nov 2026 (claim form round 2): a refused claim shows
+  // one line that says what to fix, never "HTTP 400: …" in English.
+  it("send > given the server refuses the amount > shows the line that says what to fix, no HTTP code", async () => {
+    const client = backendClient();
+    client.postFormData.mockImplementation(() =>
+      Promise.reject(new ApiError("Amount must be more than 0.", 400)),
+    );
+    renderScreen();
+    await fillForm();
+    await waitFor(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(screen.getByTestId("missing-guide-check")).toBeTruthy();
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByTestId("missing-guide-check")).getByRole("button", {
+          name: "Submit claim",
+        }),
+      );
+    });
+
+    expect(await screen.findByText("Enter an amount above 0 baht.")).toBeTruthy();
+    expect(screen.queryByText(/HTTP 400/)).toBeNull();
+  });
+
   it("sent > given Continue Shopping > goes to the brands, as today's Shop More does", async () => {
     backendClient();
     renderScreen();
@@ -291,6 +316,19 @@ describe("Missing orders · the picked page on the real screen", () => {
     const { container } = renderScreen();
     expect(screen.getByTestId("missing-guide-fill")).toBeTruthy();
     expect(findRefreshControls(container)).toHaveLength(0);
+  });
+
+  // Owner pick A, 13 Nov 2026: while uploads are off the receipt box is hidden,
+  // not shown with an "unavailable" note. It comes back when uploads go on.
+  it("photos > given uploads off > the receipt box is hidden", () => {
+    backendClient();
+    renderScreen();
+    expect(screen.queryByText("Screenshots or receipts")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Secure evidence uploads are temporarily unavailable. Submit this claim without attachments.",
+      ),
+    ).toBeNull();
   });
 
   it("photos > given uploads on for this web build > the 3-to-a-row grid takes picked images", async () => {

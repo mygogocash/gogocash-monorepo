@@ -149,12 +149,19 @@ describe("GoGoLink consent dead end (#1390)", () => {
     }
   });
 
-  it("GoGoLink click-out sites > given the consent remedy > then each can re-open the Terms prompt", () => {
+  /*
+   * Owner decision, 13 Nov 2026: every failed link shows one screen with
+   * "Go back" only. GoGoCash Terms changes are announced by popup or
+   * notification, so the wall no longer carries a Terms button.
+   */
+  it("GoGoLink click-out sites > given the 428 wall > then it offers Go back only, no Terms button", () => {
     for (const rel of goLinkClickOutSites()) {
-      expect(
-        read(rel),
-        `${rel} offers a consent wall but nothing that clears the #1361 dismissal, so its remedy button cannot deliver the prompt`,
-      ).toContain("requestLegalAcceptancePrompt");
+      for (const wall of shopRedirectOverlayElements(read(rel))) {
+        expect(wall, `${rel} still passes a Terms remedy`).not.toContain(
+          "onReviewTerms",
+        );
+        expect(wall).toContain("onCancel");
+      }
     }
   });
 

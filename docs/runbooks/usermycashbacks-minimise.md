@@ -1,7 +1,8 @@
 # Minimise the legacy MyCashBack rows (#2229)
 
-The founder decided "Minimise" on 1 Nov 2026. This is how the script that
-carries it out is run. The script is
+The founder decided "Minimise" on 1 Nov 2026, and on 13 Nov 2026 he added seven
+personal fields to it (#2229). This is how the script that carries it out is
+run. The script is
 [`apps/api/scripts/minimise-usermycashbacks.ts`](../../apps/api/scripts/minimise-usermycashbacks.ts).
 It does not run itself. It defaults to a dry run, and a dry run prints counts
 only.
@@ -31,7 +32,10 @@ present and cannot be read counts under `kept.unreadable_balance`.
 
 - Removed from every row in the last class: `firstName`, `lastName`,
   `phoneNumber`, `email`, `dateOfBirth`, `address`, `city`, `zipCode` and
-  `pictureProfile`.
+  `pictureProfile` (the 1 Nov decision), and `facebookIdentity`,
+  `instagramIdentity`, `twitterIdentity`, `lineIdentity`, `gender`, `note` and
+  `bannedNote` (the 13 Nov decision). A row whose only personal data is one of
+  those seven is stripped too.
 - Removed from every row of every class: `withdrawalPassword`.
 - Nothing else is written. `updatedAt` is not touched, so the audit's
   last-activity range stays true.
@@ -41,13 +45,14 @@ present and cannot be read counts under `kept.unreadable_balance`.
   #5341), and the reward reconciler joins conversions on it, so it cannot simply
   be stripped. The phone the decision strips from `phoneNumber` therefore
   survives inside `buyerId` on those rows. Every report counts the rows in the
-  last class where that happens (`eligible_buyer_id_carries_phone`). Whether to
-  pseudonymise `buyerId` is the founder's call; see the
+  last class where that happens (`eligible_buyer_id_carries_phone`). On 13 Nov
+  the founder decided to replace it with a keyed hash, applied the same way to
+  `conversions.aff_sub1` so the join keeps working, in a separate reviewed
+  migration. This script does not do that, and leaves `buyerId` as it is; see the
   [retention record](../legal/thai-alignment/usermycashbacks-retention-record.md).
-- Left untouched, because the decision does not list them: `buyerToken`,
-  `facebookIdentity`, `instagramIdentity`, `twitterIdentity`, `lineIdentity`,
-  `gender`, `note` and `bannedNote`. Every report names them as
-  `open_left_untouched`. They are open questions in the retention record.
+- Left untouched on purpose: `buyerId` (above) and `buyerToken`. The schema
+  requires `buyerToken`, so clearing it is its own decision. Every report names
+  both as `open_left_untouched`.
 
 ## What protects the rows it must not touch
 
@@ -317,7 +322,9 @@ Practise it on preview before production, so the first time is not the real one.
   gets the row, because that search matches `buyerId` by substring and returns
   it. The same number is in `conversions.aff_sub1`, which the Transactions
   search matches by phone digits. (The stranded-balance list does not show a
-  stripped row: it lists only funded accounts.) This is the open decision above.
+  stripped row: it lists only funded accounts.) The founder has decided to
+  pseudonymise it in a separate migration (above); until that has run this stays
+  true.
 - **Backups and the 28 July archive still hold the data.** The immutable
   2026-07-28 archive and the backup taken for this run contain the full
   identities, and `conversions.aff_sub1` holds the same `tmn.<phone>` ids. The

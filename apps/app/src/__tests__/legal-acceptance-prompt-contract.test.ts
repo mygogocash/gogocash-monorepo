@@ -80,11 +80,11 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
     );
 
     /*
-     * #1390 added the two GoGoLink screens, and they belong here for exactly the
-     * reason the fence demands: both fire ONLY from `onReviewTerms` on a
-     * `ShopRedirectOverlay` the member is looking at — the same "Review Terms
-     * now" tap Shop Detail already had, on the paths #1402 did not cover.
-     * Neither fires from a 428, a mount, an effect, or a poll.
+     * #1390 added the two GoGoLink screens and Shop Detail had its own "Review
+     * Terms now" tap on the failed-link screen. All three left this list on
+     * 13 Nov 2026 (owner decision): every failed link now shows one screen with
+     * "Go back" only, and GoGoCash Terms changes are announced by popup or
+     * notification instead.
      *
      * #1440 added the two `/profile*` surfaces, and they belong here for the
      * same reason. Both fire from a control the member is looking at and that
@@ -110,7 +110,7 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
      * it renders on Home, where the gate already answers this channel.
      *
      * The set stays exact. A caller added without a member tap behind it is
-     * still the failure this test exists to catch, and six entries make that
+     * still the failure this test exists to catch, and three entries make that
      * easier to slip past than one — so the justification above has to be
      * extended, not the list quietly appended to.
      */
@@ -118,9 +118,6 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
       "account/CustomerAccountResourceState.tsx",
       "hooks/useProfileAvatarUpload.ts",
       "rewards/dailyCheckin/useDailyCheckin.ts",
-      "screens/CustomerGoLinkScreen.tsx",
-      "screens/CustomerHomeScreen.tsx",
-      "screens/CustomerShopDetailScreen.tsx",
     ]);
   });
 
@@ -152,13 +149,19 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
   });
 
   /*
-   * #1398 — the remedy tap must branch on the channel's reach. Firing and
-   * tearing the wall down regardless is what left a member with an unmounted
+   * #1398 — a remedy tap must branch on the channel's reach. Firing and
+   * tearing the screen down regardless is what left a member with an unmounted
    * gate tapping a button and observing nothing at all.
    */
-  it("the caller keeps the wall up when nothing took the request", () => {
-    const shopDetail = read("screens/CustomerShopDetailScreen.tsx");
-
-    expect(shopDetail).toContain("if (requestLegalAcceptancePrompt() === 0)");
+  it("every remaining caller keeps its screen up when nothing took the request", () => {
+    for (const rel of [
+      "account/CustomerAccountResourceState.tsx",
+      "hooks/useProfileAvatarUpload.ts",
+      "rewards/dailyCheckin/useDailyCheckin.ts",
+    ]) {
+      expect(read(rel), rel).toMatch(
+        /requestLegalAcceptancePrompt\(\)\s*===\s*0/,
+      );
+    }
   });
 });

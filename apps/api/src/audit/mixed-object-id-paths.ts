@@ -39,20 +39,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     collection: 'creditscoreaudits',
   },
   {
-    file: 'admin/schemas/admin-token.schema.ts',
-    declaredAt: 'AdminToken.adminId',
-    schema: 'AdminTokenSchema',
-    path: 'adminId',
-    collection: 'admintokens',
-  },
-  {
-    file: 'admin/session/schemas/admin-refresh-chain.schema.ts',
-    declaredAt: 'AdminRefreshChain.admin_id',
-    schema: 'AdminRefreshChainSchema',
-    path: 'admin_id',
-    collection: 'admin_refresh_chains',
-  },
-  {
     file: 'admin/subscriptions/schemas/subscription.schema.ts',
     declaredAt: 'Subscription.user_id',
     schema: 'SubscriptionSchema',
@@ -100,13 +86,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'DailyCheckinSchema',
     path: 'user_id',
     collection: 'daily_checkins',
-  },
-  {
-    file: 'involve/schemas/affiliate-mint-reservation.schema.ts',
-    declaredAt: 'AffiliateMintReservation.user_id',
-    schema: 'AffiliateMintReservationSchema',
-    path: 'user_id',
-    collection: 'affiliate_mint_reservations',
   },
   {
     file: 'involve/schemas/deeplink.schema.ts',

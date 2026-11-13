@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import type { AdminSessionChannel } from '../admin-session.service';
 
 export type AdminRefreshChainDocument = HydratedDocument<AdminRefreshChain>;
@@ -25,7 +25,7 @@ export const ADMIN_REFRESH_CHAIN_COLLECTION = 'admin_refresh_chains';
  */
 @Schema({ collection: ADMIN_REFRESH_CHAIN_COLLECTION, timestamps: true })
 export class AdminRefreshChain {
-  @Prop({ type: Types.ObjectId, required: true, index: true })
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: true, index: true })
   admin_id!: Types.ObjectId;
 
   /** Stable across rotations. Carried in the refresh token's `chain` claim. */

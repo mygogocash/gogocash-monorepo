@@ -118,6 +118,7 @@ describe('decidePartnerRecord (#3115)', () => {
       conversionIds: ['1', '2'],
       recordStatus: 'approved',
       outcome: 'approved',
+      rejectionReason: null,
     });
   });
 
@@ -130,6 +131,7 @@ describe('decidePartnerRecord (#3115)', () => {
       conversionIds: ['7'],
       recordStatus: 'rejected',
       outcome: 'rejected',
+      rejectionReason: null,
     });
   });
 
@@ -140,7 +142,33 @@ describe('decidePartnerRecord (#3115)', () => {
       conversionIds: ['7'],
       recordStatus: 'pending',
       outcome: null,
+      rejectionReason: null,
     });
+  });
+
+  it('given a rejected line whose shop note was sorted > then the claim carries the owner-worded reason', () => {
+    expect(
+      decidePartnerRecord([
+        {
+          conversion_id: 7,
+          conversion_status: 'rejected',
+          rejection_reason_type: 'shop_cant_find',
+        },
+      ])?.rejectionReason,
+    ).toBe('no_matching_click');
+  });
+
+  it('given an approved claim > then no rejection reason, whatever the lines say', () => {
+    expect(
+      decidePartnerRecord([
+        { conversion_id: 1, conversion_status: 'approved' },
+        {
+          conversion_id: 2,
+          conversion_status: 'rejected',
+          rejection_reason_type: 'cancelled_or_returned',
+        },
+      ])?.rejectionReason,
+    ).toBeNull();
   });
 });
 
@@ -207,6 +235,25 @@ describe('MissingOrderPartnerRecordSync (#3115)', () => {
       partner_record_status: 'rejected',
     });
     expect(result).toMatchObject({ confirmed: 0, rejected: 1 });
+  });
+
+  it('given the claimant’s rejected record with a sorted reason > then the claim saves that reason for the member', async () => {
+    const { sync, claimModel } = makeSync(
+      [claim()],
+      [
+        shopeeLine({
+          conversion_status: 'rejected',
+          rejection_reason_type: 'cancelled_or_returned',
+        }),
+      ],
+    );
+
+    await sync.run({ apply: true, now: NOW });
+
+    const update = (claimModel.updateOne.mock.calls[0] as unknown[])[1] as {
+      $set: Record<string, unknown>;
+    };
+    expect(update.$set.rejection_reason_type).toBe('cancelled_or_returned');
   });
 
   it('given a record for the order tagged to another member > then it is never read or linked', async () => {
