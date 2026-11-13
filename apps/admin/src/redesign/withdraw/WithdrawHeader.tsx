@@ -112,7 +112,7 @@ export function WithdrawSubHeader({
         href={backHref}
         className="text-ggc-accent focus-visible:outline-ggc-focus flex w-fit items-center gap-1.5 font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
       >
-        <FrameIcon name="arrowLeft" size={16} strokeWidth={2} />
+        <FrameIcon name="arrowLeft" size={16} />
         Back to {frameLabel("/withdraw")}
       </Link>
       <div className="flex flex-wrap items-center gap-3">

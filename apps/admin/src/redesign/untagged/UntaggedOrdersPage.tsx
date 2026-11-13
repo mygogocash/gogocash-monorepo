@@ -224,7 +224,7 @@ export default function UntaggedOrdersPage() {
       <PageContainer width="wide">
         <PageHeader
           title="Untagged orders"
-          icon="tag"
+          icon="untagged"
           subtitle="Head office spots a shop whose orders arrive with no member on them, before members complain."
         />
         <Notice tone="rule">
@@ -316,7 +316,7 @@ export default function UntaggedOrdersPage() {
     <PageContainer width="wide">
       <PageHeader
         title="Untagged orders"
-        icon="tag"
+        icon="untagged"
         subtitle="Head office spots a shop whose orders arrive with no member on them (tracking broken), before members complain. Counts only — no order numbers and no member IDs."
       />
       {body}

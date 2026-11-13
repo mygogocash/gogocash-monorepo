@@ -628,7 +628,7 @@ export default function InviteClaimsPage() {
     <div className="relative flex min-w-0 flex-col gap-6">
       <PageHeader
         title="Invite claims"
-        icon="inbox"
+        icon="tray"
         tile="info"
         subtitle={SUBTITLE}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}

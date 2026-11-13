@@ -329,7 +329,7 @@ export default function PopupsPage() {
     <PageContainer width="wide" className="relative">
       <PageHeader
         title="Modal pop-ups"
-        icon="layers"
+        icon="popups"
         tile="violet"
         subtitle="Choose the picture members see when they open the app, where a tap takes them, and on which days it shows."
         actions={

@@ -264,7 +264,7 @@ export default function FormField(props: FormFieldProps) {
             aria-hidden="true"
             className={`pointer-events-none absolute top-2 right-3 flex h-5 w-5 items-center justify-center ${STATE_ICON[state]}`}
           >
-            <FrameIcon name={icon} size={20} strokeWidth={2} />
+            <FrameIcon name={icon} size={20} />
           </span>
         ) : null}
       </span>

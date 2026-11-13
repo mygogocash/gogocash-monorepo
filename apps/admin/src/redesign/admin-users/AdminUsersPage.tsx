@@ -948,7 +948,6 @@ export default function AdminUsersPage() {
               icon="more"
               size={32}
               bordered
-              strokeWidth={2.5}
               aria-expanded={moreFor?.id === row.id}
               aria-haspopup="menu"
               data-admin-more={row.id}

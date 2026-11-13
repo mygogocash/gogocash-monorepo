@@ -20,6 +20,7 @@ import MemberHub from "./MemberHub";
 import MemberRoute from "./MemberRoute";
 import { memberLinks } from "./memberLinks";
 import { buildMemberHub, type MemberSource } from "./memberModel";
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 
 const h = vi.hoisted(() => ({
   search: "",
@@ -257,7 +258,7 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
       name: "Back to GoGoCash users",
     });
     expect(back.querySelector("path")?.getAttribute("d")).toBe(
-      "M19 12H5M11 6l-6 6 6 6",
+      FRAME_ICON_PATHS.arrowLeft,
     );
     const name = screen.getByRole("heading", {
       level: 1,

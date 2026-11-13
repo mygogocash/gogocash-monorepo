@@ -92,7 +92,7 @@ export default function GoGoPassPage() {
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
         title="GoGoPass"
-        icon="key"
+        icon="gogopass"
         tile="plus"
         subtitle={SUBTITLE}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}

@@ -488,7 +488,7 @@ export default function MarketplaceShopsPage() {
     <PageContainer width="wide" className="relative">
       <PageHeader
         title="Marketplace shops"
-        icon="cart"
+        icon="shop"
         tile="accent"
         subtitle="Run the shops inside Shopee and Lazada: their link, cashback rate and extra-rate dates from Commissions Xtra."
         sample

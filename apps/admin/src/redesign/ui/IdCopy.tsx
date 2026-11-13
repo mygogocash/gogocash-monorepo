@@ -93,11 +93,7 @@ export function CopyButton({
         onClick={onCopy}
         className={`font-ggc focus-visible:outline-ggc-focus inline-flex shrink-0 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 ${look}`}
       >
-        <FrameIcon
-          name={state === "copied" ? "check" : "copy"}
-          size={14}
-          strokeWidth={2}
-        />
+        <FrameIcon name={state === "copied" ? "check" : "copy"} size={14} />
         {withText ? "Copy" : null}
       </button>
       <span role="status" className="sr-only">

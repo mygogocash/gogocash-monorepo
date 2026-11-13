@@ -173,7 +173,7 @@ function LockedWords({
                 : "border-ggc-line bg-ggc-subtle text-ggc-ink-muted"
             }`}
           >
-            <FrameIcon name="lock" size={12} strokeWidth={2} />
+            <FrameIcon name="lock" size={12} />
             {word}
             <span className="sr-only">{gone ? " (missing)" : " (locked)"}</span>
           </span>

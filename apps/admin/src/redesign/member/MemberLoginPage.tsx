@@ -137,12 +137,7 @@ const Note = ({ children }: { children: string }) => (
 function EmptyLog() {
   return (
     <div className="border-ggc-line-strong rounded-ggc-xl flex flex-col items-center gap-2 border border-dashed px-6 py-10 text-center">
-      <FrameIcon
-        name="clock"
-        size={28}
-        strokeWidth={1.75}
-        className="text-ggc-ink-faint"
-      />
+      <FrameIcon name="clock" size={28} className="text-ggc-ink-faint" />
       <span className="text-ggc-body text-ggc-ink font-bold">
         {NO_SIGN_INS}
       </span>

@@ -122,9 +122,8 @@ export default function Toast({ message, onClose }: ToastProps) {
           className="rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog font-ggc pointer-events-auto flex items-start gap-3 border py-3.5 pr-2.5 pl-4"
         >
           <FrameIcon
-            name="tickCircle"
+            name="check"
             size={20}
-            strokeWidth={2}
             className="text-ggc-accent mt-0.5 shrink-0"
           />
           <span key={box.key} className="flex min-w-0 flex-1 flex-col gap-0.5">

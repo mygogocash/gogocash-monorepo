@@ -385,7 +385,7 @@ export default function TrackingLivenessPage() {
     <PageContainer width="wide">
       <PageHeader
         title="Tracking liveness"
-        icon="pulse"
+        icon="trackingLiveness"
         tile="warning"
         subtitle={
           <>

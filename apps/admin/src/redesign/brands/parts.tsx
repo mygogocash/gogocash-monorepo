@@ -138,7 +138,7 @@ export function Toast({
       className="rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog fixed right-6 bottom-[calc(var(--admin-dock-height,0px)+1.5rem)] z-40 flex w-[420px] max-w-[calc(100vw-32px)] items-start gap-3 border px-4 py-3.5"
     >
       <FrameIcon
-        name="tickCircle"
+        name="check"
         size={20}
         className="text-ggc-accent mt-0.5 shrink-0"
       />
