@@ -9,6 +9,10 @@ import { resolveLineLoginOrigin } from "@mobile/auth/canonicalWebOrigin";
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
 import {
+  dropHeldLineProof,
+  LINE_PROOF_MARKER_KEY,
+} from "@mobile/auth/lineWebProof";
+import {
   readPdpaConsentHeaders,
   type ConsentIdReader,
 } from "@mobile/pdpa/consentHeaders";
@@ -32,6 +36,8 @@ type LiffSdk = {
   login: (config?: { redirectUri?: string }) => void;
   logout?: () => void;
   getAccessToken: () => string | null;
+  /** The ID token of the last login; only a LIFF app with `openid` has one. */
+  getIDToken?: () => string | null;
   getProfile: () => Promise<LineProfilePayload>;
   /** Opens a full URL in LINE's IAB (`external: false`) or Safari/Chrome. */
   openWindow?: (params: { url: string; external?: boolean }) => void;
@@ -133,6 +139,38 @@ export function getLiffId(): string {
 
 export function isLineLoginConfigured(): boolean {
   return getLiffId().length > 0;
+}
+
+/**
+ * #3670 s3c-1: the id of the dedicated proof LIFF app, the one that carries the
+ * `openid` scope "confirm it's you with LINE" needs, so the sign-in LIFF app
+ * never has to. A public value, not a secret. There is deliberately no
+ * fallback to `EXPO_PUBLIC_LIFF_ID`: with this unset the way stays off.
+ */
+export function getLiffProofId(): string {
+  return process.env.EXPO_PUBLIC_LIFF_PROOF_ID?.trim() || "";
+}
+
+export function isLineProofConfigured(): boolean {
+  return getLiffProofId().length > 0;
+}
+
+/** `?intent=proof` on the callback route: "confirm it's you", not sign-in or link. */
+export const LINE_AUTH_PROOF_INTENT = "proof";
+
+/**
+ * Where LINE sends the member back after a proof login: the registered origin,
+ * the callback route and the intent, nothing else. The return path lives in
+ * the marker, never in the URL.
+ */
+export function buildLineProofCallbackUrl(currentHref: string): string {
+  const callbackUrl = new URL(
+    LINE_AUTH_CALLBACK_PATH,
+    resolveLineLoginOrigin(currentHref),
+  );
+  callbackUrl.searchParams.set("intent", LINE_AUTH_PROOF_INTENT);
+
+  return callbackUrl.toString();
 }
 
 /**
@@ -411,6 +449,9 @@ export function clearLineAuthState(
 }
 
 async function clearLineAuthStateOnce(): Promise<void> {
+  // #3670 s3c-1: a held proof never outlives a clear. Logout, a new attempt and
+  // "Start again" all pass through here.
+  dropHeldLineProof();
   // `typeof window` is NOT a platform check: React Native's setUpGlobals aliases
   // `global.window = global`, so the web branch below ran on device and threw on
   // the absent sessionStorage/localStorage, failing every native logout (#1307).
@@ -445,6 +486,7 @@ async function clearLineAuthStateOnce(): Promise<void> {
     }
     storage.removeItem(LINE_AUTH_RETURN_HREF_KEY);
     storage.removeItem(LINE_LINK_OWNER_SCOPE_KEY);
+    storage.removeItem(LINE_PROOF_MARKER_KEY);
   } catch (error) {
     errors.push(error);
   }
@@ -632,6 +674,105 @@ async function resumeLineLoginOnce(liffId: string): Promise<{
   }
 
   return readLineCredentials(liff);
+}
+
+/**
+ * #3670 s3c-1: sends the member to LINE to confirm it is them, through the
+ * dedicated proof LIFF app. It always ends in `LineLoginRedirectStartedError`
+ * (the page unloads) or another error; it never resolves. The caller has already
+ * cleared the old proof session and written the marker (`beginLineProofConfirm`).
+ *
+ * Like the other proof calls it does not run through the auth provider queue: a
+ * code load's `init()` may never settle, and everything queued behind it,
+ * including "Start again", would wait with it.
+ */
+export async function startLineProofLogin(): Promise<never> {
+  if (Platform.OS !== "web") {
+    throw new Error("LINE confirmation on the web needs Expo web.");
+  }
+  const liffId = getLiffProofId();
+  if (!liffId) {
+    throw new LineLoginNotConfiguredError();
+  }
+
+  const liff = await loadLiffSdk();
+  // Keep withLoginOnExternalBrowser off, as for sign-in: LIFF must never log in
+  // on its own and skip the callback route's marker check.
+  await liff.init({ liffId });
+  if (liff.isLoggedIn()) {
+    // A proof always starts from a cleared proof session. Reusing a warm one
+    // would hand over an older, or another person's, ID token.
+    throw new Error("The LINE proof session was not clear.");
+  }
+  liff.login({ redirectUri: buildLineProofCallbackUrl(window.location.href) });
+  // Redirect in progress: reject so the caller does not wait on a spinner.
+  throw new LineLoginRedirectStartedError();
+}
+
+/**
+ * #3670 s3c-1: the proof return load, classified once. The caller says whether
+ * the document ARRIVED with LIFF return parameters (the route reads that when
+ * its module is evaluated, from what `captureLineAuthReturnHref` returns). A
+ * load that did is a code load: `liff.init()` will redeem the code and may unload
+ * the page. A load that did not is final: init only reads LIFF's stored session.
+ * The fact is never recomputed from the address bar or from storage, so a
+ * leftover snapshot, Expo Router cleaning the address bar or an effect that runs
+ * twice cannot change it. For a code load it gives LIFF its URL back when the
+ * router already stripped it, exactly as the sign-in return does. For a final
+ * load it touches nothing: a leftover snapshot is never put back in the bar.
+ */
+export function prepareLineProofReturn(arrivedWithReturnParams: boolean): {
+  codeLoad: boolean;
+} {
+  if (arrivedWithReturnParams) {
+    restoreLineAuthReturnHrefIfNeeded();
+  }
+  return { codeLoad: arrivedWithReturnParams };
+}
+
+export type LineProofInitResult =
+  { kind: "code-load" } | { idToken: string | null; kind: "final" };
+
+/**
+ * #3670 s3c-1: `liff.init()` for the proof app on the return trip.
+ *
+ * A code load only redeems the code: if init resolves, the redeem is done and
+ * the caller replaces the location; the token is not even read. A final load
+ * reads the one ID token the proof needs and nothing else of LINE's: not the
+ * access token, not the profile. It never calls `liff.login()`, so a missing
+ * session ends the attempt and cannot loop. Not queued behind the auth provider
+ * queue, for the reason given at `startLineProofLogin`.
+ */
+export async function runLineProofInit(
+  liffId: string,
+  codeLoad: boolean,
+): Promise<LineProofInitResult> {
+  if (Platform.OS !== "web") {
+    throw new Error("LINE confirmation on the web needs Expo web.");
+  }
+  if (!liffId) {
+    throw new LineLoginNotConfiguredError();
+  }
+
+  const liff = await loadLiffSdk();
+  // The snapshot is single use and is spent before init, which may redeem the
+  // code and unload the page (see resumeLineLoginOnce).
+  clearLineAuthReturnHref();
+  // Do NOT set withLoginOnExternalBrowser: a missing session must fail closed.
+  await liff.init({ liffId });
+
+  if (!liff.isLoggedIn()) {
+    throw new LineLoginSessionMissingError();
+  }
+  if (codeLoad) {
+    return { kind: "code-load" };
+  }
+  const idToken =
+    typeof liff.getIDToken === "function" ? liff.getIDToken() : null;
+  return {
+    idToken: typeof idToken === "string" && idToken.trim() ? idToken : null,
+    kind: "final",
+  };
 }
 
 /**
