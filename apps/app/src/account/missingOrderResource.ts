@@ -444,3 +444,78 @@ export function formatMissingOrderApiError(error: unknown): string {
   }
   return "Could not submit the missing conversion.";
 }
+
+/*
+ * Owner decision, 13 Nov 2026 (claim form round 2): a refused claim shows one
+ * short line that says what to fix, never "HTTP 400: …". Each rule reads the
+ * server's own words (apps/api/src/offer/missing-order-claim-fields.ts and
+ * OfferService.saveMissingOrder). A refusal naming several fields shows the
+ * one the server names first. Where the form cannot
+ * help, the line points to the LINE chat. English is the tc() key;
+ * mobile-overlay.{en,th,vi}.json translate it.
+ */
+const MISSING_ORDER_SUBMIT_FALLBACK_COPY =
+  "Try sending again, or chat with our team on LINE.";
+const HTTP_TOO_MANY_REQUESTS = 429;
+
+const MISSING_ORDER_SUBMIT_REFUSAL_COPY: ReadonlyArray<{
+  readonly pattern: RegExp;
+  readonly copy: string;
+}> = [
+  { pattern: /Order ID is required/i, copy: "Enter the order ID." },
+  {
+    pattern: /Order ID must be 100 characters or fewer/i,
+    copy: "The order ID is over 100 characters. Check it again.",
+  },
+  {
+    pattern: /Amount must be a number/i,
+    copy: "Enter the amount as a number, such as 1250 or 1,250.50.",
+  },
+  { pattern: /Amount must be more than 0/i, copy: "Enter an amount above 0 baht." },
+  {
+    pattern: /Amount is too large/i,
+    copy: "That amount is too high for one order. Check the number again.",
+  },
+  {
+    pattern: /Note must be \d+ characters or fewer/i,
+    copy: "A note can be up to 1,000 characters.",
+  },
+  {
+    pattern: /Purchase date must be a real date/i,
+    copy: "Pick the purchase date from the calendar.",
+  },
+  {
+    pattern: /Purchase date cannot be in the future/i,
+    copy: "Pick today or an earlier day.",
+  },
+  {
+    pattern: /Purchase date must be within the last \d+ days/i,
+    copy: "This order is past 85 days. Chat with our team on LINE and we'll look into it.",
+  },
+  {
+    pattern:
+      /missing a display name|missing canonical provider details|^Offer \S+ not found/i,
+    copy: "Claims for this store go through our team. Chat with us on LINE.",
+  },
+];
+
+function firstMatchingRefusal(message: string): string | null {
+  let first: { index: number; copy: string } | null = null;
+  for (const { pattern, copy } of MISSING_ORDER_SUBMIT_REFUSAL_COPY) {
+    const match = pattern.exec(message);
+    if (match && (first === null || match.index < first.index)) {
+      first = { index: match.index, copy };
+    }
+  }
+  return first?.copy ?? null;
+}
+
+export function formatMissingOrderSubmitError(error: unknown): string {
+  if (!(error instanceof ApiError)) return MISSING_ORDER_SUBMIT_FALLBACK_COPY;
+  const repeatClaim = formatMissingOrderRepeatClaim(error);
+  if (repeatClaim) return repeatClaim;
+  if (error.status === HTTP_TOO_MANY_REQUESTS) {
+    return "Several tries in a row. Wait 1 minute, then try again.";
+  }
+  return firstMatchingRefusal(error.message) ?? MISSING_ORDER_SUBMIT_FALLBACK_COPY;
+}

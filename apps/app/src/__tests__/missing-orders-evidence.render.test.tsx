@@ -295,7 +295,7 @@ describe("CustomerMissingOrdersScreen — evidence upload (flag ON, web, backend
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
-  it("a server 400 surfaces its named reason and Try again re-submits the same claim once more", async () => {
+  it("a server 400 shows the owner's try-again line and Try again re-submits the same claim once more", async () => {
     renderMissingOrders();
     await fillClaimForm();
     pickImages([pngFile("receipt-1.png")]);
@@ -307,8 +307,11 @@ describe("CustomerMissingOrdersScreen — evidence upload (flag ON, web, backend
       );
     });
 
+    // Owner decision, 13 Nov 2026: one line, never "HTTP 400: …".
     expect(
-      await screen.findByText("HTTP 400: receipt-1.png could not be re-encoded"),
+      await screen.findByText(
+        "Try sending again, or chat with our team on LINE.",
+      ),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -383,9 +386,11 @@ describe("CustomerMissingOrdersScreen — evidence upload (flag ON, web, backend
       uploads[0].reject(new ApiError("The upload service fell over.", 500));
     });
 
-    // Exactly the shipped behaviour: aggregate alert + Try again.
+    // Aggregate alert (the owner's try-again line, 13 Nov 2026) + Try again.
     expect(
-      await screen.findByText("HTTP 500: The upload service fell over."),
+      await screen.findByText(
+        "Try sending again, or chat with our team on LINE.",
+      ),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     // No chip is marked failed — neither file is named by this failure.

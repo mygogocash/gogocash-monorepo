@@ -42,11 +42,11 @@ import {
   type CustomerMissingOrderClaim,
   formatMissingOrderStatus,
   formatMissingOrderApiError,
+  formatMissingOrderSubmitError,
   formatMissingOrderEvidenceRejectionReason,
   isMissingOrderRepeatClaimError,
   listMissingOrders,
   MISSING_ORDER_STATUS_ANY,
-  MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
   type MissingOrderEvidenceRejection,
   readMissingOrderEvidenceRejection,
   resolveMissingOrderHistoryQueryKey,
@@ -778,16 +778,18 @@ function MissingOrdersFormPanel({
             // picked files intact — an outcome, not an error state.
             return;
           }
-          setSubmitError(formatMissingOrderApiError(error));
           // #1861 slice 3 — a parsed EVIDENCE_FILE_REJECTED additionally marks
-          // the named file's chip; everything the reader cannot fully parse
-          // (network, 500s, legacy strings, a payload missing file/reason)
-          // keeps exactly this aggregate banner and nothing else.
-          setEvidenceRejection(
-            evidenceUploadEnabled
-              ? readMissingOrderEvidenceRejection(error)
-              : null,
+          // the named file's chip and keeps its named banner; every other
+          // refusal shows the owner's one line per problem (13 Nov 2026).
+          const evidenceRejected = evidenceUploadEnabled
+            ? readMissingOrderEvidenceRejection(error)
+            : null;
+          setSubmitError(
+            evidenceRejected
+              ? formatMissingOrderApiError(error)
+              : formatMissingOrderSubmitError(error),
           );
+          setEvidenceRejection(evidenceRejected);
           // The claim state is untouched, so Try again can re-submit the SAME
           // claim — including the server's named 400 refusals. Never for a
           // repeat claim (#3094): the order is already tracked or claimed, so
@@ -870,7 +872,7 @@ function MissingOrdersFormPanel({
         onSubmit={handleSubmit}
         orderId={orderId}
         photos={{
-          // Where today's page shows "Receipt upload unavailable", so does this one.
+          // Off where today's page hides the receipt box (owner pick A, 13 Nov 2026).
           enabled: env.accountDataSource !== "backend" || evidenceUploadEnabled,
           failed: evidenceRejection
             ? {
@@ -992,19 +994,11 @@ function MissingOrdersFormPanel({
               onChangeText={setNote}
               value={note}
             />
-            {env.accountDataSource === "backend" && !evidenceUploadEnabled ? (
-              // The client fence's face: backend mode without the evidence
-              // flag (or on native, where the flag resolves off) keeps the
-              // notice — the resource still 503s any file that slips past it.
-              <View style={styles.attachmentBox}>
-                <Text style={styles.attachmentLabel}>
-                  Receipt upload unavailable
-                </Text>
-                <Text style={styles.attachmentHint}>
-                  {MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE}
-                </Text>
-              </View>
-            ) : (
+            {env.accountDataSource === "backend" &&
+            !evidenceUploadEnabled ? null : (
+              // Owner pick A, 13 Nov 2026: backend mode without the evidence
+              // flag (or on native, where the flag resolves off) hides the
+              // receipt box — the resource still 503s any file that slips past.
               // #1861 slice 2 — the EXISTING picker (already shipping in
               // fixtures mode), now also rendered in backend mode when the
               // evidence flag is on for this web build.

@@ -68,7 +68,7 @@ export type MissingFillGuideProps = {
   note: string;
   onChangeNote(value: string): void;
   photos: {
-    /** False where today's page shows "Receipt upload unavailable". */
+    /** False where uploads are off: the receipt box is then hidden (owner pick A, 13 Nov 2026). */
     enabled: boolean;
     items: readonly MissingPhoto[];
     max: number;
@@ -349,18 +349,9 @@ function Photos({ photos }: { photos: MissingFillGuideProps["photos"] }) {
       {photos.enabled ? <GText color={g.ink3} size={12}>{`${photos.items.length}/${photos.max}`}</GText> : null}
     </View>
   );
-  if (!photos.enabled) {
-    return (
-      <View style={[styles.photos, styles.gap24]}>
-        {label}
-        <View style={styles.photosOff}>
-          <GText color={g.ink2} size={12}>
-            {tc("Secure evidence uploads are temporarily unavailable. Submit this claim without attachments.")}
-          </GText>
-        </View>
-      </View>
-    );
-  }
+  // Owner pick A, 13 Nov 2026: hidden while uploads are off; it comes back
+  // on its own when uploads go on.
+  if (!photos.enabled) return null;
   return (
     <View style={[styles.photos, styles.gap24]}>
       {label}
@@ -569,7 +560,6 @@ const createStyles = (g: GuidePalette) =>
     partnerNote: { alignItems: "flex-start", backgroundColor: g.surface, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 },
     photos: { gap: 12 },
     photosHead: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between" },
-    photosOff: { backgroundColor: g.surface, borderRadius: 12, padding: 12 },
     remove: { alignItems: "center", backgroundColor: g.solid, borderRadius: GUIDE_ROUND, height: 24, justifyContent: "center", position: "absolute", right: -8, top: -8, width: 24 },
     rule: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52 },
     rules: { alignItems: "center", backgroundColor: g.tint, borderColor: g.tintEdge, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 8, marginBottom: 24, minHeight: 72, paddingHorizontal: 16, paddingVertical: 12 },
