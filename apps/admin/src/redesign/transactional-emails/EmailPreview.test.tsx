@@ -12,6 +12,7 @@ import type {
 } from "@gogocash/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -29,9 +30,14 @@ vi.mock("@/lib/api/adminV2SettingsInboxStoreApi", () => ({
   getEmailCatalog: api.getEmailCatalog,
   getEmailPreview: api.getEmailPreview,
 }));
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
+import { startAt } from "../testing/addressHistory";
 import TransactionalEmailsPage from "./TransactionalEmailsPage";
 
 function words(locale: "en" | "th" | "vi", subject: string) {
@@ -112,6 +118,7 @@ function frameOf(dialog: HTMLElement): HTMLIFrameElement {
 }
 
 beforeEach(() => {
+  startAt("/notifications?tab=catalog");
   api.getEmailCatalog.mockResolvedValue({
     events: [PAID],
     system_emails: [],
@@ -404,5 +411,16 @@ describe("Transactional emails: the email preview (#5723 slice 2.2)", () => {
       locale: "en",
       format: "html",
     });
+  });
+
+  it("a Back that closes the message forgets its preview, so opening it again does not open the preview uninvited", async () => {
+    const { user } = await openPreview();
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: /^Withdrawal paid/ }));
+    await screen.findByRole("button", { name: "Preview email" });
+    expect(
+      screen.queryByRole("dialog", { name: "Preview: Withdrawal paid" }),
+    ).toBeNull();
   });
 });

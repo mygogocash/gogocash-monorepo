@@ -93,6 +93,74 @@ describe("Missing orders guide · model", () => {
     expect(steps[2]).toMatchObject({ dotColor: GUIDE.red, meta: "Sep 28, 2026", metaColor: GUIDE.red, state: "now", title: "Rejected" });
   });
 
+  /*
+   * Owner wording, 13 Nov 2026: a rejected claim says why, with the brand as
+   * the one who decided. The step carries the English line with {brand}; the
+   * screen translates it and puts the shop's name in.
+   */
+  it.each([
+    [
+      "no_matching_click",
+      "Your order was tracked through another affiliate's link",
+    ],
+    [
+      "cancelled_or_returned",
+      "{brand} informed us that your order was cancelled or returned",
+    ],
+    [
+      "terms_not_met",
+      "{brand} informed us that your order doesn't match its terms and conditions",
+    ],
+    ["cannot_track", "{brand} can't track your order"],
+    [
+      "campaign_stopped",
+      "{brand} rejected it and stopped paying cashback for this campaign",
+    ],
+    [
+      "wrong_details",
+      "Wrong details. Please check the order details and submit again",
+    ],
+    ["past_window", "{brand}'s investigation period has closed"],
+    ["already_tracked", "Already tracked. Please check your order in Wallet"],
+  ] as const)(
+    "steps > given a claim rejected for %s > the result step carries the owner's line",
+    (rejectionReason, line) => {
+      const steps = missingClaimSteps(
+        {
+          rejectionReasonType: rejectionReason,
+          resolvedAt: "2026-09-28T03:00:00.000Z",
+          status: "rejected",
+          submittedDate: "2026-09-20T09:40:00.000Z",
+        },
+        "en",
+      );
+      expect(steps[2].reason).toBe(line);
+    },
+  );
+
+  it("steps > given a rejected claim with no reason, or any other claim > no reason line", () => {
+    const rejected = missingClaimSteps(
+      {
+        rejectionReasonType: null,
+        resolvedAt: "2026-09-28T03:00:00.000Z",
+        status: "rejected",
+        submittedDate: "2026-09-20T09:40:00.000Z",
+      },
+      "en",
+    );
+    expect(rejected[2].reason).toBeNull();
+    const approved = missingClaimSteps(
+      {
+        rejectionReasonType: "wrong_details",
+        resolvedAt: "2026-09-28T03:00:00.000Z",
+        status: "approved",
+        submittedDate: "2026-09-20T09:40:00.000Z",
+      },
+      "en",
+    );
+    expect(approved.every((step) => step.reason === null)).toBe(true);
+  });
+
   it("photos > given a phone width > 3 tiles to a row with 12 between, filling the 16 page edges", () => {
     // 393 wide: (393 − 32 − 24) / 3 = 112.33, floored to whole pixels.
     expect(missingPhotoTile(393)).toBe(112);

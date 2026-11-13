@@ -59,7 +59,6 @@ import {
   goLinkFailureRemedy,
   goLinkResolutionFailureCopy,
 } from "@mobile/features/goLinkFailureRemedy";
-import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
 import {
   hasGoLinkProductPreview,
@@ -301,26 +300,6 @@ export function CustomerGoLinkScreen({
     }
   };
 
-  /**
-   * #1390 — the member tapped "Review Terms now" on the consent wall.
-   *
-   * Mirrors `reviewTermsForFailedRedirect` in `CustomerShopDetailScreen`,
-   * including the ordering that matters: ask the gate to present FIRST and only
-   * tear the wall down once a gate has taken the request. Tearing down first
-   * cannot tell "the Terms are on their way" from "nothing is listening", and
-   * would remove the only thing on screen explaining the block — rebuilding the
-   * dead end one layer down.
-   */
-  const reviewTermsForConsentWall = () => {
-    if (requestLegalAcceptancePrompt() === 0) {
-      showToast(
-        tc("We could not open the Terms right now. Please try again in a moment."),
-        { durationMs: motion.duration.toastLong },
-      );
-      return;
-    }
-    setConsentWallOffer(null);
-  };
   const dismissGoLink = useCallback(() => {
     if (onClose) {
       onClose();
@@ -453,10 +432,8 @@ export function CustomerGoLinkScreen({
     <ShopRedirectOverlay
       brand={goLinkConsentWallBrand(consentWallOffer)}
       failed
-      failureKind="consent"
       logoUri={resolvePublicOfferLogo(consentWallOffer)}
       onCancel={() => setConsentWallOffer(null)}
-      onReviewTerms={reviewTermsForConsentWall}
     />
   ) : null;
 

@@ -5,7 +5,15 @@
  */
 import type { ComponentProps } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -39,6 +47,12 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import TransactionalEmailsPage from "./TransactionalEmailsPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -292,7 +306,10 @@ function renderPage() {
   );
 }
 
+const CATALOG = "/notifications?tab=catalog";
+
 beforeEach(() => {
+  startAt(CATALOG);
   api.getEmailCatalog.mockResolvedValue(catalog(TWELVE));
   api.getEmailCounts.mockReturnValue(new Promise(() => {}));
 });
@@ -820,5 +837,229 @@ describe("TransactionalEmailsPage: 30-day counts (#5723 slice 2.3)", () => {
     ).toBeTruthy();
     expect(screen.getAllByText("Cashback tracked")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("Transactional emails keeps the open message in the address (#5707 S13)", () => {
+  it("a copied link opens that message and keeps the route tab", async () => {
+    startAt(`${CATALOG}&message=cashback.tracked`);
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Cashback tracked" }),
+    ).toBeTruthy();
+    expect(address()).toBe(`${CATALOG}&message=cashback.tracked`);
+  });
+
+  it("opening a message adds one entry, and Back closes it without dropping tab", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Cashback tracked");
+    const before = window.history.length;
+
+    await user.click(screen.getByRole("button", { name: /Cashback tracked/i }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "Cashback tracked" }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(address()).toBe(`${CATALOG}&message=cashback.tracked`),
+    );
+    expect(window.history.length).toBe(before + 1);
+
+    await act(async () => {
+      window.history.back();
+    });
+
+    await waitFor(() => {
+      expect(address()).toBe(CATALOG);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  it("opening a second message rewrites that entry, so one Back closes the panel", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Cashback tracked");
+    const before = window.history.length;
+
+    await user.click(screen.getByRole("button", { name: /Cashback tracked/i }));
+    await screen.findByRole("dialog", { name: "Cashback tracked" });
+    await user.click(screen.getByRole("button", { name: /New sign-in/i }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "New sign-in" }),
+    ).toBeTruthy();
+    expect(address()).toBe(`${CATALOG}&message=security.new_sign_in`);
+    expect(window.history.length).toBe(before + 1);
+
+    await act(async () => {
+      window.history.back();
+    });
+    await waitFor(() => {
+      expect(address()).toBe(CATALOG);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  it("Close on a copied link stays on the catalog and drops only the message", async () => {
+    const user = userEvent.setup();
+    // Arrived by a link from another page, so a wrong Back would not read as
+    // the catalog (happy-dom keeps an earlier test's entries).
+    startAt("/elsewhere");
+    window.history.pushState({}, "", `${CATALOG}&message=cashback.tracked`);
+    renderPage();
+    const before = window.history.length;
+    await user.click(
+      await screen.findByRole("button", { name: "Close message" }),
+    );
+    await waitFor(() => expect(address()).toBe(CATALOG));
+    expect(window.history.length).toBe(before);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not write the closed default into the address", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "Transactional emails" });
+    expect(address()).toBe(CATALOG);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("drops a message the catalog does not have and keeps tab", async () => {
+    startAt(`${CATALOG}&message=not-in-catalog`);
+    renderPage();
+    await screen.findByText("Cashback tracked");
+    await waitFor(() => expect(address()).toBe(CATALOG));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves a bad open to the address kit and keeps tab and the message", async () => {
+    startAt(
+      `${CATALOG}&message=cashback.tracked&open=${encodeURIComponent("ada@example.com")}`,
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Cashback tracked" }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(address()).toBe(`${CATALOG}&message=cashback.tracked`),
+    );
+  });
+
+  type User = ReturnType<typeof userEvent.setup>;
+  const panel = () =>
+    screen.queryByRole("dialog", { name: "Cashback tracked" });
+
+  /** Opens Cashback tracked from its row, as an admin does. */
+  async function openFromRow(user: User) {
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: /Cashback tracked/i }),
+    );
+    await screen.findByRole("dialog", { name: "Cashback tracked" });
+  }
+
+  it.each<[string, (user: User) => Promise<void> | void]>([
+    ["opened here", () => {}],
+    [
+      "after Back and Forward",
+      () => {
+        act(() => window.history.back());
+        act(() => window.history.forward());
+      },
+    ],
+    [
+      "after a remount",
+      () => {
+        cleanup();
+        renderPage();
+      },
+    ],
+    [
+      "after a second message rewrote the entry",
+      (user) =>
+        user.click(screen.getByRole("button", { name: /New sign-in/i })),
+    ],
+  ])(
+    "Close steps Back, so Forward brings the message back (%s)",
+    async (_how, move) => {
+      const user = userEvent.setup();
+      await openFromRow(user);
+      await move(user);
+      const close = await screen.findByRole("button", {
+        name: "Close message",
+      });
+      const opened = address();
+      await user.click(close);
+      await waitFor(() => expect(address()).toBe(CATALOG));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      act(() => window.history.forward());
+      expect(address()).toBe(opened);
+      expect(await screen.findByRole("dialog")).toBeTruthy();
+    },
+  );
+
+  it("once Back has landed, the same message opened again closes with Back again", async () => {
+    const user = userEvent.setup();
+    await openFromRow(user);
+    await user.click(screen.getByRole("button", { name: "Close message" }));
+    await waitFor(() => expect(address()).toBe(CATALOG));
+    await user.click(
+      await screen.findByRole("button", { name: /Cashback tracked/i }),
+    );
+    await screen.findByRole("dialog", { name: "Cashback tracked" });
+    await user.click(screen.getByRole("button", { name: "Close message" }));
+    await waitFor(() => expect(address()).toBe(CATALOG));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Close takes the panel away at once, before the browser's Back reaches the page", async () => {
+    await openFromRow(userEvent.setup());
+    lagAddress();
+    fireEvent.click(screen.getByRole("button", { name: "Close message" }));
+    expect(panel()).toBeNull();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe(CATALOG);
+    expect(panel()).toBeNull();
+  });
+
+  it("a tap that does not focus the row (Safari) gets focus back on Close", async () => {
+    renderPage();
+    const row = await screen.findByRole("button", {
+      name: /Cashback tracked/i,
+    });
+    // Next applies the push a task after the press, and a Safari tap never
+    // focuses the row, so the panel opens with no opener of its own.
+    lagAddress();
+    fireEvent.click(row);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(panel()).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close message" }));
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it("a copied link with a second message opened still closes in place, never Back off the page", async () => {
+    const user = userEvent.setup();
+    // Arrived by a link from another page: an entry the page did not push, and
+    // an entry before it that is not the catalog, so a wrong Back shows.
+    startAt("/elsewhere");
+    window.history.pushState({}, "", `${CATALOG}&message=cashback.tracked`);
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: /New sign-in/i }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Close message" }),
+    );
+    await waitFor(() => expect(address()).toBe(CATALOG));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a catalog answer with no events list draws the empty page and drops a copied link's message", async () => {
+    api.getEmailCatalog.mockResolvedValue({});
+    startAt(`${CATALOG}&message=cashback.tracked`);
+    renderPage();
+    expect(await screen.findByText("No transactional messages")).toBeTruthy();
+    await waitFor(() => expect(address()).toBe(CATALOG));
   });
 });

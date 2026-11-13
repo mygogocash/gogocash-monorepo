@@ -262,15 +262,18 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     expect(screen.getByRole("alert")).toBeTruthy();
   });
 
-  it("backend mode allows metadata-only claims and hides the insecure evidence picker", () => {
+  // Owner pick A, 13 Nov 2026: while uploads are off the receipt box is
+  // hidden, with no "unavailable" note.
+  it("backend mode allows metadata-only claims and hides the receipt box while uploads are off", () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     try {
       renderMissingOrders();
+      expect(screen.queryByText("Receipt upload unavailable")).toBeNull();
       expect(
-        screen.getByText(
+        screen.queryByText(
           "Secure evidence uploads are temporarily unavailable. Submit this claim without attachments.",
         ),
-      ).toBeTruthy();
+      ).toBeNull();
       expect(screen.queryByLabelText("Add images")).toBeNull();
     } finally {
       vi.unstubAllEnvs();
@@ -560,11 +563,12 @@ describe("CustomerMissingOrdersScreen — Wave B foundations adopted (source sig
     expect(missingOrdersSource).toMatch(/const copied = await copyToClipboard\(claim\.orderId\);[\s\S]{0,300}if \(copied\) playHaptic\("valueCopied"\);/);
   });
 
-  it("surfaces the exact canonical API failure instead of replacing it with attachment copy", () => {
-    expect(missingOrdersSource).toContain("formatMissingOrderApiError");
+  // Owner decision, 13 Nov 2026: a refused claim shows the owner's one line
+  // per problem (missing-order-submit-error.test.ts covers every line).
+  it("shows the owner's line for a refused claim instead of attachment copy", () => {
     expect(missingOrdersSource).toContain("catch (error)");
     expect(missingOrdersSource).toContain(
-      "setSubmitError(formatMissingOrderApiError(error))",
+      ": formatMissingOrderSubmitError(error)",
     );
   });
 

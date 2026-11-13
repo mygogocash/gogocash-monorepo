@@ -142,34 +142,38 @@ describe("Thai locale sweep — catalog coverage", () => {
   });
 
   /*
-   * #1398 — the Shop Now interstitial was a greenfield i18n site: every failure
-   * sentence was a bare English literal with no useCopy import in the file. The
-   * consent wall is the one a member is most likely to be reading in Thai (it
-   * exists because the Terms changed).
-   *
-   * The overlay's `tc("…")` literals are covered from source by
-   * i18n-wave2-tc-coverage. This case covers what that extractor structurally
-   * cannot see: `FAILURE_DISCLOSURE` is rendered as
-   * `tc(FAILURE_DISCLOSURE[failureKind])`, so not one of its four sentences
-   * appears as a tc() literal anywhere. They are read out of the real component
-   * rather than restated here — a hand-copied list would keep passing while a
-   * renamed sentence dropped its Thai and the member read English (#500).
+   * #1398 made the Shop Now interstitial an i18n site. Since 13 Nov 2026 every
+   * failed link shows one screen whose title and line are constants rendered
+   * as `tc(NOT_WORKING_TITLE)` / `tc(NOT_WORKING_LINE)`, so the tc() literal
+   * extractor cannot see them. They are read out of the real component rather
+   * than restated here, so a renamed sentence that dropped its Thai fails loudly
+   * (#500).
    */
-  it("shop redirect failure disclosures translate, including the consent remedy", () => {
-    const disclosures = extractStringRecordValues(
-      read("components/ShopRedirectOverlay.tsx"),
-      "FAILURE_DISCLOSURE",
-    );
+  it("the failed-link screen's title and line translate", () => {
+    const source = read("components/ShopRedirectOverlay.tsx");
+    const sentences = ["NOT_WORKING_TITLE", "NOT_WORKING_LINE"].map((name) => {
+      const match = new RegExp(`const ${name}\\s*=\\s*"([^"]+)"`).exec(source);
+      expect(
+        match,
+        `no const ${name} in ShopRedirectOverlay.tsx`,
+      ).not.toBeNull();
+      return match?.[1] ?? "";
+    });
+    expectAllTranslatedToThai(sentences);
+  });
 
-    // One sentence per MintFailureKind. Pinning the count keeps a future
-    // variant from being added with English-only copy: the record is the
-    // union's exhaustiveness site, so tsc forces the entry to exist and this
-    // forces it into the catalogs.
-    expect(disclosures).toHaveLength(5);
-    expect(
-      disclosures.some((sentence) => /Terms of Service/.test(sentence)),
-    ).toBe(true);
-    expectAllTranslatedToThai(disclosures);
+  /*
+   * Owner wording, 13 Nov 2026: a rejected claim names its reason. The lines
+   * live in a record rendered as `tc(step.reason)`, so the tc() literal
+   * extractor cannot see them; they are read out of the real model here.
+   */
+  it("missing-order claim rejection reasons translate, one line per reason", () => {
+    const lines = extractStringRecordValues(
+      read("screens/guide/missing/missingGuideModel.ts"),
+      "CLAIM_REASON_LINES",
+    );
+    expect(lines).toHaveLength(8);
+    expectAllTranslatedToThai(lines);
   });
 
   it("region labels translate (the header banner shows them)", () => {

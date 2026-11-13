@@ -104,6 +104,14 @@ export class MissionOrder {
   @Prop({ type: String, required: false, default: null })
   rejection_reason?: string | null;
 
+  /**
+   * Why the partner rejected the claim, one of MISSING_ORDER_REJECTION_REASONS
+   * (owner wording, 13 Nov 2026). Written by the partner-record sync; the
+   * member reads the matching line. Null: no reason, the general line shows.
+   */
+  @Prop({ type: String, required: false, default: null })
+  rejection_reason_type?: string | null;
+
   @Prop({ type: Date, required: false, default: null })
   resolved_at?: Date | null;
 
