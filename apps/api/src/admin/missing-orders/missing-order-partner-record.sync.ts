@@ -10,6 +10,10 @@ import {
   trackedOrderFilter,
   trackedOrderIdentity,
 } from 'src/offer/missing-order-tracked-order';
+import {
+  claimReasonFromConversionTypes,
+  type MissingOrderRejectionReason,
+} from 'src/offer/missing-order-rejection-reason';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
@@ -88,6 +92,8 @@ export type PartnerRecordDecision = {
   recordStatus: MissingOrderTrackedStatus;
   /** The claim's new status, or null while the partner has not answered. */
   outcome: 'approved' | 'rejected' | null;
+  /** Why the partner rejected the claim, in the owner's reasons; null otherwise. */
+  rejectionReason: MissingOrderRejectionReason | null;
 };
 
 /**
@@ -109,10 +115,17 @@ export function decidePartnerRecord(
         .filter(Boolean),
     ),
   ].sort();
+  const outcome = recordStatus === 'pending' ? null : recordStatus;
   return {
     conversionIds,
     recordStatus,
-    outcome: recordStatus === 'pending' ? null : recordStatus,
+    outcome,
+    rejectionReason:
+      outcome === 'rejected'
+        ? claimReasonFromConversionTypes(
+            records.map((record) => record.rejection_reason_type),
+          )
+        : null,
   };
 }
 
@@ -217,6 +230,9 @@ export class MissingOrderPartnerRecordSync {
         set.resolved_at = now;
         set.resolved_by = PARTNER_RECORD_RESOLVER;
       }
+      if (decision.outcome === 'rejected') {
+        set.rejection_reason_type = decision.rejectionReason;
+      }
       if (claim.partner_record_status !== decision.recordStatus) {
         set.partner_record_status = decision.recordStatus;
       }
@@ -263,7 +279,8 @@ export class MissingOrderPartnerRecordSync {
     if (!orderNumber || !userId) return null;
     const candidates = (await this.conversionModel
       .find(trackedOrderFilter(userId, orderNumber) as never)
-      .select(TRACKED_ORDER_PROJECTION)
+      // The rejected line's sorted reason travels to the claim (owner, 13 Nov 2026).
+      .select(`${TRACKED_ORDER_PROJECTION} rejection_reason_type`)
       .sort({ datetime_conversion: -1 })
       .limit(RECORD_READ_LIMIT)
       .lean()
