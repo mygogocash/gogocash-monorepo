@@ -220,10 +220,12 @@ describe("Missing orders guide · fill", () => {
     expect(value.photos.onRemove).toHaveBeenCalledWith("p2");
   });
 
-  it("photos > given uploads switched off > the notice shows instead of the grid", () => {
+  // Owner pick A, 13 Nov 2026: hidden while uploads are off, no "unavailable" note.
+  it("photos > given uploads switched off > the receipt box is hidden", () => {
     withToast(createElement(MissingFillGuide, fillProps({ photos: { ...fillProps().photos, enabled: false, items: [] } })));
     expect(screen.queryByRole("button", { name: "Add images" })).toBeNull();
-    expect(screen.getByText("Secure evidence uploads are temporarily unavailable. Submit this claim without attachments.")).toBeTruthy();
+    expect(screen.queryByText("Screenshots or receipts")).toBeNull();
+    expect(screen.queryByText("Secure evidence uploads are temporarily unavailable. Submit this claim without attachments.")).toBeNull();
   });
 
   it("chat > given the LINE row > it reads Chat with us on LINE", () => {
