@@ -1,6 +1,17 @@
-import { formatMissingOrderStatus, type CustomerMissingOrderClaim } from "@mobile/account/missingOrderResource";
-import { GUIDE, GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
-import { walletLongDate, type WalletGuideLocale } from "@mobile/screens/guide/wallet/walletGuideModel";
+import type { MissingOrderRejectionReason } from "@gogocash/contracts";
+import {
+  formatMissingOrderStatus,
+  type CustomerMissingOrderClaim,
+} from "@mobile/account/missingOrderResource";
+import {
+  GUIDE,
+  GUIDE_EDGE,
+  type GuidePalette,
+} from "@mobile/design/guide/guideTokens";
+import {
+  walletLongDate,
+  type WalletGuideLocale,
+} from "@mobile/screens/guide/wallet/walletGuideModel";
 import { cutThb } from "@mobile/screens/guide/withdraw/withdrawGuideModel";
 
 type ClaimStatus = CustomerMissingOrderClaim["status"];
@@ -78,6 +89,26 @@ export type MissingStep = {
   readonly dotColor: string;
   /** The grey "what happens now" box under the step. */
   readonly explain: boolean;
+  /** Why the partner rejected the claim: English with "{brand}"; the screen translates it. */
+  readonly reason: string | null;
+};
+
+/** The owner's line for each claim rejection reason (13 Nov 2026). */
+const CLAIM_REASON_LINES: Readonly<
+  Record<MissingOrderRejectionReason, string>
+> = {
+  no_matching_click: "Your order was tracked through another affiliate's link",
+  cancelled_or_returned:
+    "{brand} informed us that your order was cancelled or returned",
+  terms_not_met:
+    "{brand} informed us that your order doesn't match its terms and conditions",
+  cannot_track: "{brand} can't track your order",
+  campaign_stopped:
+    "{brand} rejected it and stopped paying cashback for this campaign",
+  wrong_details:
+    "Wrong details. Please check the order details and submit again",
+  past_window: "{brand}'s investigation period has closed",
+  already_tracked: "Already tracked. Please check your order in Wallet",
 };
 
 function step(g: GuidePalette, state: MissingStep["state"], title: string, meta: string, extra: Partial<MissingStep> = {}): MissingStep {
@@ -85,6 +116,7 @@ function step(g: GuidePalette, state: MissingStep["state"], title: string, meta:
     dotColor: state === "todo" ? g.lineStrong : g.green,
     explain: false,
     meta,
+    reason: null,
     metaColor: g.ink3,
     metaIsWords: false,
     state,
@@ -99,7 +131,12 @@ function step(g: GuidePalette, state: MissingStep["state"], title: string, meta:
  * names the result and its day.
  */
 export function missingClaimSteps(
-  claim: Pick<CustomerMissingOrderClaim, "resolvedAt" | "status" | "submittedDate">,
+  claim: Pick<
+    CustomerMissingOrderClaim,
+    "resolvedAt" | "status" | "submittedDate"
+  > & {
+    readonly rejectionReasonType?: MissingOrderRejectionReason | null;
+  },
   locale: WalletGuideLocale,
   sentMeta: string = stampedDay(claim.submittedDate, locale),
   /** The guide's colours for the theme; the day's when none is given. */
@@ -111,7 +148,20 @@ export function missingClaimSteps(
     return [
       sent,
       step(g, "done", "Partner has checked", ""),
-      step(g, "now", missingStatus(claim.status, g).word, stampedDay(claim.resolvedAt, locale), { dotColor: tone.dot, metaColor: tone.meta }),
+      step(
+        g,
+        "now",
+        missingStatus(claim.status, g).word,
+        stampedDay(claim.resolvedAt, locale),
+        {
+          dotColor: tone.dot,
+          metaColor: tone.meta,
+          reason:
+            claim.status === "rejected" && claim.rejectionReasonType
+              ? CLAIM_REASON_LINES[claim.rejectionReasonType]
+              : null,
+        },
+      ),
     ];
   }
   return [

@@ -2,6 +2,7 @@ import { toMissingOrderClaim } from '../admin/missing-orders/dto/missing-order.r
 import {
   buildMissionOrderCustomerSnapshot,
   missionOrderCustomerDisplayName,
+  toCustomerMissionOrderClaim,
 } from './mission-order.contract';
 
 /**
@@ -77,6 +78,48 @@ describe('buildMissionOrderCustomerSnapshot name (D3, #3667)', () => {
     ).toBeNull();
     expect(
       buildMissionOrderCustomerSnapshot({ email: 'mali@example.com' }).name,
+    ).toBeNull();
+  });
+});
+
+describe('toCustomerMissionOrderClaim > rejection reason (owner wording, 13 Nov 2026)', () => {
+  const base = {
+    _id: '6a78a0fa0b79a708a0801115',
+    offer_snapshot: { name: 'Shopee' },
+    order_id: 'ORDER-9',
+  };
+
+  it('given a rejected claim with a reason > then the member gets that reason', () => {
+    expect(
+      toCustomerMissionOrderClaim({
+        ...base,
+        status: 'rejected',
+        rejection_reason_type: 'wrong_details',
+      }).rejectionReasonType,
+    ).toBe('wrong_details');
+  });
+
+  it('given a rejected claim with no or an unknown reason > then null (the general line shows)', () => {
+    expect(
+      toCustomerMissionOrderClaim({ ...base, status: 'rejected' })
+        .rejectionReasonType,
+    ).toBeNull();
+    expect(
+      toCustomerMissionOrderClaim({
+        ...base,
+        status: 'rejected',
+        rejection_reason_type: 'fraud',
+      }).rejectionReasonType,
+    ).toBeNull();
+  });
+
+  it('given a claim that is not rejected > then never a reason', () => {
+    expect(
+      toCustomerMissionOrderClaim({
+        ...base,
+        status: 'approved',
+        rejection_reason_type: 'wrong_details',
+      }).rejectionReasonType,
     ).toBeNull();
   });
 });
