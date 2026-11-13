@@ -87,6 +87,22 @@ The validator compares one-way SHA-256 pins for the reviewed production public
 Firebase API/app IDs, Google web/iOS OAuth client IDs, and PostHog project key.
 It never prints the raw EAS values.
 
+The validator also requires every `EXPO_PUBLIC_*` value in the lane's `eas.json`
+build profile (`extends` resolved) to equal the EAS environment value. A store
+build bakes that profile in, but an update reads only the EAS environment, so a
+value set in only one of them flips its feature between the binary and every
+update. On 2026-11-13 the first 1.0.13 update went out without the 16 values
+that lived only in `eas.json`: Involve Xtra shops showed (only the literal `"0"`
+hides them) and iOS rewarded ads turned off (no unit) until it was rolled back.
+When you change a public value in `build.production.env`, set the same value in
+the EAS production environment before the next OTA.
+
+A publish that cannot use the wrapper (a release-lane OTA from a `release/*`
+branch, where the wrapper's HEAD rule cannot hold) runs the wrapper's three
+checks by hand from `apps/app` on that branch first: the channel proof,
+`eas env:exec production "GOGOCASH_OTA_CHANNEL=production GOGOCASH_OTA_PLATFORM=all node ../../scripts/validate-production-mobile-ota-env.mjs"`,
+and the runtime audience check.
+
 ## After publishing an update
 
 ```bash
@@ -94,6 +110,10 @@ cd apps/app
 eas update:list --branch production --limit 5
 eas channel:insights production
 eas update:insights <update-group-id>
+# Compare the update's config with each store build it targets. Expect only
+# font paths (they carry the checkout folder) and, on iOS, the generated ios/
+# folder to differ; any other expoConfig key means the publish env drifted.
+eas fingerprint:compare --build-id <store-build-id> --environment production
 ```
 
 Use `eas-update-insights` skill for interpreting rollout health.
@@ -102,6 +122,10 @@ Use `eas-update-insights` skill for interpreting rollout health.
 
 1. **Republish previous bundle** — `eas update:republish --group <previous-group-id> --branch production`
 2. **Or repoint channel** — publish a known-good update with `--message "rollback: ..."`
+3. **Or return to the store bundle**: from `apps/app`, run
+   `EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8d6e66558 eas update:roll-back-to-embedded --branch production --runtime-version <runtime> --platform <ios|android|all>`.
+   Without that variable `app.config.js` drops `updates.url`, and the command
+   fails with "Cannot automatically write to dynamic config".
 
 ## Weekly operator checklist
 
