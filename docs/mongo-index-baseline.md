@@ -43,6 +43,7 @@ query plan, or "missing" index, read the live indexes.
 | `uniq_conversion_reward_idempotency_key` | `{ reward_idempotency_key: 1 }` | UNIQUE, partial (string `> ''`) — **created 2026-09-11**, see below |
 | `market_1_conversion_status_1` | `{ market: 1, conversion_status: 1 }` | — **created 2026-10-28**, see below |
 | `uniq_referral_bonus_payout` | `{ referral_bonus_payout_key: 1 }` | UNIQUE, partial (`referral_bonus_payout_key` is a string) — **created 2026-10-28**, see below |
+| `conversion_order_number_keys_v1` | `{ order_number_keys: 1 }` | multikey (an array of upper-case order numbers); no unique, sparse or partial option — **created 2026-11-13**, see below |
 
 **`uniq_conversion_reward_idempotency_key` was created on 2026-09-11** by
 `npm run migrate:reward-conversion-idempotency-index -w apps/api -- --apply ...`
@@ -62,6 +63,40 @@ indexes already `ready`), then `--apply --confirm-audit-reviewed
 --confirm-target=mongodb.railway.internal:27017/gogocash` (`applied: true`,
 `ready: true`). There were 0 referral bonus rows. `uniq_referral_bonus_payout` is
 the referral bonus mint's declared guard against a double payout (#3484).
+
+**`conversion_order_number_keys_v1` was created on 2026-11-13** (#3132) by
+`migrate:conversion-order-number-keys-index`, run with `--apply
+--confirm-target=mongodb.railway.internal:27017/gogocash` in the run that began
+at 07:42 and ended at 07:44 ICT (00:42 to 00:44 UTC). The script read the
+indexes back after creating this one and reported `action: "created", ready:
+true`, which its check gives only for the exact shape: key
+`{ order_number_keys: 1 }`, the simple collation, and no unique, sparse,
+partial, hidden or expiry option. A second run reported `action: "ready"`. The
+field holds the order numbers a row names, upper case, as `orderNumberKeysOf`
+builds them (the key builder the compensation hold and claim-attach share). The
+ingest sets it on every write it makes through `storeConversion`.
+
+The backfill came next, after a verified `mongodump` of `gogocash.conversions`:
+86,799 documents, equal to the live count before and after the dump, a gzip
+integrity check that passed, and a `mongorestore --dryRun` that parsed the
+archive. It is kept on the MongoDB volume as
+`/data/db/backups/conversions-pre-3132-20261113T0043Z.archive.gz`.
+`backfill:conversion-order-number-keys` selects only rows with no
+`order_number_keys` field, so it scanned 48,134 of those 86,799 documents (the
+rest were already keyed by the ingest). The dry run and the `--apply
+--confirm-target` run agreed: 48,040 rows keyed, 94 rows that name no order
+number given an empty list, 0 skipped, 0 errors. A second dry run scanned 0
+rows.
+
+The admin universal search and the command palette lookup read order numbers on
+partner records through this index, each hinted to it by name. If the index is
+missing, the hinted read fails, the answer says order numbers could not be read
+instead of showing none, and nothing is scanned. The key never finds the 94
+empty-list rows. They stay reachable by partner record id, by member, or through
+a claim that links them. Rollback, on its own founder go: drop the index, and
+`$unset` `order_number_keys` on the keyed rows if needed, or restore from the
+dump above. Evidence: the scripts' output as posted on #3132 (2026-11-13, 00:50
+UTC). Nothing here was read from production by this change.
 
 **NO compound `(user_id, conversion_status)` index exists in production**,
 despite the declaration in
