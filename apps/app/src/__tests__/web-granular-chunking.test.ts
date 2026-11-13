@@ -160,6 +160,17 @@ describe("check-web-chunks > given an export", () => {
     expect(message).toMatch(/web worker/);
   });
 
+  it("given pages in folders, as the static export writes /legal and /category (#4020) > then it reads them too", () => {
+    const nested = { ...granular, "legal/index.html": shell("__expo-metro-runtime-a1.js", "entry-b2.js") };
+    expect(checkWebChunks(exportDir(nested)).pages).toBe(3);
+
+    const root = exportDir({
+      ...nested,
+      "legal/index.html": shell("__expo-metro-runtime-a1.js", "__common-f6.js", "entry-b2.js"),
+    });
+    expect(() => checkWebChunks(root)).toThrow(/legal\/index\.html loads .*__common-f6\.js/);
+  });
+
   it("given only a route shell still links __common > then it fails on that page", () => {
     const root = exportDir({
       ...granular,
@@ -227,7 +238,9 @@ describe("check-web-chunks > given an export", () => {
       dirs.push(root);
       const scripts = path.join(root, "my apps #1 100% ไทย", "scripts");
       fs.mkdirSync(scripts, { recursive: true });
-      fs.copyFileSync(realScript, path.join(scripts, "check-web-chunks.mjs"));
+      for (const name of ["check-web-chunks.mjs", "webStaticExport.mjs"]) {
+        fs.copyFileSync(path.join(path.dirname(realScript), name), path.join(scripts, name));
+      }
       return path.join(scripts, "check-web-chunks.mjs");
     }
 
