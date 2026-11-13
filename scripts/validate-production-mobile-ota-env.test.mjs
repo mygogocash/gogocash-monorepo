@@ -4,7 +4,10 @@ import test from "node:test";
 
 import { createHash } from "node:crypto";
 
-import { validateProductionMobileOtaEnv as validateProductionMobileOtaEnvRaw } from "./validate-production-mobile-ota-env.mjs";
+import {
+  resolveBuildProfileEnv,
+  validateProductionMobileOtaEnv as validateProductionMobileOtaEnvRaw,
+} from "./validate-production-mobile-ota-env.mjs";
 import { APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 } from "./mobile-production-public-identities.mjs";
 import { validateProductionMobileOtaChannel } from "./validate-production-mobile-ota-channel.mjs";
 
@@ -57,8 +60,11 @@ const testPublicValueFingerprints = Object.fromEntries(
     createHash("sha256").update(reviewedEnv[name]).digest("hex"),
   ]),
 );
+// Most cases test one rule in isolation, so they start from an empty eas.json
+// profile. The eas.json cases below pass their own, and one reads the real file.
 const validateProductionMobileOtaEnv = (options = {}) =>
   validateProductionMobileOtaEnvRaw({
+    readBuildProfileEnv: () => ({}),
     ...options,
     expectedPublicValueFingerprints: testPublicValueFingerprints,
   });
@@ -409,6 +415,164 @@ test("production OTA preflight > rejects an OTA that would re-hide the GoGoTrack
       }),
     /EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG/,
   );
+});
+
+test("production OTA preflight > rejects an update missing a public value the store build pins in eas.json", () => {
+  // 2026-11-13: the first 1.0.13 update read only the EAS environment, so it
+  // shipped without EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS="0" (Xtra shops
+  // showed) and without the iOS rewarded unit (iOS rewarded ads turned off),
+  // while the binary it ran on had both.
+  const env = validEnv();
+  const buildEnv = {
+    EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "0",
+    EXPO_PUBLIC_ADMOB_IOS_REWARDED_UNIT_ID: "ca-app-pub-test/ios-rewarded",
+  };
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+        readBuildProfileEnv: () => buildEnv,
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS must equal the eas\.json production build value/,
+      );
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_ADMOB_IOS_REWARDED_UNIT_ID must equal the eas\.json production build value/,
+      );
+      assert.doesNotMatch(error.message, /ca-app-pub-test/);
+      return true;
+    },
+  );
+});
+
+test("production OTA preflight > rejects a public value that differs from the eas.json build value", () => {
+  const env = validEnv({ EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "1" });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+        readBuildProfileEnv: () => ({
+          EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "0",
+        }),
+      }),
+    /EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS must equal the eas\.json production build value/,
+  );
+});
+
+test("production OTA preflight > accepts matching eas.json values and ignores build-only settings", () => {
+  const env = validEnv({ EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "0" });
+
+  assert.deepEqual(
+    validateProductionMobileOtaEnv({
+      env,
+      readAppConfig: () => validAppConfig(env),
+      readBuildProfileEnv: () => ({
+        EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "0",
+        EAS_USE_CACHE: "1",
+        SENTRY_DISABLE_AUTO_UPLOAD: "true",
+      }),
+    }),
+    { channel: "production", platform: "all", runtime: "0.6.0" },
+  );
+});
+
+test("production OTA preflight > checks the production-closed lane against its own build profile", () => {
+  const env = validEnv({
+    GOGOCASH_OTA_CHANNEL: "production-closed",
+    GOGOCASH_OTA_PLATFORM: "android",
+    EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: "",
+  });
+  const lanes = [];
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+        readBuildProfileEnv: (lane) => {
+          lanes.push(lane);
+          return { EXPO_PUBLIC_ENABLE_FLASH_SALE: "0" };
+        },
+      }),
+    /EXPO_PUBLIC_ENABLE_FLASH_SALE must equal the eas\.json production-closed build value/,
+  );
+  assert.deepEqual(lanes, ["production-closed"]);
+});
+
+test("production OTA preflight > rejects a lane with no eas.json build profile", () => {
+  const env = validEnv();
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+        readBuildProfileEnv: () => null,
+      }),
+    /apps\/app\/eas\.json must define the production build profile/,
+  );
+});
+
+test("production OTA build profile > resolves extends with the child's env on top", () => {
+  const easJson = {
+    build: {
+      production: { env: { A: "1", B: "1" } },
+      "production-closed": { extends: "production", env: { B: "2" } },
+      looped: { extends: "loop" },
+      loop: { extends: "looped" },
+      orphan: { extends: "missing" },
+    },
+  };
+
+  assert.deepEqual(resolveBuildProfileEnv(easJson, "production"), {
+    A: "1",
+    B: "1",
+  });
+  assert.deepEqual(resolveBuildProfileEnv(easJson, "production-closed"), {
+    A: "1",
+    B: "2",
+  });
+  assert.equal(resolveBuildProfileEnv(easJson, "missing"), null);
+  assert.equal(resolveBuildProfileEnv(easJson, "looped"), null);
+  assert.equal(resolveBuildProfileEnv(easJson, "orphan"), null);
+});
+
+test("production OTA preflight > the real eas.json production pins agree with the reviewed contract", () => {
+  // CI cannot see the live EAS environment, but it can see both pin lists. A
+  // key pinned in the contract above and in eas.json with different values
+  // could never pass the preflight, so the drift fails here first. This call
+  // also uses the real eas.json reader, the one the wrapper runs.
+  const easJson = JSON.parse(
+    fs.readFileSync(new URL("../apps/app/eas.json", import.meta.url), "utf8"),
+  );
+  for (const lane of ["production", "production-closed"]) {
+    const buildEnv = resolveBuildProfileEnv(easJson, lane);
+    const env = validEnv({
+      GOGOCASH_OTA_CHANNEL: lane,
+      GOGOCASH_OTA_PLATFORM: lane === "production" ? "all" : "android",
+      ...Object.fromEntries(
+        Object.entries(buildEnv).filter(([name]) =>
+          name.startsWith("EXPO_PUBLIC_"),
+        ),
+      ),
+    });
+
+    assert.equal(
+      validateProductionMobileOtaEnvRaw({
+        env,
+        readAppConfig: () => validAppConfig(env),
+        expectedPublicValueFingerprints: testPublicValueFingerprints,
+      }).channel,
+      lane,
+    );
+  }
 });
 
 test("production OTA channel proof > accepts active same-name isolated mappings", () => {
