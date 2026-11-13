@@ -146,7 +146,6 @@ export default function ChatMenu({
         icon="more"
         size={36}
         bordered
-        strokeWidth={2.5}
         aria-haspopup="menu"
         aria-expanded={open}
         // Not `disabled`: focus comes back here after each change, and a

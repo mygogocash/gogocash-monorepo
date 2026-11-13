@@ -454,7 +454,7 @@ function FileStep({
           role="alert"
           className="rounded-ggc-lg font-ggc text-ggc-body border-ggc-danger-strong bg-ggc-danger-soft text-ggc-danger-strong flex w-full gap-2.5 border px-3.5 py-2.5"
         >
-          <FrameIcon name="warning" size={18} strokeWidth={2} />
+          <FrameIcon name="warning" size={18} />
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="font-bold">This file cannot be read</span>
             <span>{file.problem}</span>

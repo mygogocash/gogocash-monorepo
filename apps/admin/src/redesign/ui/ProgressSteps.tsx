@@ -65,9 +65,9 @@ export default function ProgressSteps({ steps, label = "Progress" }: Props) {
         const next = steps[index + 1];
         const mark =
           step.state === "done" ? (
-            <FrameIcon name="check" size={14} strokeWidth={2.25} />
+            <FrameIcon name="check" size={14} />
           ) : step.state === "failed" ? (
-            <FrameIcon name="close" size={14} strokeWidth={2.25} />
+            <FrameIcon name="close" size={14} />
           ) : (
             index + 1
           );
@@ -165,11 +165,7 @@ function StepDot({
       aria-hidden="true"
       className={`rounded-ggc-pill text-ggc-caption flex h-6 w-6 shrink-0 items-center justify-center font-bold ${DOT[state]}`}
     >
-      {state === "done" ? (
-        <FrameIcon name="check" size={14} strokeWidth={2.25} />
-      ) : (
-        number
-      )}
+      {state === "done" ? <FrameIcon name="check" size={14} /> : number}
     </span>
   );
 }

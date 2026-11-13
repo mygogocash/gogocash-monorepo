@@ -305,7 +305,7 @@ export default function FrameRail({
           onClick={onToggleMenu}
           className={`${RAIL_BUTTON} ${RAIL_BUTTON_OFF} max-lg:hidden`}
         >
-          <FrameIcon name="collapse" />
+          <FrameIcon name="menu" />
         </button>
       ) : null}
     </div>

@@ -89,7 +89,7 @@ function BackToPartners() {
       href="/partners"
       className="text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus inline-flex w-fit items-center gap-1.5 font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
     >
-      <FrameIcon name="arrowLeft" size={16} strokeWidth={2} />
+      <FrameIcon name="arrowLeft" size={16} />
       Partner apps
     </Link>
   );

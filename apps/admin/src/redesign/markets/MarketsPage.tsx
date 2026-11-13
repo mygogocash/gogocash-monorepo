@@ -339,7 +339,7 @@ export default function MarketsPage() {
     <div className="font-ggc text-ggc-body text-ggc-ink relative flex w-full flex-col gap-6">
       <PageHeader
         title="Markets"
-        icon="world"
+        icon="globe"
         subtitle={SUBTITLE}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
         actions={

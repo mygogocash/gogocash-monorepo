@@ -115,7 +115,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           {
             label: "Cash flow",
             path: "/transactions/cash-flow",
-            icon: "swap",
+            icon: "cashFlow",
           },
           { label: "Transactions", path: "/transactions", icon: "receipt" },
           { label: "Fee structure", path: "/fee", icon: "receipt" },
@@ -149,7 +149,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           {
             label: "Untagged orders",
             path: "/conversion/untagged",
-            icon: "tag",
+            icon: "untagged",
           },
           {
             label: "Rejection notes",
@@ -211,9 +211,9 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
       {
         title: "Plans",
         items: [
-          { label: "Membership", path: "/membership", icon: "star" },
+          { label: "Membership", path: "/membership", icon: "membership" },
           { label: "Subscription", path: "/subscription", icon: "refresh" },
-          { label: "GoGoPass", path: "/gogopass", icon: "key" },
+          { label: "GoGoPass", path: "/gogopass", icon: "gogopass" },
         ],
       },
       {
@@ -256,7 +256,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
             icon: "layers",
           },
           { label: "Category", path: "/category", icon: "grid" },
-          { label: "Discover", path: "/discover", icon: "world" },
+          { label: "Discover", path: "/discover", icon: "globe" },
           { label: "Search", path: "/search-config", icon: "search" },
         ],
       },
@@ -285,7 +285,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
             path: "/brands?tab=policy",
             icon: "doc",
           },
-          { label: "Marketplace shops", path: "/shops", icon: "cart" },
+          { label: "Marketplace shops", path: "/shops", icon: "shop" },
         ],
       },
       {
@@ -304,7 +304,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           {
             label: "Tracking liveness",
             path: "/brands/tracking-liveness",
-            icon: "pulse",
+            icon: "trackingLiveness",
           },
           {
             label: "Bulk attach Impact links",
@@ -327,10 +327,10 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           {
             label: "Referral offer",
             path: "/referral-programme",
-            icon: "tag",
+            icon: "referral",
           },
           { label: "Invite funnel", path: "/invite-funnel", icon: "chart" },
-          { label: "Invite claims", path: "/invite-claims", icon: "inbox" },
+          { label: "Invite claims", path: "/invite-claims", icon: "tray" },
         ],
       },
       {
@@ -345,9 +345,13 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           {
             label: "Campaigns and email",
             path: "/notifications",
-            icon: "chat",
+            icon: "email",
           },
-          { label: "Flash sale", path: "/banner/flash-sale", icon: "flag" },
+          {
+            label: "Flash sale",
+            path: "/banner/flash-sale",
+            icon: "flashSale",
+          },
         ],
       },
       {
@@ -362,7 +366,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           {
             label: "Modal pop-ups",
             path: "/banner/modal-popups",
-            icon: "layers",
+            icon: "popups",
           },
           {
             label: "Pop-up status",
@@ -395,7 +399,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
       {
         title: "Results",
         items: [
-          { label: "Winners", path: "/quest?panel=winners", icon: "star" },
+          { label: "Winners", path: "/quest?panel=winners", icon: "crown" },
           { label: "Rank prizes", path: "/quest?panel=rewards", icon: "gift" },
           { label: "Give points", path: "/points", icon: "coins" },
         ],
@@ -415,9 +419,9 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
         items: [
           { label: "Store overview", path: "/catalog", icon: "chart" },
           { label: "Store banners", path: "/catalog/banners", icon: "image" },
-          { label: "Shops", path: "/catalog/shops", icon: "store" },
+          { label: "Shops", path: "/catalog/shops", icon: "shop" },
           { label: "Products", path: "/catalog/products", icon: "box" },
-          { label: "Inventory", path: "/catalog/inventory", icon: "layers" },
+          { label: "Inventory", path: "/catalog/inventory", icon: "inventory" },
           { label: "Orders", path: "/catalog/orders", icon: "receipt" },
         ],
       },
@@ -426,13 +430,13 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
   {
     key: "settings",
     label: "Settings",
-    icon: "sliders",
+    icon: "settings",
     groups: [
       {
         title: "Platform",
         items: [
-          { label: "Markets", path: "/markets", icon: "world" },
-          { label: "Sign-in options", path: "/auth-providers", icon: "key" },
+          { label: "Markets", path: "/markets", icon: "globe" },
+          { label: "Sign-in options", path: "/auth-providers", icon: "signIn" },
           { label: "Legal", path: "/legal", icon: "doc" },
           { label: "Feature status", path: "/feature-status", icon: "flag" },
           { label: "Partner apps", path: "/partners", icon: "link" },
@@ -456,7 +460,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           {
             label: "Transactional emails",
             path: "/notifications?tab=catalog",
-            icon: "chat",
+            icon: "email",
           },
           { label: "Admin guide", path: "/support", icon: "doc" },
         ],

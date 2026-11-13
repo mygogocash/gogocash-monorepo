@@ -134,7 +134,7 @@ describe("FormField", () => {
         label="Member ID"
         mono
         state="valid"
-        icon="tickCircle"
+        icon="check"
         live
         help="somchai.p · Somchai Jaidee · Thailand (TH)"
         defaultValue="66f1c2a9e4b07d3a1c5e8f20"
@@ -213,7 +213,7 @@ describe("FormField", () => {
         label="Member"
         defaultValue="somchai@example.com"
         state="valid"
-        icon="tickCircle"
+        icon="check"
       />,
     );
     expect(screen.getByRole("textbox", { name: "Member" })).toBe(input);

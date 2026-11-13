@@ -252,37 +252,34 @@ describe("every redesign icon name (#5739 I1)", () => {
 
   it.each(
     EVERY_ICON.map((icon) => [`${icon.set} ${icon.name}`, icon] as const),
-  )(
-    "given %s > then a non-empty path inside the viewBox, with room for its stroke",
-    (_label, icon) => {
-      const { container } = render(icon.draw());
-      const path = container.querySelector("svg > path");
-      expect(path?.getAttribute("d")).toBe(icon.d);
-      const { points, length } = tracePath(icon.d);
-      expect(length, "draws nothing").toBeGreaterThan(0);
-      for (const [x, y] of points) {
-        // 1px from every edge: a 2px stroke, or the dock's 3px dots, never clip.
-        expect(x, `${icon.name} x`).toBeGreaterThanOrEqual(1);
-        expect(x, `${icon.name} x`).toBeLessThanOrEqual(23);
-        expect(y, `${icon.name} y`).toBeGreaterThanOrEqual(1);
-        expect(y, `${icon.name} y`).toBeLessThanOrEqual(23);
-      }
-    },
-  );
+  )("given %s > then a non-empty shape inside the viewBox", (_label, icon) => {
+    const { container } = render(icon.draw());
+    const path = container.querySelector("svg > path");
+    expect(path?.getAttribute("d")).toBe(icon.d);
+    const { points, length } = tracePath(icon.d);
+    expect(length, "draws nothing").toBeGreaterThan(0);
+    for (const [x, y] of points) {
+      // Phosphor's 256 grid; its shapes are filled, so nothing overhangs.
+      expect(x, `${icon.name} x`).toBeGreaterThanOrEqual(0);
+      expect(x, `${icon.name} x`).toBeLessThanOrEqual(256);
+      expect(y, `${icon.name} y`).toBeGreaterThanOrEqual(0);
+      expect(y, `${icon.name} y`).toBeLessThanOrEqual(256);
+    }
+  });
 
   it.each(
     EVERY_ICON.map((icon) => [`${icon.set} ${icon.name}`, icon] as const),
   )(
-    "given %s > then one 24px viewBox, drawn in currentColor and hidden from screen readers",
+    "given %s > then Phosphor's 256 viewBox, filled in currentColor and hidden from screen readers",
     (_label, icon) => {
       for (const size of [16, 20, 24]) {
         const { container, unmount } = render(icon.draw(size));
         const svg = container.querySelector("svg");
-        expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+        expect(svg?.getAttribute("viewBox")).toBe("0 0 256 256");
         expect(svg?.getAttribute("width")).toBe(String(size));
         expect(svg?.getAttribute("height")).toBe(String(size));
-        expect(svg?.getAttribute("fill")).toBe("none");
-        expect(svg?.getAttribute("stroke")).toBe("currentColor");
+        expect(svg?.getAttribute("fill")).toBe("currentColor");
+        expect(svg?.getAttribute("stroke")).toBeNull();
         expect(svg?.getAttribute("aria-hidden")).toBe("true");
         // One path and nothing that could carry its own colour or an id.
         expect(svg?.children).toHaveLength(1);
@@ -319,25 +316,144 @@ describe("every redesign icon name (#5739 I1)", () => {
   });
 });
 
-describe("the boards' own pictures the audit added (#5739 I1)", () => {
-  it("given the Missing conversions board's header > then searchMinus is its magnifier with a minus", () => {
-    // Missing.dc.html (tab 5) draws this glyph in the page header tile, and
-    // the dashboard board draws it on the missing-claims tile.
-    expect(FRAME_ICON_PATHS.searchMinus).toBe(
-      "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4M8.5 11h5",
-    );
-    expect(FRAME_ICON_PATHS.searchMinus).toBe(DASHBOARD_ICON_PATHS.search);
+/**
+ * The owner picked every admin icon from Phosphor, the set the customer app
+ * uses (regular weight), one by one on 13 Nov 2026. Each name draws exactly
+ * that Phosphor drawing, read here from the copy the app installs.
+ */
+const PHOSPHOR_DEFS = resolve(
+  process.cwd(),
+  "../../node_modules/phosphor-react-native/src/defs",
+);
+function phosphorRegular(glyph: string): string {
+  const source = readFileSync(resolve(PHOSPHOR_DEFS, `${glyph}.tsx`), "utf8");
+  const start = source.indexOf("'regular',");
+  const block = source.slice(start, source.indexOf("</>", start));
+  const paths = [...block.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
+  expect(paths, glyph).toHaveLength(1);
+  return paths[0];
+}
+
+const OWNER_PICKS: Partial<Record<FrameIconName, string>> = {
+  home: "House",
+  wallet: "Wallet",
+  users: "Users",
+  store: "Medal",
+  shop: "Storefront",
+  megaphone: "Rocket",
+  sliders: "SlidersHorizontal",
+  settings: "Gear",
+  chart: "PresentationChart",
+  pulse: "Waveform",
+  trackingLiveness: "Path",
+  flag: "Flag",
+  flashSale: "Lightning",
+  swap: "ArrowsLeftRight",
+  cashFlow: "CurrencyDollarSimple",
+  clock: "ClockCountdown",
+  tag: "Tag",
+  referral: "UserPlus",
+  refresh: "ArrowClockwise",
+  receipt: "Receipt",
+  search: "MagnifyingGlass",
+  gift: "Gift",
+  lock: "LockKey",
+  plus: "Plus",
+  more: "DotsThree",
+  star: "Star",
+  membership: "SealCheck",
+  crown: "Crown",
+  gogopass: "StarFour",
+  signIn: "SignIn",
+  inbox: "ChatsCircle",
+  tray: "Tray",
+  link: "LinkSimple",
+  image: "Images",
+  ticket: "Ticket",
+  globe: "Globe",
+  shield: "Shield",
+  doc: "FileText",
+  chevronRight: "CaretRight",
+  chevronDown: "CaretDown",
+  help: "QuestionMark",
+  bell: "Bell",
+  menu: "List",
+  close: "X",
+  calendar: "CalendarDots",
+  crossCircle: "Prohibit",
+  copy: "CopySimple",
+  download: "DownloadSimple",
+  check: "Check",
+  arrowLeft: "CaretLeft",
+  upload: "Paperclip",
+  checkCircle: "Checks",
+  trophy: "Trophy",
+  cart: "ShoppingCartSimple",
+  grid: "SquaresFour",
+  chat: "ChatText",
+  email: "EnvelopeSimple",
+  coins: "Coins",
+  warning: "Warning",
+  user: "User",
+  layers: "Stack",
+  popups: "Slideshow",
+  inventory: "StackSimple",
+  box: "ShoppingBag",
+  bellAlert: "Siren",
+  searchMinus: "MagnifyingGlassMinus",
+  eye: "Eye",
+  eyeOff: "EyeSlash",
+  sun: "Sun",
+  moon: "MoonStars",
+  apple: "AppleLogo",
+  google: "GoogleLogo",
+  facebook: "FacebookLogo",
+  line: "ChatTeardropText",
+  telegram: "TelegramLogo",
+};
+const OWNER_DASHBOARD_PICKS: Record<DashboardIconName, string> = {
+  alert: "Warning",
+  clock: "ClockCountdown",
+  money: "Money",
+  search: "MagnifyingGlassMinus",
+  pause: "HandPalm",
+  bank: "Bank",
+  up: "ChartLineUp",
+  down: "ChartLineDown",
+  flat: "ArrowsHorizontal",
+};
+
+describe("the owner's icon picks of 13 Nov 2026", () => {
+  it.each(Object.entries(OWNER_PICKS))(
+    "given FrameIcon %s > then it draws Phosphor's %s",
+    (name, glyph) => {
+      expect(FRAME_ICON_PATHS[name as FrameIconName]).toBe(
+        phosphorRegular(glyph),
+      );
+    },
+  );
+
+  it.each(Object.entries(OWNER_DASHBOARD_PICKS))(
+    "given DashboardIcon %s > then it draws Phosphor's %s",
+    (name, glyph) => {
+      expect(DASHBOARD_ICON_PATHS[name as DashboardIconName]).toBe(
+        phosphorRegular(glyph),
+      );
+    },
+  );
+
+  it("given the two pictures with a small sign > then only they are not a plain Phosphor drawing", () => {
+    // Untagged orders: a shopping bag with a cross. Wallet frozen: a wallet
+    // with a cross. Each is two Phosphor drawings joined into one shape.
+    const plain = new Set(Object.keys(OWNER_PICKS));
+    expect(FRAME_NAMES.filter((name) => !plain.has(name)).sort()).toEqual([
+      "untagged",
+      "walletOff",
+    ]);
   });
 
-  it("given the sign-in page's show and hide password eyes > then eye and eyeOff are on the 24px grid", () => {
-    // The sign-in page drew them on a 20px grid; scaled by 1.2 they keep
-    // their shape on the one 24px grid every icon shares.
-    expect(FRAME_ICON_PATHS.eye).toBe(
-      "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM12 14.7a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4z",
-    );
-    expect(FRAME_ICON_PATHS.eyeOff).toBe(
-      "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM4.8 4.8l14.4 14.4",
-    );
+  it("given the Missing conversions header and the dashboard's missing-claims tile > then they draw the same magnifier with a minus", () => {
+    expect(FRAME_ICON_PATHS.searchMinus).toBe(DASHBOARD_ICON_PATHS.search);
   });
 });
 
@@ -412,7 +528,7 @@ describe("the Icons guide card (#5739 I1)", () => {
     expect(text).toMatch(/^# Icons/m);
     for (const rule of [
       "currentColor",
-      "0 0 24 24",
+      "0 0 256 256",
       "aria-hidden",
       "3:1",
       "frameIcons.test.tsx",

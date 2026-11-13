@@ -117,7 +117,7 @@ export default function CountryPicker({
         <span className="text-ggc-ink-muted">Country</span>
         <span className="font-medium">{selected.name}</span>
         <span className={`text-ggc-ink-muted flex ${open ? "rotate-180" : ""}`}>
-          <FrameIcon name="chevronDown" size={16} strokeWidth={2} />
+          <FrameIcon name="chevronDown" size={16} />
         </span>
       </button>
       {open ? (
@@ -155,7 +155,7 @@ export default function CountryPicker({
                 <span
                   className={`flex ${on ? "text-ggc-accent" : "text-transparent"}`}
                 >
-                  <FrameIcon name="check" size={16} strokeWidth={2.25} />
+                  <FrameIcon name="check" size={16} />
                 </span>
               </button>
             );

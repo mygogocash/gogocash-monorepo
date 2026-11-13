@@ -345,7 +345,7 @@ export default function FlashSalePage() {
     <PageContainer width="wide" className="relative">
       <PageHeader
         title="Flash sale"
-        icon="flag"
+        icon="flashSale"
         tile="accent"
         subtitle="Run short windows of special coupons that show as a flash sale strip in the app."
         sample

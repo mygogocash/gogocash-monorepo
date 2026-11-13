@@ -181,7 +181,7 @@ export default function StateBlock(props: StateBlockProps) {
     return (
       <div className={BOX}>
         <FrameIcon
-          name={onClearFilters ? "search" : "inbox"}
+          name={onClearFilters ? "search" : "tray"}
           size={28}
           className="text-ggc-ink-faint"
         />

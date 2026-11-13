@@ -80,6 +80,7 @@ vi.mock("../viewerClock", () => ({
   readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
 }));
 
+import { DASHBOARD_ICON_PATHS } from "../dashboard/dashboardIcons";
 import { BANGKOK_TIME_NOTE } from "../format";
 import { MANILA_NOTE } from "../testing/viewerZone";
 import ExecutiveOverview from "./ExecutiveOverview";
@@ -283,13 +284,16 @@ describe("ExecutiveOverview", () => {
     const up = within(cardFor("Sales through GoGoCash")).getByText("Up 8.2%");
     expect(up).toHaveClass("text-ggc-accent-strong");
     expect(up).not.toHaveClass("text-ggc-danger");
-    expect(up.querySelector("path")).toHaveAttribute("d", "M7 17 17 7M9 7h8v8");
+    expect(up.querySelector("path")).toHaveAttribute(
+      "d",
+      DASHBOARD_ICON_PATHS.up,
+    );
     const down = within(cardFor("New members")).getByText("Down 8.5%");
     expect(down).toHaveClass("text-ggc-danger");
     expect(down).not.toHaveClass("text-ggc-accent-strong");
     expect(down.querySelector("path")).toHaveAttribute(
       "d",
-      "M7 7l10 10M17 9v8H9",
+      DASHBOARD_ICON_PATHS.down,
     );
 
     // Board 1A: the last six months from the chart's own read, whatever the

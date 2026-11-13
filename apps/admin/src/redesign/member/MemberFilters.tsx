@@ -81,7 +81,6 @@ export default function MemberFilters({
           <FrameIcon
             name="search"
             size={16}
-            strokeWidth={2}
             className="text-ggc-ink-faint shrink-0"
           />
           <input
@@ -101,7 +100,7 @@ export default function MemberFilters({
       {/* Drawn with no further filters behind it yet: shown, does nothing. */}
       {more ? (
         <button type="button" aria-disabled="true" className={MORE}>
-          <FrameIcon name="sliders" size={16} strokeWidth={2} />
+          <FrameIcon name="sliders" size={16} />
           More filters
         </button>
       ) : null}
