@@ -128,6 +128,7 @@ import {
 import {
   bangkokDateTimeInputToISOString,
   BANGKOK_TIMEZONE_LABEL,
+  formatBangkokDateTime,
   toBangkokDateTimeInput,
 } from "./questDateTime";
 import {
@@ -2076,7 +2077,7 @@ export default function QuestTable({
                     facts={[
                       {
                         label: "Schedule",
-                        value: `${formatDate(quest.start_date)} - ${formatDate(quest.end_date)}`,
+                        value: `${formatBangkokDateTime(quest.start_date)} - ${formatBangkokDateTime(quest.end_date)}`,
                       },
                       {
                         label: "Tasks",
@@ -2183,8 +2184,8 @@ export default function QuestTable({
                           ) : null}
                         </TableCell>
                         <TableCell className="px-4 py-4 text-sm text-gray-700 sm:px-6 dark:text-gray-300">
-                          {formatDate(quest.start_date)} -{" "}
-                          {formatDate(quest.end_date)}
+                          {formatBangkokDateTime(quest.start_date)} -{" "}
+                          {formatBangkokDateTime(quest.end_date)}
                         </TableCell>
                         <TableCell className="px-4 py-4 sm:px-6">
                           <Badge
@@ -2299,7 +2300,7 @@ export default function QuestTable({
   }
 
   const selectedQuestLabel = selectedQuest
-    ? `${formatDate(selectedQuest.start_date)} - ${formatDate(selectedQuest.end_date)}`
+    ? `${formatBangkokDateTime(selectedQuest.start_date)} - ${formatBangkokDateTime(selectedQuest.end_date)}`
     : "New Quest";
   const mutationCapabilities = effectiveTaskCatalog?.capabilities;
   const capabilityContractUnavailable =
