@@ -1022,6 +1022,22 @@ describe("Transactional emails keeps the open message in the address (#5707 S13)
     expect(panel()).toBeNull();
   });
 
+  it("a tap that does not focus the row (Safari) gets focus back on Close", async () => {
+    renderPage();
+    const row = await screen.findByRole("button", {
+      name: /Cashback tracked/i,
+    });
+    // Next applies the push a task after the press, and a Safari tap never
+    // focuses the row, so the panel opens with no opener of its own.
+    lagAddress();
+    fireEvent.click(row);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(panel()).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close message" }));
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
+
   it("a copied link with a second message opened still closes in place, never Back off the page", async () => {
     const user = userEvent.setup();
     // Arrived by a link from another page: an entry the page did not push, and

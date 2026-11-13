@@ -196,6 +196,15 @@ export default function TransactionalEmailsPage() {
     rawMessage !== null && rawMessage !== "" && rawMessage !== closingKey
       ? rawMessage
       : null;
+  // A Safari tap never focuses the row it presses, and the address opens the
+  // panel a task after the press, so the panel records no opener. Close then
+  // hands focus to the last opened message's row (DetailPanel's
+  // `returnFocus`), read when the panel closes, after `messageKey` is null.
+  const rows = useRef(new Map<string, HTMLButtonElement>());
+  const lastOpened = useRef<string | null>(null);
+  useEffect(() => {
+    if (messageKey !== null) lastOpened.current = messageKey;
+  }, [messageKey]);
   const refused = catalog.isError && isRefusal(catalog.error);
   // A Try again that comes back refused takes the button away with it, so
   // focus goes to the refusal's words, never the page body (rule 8).
@@ -249,6 +258,11 @@ export default function TransactionalEmailsPage() {
     address.replace({ message: null });
   }
 
+  function openedRow(): HTMLElement | null {
+    const key = lastOpened.current;
+    return key === null ? null : (rows.current.get(key) ?? null);
+  }
+
   let body: ReactNode;
   if (catalog.isPending) {
     body = (
@@ -300,6 +314,10 @@ export default function TransactionalEmailsPage() {
                   <button
                     type="button"
                     className="font-ggc hover:bg-ggc-subtle focus-visible:outline-ggc-focus flex w-full flex-col gap-1 px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+                    ref={(node) => {
+                      if (node) rows.current.set(event.key, node);
+                      else rows.current.delete(event.key);
+                    }}
                     onClick={() => openMessage(event.key)}
                     aria-pressed={messageKey === event.key}
                   >
@@ -340,7 +358,11 @@ export default function TransactionalEmailsPage() {
       />
       {body}
       <DetailPanelDock>
-        <MessagePanel event={selected} onClose={closeMessage} />
+        <MessagePanel
+          event={selected}
+          onClose={closeMessage}
+          returnFocus={openedRow}
+        />
       </DetailPanelDock>
     </PageContainer>
   );
