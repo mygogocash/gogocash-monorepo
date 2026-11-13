@@ -974,6 +974,7 @@
   "missingOrderSubmitStoreViaTeam": "ร้านนี้ส่งคำขอผ่านทีมเรา ทักทาง LINE ได้เลย",
   "missingOrderSubmitTooManyTries": "ส่งติดกันหลายครั้ง รอ 1 นาทีแล้วลองอีกครั้ง",
   "missingOrderSubmitFallback": "ลองส่งอีกครั้ง หรือทักทีมเราทาง LINE",
+  "missingOrderExtraNoteNoPhotos": "ใส่หมายเหตุเพิ่มได้ตามสะดวก",
   "favoriteBrandsNoMatch": "ไม่พบแบรนด์ที่ตรงกัน",
   "favoriteBrandsNoMatchBody": "ลองค้นหาด้วยชื่อแบรนด์อื่น",
   "favoriteBrandsEmptyTitle": "ยังไม่มีแบรนด์ที่บันทึกไว้",
