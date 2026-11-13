@@ -28,7 +28,7 @@ export const ATTRIBUTION_EVENT_COLLECTION = 'attribution_events';
 export class AttributionEvent {
   /** Present for clicks; webhook may join via click_id only. */
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     required: false,
     ref: SponsorLink.name,
   })
@@ -45,14 +45,14 @@ export class AttributionEvent {
   quest_id: string;
 
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     required: true,
     ref: SponsoredMission.name,
   })
   mission_id: Types.ObjectId;
 
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     required: true,
     ref: SponsorCampaign.name,
   })

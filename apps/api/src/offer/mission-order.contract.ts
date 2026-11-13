@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
 
+import {
+  isMissingOrderRejectionReason,
+  type MissingOrderRejectionReason,
+} from './missing-order-rejection-reason';
+
 type Row = Record<string, any>;
 
 export const MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE =
@@ -92,6 +97,8 @@ export type CustomerMissionOrderClaim = {
   status: 'pending' | 'under_review' | 'approved' | 'rejected';
   submittedDate: string;
   resolvedAt: string | null;
+  /** Why the partner rejected the claim (owner wording, 13 Nov 2026); null otherwise. */
+  rejectionReasonType: MissingOrderRejectionReason | null;
 };
 
 export function toCustomerMissionOrderClaim(
@@ -117,5 +124,10 @@ export function toCustomerMissionOrderClaim(
     status: normalizedStatus,
     submittedDate: iso(row.createdAt ?? row.created_at),
     resolvedAt: resolvedAt || null,
+    rejectionReasonType:
+      normalizedStatus === 'rejected' &&
+      isMissingOrderRejectionReason(row.rejection_reason_type)
+        ? row.rejection_reason_type
+        : null,
   };
 }

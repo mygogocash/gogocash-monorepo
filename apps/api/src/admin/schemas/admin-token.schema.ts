@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import type { AdminGeoScope } from '../scope/admin-geo-scope';
 
@@ -27,7 +27,7 @@ export class AdminToken {
 
   /** Admin identity this reset token was issued for (reset tokens only). */
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     ref: UserAdmin.name,
     required: false,
     index: true,

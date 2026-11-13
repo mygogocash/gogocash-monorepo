@@ -172,7 +172,13 @@ export function MissingCard({ children, compact = false }: { children: ReactNode
  * progress): an 8 dot, the date above each title, the line between steps
  * green once a step is done.
  */
-export function MissingSteps({ steps }: { steps: readonly MissingStep[] }) {
+export function MissingSteps({
+  brand = "",
+  steps,
+}: {
+  brand?: string;
+  steps: readonly MissingStep[];
+}) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   const tc = useCopy();
@@ -195,6 +201,13 @@ export function MissingSteps({ steps }: { steps: readonly MissingStep[] }) {
               <GText bold={step.state === "now"} color={step.state === "todo" ? g.ink2 : g.ink} size={14}>
                 {tc(step.title)}
               </GText>
+              {step.reason ? (
+                <View style={styles.explain} testID="missing-guide-step-reason">
+                  <GText color={g.ink2} size={12}>
+                    {tc(step.reason).replaceAll("{brand}", brand)}
+                  </GText>
+                </View>
+              ) : null}
               {step.explain ? (
                 <View style={styles.explain}>
                   <GText color={g.ink2} size={12}>

@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Coupon } from './coupon.schema';
 
 export const COUPON_ACTIVITY_TYPES = ['view', 'copy', 'redemption'] as const;
@@ -18,7 +18,12 @@ export type CouponActivityDocument = HydratedDocument<CouponActivity>;
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class CouponActivity {
-  @Prop({ index: true, ref: Coupon.name, required: true, type: Types.ObjectId })
+  @Prop({
+    index: true,
+    ref: Coupon.name,
+    required: true,
+    type: MongooseSchema.Types.ObjectId,
+  })
   coupon_id: Types.ObjectId;
 
   @Prop({
