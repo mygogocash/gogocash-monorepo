@@ -20,7 +20,7 @@
     "gototrack:preflight": "node scripts/gototrack-preflight.mjs",
     "staging:inject-auth-wallet": "node scripts/inject-staging-auth-wallet.mjs",
     "staging:maestro-wallet": "node scripts/inject-staging-auth-wallet.mjs /wallet && maestro test .maestro/flows/wallet-authenticated.yaml",
-    "export:web": "npm run prepare:web-metadata && NODE_PATH=./node_modules expo export --platform web ${WEB_EXPORT_SOURCE_MAPS:+--source-maps} --output-dir ${WEB_EXPORT_DIR:-dist} && node scripts/finalize-web-routes.mjs --output-dir ${WEB_EXPORT_DIR:-dist} && node scripts/check-web-chunks.mjs --output-dir ${WEB_EXPORT_DIR:-dist}",
+    "export:web": "npm run prepare:web-metadata && NODE_PATH=./node_modules expo export --platform web ${WEB_EXPORT_SOURCE_MAPS:+--source-maps} --output-dir ${WEB_EXPORT_DIR:-dist} && if [ \"$EXPO_WEB_OUTPUT\" = static ]; then node scripts/finalize-static-routes.mjs --output-dir ${WEB_EXPORT_DIR:-dist}; else node scripts/finalize-web-routes.mjs --output-dir ${WEB_EXPORT_DIR:-dist}; fi && node scripts/check-web-chunks.mjs --output-dir ${WEB_EXPORT_DIR:-dist}",
     "test": "vitest run --config vitest.config.ts",
     "test:full": "npm run test && npm run test:render && npm run typecheck && WEB_EXPORT_DIR=/tmp/gogocash-expo-full-test-export npm run export:web",
     "test:flows": "vitest run --config vitest.config.ts src/__tests__/frontend-user-flow-parity.test.ts",

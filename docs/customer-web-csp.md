@@ -5,8 +5,10 @@
 `apps/app/nginx.conf.template` enforces a complete
 `Content-Security-Policy` on the SPA document (`location /`):
 
-- script hashes for origin HTML inlines (JSON-LD + LINE auth bootstrap) and
-  Cloudflare Google Tag Gateway first-party bootstraps;
+- script hashes for origin HTML inlines (JSON-LD + LINE auth bootstrap, the
+  same bytes in `public/index.html` and the static export's `app/+html.tsx`),
+  Expo's hydrate flag on static-export pages (#4020), and Cloudflare Google
+  Tag Gateway first-party bootstraps;
 - exact origins for Firebase Auth, reCAPTCHA, Google Sign-In (`apis.google.com` script + connect),
   Analytics, LINE LIFF, Telegram, media, fonts, and API environments;
 - the Mini App / Heatmaps `frame-ancestors` allowlist retained inside the same

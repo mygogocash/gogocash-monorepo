@@ -2,7 +2,20 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+import { JSON_LD_SCRIPT, LINE_AUTH_RETURN_SCRIPT } from "@mobile/web/indexHtmlInline";
+
+import RootDocument from "../../app/+html";
+import { installedExpoBootstrapScript } from "../test-support/expoStaticHtml";
+
+// app/+html.tsx reads the server document through expo-router/html, whose real
+// entry loads React Navigation and react-native, which Node cannot. With no
+// server document the render holds only what app/+html.tsx itself writes;
+// Expo's own nodes add no inline script but the hydrate flag pinned below.
+vi.mock("expo-router/html", () => ({ useServerDocumentContext: () => ({}) }));
 
 const nginx = readFileSync(
   path.resolve(__dirname, "../../nginx.conf.template"),
@@ -25,10 +38,17 @@ const indexHtml = readFileSync(
  * tests below recompute from source and fail on that drift (#1264).
  */
 function inlineScriptHashes(html: string): string[] {
+  return inlineScripts(html).map(cspHash);
+}
+
+/** The text of every inline `<script>` (one WITHOUT a `src`) in `html`. */
+function inlineScripts(html: string): string[] {
   const inlineScript = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
-  return [...html.matchAll(inlineScript)].map(
-    (match) => `'sha256-${createHash("sha256").update(match[1]).digest("base64")}'`,
-  );
+  return [...html.matchAll(inlineScript)].map((match) => match[1]);
+}
+
+function cspHash(script: string): string {
+  return `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
 }
 
 const miniAppFramePolicy =
@@ -303,6 +323,50 @@ describe("customer web CSP", () => {
 
     it("allows the Cloudflare Web Analytics beacon origin (#1247)", () => {
       expect(scriptSrc()).toContain("https://static.cloudflareinsights.com");
+    });
+
+    // #4020: EXPO_WEB_OUTPUT=static renders every public page through
+    // app/+html.tsx instead of public/index.html, and Expo ends each page with
+    // a hydrate flag script. Both reach the browser under this same policy.
+    describe("the static export (#4020)", () => {
+      function renderedRootDocument(): string {
+        // renderToString, as Expo's static export renders the root document.
+        return renderToString(
+          createElement(RootDocument, null, createElement("div", { id: "root" })),
+        );
+      }
+
+      it("keeps public/index.html's inline scripts byte for byte in src/web/indexHtmlInline.ts", () => {
+        // The single-page shell and the static root document must ship the
+        // same bytes, or one of them runs a script its pin does not match.
+        expect(inlineScripts(indexHtml)).toEqual([
+          JSON_LD_SCRIPT,
+          LINE_AUTH_RETURN_SCRIPT,
+        ]);
+      });
+
+      it("pins every inline <script> app/+html.tsx renders", () => {
+        const pinned = scriptSrc().filter((source) =>
+          source.startsWith("'sha256-"),
+        );
+        const computed = inlineScriptHashes(renderedRootDocument());
+
+        // The JSON-LD block and the LINE auth bootstrap today; zero would make
+        // the pins match trivially.
+        expect(computed.length).toBeGreaterThan(0);
+        for (const hash of computed) {
+          expect(pinned).toContain(hash);
+        }
+      });
+
+      it("pins the hydrate flag script the installed Expo ends every static page with", () => {
+        // Hashed from the installed toolchain, so an Expo bump that changes
+        // the script fails here instead of in the browser, where a blocked
+        // flag makes the client render over the server HTML.
+        const bootstrap = installedExpoBootstrapScript();
+        expect(bootstrap).toContain("__EXPO_ROUTER_HYDRATE__");
+        expect(scriptSrc()).toContain(cspHash(bootstrap));
+      });
     });
   });
 
