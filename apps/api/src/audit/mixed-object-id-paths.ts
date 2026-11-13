@@ -39,13 +39,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     collection: 'creditscoreaudits',
   },
   {
-    file: 'admin/schemas/admin-token.schema.ts',
-    declaredAt: 'AdminToken.adminId',
-    schema: 'AdminTokenSchema',
-    path: 'adminId',
-    collection: 'admintokens',
-  },
-  {
     file: 'admin/session/schemas/admin-refresh-chain.schema.ts',
     declaredAt: 'AdminRefreshChain.admin_id',
     schema: 'AdminRefreshChainSchema',
