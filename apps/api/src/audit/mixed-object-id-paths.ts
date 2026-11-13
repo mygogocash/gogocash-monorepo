@@ -214,13 +214,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     collection: 'push_outbox',
   },
   {
-    file: 'offer/schemas/coupon-activity.schema.ts',
-    declaredAt: 'CouponActivity.coupon_id',
-    schema: 'CouponActivitySchema',
-    path: 'coupon_id',
-    collection: 'coupon_activities',
-  },
-  {
     file: 'offer/schemas/coupon.schema.ts',
     declaredAt: 'Coupon.offer_id',
     schema: 'CouponSchema',
