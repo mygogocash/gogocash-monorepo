@@ -235,6 +235,11 @@ describe("the pending marker", () => {
         true,
       );
 
+      // Sanitised when written: the stored record already holds the safe path,
+      // so reading it back is not what makes it safe.
+      expect(
+        JSON.parse(session.getItem(LINE_PROOF_MARKER_KEY) ?? "{}").returnPath,
+      ).toBe(LINE_PROOF_DEFAULT_RETURN_PATH);
       expect(peekLineProofMarker(T0 + 1)?.returnPath).toBe(
         LINE_PROOF_DEFAULT_RETURN_PATH,
       );

@@ -272,6 +272,18 @@ describe("CustomerLineProofCallbackScreen", () => {
     expect(routerState.replace).toHaveBeenCalledWith("/profile/info");
   });
 
+  it("an effect that runs again (the router hands over a new replace) asks the flow only once", async () => {
+    flow.complete.mockReturnValue(new Promise(() => undefined));
+    const view = render(createElement(CustomerLineProofCallbackScreen));
+    await act(async () => undefined);
+
+    routerState.replace = vi.fn();
+    view.rerender(createElement(CustomerLineProofCallbackScreen));
+    await act(async () => undefined);
+
+    expect(flow.complete).toHaveBeenCalledTimes(1);
+  });
+
   it("strict mode > runs the flow once", async () => {
     flow.complete.mockReturnValue(new Promise(() => undefined));
 

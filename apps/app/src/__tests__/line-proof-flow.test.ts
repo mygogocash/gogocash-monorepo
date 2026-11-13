@@ -30,7 +30,10 @@ const ORIGIN = "https://app.gogocash.co";
 const FINAL_URL = `${ORIGIN}/auth/line-callback?intent=proof`;
 const T0 = 1_760_000_000_000;
 
-function marker(phase: "started" | "redeeming"): LineProofMarker {
+function marker(
+  phase: "started" | "redeeming",
+  overrides: Partial<LineProofMarker> = {},
+): LineProofMarker {
   return {
     addId: "phone_add",
     ownerScope: "user-a",
@@ -39,6 +42,7 @@ function marker(phase: "started" | "redeeming"): LineProofMarker {
     returnPath: "/profile/verify-phone",
     startedAt: T0,
     v: 1,
+    ...overrides,
   };
 }
 
@@ -589,6 +593,35 @@ describe("completeLineProofReturn", () => {
       });
       expect(getHeldLineProof(key)).toBe("proof-1");
     });
+
+    it.each([
+      ["social_link", "social_link:facebook"],
+      ["telegram_link", "telegram_link"],
+      ["minipay_link", "minipay_link"],
+      ["line_link", "line_link"],
+    ] as const)(
+      "a %s trip posts that purpose and holds the proof for that add only",
+      async (purpose, addId) => {
+        const trip = marker("redeeming", { addId, purpose });
+        const { deps } = makeDeps({
+          peekMarker: vi.fn(() => trip),
+          spendMarker: vi.fn(() => trip),
+        });
+
+        await expect(
+          completeLineProofReturn(FINAL, deps),
+        ).resolves.toMatchObject({ kind: "proof" });
+
+        expect(deps.prove).toHaveBeenCalledWith(
+          expect.objectContaining({ purpose }),
+        );
+        expect(getHeldLineProof({ addId, ownerScope: "user-a", purpose })).toBe(
+          "proof-1",
+        );
+        // Not the phone add's key: the purpose and the add come from the marker.
+        expect(getHeldLineProof(key)).toBeNull();
+      },
+    );
 
     it("the proof is held only for the add that started it, and the ID token goes nowhere but the one POST", async () => {
       const { deps } = makeDeps();
