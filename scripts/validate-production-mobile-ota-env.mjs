@@ -2,6 +2,7 @@
 
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -101,6 +102,35 @@ function readCurrentAppConfig() {
   return appConfigFactory({ config: {} });
 }
 
+/**
+ * The `env` of an eas.json build profile, with `extends` resolved (the child's
+ * keys win). `eas build` bakes this env into the store binary, but `eas update`
+ * never reads it: an update gets only the EAS environment. Returns null when
+ * the profile is missing or its `extends` chain loops.
+ */
+export function resolveBuildProfileEnv(easJson, profileName) {
+  const profiles = easJson?.build ?? {};
+  const chain = [];
+  const seen = new Set();
+  for (let name = profileName; name; name = profiles[name].extends) {
+    if (seen.has(name) || !profiles[name]) return null;
+    seen.add(name);
+    chain.unshift(profiles[name].env ?? {});
+  }
+  return chain.length > 0 ? Object.assign({}, ...chain) : null;
+}
+
+function readCurrentBuildProfileEnv(profileName) {
+  const easJsonPath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../apps/app/eas.json",
+  );
+  return resolveBuildProfileEnv(
+    JSON.parse(readFileSync(easJsonPath, "utf8")),
+    profileName,
+  );
+}
+
 function fail(errors) {
   throw new Error(
     [
@@ -119,6 +149,7 @@ export function validateProductionMobileOtaEnv({
   env = process.env,
   expectedPublicValueFingerprints = APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256,
   readAppConfig = readCurrentAppConfig,
+  readBuildProfileEnv = readCurrentBuildProfileEnv,
 } = {}) {
   const errors = [];
   const channel = trimmed(env, "GOGOCASH_OTA_CHANNEL");
@@ -153,6 +184,34 @@ export function validateProductionMobileOtaEnv({
   for (const [name, expected] of Object.entries(EXPECTED_VALUES)) {
     if (trimmed(env, name) !== expected) {
       errors.push(`${name} must equal the production release contract`);
+    }
+  }
+
+  // The store binary is built with the lane's eas.json profile env on top of
+  // the EAS environment, but the update gets only the EAS environment. A public
+  // value set only in eas.json therefore flips between the binary and every
+  // update it receives. On 2026-11-13 the first 1.0.13 update shipped that way:
+  // EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS was unset, so Xtra shops showed (only
+  // the literal "0" hides them), and the iOS rewarded unit was unset, so iOS
+  // rewarded ads turned off. Every EXPO_PUBLIC_ value the profile sets must
+  // reach the update unchanged.
+  if (expectedPlatform) {
+    let buildEnv = null;
+    try {
+      buildEnv = readBuildProfileEnv(channel);
+    } catch {
+      buildEnv = null;
+    }
+    if (!buildEnv) {
+      errors.push(`apps/app/eas.json must define the ${channel} build profile`);
+    } else {
+      for (const [name, value] of Object.entries(buildEnv)) {
+        if (name.startsWith("EXPO_PUBLIC_") && env[name] !== value) {
+          errors.push(
+            `${name} must equal the eas.json ${channel} build value (the store build bakes it in; the update reads only the EAS environment)`,
+          );
+        }
+      }
     }
   }
 
