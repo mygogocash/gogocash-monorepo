@@ -656,6 +656,19 @@ describe("proxyToBackend — stored files on the admin origin", () => {
       "sandbox; default-src 'none'; frame-ancestors 'none'",
     );
   });
+
+  // #3632: the shared header helper now sets a CSP on every response it builds,
+  // and a proxied file starts from the upstream's headers. The sandbox must
+  // still win over both the helper's value and a policy the upstream sent.
+  it("given an upstream that sends its own CSP > then a non-inline file still gets the sandbox (#3632)", async () => {
+    const response = await proxyStoredFile("text/html; charset=utf-8", "x", {
+      "Content-Security-Policy": "default-src *; frame-ancestors *",
+    });
+
+    expect(response.headers.get("Content-Security-Policy")).toBe(
+      "sandbox; default-src 'none'; frame-ancestors 'none'",
+    );
+  });
 });
 
 describe("proxyToBackend — public paths", () => {
@@ -1199,6 +1212,87 @@ describe("BFF response privacy", () => {
       expect(response?.headers.get("Cache-Control")).toBe("private, no-store");
     vi.restoreAllMocks();
   });
+
+  // #3632: next.config sets no CSP on /api/backend/*, because the proxy sets its
+  // own per proxied file. A response the BFF writes itself therefore has no
+  // framing policy unless the shared header helper adds one. One row for each.
+  type SelfBuiltResponse = [
+    name: string,
+    status: number,
+    build: () => Response | null | Promise<Response>,
+  ];
+  const SELF_BUILT_RESPONSES: SelfBuiltResponse[] = [
+    ["no session", 401, () => sessionExpiredResponse()],
+    [
+      "a declared length over the cap",
+      413,
+      () =>
+        assertProxyBodyWithinLimit(
+          new Headers({ "Content-Length": String(MAX_PROXY_BODY_BYTES + 1) }),
+          null,
+        ),
+    ],
+    [
+      "a body cut off before its declared length",
+      413,
+      () =>
+        assertProxyBodyWithinLimit(
+          new Headers({ "Content-Length": "10" }),
+          new ArrayBuffer(1),
+        ),
+    ],
+    [
+      "a buffered body over the cap",
+      413,
+      () =>
+        assertProxyBodyWithinLimit(
+          new Headers(),
+          new ArrayBuffer(MAX_PROXY_BODY_BYTES + 1),
+        ),
+    ],
+    [
+      "an upstream that is not configured",
+      503,
+      () =>
+        upstreamMisconfiguredResponse({
+          ok: false,
+          code: "ADMIN_UPSTREAM_MISSING",
+          reason: "synthetic configuration",
+        }),
+    ],
+    [
+      "a cross-site mutation",
+      403,
+      () =>
+        rejectCrossSiteMutation(
+          "POST",
+          new Headers({ "Sec-Fetch-Site": "same-site" }),
+        ),
+    ],
+    [
+      "an API that cannot be reached",
+      502,
+      () =>
+        proxyToBackend({
+          ...proxyArgs,
+          fetchImpl: vi.fn().mockRejectedValue(new TypeError("fetch failed")),
+        }),
+    ],
+  ];
+
+  it.each(SELF_BUILT_RESPONSES)(
+    "given %s > then the %i the BFF writes itself forbids framing (#3632)",
+    async (_name, status, build) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const response = await build();
+
+      expect(response?.status).toBe(status);
+      expect(response?.headers.get("Content-Security-Policy")).toBe(
+        "frame-ancestors 'none'",
+      );
+    },
+  );
 });
 
 describe("BFF request cancellation", () => {

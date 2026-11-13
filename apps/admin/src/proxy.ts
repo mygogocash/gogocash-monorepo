@@ -131,7 +131,20 @@ export async function proxy(req: NextRequest) {
   if (!token) {
     // API requests should get a 401, not an HTML redirect to the sign-in page.
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      const unauthorized = NextResponse.json(
+        { message: "Unauthorized" },
+        { status: 401 },
+      );
+      // next.config sets no CSP on /api/backend/*, so this answer forbids
+      // framing itself (#3632). Never set it on NextResponse.next(): that would
+      // replace the sandbox CSP of a proxied file.
+      if (pathname.startsWith("/api/backend/")) {
+        unauthorized.headers.set(
+          "Content-Security-Policy",
+          "frame-ancestors 'none'",
+        );
+      }
+      return unauthorized;
     }
     // #2263 — the callback carries the query string, not just the path. The
     // offers ops-alert links to `/brands?status=pending_review`, and an email
