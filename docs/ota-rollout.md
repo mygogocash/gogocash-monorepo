@@ -102,6 +102,20 @@ checks by hand from `apps/app` on that branch first: the channel proof,
 `eas env:exec production "GOGOCASH_OTA_CHANNEL=production GOGOCASH_OTA_PLATFORM=all node ../../scripts/validate-production-mobile-ota-env.mjs"`,
 and the runtime audience check.
 
+Run the validator that is committed on the branch you are publishing. The
+validator copy and `apps/app/eas.json` must both come from that branch: the
+validator reads the `apps/app/eas.json` of the checkout it lives in, so main's
+validator run from a main checkout compares against main's `eas.json`, not the
+one the store build used. The `eas.json` check is on `main`; a `release/*`
+branch has it only if it was ported there, so do not assume it.
+
+Once that run has passed, add a negative control: run the validator once more
+with one pinned key removed from the environment, a key that this branch's
+`build.production.env` sets, for example `EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS`:
+`eas env:exec production "env -u EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS GOGOCASH_OTA_CHANNEL=production GOGOCASH_OTA_PLATFORM=all node ../../scripts/validate-production-mobile-ota-env.mjs"`.
+A refusal that names the key is required. If it accepts, that branch's
+validator is stale and the publish stops.
+
 ## After publishing an update
 
 ```bash

@@ -451,7 +451,10 @@ test("production OTA preflight > rejects an update missing a public value the st
 });
 
 test("production OTA preflight > rejects a public value that differs from the eas.json build value", () => {
-  const env = validEnv({ EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "1" });
+  // A value that appears nowhere in the fixed message text, so a message that
+  // echoes the publish environment is caught.
+  const sentinel = "env-sentinel-7d3f9c2e";
+  const env = validEnv({ EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: sentinel });
 
   assert.throws(
     () =>
@@ -462,7 +465,14 @@ test("production OTA preflight > rejects a public value that differs from the ea
           EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "0",
         }),
       }),
-    /EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS must equal the eas\.json production build value/,
+    (error) => {
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS must equal the eas\.json production build value/,
+      );
+      assert.doesNotMatch(error.message, new RegExp(sentinel));
+      return true;
+    },
   );
 });
 
@@ -547,8 +557,8 @@ test("production OTA build profile > resolves extends with the child's env on to
 test("production OTA preflight > the real eas.json production pins agree with the reviewed contract", () => {
   // CI cannot see the live EAS environment, but it can see both pin lists. A
   // key pinned in the contract above and in eas.json with different values
-  // could never pass the preflight, so the drift fails here first. This call
-  // also uses the real eas.json reader, the one the wrapper runs.
+  // could never pass the preflight, so the drift fails here first. The calls
+  // below also use the real eas.json reader, the one the wrapper runs.
   const easJson = JSON.parse(
     fs.readFileSync(new URL("../apps/app/eas.json", import.meta.url), "utf8"),
   );
@@ -571,6 +581,31 @@ test("production OTA preflight > the real eas.json production pins agree with th
         expectedPublicValueFingerprints: testPublicValueFingerprints,
       }).channel,
       lane,
+    );
+
+    // The call above passes whatever the reader returns, because env already
+    // holds every value: a reader that returned nothing would pass it too. So
+    // remove the key behind the 13 Nov 2026 incident and call again with no
+    // reader override: only a reader that feeds the real eas.json into the check
+    // refuses. The first assertion names the cause if the key ever leaves the
+    // file or changes value.
+    assert.equal(
+      buildEnv.EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS,
+      "0",
+      `eas.json ${lane} must pin EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS to "0"`,
+    );
+    const withoutKey = { ...env };
+    delete withoutKey.EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS;
+    assert.throws(
+      () =>
+        validateProductionMobileOtaEnvRaw({
+          env: withoutKey,
+          readAppConfig: () => validAppConfig(withoutKey),
+          expectedPublicValueFingerprints: testPublicValueFingerprints,
+        }),
+      new RegExp(
+        `EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS must equal the eas\\.json ${lane} build value`,
+      ),
     );
   }
 });
