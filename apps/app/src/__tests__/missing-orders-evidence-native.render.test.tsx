@@ -89,13 +89,14 @@ describe("CustomerMissingOrdersScreen — evidence flag on native (seam-forced)"
     );
   });
 
-  it("still renders the unavailable notice, never the picker, even with the env flag set", () => {
+  // Owner pick A, 13 Nov 2026: the receipt box is hidden while uploads are off.
+  it("hides the receipt box, never the picker, even with the env flag set", () => {
     renderMissingOrders();
 
-    expect(screen.getByText("Receipt upload unavailable")).toBeTruthy();
+    expect(screen.queryByText("Receipt upload unavailable")).toBeNull();
     expect(
-      screen.getByText(MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE),
-    ).toBeTruthy();
+      screen.queryByText(MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE),
+    ).toBeNull();
     expect(screen.queryByLabelText("Add images")).toBeNull();
   });
 });

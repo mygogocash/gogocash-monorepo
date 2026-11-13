@@ -327,6 +327,10 @@ function renderScreen(props: { isXtra?: boolean; xtraShopId?: number } = {}) {
   );
 }
 
+// Owner decision, 13 Nov 2026: every failed link shows one screen, "Go back" only.
+const NOT_WORKING_LINE =
+  "Cashback tracking is temporarily unavailable for this shop. Please try again shortly.";
+
 describe("CustomerShopDetailScreen (render)", () => {
   beforeEach(() => {
     platformState.OS = "web";
@@ -839,13 +843,9 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(
       couponRedirectMocks.mintUserTrackingLink.mock.calls[0]?.[0],
     ).not.toHaveProperty("accessToken");
-    await screen.findByText("Cashback tracking unavailable");
+    await screen.findByText(NOT_WORKING_LINE);
     expect(openUrl).not.toHaveBeenCalled();
-    expect(
-      screen.getByText(
-        "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(NOT_WORKING_LINE)).toBeTruthy();
     expect(screen.queryByText("Continue without cashback")).toBeNull();
     expect(screen.queryByText("Search on Google")).toBeNull();
   });
@@ -867,7 +867,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       screen.getByRole("button", { name: "Shop now at Search Only Merchant" }),
     );
 
-    await screen.findByText("Cashback tracking unavailable");
+    await screen.findByText(NOT_WORKING_LINE);
     expect(screen.queryByText("Search on Google")).toBeNull();
     expect(screen.queryByText("Continue without cashback")).toBeNull();
     expect(openUrl).not.toHaveBeenCalled();
@@ -966,7 +966,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         xtraShopId: 2422275,
       }),
     );
-    await screen.findByText("Cashback tracking unavailable");
+    await screen.findByText(NOT_WORKING_LINE);
     expect(openUrl).not.toHaveBeenCalled();
   });
 
@@ -1198,7 +1198,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Get code now! Link-only deal" }),
     );
-    await screen.findByText("Cashback tracking unavailable");
+    await screen.findByText(NOT_WORKING_LINE);
     expect(openUrl).not.toHaveBeenCalled();
     expect(screen.queryByText("Continue without cashback")).toBeNull();
     expect(openUrl).not.toHaveBeenCalledWith(
@@ -2298,7 +2298,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     fireEvent.click(shopNow);
     fireEvent.click(shopNow);
 
-    await screen.findByText("Cashback tracking unavailable");
+    await screen.findByText(NOT_WORKING_LINE);
 
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
     expect(
@@ -2328,11 +2328,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       false,
     );
     expect(openUrl).not.toHaveBeenCalled();
-    expect(
-      screen.getByText(
-        "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(NOT_WORKING_LINE)).toBeTruthy();
     expect(screen.queryByText("Continue without cashback")).toBeNull();
   });
 
@@ -2644,12 +2640,8 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       }),
     );
 
-    expect(
-      await screen.findByText(
-        "The cashback link did not open. Try again, or go back.",
-      ),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(await screen.findByText(NOT_WORKING_LINE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
     expect(
@@ -2676,7 +2668,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
 
   // Haptic language (owner, 2026-10-22): the fail-closed wall is a failure the
   // member feels once; a retry that opens the shop adds nothing.
-  it("Shop Now > the shop could not be opened > one failure haptic, and the retry that opens it adds none", async () => {
+  it("Shop Now > the shop could not be opened > one failure haptic, and the new tap that opens it adds none", async () => {
     const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
     couponRedirectMocks.mintUserTrackingLink
       .mockImplementationOnce(
@@ -2716,14 +2708,20 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       screen.getByRole("button", { name: "Shop now at Haptic Failure Merchant" }),
     );
 
-    const retry = await screen.findByRole("button", { name: "Try again" });
+    // Since 13 Nov 2026 the wall offers Go back only; the member taps Shop now again.
+    const goBack = await screen.findByRole("button", { name: "Go back" });
     // The haptic fires from a passive effect after the wall paints, so under
     // load it can land a tick after the button appears (CI flake, 2026-10-22).
     await waitFor(() => {
       expect(moment.mock.calls.filter(([kind]) => kind === "failure")).toHaveLength(1);
     });
 
-    fireEvent.click(retry);
+    fireEvent.click(goBack);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Shop now at Haptic Failure Merchant",
+      }),
+    );
     await waitFor(() => {
       expect(openURL).toHaveBeenCalledWith("https://track.example/cached-mint");
     });
@@ -2761,7 +2759,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       screen.getByRole("button", { name: "Shop now at Bad Link Merchant" }),
     );
 
-    await screen.findByText("Cashback tracking unavailable");
+    await screen.findByText(NOT_WORKING_LINE);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
@@ -2774,7 +2772,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     ["server_error", 502, "PROVIDER_UNAVAILABLE"],
     ["rate_limited", 429, "RATE_LIMITED"],
   ] as const)(
-    "Shop Now > %s %s > no automatic second mint, and Try again stays (#5242)",
+    "Shop Now > %s %s > no automatic second mint, and Go back only (#5242, owner 13 Nov 2026)",
     async (reason, status, code) => {
       couponRedirectMocks.mintUserTrackingLink.mockImplementation(
         async ({
@@ -2795,19 +2793,13 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       renderScreen();
       clickShopNow("Provider Fence Merchant");
 
-      expect(
-        await screen.findByText(
-          "Cashback tracking is temporarily unavailable for this shop. Please try again shortly.",
-        ),
-      ).toBeTruthy();
+      expect(await screen.findByText(NOT_WORKING_LINE)).toBeTruthy();
       expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
       expect(
         capture.mock.calls.some((call) => call[0] === "mint_retry_attempted"),
       ).toBe(false);
-      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-      expect(
-        screen.getByRole("button", { name: "Stay on GoGoCash" }),
-      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
       expect(navigate).not.toHaveBeenCalled();
     },
   );
@@ -2815,7 +2807,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
   // #5242: the exhausted sentence promises Try again, so it shows
   // only on a wall that offers it. A deterministic failure on the retry keeps
   // its honest wall.
-  it("Shop Now > timeout, then a 404 on the automatic retry > the unrecoverable wall, no Try again (#5242)", async () => {
+  it("Shop Now > timeout, then a 404 on the automatic retry > the one failed screen, Go back only (#5242, owner 13 Nov 2026)", async () => {
     couponRedirectMocks.mintUserTrackingLink
       .mockImplementationOnce(
         async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
@@ -2839,22 +2831,10 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     renderScreen();
     clickShopNow("Gone Offer Merchant");
 
-    expect(
-      await screen.findByText(
-        "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText(NOT_WORKING_LINE)).toBeTruthy();
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
-    expect(
-      screen.queryByText(
-        "The cashback link did not open. Try again, or go back.",
-      ),
-    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Go back" })).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Stay on GoGoCash" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
     expect(
       capture.mock.calls.some(
         (call) =>
@@ -2865,7 +2845,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     ).toBe(true);
   });
 
-  it("Shop Now > network drop, then the Terms gate on the automatic retry > the consent wall and its remedy (#5242)", async () => {
+  it("Shop Now > network drop, then the Terms gate on the automatic retry > the one failed screen, Go back only (#5242, owner 13 Nov 2026)", async () => {
     couponRedirectMocks.mintUserTrackingLink
       .mockImplementationOnce(
         async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
@@ -2892,21 +2872,12 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     renderScreen();
     clickShopNow("Terms On Retry Merchant");
 
-    await screen.findByText("Accept the updated Terms");
-    expect(screen.getByText(/updated Terms of Service/)).toBeTruthy();
+    await screen.findByText(NOT_WORKING_LINE);
     expect(
-      screen.queryByText(
-        "The cashback link did not open. Try again, or go back.",
-      ),
+      screen.queryByRole("button", { name: "Review Terms now" }),
     ).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Review Terms now" }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Stay on GoGoCash" }),
-    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Go back" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
   });
 
@@ -3000,8 +2971,8 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     });
   });
 
-  // #5242: every gesture gets its own automatic retry. These pin the
-  // budget reset in handleShopNow and in retryFailedRedirect.
+  // #5242: every gesture gets its own automatic retry. This pins the budget
+  // reset in handleShopNow (Go back, then a new Shop now tap).
   it("Shop Now > a new tap after the retry wall > gets its own automatic retry (#5242)", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockImplementation(
       async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
@@ -3014,9 +2985,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
 
     renderScreen();
     clickShopNow("Second Tap Merchant");
-    await screen.findByText(
-      "The cashback link did not open. Try again, or go back.",
-    );
+    await screen.findByText(NOT_WORKING_LINE);
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Go back" }));
     await act(async () => {});
@@ -3027,44 +2996,10 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
         4,
       ),
     );
-    await screen.findByText(
-      "The cashback link did not open. Try again, or go back.",
-    );
+    await screen.findByText(NOT_WORKING_LINE);
     expect(
       capture.mock.calls.filter((call) => call[0] === "mint_retry_attempted"),
     ).toHaveLength(2);
-  });
-
-  it("Shop Now > Try again on the retry wall > gets exactly one more automatic retry (#5242)", async () => {
-    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
-      async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
-        onFallback?.("timeout");
-        return null;
-      },
-    );
-    mountMerchant("Manual Retry Merchant", "merchant-manual-retry");
-    webNavigationSpy();
-
-    renderScreen();
-    clickShopNow("Manual Retry Merchant");
-    await screen.findByText(
-      "The cashback link did not open. Try again, or go back.",
-    );
-    await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-
-    await waitFor(() =>
-      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(
-        4,
-      ),
-    );
-    await screen.findByText(
-      "The cashback link did not open. Try again, or go back.",
-    );
-    expect(
-      capture.mock.calls.filter((call) => call[0] === "mint_retry_attempted"),
-    ).toHaveLength(2);
-    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(4);
   });
 
   // ---------------------------------------------------------------------------
@@ -3150,13 +3085,8 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
   // for EVERY mint failure the member must not reach the merchant, and there
   // must be no artefact (no pre-opened tab, no pending navigation) to clean up.
   //
-  // The heading is carried per row rather than shared. #1398 landed after this
-  // matrix was written and split the wall in two: a 428 consent gate now renders
-  // "Accept the updated Terms", not "Cashback tracking unavailable". A single
-  // shared heading would have to be loosened to a regex that matches both, which
-  // would stop this matrix noticing if a consent gate ever regressed to the
-  // give-up wall — the #1398 defect exactly. Pinning it per row keeps the
-  // fail-closed assertion AND asserts the member is told the right thing.
+  // Since 13 Nov 2026 every failure, the 428 Terms gate included, shows the
+  // same one screen (owner decision), so each row looks for the same line.
   const mintFailures: ReadonlyArray<
     readonly [
       label: string,
@@ -3165,9 +3095,9 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       heading: string,
     ]
   > = [
-    ["server error", "server_error", 500, "Cashback tracking unavailable"],
-    ["timeout", "timeout", undefined, "Cashback tracking unavailable"],
-    ["terms gate 428", "terms_required", 428, "Accept the updated Terms"],
+    ["server error", "server_error", 500, NOT_WORKING_LINE],
+    ["timeout", "timeout", undefined, NOT_WORKING_LINE],
+    ["terms gate 428", "terms_required", 428, NOT_WORKING_LINE],
   ];
 
   it.each(mintFailures)(
@@ -3220,7 +3150,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     renderScreen({ isXtra: true, xtraShopId: 2422275 });
     clickShopNow("Xtra Closed Merchant");
 
-    await screen.findByText("Cashback tracking unavailable");
+    await screen.findByText(NOT_WORKING_LINE);
     expect(navigate).not.toHaveBeenCalled();
     expect(windowOpen).not.toHaveBeenCalled();
     expect(
@@ -3235,7 +3165,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     ).toBe(false);
   });
 
-  it("#1405 > a failed navigation raises the wall, holds single-flight, and Try again recovers", async () => {
+  it("#1405 > a failed navigation raises the wall, holds single-flight, and Go back then a new tap recovers", async () => {
     mountMerchant("Blocked Nav Merchant", "merchant-open-failed");
     const navigate = webNavigationSpy();
     const navigationError = new Error(
@@ -3260,18 +3190,14 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
         ),
       ).toBe(true);
     });
-    await screen.findByText("Cashback tracking unavailable");
+    await screen.findByText(NOT_WORKING_LINE);
     // #5242: an open failure is never retried without a tap. The
     // same blocked navigation would throw again, and every retry mints again.
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(
       capture.mock.calls.some((call) => call[0] === "mint_retry_attempted"),
     ).toBe(false);
-    expect(
-      screen.getByText(
-        "Cashback tracking did not activate in time. Trying again usually works.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(NOT_WORKING_LINE)).toBeTruthy();
     // Money-path failure must reach error tracking, not only the funnel.
     expect(captureHandledException).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -3294,10 +3220,12 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       mintCallsBeforeRetry,
     );
 
-    // "transient" => Try again is offered, and it is the sole releaser.
-    await screen.findByRole("button", { name: "Try again" });
+    // Go back is the sole releaser (owner, 13 Nov 2026); a new tap then opens the shop.
+    await screen.findByRole("button", { name: "Go back" });
     await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    await act(async () => {});
+    clickShopNow("Blocked Nav Merchant");
     await waitFor(() => {
       expect(navigate).toHaveBeenCalledWith(MINTED);
     });
@@ -3426,9 +3354,11 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
    * already dismissed the non-blocking reminder (#1361), nothing on this screen
    * could hand it back to them: a soft-lock out of every click-out.
    *
-   * The wall must name the cause, offer the remedy, and still refuse the retry.
+   * Owner decision, 13 Nov 2026: every failure shows one screen with Go back
+   * only; GoGoCash Terms changes are announced by popup or notification. The
+   * wall still refuses any way into the shop without our link.
    */
-  it("Shop Now > 428 consent gate > offers the Terms remedy instead of a dead end (#1398)", async () => {
+  it("Shop Now > 428 consent gate > the one failed screen, Go back only, still fail-closed (owner 13 Nov 2026)", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockImplementation(
       async ({
         onFallback,
@@ -3460,8 +3390,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       screen.getByRole("button", { name: "Shop now at Consent Gate Merchant" }),
     );
 
-    await screen.findByText("Accept the updated Terms");
-    expect(screen.getByText(/updated Terms of Service/)).toBeTruthy();
+    await screen.findByText(NOT_WORKING_LINE);
     expect(screen.queryByText(/try again later/i)).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     // Still fail-closed: no untracked merchant bypass on a consent wall.
@@ -3470,87 +3399,14 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(windowOpen).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Review Terms now" }));
-
-    expect(legalPromptMocks.requestLegalAcceptancePrompt).toHaveBeenCalledTimes(
-      1,
-    );
-    // The wall must come down BEFORE the gate presents. The overlay is zIndex
-    // 100 and the notice layer is 80, and on react-native-web nothing between
-    // them opens a stacking context — a surviving overlay would paint over the
-    // very remedy the member just asked for.
+    expect(
+      screen.queryByRole("button", { name: "Review Terms now" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
     await waitFor(() =>
-      expect(screen.queryByText("Accept the updated Terms")).toBeNull(),
+      expect(screen.queryByText(NOT_WORKING_LINE)).toBeNull(),
     );
   });
-
-  /*
-   * #1398 — the remedy and the give-up have to be countable apart.
-   *
-   * #1398 was found because 18 click-outs were blocked; the whole case for this
-   * wall is that the number falls. Both exits used to file
-   * `cashback_activation_abandoned` with `last_stage: "mint_failed"`, so after
-   * shipping, the member who took the remedy and the member who quit were the
-   * same row and nothing could prove the wall converts.
-   */
-  it("Shop Now > 428 consent gate > the remedy tap is distinguishable from giving up (#1398)", async () => {
-    await renderConsentWall();
-
-    fireEvent.click(screen.getByRole("button", { name: "Review Terms now" }));
-
-    const abandoned = capture.mock.calls.filter(
-      (call) => call[0] === "cashback_activation_abandoned",
-    );
-    expect(abandoned).toHaveLength(1);
-    expect(abandoned[0]?.[1]).toMatchObject({
-      brand_id: "merchant-terms-gate",
-      last_stage: "mint_failed_terms_review",
-    });
-    // The give-up stage must NOT be what the remedy files, or the two exits
-    // stay indistinguishable in the funnel.
-    expect(abandoned[0]?.[1]).not.toMatchObject({ last_stage: "mint_failed" });
-  });
-
-  it("Shop Now > 428 consent gate > 'Stay on GoGoCash' still files the give-up stage", async () => {
-    await renderConsentWall();
-
-    fireEvent.click(screen.getByRole("button", { name: "Stay on GoGoCash" }));
-
-    const abandoned = capture.mock.calls.filter(
-      (call) => call[0] === "cashback_activation_abandoned",
-    );
-    expect(abandoned).toHaveLength(1);
-    expect(abandoned[0]?.[1]).toMatchObject({ last_stage: "mint_failed" });
-  });
-
-  /*
-   * #1398 — the dead end, one layer down. `requestLegalAcceptancePrompt` is a
-   * broadcast; if no gate is mounted it reaches nobody. Tearing the wall down
-   * regardless left the member having tapped a remedy and observing NOTHING:
-   * no notice, no wall, no toast. The wall must survive a request that went
-   * nowhere, and the member must be told why.
-   */
-  it("Shop Now > 428 consent gate > keeps the wall and says so when nothing takes the request (#1398)", async () => {
-    legalPromptMocks.requestLegalAcceptancePrompt.mockReturnValue(0);
-    await renderConsentWall();
-
-    fireEvent.click(screen.getByRole("button", { name: "Review Terms now" }));
-
-    expect(
-      screen.getByText(
-        "We could not open the Terms right now. Please try again in a moment.",
-      ),
-    ).toBeTruthy();
-    // The wall is the only thing on screen naming the cause — it stays.
-    expect(screen.getByText("Accept the updated Terms")).toBeTruthy();
-    // Nothing was abandoned: the member is still standing in front of the wall.
-    expect(
-      capture.mock.calls.some(
-        (call) => call[0] === "cashback_activation_abandoned",
-      ),
-    ).toBe(false);
-  });
-
   /** Drive Shop Now into a 428 consent wall and wait for it to render. */
   async function renderConsentWall() {
     couponRedirectMocks.mintUserTrackingLink.mockImplementation(
@@ -3580,8 +3436,20 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Shop now at Consent Gate Merchant" }),
     );
-    await screen.findByText("Accept the updated Terms");
+    await screen.findByText(NOT_WORKING_LINE);
   }
+
+  it("Shop Now > 428 consent gate > Go back files the give-up stage", async () => {
+    await renderConsentWall();
+
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+
+    const abandoned = capture.mock.calls.filter(
+      (call) => call[0] === "cashback_activation_abandoned",
+    );
+    expect(abandoned).toHaveLength(1);
+    expect(abandoned[0]?.[1]).toMatchObject({ last_stage: "mint_failed" });
+  });
 
   describe("#1405 > salvaged click-out guards", () => {
     function deferMint() {
@@ -3622,11 +3490,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
         await vi.advanceTimersByTimeAsync(12_000);
       });
 
-      expect(
-        await screen.findByText(
-          "The cashback link did not open. Try again, or go back.",
-        ),
-      ).toBeTruthy();
+      expect(await screen.findByText(NOT_WORKING_LINE)).toBeTruthy();
       expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
       await act(async () => {});
       fireEvent.click(screen.getByRole("button", { name: "Go back" }));
@@ -3978,7 +3842,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       expect(
         screen.queryByRole("alert", { name: "Moving to Dismissed Merchant" }),
       ).toBeNull();
-      expect(screen.queryByText("Cashback tracking unavailable")).toBeNull();
+      expect(screen.queryByText(NOT_WORKING_LINE)).toBeNull();
       expect(
         capture.mock.calls.some((call) => call[0] === "mint_retry_attempted"),
       ).toBe(false);
@@ -4071,11 +3935,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       // The second mint returns no link and names no reason: the honest wall.
       await act(async () => settleSecondMint(null));
 
-      expect(
-        await screen.findByText(
-          "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
-        ),
-      ).toBeTruthy();
+      expect(await screen.findByText(NOT_WORKING_LINE)).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
       expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
       expect(

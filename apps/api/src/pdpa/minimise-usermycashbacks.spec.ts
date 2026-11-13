@@ -34,13 +34,50 @@ import type {
  * #2229, the founder's 1 Nov 2026 decision "Minimise": keep the legacy
  * MyCashBack rows that are linked to a member or still hold money; strip name,
  * phone, email, birth date, address and photo from every other row; empty the
- * old withdrawal password on every row.
+ * old withdrawal password on every row. On 13 Nov 2026 he added seven more
+ * personal fields to the strip ("2229 ok as recommended").
  *
  * The script destroys personal data that exists nowhere else but a backup, so
  * this spec pins three things independently of a database: how it is asked to
  * run, which fields the decision names, and who is spared. The query shapes are
  * proved on a real server in minimise-usermycashbacks.mongo.spec.ts.
  */
+
+// The fields the founder has ruled on, written out here and not derived from the
+// script, so that widening or narrowing the strip is a visible edit in this
+// file. Both lists are pinned against the script's own, and every query shape
+// below is built from the joined list.
+//
+// 1 Nov 2026: name, phone, email, birth date, address and photo. "Address" is
+// street, city and postcode (confirmed 13 Nov).
+const STRIPPED_BY_THE_1_NOV_DECISION = [
+  'address',
+  'city',
+  'dateOfBirth',
+  'email',
+  'firstName',
+  'lastName',
+  'phoneNumber',
+  'pictureProfile',
+  'zipCode',
+];
+// 13 Nov 2026: the four social handles, gender, note and bannedNote.
+// `buyerToken` was not part of it: it is decided separately, and `buyerId` is
+// the keyed-hash migration's, not this script's.
+const ADDED_BY_THE_13_NOV_DECISION = [
+  'bannedNote',
+  'facebookIdentity',
+  'gender',
+  'instagramIdentity',
+  'lineIdentity',
+  'note',
+  'twitterIdentity',
+];
+const FOUNDER_STRIP = [
+  ...STRIPPED_BY_THE_1_NOV_DECISION,
+  ...ADDED_BY_THE_13_NOV_DECISION,
+];
+
 describe('minimise-usermycashbacks: options', () => {
   it('given no flags > then it is a dry run with the default batch size and pause', () => {
     expect(parseMinimiseOptions([])).toEqual({
@@ -327,24 +364,23 @@ describe('minimise-usermycashbacks: the apply gate', () => {
 });
 
 describe('minimise-usermycashbacks: which fields', () => {
-  // Pinned on purpose to the 1 Nov 2026 decision, not derived from the code
-  // under test: name, phone, email, birth date, address (street, city and
-  // postcode) and photo. Widening this list is the founder's call.
-  it('given the 1 Nov decision > then the stripped fields are exactly name, phone, email, birth date, address and photo', () => {
-    expect([...STRIP_FIELDS].sort()).toEqual(
-      [
-        'address',
-        'city',
-        'dateOfBirth',
-        'email',
-        'firstName',
-        'lastName',
-        'phoneNumber',
-        'pictureProfile',
-        'zipCode',
-      ].sort(),
-    );
+  // Pinned on purpose to the founder's decisions, not derived from the code
+  // under test: the 1 Nov 2026 list (name, phone, email, birth date, address
+  // and photo) and the seven fields he added on 13 Nov 2026. Widening this list
+  // again is the founder's call.
+  it('given the 1 Nov and 13 Nov decisions > then the stripped fields are exactly the sixteen he named', () => {
+    expect(FOUNDER_STRIP).toHaveLength(16);
+    expect([...STRIP_FIELDS].sort()).toEqual([...FOUNDER_STRIP].sort());
   });
+
+  it.each(ADDED_BY_THE_13_NOV_DECISION)(
+    'given the 13 Nov decision > then %s is stripped from the last class and is no longer an open question',
+    (field) => {
+      expect(FIELD_DISPOSITION[field]).toEqual({ kind: 'stripped' });
+      expect(STRIP_FIELDS).toContain(field);
+      expect(OPEN_FIELDS).not.toContain(field);
+    },
+  );
 
   it('given the 1 Nov decision > then the withdrawal password is the one field emptied on every row', () => {
     expect([...CLEAR_EVERYWHERE_FIELDS]).toEqual(['withdrawalPassword']);
@@ -360,22 +396,12 @@ describe('minimise-usermycashbacks: which fields', () => {
     expect(STRIP_FIELDS).not.toContain('withdrawalPassword');
   });
 
-  it('given the open fields > then they are the personal-data paths the decision does not list', () => {
-    // Left untouched until the founder rules on them (see the PR). Changing
-    // this list is a policy change, so it fails here first.
-    expect([...OPEN_FIELDS].sort()).toEqual(
-      [
-        'bannedNote',
-        'buyerId',
-        'buyerToken',
-        'facebookIdentity',
-        'gender',
-        'instagramIdentity',
-        'lineIdentity',
-        'note',
-        'twitterIdentity',
-      ].sort(),
-    );
+  it('given the open fields > then they are the two paths the decisions leave to something else', () => {
+    // `buyerId` waits for its keyed-hash migration (founder, 13 Nov: a separate
+    // reviewed change that rewrites it and `conversions.aff_sub1` together), and
+    // `buyerToken` is decided separately (the schema requires it). Left untouched
+    // until then. Changing this list is a policy change, so it fails here first.
+    expect([...OPEN_FIELDS].sort()).toEqual(['buyerId', 'buyerToken']);
   });
 
   it('given every top-level path of the MyCashback schema > then each has a disposition and none is stale', () => {
@@ -885,6 +911,41 @@ describe('minimise-usermycashbacks: the run', () => {
     expect(world.get(1).identity).toEqual({});
     expect(world.get(1).balance).toEqual([{ amount: 0, currency: 'THB' }]);
     expect(world.calls.strips).toEqual([[hex(1)]]);
+  });
+
+  it('given rows whose only personal data is one of the seven fields added on 13 Nov > then an unlinked row loses them, a linked row and a row holding money keep them, and the count says so', async () => {
+    // The names are written out here, not read from the script: with the old
+    // table none of these rows has anything to strip, and this goes red.
+    const sevenFields = (n: number) => ({
+      facebookIdentity: `fb-${n}`,
+      instagramIdentity: `ig-${n}`,
+      twitterIdentity: `tw-${n}`,
+      lineIdentity: `line-${n}`,
+      gender: 'F',
+      note: `note ${n}`,
+      bannedNote: `banned note ${n}`,
+    });
+    expect(Object.keys(sevenFields(1)).sort()).toEqual(
+      [...ADDED_BY_THE_13_NOV_DECISION].sort(),
+    );
+    const world = memoryWorld(
+      [
+        person(1, { identity: sevenFields(1) }),
+        person(2, { identity: sevenFields(2) }),
+        person(3, { identity: sevenFields(3), balance: [{ amount: 5 }] }),
+        // One field of the seven is enough to make a row worth writing.
+        person(4, { identity: { note: 'only a note' } }),
+      ],
+      { users: [[new Types.ObjectId(hex(2))]] },
+    );
+    const { report } = await run(world, APPLY);
+    expect(world.get(1).identity).toEqual({});
+    expect(world.get(4).identity).toEqual({});
+    expect(world.get(2).identity).toEqual(sevenFields(2));
+    expect(world.get(3).identity).toEqual(sevenFields(3));
+    expect(report.eligible).toBe(2);
+    expect(report.eligible_with_identity).toBe(2);
+    expect(report.identity_stripped).toBe(2);
   });
 
   it('given more rows than a batch > then every row is seen exactly once across the batches', async () => {
@@ -1641,18 +1702,8 @@ describe('minimise-usermycashbacks: the Mongo adapters', () => {
   const HEX1 = '65a1b2c3d4e5f60718293a4b';
   const HEX2 = '65a1b2c3d4e5f60718293a4c';
   const NON_EMPTY = { $nin: [null, ''] };
-  // The 1 Nov decision again, written out, so a change to the list shows up here.
-  const FOUNDER_STRIP = [
-    'address',
-    'city',
-    'dateOfBirth',
-    'email',
-    'firstName',
-    'lastName',
-    'phoneNumber',
-    'pictureProfile',
-    'zipCode',
-  ];
+  // `FOUNDER_STRIP`, the founder's own list, is written out at the top of this
+  // file and not read from the script, so a change to either shows up here.
   const byJson = (a: object, b: object) =>
     JSON.stringify(a) < JSON.stringify(b) ? -1 : 1;
   // A stored array is never "blank": `['hash', '']` would otherwise slip past a

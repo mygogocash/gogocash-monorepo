@@ -7,7 +7,6 @@ import {
 
 import {
   NO_MONEY_GUARD,
-  STRIP_FIELDS,
   UnsafeStateError,
   classifyBalance,
   mongoReads,
@@ -48,7 +47,8 @@ type Fixture = {
   zeroBalance: boolean;
   link?: 'object-id' | 'text' | 'upper-text';
   withdrawal?: 'object-id' | 'text';
-  identity?: 'full' | 'none' | 'blank' | 'phone-only' | 'array-phone';
+  identity?:
+    'full' | 'none' | 'blank' | 'phone-only' | 'array-phone' | 'seven-only';
 };
 
 const FIXTURES: Fixture[] = [
@@ -267,6 +267,16 @@ const FIXTURES: Fixture[] = [
     kind: 'eligible',
     zeroBalance: true,
   },
+  // A row whose only personal data is among the seven fields the founder added
+  // on 13 Nov 2026: with the old strip list it had nothing to remove.
+  {
+    n: 30,
+    label: 'only a note, a gender and the social handles',
+    balance: [],
+    kind: 'eligible',
+    zeroBalance: true,
+    identity: 'seven-only',
+  },
 ];
 
 // A MyCashBack buyer id is "tmn." plus the member's phone (the repository says
@@ -312,6 +322,33 @@ const isEmptyPassword = (value: unknown) =>
 const isBlank = (value: unknown) =>
   value === undefined || value === null || value === '';
 
+/**
+ * The fields the founder has ruled on, written out here and not read from the
+ * script: 1 Nov 2026 (name, phone, email, birth date, address, photo) and 13 Nov
+ * 2026 (the four social handles, gender, note and bannedNote). It is the unit
+ * spec's list again. A row is built here to lose these fields, or to keep them,
+ * whatever the script's own table says, so a table that drifts from the decision
+ * fails on a real server instead of agreeing with itself.
+ */
+const FOUNDER_STRIP_FIELDS = [
+  'address',
+  'bannedNote',
+  'city',
+  'dateOfBirth',
+  'email',
+  'facebookIdentity',
+  'firstName',
+  'gender',
+  'instagramIdentity',
+  'lastName',
+  'lineIdentity',
+  'note',
+  'phoneNumber',
+  'pictureProfile',
+  'twitterIdentity',
+  'zipCode',
+];
+
 function identityOf(fixture: Fixture): Record<string, unknown> {
   const full = {
     firstName: `First${fixture.n}`,
@@ -323,6 +360,15 @@ function identityOf(fixture: Fixture): Record<string, unknown> {
     city: `City ${fixture.n}`,
     zipCode: `10${fixture.n}`,
     pictureProfile: `https://img.example.test/${fixture.n}.jpg`,
+  };
+  const seven = {
+    facebookIdentity: `fb-${fixture.n}`,
+    instagramIdentity: `ig-${fixture.n}`,
+    twitterIdentity: `tw-${fixture.n}`,
+    lineIdentity: `line-${fixture.n}`,
+    gender: 'F',
+    note: `note ${fixture.n}`,
+    bannedNote: `banned note ${fixture.n}`,
   };
   switch (fixture.identity ?? 'full') {
     case 'none':
@@ -338,13 +384,22 @@ function identityOf(fixture: Fixture): Record<string, unknown> {
         city: '',
         zipCode: '',
         pictureProfile: null,
+        facebookIdentity: '',
+        instagramIdentity: '',
+        twitterIdentity: '',
+        lineIdentity: '',
+        gender: '',
+        note: '',
+        bannedNote: '',
       };
     case 'phone-only':
       return { phoneNumber: full.phoneNumber };
     case 'array-phone':
       return { phoneNumber: [full.phoneNumber, ''] };
+    case 'seven-only':
+      return seven;
     default:
-      return full;
+      return { ...full, ...seven };
   }
 }
 
@@ -354,9 +409,6 @@ function documentOf(fixture: Fixture): Record<string, unknown> {
     buyerId: buyerIdOf(fixture.n),
     buyerToken: `TOKEN-${fixture.n}`,
     publisherId: new ObjectId(hex(900 + fixture.n)),
-    gender: 'F',
-    facebookIdentity: `fb-${fixture.n}`,
-    note: `note ${fixture.n}`,
     rating: 4,
     banned: false,
     metadata: { currentLanguage: 'th' },
@@ -372,7 +424,7 @@ function documentOf(fixture: Fixture): Record<string, unknown> {
 }
 
 const hasIdentity = (doc: Record<string, unknown>) =>
-  STRIP_FIELDS.some((field) => !isBlank(doc[field]));
+  FOUNDER_STRIP_FIELDS.some((field) => !isBlank(doc[field]));
 
 /**
  * What a stored row must look like after a complete apply, from its original
@@ -382,7 +434,7 @@ const hasIdentity = (doc: Record<string, unknown>) =>
 function expectedAfter(fixture: Fixture, original: Record<string, unknown>) {
   const doc = { ...original };
   if (fixture.kind === 'eligible' && hasIdentity(original)) {
-    for (const field of STRIP_FIELDS) delete doc[field];
+    for (const field of FOUNDER_STRIP_FIELDS) delete doc[field];
   }
   if (!isEmptyPassword(doc.withdrawalPassword)) delete doc.withdrawalPassword;
   return doc;
@@ -615,7 +667,8 @@ suite('minimise-usermycashbacks on a real Mongo (#2229)', () => {
     FIXTURES.forEach((fixture, index) => {
       const stripped = fixture.zeroBalance && hasIdentity(before[index]);
       const expected = { ...before[index] };
-      if (stripped) for (const field of STRIP_FIELDS) delete expected[field];
+      if (stripped)
+        for (const field of FOUNDER_STRIP_FIELDS) delete expected[field];
       expect({ n: fixture.n, label: fixture.label, doc: after[index] }).toEqual(
         {
           n: fixture.n,
@@ -684,7 +737,8 @@ suite('minimise-usermycashbacks on a real Mongo (#2229)', () => {
     expect(report.ok).toBe(false);
     // The other eligible rows with data were stripped as usual.
     const row7 = await rows().findOne({ _id: new ObjectId(hex(7)) });
-    for (const field of STRIP_FIELDS) expect(row7).not.toHaveProperty(field);
+    for (const field of FOUNDER_STRIP_FIELDS)
+      expect(row7).not.toHaveProperty(field);
   });
 
   it('given a link written after the preflight > then the per-batch read finds it and the row, which has personal data, is spared', async () => {
@@ -716,7 +770,8 @@ suite('minimise-usermycashbacks on a real Mongo (#2229)', () => {
     expect(report.kept.linked).toBe(FIXTURES.filter((f) => f.link).length + 1);
     // Row 1 was never linked: stripped as usual.
     const row1 = await rows().findOne({ _id: new ObjectId(hex(1)) });
-    for (const field of STRIP_FIELDS) expect(row1).not.toHaveProperty(field);
+    for (const field of FOUNDER_STRIP_FIELDS)
+      expect(row1).not.toHaveProperty(field);
   });
 
   it('given a link written after the counts but before the write > then the last look spares the row', async () => {
@@ -753,7 +808,8 @@ suite('minimise-usermycashbacks on a real Mongo (#2229)', () => {
     expect(report.write_guard_rejected).toBe(0);
     expect(report.ok).toBe(true);
     const row1 = await rows().findOne({ _id: new ObjectId(hex(1)) });
-    for (const field of STRIP_FIELDS) expect(row1).not.toHaveProperty(field);
+    for (const field of FOUNDER_STRIP_FIELDS)
+      expect(row1).not.toHaveProperty(field);
   });
 
   it('given stored fields the schema does not declare > then a dry run lists them by name and count and is not ok, and apply refuses without writing', async () => {

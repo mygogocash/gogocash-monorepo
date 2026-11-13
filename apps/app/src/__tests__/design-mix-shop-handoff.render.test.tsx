@@ -183,10 +183,13 @@ describe.each(PAGES)("design-mix $piece page · the screen's own Shop Now", (pag
 
     fireEvent.click(page.shopNow());
 
-    await screen.findByText("Cashback tracking unavailable");
-    expect(screen.queryByText("Continue without cashback")).toBeNull();
-    expect(navigate).not.toHaveBeenCalled();
-  });
+      // Owner, 13 Nov 2026: every failed link shows one screen.
+      await screen.findByText(
+        "Cashback tracking is temporarily unavailable for this shop. Please try again shortly.",
+      );
+      expect(screen.queryByText("Continue without cashback")).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+    });
 
   // #3130 — a no-code coupon's only destination was the offer's own partner
   // link, which the public read no longer sends: Use asks for a general

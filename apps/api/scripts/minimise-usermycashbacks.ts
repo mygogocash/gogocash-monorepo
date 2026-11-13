@@ -2,7 +2,9 @@
  * #2229 "Minimise": the founder's 1 Nov 2026 decision for the legacy MyCashBack
  * rows. Keep the rows that are linked to a member or still hold money. Strip
  * name, phone, email, birth date, address and photo from every other row. Empty
- * the old withdrawal password on every row.
+ * the old withdrawal password on every row. On 13 Nov 2026 he added seven more
+ * personal fields to the strip: the four social handles, gender, note and
+ * bannedNote.
  *
  * DRY RUN IS THE DEFAULT and prints counts only: no value, no id, no password.
  * This script does not run itself against anything; running it is the
@@ -22,8 +24,8 @@ import { describeMongoTarget, redactSecrets } from './read-only-audit-cli';
  *   stripped            removed from an unlinked row that holds no money
  *   cleared_everywhere  removed from every row, linked or not
  *   kept                not removed, with the reason
- *   open                personal data the 1 Nov decision does not list: left
- *                       untouched until the founder rules on it (see the PR)
+ *   open                personal data this script leaves untouched on purpose,
+ *                       because something else settles it (see each entry)
  */
 export type FieldDisposition =
   | { kind: 'stripped' }
@@ -35,7 +37,7 @@ export const FIELD_DISPOSITION: Readonly<Record<string, FieldDisposition>> = {
   _id: { kind: 'kept', why: 'the row identity other collections point at' },
   buyerId: {
     kind: 'open',
-    why: 'for a MyCashBack buyer it is "tmn." plus the phone number, and the reward reconciler joins conversions on it, so it cannot just be stripped; pseudonymising it is the founder\'s call',
+    why: 'for a MyCashBack buyer it is "tmn." plus the phone number, and the reward reconciler joins conversions on it, so it cannot just be stripped; the founder decided on 13 Nov to replace it with a keyed hash, applied the same way to conversions.aff_sub1, in a separate reviewed migration, and it is left untouched until that has run',
   },
   buyerToken: {
     kind: 'open',
@@ -54,22 +56,10 @@ export const FIELD_DISPOSITION: Readonly<Record<string, FieldDisposition>> = {
   binded: { kind: 'kept', why: 'a flag with no contact data' },
   firstName: { kind: 'stripped' },
   lastName: { kind: 'stripped' },
-  facebookIdentity: {
-    kind: 'open',
-    why: 'a social handle identifies a person and is not in the 1 Nov decision list',
-  },
-  instagramIdentity: {
-    kind: 'open',
-    why: 'a social handle identifies a person and is not in the 1 Nov decision list',
-  },
-  twitterIdentity: {
-    kind: 'open',
-    why: 'a social handle identifies a person and is not in the 1 Nov decision list',
-  },
-  lineIdentity: {
-    kind: 'open',
-    why: 'a social handle identifies a person and is not in the 1 Nov decision list',
-  },
+  facebookIdentity: { kind: 'stripped' },
+  instagramIdentity: { kind: 'stripped' },
+  twitterIdentity: { kind: 'stripped' },
+  lineIdentity: { kind: 'stripped' },
   metadata: {
     kind: 'kept',
     why: 'bonus counters and a display language, no contact data',
@@ -82,18 +72,9 @@ export const FIELD_DISPOSITION: Readonly<Record<string, FieldDisposition>> = {
     kind: 'kept',
     why: 'a flag the platform needs if the row is ever linked again',
   },
-  bannedNote: {
-    kind: 'open',
-    why: 'free text that may name the person; not in the 1 Nov decision list',
-  },
-  note: {
-    kind: 'open',
-    why: 'free text that may name the person; not in the 1 Nov decision list',
-  },
-  gender: {
-    kind: 'open',
-    why: 'a personal attribute that is not in the 1 Nov decision list',
-  },
+  bannedNote: { kind: 'stripped' },
+  note: { kind: 'stripped' },
+  gender: { kind: 'stripped' },
   creditScoreType: { kind: 'kept', why: 'a number with no contact data' },
   isReSeller: { kind: 'kept', why: 'a flag with no contact data' },
   dateOfBirth: { kind: 'stripped' },
@@ -173,7 +154,7 @@ function pathsOfKind(kind: FieldDisposition['kind']): readonly string[] {
 export const STRIP_FIELDS = pathsOfKind('stripped');
 /** Removed from every row. */
 export const CLEAR_EVERYWHERE_FIELDS = pathsOfKind('cleared_everywhere');
-/** Personal data the decision does not list; reported, never touched. */
+/** Personal data this script leaves untouched on purpose; reported, never touched. */
 export const OPEN_FIELDS = pathsOfKind('open');
 
 export type MinimiseOptions = {

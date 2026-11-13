@@ -65,7 +65,6 @@ import {
   goLinkFailureRemedy,
 } from "@mobile/features/goLinkFailureRemedy";
 import { type GoLinkOfferLike } from "@mobile/features/golinkResolve";
-import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
 import { resolvePublicOfferLogo } from "@mobile/api/offerLogo";
 import {
@@ -506,23 +505,6 @@ export function CustomerHomeScreen() {
   // scroll-to-top / pull-to-refresh behaviour while Home is the focused tab.
   useHostedActiveTabPress(handleActiveTabPress, useScreenFocused());
 
-  /**
-   * #1390 — "Review Terms now" on the consent wall. Same order as Shop Detail's
-   * `reviewTermsForFailedRedirect`: present first, tear down only once a gate
-   * has taken the request, so a broadcast that reaches nobody leaves the cause
-   * on screen instead of resolving to silence.
-   */
-  const reviewTermsForConsentWall = useCallback(() => {
-    if (requestLegalAcceptancePrompt() === 0) {
-      showToast(
-        tc("We could not open the Terms right now. Please try again in a moment."),
-        { durationMs: motion.duration.toastLong },
-      );
-      return;
-    }
-    setConsentWallOffer(null);
-  }, [showToast, tc]);
-
   useEffect(() => {
     goLinkToggleProgress.stopAnimation();
     Animated.timing(goLinkToggleProgress, {
@@ -788,10 +770,8 @@ export function CustomerHomeScreen() {
             <ShopRedirectOverlay
               brand={goLinkConsentWallBrand(consentWallOffer)}
               failed
-              failureKind="consent"
               logoUri={resolvePublicOfferLogo(consentWallOffer)}
               onCancel={() => setConsentWallOffer(null)}
-              onReviewTerms={reviewTermsForConsentWall}
             />
           ) : null}
           <AppOpenPopupModal />
@@ -965,10 +945,8 @@ export function CustomerHomeScreen() {
           <ShopRedirectOverlay
             brand={goLinkConsentWallBrand(consentWallOffer)}
             failed
-            failureKind="consent"
             logoUri={resolvePublicOfferLogo(consentWallOffer)}
             onCancel={() => setConsentWallOffer(null)}
-            onReviewTerms={reviewTermsForConsentWall}
           />
         ) : null}
         <AppOpenPopupModal />

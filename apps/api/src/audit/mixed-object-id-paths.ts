@@ -39,20 +39,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     collection: 'creditscoreaudits',
   },
   {
-    file: 'admin/schemas/admin-token.schema.ts',
-    declaredAt: 'AdminToken.adminId',
-    schema: 'AdminTokenSchema',
-    path: 'adminId',
-    collection: 'admintokens',
-  },
-  {
-    file: 'admin/session/schemas/admin-refresh-chain.schema.ts',
-    declaredAt: 'AdminRefreshChain.admin_id',
-    schema: 'AdminRefreshChainSchema',
-    path: 'admin_id',
-    collection: 'admin_refresh_chains',
-  },
-  {
     file: 'admin/subscriptions/schemas/subscription.schema.ts',
     declaredAt: 'Subscription.user_id',
     schema: 'SubscriptionSchema',
@@ -100,13 +86,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'DailyCheckinSchema',
     path: 'user_id',
     collection: 'daily_checkins',
-  },
-  {
-    file: 'involve/schemas/affiliate-mint-reservation.schema.ts',
-    declaredAt: 'AffiliateMintReservation.user_id',
-    schema: 'AffiliateMintReservationSchema',
-    path: 'user_id',
-    collection: 'affiliate_mint_reservations',
   },
   {
     file: 'involve/schemas/deeplink.schema.ts',
@@ -212,13 +191,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'PushOutboxSchema',
     path: 'device_id',
     collection: 'push_outbox',
-  },
-  {
-    file: 'offer/schemas/coupon-activity.schema.ts',
-    declaredAt: 'CouponActivity.coupon_id',
-    schema: 'CouponActivitySchema',
-    path: 'coupon_id',
-    collection: 'coupon_activities',
   },
   {
     file: 'offer/schemas/coupon.schema.ts',
@@ -464,27 +436,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'SavedItemSchema',
     path: 'user_id',
     collection: 'saved_items',
-  },
-  {
-    file: 'sponsor/schemas/attribution-event.schema.ts',
-    declaredAt: 'AttributionEvent.link_id',
-    schema: 'AttributionEventSchema',
-    path: 'link_id',
-    collection: 'attribution_events',
-  },
-  {
-    file: 'sponsor/schemas/attribution-event.schema.ts',
-    declaredAt: 'AttributionEvent.mission_id',
-    schema: 'AttributionEventSchema',
-    path: 'mission_id',
-    collection: 'attribution_events',
-  },
-  {
-    file: 'sponsor/schemas/attribution-event.schema.ts',
-    declaredAt: 'AttributionEvent.sponsor_campaign_id',
-    schema: 'AttributionEventSchema',
-    path: 'sponsor_campaign_id',
-    collection: 'attribution_events',
   },
   {
     file: 'sponsor/schemas/sponsor-campaign.schema.ts',
