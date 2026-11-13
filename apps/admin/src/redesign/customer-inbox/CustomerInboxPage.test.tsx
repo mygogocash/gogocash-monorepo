@@ -1091,14 +1091,18 @@ describe("1A Customer inbox, all chats", () => {
   });
 
   it("while the list reads, only its column is busy, and the open chat stays with its reply (r5 L3, L1)", async () => {
+    // The gate exists before any read starts. The render that settles the
+    // search already shows Loading chats, but TanStack Query starts the read in
+    // an effect after that render, so a resolver bound inside the read could
+    // still be unset when the test lets go, and the read would never finish
+    // (CI flake on b8233e2, 13 Nov 2026).
     let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     api.getInboxThreads.mockImplementation(
       async (query: Omit<AdminV2InboxListQuery, "paged">) => {
-        if (query.search) {
-          return new Promise((resolve) => {
-            release = () => resolve(listOf(query));
-          });
-        }
+        if (query.search) await gate;
         return listOf(query);
       },
     );

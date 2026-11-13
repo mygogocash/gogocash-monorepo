@@ -1,3 +1,4 @@
+import { translateCopy } from "@mobile/i18n/messages";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -278,6 +279,31 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  // Owner, 13 Nov 2026: with the receipt box hidden, the extra-details note
+  // must not ask for a photo the member has nowhere to add.
+  it("CustomerMissingOrdersScreen > given uploads are off > then the extra-details note asks for no photo", () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    try {
+      renderMissingOrders();
+      expect(screen.getByText("Add a note if you like.")).toBeTruthy();
+      expect(translateCopy("Add a note if you like.", "th")).toBe(
+        "ใส่หมายเหตุเพิ่มได้ตามสะดวก",
+      );
+      expect(
+        screen.queryByText(/Screenshots or receipts are required/),
+      ).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("CustomerMissingOrdersScreen > given uploads are on > then the extra-details note keeps the photo line", () => {
+    renderMissingOrders();
+    expect(
+      screen.getByText(/Screenshots or receipts are required/),
+    ).toBeTruthy();
   });
 
   it("backend mode shows explicit catalog and claim loading states without fixture merchants", async () => {

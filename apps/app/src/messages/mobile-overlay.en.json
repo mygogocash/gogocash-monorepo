@@ -974,6 +974,7 @@
   "missingOrderSubmitStoreViaTeam": "Claims for this store go through our team. Chat with us on LINE.",
   "missingOrderSubmitTooManyTries": "Several tries in a row. Wait 1 minute, then try again.",
   "missingOrderSubmitFallback": "Try sending again, or chat with our team on LINE.",
+  "missingOrderExtraNoteNoPhotos": "Add a note if you like.",
   "favoriteBrandsNoMatch": "No brands match",
   "favoriteBrandsNoMatchBody": "Try a different brand name.",
   "favoriteBrandsEmptyTitle": "No saved brands yet",
