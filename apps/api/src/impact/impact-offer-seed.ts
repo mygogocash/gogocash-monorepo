@@ -1,3 +1,5 @@
+import { join, parse } from 'node:path';
+
 import { IMPACT_TRUSTED_TRACKING_HOSTS } from 'src/affiliate/tracking-link-authority';
 import {
   DEFAULT_SYSTEM_FEE_PERCENT,
@@ -13,6 +15,15 @@ import { isValidImpactTrackingLink } from './impact-tracking-link';
  * Inserts are review candidates (`pending_review` + `disabled: true`), never
  * customer-Live. Tracking link and advertiser URL stay distinct: the Impact
  * hop is `tracking_link`; the merchant site is `preview_url` / merchant_domains.
+ *
+ * Any My Brands export works: columns are read by header name (case and
+ * padding ignored, extra columns ignored) and a missing required column stops
+ * the run. A programme's currency comes from the file's currency column when
+ * the file has one; USD is only the stated fallback for a blank cell or a file
+ * with no such column, and every row that used it is marked
+ * (`currencySource: 'fallback'`). A currency cell that is not a three-letter
+ * code refuses its row rather than store USD for a programme that said
+ * otherwise, because a re-run never corrects a stored currency.
  *
  * Rates (#3112): the partner's percent is kept as the partner's terms
  * (`commissions`, one `{ Commission }` row, as bulk attach stores it), so the
@@ -32,6 +43,21 @@ import { isValidImpactTrackingLink } from './impact-tracking-link';
 
 const IMPACT_TRACKING_HOST_SUFFIXES = IMPACT_TRUSTED_TRACKING_HOSTS;
 
+/** The currency a row takes when the file gives none. Stated, never silent. */
+export const IMPACT_FALLBACK_CURRENCY = 'USD';
+
+/** Whether a seed's currency came from the file or from the fallback. */
+export type ImpactCurrencySource = 'file' | 'fallback';
+
+/** The reasons one row can fail the seed's own checks. */
+export type ImpactSeedRefusal =
+  | 'not_active'
+  | 'invalid_program_id'
+  | 'missing_name'
+  | 'unsafe_tracking_link'
+  | 'untrusted_tracking_host'
+  | 'invalid_currency';
+
 export type ImpactCsvContract = {
   advertiserUrl: string;
   category: string;
@@ -41,6 +67,8 @@ export type ImpactCsvContract = {
   trackingLink: string;
   allowsDeepLinking: boolean;
   payout: string;
+  /** The currency cell as written. Absent when the file has no currency column. */
+  currency?: string;
 };
 
 export type ImpactOfferSeedDoc = {
@@ -68,18 +96,66 @@ export type ImpactIngestCliOptions = {
   apply: boolean;
   confirm: boolean;
   writeSeed: boolean;
+  /** The My Brands export to read, as typed. The caller resolves it. */
+  file: string;
 };
 
+const IMPACT_INGEST_FLAGS: readonly string[] = [
+  '--apply',
+  '--confirm',
+  '--dry-run',
+  '--write-seed',
+];
+
+/**
+ * One export path is required: no default file, so a run can never read a
+ * stale export by omission. An option this parser does not know is an error,
+ * so a typo cannot quietly drop a flag.
+ */
 export function parseImpactIngestCliOptions(
   argv: readonly string[],
 ): ImpactIngestCliOptions {
+  const files: string[] = [];
+  for (const arg of argv) {
+    if (!arg.startsWith('-')) {
+      files.push(arg);
+    } else if (!IMPACT_INGEST_FLAGS.includes(arg)) {
+      throw new Error(
+        `Unknown option "${arg}". Options: ${IMPACT_INGEST_FLAGS.join(', ')}.`,
+      );
+    }
+  }
+  if (files.length === 0) {
+    throw new Error(
+      'A My Brands export path is required, for example: npm run ingest:impact-active:dry -w gogocash-api -- /path/to/export.csv',
+    );
+  }
+  if (files.length > 1) {
+    throw new Error(
+      `Expected one export path, got ${files.length}: ${quotedList(files)}.`,
+    );
+  }
   const apply = argv.includes('--apply');
   const dryRun = argv.includes('--dry-run');
   return {
     apply: apply && !dryRun,
     confirm: argv.includes('--confirm'),
     writeSeed: argv.includes('--write-seed'),
+    file: files[0],
   };
+}
+
+/**
+ * Where `--write-seed` puts its JSON: next to the export, named after it. It
+ * never lands on the committed 6 Sep seed, which a test pins to that CSV.
+ */
+export function seedPathFor(csvPath: string): string {
+  const { dir, name } = parse(csvPath);
+  return join(dir, `${name}.seed.json`);
+}
+
+function quotedList(items: readonly string[]): string {
+  return items.map((item) => `"${item}"`).join(', ');
 }
 
 function hostnameOf(url: string): string | null {
@@ -164,10 +240,22 @@ function amountBeforeFirstPercent(payoutText: string): boolean {
   );
 }
 
+/**
+ * A currency cell is a three-letter code. It is checked before upper-casing,
+ * so no locale case mapping can turn junk into a valid-looking code.
+ */
+const CURRENCY_CELL = /^[A-Za-z]{3}$/;
+
 export function buildImpactOfferSeed(
   input: ImpactCsvContract,
   feePercent: number = DEFAULT_SYSTEM_FEE_PERCENT,
-): { ok: true; offer: ImpactOfferSeedDoc } | { ok: false; reason: string } {
+):
+  | {
+      ok: true;
+      offer: ImpactOfferSeedDoc;
+      currencySource: ImpactCurrencySource;
+    }
+  | { ok: false; reason: ImpactSeedRefusal } {
   if (input.contractStatus !== 'Active') {
     return { ok: false, reason: 'not_active' };
   }
@@ -182,6 +270,13 @@ export function buildImpactOfferSeed(
   if (!isValidImpactTrackingLink(tracking)) {
     return { ok: false, reason: 'untrusted_tracking_host' };
   }
+
+  const currencyCell = (input.currency ?? '').trim();
+  if (currencyCell !== '' && !CURRENCY_CELL.test(currencyCell)) {
+    return { ok: false, reason: 'invalid_currency' };
+  }
+  const currencySource: ImpactCurrencySource =
+    currencyCell === '' ? 'fallback' : 'file';
 
   const advertiser = safeTrackingUrlOrNull(input.advertiserUrl);
   const merchantDomain = advertiser
@@ -202,7 +297,10 @@ export function buildImpactOfferSeed(
     tracking_link: tracking,
     categories: input.category.trim() || 'General',
     allows_deep_linking: input.allowsDeepLinking,
-    currency: 'USD',
+    currency:
+      currencySource === 'file'
+        ? currencyCell.toUpperCase()
+        : IMPACT_FALLBACK_CURRENCY,
     partner_display_name: name,
   };
   if (advertiser && merchantDomain) {
@@ -224,7 +322,7 @@ export function buildImpactOfferSeed(
       offer.commission_store = member;
     }
   }
-  return { ok: true, offer };
+  return { ok: true, offer, currencySource };
 }
 
 /**
@@ -284,12 +382,30 @@ export function impactSeedUpsert(
   };
 }
 
-/** RFC-style CSV parser that keeps quoted newlines inside a field. */
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
+type CsvRecord = {
+  cells: string[];
+  /** The record's row as a spreadsheet numbers it: the header is row 1, and blank lines count. */
+  row: number;
+};
+
+/**
+ * RFC-style CSV parser that keeps quoted newlines inside a field. Cells are
+ * trimmed, which also drops a leading byte order mark. A record with no text
+ * in any cell is dropped, but still takes its row number.
+ */
+function parseCsv(text: string): CsvRecord[] {
+  const records: CsvRecord[] = [];
+  let cells: string[] = [];
   let field = '';
   let inQuotes = false;
+  let row = 1;
+  const endRecord = (): void => {
+    cells.push(field.trim());
+    if (cells.some((cell) => cell !== '')) records.push({ cells, row });
+    cells = [];
+    field = '';
+    row += 1;
+  };
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     const next = text[i + 1];
@@ -299,54 +415,194 @@ function parseCsv(text: string): string[][] {
     } else if (char === '"') {
       inQuotes = !inQuotes;
     } else if (char === ',' && !inQuotes) {
-      row.push(field.trim());
+      cells.push(field.trim());
       field = '';
     } else if ((char === '\r' || char === '\n') && !inQuotes) {
       if (char === '\r' && next === '\n') i++;
-      row.push(field.trim());
-      field = '';
-      if (row.length > 1) rows.push(row);
-      row = [];
+      endRecord();
     } else {
       field += char;
     }
   }
-  if (field || row.length) {
-    row.push(field.trim());
-    if (row.length > 1) rows.push(row);
-  }
-  return rows;
+  if (field || cells.length) endRecord();
+  return records;
 }
 
-function impactContractsFromCsv(text: string): ImpactCsvContract[] {
-  const parsed = parseCsv(text);
-  if (parsed.length < 2) return [];
-  const rows = parsed.slice(1);
-  const contracts: ImpactCsvContract[] = [];
-  for (const r of rows) {
-    const [
-      advertiserUrl,
-      category,
-      programIdStr,
-      programName,
-      contractStatus,
-      trackingLink,
-      allowsDeepLinkingStr,
-      payout,
-    ] = r;
-    const programId = Number.parseInt(programIdStr ?? '', 10);
-    contracts.push({
-      advertiserUrl: advertiserUrl ?? '',
-      category: category ?? '',
-      programId,
-      programName: programName ?? '',
-      contractStatus: contractStatus ?? '',
-      trackingLink: trackingLink ?? '',
-      allowsDeepLinking: (allowsDeepLinkingStr ?? '').toLowerCase() === 'true',
-      payout: payout ?? '',
-    });
+/** The columns every export must have, by the header the portal prints. */
+const COLUMN_LABELS = {
+  advertiserUrl: 'Advertiser URL',
+  category: 'Advertiser Category',
+  programId: 'Program ID',
+  programName: 'Program Name',
+  contractStatus: 'Contract Status',
+  trackingLink: 'Tracking Link',
+  allowsDeepLinking: 'Allows Deep Linking',
+  payout: 'Payout',
+} as const;
+type ColumnField = keyof typeof COLUMN_LABELS;
+
+/**
+ * The optional currency column. The 6 Sep export has none, so the portal's own
+ * name for it is unconfirmed: a file that names it differently reads as having
+ * no currency column, and the summary lists the headers it did have.
+ */
+const CURRENCY_COLUMN = 'Currency';
+
+function headerKey(cell: string): string {
+  return cell.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function locateColumns(headers: string[]): {
+  index: Record<ColumnField, number>;
+  currency: number | null;
+} {
+  const positions = new Map<string, number[]>();
+  headers.forEach((header, at) => {
+    const key = headerKey(header);
+    positions.set(key, [...(positions.get(key) ?? []), at]);
+  });
+  const find = (label: string): number[] =>
+    positions.get(headerKey(label)) ?? [];
+  const required = (
+    Object.entries(COLUMN_LABELS) as [ColumnField, string][]
+  ).map(([field, label]) => ({ field, label, at: find(label) }));
+  const missing = required.filter((column) => column.at.length === 0);
+  if (missing.length > 0) {
+    throw new Error(
+      `Impact export is missing required column(s): ${quotedList(missing.map((column) => column.label))}. Columns found: ${quotedList(headers)}.`,
+    );
   }
-  return contracts;
+  const currency = find(CURRENCY_COLUMN);
+  const repeated = [...required, { label: CURRENCY_COLUMN, at: currency }].find(
+    (column) => column.at.length > 1,
+  );
+  if (repeated) {
+    throw new Error(
+      `Impact export has more than one "${repeated.label}" column. Keep one.`,
+    );
+  }
+  return {
+    index: Object.fromEntries(
+      required.map((column) => [column.field, column.at[0]]),
+    ) as Record<ColumnField, number>,
+    currency: currency[0] ?? null,
+  };
+}
+
+/** Why a row is not written. The two intake-level reasons sit beside the seed's own. */
+export type ImpactIntakeReason =
+  ImpactSeedRefusal | 'duplicate_program_id' | 'malformed_row';
+
+/**
+ * `candidate`: would be written. `skipped`: nothing to do by design (the
+ * contract is not Active, or an earlier row already holds the Program ID).
+ * `refused`: an Active row an operator should look at.
+ */
+export type ImpactIntakeDecision =
+  | {
+      kind: 'candidate';
+      offer: ImpactOfferSeedDoc;
+      currencySource: ImpactCurrencySource;
+    }
+  | { kind: 'skipped' | 'refused'; reason: ImpactIntakeReason };
+
+export type ImpactIntakeRow = {
+  /** Spreadsheet row: the header is row 1. */
+  row: number;
+  /** The Program ID cell as written, so a refused row can be found. */
+  programId: string;
+  programName: string;
+  decision: ImpactIntakeDecision;
+};
+
+export type ImpactIntakePlan = {
+  /** The header cells as found. */
+  headers: string[];
+  /** The header the currency was read from, or null when the file has none. */
+  currencyColumn: string | null;
+  rows: ImpactIntakeRow[];
+};
+
+function decisionKindFor(reason: ImpactSeedRefusal): 'skipped' | 'refused' {
+  return reason === 'not_active' ? 'skipped' : 'refused';
+}
+
+/**
+ * Reads an export into one decision per data row, in file order. Throws when
+ * the file has no header, lacks a required column, or names a column twice.
+ * Of two Active rows for one Program ID the first wins, as the insert-only
+ * upsert would make it; a row that is not itself a candidate never claims an ID.
+ */
+export function planImpactIntake(
+  text: string,
+  feePercent: number = DEFAULT_SYSTEM_FEE_PERCENT,
+): ImpactIntakePlan {
+  const [header, ...records] = parseCsv(text);
+  if (!header) throw new Error('The export has no header row.');
+  const columns = locateColumns(header.cells);
+  const claimed = new Set<number>();
+  const rows = records.map((record): ImpactIntakeRow => {
+    const cell = (field: ColumnField): string =>
+      record.cells[columns.index[field]] ?? '';
+    const identity = {
+      row: record.row,
+      programId: cell('programId'),
+      programName: cell('programName'),
+    };
+    if (record.cells.length !== header.cells.length) {
+      return {
+        ...identity,
+        decision: { kind: 'refused', reason: 'malformed_row' },
+      };
+    }
+    const built = buildImpactOfferSeed(
+      {
+        advertiserUrl: cell('advertiserUrl'),
+        category: cell('category'),
+        programId: Number.parseInt(identity.programId, 10),
+        programName: identity.programName,
+        contractStatus: cell('contractStatus'),
+        trackingLink: cell('trackingLink'),
+        allowsDeepLinking: cell('allowsDeepLinking').toLowerCase() === 'true',
+        payout: cell('payout'),
+        // `!== null`, not truthiness: a currency column in position 0 is real.
+        currency:
+          columns.currency !== null
+            ? (record.cells[columns.currency] ?? '')
+            : undefined,
+      },
+      feePercent,
+    );
+    // `=== false`, not `!built.ok`: this project compiles without
+    // strictNullChecks, where only a literal comparison narrows the union.
+    if (built.ok === false) {
+      return {
+        ...identity,
+        decision: { kind: decisionKindFor(built.reason), reason: built.reason },
+      };
+    }
+    if (claimed.has(built.offer.offer_id)) {
+      return {
+        ...identity,
+        decision: { kind: 'skipped', reason: 'duplicate_program_id' },
+      };
+    }
+    claimed.add(built.offer.offer_id);
+    return {
+      ...identity,
+      decision: {
+        kind: 'candidate',
+        offer: built.offer,
+        currencySource: built.currencySource,
+      },
+    };
+  });
+  return {
+    headers: header.cells,
+    currencyColumn:
+      columns.currency !== null ? header.cells[columns.currency] : null,
+    rows,
+  };
 }
 
 export function seedImpactOffersFromCsv(
@@ -358,16 +614,17 @@ export function seedImpactOffersFromCsv(
 } {
   const offers: ImpactOfferSeedDoc[] = [];
   const skipped: { programId: number; reason: string }[] = [];
-  for (const contract of impactContractsFromCsv(text)) {
-    const built = buildImpactOfferSeed(contract, feePercent);
-    if ('reason' in built) {
-      skipped.push({
-        programId: Number.isFinite(contract.programId) ? contract.programId : 0,
-        reason: built.reason,
-      });
+  for (const { programId, decision } of planImpactIntake(text, feePercent)
+    .rows) {
+    if (decision.kind === 'candidate') {
+      offers.push(decision.offer);
       continue;
     }
-    offers.push(built.offer);
+    const id = Number.parseInt(programId, 10);
+    skipped.push({
+      programId: Number.isFinite(id) ? id : 0,
+      reason: decision.reason,
+    });
   }
   return { offers, skipped };
 }

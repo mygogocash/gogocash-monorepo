@@ -27,14 +27,14 @@ Verify EAS Update end-to-end on a **development** or **preview** native build.
    eas update --channel development --message "ota-smoke: visible string test"
    ```
 
-   For preview builds use `--channel staging`.
+   Do not publish to `staging` for a preview build: staging OTAs are retired
+   (see [ota-rollout.md](./ota-rollout.md#staging-otas-are-retired)).
 
 5. **Relaunch app** (kill process, open again). Confirm the string change appears without reinstalling APK.
 
 ## Owner sign-off
 
 - [ ] OTA applied on development channel
-- [ ] OTA applied on staging channel (preview build)
 - [ ] Rollback tested (see [ota-rollout.md](./ota-rollout.md))
 
 ## Known failure: updates explicitly disabled

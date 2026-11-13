@@ -14,8 +14,8 @@
  * prints only the resolved account handle — never the token. Any subprocess
  * output surfaced in an error message is redacted against EXPO_TOKEN first.
  *
- * Idiom copied from .depot/workflows/native-android.yml and
- * scripts/ota-update-staging.sh: `if [ -z "${EXPO_TOKEN:-}" ]; then fail`.
+ * Idiom copied from .depot/workflows/native-android.yml:
+ * `if [ -z "${EXPO_TOKEN:-}" ]; then fail`.
  */
 
 import { spawnSync } from "node:child_process";

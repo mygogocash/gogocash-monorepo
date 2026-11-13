@@ -75,7 +75,6 @@ error; native Safari auth handoff is disabled because a custom-scheme callback
 cannot authenticate the initiating app.
 
 Omitting `--environment production` has the same empty-Google failure.
-Staging OTAs should use `--environment preview` the same way.
 
 Publish only from a clean commit that exists on the reviewed remote branch.
 Record the exact source SHA, update group, runtime, channel, and platforms.
@@ -131,25 +130,28 @@ Use `eas-update-insights` skill for interpreting rollout health.
 
 - [ ] `eas channel:insights production` — error rate below team threshold
 - [ ] Compare crash-free sessions in Sentry (when native plugin enabled)
-- [ ] Confirm latest staging OTA matches expected `github.sha` from CI
 - [ ] Document any rollback in incident log
 
-## CI automation
+## Staging OTAs are retired
 
-- Manual: `.github/workflows/deploy-app-native-eas.yml` → action `update`;
-  the workflow requires a completed successful `ci-staging.yml` push run for
-  the exact staging SHA, including its successful aggregate and mobile app
-  jobs.
-- On a `staging` push with app changes, `ci-staging.yml` calls the same hardened
-  workflow only after the reusable app CI gate succeeds. It supplies the exact
-  caller run ID; publishing requires the active `staging` channel to map only
-  to the `staging` branch and must return exactly one Android and one iOS update
-  sharing one group/runtime.
+Since 13 Nov 2026 nothing publishes to the `staging` or `beta` channels, and
+testers get a new build instead of an update. `scripts/ota-update-staging.sh`
+was removed then, and the GitHub workflows that once published staging updates
+(`ci-staging.yml`, `deploy-app-native-eas.yml`) were deleted on 25 Jul 2026
+(`878fa3308`). The last staging update targeted runtime 0.6.0.
 
-Manual and automatic staging EAS actions share one non-canceling queue. After
-the job acquires it, it rejects a SHA that is no longer the current staging
-head. All four required Firebase variables must be present before publishing;
-their values are not logged.
+Two gaps would make a staging update unsafe today:
+
+- The EAS `preview` environment lacks most public values the `preview` build
+  profile pins in `eas.json`, the Google client IDs, native OAuth providers and
+  LINE channel ID among them. An update reads only the EAS environment, so it
+  would break sign-in on the tester build.
+- The `staging` channel serves `preview` builds and `closedtest` /
+  `staging-gogopass` builds, whose pinned values differ, so no single update
+  can match them all.
+
+Bringing staging updates back needs both fixed first, plus a parity check like
+the production one.
 
 ## Related
 
