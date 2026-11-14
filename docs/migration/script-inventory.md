@@ -12,14 +12,14 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 176 (152 in `apps/api/scripts`, 24 in `scripts`) |
-| Keep and port | 167 (43 read only, 124 that write) |
+| Files that name MongoDB | 178 (152 in `apps/api/scripts`, 26 in `scripts`) |
+| Keep and port | 169 (44 read only, 125 that write) |
 | Retire (proposed) | 6 |
 | Ask | 3 |
 
 ## Size of the port
 
-**37 to 71 Parts** for the kept scripts. The assumption: one
+**38 to 72 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -42,7 +42,7 @@ ask rows are not in this estimate.
   A script marked "no" has none of the four as far as the scan reads,
   which is the script, the
   scripts it loads, and one step into the API source. So "no" is the
-  scan's reading, not a proof. For 55 of the 124 kept scripts that write, the
+  scan's reading, not a proof. For 55 of the 125 kept scripts that write, the
   reason is only in imported code or in booting the API.
 - A script is listed when its code, comments left out, uses the driver or
   its tools or boots the API. Code it loads counts, read from the syntax
@@ -219,9 +219,11 @@ ask rows are not in this estimate.
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.test.mjs` | keep-and-port | no | A test: it follows sync-offer-media-from-manifest.mjs. |
 | `scripts/involve-partner-row-contamination-audit.cjs` | keep-and-port | no | Named by: API source or test. |
 | `scripts/involve-partner-row-contamination-audit.test.mjs` | keep-and-port | no | A test: it follows involve-partner-row-contamination-audit.cjs. |
+| `scripts/migration/mongo-readonly-drill.mjs` | keep-and-port | yes (write method) | Named by: document. |
+| `scripts/migration/mongo-readonly-drill.test.mjs` | keep-and-port | no | A test: it follows mongo-readonly-drill.mjs. |
 | `scripts/mongo-compare.mjs` | ask | no | Nothing in the repo names it, and its name does not say. |
 | `scripts/mongo-compare.test.mjs` | ask | no | A test: it follows mongo-compare.mjs. |
-| `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: document, package script, skill. |
+| `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: another script, document, package script, skill. |
 | `scripts/mongo-test-replset.test.mjs` | keep-and-port | no | A test: it follows mongo-test-replset.mjs. |
 | `scripts/ops/tiktok-shop-1525-audit.mjs` | keep-and-port | yes (runs a script that writes) | Named by: another script, package script. |
 | `scripts/ops/tiktok-shop-1525-remediate.mjs` | keep-and-port | yes (writes through an API) | Named by: another script, package script. |
