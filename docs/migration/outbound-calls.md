@@ -33,7 +33,7 @@ candidate for its own ticket; none is changed here.
 | `customer-billing/stripe-customer-billing.provider.ts` | payment provider | Stripe: creates checkout and portal sessions; reads customers | no key: a repeat creates a second checkout or portal session; no money moves until the member pays |
 | `google-drive/google-drive.service.ts` | storage | Google Drive: uploads, shares, reads and deletes a file | no key: a repeated upload makes a second file |
 | `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
-| `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message | no key: a LINE push carries a retry key, but a LINE reply and a Messenger send do not, so a repeat sends a second message |
+| `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply and a Messenger send carry no retry key, so a repeat sends a second message; a LINE push carries one, and a member notification also claims a delivery row first |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |
 | `telegram-bot/telegram-bot.update.ts` | notification | Telegram: replies to bot commands | no key: a repeat sends a second reply |
 
@@ -99,7 +99,7 @@ candidate for its own ticket; none is changed here.
 | `share/share-logo.ts` | partner read | An allowlisted host: reads a shop logo | read only: a repeat changes nothing |
 | `spend/mappers/parse-spend-file.ts` | tooling | The text reader for payment slips: may download its language data on first use (not verified) | read only: a repeat changes nothing |
 | `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
-| `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message | no key: a LINE push carries a retry key, but a LINE reply and a Messenger send do not, so a repeat sends a second message |
+| `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply and a Messenger send carry no retry key, so a repeat sends a second message; a LINE push carries one, and a member notification also claims a delivery row first |
 | `telegram-bot/telegram-auth.controller.ts` | client only | Serves a login page; the fetch is browser code inside it | read only: a repeat changes nothing |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |
 | `telegram-bot/telegram-bot.update.ts` | notification | Telegram: replies to bot commands | no key: a repeat sends a second reply |

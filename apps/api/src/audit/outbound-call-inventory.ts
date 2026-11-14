@@ -486,9 +486,10 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
   'support-inbox/support-provider-client.ts': {
     hits: { fetch: 1 },
     kind: 'notification',
-    calls: 'LINE and Messenger: sends a support message',
+    calls:
+      'LINE and Messenger: sends a support message; member LINE notifications use the same push call',
     repeatGuard:
-      'no key: a LINE push carries a retry key, but a LINE reply and a Messenger send do not, so a repeat sends a second message',
+      'no key: a LINE reply and a Messenger send carry no retry key, so a repeat sends a second message; a LINE push carries one, and a member notification also claims a delivery row first',
     inTransaction: false,
   },
   'telegram-bot/telegram-auth.controller.ts': {
