@@ -174,6 +174,23 @@ describe('script inventory', () => {
     });
   });
 
+  // Fresh review: an operator script that clears rows through the admin API
+  // was marked read only, because only driver calls counted as a write.
+  it('marks a script that writes through an HTTP API, and a wrapper of a writing script', () => {
+    const row = (file: string) => inventory.rows.find((r) => r.file === file);
+    expect(row('scripts/ops/tiktok-shop-1525-remediate.mjs')).toMatchObject({
+      writes: true,
+      writesBecause: ['writes through an API'],
+    });
+    expect(row('scripts/staging-money-contract-qa.sh')).toMatchObject({
+      writes: true,
+    });
+    expect(row('scripts/staging-coupon-qa.sh')).toMatchObject({
+      writes: true,
+      writesBecause: ['runs a script that writes'],
+    });
+  });
+
   describe('forms the scan must follow, on a small repo', () => {
     let repo: string;
     const write = (name: string, text: string) => {
@@ -244,6 +261,55 @@ describe('script inventory', () => {
         ]),
       );
       expect(files).not.toContain('scripts/unrelated.sh');
+    });
+
+    it('follows a .js specifier that points at a .ts file', () => {
+      write(
+        'apps/api/scripts/js-specifier.ts',
+        `import { open } from './connect.js';\nopen();\n`,
+      );
+      expect(listed()).toContain('apps/api/scripts/js-specifier.ts');
+    });
+
+    it('finds a package script run with its flags in any order, or as an argument list', () => {
+      write(
+        'scripts/flag-first.sh',
+        `#!/bin/sh\nnpm run -w gogocash-api audit:rows\n`,
+      );
+      write(
+        'scripts/workspace-first.sh',
+        `#!/bin/sh\nnpm --workspace gogocash-api run audit:rows\n`,
+      );
+      write(
+        'scripts/args.mjs',
+        `import { spawnSync } from 'node:child_process';\nspawnSync('npm', ['run', '-w', 'gogocash-api', 'audit:rows']);\n`,
+      );
+      expect(listed()).toEqual(
+        expect.arrayContaining([
+          'scripts/flag-first.sh',
+          'scripts/workspace-first.sh',
+          'scripts/args.mjs',
+        ]),
+      );
+    });
+
+    it('marks a wrapper as writing when the script it runs writes', () => {
+      write(
+        'apps/api/scripts/writer.ts',
+        `import { open } from './connect';\nexport const go = async () => (await open()).connection.collection('x').insertOne({});\n`,
+      );
+      write(
+        'scripts/run-writer.sh',
+        `#!/bin/sh\nnode apps/api/scripts/writer.ts\n`,
+      );
+      execFileSync('git', ['add', '-A'], { cwd: repo });
+      const row = scanScripts(repo).rows.find(
+        (r) => r.file === 'scripts/run-writer.sh',
+      );
+      expect(row).toMatchObject({
+        writes: true,
+        writesBecause: ['runs a script that writes'],
+      });
     });
 
     it('does not take a glob in a string for the start of a comment', () => {

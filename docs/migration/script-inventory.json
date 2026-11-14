@@ -4,9 +4,9 @@
     "apiScripts": 152,
     "rootScripts": 24,
     "keepAndPort": 167,
-    "keepAndPortReadOnly": 48,
-    "keepAndPortWriting": 119,
-    "keepAndPortWritingOnlyThroughImports": 52,
+    "keepAndPortReadOnly": 43,
+    "keepAndPortWriting": 124,
+    "keepAndPortWritingOnlyThroughImports": 55,
     "retire": 6,
     "ask": 3
   },
@@ -2233,8 +2233,10 @@
     },
     {
       "file": "scripts/ops/tiktok-shop-1525-audit.mjs",
-      "writes": false,
-      "writesBecause": [],
+      "writes": true,
+      "writesBecause": [
+        "runs a script that writes"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
@@ -2245,9 +2247,11 @@
     },
     {
       "file": "scripts/ops/tiktok-shop-1525-remediate.mjs",
-      "writes": false,
-      "writesBecause": [],
-      "writesOnlyThroughImports": false,
+      "writes": true,
+      "writesBecause": [
+        "writes through an API"
+      ],
+      "writesOnlyThroughImports": true,
       "callers": [
         "another script",
         "package script"
@@ -2259,7 +2263,8 @@
       "file": "scripts/policy-category-integrity-qa.sh",
       "writes": true,
       "writesBecause": [
-        "write method"
+        "write method",
+        "writes through an API"
       ],
       "writesOnlyThroughImports": false,
       "callers": [
@@ -2314,8 +2319,10 @@
     },
     {
       "file": "scripts/staging-coupon-qa.sh",
-      "writes": false,
-      "writesBecause": [],
+      "writes": true,
+      "writesBecause": [
+        "runs a script that writes"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -2327,9 +2334,11 @@
     },
     {
       "file": "scripts/staging-money-contract-qa.sh",
-      "writes": false,
-      "writesBecause": [],
-      "writesOnlyThroughImports": false,
+      "writes": true,
+      "writesBecause": [
+        "writes through an API"
+      ],
+      "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
         "knowledge page"
@@ -2339,9 +2348,11 @@
     },
     {
       "file": "scripts/staging-policy-lifecycle-qa.sh",
-      "writes": false,
-      "writesBecause": [],
-      "writesOnlyThroughImports": false,
+      "writes": true,
+      "writesBecause": [
+        "writes through an API"
+      ],
+      "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
         "another script",

@@ -78,7 +78,7 @@ export type ScriptRow = {
    * service).
    */
   writes: boolean;
-  /** Why `writes` is true: `write method`, `boots the API`. */
+  /** Why `writes` is true: `write method`, `boots the API`, `writes through an API`, `runs a script that writes`. */
   writesBecause: string[];
   /**
    * True when the write method is only in code the script imports. Such a
@@ -134,6 +134,16 @@ const NOT_A_DATABASE_SCRIPT = new Set([
 /** The file itself calls a database write method. File output does not count. */
 const WRITES =
   /\.(insertOne|insertMany|updateOne|updateMany|deleteOne|deleteMany|replaceOne|bulkWrite|findOneAndUpdate|findOneAndDelete|findOneAndReplace|findByIdAndUpdate|findByIdAndDelete|createIndex|createIndexes|dropIndex|dropCollection|save)\(|mongorestore/;
+
+/**
+ * The script itself sends a write to an HTTP API: a `fetch` with a write
+ * method, a `curl -X POST`, an axios write call. An operator script that
+ * clears rows through the admin API changes the database as surely as one
+ * that calls the driver. The last form is a shell helper called with the
+ * method and a path: `curl_api "$CFG" POST '/offer/update-coupon'`.
+ */
+const WRITES_THROUGH_API =
+  /method:\s*['"`](?:POST|PUT|PATCH|DELETE)['"`]|(?:-X|--request)\s*['"]?(?:POST|PUT|PATCH|DELETE)\b|\baxios\.(?:post|put|patch|delete)\(|\b(?:POST|PUT|PATCH|DELETE)\s+['"]\//;
 
 /** Names that mark a one-off: it ran once, or was written to run once. */
 const ONE_OFF_NAME = /^(migrate|backfill|seed|repair|fix|resolve)[-_.]/;
@@ -387,12 +397,18 @@ function reachableCode(
   // Past the script folders, read the file but follow it no further.
   if (!SCRIPT_DIRS.some((dir) => file.startsWith(`${dir}/`))) return reached;
   for (const target of importTargets(file, code)) {
-    const base = resolveTarget(file, target);
+    // `./connect.js` in TypeScript source means `./connect.ts`.
+    const base = resolveTarget(file, target).replace(/\.(js|mjs|cjs)$/, '');
     if (!base) continue;
     for (const ext of ['', '.ts', '.mjs', '.cjs', '.js', '/index.ts']) {
       const candidate = `${base}${ext}`;
       if (!/\.(ts|mjs|cjs|js)$/.test(candidate)) continue;
       reached.push(...reachableCode(repoRoot, candidate, seen));
+    }
+    // The specifier as written, when it names a real `.js`, `.mjs` or `.cjs`.
+    const written = resolveTarget(file, target);
+    if (written !== base) {
+      reached.push(...reachableCode(repoRoot, written, seen));
     }
   }
   return reached.filter(Boolean);
@@ -456,11 +472,17 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
     ) {
       return true;
     }
-    return (packageScripts.get(fileName) ?? []).some((name) =>
-      new RegExp(
-        `npm(?:\\s+run)?(?:\\s+-\\S+)*\\s+${escapeRegExp(name)}(?![\\w:-])`,
-      ).test(own),
-    );
+    // `npm run audit:x`, with flags and their values in any order, or the
+    // same words as an argument list: ['run', '-w', 'api', 'audit:x'].
+    return (packageScripts.get(fileName) ?? []).some((name) => {
+      const word = `(?<![\\w:-])${escapeRegExp(name)}(?![\\w:-])`;
+      return (
+        new RegExp(`\\bnpm\\b[^\\n;|&]*${word}`).test(own) ||
+        new RegExp(
+          `['"\`]run['"\`][^\\n\\]]*['"\`]${escapeRegExp(name)}['"\`]`,
+        ).test(own)
+      );
+    });
   };
   const listed = new Set(direct);
   for (let added = true; added;) {
@@ -474,6 +496,11 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
       }
     }
   }
+  /** The listed scripts a script runs: a wrapper writes when one of them does. */
+  const runsListed = (file: string): string[] => {
+    const own = reached.get(file)?.[0] ?? '';
+    return [...listed].filter((other) => other !== file && runs(own, other));
+  };
   const mongo = all.filter((file) => listed.has(file));
 
   const rows = new Map<string, ScriptRow>();
@@ -496,6 +523,7 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
     const writesBecause = [
       code.some((text) => WRITES.test(text)) ? 'write method' : '',
       code.some((text) => BOOTS_API.test(text)) ? 'boots the API' : '',
+      WRITES_THROUGH_API.test(code[0] ?? '') ? 'writes through an API' : '',
     ].filter(Boolean);
     rows.set(file, {
       file,
@@ -508,6 +536,21 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
       reason,
     });
   }
+  // A wrapper writes when a script it runs writes. Repeated, for a wrapper
+  // of a wrapper.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const row of rows.values()) {
+      if (row.writes) continue;
+      if (runsListed(row.file).some((other) => rows.get(other)?.writes)) {
+        row.writes = true;
+        row.writesBecause = ['runs a script that writes'];
+        row.writesOnlyThroughImports = false;
+        changed = true;
+      }
+    }
+  }
+
   // A test is listed only with the script it tests, and follows its verdict.
   for (const file of all.filter((f) => TEST_FILE.test(f))) {
     const subject = rows.get(subjectOf(file, all) ?? '');
@@ -602,11 +645,13 @@ export function renderScriptInventoryMarkdown(
     '- **Ask:** nothing names it, and its name does not say.',
     '- A test follows the script it tests.',
     '- "Writes" means the script can change the database. It is marked for',
-    '  either of two reasons: it, or code it imports, calls a database write',
-    '  method; or it boots the API, and can then call any service, however',
-    '  deep the write is. The mark errs towards "writes": a count tool that',
-    '  imports a whole service is marked. A script marked "no" has neither',
-    '  reason as far as the scan reads, which is the script, the',
+    '  any of four reasons: it, or code it imports, calls a database write',
+    '  method; it boots the API, and can then call any service, however deep',
+    '  the write is; it sends a write to an HTTP API itself (a POST, PUT, PATCH',
+    '  or DELETE); or it runs a listed script that writes. The mark errs',
+    '  towards "writes": a count tool that imports a whole service is marked.',
+    '  A script marked "no" has none of the four as far as the scan reads,',
+    '  which is the script, the',
     '  scripts it loads, and one step into the API source. So "no" is the',
     `  scan's reading, not a proof. For ${counts.keepAndPortWritingOnlyThroughImports} of the ${counts.keepAndPortWriting} kept scripts that write, the`,
     '  reason is only in imported code or in booting the API.',

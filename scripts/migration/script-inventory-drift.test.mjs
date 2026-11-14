@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 // The list of scripts that reach MongoDB (docs/migration/script-inventory.json,
 // #6361) is checked by an API spec. A pull request that only adds a script at
 // the repo root runs no API test, so this test runs the same check from the
-// delivery tests, which every push runs.
+// delivery tests, which run locally and in CI whenever a file under scripts/
+// or the root package.json changes.
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 test("the script inventory lists every script that reaches MongoDB", () => {

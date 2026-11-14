@@ -13,13 +13,13 @@ the founder confirms the retire list first.
 | What | Count |
 | --- | --- |
 | Files that name MongoDB | 176 (152 in `apps/api/scripts`, 24 in `scripts`) |
-| Keep and port | 167 (48 read only, 119 that write) |
+| Keep and port | 167 (43 read only, 124 that write) |
 | Retire (proposed) | 6 |
 | Ask | 3 |
 
 ## Size of the port
 
-**36 to 70 Parts** for the kept scripts. The assumption: one
+**37 to 71 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -34,13 +34,15 @@ ask rows are not in this estimate.
 - **Ask:** nothing names it, and its name does not say.
 - A test follows the script it tests.
 - "Writes" means the script can change the database. It is marked for
-  either of two reasons: it, or code it imports, calls a database write
-  method; or it boots the API, and can then call any service, however
-  deep the write is. The mark errs towards "writes": a count tool that
-  imports a whole service is marked. A script marked "no" has neither
-  reason as far as the scan reads, which is the script, the
+  any of four reasons: it, or code it imports, calls a database write
+  method; it boots the API, and can then call any service, however deep
+  the write is; it sends a write to an HTTP API itself (a POST, PUT, PATCH
+  or DELETE); or it runs a listed script that writes. The mark errs
+  towards "writes": a count tool that imports a whole service is marked.
+  A script marked "no" has none of the four as far as the scan reads,
+  which is the script, the
   scripts it loads, and one step into the API source. So "no" is the
-  scan's reading, not a proof. For 52 of the 119 kept scripts that write, the
+  scan's reading, not a proof. For 55 of the 124 kept scripts that write, the
   reason is only in imported code or in booting the API.
 - A script is listed when its code, comments left out, uses the driver or
   its tools or boots the API. Code it loads counts, read from the syntax
@@ -221,12 +223,12 @@ ask rows are not in this estimate.
 | `scripts/mongo-compare.test.mjs` | ask | no | A test: it follows mongo-compare.mjs. |
 | `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: package script, skill. |
 | `scripts/mongo-test-replset.test.mjs` | keep-and-port | no | A test: it follows mongo-test-replset.mjs. |
-| `scripts/ops/tiktok-shop-1525-audit.mjs` | keep-and-port | no | Named by: another script, package script. |
-| `scripts/ops/tiktok-shop-1525-remediate.mjs` | keep-and-port | no | Named by: another script, package script. |
-| `scripts/policy-category-integrity-qa.sh` | keep-and-port | yes (write method) | Named by: API source or test, document, knowledge page. |
+| `scripts/ops/tiktok-shop-1525-audit.mjs` | keep-and-port | yes (runs a script that writes) | Named by: another script, package script. |
+| `scripts/ops/tiktok-shop-1525-remediate.mjs` | keep-and-port | yes (writes through an API) | Named by: another script, package script. |
+| `scripts/policy-category-integrity-qa.sh` | keep-and-port | yes (write method, writes through an API) | Named by: API source or test, document, knowledge page. |
 | `scripts/reconcile-affiliate-mint-reservations.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
 | `scripts/selective-sync-beta-db.sh` | keep-and-port | yes (write method) | Named by: another script. |
 | `scripts/staging-coupon-qa-mongo.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script. |
-| `scripts/staging-coupon-qa.sh` | keep-and-port | no | Named by: API source or test, document, knowledge page. |
-| `scripts/staging-money-contract-qa.sh` | keep-and-port | no | Named by: API source or test, knowledge page. |
-| `scripts/staging-policy-lifecycle-qa.sh` | keep-and-port | no | Named by: API source or test, another script, document, knowledge page. |
+| `scripts/staging-coupon-qa.sh` | keep-and-port | yes (runs a script that writes) | Named by: API source or test, document, knowledge page. |
+| `scripts/staging-money-contract-qa.sh` | keep-and-port | yes (writes through an API) | Named by: API source or test, knowledge page. |
+| `scripts/staging-policy-lifecycle-qa.sh` | keep-and-port | yes (writes through an API) | Named by: API source or test, another script, document, knowledge page. |
