@@ -17,18 +17,28 @@ own section.
 
   | Kind | Count | Definition |
   | --- | --- | --- |
-  | Opening sites | 59 | A call that opens a transaction itself, outside a wrapper |
-  | Wrappers | 16 | A function that opens a transaction for its callers |
-  | Wrapper callers | 31 | A call to a wrapper |
-  | Total sites | 106 | |
-  | Unresolved | 27 | No model and no raw collection is visible in the site's own file; each names where the session goes |
+  | Opening sites | 58 | A call that opens a transaction itself, outside a wrapper |
+  | Wrapper sites | 23 | A call inside one of the 22 wrappers: functions that run their callers' work in a transaction |
+  | Wrapper callers | 74 | A call to a wrapper from outside a wrapper |
+  | Total sites | 155 | |
+  | Unresolved | 54 | No model and no raw collection is visible in the site's own file; each names where the session goes |
 
 - **How it compares with the first count:** a text search found 72
   `withTransaction(` calls in 45 files. The scan finds the same 72, plus two
   `store.transaction(` calls and one `runInTransaction(` call that the search
-  missed, which makes 75 opening calls: 59 outside a wrapper and 16 inside
-  one. The 31 wrapper callers were in no earlier count.
-- **Limits:** the scan does not follow a session into another file, so the 27
-  unresolved sites name the callee and not its collections. A wrapper is found
-  by its shape (it opens a transaction and calls one of its own parameters), not
-  from a hand-kept list.
+  missed: 75 opening calls, 58 outside a wrapper and 17 inside one. The 74
+  wrapper callers were in no earlier count; 37 of them call
+  `withIntegrityMutation` from eleven files.
+- **Limits:**
+  - The scan does not follow a session into another file, so the 54
+    unresolved sites name the callee and not its collections.
+  - A wrapper is found by its shape, not from a hand-kept list: it contains an
+    opening call, or a call to another wrapper, and it either calls one of its
+    own parameters inside that call or hands on a parameter typed as a
+    function.
+  - A public wrapper called on another object is matched through the type
+    written for that object in the same file. A receiver whose type is not
+    written in that file is matched only when the call passes work that takes
+    a `session`.
+  - Sites carry no line number, so an edit that only moves code does not make
+    the list stale.

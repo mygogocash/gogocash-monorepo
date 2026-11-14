@@ -80,6 +80,49 @@ describe('transaction inventory', () => {
     ).toBeGreaterThan(0);
   });
 
+  // A public wrapper is called through another service's field, in another
+  // file. The first version of this scan missed all of these.
+  it('finds callers that reach a wrapper through another object', () => {
+    const callers = inventory.sites.filter(
+      (s) => s.kind === 'wrapper-caller' && s.via === 'withIntegrityMutation',
+    );
+    expect(callers.length).toBeGreaterThanOrEqual(30);
+    expect(callers.some((s) => s.file === 'brand/brand.service.ts')).toBe(true);
+    expect(
+      inventory.sites.some(
+        (s) =>
+          s.via === 'withTaskConfigEditFence' &&
+          s.file === 'point/point.service.ts',
+      ),
+    ).toBe(true);
+  });
+
+  it('finds a wrapper that hands its work on without calling it', () => {
+    expect(
+      inventory.wrappers.some(
+        (w) =>
+          w.name === 'transactionWithRetry' &&
+          w.file === 'brand/brand-linkage-rollout.ts',
+      ),
+    ).toBe(true);
+  });
+
+  // `create` is a wrapper on the role service and a method on every model.
+  // Only the calls that pass work taking a session may count.
+  it('does not take a model call for a call to a wrapper of the same name', () => {
+    const viaCreate = inventory.sites.filter(
+      (s) => s.kind === 'wrapper-caller' && s.via === 'create',
+    );
+    expect(viaCreate.map((s) => s.file)).toEqual(['admin/admin.controller.ts']);
+  });
+
+  it('carries no line number, so moved code does not make the list stale', () => {
+    for (const site of inventory.sites) {
+      expect(site).not.toHaveProperty('line');
+      expect(site.ordinal).toBeGreaterThanOrEqual(1);
+    }
+  });
+
   it('the counts add up and each has a definition', () => {
     const { counts, sites, definitions } = inventory;
     expect(counts.opening + counts.wrapper + counts['wrapper-caller']).toBe(
@@ -95,7 +138,7 @@ describe('transaction inventory', () => {
     expect(
       inventory.sites
         .filter((s) => s.unresolved && s.sessionPassedTo.length === 0)
-        .map((s) => `${s.file}:${s.line}`),
+        .map((s) => `${s.file} ${s.enclosing} ${s.via}`),
     ).toEqual([]);
   });
 });
