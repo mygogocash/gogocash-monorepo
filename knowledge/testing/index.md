@@ -22,9 +22,11 @@ load-bearing — see [deploy-lanes](../delivery/deploy-lanes.md).
 | Your machine, `npm run e2e` | The containerised harness: API, admin and the customer-app `backend-*` and WebKit checkout Playwright projects against a seeded local stack (not design-parity, not the screenshot checks below). See [e2e-harness](./e2e-harness.md). | No |
 | Depot, `.depot/workflows/e2e-preview.yml` | The customer-app specs reviewed as safe against shared data (`public-routes`, `auth-routes`, `nonfunctional`, `visual-screens`) on Chromium and WebKit, against `https://preview.gogocash.co` nightly (03:30 UTC) and on demand; a preview push no longer starts it (#6122). | **Advisory only**: nothing reads it |
 
-The preview lane waits for the app's `env-manifest.json` release marker when a
-push rebuilds the app image, and refuses to start unless that manifest names the
-preview API, frontend and `APP_ENV`. Specs that mock the API with fake sessions
+The preview lane's only triggers are `schedule` and `workflow_dispatch`
+(#6122), so it never waits for a deploy or a release marker: a run tests
+whatever preview serves when it starts and names that commit in its summary. It
+refuses to start unless the served `env-manifest.json` names the preview API,
+frontend and `APP_ENV`. Specs that mock the API with fake sessions
 or refuse non-loopback origins (wallet layout and pagination, shortcut rail,
 WebKit checkout) and the quarantined design-parity suite run only locally. A
 spec reaches preview only by being added to `PREVIEW_SAFE_SPECS`, which the
