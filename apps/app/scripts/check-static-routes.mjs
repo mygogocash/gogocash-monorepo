@@ -8,6 +8,10 @@
  * cases: it fails where a static export needs the new routing, which is the
  * answer to the spike's F8 (docs/superpowers/plans/2026-10-24-web-static-rendering.md).
  *
+ * Whatever a case expects, every 3xx Location is also resolved the way a browser
+ * does, against the app's origin, and must stay on it: a Location that looks
+ * relative can still leave (a browser reads `/\evil.example` as `//evil.example`).
+ *
  *   npm run check:static-routes -w @gogocash/mobile [-- --mode single]
  *
  * Needs a reachable Docker daemon and pulls nothing but nginx:alpine. One
@@ -24,6 +28,7 @@ import { fileURLToPath } from "node:url";
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const IMAGE = "nginx:alpine";
 const ID = "000000000000000000000001"; // a Mongo id the fixture's build does not hold
+const APP_ORIGIN = "https://app.gogocash.co"; // what a redirect's Location is resolved against
 
 /**
  * What Expo's static export emits that routing has to cope with (spike F8 and
@@ -61,6 +66,16 @@ const CASES = [
   { path: "/spend/", status: 301, location: "/spend" }, // a directory with no index.html
   { path: "/category/", status: 301, location: "/category" }, // a directory with one: one redirect, then 200
   { path: "//evil.example/", status: 301, location: "/evil.example" }, // never a protocol-relative Location
+  // A browser reads `/\evil.example` as `//evil.example`, so a redirect that copies a backslash back leaves the
+  // origin. The redirect refuses a backslash (sent as %5C, and raw: Node's http does not encode it) and a `?`
+  // (an encoded %3F would become a query), so none of these redirect. Each is the not-found page.
+  { path: "/%5Cevil.example/", status: 404, file: "+not-found.html" },
+  { path: "/\\evil.example/", status: 404, file: "+not-found.html" },
+  { path: "/%5Cevil.example/?next=1", status: 404, file: "+not-found.html" },
+  { path: "/%5Cgogocash.co@evil.example/", status: 404, file: "+not-found.html" },
+  { path: "/a%3Fb/", status: 404, file: "+not-found.html" },
+  // The class lets a CR/LF through to the redirect. rewrite escapes it: one Location, no header of the visitor's.
+  { path: "/%0D%0ASet-Cookie:%20injected=1/", status: 301, location: "/%0D%0ASet-Cookie:%20injected=1" },
   { path: "/faqs/", status: 301, location: "/faqs" },
   { path: "/faqs/", ...MARKDOWN, status: 200, file: "_md/faqs.md" }, // the twin comes before the redirect
   { path: "/", ...MARKDOWN, status: 200, file: "_md/index.md" },
@@ -127,6 +142,19 @@ function bodyLabel({ body, csp }) {
 const summary = ({ status, location }, label) =>
   [status, location && `-> ${location}`, label].filter(Boolean).join(" ");
 
+// Where a browser goes for a redirect (the WHATWG URL parser, which reads a backslash as a slash),
+// whatever the case expected: a problem when that is not the app's own origin. Not an exact-match
+// case, so a wrong expectation cannot wave a redirect through.
+function originProblem({ status, location }) {
+  if (status < 300 || status > 399 || location === undefined) return undefined;
+  try {
+    const { origin, href } = new URL(location, APP_ORIGIN);
+    return origin === APP_ORIGIN ? undefined : `Location leaves ${APP_ORIGIN}: a browser goes to ${href}`;
+  } catch {
+    return `Location is not a URL a browser can resolve against ${APP_ORIGIN}: ${location}`;
+  }
+}
+
 async function main() {
   const flag = process.argv.indexOf("--mode");
   const mode = flag === -1 ? "static" : process.argv[flag + 1];
@@ -189,9 +217,10 @@ async function main() {
       const expected = summary(testCase, testCase.file ?? (testCase.plain ? "nginx 404 page" : undefined));
       const actual = summary(res, testCase.file || testCase.plain ? bodyLabel(res) : undefined);
       const label = `GET ${testCase.path}${testCase.accept ? ` (Accept: ${testCase.accept})` : ""}`;
-      const ok = expected === actual;
+      const problems = [expected === actual ? undefined : `expected ${expected}, got ${actual}`, originProblem(res)];
+      const ok = problems.every((problem) => problem === undefined);
       if (!ok) failed += 1;
-      console.log(`${ok ? "PASS" : "FAIL"}  ${label}  ${ok ? actual : `expected ${expected}, got ${actual}`}`);
+      console.log(`${ok ? "PASS" : "FAIL"}  ${label}  ${ok ? actual : problems.filter(Boolean).join("; ")}`);
     }
     if (failed > 0) {
       const errors = spawnSync("docker", ["logs", name], { encoding: "utf8" }).stderr;
