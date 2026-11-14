@@ -146,6 +146,17 @@ describe('outbound call inventory', () => {
     }
   });
 
+  // The scan cannot follow a hook registered at start-up. This path was
+  // found by reading the code, and its row must stay marked.
+  it('keeps the alert email that a failed rate fetch starts inside a transaction', () => {
+    expect(OUTBOUND_CALL_TABLE['email/email.service.ts']).toMatchObject({
+      inTransaction: true,
+    });
+    expect(
+      OUTBOUND_CALL_TABLE['email/email.service.ts'].inTransactionNote,
+    ).toMatch(/not a read/);
+  });
+
   // The three paths a cross-review found by hand, and the scan must find.
   it('finds the withdrawal signature and the quest outbox paths', () => {
     const paths = reach.map(

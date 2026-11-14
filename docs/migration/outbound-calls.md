@@ -15,13 +15,16 @@ moves no money.
 
 ## Calls made inside a database transaction
 
-These calls can run while a database transaction is open, so the
-transaction stays open across a round trip to another system. All of
-them are reads, so a repeat is safe. The risk for the database move is
-the time: a slow answer holds the transaction, and its locks, open.
+These calls can run while a database transaction is open. All but one
+are reads that the transaction waits for, so a repeat is safe and the
+risk for the database move is the time: a slow answer holds the
+transaction, and its locks, open. The one that is not a read is an alert
+email to the operators (`email/email.service.ts`), started and not
+waited for: it cannot be rolled back with the transaction.
 
 | File | What it calls | How a transaction reaches it |
 | --- | --- | --- |
+| `email/email.service.ts` | Resend: sends an email | When an exchange rate fetch fails inside a withdrawal transaction and no recent rates are kept, an alert email to the operators is started from inside that transaction and not waited for. The scan cannot see this path: the call goes through a hook registered at start-up (`configureFxRatePersistence`). It is not a read. One alert is sent per currency per Bangkok day, so a repeat inside a day sends nothing; if the transaction is rolled back, the email is still sent. |
 | `fx/bot-fx-rates.ts` | Bank of Thailand: reads exchange rates | Reached through the exchange rate helper (`utils/helper.ts`) from the same withdrawal transactions. A read: a repeat is safe. |
 | `quest-task-engine/quest-fx-rate.provider.ts` | Frankfurter: reads an exchange rate | The quest outbox applies each event inside a transaction, and a conversion in a currency other than THB needs a rate, fetched there with a 5 second limit. A read: a repeat is safe. |
 | `utils/helper.ts` | Exchange rate sources: reads rates | The withdrawal paths compute the balance inside their per-member transaction, and the balance needs an exchange rate. When the cached rates are past their time, the rate is fetched there. A read: a repeat is safe. |
@@ -31,8 +34,9 @@ the time: a slow answer holds the transaction, and its locks, open.
 
 From `apps/api/src/audit/outbound-call-reach.ts`, which follows calls by
 name from the work of each transaction. It can miss a path (a callback
-kept in a variable, a receiver with no written type), so this list is a
-floor.
+kept in a variable or registered as a hook at start-up, a receiver with
+no written type, a bound or destructured method), so this list is a
+floor. A row above with no path below was found by reading the code.
 
 | Transaction in | Function | Reaches | Through |
 | --- | --- | --- | --- |
@@ -127,7 +131,7 @@ candidate for its own ticket; none is changed here.
 | `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
 | `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply and a Messenger send carry no retry key, so a repeat sends a second message; a LINE push carries one, and a member notification also claims a delivery row first |
 | `telegram-bot/telegram-auth.controller.ts` | client only | Serves a login page; the fetch is browser code inside it | read only: a repeat changes nothing |
-| `telegram-bot/telegram-bot.module.ts` | notification | Telegram: starts the long poller that asks for updates, when a real bot token is set | read only: a repeat changes nothing |
+| `telegram-bot/telegram-bot.module.ts` | notification | Telegram: starts the long poller that asks for updates, when a real bot token is set | read only: the poll itself changes nothing; the handlers it feeds reply through `telegram-bot.update.ts`, which has its own row |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |
 | `telegram-bot/telegram-bot.update.ts` | notification | Telegram: replies to bot commands | no key: a repeat sends a second reply |
 | `user/user.service.ts` | sign-in provider | Firebase: deletes a login when an account is deleted, in both projects; reads a user by id and by phone number | the other system dedups: deleting a login that is already gone answers "user not found", which the code counts as done |

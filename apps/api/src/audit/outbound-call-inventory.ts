@@ -356,7 +356,9 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     calls: 'Resend: sends an email',
     repeatGuard:
       'idempotency key: a key built from the delivery ledger key is sent as Idempotency-Key; a send with no ledger key gets a fresh key and is not guarded',
-    inTransaction: false,
+    inTransaction: true,
+    inTransactionNote:
+      'When an exchange rate fetch fails inside a withdrawal transaction and no recent rates are kept, an alert email to the operators is started from inside that transaction and not waited for. The scan cannot see this path: the call goes through a hook registered at start-up (`configureFxRatePersistence`). It is not a read. One alert is sent per currency per Bangkok day, so a repeat inside a day sends nothing; if the transaction is rolled back, the email is still sent.',
   },
   'email/resend.provider.ts': {
     hits: { sdkImport: 1 },
@@ -547,7 +549,8 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     kind: 'notification',
     calls:
       'Telegram: starts the long poller that asks for updates, when a real bot token is set',
-    repeatGuard: 'read only: a repeat changes nothing',
+    repeatGuard:
+      'read only: the poll itself changes nothing; the handlers it feeds reply through `telegram-bot.update.ts`, which has its own row',
     inTransaction: false,
   },
   'telegram-bot/telegram-bot.service.ts': {
@@ -646,10 +649,12 @@ export function renderOutboundCallsMarkdown(
     '',
     '## Calls made inside a database transaction',
     '',
-    'These calls can run while a database transaction is open, so the',
-    'transaction stays open across a round trip to another system. All of',
-    'them are reads, so a repeat is safe. The risk for the database move is',
-    'the time: a slow answer holds the transaction, and its locks, open.',
+    'These calls can run while a database transaction is open. All but one',
+    'are reads that the transaction waits for, so a repeat is safe and the',
+    'risk for the database move is the time: a slow answer holds the',
+    'transaction, and its locks, open. The one that is not a read is an alert',
+    'email to the operators (`email/email.service.ts`), started and not',
+    'waited for: it cannot be rolled back with the transaction.',
     '',
     '| File | What it calls | How a transaction reaches it |',
     '| --- | --- | --- |',
@@ -662,8 +667,9 @@ export function renderOutboundCallsMarkdown(
     '',
     'From `apps/api/src/audit/outbound-call-reach.ts`, which follows calls by',
     'name from the work of each transaction. It can miss a path (a callback',
-    'kept in a variable, a receiver with no written type), so this list is a',
-    'floor.',
+    'kept in a variable or registered as a hook at start-up, a receiver with',
+    'no written type, a bound or destructured method), so this list is a',
+    'floor. A row above with no path below was found by reading the code.',
     '',
     '| Transaction in | Function | Reaches | Through |',
     '| --- | --- | --- | --- |',
