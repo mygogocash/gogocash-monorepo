@@ -39,6 +39,7 @@ import {
   exportPlatformActivityCsv,
 } from "./exportActivity";
 import Pager, { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import FoldIn from "../ui/FoldIn";
 
 /**
  * Platform activity redesign (tab 11, #3959). Behind
@@ -271,56 +272,58 @@ export default function PlatformActivityPage() {
       />
 
       {moreOpen ? (
-        <div
-          className="border-ggc-line bg-ggc-subtle rounded-ggc-md grid gap-3 border p-3 sm:grid-cols-2 lg:grid-cols-4"
-          role="group"
-          aria-label="More filters"
-        >
-          <FormField
-            label="From"
-            id="activity-from"
-            type="date"
-            aria-label="From date"
-            value={from}
-            onChange={(e) => {
-              setFrom(e.target.value);
-              setPage(1);
-            }}
-          />
-          <FormField
-            label="To"
-            id="activity-to"
-            type="date"
-            aria-label="To date"
-            value={to}
-            onChange={(e) => {
-              setTo(e.target.value);
-              setPage(1);
-            }}
-          />
-          <FormField
-            label="Person"
-            id="activity-actor"
-            aria-label="Person who did it"
-            value={actorId}
-            onChange={(e) => {
-              setActorId(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Actor id"
-          />
-          <FormField
-            label="Record ID"
-            id="activity-entity"
-            aria-label="Record ID"
-            value={entityId}
-            onChange={(e) => {
-              setEntityId(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Entity id"
-          />
-        </div>
+        <FoldIn>
+          <div
+            className="border-ggc-line bg-ggc-subtle rounded-ggc-md grid gap-3 border p-3 sm:grid-cols-2 lg:grid-cols-4"
+            role="group"
+            aria-label="More filters"
+          >
+            <FormField
+              label="From"
+              id="activity-from"
+              type="date"
+              aria-label="From date"
+              value={from}
+              onChange={(e) => {
+                setFrom(e.target.value);
+                setPage(1);
+              }}
+            />
+            <FormField
+              label="To"
+              id="activity-to"
+              type="date"
+              aria-label="To date"
+              value={to}
+              onChange={(e) => {
+                setTo(e.target.value);
+                setPage(1);
+              }}
+            />
+            <FormField
+              label="Person"
+              id="activity-actor"
+              aria-label="Person who did it"
+              value={actorId}
+              onChange={(e) => {
+                setActorId(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Actor id"
+            />
+            <FormField
+              label="Record ID"
+              id="activity-entity"
+              aria-label="Record ID"
+              value={entityId}
+              onChange={(e) => {
+                setEntityId(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Entity id"
+            />
+          </div>
+        </FoldIn>
       ) : null}
 
       <section

@@ -79,21 +79,24 @@ describe("RangeToggle", () => {
     render(<Harness />);
 
     const selected = screen.getByRole("radio", { name: "30D" });
-    expect(selected.className).toContain("bg-ggc-surface");
+    // The fill and shadow sit on the picked option's gliding surface.
+    const surface = selected.querySelector("[data-ggc-glide]");
+    expect(surface?.className).toContain("bg-ggc-surface");
+    expect(surface?.className).toContain("shadow-ggc-selected");
     expect(selected.className).toContain("font-bold");
-    expect(selected.className).toContain("shadow-ggc-selected");
     const other = screen.getByRole("radio", { name: "7D" });
     expect(other.className).toContain("text-ggc-ink-muted");
     expect(other.className).toContain("font-medium");
     expect(other.className).not.toContain("shadow-ggc-selected");
-    // The fill eases on the small spring. The shadow snaps. Reduced motion
-    // drops the press scale (#5709 M3).
+    // Every option presses like a button, the app's feel. The picked surface
+    // glides; its shadow snaps. Reduced motion drops the press scale.
+    expect(other.querySelector("[data-ggc-glide]")).toBeNull();
     for (const option of [selected, other]) {
       expect(option.className).toContain(
-        "transition-ggc duration-ggc-small ease-ggc-spring",
+        "transition-ggc duration-ggc-release ease-ggc-settle",
       );
       expect(option.className).toContain(
-        "motion-safe:not-disabled:active:scale-[0.98]",
+        "motion-safe:not-disabled:active:scale-[0.97]",
       );
     }
     expect(other.className).toContain("hover:text-ggc-ink");
@@ -242,21 +245,20 @@ describe("RangeToggle", () => {
       "focus-visible:outline-2",
       "focus-visible:outline-offset-2",
       "focus-visible:outline-ggc-focus",
-      // The small spring, and a press scale reduced motion drops (#5709 M3).
+      // The app's press (owner's pick, 14 Nov 2026), and a scale reduced
+      // motion drops. The picked surface is its own gliding layer.
+      "relative",
+      "bg-transparent",
       "transition-ggc",
-      "duration-ggc-small",
-      "ease-ggc-spring",
-      "motion-safe:not-disabled:active:scale-[0.98]",
+      "duration-ggc-release",
+      "ease-ggc-settle",
+      "active:duration-ggc-press",
+      "active:ease-ggc-glide",
+      "motion-safe:not-disabled:active:scale-[0.97]",
     ];
     // The first window is selected; the selected look adds its own four.
     expect(tokens(screen.getByRole("radio", { name: "7D" }))).toEqual(
-      [
-        ...OPTION,
-        "bg-ggc-surface",
-        "text-ggc-ink",
-        "shadow-ggc-selected",
-        "font-bold",
-      ].sort(),
+      [...OPTION, "text-ggc-ink", "font-bold"].sort(),
     );
     for (const name of PAGE_10_PERIODS.slice(1)) {
       expect(tokens(screen.getByRole("radio", { name }))).toEqual(
@@ -264,7 +266,6 @@ describe("RangeToggle", () => {
           ...OPTION,
           "text-ggc-ink-muted",
           "hover:text-ggc-ink",
-          "bg-transparent",
           "font-medium",
         ].sort(),
       );
@@ -320,9 +321,9 @@ describe("RangeToggle", () => {
       const lastRadio = screen.getByRole("radio", { name: last });
       expect(lastRadio).toHaveFocus();
       expect(lastRadio).toHaveAttribute("aria-checked", "true");
-      expect(lastRadio).toHaveClass(
+      expect(lastRadio).toHaveClass("font-bold");
+      expect(lastRadio.querySelector("[data-ggc-glide]")).toHaveClass(
         "bg-ggc-surface",
-        "font-bold",
         "shadow-ggc-selected",
       );
       expect(onChange).toHaveBeenLastCalledWith(last);

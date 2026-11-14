@@ -246,7 +246,11 @@ const frameNamed = (label: string) =>
 const tabName = (link: HTMLElement) => link.childNodes[0]?.textContent;
 /** The count the chip after a country's name shows, or null with no chip. */
 const tabCount = (link: HTMLElement) => {
-  const chip = link.childNodes[1];
+  // The current tab's gliding underline is decorative (aria-hidden), not a count.
+  const chip = [...link.childNodes].filter(
+    (node) =>
+      !(node instanceof HTMLElement && node.hasAttribute("aria-hidden")),
+  )[1];
   if (!chip) return null;
   return [...chip.childNodes]
     .filter(

@@ -20,6 +20,7 @@ import {
 } from "./ErrorLine";
 import { describeError, type ErrorCase, type ErrorOp } from "./errorCases";
 import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "./KeepFocus";
+import { DROP_IN } from "./interactiveMotion";
 import { SLIDE_IN } from "./listMotion";
 import ReportProblem from "./ReportProblem";
 import { ReportOutcomeSlot } from "./reportOutcomeSlot";
@@ -115,7 +116,7 @@ const clientSnapshot = () => true;
 const serverSnapshot = () => false;
 
 /** The box every toast shares: the Toast card's own look, sliding in. */
-const BOX = `rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog font-ggc pointer-events-auto flex items-start gap-3 border py-3.5 pr-2.5 pl-4 ${SLIDE_IN}`;
+const BOX = `rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog font-ggc pointer-events-auto flex items-start gap-3 border py-3.5 pr-2.5 pl-4 ${DROP_IN}`;
 
 /**
  * Held while the pointer or focus is inside; when neither is, the time left

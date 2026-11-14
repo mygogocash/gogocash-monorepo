@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export const DAILY_CHECKIN_COLLECTION = 'daily_checkins';
 
@@ -21,7 +21,7 @@ export type DailyCheckinDocument = HydratedDocument<DailyCheckin>;
   timestamps: { createdAt: true, updatedAt: false },
 })
 export class DailyCheckin {
-  @Prop({ type: Types.ObjectId, required: true, ref: 'User' })
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: true, ref: 'User' })
   user_id!: Types.ObjectId;
 
   /** Asia/Bangkok calendar day, `YYYY-MM-DD`, decided by the server clock. */

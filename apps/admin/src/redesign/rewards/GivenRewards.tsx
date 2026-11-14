@@ -73,6 +73,7 @@ import {
 } from "./givenRewardsModel";
 import { mayGiveReward, moneyText } from "./rewardsModel";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import FoldIn from "../ui/FoldIn";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -496,20 +497,22 @@ export default function GivenRewards({
         onMoreFilters={() => setMoreOpen((open) => !open)}
       />
       {moreOpen || status !== "given" ? (
-        <div role="group" aria-label="More filters">
-          <FormField
-            as="select"
-            label="Status"
-            id="given-rewards-status"
-            value={status}
-            options={GIVEN_REWARDS_STATUS_OPTIONS}
-            onChange={(event) => {
-              setMoreOpen(true);
-              setStatus(event.target.value as AdminV2RewardHistoryStatus);
-              setPage(1);
-            }}
-          />
-        </div>
+        <FoldIn>
+          <div role="group" aria-label="More filters">
+            <FormField
+              as="select"
+              label="Status"
+              id="given-rewards-status"
+              value={status}
+              options={GIVEN_REWARDS_STATUS_OPTIONS}
+              onChange={(event) => {
+                setMoreOpen(true);
+                setStatus(event.target.value as AdminV2RewardHistoryStatus);
+                setPage(1);
+              }}
+            />
+          </div>
+        </FoldIn>
       ) : null}
 
       {giversQ.isError ? (
