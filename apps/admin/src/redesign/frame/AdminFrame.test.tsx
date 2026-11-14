@@ -878,13 +878,13 @@ describe("admin frame > the rail", () => {
     );
     expect(classes("Members")).not.toContain("bg-ggc-accent-soft");
     expect(classes("Money")).not.toContain("bg-ggc-accent");
-    // A press scales on the micro utility. The indicator is this fill, so it
-    // changes colour and does not slide (#5709 M3).
+    // A press shrinks and springs back, the app's feel (owner, 14 Nov 2026).
+    // The indicator is this fill, so it changes colour and does not slide.
     expect(classes("Members")).toContain(
-      "motion-safe:not-disabled:active:scale-[0.98]",
+      "motion-safe:not-disabled:active:scale-[0.97]",
     );
     expect(classes("Members")).toContain("transition-ggc");
-    expect(classes("Members")).toContain("duration-ggc-micro");
+    expect(classes("Members")).toContain("duration-ggc-release");
     expect(classes("Money")).toContain("hover:bg-ggc-line");
   });
 
@@ -1086,7 +1086,7 @@ describe("admin frame > the phone dock (#5707)", () => {
       "bg-ggc-accent-soft",
     );
     expect(classesOf(current[0])).toContain(
-      "motion-safe:not-disabled:active:scale-[0.98]",
+      "motion-safe:not-disabled:active:scale-[0.97]",
     );
   });
 

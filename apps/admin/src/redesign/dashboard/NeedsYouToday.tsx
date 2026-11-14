@@ -1,5 +1,7 @@
 import { FrameIcon } from "../frame/frameIcons";
 import Button, { ButtonLink } from "../ui/Button";
+import FoldIn from "../ui/FoldIn";
+import { TURN } from "../ui/interactiveMotion";
 import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "../ui/KeepFocus";
 import StatusPill from "../ui/StatusPill";
 import { DashboardIcon, type DashboardIconName } from "./dashboardIcons";
@@ -180,7 +182,9 @@ export default function NeedsYouToday({
                 {head}
                 <span className="text-ggc-body text-ggc-accent flex items-center gap-0.5 font-medium">
                   {expanded ? "Hide" : "Show"}
-                  <span className={expanded ? "rotate-180" : ""}>
+                  <span
+                    className={`inline-flex ${TURN} ${expanded ? "rotate-180" : ""}`}
+                  >
                     <FrameIcon name="chevronDown" size={16} />
                   </span>
                 </span>
@@ -229,45 +233,47 @@ export default function NeedsYouToday({
         ) : null}
 
         {expanded ? (
-          <ul
-            id="dashboard-todo-list"
-            className="m-0 flex list-none flex-col p-0"
-          >
-            {tasks.map((task) => (
-              <li
-                key={task.key}
-                className="border-ggc-line flex flex-wrap items-center gap-x-4 gap-y-3 border-t py-3.5"
-              >
-                <span
-                  aria-hidden="true"
-                  className={`rounded-ggc-lg flex h-8 w-8 flex-[0_0_32px] items-center justify-center ${TILE[task.tone]}`}
+          <FoldIn>
+            <ul
+              id="dashboard-todo-list"
+              className="m-0 flex list-none flex-col p-0"
+            >
+              {tasks.map((task) => (
+                <li
+                  key={task.key}
+                  className="border-ggc-line flex flex-wrap items-center gap-x-4 gap-y-3 border-t py-3.5"
                 >
-                  <DashboardIcon name={ICON[task.key]} />
-                </span>
-                <span className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
-                  <span className="text-ggc-body text-ggc-ink font-bold">
-                    {task.title}
+                  <span
+                    aria-hidden="true"
+                    className={`rounded-ggc-lg flex h-8 w-8 flex-[0_0_32px] items-center justify-center ${TILE[task.tone]}`}
+                  >
+                    <DashboardIcon name={ICON[task.key]} />
                   </span>
-                  <span className="text-ggc-caption text-ggc-ink-faint tabular-nums">
-                    {task.detail}
+                  <span className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
+                    <span className="text-ggc-body text-ggc-ink font-bold">
+                      {task.title}
+                    </span>
+                    <span className="text-ggc-caption text-ggc-ink-faint tabular-nums">
+                      {task.detail}
+                    </span>
                   </span>
-                </span>
-                {task.amount ? (
-                  <span className="text-ggc-body text-ggc-ink font-bold whitespace-nowrap tabular-nums">
-                    {task.amount}
-                  </span>
-                ) : null}
-                <ButtonLink
-                  href={task.action.href}
-                  variant={task.action.primary ? "primary" : "secondary"}
-                  size="sm"
-                  aria-label={`${task.action.label}: ${task.title}`}
-                >
-                  {task.action.label}
-                </ButtonLink>
-              </li>
-            ))}
-          </ul>
+                  {task.amount ? (
+                    <span className="text-ggc-body text-ggc-ink font-bold whitespace-nowrap tabular-nums">
+                      {task.amount}
+                    </span>
+                  ) : null}
+                  <ButtonLink
+                    href={task.action.href}
+                    variant={task.action.primary ? "primary" : "secondary"}
+                    size="sm"
+                    aria-label={`${task.action.label}: ${task.title}`}
+                  >
+                    {task.action.label}
+                  </ButtonLink>
+                </li>
+              ))}
+            </ul>
+          </FoldIn>
         ) : null}
       </KeepFocus>
     </section>

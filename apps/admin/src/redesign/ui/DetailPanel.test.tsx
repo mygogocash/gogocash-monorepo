@@ -453,13 +453,13 @@ describe("DetailPanel motion (#5709 M2)", () => {
     fireEvent.click(button);
   }
 
-  it("given a panel opening > then it slides and fades in from its right edge with focus in it from the first frame, and its CSS slide is off so the two never fight", async () => {
+  it("given a panel opening > then it slides in from its right edge, no fade, like the app's sheet, with focus in it from the first frame, and its CSS slide is off so the two never fight", async () => {
     const opener = await renderInMotion();
     press(opener);
     const panel = screen.getByRole("dialog");
     expect(panel).toHaveFocus();
     expect(panel.style.transform).toBe("translateX(100%)");
-    expect(panel.style.opacity).toBe("0");
+    expect(panel.style.opacity).toBe("");
     const classes = panel.className.split(/\s+/);
     for (const css of [
       "starting:translate-x-full",
@@ -472,7 +472,6 @@ describe("DetailPanel motion (#5709 M2)", () => {
     await waitFor(
       () => {
         expect(panel.style.transform).toBe("none");
-        expect(panel.style.opacity).toBe("1");
       },
       { timeout: 5000 },
     );
@@ -511,11 +510,10 @@ describe("DetailPanel motion (#5709 M2)", () => {
     const panel = screen.getByRole("dialog");
     expect(panel).toHaveFocus();
     expect(panel.style.transform).toBe("translateX(100%)");
-    expect(panel.style.opacity).toBe("0");
+    expect(panel.style.opacity).toBe("");
     await waitFor(
       () => {
         expect(panel.style.transform).toBe("none");
-        expect(panel.style.opacity).toBe("1");
       },
       { timeout: 5000 },
     );

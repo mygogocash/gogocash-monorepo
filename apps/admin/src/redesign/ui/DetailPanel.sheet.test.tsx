@@ -727,7 +727,7 @@ describe("DetailPanel below 768px with the kit's motion (#5707 S10, #5709 M2)", 
 
   it.each([
     ["a phone", PHONE_WIDTH, "translateY(100%)", ""],
-    ["a window from 768px", 1024, "translateX(100%)", "0"],
+    ["a window from 768px", 1024, "translateX(100%)", ""],
   ])(
     "given %s > when a row opens the panel > then it rises as the sheet (or slides in from its right edge from 768px) with focus in it from the first frame, and rests in place",
     async (_name, width, from, fadeFrom) => {

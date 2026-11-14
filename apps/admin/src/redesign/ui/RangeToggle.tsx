@@ -12,7 +12,8 @@ import {
 
 import Button from "./Button";
 import FormField from "./FormField";
-import { TOGGLE } from "./interactiveMotion";
+import Glide, { useGlideMemory } from "./Glide";
+import { PRESS } from "./interactiveMotion";
 
 /** Filed claims (Page 5). */
 export const FILED_RANGES = ["7D", "30D", "90D", "All"] as const;
@@ -208,6 +209,7 @@ export default function RangeToggle<T extends string>({
   custom,
 }: Props<T>) {
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const glide = useGlideMemory();
   const [customOpen, setCustomOpen] = useState(false);
   // A custom range in use leaves every window unpicked.
   const selectedIndex = custom?.value ? -1 : options.indexOf(value);
@@ -238,6 +240,7 @@ export default function RangeToggle<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
+      data-ggc-glide-group=""
       onKeyDown={onKeyDown}
       className="rounded-ggc-md border-ggc-line bg-ggc-subtle inline-flex max-w-full flex-wrap gap-0.5 border p-0.5"
     >
@@ -257,13 +260,21 @@ export default function RangeToggle<T extends string>({
             // control-ok: our guide's segmented control, 30px options in a
             // 2px track with a 1px border, 36px overall (22 Oct 2026). A
             // wrapped row adds 32px; an option never breaks its words.
-            className={`rounded-ggc-sm font-ggc text-ggc-body h-[30px] min-w-11 border-0 px-2.5 whitespace-nowrap ${TOGGLE} ${
+            className={`rounded-ggc-sm font-ggc text-ggc-body relative h-[30px] min-w-11 border-0 bg-transparent px-2.5 whitespace-nowrap ${PRESS} ${
               selected
-                ? "bg-ggc-surface text-ggc-ink shadow-ggc-selected font-bold"
-                : "text-ggc-ink-muted hover:text-ggc-ink bg-transparent font-medium"
+                ? "text-ggc-ink font-bold"
+                : "text-ggc-ink-muted hover:text-ggc-ink font-medium"
             } ${FOCUS}`}
           >
-            {option}
+            {/* The picked option's surface glides to the next pick, like the
+                customer app's bottom menu (owner, 14 Nov 2026). */}
+            {selected ? (
+              <Glide
+                memory={glide}
+                className="rounded-ggc-sm bg-ggc-surface shadow-ggc-selected inset-0"
+              />
+            ) : null}
+            <span className="relative">{option}</span>
           </button>
         );
       })}

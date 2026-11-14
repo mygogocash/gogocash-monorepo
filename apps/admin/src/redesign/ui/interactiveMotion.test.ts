@@ -13,29 +13,33 @@ import {
   ROW_GROUP,
   ROW_HOVER,
   ROW_HOVER_PIN,
-  TOGGLE,
+  TURN,
 } from "./interactiveMotion";
 
-const RECIPES = [PRESS, TOGGLE, ROW_COLOR, ROW_HOVER, ROW_HOVER_PIN, ROW_GROUP];
+const RECIPES = [PRESS, TURN, ROW_COLOR, ROW_HOVER, ROW_HOVER_PIN, ROW_GROUP];
 
 /** A class that would animate a layout property, or a raw duration or curve. */
 const LAYOUT_OR_RAW =
   /(?:^|[\s:])(?:transition-(?:all|width|height|spacing)|duration-(?!ggc-)|ease-(?!ggc-)|animate-(?:width|height)|(?:top|left|right|bottom|inset|m[trblxy]?|p[trblxy]?|w|h)-)/;
 
 describe("interactive motion recipes (#5709 M3)", () => {
-  it("a press is the micro utility and a 98% scale that reduced motion and a disabled control never take", () => {
+  // Owner's pick of 14 Nov 2026, "Like the app": the press shrinks to 97% the
+  // instant it is touched (duration-press, ease-glide) and springs back on the
+  // app's press spring (duration-release, ease-settle).
+  it("a press shrinks to 97% at once and springs back, and reduced motion and a disabled control never scale", () => {
     expect(PRESS).toBe(
-      "transition-ggc duration-ggc-micro motion-safe:not-disabled:active:scale-[0.98]",
+      "transition-ggc duration-ggc-release ease-ggc-settle motion-safe:not-disabled:active:scale-[0.97] active:duration-ggc-press active:ease-ggc-glide",
     );
     const scale = PRESS.split(/\s+/).filter((token) => token.includes("scale"));
-    expect(scale).toEqual(["motion-safe:not-disabled:active:scale-[0.98]"]);
+    expect(scale).toEqual(["motion-safe:not-disabled:active:scale-[0.97]"]);
   });
 
-  it("a toggle is the small spring plus that same press, and its shadow is not on the list", () => {
-    expect(TOGGLE).toBe(
-      "transition-ggc duration-ggc-small ease-ggc-spring motion-safe:not-disabled:active:scale-[0.98]",
-    );
-    expect(TOGGLE).not.toContain("shadow");
+  it("a press never lists a shadow, so a toggle's selected shadow snaps while its highlight glides", () => {
+    expect(PRESS).not.toContain("shadow");
+  });
+
+  it("a fold's arrow turns on duration-medium and ease-glide, the app's accordion arrow", () => {
+    expect(TURN).toBe("transition-ggc duration-ggc-medium ease-ggc-glide");
   });
 
   it("a row eases colour only: hover is subtle, a pin listens to group/row, and a row does not scale", () => {

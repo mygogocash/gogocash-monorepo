@@ -4,6 +4,7 @@ import { spring, type Transition, type Variant } from "motion/react";
 import { describe, expect, it } from "vitest";
 
 import {
+  APP_SPRING,
   DURATION_MS,
   EASING,
   KIT_SPRING,
@@ -44,8 +45,12 @@ const cssVar = (name: string) => {
   return m[1].trim();
 };
 /** One spelling: single spaces, `0.10` as `0.1`. */
+// Prettier may wrap a long curve over several lines in globals.css.
 const norm = (value: string) =>
-  value.replace(/\s+/g, " ").replace(/\d*\.\d+/g, (n) => String(Number(n)));
+  value
+    .replace(/\s+/g, " ")
+    .replace(/\( | \)/g, (m) => m.trim())
+    .replace(/\d*\.\d+/g, (n) => String(Number(n)));
 
 const KINDS: SurfaceKind[] = [
   "panel",
@@ -155,13 +160,16 @@ describe("the kit spring", () => {
 });
 
 describe("what each surface does", () => {
-  const ENTER = cubicBezier(EASING.enter);
   const EXIT = cubicBezier(EASING.exit);
 
   it.each([
-    ["panel", { x: "100%", opacity: 0 }, { x: 0, opacity: 1 }],
+    ["panel", { x: "100%" }, { x: 0 }],
     ["scrim", { opacity: 0 }, { opacity: 1 }],
-    ["dialog", { scale: 0.98 }, { scale: 1 }],
+    [
+      "dialog",
+      { scale: 0.96, opacity: 0, y: "6%" },
+      { scale: 1, opacity: 1, y: 0 },
+    ],
     ["sheet-up", { y: "100%" }, { y: 0 }],
     ["sheet-side", { x: "-100%" }, { x: 0 }],
   ] as const)(
@@ -173,20 +181,53 @@ describe("what each surface does", () => {
     },
   );
 
-  it.each(["panel", "scrim", "sheet-up", "sheet-side"] as const)(
-    "given the %s arriving > then duration-medium on ease-enter",
+  // Owner's pick of 14 Nov 2026, "Like the app": the customer app's own feel.
+  it.each(["panel", "sheet-up", "sheet-side"] as const)(
+    "given the %s arriving > then it glides in on the app's sheet spring",
     (kind) => {
-      expect(transitionOf(surfaceMotion(kind, false).shown)).toEqual({
-        duration: DURATION_MS.medium / 1000,
-        ease: ENTER,
-      });
+      expect(transitionOf(surfaceMotion(kind, false).shown)).toEqual(
+        APP_SPRING.sheet,
+      );
     },
   );
 
-  it("given a dialog arriving > then its scale rides the kit spring, while the scrim fades it in", () => {
+  it("given the scrim arriving > then it dims on duration-glide and ease-glide", () => {
+    expect(transitionOf(surfaceMotion("scrim", false).shown)).toEqual({
+      duration: DURATION_MS.glide / 1000,
+      ease: cubicBezier(EASING.glide),
+    });
+  });
+
+  it("given a dialog arriving > then it rises gently from 96% on the app's gentle spring", () => {
     expect(transitionOf(surfaceMotion("dialog", false).shown)).toEqual(
-      KIT_SPRING,
+      APP_SPRING.gentle,
     );
+  });
+
+  it("given the app's springs > then they are the customer app's own numbers (apps/app/src/theme/motion.ts)", () => {
+    const appMotion = readFileSync(
+      resolve(repoRoot, "apps/app/src/theme/motion.ts"),
+      "utf8",
+    );
+    for (const name of ["sheet", "gentle"] as const) {
+      const m = new RegExp(
+        `\\b${name}: \\{ damping: (\\d+), stiffness: (\\d+), mass: ([\\d.]+) \\}`,
+      ).exec(appMotion);
+      expect(m, name).not.toBeNull();
+      expect(APP_SPRING[name]).toEqual({
+        type: "spring",
+        damping: Number(m![1]),
+        stiffness: Number(m![2]),
+        mass: Number(m![3]),
+      });
+    }
+  });
+
+  it("given the app's timings > then the press, glide and fold tokens are the app's numbers", () => {
+    expect(DURATION_MS.press).toBe(90);
+    expect(DURATION_MS.glide).toBe(220);
+    expect(DURATION_MS.fold).toBe(300);
+    expect(norm(EASING.glide)).toBe(norm("cubic-bezier(0.16, 1, 0.3, 1)"));
   });
 
   it.each(KINDS)(
