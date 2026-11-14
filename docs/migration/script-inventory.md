@@ -14,8 +14,8 @@ the founder confirms the retire list first.
 | --- | --- |
 | Code files scanned in `apps/api/scripts` | 163 |
 | Code files scanned in `scripts` | 179 |
-| Files that name MongoDB | 177 (153 in `apps/api/scripts`, 24 in `scripts`) |
-| Keep and port | 168 (52 read only, 116 that write) |
+| Files that name MongoDB | 176 (152 in `apps/api/scripts`, 24 in `scripts`) |
+| Keep and port | 167 (51 read only, 116 that write) |
 | Retire (proposed) | 6 |
 | Ask | 3 |
 
@@ -36,7 +36,10 @@ ask rows are not in this estimate.
 - **Ask:** nothing names it, and its name does not say.
 - A test follows the script it tests.
 - "Writes" means the script, or code it imports, calls a database write
-  method.
+  method. For 49 of the 116 kept scripts that write, the write method is only in
+  imported code. Some of those only read: a count tool that imports a whole
+  service is marked. So the number that write is an upper bound, and so is
+  the high end of the estimate.
 - A script is listed when its code, comments left out, uses the driver or
   its tools or boots the API. Code it imports counts: other scripts to any
   depth, and one step into the API source. A shell or Python script is
@@ -110,7 +113,6 @@ ask rows are not in this estimate.
 | `apps/api/scripts/count-mixed-object-id-collections.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/count-mixed-object-id-strings.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/count-sign-in-field-non-strings.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/generate-api-route-inventory.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/generate-legacy-reward-evidence.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/ingest-impact-active-offers.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/inventory-stored-media.ts` | keep-and-port | no | Named by: package script. |

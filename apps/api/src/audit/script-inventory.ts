@@ -38,8 +38,13 @@ export type ScriptVerdict = 'keep-and-port' | 'retire' | 'ask';
 export type ScriptRow = {
   /** Path from the repo root. */
   file: string;
-  /** True when the file calls a write method or takes an `--apply` flag. */
+  /** True when the script, or code it imports, calls a database write method. */
   writes: boolean;
+  /**
+   * True when the write method is only in code the script imports. Such a
+   * script may still only read: a count tool that imports a whole service.
+   */
+  writesOnlyThroughImports: boolean;
   /** What in the repo names this script, by kind. */
   callers: string[];
   verdict: ScriptVerdict;
@@ -55,6 +60,7 @@ export type ScriptInventory = {
     keepAndPort: number;
     keepAndPortReadOnly: number;
     keepAndPortWriting: number;
+    keepAndPortWritingOnlyThroughImports: number;
     retire: number;
     ask: number;
   };
@@ -77,6 +83,14 @@ const NAMES_MONGO =
 
 /** A script that boots the API reaches the database through it. */
 const BOOTS_API = /NestFactory|createApplicationContext/;
+
+/**
+ * Listed by the rules, but never connected: the route inventory boots the app
+ * in snapshot mode, which opens no database connection.
+ */
+const NOT_A_DATABASE_SCRIPT = new Set([
+  'apps/api/scripts/generate-api-route-inventory.ts',
+]);
 
 /** The file itself calls a database write method. File output does not count. */
 const WRITES =
@@ -253,7 +267,9 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
     trackedFiles(repoRoot, [dir]).filter((f) => CODE_FILE.test(f)),
   );
   // This scan's own generator is not a database script.
-  const all = perDir.flat().filter((f) => !isOwnFile(f));
+  const all = perDir
+    .flat()
+    .filter((f) => !isOwnFile(f) && !NOT_A_DATABASE_SCRIPT.has(f));
   const sources = callerSources(repoRoot, all);
 
   const reached = new Map(all.map((f) => [f, reachableCode(repoRoot, f)]));
@@ -293,6 +309,9 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
     rows.set(file, {
       file,
       writes: (reached.get(file) ?? []).some((code) => WRITES.test(code)),
+      writesOnlyThroughImports:
+        !WRITES.test(reached.get(file)?.[0] ?? '') &&
+        (reached.get(file) ?? []).some((code) => WRITES.test(code)),
       callers,
       verdict,
       reason,
@@ -305,6 +324,7 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
     rows.set(file, {
       file,
       writes: false,
+      writesOnlyThroughImports: false,
       callers: [],
       verdict: subject.verdict,
       reason: `A test: it follows ${path.basename(subject.file)}.`,
@@ -323,6 +343,9 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
       keepAndPort: kept.length,
       keepAndPortReadOnly: kept.filter((r) => !r.writes).length,
       keepAndPortWriting: kept.filter((r) => r.writes).length,
+      keepAndPortWritingOnlyThroughImports: kept.filter(
+        (r) => r.writesOnlyThroughImports,
+      ).length,
       retire: list.filter((r) => r.verdict === 'retire').length,
       ask: list.filter((r) => r.verdict === 'ask').length,
     },
@@ -390,7 +413,10 @@ export function renderScriptInventoryMarkdown(
     '- **Ask:** nothing names it, and its name does not say.',
     '- A test follows the script it tests.',
     '- "Writes" means the script, or code it imports, calls a database write',
-    '  method.',
+    `  method. For ${counts.keepAndPortWritingOnlyThroughImports} of the ${counts.keepAndPortWriting} kept scripts that write, the write method is only in`,
+    '  imported code. Some of those only read: a count tool that imports a whole',
+    '  service is marked. So the number that write is an upper bound, and so is',
+    '  the high end of the estimate.',
     '- A script is listed when its code, comments left out, uses the driver or',
     '  its tools or boots the API. Code it imports counts: other scripts to any',
     '  depth, and one step into the API source. A shell or Python script is',
