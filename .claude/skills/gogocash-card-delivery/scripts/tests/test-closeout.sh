@@ -69,6 +69,9 @@ reset() { # reset [jq edits for pr.json] ; fresh state for one case
 edit() { jq "$2" "$T/state/$1" > "$T/state/x.tmp" && mv "$T/state/x.tmp" "$T/state/$1"; }
 run() { "$RUNSH" "$CO" "$@" > "$T/out" 2>&1; echo $?; }
 SH=${H:0:12}
+# tk <n>: ticket <n> as close-guard.sh reads it (issue-<n>.json in the stub): open, no labels, and its
+# newest person comment says nothing is owed, so it passes. A case adds what holds it (#5494).
+tk() { jq -n --argjson n "$1" '{number: $n, state: "OPEN", labels: [], comments: [{author: {login: "KunanonJ"}, createdAt: "2026-11-01T09:00:00Z", body: "- Not done / needs a human: nothing"}]}' > "$T/state/issue-$1.json"; }
 
 # --- usage and argument guards (H1, H2, M2)
 reset; expect "no reviewed head -> usage" 2 "$(run 5313 4365 "$T/note.md")"
@@ -284,11 +287,11 @@ for msg in "Fixes #4365" "closes: #4365" "Resolved mygogocash/gogocash-monorepo#
 done
 reset; edit pr.json ".closingIssuesReferences = [$CLOSES_REF]"
 expect "Development link only (no keyword in the text) -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "closes #4365 when it merges" '!pr ready' '!pr merge'
-reset; edit pr.json '.closingIssuesReferences = [{number: 4365, url: "https://github.com/other/repo/issues/4365"}, {number: 43650, url: "https://github.com/mygogocash/gogocash-monorepo/issues/43650"}]'
+reset; tk 43650; edit pr.json '.closingIssuesReferences = [{number: 4365, url: "https://github.com/other/repo/issues/4365"}, {number: 43650, url: "https://github.com/mygogocash/gogocash-monorepo/issues/43650"}]'
 expect "closes other/repo#N and #N0 only -> merged" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE' '!issue reopen'
 reset; edit pr.json '.title = "fix(x): resolves #4365 (#4365)"'
 expect "title 'resolves #N' -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "closes #4365 when it merges" '!pr ready' '!pr merge'
-reset; edit pr.json '.body = "Part of #4365. Fixes #43650, Prefixes #4365, see #4365." | .commits += [{messageHeadline: "fix(x): thing (#4365)", messageBody: "Closes other/repo#4365\nFixes https://github.com/mygogocash/gogocash-monorepo/issues/43650\nPart of #4365"}]'
+reset; tk 43650; edit pr.json '.body = "Part of #4365. Fixes #43650, Prefixes #4365, see #4365." | .commits += [{messageHeadline: "fix(x): thing (#4365)", messageBody: "Closes other/repo#4365\nFixes https://github.com/mygogocash/gogocash-monorepo/issues/43650\nPart of #4365"}]'
 expect "no closing keyword naming #N -> merged" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE' 'left open' '!issue reopen'
 reset; echo fail > "$T/state/refs"
 expect "closing references unreadable -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" 'cannot read PR 5313 closing' '!pr ready' '!pr merge'
@@ -310,6 +313,53 @@ for l in p0 cashback ledger P0; do
   reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"; edit issue.json ".labels += [{name: \"$l\"}]"
   expect "--close-card, 'Closes #N', label $l -> refused before ready" 5 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" \
     "labelled $l: the founder closes P0 and money tickets" '!pr ready' '!pr merge' '!CLOSEOUT DONE'
+done
+# --- #5494: the merge may not close ANY ticket close-guard.sh holds, whichever card the PR cites. #6249
+# cited its own card with "Part of" and said "closed #5923" in its body, so GitHub closed #5923 on
+# merge. Every ticket but the card that the merge would close (a closing word in the title, body or a
+# commit message, or a Development link) goes through close-guard.sh before the PR is marked ready.
+REF5923="{number: 5923, url: \"https://github.com/mygogocash/gogocash-monorepo/issues/5923\"}"
+HELD="HOLD  #5923 (OPEN): label awaiting-founder-proof"
+held() { reset; tk 5923; edit issue-5923.json '.labels += [{name: "awaiting-founder-proof"}]'; }
+held; edit pr.json '.body = "Part of #4365\n\nclosed #5923"'
+expect "Part of #4365, closed #5923 (awaiting-founder-proof) -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "$HELD" "'Part of #N'" '!pr ready' '!pr merge' '!issue comment' '!CLOSEOUT DONE'
+held; edit pr.json ".closingIssuesReferences = [$REF5923]"
+expect "Development link alone to a held ticket -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "$HELD" '!pr ready' '!pr merge'
+held; edit pr.json '.title = "fix(x): fixes #5923"'
+expect "title 'fixes #N' on a held ticket -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "$HELD" '!pr ready' '!pr merge'
+for msg in "Fixes #5923" "closes: #5923" "Resolved mygogocash/gogocash-monorepo#5923" "fix https://github.com/mygogocash/gogocash-monorepo/issues/5923."; do
+  held; edit pr.json ".commits += [{messageHeadline: \"chore: y\", messageBody: \"$msg\"}]"
+  expect "a commit says '$msg' on a held ticket -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "$HELD" '!pr ready' '!pr merge'
+done
+for l in p0 cashback ledger P0 Ledger; do
+  reset; tk 5923; edit issue-5923.json ".labels += [{name: \"$l\"}]"; edit pr.json '.body = "Part of #4365\nFixes #5923"'
+  expect "Fixes a ticket labelled $l -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "HOLD  #5923 (OPEN): label $l: the founder closes P0 and money tickets" '!pr ready' '!pr merge'
+done
+reset; tk 5923; echo fail > "$T/state/issueread-5923"; edit pr.json '.body = "Part of #4365\nFixes #5923"'
+expect "Fixes a ticket that cannot be read -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "ERROR #5923: cannot read the issue" '!pr ready' '!pr merge'
+reset; tk 5923; tk 5924; tk 5925
+edit issue-5923.json '.labels += [{name: "awaiting-founder-proof"}]'; edit issue-5925.json '.labels += [{name: "p0"}]'
+edit pr.json ".title = \"fix(x): fixes #5923\" | .body = \"Part of #4365\nResolves #5924\nFixes #5925, closes #5923\" | .closingIssuesReferences = [$REF5923]"
+expect "three tickets named, two held -> both listed, the passing one is not" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "$HELD" "HOLD  #5925 (OPEN): label p0" '!#5924' '!pr ready' '!pr merge'
+[ "$(grep -c 'issue view 5923 ' "$T/state/calls.log")" = 1 ] && ok "  ...a ticket named three ways is read once" || bad "  ...ticket 5923 was read $(grep -c 'issue view 5923 ' "$T/state/calls.log") times"
+held; edit pr.json ".body = \"Closes #4365\nCloses #5923\" | .closingIssuesReferences = [$CLOSES_REF]"
+expect "--close-card finishes the card, the PR also closes a held ticket -> refused" 5 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" "$HELD" '!pr ready' '!pr merge'
+# closes_held reads the PR itself: a read that works for closes_card and fails the second time is refused.
+mv "$T/bin/gh" "$T/bin/gh.stub"
+printf '%s\n' '#!/usr/bin/env bash' 'case " $* " in *"$RD"*) n=$(cat "$STUB_STATE/n" 2>/dev/null || echo 0); echo $((n + 1)) > "$STUB_STATE/n"; [ "$n" = 0 ] || { echo "HTTP 502" >&2; exit 1; };; esac' 'exec "$(dirname "$0")/gh.stub" "$@"' > "$T/bin/gh"
+chmod +x "$T/bin/gh"
+for RD in closingIssuesReferences title,body,commits; do
+  reset; export RD
+  expect "PR read '$RD' fails the second time -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" 'cannot read PR 5313 closing' '!pr ready' '!pr merge'
+done
+unset RD; mv "$T/bin/gh.stub" "$T/bin/gh"
+# These still merge: a ticket that passes close-guard.sh (read, so the check is not vacuous), and a ticket
+# that is only mentioned, or named by another repo, or by a keyword inside a longer word.
+reset; tk 5923; edit pr.json '.body = "Part of #4365\nFixes #5923"'
+expect "Fixes a ticket whose newest comment says nothing is owed -> merged" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'issue view 5923' 'pr merge 5313' 'CLOSEOUT DONE'
+for body in "Part of #4365. Part of #5923, see #5923 and mygogocash/gogocash-monorepo#5923" "Part of #4365. Prefixes #5923" "Part of #4365. Fixes other/repo#5923"; do
+  held; edit pr.json ".body = \"$body\" | .closingIssuesReferences = [{number: 5923, url: \"https://github.com/other/repo/issues/5923\"}]"
+  expect "no closing word names the held ticket ($body) -> merged, never read" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE' '!issue view 5923'
 done
 # The backstop: the merge closed the card although nothing showed it beforehand (a Development
 # link added meanwhile, say). A card that must stay open is reopened, and the run says FAILED.
