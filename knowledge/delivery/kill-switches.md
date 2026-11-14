@@ -348,6 +348,20 @@ Confirm ownership from the boot log line:
 scheduler-ownership legacy_crons=.. quest_v2=.. withdrawals=.. withdrawal_requests=.. withdrawal_settlements=..
 ```
 
+Each of those money switches (`legacy_crons`, `quest_v2`, `telegram`, `withdrawals`,
+`withdrawal_requests`, `withdrawal_settlements`) prints the state its gate resolves
+and adds `(invalid)` when its variable is set to anything but `true` or `false`
+(an empty value too). So `CRON_ENABLED=0` shows `legacy_crons=on(invalid)`: the jobs
+still run, because only the literal `false` stops them. The last key, `unset=`, lists
+the variable names of those six that are absent (`none` when all are set), never a
+value. The read-only script of #6348 uses the same words (`unset`, `true`, `false`,
+other), so a boot line and the script can be compared. For example, an empty
+environment ends with:
+
+```
+... reward_schedule=off unset=CRON_ENABLED,QUEST_TASK_V2_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED
+```
+
 The same line ends with `paid_only_withdraw_from=`: the paid-only cut-over
 (#3107) as the API read `PAID_ONLY_WITHDRAW_FROM`, in UTC when on (for example
 `2026-11-09T17:00:00.000Z` for `2026-11-10T00:00:00+07:00`), `off` when unset or

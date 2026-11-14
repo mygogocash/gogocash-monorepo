@@ -14,7 +14,7 @@ function field(env: NodeJS.ProcessEnv, key: string): string | undefined {
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=dry purchase_payout_repair=off paid_only_withdraw_from=off bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=dry purchase_payout_repair=off paid_only_withdraw_from=off bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off unset=CRON_ENABLED,QUEST_TASK_V2_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED',
     );
   });
 
@@ -29,7 +29,7 @@ describe('describeSchedulerOwnership', () => {
         PAID_ONLY_WITHDRAW_FROM: '2026-11-10T00:00:00+07:00',
       }),
     ).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply paid_only_withdraw_from=2026-11-09T17:00:00.000Z bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off',
+      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply paid_only_withdraw_from=2026-11-09T17:00:00.000Z bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off unset=CRON_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED',
     );
   });
 
@@ -498,6 +498,199 @@ describe('describeSchedulerOwnership', () => {
       PURCHASE_PAYOUT_REPAIR: 'raw-repair-value',
     });
     expect(line).not.toMatch(/raw-/);
+  });
+
+  describe('the six money switches show unset and unknown values (#6356)', () => {
+    // Each row: the key on the line, the variable behind it, and the state the
+    // gate resolves for an unset variable, for `true` and for `false`. The
+    // words match the read-only production script of #6348: a switch is
+    // unset (absent), `true`, `false`, or anything else (here: invalid).
+    // Four gates are exact-match (`false` only turns them off), so a value
+    // such as `FALSE` or `0` leaves them as they were and must say so.
+    const exactSwitches: ReadonlyArray<{
+      key: string;
+      name: string;
+      unset: string;
+      on: string;
+      off: string;
+      // The other variables the line needs so `on` is reachable.
+      base?: NodeJS.ProcessEnv;
+    }> = [
+      {
+        key: 'legacy_crons',
+        name: 'CRON_ENABLED',
+        unset: 'on',
+        on: 'on',
+        off: 'off',
+      },
+      {
+        key: 'withdrawals',
+        name: 'WITHDRAWALS_ENABLED',
+        unset: 'on',
+        on: 'on',
+        off: 'off',
+      },
+      {
+        key: 'withdrawal_requests',
+        name: 'WITHDRAWAL_REQUESTS_ENABLED',
+        unset: 'on',
+        on: 'on',
+        off: 'off',
+      },
+      {
+        key: 'withdrawal_settlements',
+        name: 'WITHDRAWAL_SETTLEMENTS_ENABLED',
+        unset: 'on',
+        on: 'on',
+        off: 'off',
+      },
+      {
+        key: 'telegram',
+        name: 'TELEGRAM_POLLER_ENABLED',
+        unset: 'on',
+        on: 'on',
+        off: 'off',
+        base: { TELEGRAM_BOT_TOKEN: '12345:real-token' },
+      },
+    ];
+
+    describe.each(exactSwitches)('$key ($name)', (sw) => {
+      const env = (value?: string): NodeJS.ProcessEnv =>
+        value === undefined ? { ...sw.base } : { ...sw.base, [sw.name]: value };
+
+      it('given unset > then the state carries no suffix and the name is listed under unset=', () => {
+        expect(field(env(), sw.key)).toBe(sw.unset);
+        expect(field(env(), 'unset')?.split(',')).toContain(sw.name);
+      });
+
+      it('given true > then on, and the name is not listed under unset=', () => {
+        expect(field(env('true'), sw.key)).toBe(sw.on);
+        expect(field(env('true'), 'unset')?.split(',')).not.toContain(sw.name);
+      });
+
+      it('given false > then off, and the name is not listed under unset=', () => {
+        expect(field(env('false'), sw.key)).toBe(sw.off);
+        expect(field(env('false'), 'unset')?.split(',')).not.toContain(sw.name);
+      });
+
+      it.each(['0', 'off', 'no', 'FALSE', 'True', ' false', '', ' '])(
+        'given the unknown value %j > then on(invalid), because only the literal false turns it off, and it is not listed under unset=',
+        (value) => {
+          expect(field(env(value), sw.key)).toBe('on(invalid)');
+          expect(field(env(value), 'unset')?.split(',')).not.toContain(sw.name);
+        },
+      );
+    });
+
+    describe('quest_v2 (QUEST_TASK_V2_ENABLED)', () => {
+      it('given unset > then off with no suffix, and the name is listed under unset=', () => {
+        expect(field({}, 'quest_v2')).toBe('off');
+        expect(field({}, 'unset')?.split(',')).toContain(
+          'QUEST_TASK_V2_ENABLED',
+        );
+      });
+
+      it.each(['true', ' TRUE '])(
+        'given %j > then on, because the gate ignores case and padding',
+        (value) => {
+          const env = { QUEST_TASK_V2_ENABLED: value };
+          expect(field(env, 'quest_v2')).toBe('on');
+          expect(field(env, 'unset')?.split(',')).not.toContain(
+            'QUEST_TASK_V2_ENABLED',
+          );
+        },
+      );
+
+      it.each(['false', ' False '])(
+        'given %j > then off with no suffix',
+        (value) => {
+          expect(field({ QUEST_TASK_V2_ENABLED: value }, 'quest_v2')).toBe(
+            'off',
+          );
+        },
+      );
+
+      it.each(['1', 'yes', 'on', '', ' '])(
+        'given the unknown value %j > then off(invalid), and it is not listed under unset=',
+        (value) => {
+          const env = { QUEST_TASK_V2_ENABLED: value };
+          expect(field(env, 'quest_v2')).toBe('off(invalid)');
+          expect(field(env, 'unset')?.split(',')).not.toContain(
+            'QUEST_TASK_V2_ENABLED',
+          );
+        },
+      );
+    });
+
+    it('given CRON_ENABLED=0 > then the line shows on(invalid), not a plain on that hides the attempt to stop the jobs', () => {
+      expect(field({ CRON_ENABLED: '0' }, 'legacy_crons')).toBe('on(invalid)');
+    });
+
+    it('given WITHDRAWALS_ENABLED=false and an unknown request value > then the master brake still reads off and the request key says invalid', () => {
+      const env = {
+        WITHDRAWALS_ENABLED: 'false',
+        WITHDRAWAL_REQUESTS_ENABLED: '0',
+      };
+      expect(field(env, 'withdrawals')).toBe('off');
+      expect(field(env, 'withdrawal_requests')).toBe('off(invalid)');
+    });
+
+    it('given every switch set > then unset= reads none', () => {
+      expect(
+        field(
+          {
+            CRON_ENABLED: 'true',
+            QUEST_TASK_V2_ENABLED: 'true',
+            TELEGRAM_POLLER_ENABLED: 'true',
+            WITHDRAWALS_ENABLED: 'true',
+            WITHDRAWAL_REQUESTS_ENABLED: 'true',
+            WITHDRAWAL_SETTLEMENTS_ENABLED: 'true',
+          },
+          'unset',
+        ),
+      ).toBe('none');
+    });
+
+    it('then unset= is the last key and every earlier key keeps its place and its state word', () => {
+      const keys = (line: string) =>
+        line
+          .split(' ')
+          .slice(1)
+          .map((part) => part.split('=')[0]);
+      const state = (line: string) =>
+        line
+          .split(' ')
+          .slice(1)
+          .map((part) => part.split('=')[1].replace(/\(invalid\)$/, ''));
+      const plain = describeSchedulerOwnership({});
+      const odd = describeSchedulerOwnership({
+        CRON_ENABLED: '0',
+        WITHDRAWALS_ENABLED: 'off',
+        WITHDRAWAL_REQUESTS_ENABLED: 'x',
+        WITHDRAWAL_SETTLEMENTS_ENABLED: 'x',
+        TELEGRAM_POLLER_ENABLED: 'x',
+        QUEST_TASK_V2_ENABLED: 'x',
+      });
+      expect(keys(plain)[keys(plain).length - 1]).toBe('unset');
+      expect(keys(odd)).toEqual(keys(plain));
+      expect(state(odd).slice(0, -1)).toEqual(state(plain).slice(0, -1));
+    });
+
+    it('never echoes a raw value of a money switch, only the state, (invalid) and the variable names', () => {
+      const line = describeSchedulerOwnership({
+        CRON_ENABLED: 'raw-cron-value',
+        QUEST_TASK_V2_ENABLED: 'raw-quest-value',
+        TELEGRAM_BOT_TOKEN: '12345:raw-token-value',
+        TELEGRAM_POLLER_ENABLED: 'raw-poller-value',
+        WITHDRAWALS_ENABLED: 'raw-master-value',
+        WITHDRAWAL_REQUESTS_ENABLED: 'raw-requests-value',
+        WITHDRAWAL_SETTLEMENTS_ENABLED: 'raw-settle-value',
+      });
+      expect(line).not.toMatch(/raw-/);
+      expect(line).toContain('legacy_crons=on(invalid) ');
+      expect(line).toContain('telegram=on(invalid) ');
+      expect(line).toContain('unset=none');
+    });
   });
 
   describe('BOT_FX_ENABLED and BOT_FX_API_KEY (#3097)', () => {
