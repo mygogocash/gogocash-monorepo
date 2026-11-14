@@ -1,4 +1,12 @@
-import { readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   OUTBOUND_CALLS_MARKDOWN_PATH,
@@ -7,8 +15,10 @@ import {
   REPEAT_GUARD_OPENINGS,
   renderOutboundCallsMarkdown,
   scanOutboundCalls,
+  REACH_DISMISSED,
   scanOutboundCallsInTransactions,
 } from './outbound-call-inventory';
+import { scanOutboundReachInTransactions } from './outbound-call-reach';
 
 /**
  * Drift guard (#6345): every outbound call of the API has a row that says
@@ -31,6 +41,7 @@ const HOW_TO_FIX =
 
 describe('outbound call inventory', () => {
   const found = scanOutboundCalls();
+  const reach = scanOutboundReachInTransactions();
 
   it('every file that makes an outbound call has a row', () => {
     expect({
@@ -65,7 +76,7 @@ describe('outbound call inventory', () => {
     expect(found['withdraw/withdraw.service.ts']?.chain).toBeGreaterThan(0);
     expect(OUTBOUND_CALL_TABLE['withdraw/withdraw.service.ts']).toMatchObject({
       kind: 'chain write',
-      inTransaction: false,
+      inTransaction: true,
     });
     expect(
       OUTBOUND_CALL_TABLE['withdraw/withdraw.service.ts'].repeatGuard,
@@ -104,18 +115,146 @@ describe('outbound call inventory', () => {
 
   it('the committed document is built from the table', () => {
     expect(readFileSync(OUTBOUND_CALLS_MARKDOWN_PATH, 'utf8')).toBe(
-      renderOutboundCallsMarkdown(),
+      renderOutboundCallsMarkdown(reach),
     );
   });
 
-  // The column is not taken on trust: a call written inside a transaction
-  // callback must be marked, and a row may not claim it without one.
-  it('the in-transaction column matches what the code shows', () => {
+  // The column is not taken on trust. Every file the scans show a call in,
+  // inside a transaction or reached from one, must be marked, and every path
+  // must be marked or dismissed with a reason.
+  it('marks every file a transaction can reach an outbound call in', () => {
     const marked = Object.entries(OUTBOUND_CALL_TABLE)
       .filter(([, row]) => row.inTransaction)
-      .map(([file]) => file)
-      .sort();
-    expect(marked).toEqual(scanOutboundCallsInTransactions().sort());
+      .map(([file]) => file);
+    const reached = reach
+      .filter(
+        (path) =>
+          !REACH_DISMISSED[
+            `${path.transactionFile}|${path.enclosing}|${path.outboundFile}`
+          ],
+      )
+      .map((path) => path.outboundFile);
+    const shown = [
+      ...new Set([...reached, ...scanOutboundCallsInTransactions()]),
+    ];
+    expect(shown.filter((file) => !marked.includes(file))).toEqual([]);
+    for (const [file, row] of Object.entries(OUTBOUND_CALL_TABLE)) {
+      expect({ file, noted: Boolean(row.inTransactionNote) }).toEqual({
+        file,
+        noted: row.inTransaction,
+      });
+    }
+  });
+
+  // The three paths a cross-review found by hand, and the scan must find.
+  it('finds the withdrawal signature and the quest outbox paths', () => {
+    const paths = reach.map(
+      (path) =>
+        `${path.transactionFile} ${path.enclosing} > ${path.outboundFile}`,
+    );
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        'withdraw/withdraw.service.ts getSign > withdraw/withdraw.service.ts',
+        'withdraw/withdraw.service.ts getSign > utils/helper.ts',
+        'quest-task-engine/quest-outbox-consumer.service.ts drainOne > quest-task-engine/quest-fx-rate.provider.ts',
+      ]),
+    );
+  });
+
+  it('no dismissed path is left when the scan no longer reports it', () => {
+    const reported = new Set(
+      reach.map(
+        (path) =>
+          `${path.transactionFile}|${path.enclosing}|${path.outboundFile}`,
+      ),
+    );
+    expect(
+      Object.keys(REACH_DISMISSED).filter((key) => !reported.has(key)),
+    ).toEqual([]);
+  });
+
+  describe('the reach scan on a small tree', () => {
+    let dir: string;
+    const write = (name: string, text: string) => {
+      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      writeFileSync(path.join(dir, name), text);
+    };
+    const paths = () =>
+      scanOutboundReachInTransactions(dir).map(
+        (found) =>
+          `${found.transactionFile} ${found.enclosing} > ${found.outboundFile} via ${found.chain.join('>')}`,
+      );
+    beforeEach(() => {
+      dir = mkdtempSync(path.join(os.tmpdir(), 'outbound-reach-'));
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it('follows a method of the same class, then an injected service by its type', () => {
+      write(
+        'rates/rates.service.ts',
+        `export class RatesService {
+           async quote(code: string) { return fetch('https://rates.example/' + code); }
+         }`,
+      );
+      write(
+        'pay/pay.service.ts',
+        `import { RatesService } from '../rates/rates.service';
+         export class PayService {
+           constructor(private readonly rates: RatesService) {}
+           async pay(session) {
+             return session.withTransaction(async () => this.total());
+           }
+           private async total() { return this.rates.quote('THB'); }
+         }`,
+      );
+      expect(paths()).toEqual([
+        'pay/pay.service.ts pay > rates/rates.service.ts via total>quote',
+      ]);
+    });
+
+    it('follows an imported function, and a call written in the callback', () => {
+      write(
+        'lib/send.ts',
+        `export async function sendLogo(url: string) { return fetch(url); }`,
+      );
+      write(
+        'a/a.ts',
+        `import { sendLogo as send } from '../lib/send';
+         export const one = (session) => session.withTransaction(() => send('x'));
+         export const two = (session) =>
+           session.withTransaction(async () => fetch('https://x.example'));`,
+      );
+      expect(paths()).toEqual([
+        'a/a.ts one > lib/send.ts via sendLogo',
+        'a/a.ts two > a/a.ts via ',
+      ]);
+    });
+
+    it('does not follow a common method name on a value with no written type', () => {
+      write(
+        'svc/finder.service.ts',
+        `export class FinderService {
+           async find(id: string) { return fetch('https://x.example/' + id); }
+         }`,
+      );
+      write(
+        'b/b.ts',
+        `export const go = (session, rows) =>
+           session.withTransaction(async () => rows.find((row) => row.ok));`,
+      );
+      expect(paths()).toEqual([]);
+    });
+
+    it('finds nothing when the outbound call is made after the transaction', () => {
+      write(
+        'c/c.ts',
+        `export async function go(session) {
+           await session.withTransaction(async () => 1);
+           return fetch('https://x.example');
+         }`,
+      );
+      expect(paths()).toEqual([]);
+    });
   });
 
   it('finds the push senders, which import their client at run time', () => {
@@ -125,7 +264,7 @@ describe('outbound call inventory', () => {
   });
 
   it('the document lists calls inside a transaction separately', () => {
-    expect(renderOutboundCallsMarkdown()).toContain(
+    expect(renderOutboundCallsMarkdown(reach)).toContain(
       '## Calls made inside a database transaction',
     );
   });

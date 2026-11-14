@@ -15,11 +15,35 @@ moves no money.
 
 ## Calls made inside a database transaction
 
-None. No outbound call is written inside a transaction callback. The
-check reads the text of each callback; a call made by a method that
-the transaction calls is not seen by it.
+These calls can run while a database transaction is open, so the
+transaction stays open across a round trip to another system. All of
+them are reads, so a repeat is safe. The risk for the database move is
+the time: a slow answer holds the transaction, and its locks, open.
 
-## No key (10)
+| File | What it calls | How a transaction reaches it |
+| --- | --- | --- |
+| `fx/bot-fx-rates.ts` | Bank of Thailand: reads exchange rates | Reached through the exchange rate helper (`utils/helper.ts`) from the same withdrawal transactions. A read: a repeat is safe. |
+| `quest-task-engine/quest-fx-rate.provider.ts` | Frankfurter: reads an exchange rate | The quest outbox applies each event inside a transaction, and a conversion in a currency other than THB needs a rate, fetched there with a 5 second limit. A read: a repeat is safe. |
+| `utils/helper.ts` | Exchange rate sources: reads rates | The withdrawal paths compute the balance inside their per-member transaction, and the balance needs an exchange rate. When the cached rates are past their time, the rate is fetched there. A read: a repeat is safe. |
+| `withdraw/withdraw.service.ts` | Celo: records the conversion ids of a withdrawal on a contract; reads ids and receipts | The signature request reads the recorded conversion ids from the chain inside its per-member transaction (`getSign`), with no timeout of its own. A read: a repeat is safe. The on-chain write is made outside any transaction. |
+
+### Paths found by the scan
+
+From `apps/api/src/audit/outbound-call-reach.ts`, which follows calls by
+name from the work of each transaction. It can miss a path (a callback
+kept in a variable, a receiver with no written type), so this list is a
+floor.
+
+| Transaction in | Function | Reaches | Through |
+| --- | --- | --- | --- |
+| `quest-task-engine/quest-outbox-consumer.service.ts` | `drainOne` | `quest-task-engine/quest-fx-rate.provider.ts` (fetch) | `applyOutboxInSession` > `memoizeQuestFxRateProviderForEvent` > `quoteToThb` |
+| `withdraw/withdraw.service.ts` | `createBankTransfer` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
+| `withdraw/withdraw.service.ts` | `createManualWithdrawRequest` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
+| `withdraw/withdraw.service.ts` | `create` | `utils/helper.ts` (fetch) | `createGatedMyCashbackCompanion` > `checkWithdrawMyCashback` > `rateCurrencyUSD` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
+| `withdraw/withdraw.service.ts` | `getSign` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
+| `withdraw/withdraw.service.ts` | `getSign` | `withdraw/withdraw.service.ts` (chain) | `getConversionIdsWithdrawedByUserId` |
+
+## No key (12)
 
 A repeat of these has a real effect. None of them moves money. Each is a
 candidate for its own ticket; none is changed here.
@@ -27,11 +51,13 @@ candidate for its own ticket; none is changed here.
 | File | Kind | What it calls | What makes a repeat safe |
 | --- | --- | --- | --- |
 | `analytics/analytics-outbox-consumer.service.ts` | analytics | PostHog: sends one event from the outbox | no key: the row is leased before the send, but the event carries no id, so a crash after the send repeats one analytics event |
+| `analytics/analytics.service.ts` | analytics | PostHog and GA4: capture and identify, direct or through the outbox | no key: every event is sent with no id, so a repeat is a second event. The outbox, which queues money events once by a unique insert id, runs only when ANALYTICS_OUTBOX_ENABLED is on, and it is off by default |
 | `analytics/destinations/ga4-measurement-protocol.ts` | analytics | Google Analytics 4: posts events | no key: a repeat counts a second analytics event |
 | `analytics/logging.ts` | analytics | PostHog: exports log lines | no key: a repeat exports a log line twice |
 | `analytics/tracing.ts` | analytics | PostHog: exports trace spans | no key: a repeat exports a span twice |
 | `customer-billing/stripe-customer-billing.provider.ts` | payment provider | Stripe: creates checkout and portal sessions; reads customers | no key: a repeat creates a second checkout or portal session; no money moves until the member pays |
 | `google-drive/google-drive.service.ts` | storage | Google Drive: uploads, shares, reads and deletes a file | no key: a repeated upload makes a second file |
+| `media/r2-object-storage.service.ts` | storage | R2: puts, gets, lists and deletes objects | no key: an upload builds a fresh key, so a repeat makes a second object. A put at a key the caller chose overwrites the same object |
 | `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
 | `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply and a Messenger send carry no retry key, so a repeat sends a second message; a LINE push carries one, and a member notification also claims a delivery row first |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |
@@ -48,13 +74,13 @@ candidate for its own ticket; none is changed here.
 | payment provider | 2 |
 | storage | 3 |
 | email | 1 |
-| notification | 5 |
+| notification | 6 |
 | analytics | 7 |
-| sign-in provider | 4 |
+| sign-in provider | 5 |
 | tooling | 4 |
 | client only | 3 |
 
-## All files (49)
+## All files (51)
 
 | File | Kind | What it calls | What makes a repeat safe |
 | --- | --- | --- | --- |
@@ -63,7 +89,7 @@ candidate for its own ticket; none is changed here.
 | `admin/session/access-jwt.ts` | sign-in provider | Cloudflare Access: reads the signing keys for admin sessions | read only: a repeat changes nothing |
 | `ads/rewarded-ads-ssv-verifier.ts` | partner read | Google AdMob: reads the public verifier keys | read only: a repeat changes nothing |
 | `analytics/analytics-outbox-consumer.service.ts` | analytics | PostHog: sends one event from the outbox | no key: the row is leased before the send, but the event carries no id, so a crash after the send repeats one analytics event |
-| `analytics/analytics.service.ts` | analytics | PostHog and GA4: capture and identify, direct or through the outbox | dedup on our side: money events are queued once in the outbox by a unique insert id (the send itself is the outbox consumer row); other events have no key |
+| `analytics/analytics.service.ts` | analytics | PostHog and GA4: capture and identify, direct or through the outbox | no key: every event is sent with no id, so a repeat is a second event. The outbox, which queues money events once by a unique insert id, runs only when ANALYTICS_OUTBOX_ENABLED is on, and it is off by default |
 | `analytics/create-posthog-client.ts` | client only | Builds the PostHog client | read only: a repeat changes nothing |
 | `analytics/destinations/ga4-measurement-protocol.ts` | analytics | Google Analytics 4: posts events | no key: a repeat counts a second analytics event |
 | `analytics/logging.ts` | analytics | PostHog: exports log lines | no key: a repeat exports a log line twice |
@@ -72,7 +98,7 @@ candidate for its own ticket; none is changed here.
 | `analytics/tracing.ts` | analytics | PostHog: exports trace spans | no key: a repeat exports a span twice |
 | `audit/api-route-inventory.ts` | tooling | Our own preview API: reads the route list | read only: a repeat changes nothing |
 | `auth/auth.service.ts` | sign-in provider | LINE and Firebase: verifies tokens, reads a profile, revokes sessions | the other system dedups: a repeated revoke only moves the revoke time forward; the rest are reads |
-| `auth/firebase-admin.provider.ts` | sign-in provider | Firebase: verifies an id token | read only: a repeat changes nothing |
+| `auth/firebase-admin.provider.ts` | sign-in provider | Firebase: builds the admin clients and verifies an id token. Callers reach Firebase through `getAdminAuth()` and `getSecondaryAdminAuth()` | read only: a repeat changes nothing |
 | `catalog/providers/stripe-commerce-payment.provider.ts` | payment provider | Stripe: creates a checkout session for an order | idempotency key: the order key is sent as the Stripe idempotency key |
 | `customer-billing/revenuecat-entitlement.provider.ts` | partner read | RevenueCat: reads a subscriber entitlement | read only: a repeat changes nothing |
 | `customer-billing/stripe-customer-billing.provider.ts` | payment provider | Stripe: creates checkout and portal sessions; reads customers | no key: a repeat creates a second checkout or portal session; no money moves until the member pays |
@@ -87,7 +113,7 @@ candidate for its own ticket; none is changed here.
 | `involve/involve-tracking-hop.ts` | partner read | Involve: follows a tracking link one hop | read only: a repeat changes nothing |
 | `involve/involve.service.ts` | partner write | Involve: creates a tracking link; signs in; reads offers and conversions | claimed first: a reservation row is claimed before the link is created; the reads change nothing |
 | `media/cdn-cache-purge.service.ts` | tooling | Cloudflare: purges cached URLs | the other system dedups: purging a purged URL does nothing |
-| `media/r2-object-storage.service.ts` | storage | R2: puts, gets, lists and deletes objects | the other system dedups: an upload at a key the caller chose overwrites the same object; an upload with a generated key makes a second object on a repeat |
+| `media/r2-object-storage.service.ts` | storage | R2: puts, gets, lists and deletes objects | no key: an upload builds a fresh key, so a repeat makes a second object. A put at a key the caller chose overwrites the same object |
 | `notification/expo-push.adapter.ts` | notification | Expo push service: sends push notifications to phones | claimed first: a member event claims a delivery row with a unique key; a campaign claims a recipient row; a retry is leased in the push outbox |
 | `notification/web-push.adapter.ts` | notification | Web push services: sends push notifications to browsers | claimed first: a member event claims a delivery row with a unique key; a campaign claims a recipient row; a retry is leased in the push outbox |
 | `ops-alert/external-heartbeat.service.ts` | tooling | Heartbeat monitor: one ping | the other system dedups: a repeated ping is one more check-in |
@@ -101,8 +127,10 @@ candidate for its own ticket; none is changed here.
 | `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
 | `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply and a Messenger send carry no retry key, so a repeat sends a second message; a LINE push carries one, and a member notification also claims a delivery row first |
 | `telegram-bot/telegram-auth.controller.ts` | client only | Serves a login page; the fetch is browser code inside it | read only: a repeat changes nothing |
+| `telegram-bot/telegram-bot.module.ts` | notification | Telegram: starts the long poller that asks for updates, when a real bot token is set | read only: a repeat changes nothing |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |
 | `telegram-bot/telegram-bot.update.ts` | notification | Telegram: replies to bot commands | no key: a repeat sends a second reply |
+| `user/user.service.ts` | sign-in provider | Firebase: deletes a login when an account is deleted, in both projects; reads a user by id and by phone number | the other system dedups: deleting a login that is already gone answers "user not found", which the code counts as done |
 | `utils/helper.ts` | partner read | Exchange rate sources: reads rates | read only: a repeat changes nothing |
 | `withdraw/cronjob/partner-archive-storage.ts` | storage | R2: writes a partner archive once, and reads it | dedup on our side: the object is written only if absent, and a second write is answered as already stored |
 | `withdraw/withdraw-chain.ts` | chain read | Celo: waits for and reads a receipt; it sends nothing | read only: a repeat changes nothing |
