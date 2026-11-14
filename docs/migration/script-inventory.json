@@ -1,14 +1,14 @@
 {
   "counts": {
-    "rows": 176,
+    "rows": 178,
     "apiScripts": 152,
-    "rootScripts": 24,
+    "rootScripts": 26,
     "keepAndPort": 167,
     "keepAndPortReadOnly": 43,
     "keepAndPortWriting": 124,
     "keepAndPortWritingOnlyThroughImports": 55,
     "retire": 6,
-    "ask": 3
+    "ask": 5
   },
   "rows": [
     {
@@ -2193,6 +2193,24 @@
       "reason": "A test: it follows involve-partner-row-contamination-audit.cjs."
     },
     {
+      "file": "scripts/migration/prod-facts.cjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "ask",
+      "reason": "Nothing in the repo names it, and its name does not say."
+    },
+    {
+      "file": "scripts/migration/prod-facts.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "ask",
+      "reason": "A test: it follows prod-facts.cjs."
+    },
+    {
       "file": "scripts/mongo-compare.mjs",
       "writes": false,
       "writesBecause": [],
@@ -2216,11 +2234,13 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
+        "another script",
+        "document",
         "package script",
         "skill"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script, skill."
+      "reason": "Named by: another script, document, package script, skill."
     },
     {
       "file": "scripts/mongo-test-replset.test.mjs",
