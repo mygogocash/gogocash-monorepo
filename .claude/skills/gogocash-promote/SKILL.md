@@ -65,27 +65,34 @@ running is passed over until the next run. So preview can lag main by up to
 about an hour, and the production job below accepts only a SHA that is
 already on preview.
 
-When the founder wants it sooner (his word: it is a promote), do by hand
-exactly what the job does, away from :17. Push from a worktree whose HEAD is
-that main commit, so `.githooks/pre-push` finds nothing changed against main
-and skips; never `--no-verify`. Keep the braces in `"${SHA}:refs/..."`: in
-zsh `$SHA:r` is a history modifier and eats the `r`.
+When the founder wants it sooner (his word: it is a promote), run the job's
+check for main's tip by hand, away from :17. Unlike the job, this tries only
+the tip: if the tip is not release-ready, stop and let the hourly run pick
+the newest ready commit. Push from a worktree whose HEAD is that main commit,
+so `.githooks/pre-push` finds nothing changed against main and skips; never
+`--no-verify`. Keep the braces in `"${SHA}:refs/..."`: in zsh `$SHA:r` is a
+history modifier and eats the `r`.
+
+Run it as one bash script so the first failed step stops it (`set -e`): a
+failed readiness or ancestor check must never reach the push.
 
 ```bash
+set -euo pipefail
 git fetch origin main preview
 SHA=$(git rev-parse origin/main)
-node scripts/release-readiness.mjs --strict --commit "$SHA"   # RELEASE READY
-git merge-base --is-ancestor origin/preview "$SHA"            # fast-forward only
+node scripts/release-readiness.mjs --strict --commit "$SHA"   # RELEASE READY, or stop
+git merge-base --is-ancestor origin/preview "$SHA"            # fast-forward only, or stop
 git worktree add --detach "/tmp/promote-${SHA}" "$SHA"
 git -C "/tmp/promote-${SHA}" push origin "${SHA}:refs/heads/preview"
 git ls-remote origin refs/heads/preview                        # proof: equals SHA
 git worktree remove "/tmp/promote-${SHA}"
 ```
 
-Then wait for `Pre-deploy verify / Verify deploy is healthy` on that SHA,
-which the preview push starts. Do **not** push while the scheduled run is
-working (around :17): both are fast-forwards, but the race wastes a lane
-chain.
+Then wait for `Pre-deploy verify / Verify deploy is healthy` to succeed on
+that SHA. It runs on every push to preview (no path filter), and the
+production job refuses a SHA without a successful run. A later preview push
+cancels a run in progress. Do **not** push while the scheduled run is working
+(around :17): both are fast-forwards, but the race wastes a lane chain.
 
 Local fallback (prints push; does **not** push):
 
