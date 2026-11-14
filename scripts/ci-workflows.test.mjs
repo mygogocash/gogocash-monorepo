@@ -1803,6 +1803,38 @@ test('pre-deploy verifies production backup deployments without inventing a prev
   assert.doesNotMatch(previewContracts, /mongo-backup/, 'preview lane must not invent a mongo-backup service');
 });
 
+test('pre-deploy verifies the production worker deployment, with no preview worker (#6355)', () => {
+  const v = stripComments(read(VERIFY));
+  // The production branch of the lane split: from `else` after the preview
+  // contracts to the `fi` that closes the lane split.
+  const productionContracts =
+    v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n([\s\S]*?)\n {10}fi\n/)?.[1] ?? '';
+  assert.match(productionContracts, /gogocash-api\|gogocash-api\|github/, 'span must cover the production contracts');
+  // The worker runs the API image, so it is waited for when the API filter
+  // reports a change, and compares its deployed commit with the release SHA.
+  assert.match(
+    productionContracts,
+    /\[\s*"\$API_CHANGED"\s*=\s*"true"\s*\]\s*&&\s*contracts\+=\("gogocash-worker\|gogocash-worker\|github"\)/,
+    'a production release whose API filter changed must wait for the worker at the release commit',
+  );
+  assert.doesNotMatch(
+    v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n/)?.[0] ?? '',
+    /gogocash-worker/,
+    'no preview worker exists, so the preview lane must not wait for one',
+  );
+  // The api filter must cover every path the worker watches, or a worker-only
+  // change would deploy the worker without Pre-deploy verify waiting for it.
+  const worker = JSON.parse(read('apps/api/railway.worker.json'));
+  const apiFilter = v.match(/api:\n((?:\s+-\s+'[^']+'\n)+)/)?.[1] ?? '';
+  const apiPatterns = [...apiFilter.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  for (const pattern of worker.build.watchPatterns) {
+    const covered = apiPatterns.some(
+      (filter) => filter === pattern || (filter.endsWith('/**') && pattern.startsWith(filter.slice(0, -2))),
+    );
+    assert.ok(covered, `the api filter must cover the worker watch pattern ${pattern}`);
+  }
+});
+
 test('pre-deploy preview lane waits on dedicated -preview Railway services', () => {
   // Shared service IDs across environments cannot do exact-SHA isolation
   // (issue #1087). The preview wait list must name the dedicated services.
