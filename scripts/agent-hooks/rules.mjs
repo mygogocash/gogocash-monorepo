@@ -473,8 +473,24 @@ function printsNoValues(cmd, rest) {
     return onlyMatch && pattern !== undefined && /=\)?\$?$/.test(pattern);
   }
   if (cmd === 'cut') return keepsOnlyKeys(rest);
-  if (cmd === 'sed') return rest.some((a) => /^-i/.test(a) || a.startsWith('--in-place'));
+  if (cmd === 'sed') return rest.some((a) => /^-i/.test(a) || a.startsWith('--in-place')) || cutsValues(rest);
   return false;
+}
+
+/**
+ * sed with exactly one script that replaces `=` and everything after it
+ * (pattern `=.` then `*`, optionally `$`) by text with no `&` or backslash,
+ * and no other -e, -f or -n: it drops every value.
+ */
+function cutsValues(rest) {
+  const scripts = [];
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (a === '-e' || a === '--expression') scripts.push(rest[(i += 1)]);
+    else if (a === '-f' || a === '--file' || a === '-n') return false;
+    else if (!a.startsWith('-') && scripts.length === 0 && !rest.includes('-e')) scripts.push(a);
+  }
+  return scripts.length === 1 && /^s(.)=\.\*\$?\1[^&\\]*\1[gI]*$/.test(scripts[0] ?? '');
 }
 
 /** `cut -d= -f1` (in any spelling of those two options) and nothing that widens it. */
@@ -503,12 +519,18 @@ function dropsValues(words) {
   if (cmd === 'wc') return true;
   if (cmd === 'grep' || cmd === 'rg') return printsNoValues(cmd, rest);
   if (cmd === 'cut') return keepsOnlyKeys(rest);
-  if (cmd === 'sed') return rest.some((a) => /^s(.)=\.\*/.test(a));
+  if (cmd === 'sed') return cutsValues(rest);
   if (cmd === 'awk') {
     const sepEq = rest.some((a, i) => a === '-F=' || (a === '-F' && rest[i + 1] === '='));
     return sepEq && rest.some((a) => /^\{\s*print \$1\s*\}$/.test(a.trim()));
   }
   return false;
+}
+
+/** A stage that copies its input somewhere visible: tee, or output sent to stderr. */
+function leaksCopy(words) {
+  const [cmd] = unwrap(words);
+  return cmd === 'tee';
 }
 
 /** Command i's output reaches, later in its pipeline, a stage that drops values. */
@@ -518,6 +540,8 @@ function pipesIntoValueDrop(commands, i) {
     let next = at + 1;
     while (commands[next] && commands[next].depth > commands[at].depth) next += 1;
     if (!commands[next] || commands[next].depth !== commands[at].depth) return false;
+    // A tee before the value-dropping stage has already copied the values out.
+    if (leaksCopy(commands[next])) return false;
     if (dropsValues(commands[next])) return true;
     at = next;
   }

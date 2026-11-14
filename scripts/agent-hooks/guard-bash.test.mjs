@@ -210,6 +210,21 @@ const TABLE = [
   { cmd: 'git -c core.hooksPath=.githooks-off commit -m x', rule: 'no-hook-bypass' },
   { cmd: 'git push --force-with-lease origin 2>&1 | tail -3', branch: 'main', rule: 'no-force-push-protected' },
 
+  // Review round 4
+  { cmd: 'env | grep -i -E "^(https?|all|no)_proxy=" | sed \'s/=.*@/=***@/\'', rule: 'no-secret-print' },
+  { cmd: "env | sed 's/=.*/&/'", rule: 'no-secret-print' },
+  { cmd: "env | sed -e p -e 's/=.*//'", rule: 'no-secret-print' },
+  { cmd: "env | sed 's/=.*//'", rule: null },
+  { cmd: "sed -E 's/=.*/=<set>/' apps/admin/.env.local", rule: null },
+  { cmd: 'env | grep MONGO | tee /dev/stderr | wc -l', rule: 'no-secret-print' },
+  { cmd: 'env | tee out.txt | wc -l', rule: 'no-secret-print' },
+  { cmd: 'X=$(git push --no-verify origin feat/x)', rule: 'no-hook-bypass' },
+  { cmd: 'echo X=$(env)', rule: 'no-secret-print' },
+  { cmd: 'env | sed -n p', rule: 'no-secret-print' },
+  { cmd: "env | awk '{print $1}'", rule: 'no-secret-print' },
+  { cmd: "grep -o 'MONGO_URI=.*' apps/api/.env", rule: 'no-secret-print' },
+  { cmd: 'xargs -n 1 git push --force origin', rule: 'no-plain-force-push' },
+
   // Ordinary work
   { cmd: 'git status', rule: null },
   { cmd: 'npm test', rule: null },
