@@ -9,10 +9,11 @@
  * share them, and a future runtime caller could too.
  *
  * THE SHAPE IS THE POINT. The reward reconciler recognises a MyCashback id by
- * `/^[a-z]+\.\d+$/` and an allowlist of prefixes (legacy-reward-reconciliation.ts,
- * `isMyCashbackConversion` and `readMyCashbackLinks`). A hash with a letter in it
- * would stop being recognised, and its rows would be quarantined: that file
- * records that 28,067 such rows once blocked every quest payout. So the hash keeps
+ * `/^[a-z]+\.\d+$/` and an allowlist of prefixes (`isMyCashbackConversion` in
+ * legacy-reward-reconciliation.ts, and `readMyCashbackLinks` in
+ * legacy-reward-reconciliation.mongo.ts). A hash with a letter in it would stop
+ * being recognised, and its rows would be quarantined: that file records that
+ * 28,067 such rows once blocked every quest payout. So the hash keeps
  * the prefix and is written as digits: `tmn.` and 32 of them.
  *
  * 32 digits also marks a value as already hashed. A phone has at most 15 digits
