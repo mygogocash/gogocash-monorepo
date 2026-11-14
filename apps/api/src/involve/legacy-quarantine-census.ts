@@ -14,9 +14,16 @@ import { QUARANTINE_STATUS } from './postback-attribution';
  * the report holds counts under fixed keys (words, `YYYY-MM` months, currency
  * codes), never a tag or an `_id`.
  *
- * - A held row takes no `partner_status` (`recordPartnerStatus` skips it), so
- *   the partner's word is `raw.original_conversion_status`, as the admin Held
- *   list reads it.
+ * - A held row takes no `partner_status` (`recordPartnerStatus` skips it). The
+ *   partner's word is in `raw.original_conversion_status` only on a row held
+ *   once: each further hold copies the status it finds, which is already
+ *   `quarantined`. A legacy `tmn.` row is held three times (activation,
+ *   attribution, activation again), so the row stores no partner status at
+ *   all. The census counts such a row, and a row with no word, as
+ *   `not_stored` (never `other`), reports the `tmn.` ones as
+ *   `tmn.status_not_stored_rows`, and says beside the approved-or-paid money
+ *   line that it cannot be computed from the database. It answers only what
+ *   the database holds.
  * - Months are UTC (the cohort floor's calendar). The createdAt split is Bangkok.
  * - Money is whole minor units, cut and never rounded (#3106). An unreadable
  *   payout counts as 0, as it does in the wallet sums.
@@ -68,7 +75,8 @@ export function classifyTagShape(value: unknown) {
 function partnerStatusOf(row: CensusRow) {
   const raw = row.raw as { original_conversion_status?: unknown } | null;
   const word = partnerStatusWord(raw?.original_conversion_status);
-  if (word === undefined) return 'none';
+  // `quarantined` is the hold's own status, not the partner's word.
+  if (word === undefined || word === QUARANTINE_STATUS) return 'not_stored';
   if (word === 'approved' || word === 'paid' || word === 'pending') return word;
   return isRejectedConversionStatus(word) ? 'rejected' : 'other';
 }
@@ -95,6 +103,9 @@ function currencyOf(value: unknown) {
 const bump = (counts: Counts, key: string, by = 1) => {
   counts[key] = (counts[key] ?? 0) + by;
 };
+
+const notStoredNote = (notStored: number, tmnRows: number) =>
+  `The partner status is not stored for ${notStored} of ${tmnRows} tmn rows, so the approved or paid money line cannot be computed from the database. It counts only the rows that store one.`;
 
 const sorted = (counts: Counts) =>
   Object.fromEntries(
@@ -123,6 +134,7 @@ export function buildCensusReport(
   };
   const cells: Counts = {};
   const confirmed: Counts = {};
+  let tmnNotStored = 0;
   for (const row of rows) {
     const tag = tagOf(row.aff_sub1);
     const shape = classifyTagShape(tag);
@@ -131,8 +143,10 @@ export function buildCensusReport(
     bump(shapes, shape);
     bump(periods, period);
     bump(cells, `${period}/${monthOf(row.datetime_conversion)}/${status}`);
+    const isTmn = shape === 'tmn_11_digits';
+    if (isTmn && status === 'not_stored') tmnNotStored += 1;
     const approvedOrPaid = status === 'approved' || status === 'paid';
-    if (shape === 'tmn_11_digits' && approvedOrPaid) {
+    if (isTmn && approvedOrPaid) {
       const state = links.linked.has(tag) ? 'linked' : 'unlinked';
       const payout = `${state} payout_minor ${currencyOf(row.currency)}`;
       bump(confirmed, `${state} rows`);
@@ -150,7 +164,17 @@ export function buildCensusReport(
       distinct_tags: tags.length,
       distinct_tags_found: tags.filter((tag) => links.found.has(tag)).length,
       distinct_tags_linked: tags.filter((tag) => links.linked.has(tag)).length,
+      // Beside the money line: while this is above 0, an empty line is not a zero.
+      status_not_stored_rows: tmnNotStored,
       approved_or_paid: sorted(confirmed),
+      ...(tmnNotStored > 0
+        ? {
+            approved_or_paid_note: notStoredNote(
+              tmnNotStored,
+              shapes.tmn_11_digits,
+            ),
+          }
+        : {}),
     },
   };
 }

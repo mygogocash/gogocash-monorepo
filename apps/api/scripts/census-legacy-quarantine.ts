@@ -2,7 +2,17 @@
  * #4157: READ-ONLY census of the rows held as `activation_receipt_unresolved`
  * (src/involve/legacy-quarantine-census.ts). It writes nothing and prints
  * counts only: no tag, phone digit or id. Queries use the shared read-only
- * facade (a projected `find`, a 120 s limit, a secondary preferred).
+ * facade (a projected `find` and a 120 s limit per query).
+ *
+ * The facade asks for `secondaryPreferred`, which does not keep the load off
+ * the primary: on a single-node database, or when no secondary is up, every
+ * read goes to the primary. The Railway Mongo runbook
+ * (docs/railway-mongo-replica-set.md) describes single-node replica sets,
+ * which have no secondary, so expect every read there: one cursor over every
+ * held row and, for each 1000 tags, an indexed lookup on `usermycashbacks`
+ * and, when an account matched, one on `users`. The load is bounded, so the
+ * real safeguards are the run conditions below: the gate machine, and away
+ * from the 03:30 ICT re-read.
  *
  * The target must be typed back: without `--confirm-target` it prints the one
  * to use and connects to nothing. It never reads .env, so set MONGO_URI in the
