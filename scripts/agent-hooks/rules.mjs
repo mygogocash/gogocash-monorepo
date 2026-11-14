@@ -231,11 +231,35 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const WRAPPERS = new Set(['command', 'time', 'nohup', 'exec', 'builtin', 'sudo', 'xargs']);
 
 /** Drop leading assignments and wrappers (`env A=1`, `rtk`, `rtk proxy`, `time`). */
+const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', 'time']);
+
 function unwrap(words) {
   let w = [...words];
   for (;;) {
-    while (w.length && ASSIGNMENT.test(w[0])) w = w.slice(1);
+    while (w.length && (ASSIGNMENT.test(w[0]) || KEYWORDS.has(w[0]))) w = w.slice(1);
     if (!w.length) return w;
+    // A command named by its path is the same command: /usr/bin/git is git.
+    if (w[0].includes('/') && !w[0].endsWith('/')) w = [w[0].split('/').pop(), ...w.slice(1)];
+    if (w[0] === 'env' && w.length > 1 && !w[1].startsWith('-') && !ASSIGNMENT.test(w[1])) {
+      w = w.slice(1);
+      continue;
+    }
+    if (w[0] === 'timeout') {
+      w = w.slice(1);
+      while (w.length && w[0].startsWith('-')) w = w.slice(['-s', '-k', '--signal', '--kill-after'].includes(w[0]) ? 2 : 1);
+      w = w.slice(1); // the duration
+      continue;
+    }
+    if (w[0] === 'nice') {
+      w = w.slice(1);
+      if (w[0] === '-n') w = w.slice(2);
+      else if (w.length && /^-/.test(w[0])) w = w.slice(1);
+      continue;
+    }
+    if (w[0] === 'command' && w[1] === '-p') {
+      w = w.slice(2);
+      continue;
+    }
     if (w[0] === 'env' && w.length > 1 && (ASSIGNMENT.test(w[1]) || w[1].startsWith('-'))) {
       w = w.slice(1);
       while (w.length && (ASSIGNMENT.test(w[0]) || w[0].startsWith('-'))) w = w.slice(1);
@@ -274,6 +298,11 @@ function parseGit(words) {
     if (w === '-c' || w === '--config-env') {
       config.push(words[i + 1] ?? '');
       i += 2;
+      continue;
+    }
+    if (w.startsWith('--config-env=')) {
+      config.push(w.slice('--config-env='.length));
+      i += 1;
       continue;
     }
     if (w.startsWith('-c') && w.length > 2) {
@@ -389,13 +418,51 @@ const READERS = new Set(['cat', 'less', 'more', 'head', 'tail', 'bat', 'nl', 'st
 /** Readers whose first plain argument is a pattern or a program, not a file. */
 const PATTERN_FIRST = new Set(['grep', 'rg', 'awk', 'sed']);
 
+/** `.githooks`, `./.githooks`, `<anything>/.githooks`, with or without a trailing slash. */
+function isRepoHooks(value) {
+  return /(^|\/)\.githooks\/?$/.test(value);
+}
+
+/**
+ * A reader that prints no value of the file: grep or rg that only counts,
+ * lists or tests (-q -c -l -L), cut that keeps only the first field of
+ * KEY=VALUE lines, an in-place sed.
+ */
+function printsNoValues(cmd, rest) {
+  if (cmd === 'grep' || cmd === 'rg') {
+    return rest.some((a) => /^-[A-Za-z]*[qclL][A-Za-z]*$/.test(a) || ['--quiet', '--silent', '--count', '--files-with-matches', '--files-without-match'].includes(a));
+  }
+  if (cmd === 'cut') return rest.some((a) => /^-d=?$|^-d=$/.test(a) || a === '-d=') && rest.some((a) => a === '-f1' || a === '-f' );
+  if (cmd === 'sed') return rest.some((a) => /^-i/.test(a) || a === '--in-place');
+  return false;
+}
+
+/** Options of grep and rg that take the next word as their value. */
+const VALUE_OPTIONS = new Set(['-t', '-T', '-g', '--glob', '--type', '-A', '-B', '-C', '-m', '--max-count', '-d', '--include', '--exclude', '--exclude-dir']);
+
 /** The file arguments of a reader: plain words, less the pattern where there is one. */
 function readerFiles(cmd, rest) {
-  const plain = rest.filter((a) => !a.startsWith('-'));
-  if (!PATTERN_FIRST.has(cmd)) return plain;
-  // With -e or -f the pattern is an option's value, so every plain word is a file.
-  const patternFromOption = rest.some((a) => a === '-e' || a === '-f' || a.startsWith('--regexp') || a.startsWith('--file'));
-  return patternFromOption ? plain : plain.slice(1);
+  const plain = [];
+  let patternFromOption = false;
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (a === '-e' || a === '-f' || a === '--regexp' || a === '--file') {
+      patternFromOption = true;
+      i += 1; // the pattern itself, or the pattern file
+      continue;
+    }
+    if (a.startsWith('--regexp=') || a.startsWith('--file=')) {
+      patternFromOption = true;
+      continue;
+    }
+    if (PATTERN_FIRST.has(cmd) && VALUE_OPTIONS.has(a)) {
+      i += 1;
+      continue;
+    }
+    if (!a.startsWith('-')) plain.push(a);
+  }
+  if (!PATTERN_FIRST.has(cmd) || patternFromOption) return plain;
+  return plain.slice(1);
 }
 
 /** GIT_CONFIG_PARAMETERS or GIT_CONFIG_KEY_n that sets core.hooksPath. */
@@ -417,16 +484,20 @@ function checkWords(raw, branch) {
 
   if (cmd === 'git') {
     const { config, sub, args } = parseGit(words);
-    if (config.some((c) => /^core\.hookspath\b/i.test(c))) return 'no-hook-bypass';
+    for (const c of config) {
+      const m = /^core\.hookspath(=(.*))?$/i.exec(c);
+      if (m && !isRepoHooks(m[2] ?? '')) return 'no-hook-bypass';
+    }
     if (sub === 'config') {
+      if (args.includes('--remove-section') && args.some((a) => /^core$/i.test(a))) return 'no-hook-bypass';
       const keyAt = args.findIndex((a) => /^core\.hookspath$/i.test(a));
       if (keyAt >= 0) {
         // Removing it, or pointing it anywhere but the repository's own hooks,
         // switches the hooks off. Reading it, or setting it to .githooks (the fix
         // scripts/setup-git-hooks.mjs prints), is fine.
-        if (args.some((a) => /^--(unset|unset-all|replace-all|add|remove-section)$/.test(a))) return 'no-hook-bypass';
+        if (args.some((a) => /^--(unset|unset-all|replace-all|add|remove-section)$/.test(a) || a === 'unset')) return 'no-hook-bypass';
         const value = args.slice(keyAt + 1).find((a) => !a.startsWith('-'));
-        if (value !== undefined && value.replace(/\/$/, '') !== '.githooks') return 'no-hook-bypass';
+        if (value !== undefined && !isRepoHooks(value)) return 'no-hook-bypass';
       }
       return null;
     }
@@ -443,7 +514,7 @@ function checkWords(raw, branch) {
   if ((cmd === 'export' || cmd === 'declare' || cmd === 'typeset') && rest.every((a) => /^-[a-zA-Z]*$/.test(a)) && (rest.length === 0 || rest.some((a) => /[px]/.test(a)))) {
     return 'no-secret-print';
   }
-  if (READERS.has(cmd) && readerFiles(cmd, rest).some(isEnvFile)) return 'no-secret-print';
+  if (READERS.has(cmd) && !printsNoValues(cmd, rest) && readerFiles(cmd, rest).some(isEnvFile)) return 'no-secret-print';
   return null;
 }
 
