@@ -161,9 +161,10 @@ npm run railway:lane-check:all
 ```
 
 - **SLEEPING** on a preview service is Railway idle, not a failed deploy.
-- `images.yml` is path-filtered (`apps/api`, `apps/admin`, `apps/app`,
-  `packages`, `scripts/backup`), so Images **absent** on a SHA that touched
-  none of them is legitimate. `pre-deploy-verify.yml` is **not** filtered: it
+- `images.yml` is path-filtered: read its `on.push.paths` (the apps,
+  `packages`, the root `package.json` and lockfile, the bake and deployment
+  files, among others) before calling an absent Images run legitimate; a
+  lockfile-only SHA does get one. `pre-deploy-verify.yml` is **not** filtered: it
   runs on every push to preview and production, and the production promote
   refuses a SHA without a successful run. Required on every tip: `CI gate` and
   `Release readiness · DevSecOps`.
@@ -186,8 +187,9 @@ change: the founder's word first.
    ([depot-railway-image-cutover](../../../docs/depot-railway-image-cutover.md),
    "Rollback (production)"). The `production` branch does not move, so step 1
    still follows.
-3. **Rewind the branch (last resort).** Moving `production` back to an older
-   SHA is a force push, so it needs the founder's explicit word for that push:
-   `git push --force-with-lease=production:<current-production-sha> origin <previous-production-sha>:refs/heads/production`.
-   The older SHA is still an ancestor of preview, so the next promote
-   fast-forwards again.
+
+Do **not** rewind the `production` branch. It is a force push, which
+`deploy-lanes.md` and the rule above ("never force-overwrite a money-path
+branch") forbid, and it fixes nothing: the bad commit is still on `main` and
+`preview`, so the next promote ships it again. Containment is step 2; the fix
+is step 1.
