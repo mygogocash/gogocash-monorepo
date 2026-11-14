@@ -1827,11 +1827,22 @@ test('pre-deploy verifies the production worker deployment, with no preview work
   const worker = JSON.parse(read('apps/api/railway.worker.json'));
   const apiFilter = v.match(/api:\n((?:\s+-\s+'[^']+'\n)+)/)?.[1] ?? '';
   const apiPatterns = [...apiFilter.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const covers = (glob, path) => glob === path || (glob.endsWith('/**') && path.startsWith(glob.slice(0, -2)));
   for (const pattern of worker.build.watchPatterns) {
-    const covered = apiPatterns.some(
-      (filter) => filter === pattern || (filter.endsWith('/**') && pattern.startsWith(filter.slice(0, -2))),
+    assert.ok(
+      apiPatterns.some((filter) => covers(filter, pattern)),
+      `the api filter must cover the worker watch pattern ${pattern}`,
     );
-    assert.ok(covered, `the api filter must cover the worker watch pattern ${pattern}`);
+  }
+  // The reverse: every path that sets API_CHANGED must also redeploy the worker.
+  // Otherwise a release changing only that path leaves the worker on its old
+  // commit and Pre-deploy verify red until someone redeploys it by hand.
+  assert.ok(apiPatterns.length > 0, 'span must cover the api filter entries');
+  for (const filter of apiPatterns) {
+    assert.ok(
+      worker.build.watchPatterns.some((pattern) => covers(pattern, filter)),
+      `the worker must watch the api filter path ${filter}, or a change to it leaves the worker on an old commit`,
+    );
   }
 });
 
