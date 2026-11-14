@@ -980,7 +980,7 @@ describe('migrate-mycashback-buyer-id-hash: what stops an apply before it writes
       message = (error as Error).message;
     }
     expect(message).toMatch(
-      /no index on conversions that starts with aff_sub1/,
+      /no usable index on conversions that starts with aff_sub1/,
     );
     expect(message).toMatch(/scan/);
     expect(message).toMatch(/log/);

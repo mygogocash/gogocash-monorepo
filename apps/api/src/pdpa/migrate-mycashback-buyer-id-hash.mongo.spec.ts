@@ -944,6 +944,153 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
       }
     });
 
+    // The query planner cannot use a hidden index or one with a collation other
+    // than the simple one, so a statement that seeks by it scans the collection.
+    // Proved here by the planner itself, not by reading the index listing.
+    const winningPlanUsesIndex = async (
+      collectionName: string,
+      filter: Doc,
+    ): Promise<boolean> => {
+      const plan = (await db
+        .collection(collectionName)
+        .find(filter)
+        .explain('queryPlanner')) as { queryPlanner: { winningPlan: unknown } };
+      return JSON.stringify(plan.queryPlanner.winningPlan).includes('IXSCAN');
+    };
+
+    it('given the only aff_sub1 index is hidden > then the planner scans, and the preflight does not count the index, and an apply refuses', async () => {
+      await conversions().dropIndex(AFF_SUB1_INDEX);
+      await conversions().createIndex(
+        { aff_sub1: 1, conversion_status: 1 },
+        { name: 'aff_sub1_hidden', hidden: true },
+      );
+      try {
+        expect(
+          await winningPlanUsesIndex('conversions', { aff_sub1: phoneId(1) }),
+        ).toBe(false);
+        expect(await mongoHashReads(db).preflight()).toMatchObject({
+          conversions_aff_sub1_index: false,
+        });
+        const before = await snapshotOf();
+        await expect(apply()).rejects.toThrow(UnsafeStateError);
+        expect(await snapshotOf()).toEqual(before);
+      } finally {
+        await conversions().dropIndex('aff_sub1_hidden');
+        await conversions().createIndex(
+          { aff_sub1: 1, conversion_status: 1 },
+          { name: AFF_SUB1_INDEX },
+        );
+      }
+    });
+
+    it('given the only aff_sub1 index has a case-insensitive collation > then the planner scans, and the preflight does not count the index, and an apply refuses', async () => {
+      await conversions().dropIndex(AFF_SUB1_INDEX);
+      await conversions().createIndex(
+        { aff_sub1: 1, conversion_status: 1 },
+        {
+          name: 'aff_sub1_collated',
+          collation: { locale: 'th', strength: 2 },
+        },
+      );
+      try {
+        expect(
+          await winningPlanUsesIndex('conversions', { aff_sub1: phoneId(1) }),
+        ).toBe(false);
+        expect(await mongoHashReads(db).preflight()).toMatchObject({
+          conversions_aff_sub1_index: false,
+        });
+        const before = await snapshotOf();
+        await expect(apply()).rejects.toThrow(UnsafeStateError);
+        expect(await snapshotOf()).toEqual(before);
+      } finally {
+        await conversions().dropIndex('aff_sub1_collated');
+        await conversions().createIndex(
+          { aff_sub1: 1, conversion_status: 1 },
+          { name: AFF_SUB1_INDEX },
+        );
+      }
+    });
+
+    it('given the unique buyerId index is hidden > then the planner scans, and the preflight does not count the index, and an apply refuses', async () => {
+      await rows().dropIndex('buyerId_1');
+      await rows().createIndex(
+        { buyerId: 1 },
+        { name: 'buyerId_hidden', unique: true, hidden: true },
+      );
+      try {
+        expect(
+          await winningPlanUsesIndex('usermycashbacks', {
+            buyerId: phoneId(1),
+          }),
+        ).toBe(false);
+        expect(await mongoHashReads(db).preflight()).toMatchObject({
+          buyer_id_unique_index: false,
+        });
+        const before = await snapshotOf();
+        await expect(apply()).rejects.toThrow(UnsafeStateError);
+        expect(await snapshotOf()).toEqual(before);
+      } finally {
+        await rows().dropIndex('buyerId_hidden');
+        await rows().createIndex(
+          { buyerId: 1 },
+          { unique: true, name: 'buyerId_1' },
+        );
+      }
+    });
+
+    it('given the unique buyerId index has a case-insensitive collation > then the planner scans, and the preflight does not count the index, and an apply refuses', async () => {
+      await rows().dropIndex('buyerId_1');
+      await rows().createIndex(
+        { buyerId: 1 },
+        {
+          name: 'buyerId_collated',
+          unique: true,
+          collation: { locale: 'th', strength: 2 },
+        },
+      );
+      try {
+        expect(
+          await winningPlanUsesIndex('usermycashbacks', {
+            buyerId: phoneId(1),
+          }),
+        ).toBe(false);
+        expect(await mongoHashReads(db).preflight()).toMatchObject({
+          buyer_id_unique_index: false,
+        });
+        const before = await snapshotOf();
+        await expect(apply()).rejects.toThrow(UnsafeStateError);
+        expect(await snapshotOf()).toEqual(before);
+      } finally {
+        await rows().dropIndex('buyerId_collated');
+        await rows().createIndex(
+          { buyerId: 1 },
+          { unique: true, name: 'buyerId_1' },
+        );
+      }
+    });
+
+    it('given an index with the simple collation named in full > then it is still counted: the control that the planner uses', async () => {
+      await conversions().dropIndex(AFF_SUB1_INDEX);
+      await conversions().createIndex(
+        { aff_sub1: 1, conversion_status: 1 },
+        { name: 'aff_sub1_simple', collation: { locale: 'simple' } },
+      );
+      try {
+        expect(
+          await winningPlanUsesIndex('conversions', { aff_sub1: phoneId(1) }),
+        ).toBe(true);
+        expect(await mongoHashReads(db).preflight()).toMatchObject({
+          conversions_aff_sub1_index: true,
+        });
+      } finally {
+        await conversions().dropIndex('aff_sub1_simple');
+        await conversions().createIndex(
+          { aff_sub1: 1, conversion_status: 1 },
+          { name: AFF_SUB1_INDEX },
+        );
+      }
+    });
+
     it('given a plain conversion updated inside the quiet window > then the dry run reports it and an apply refuses', async () => {
       await conversions().updateOne(
         { _id: new ObjectId(hex(1003)) },

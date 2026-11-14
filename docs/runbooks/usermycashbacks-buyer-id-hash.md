@@ -121,8 +121,8 @@ problem (exit 3), except the last, which stops the run before anything is read
 | Ids that look like phone ids in another spelling: padded with any character JavaScript's `trim()` strips (a space, tab or newline, the no-break space, the byte order mark, the line and paragraph separators, the ideographic space, the en and em spaces), upper case, a trailing newline | Some reader treats them as phones. The reward reconciler and Transactions `trim()` an id before they join on it, and rewriting one could break a join that works today. MongoDB's `\s` knows only the six ASCII white-space characters, so the script's filters spell out the others. A person decides what they are first. |
 | A plain conversion created or updated in the last `--quiet-days` days (35) | The changeover guard. See "The quiet window guards the changeover" below. |
 | The target is not a replica set | The one-step rewrite is a transaction. |
-| No unique index on `buyerId` | A clash between two hashed ids could not be caught. |
-| No index on `conversions` that starts with `aff_sub1` and is not partial | Every buyer's update would scan the collection, and a slow statement is written to the server's log with the plain id and its hash side by side. Production has none ([`mongo-index-baseline.md`](../mongo-index-baseline.md), as of 17 Oct 2026). Create the existing one first: `npm run migrate:conversion-aff-sub1-status-index -w apps/api` (a dry run by default, and applying needs `--apply --confirm-audit-reviewed --confirm-target=<hosts>/<db>`). |
+| No unique index on `buyerId` that is visible and has the simple collation | A clash between two hashed ids could not be caught, and a hidden index or one with another collation is ignored by the query planner, so each buyer's row update would scan. |
+| No index on `conversions` that starts with `aff_sub1`, is not partial, is not hidden and has the simple collation | Every buyer's update would scan the collection (the planner ignores a hidden index, and an index built with a case-insensitive collation cannot serve a binary comparison), and a slow statement is written to the server's log with the plain id and its hash side by side. Production has none ([`mongo-index-baseline.md`](../mongo-index-baseline.md), as of 17 Oct 2026). Create the existing one first: `npm run migrate:conversion-aff-sub1-status-index -w apps/api` (a dry run by default, and applying needs `--apply --confirm-audit-reviewed --confirm-target=<hosts>/<db>`). |
 | A `MONGODB_LOG_*` variable set in the environment, even empty | The MongoDB driver reads eight of them and, when one asks for it, writes every command it sends, with its filter, to a log. The per-buyer update and the join count carry plain ids, a dry run's join count included. Unset them. Only the names are printed. |
 
 **When each refusal happens.** The refusals about how the script is run (an unknown
@@ -328,7 +328,10 @@ Type the target as the dry run printed it, with the database name where it print
 The key is typed at a hidden prompt in an interactive session, never in the command. A
 flag lands in the process arguments, and a one-line `export` lands in the shell history.
 Unset `HISTFILE` first, so a key pasted at the prompt by mistake is not kept in the
-history file.
+history file, and clear the clipboard once the key is entered. A `--confirm-backup`
+value that holds a run of 64 hex digits (the shape of a key) is refused before
+anything runs, with exit 2, and is never printed; a shorter run of a key pasted there
+by mistake is not caught, so do not paste the clipboard into a flag.
 
 ```sh
 railway ssh --environment preview --service gogocash-api-preview
@@ -336,6 +339,7 @@ railway ssh --environment preview --service gogocash-api-preview
 unset HISTFILE
 cd /app/apps/api
 read -rs MYCASHBACK_BUYER_ID_HASH_KEY && export MYCASHBACK_BUYER_ID_HASH_KEY   # paste the key, press Enter
+# clear the clipboard now: the key is still on it, and the next command takes pasted values
 node -r ./scripts/register-swc-runtime.cjs scripts/migrate-mycashback-buyer-id-hash.ts --apply --database=test --confirm-target=<hosts>/test --confirm-environment=preview --confirm-backup=<your backup reference> --confirm-key-check=<the key check value> --max-batches=1
 unset MYCASHBACK_BUYER_ID_HASH_KEY
 ```

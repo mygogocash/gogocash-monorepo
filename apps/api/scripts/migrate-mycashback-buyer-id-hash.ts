@@ -47,7 +47,9 @@
  *    carries the plain value against a hashed stored one is parked as
  *    `immutable_attribution_conflict`, with the plain id in the quarantine row;
  *  - a target that is not a replica set, has no unique index on buyerId, or has no
- *    index on conversions that starts with aff_sub1. Without that index each
+ *    index on conversions that starts with aff_sub1 (none of them hidden, partial
+ *    or built with a collation other than simple: the planner cannot use those).
+ *    Without that index each
  *    buyer's update scans the collection, and the server writes any statement
  *    slower than `slowms` to its own log with the whole command: the plain id
  *    beside its hash, outside the database and outside every backup;
@@ -103,7 +105,9 @@ const MAX_QUIET_DAYS = 365;
  * The Minimise script's flags, plus `--quiet-days` and `--confirm-key-check`. The
  * rest of the line is parsed by the Minimise parser, so every refusal there
  * (unknown flag, repeated flag, a value out of range, `--dry-run` beating
- * `--apply`) is the same here. No refusal repeats what was typed after a flag.
+ * `--apply`) is the same here. No refusal repeats what was typed after a flag. A
+ * `--confirm-backup` that holds a run of 64 hex digits (the shape of a key) is
+ * refused too.
  */
 export function parseHashOptions(argv: readonly string[]): HashOptions {
   let quietDays = DEFAULT_QUIET_DAYS;
@@ -132,6 +136,14 @@ export function parseHashOptions(argv: readonly string[]): HashOptions {
       }
       quietDays = parsed;
       continue;
+    }
+    // A key pasted here would be printed in the mode line and sit in the process
+    // arguments. Refused before anything else, and the value is never repeated.
+    const backup = /^--confirm-backup=([\s\S]*)$/.exec(arg);
+    if (backup && /[0-9a-fA-F]{64}/.test(backup[1])) {
+      throw new MinimiseUsageError(
+        '--confirm-backup holds a run of 64 hexadecimal digits, which is the shape of a key. Give your own reference for the backup, never a key. Nothing was run, and the value is not repeated here.',
+      );
     }
     const keyCheck = /^--confirm-key-check(?:=(.*))?$/.exec(arg);
     if (keyCheck) {
@@ -327,12 +339,12 @@ function blockingProblems(
   }
   if (!preflight.buyer_id_unique_index) {
     problems.push(
-      'usermycashbacks has no unique index on buyerId, so a clash between two hashed ids could not be caught.',
+      'usermycashbacks has no unique index on buyerId that is visible and has the simple collation, so a clash between two hashed ids could not be caught and the query planner would not seek by it.',
     );
   }
   if (!preflight.conversions_aff_sub1_index) {
     problems.push(
-      "There is no index on conversions that starts with aff_sub1, so each buyer's rewrite would scan the whole collection, and the server writes any statement slower than its slow-operation threshold to its own log with the plain id and its hash side by side. Create the existing index first: npm run migrate:conversion-aff-sub1-status-index -w apps/api (dry run by default; read its flags).",
+      "There is no usable index on conversions that starts with aff_sub1 (not partial, not hidden, simple collation), so each buyer's rewrite would scan the whole collection, and the server writes any statement slower than its slow-operation threshold to its own log with the plain id and its hash side by side. Create the existing index first: npm run migrate:conversion-aff-sub1-status-index -w apps/api (dry run by default; read its flags).",
     );
   }
   const lookRows = census.usermycashbacks.look_alike;
@@ -590,34 +602,59 @@ const PHONE_SHAPE = { $regex: LOOK_ALIKE_BUYER_ID_REGEX, $options: 'i' };
 /** Everything that begins like a phone id. Every phone-shaped value is one of these. */
 const TMN_PREFIXED = { $regex: TMN_PREFIXED_BUYER_ID_REGEX, $options: 'i' };
 
+/**
+ * An index the query planner can use for an equality on a plain string: not hidden
+ * (a hidden index is kept up to date but the planner ignores it), and with the
+ * simple collation (a query that names no collation compares in binary, and an
+ * index built with another one cannot serve it). A statement that cannot use the
+ * index scans the collection, and a slow one is logged with the plain id and its
+ * hash (privacy review of #6303, N2).
+ */
+function plannerCanUse(entry: {
+  hidden?: unknown;
+  collation?: { locale?: unknown };
+}): boolean {
+  return (
+    entry.hidden !== true &&
+    (entry.collation === undefined || entry.collation.locale === 'simple')
+  );
+}
+
 /** Exactly one key, `buyerId`, unique and not partial: the index that catches a clash. */
 function isBuyerIdUniqueIndex(index: unknown): boolean {
   const entry = index as {
     key?: Record<string, unknown>;
     unique?: unknown;
     partialFilterExpression?: unknown;
+    hidden?: unknown;
+    collation?: { locale?: unknown };
   };
   const keys = Object.keys(entry.key ?? {});
   return (
     keys.length === 1 &&
     keys[0] === 'buyerId' &&
     entry.unique === true &&
-    entry.partialFilterExpression === undefined
+    entry.partialFilterExpression === undefined &&
+    plannerCanUse(entry)
   );
 }
 
 /**
- * An index the per-buyer update can seek by: its first key is `aff_sub1`, and it
- * is not partial (a query that does not repeat the partial filter cannot use one).
+ * An index the per-buyer update can seek by: its first key is `aff_sub1`, it is
+ * not partial (a query that does not repeat the partial filter cannot use one),
+ * and the planner can use it (not hidden, simple collation).
  */
 function isAffSub1LeadingIndex(index: unknown): boolean {
   const entry = index as {
     key?: Record<string, unknown>;
     partialFilterExpression?: unknown;
+    hidden?: unknown;
+    collation?: { locale?: unknown };
   };
   return (
     Object.keys(entry.key ?? {})[0] === 'aff_sub1' &&
-    entry.partialFilterExpression === undefined
+    entry.partialFilterExpression === undefined &&
+    plannerCanUse(entry)
   );
 }
 

@@ -235,6 +235,74 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
       },
       { conversions_aff_sub1_index: true },
     ],
+    // The planner cannot use a hidden index or one with another collation, so a
+    // seek by it scans the collection (privacy review of #6303, N2).
+    [
+      'a hidden index on aff_sub1',
+      {
+        conversionIndexes: [
+          { key: { aff_sub1: 1, conversion_status: 1 }, hidden: true },
+        ],
+      },
+      { conversions_aff_sub1_index: false },
+    ],
+    [
+      'an index on aff_sub1 with a case-insensitive collation',
+      {
+        conversionIndexes: [
+          {
+            key: { aff_sub1: 1 },
+            collation: { locale: 'th', strength: 2 },
+          },
+        ],
+      },
+      { conversions_aff_sub1_index: false },
+    ],
+    [
+      'an index on aff_sub1 with the simple collation named in full, not hidden',
+      {
+        conversionIndexes: [
+          {
+            key: { aff_sub1: 1 },
+            hidden: false,
+            collation: { locale: 'simple' },
+          },
+        ],
+      },
+      { conversions_aff_sub1_index: true },
+    ],
+    [
+      'a hidden unique index on buyerId',
+      { indexes: [{ key: { buyerId: 1 }, unique: true, hidden: true }] },
+      { buyer_id_unique_index: false },
+    ],
+    [
+      'a unique index on buyerId with a case-insensitive collation',
+      {
+        indexes: [
+          {
+            key: { buyerId: 1 },
+            unique: true,
+            collation: { locale: 'th', strength: 2 },
+          },
+        ],
+      },
+      { buyer_id_unique_index: false },
+    ],
+    [
+      'a unique index on buyerId with the simple collation named in full, not hidden',
+      {
+        indexes: [
+          {
+            key: { buyerId: 1 },
+            unique: true,
+            hidden: false,
+            collation: { locale: 'simple' },
+          },
+        ],
+      },
+      { buyer_id_unique_index: true },
+    ],
   ])('given %s > then the preflight says so', async (_name, seed, expected) => {
     const { db } = recordingDb(seed);
     expect(await mongoHashReads(db).preflight()).toMatchObject(expected);
@@ -1183,6 +1251,92 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
     expect(text).toMatch(/committed/);
     expect(text).not.toContain(published);
     expect(text).not.toContain('08493309');
+  });
+
+  // A key pasted into --confirm-backup (after the hidden prompt it is still on the
+  // clipboard) would be printed in the mode line and sit in the process arguments.
+  // A value shaped like a key is refused before anything else, and never printed
+  // (privacy review of #6303, N5).
+  describe('a --confirm-backup that is shaped like a key', () => {
+    const withBackup = (value: string) => [
+      ...APPLY.filter((arg) => !arg.startsWith('--confirm-backup')),
+      `--confirm-backup=${value}`,
+    ];
+
+    it.each([
+      ['a key in lower case', randomBytes(32).toString('hex')],
+      ['a key in upper case', randomBytes(32).toString('hex').toUpperCase()],
+      ['a longer key', randomBytes(64).toString('hex')],
+      [
+        'a key inside a longer reference',
+        `snapshot-${randomBytes(32).toString('hex')}-1`,
+      ],
+    ])(
+      'given %s > then it exits 2 before it connects, says why without the value, and never prints it',
+      async (_name, value) => {
+        const run = cli(withBackup(value), {
+          env: { ...ENV, [HASH_KEY_ENV]: KEY },
+        });
+        expect(await run.code()).toBe(2);
+        expect(run.stats.connects).toBe(0);
+        const text = [...run.out, ...run.err].join('\n');
+        expect(text).toMatch(/--confirm-backup/);
+        expect(text).toMatch(/key/);
+        // Not the value, and not a piece of it: any 8 digits of it.
+        for (let i = 0; i + 8 <= value.length; i += 1) {
+          expect(text).not.toContain(value.slice(i, i + 8));
+        }
+      },
+    );
+
+    it('given the key that is in the environment, pasted as the backup reference > then it is refused and never printed', async () => {
+      const run = cli(withBackup(KEY), {
+        env: { ...ENV, [HASH_KEY_ENV]: KEY },
+      });
+      expect(await run.code()).toBe(2);
+      expect(run.stats.connects).toBe(0);
+      expect([...run.out, ...run.err].join('\n')).not.toContain(
+        KEY.slice(0, 8),
+      );
+    });
+
+    it('given a dry run with such a value > then it is refused too: the flag is parsed before the mode', async () => {
+      const value = randomBytes(32).toString('hex');
+      const run = cli(['--confirm-backup=' + value], { env: ENV });
+      expect(await run.code()).toBe(2);
+      expect(run.stats.connects).toBe(0);
+      expect([...run.out, ...run.err].join('\n')).not.toContain(
+        value.slice(0, 8),
+      );
+    });
+
+    it.each([
+      ['63 hex digits', 'a1'.repeat(31) + 'b'],
+      ['a 40-digit commit id', 'c0ffee'.repeat(6) + 'abcd'],
+      ['a 32-digit id', 'd4'.repeat(16)],
+      ['a plain reference', BACKUP],
+    ])(
+      'given %s > then it is a backup reference like any other, and the apply runs',
+      async (_name, value) => {
+        const run = cli(withBackup(value), {
+          env: { ...ENV, [HASH_KEY_ENV]: KEY },
+        });
+        expect(await run.code()).toBe(0);
+        expect(run.stats.connects).toBe(1);
+      },
+    );
+
+    it('given parseHashOptions on such a value > then it throws a usage error that does not carry it', () => {
+      const value = randomBytes(32).toString('hex');
+      let message = '';
+      try {
+        parseHashOptions(['--confirm-backup=' + value]);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).not.toBe('');
+      expect(message).not.toContain(value.slice(0, 8));
+    });
   });
 
   const WITHOUT_KEY_CHECK = APPLY.filter(
