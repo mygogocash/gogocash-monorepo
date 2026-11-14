@@ -10,6 +10,10 @@ import {
   SCHEDULER_LOCK_KEY,
   SchedulerLockService,
 } from './scheduler-lock.service';
+import {
+  isLegacyCronEnabled,
+  registerSchedulerLockHolder,
+} from '../legacy-cron-gate';
 
 /**
  * #6357 part 1: the scheduler lock against a REAL Mongo. The lock is a
@@ -56,7 +60,7 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
    * answer late (the write lands, the answer is held back). The service gets
    * this; the other owner gets the real model.
    */
-  type Fault = { mode: 'ok' | 'slow' | 'fail' };
+  type Fault = { mode: 'ok' | 'slow' | 'fail' | 'hang' };
   const WRITES = ['findOneAndUpdate', 'updateOne', 'exists', 'create'];
   function faultyModel(fault: Fault, slowMs = 150) {
     return new Proxy(lockModel, {
@@ -67,6 +71,8 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
         return (...args: unknown[]) => {
           const run = async (): Promise<unknown> => {
             if (fault.mode === 'fail') throw new Error('network down');
+            // A connected but unresponsive socket: the call never answers.
+            if (fault.mode === 'hang') return new Promise<never>(() => {});
             const pending = value.apply(target, args) as {
               exec?: () => Promise<unknown>;
             };
@@ -76,17 +82,23 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
             }
             return answer;
           };
-          return { exec: run, then: (a: never, b: never) => run().then(a, b) };
+          const query = {
+            maxTimeMS: () => query,
+            exec: run,
+            then: (a: never, b: never) => run().then(a, b),
+          };
+          return query;
         };
       },
     });
   }
   function faultyInstance(
     fault: Fault,
-    options: { ttlMs: number; heartbeatMs: number },
+    options: { ttlMs: number; heartbeatMs: number; stopWaitMs?: number },
+    slowMs = 150,
   ): SchedulerLockService {
     const service = new SchedulerLockService(
-      faultyModel(fault) as unknown as mongoose.Model<SchedulerLock>,
+      faultyModel(fault, slowMs) as unknown as mongoose.Model<SchedulerLock>,
       options,
     );
     services.push(service);
@@ -141,11 +153,14 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
 
   beforeEach(async () => {
     await lockModel.deleteMany({});
+    // start() runs only behind the switch (#6357 part 2).
+    process.env.SCHEDULER_LOCK_ENABLED = '1';
   });
 
   afterEach(async () => {
     await Promise.all(services.splice(0).map((service) => service.stop()));
     delete process.env.CRON_ENABLED;
+    delete process.env.SCHEDULER_LOCK_ENABLED;
   });
 
   it('acquires a free lock and records owner, counter 1 and an expiry', async () => {
@@ -428,6 +443,123 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
     expect(await a.tryAcquire()).toBe(true);
     expect(a.fencingToken).toBe(1);
     expect((await record())!.counter).toBe(1);
+  });
+
+  it('a deadline set at the first take is counted from the request, not from the late answer (L7)', async () => {
+    const fault: Fault = { mode: 'slow' };
+    const a = faultyInstance(fault, { ttlMs: 600, heartbeatMs: 10_000 }, 250);
+    const b = instance({ ttlMs: 600 });
+    expect(await a.tryAcquire()).toBe(true);
+    // From here every call fails, so A can never extend what the take gave it.
+    fault.mode = 'fail';
+    await takeOverWhenFree(b, 5_000);
+    expect(a.isHeld()).toBe(false);
+    expect(b.fencingToken).toBe(2);
+  });
+
+  it('stop waits only a bounded time for a beat that never answers (L8)', async () => {
+    const fault: Fault = { mode: 'hang' };
+    const a = faultyInstance(fault, {
+      ttlMs: 600,
+      heartbeatMs: 10_000,
+      stopWaitMs: 200,
+    });
+    void a.start();
+    const started = Date.now();
+    await a.stop();
+    expect(Date.now() - started).toBeLessThan(1_500);
+  });
+
+  it('stop still releases a lock the capped beat lands late', async () => {
+    const fault: Fault = { mode: 'slow' };
+    const a = faultyInstance(
+      fault,
+      { ttlMs: 60_000, heartbeatMs: 10_000, stopWaitMs: 50 },
+      150,
+    );
+    const b = instance();
+    void a.start();
+    await a.stop();
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(a.isHeld()).toBe(false);
+    expect(await b.tryAcquire()).toBe(true);
+  });
+
+  it('puts a server time limit on every database call the lock makes (L8)', async () => {
+    const monitored = await mongoose
+      .createConnection(mongoUri, {
+        autoIndex: false,
+        autoCreate: false,
+        monitorCommands: true,
+      })
+      .asPromise();
+    const commands: Array<Record<string, unknown>> = [];
+    monitored.getClient().on('commandStarted', (event) => {
+      if (event.command?.[event.commandName] === 'scheduler_locks') {
+        commands.push({ name: event.commandName, ...event.command });
+      }
+    });
+    try {
+      const model = monitored.model<SchedulerLock>(
+        SchedulerLock.name,
+        SchedulerLockSchema,
+      );
+      const a = new SchedulerLockService(model, { ttlMs: TTL_MS });
+      services.push(a);
+      await a.tryAcquire(); // absent record: take, exists, upsert
+      await a.renew();
+      await a.release();
+      await a.tryAcquire(); // existing record: one take
+      const names = commands.map((command) => command.name);
+      expect(names).toEqual(
+        expect.arrayContaining(['findAndModify', 'find', 'update']),
+      );
+      for (const command of commands) {
+        expect([command.name, command.maxTimeMS]).toEqual([
+          command.name,
+          expect.any(Number),
+        ]);
+      }
+    } finally {
+      await monitored.close();
+    }
+  });
+
+  describe('SCHEDULER_LOCK_ENABLED (#6357 part 2)', () => {
+    it.each([undefined, '', '0', 'true', ' 1', 'yes'])(
+      'with the switch at %j, start() and the shutdown hook never write to scheduler_locks',
+      async (value) => {
+        if (value === undefined) delete process.env.SCHEDULER_LOCK_ENABLED;
+        else process.env.SCHEDULER_LOCK_ENABLED = value;
+        const a = instance({ heartbeatMs: 30 });
+        await a.start();
+        a.onApplicationBootstrap();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await a.onApplicationShutdown();
+        expect(a.isHeld()).toBe(false);
+        expect(await lockModel.countDocuments({})).toBe(0);
+      },
+    );
+
+    it('with the switch on, the gate follows the lock this process holds', async () => {
+      process.env.CRON_ENABLED = 'true';
+      const a = instance({ heartbeatMs: 50, ttlMs: 600 });
+      expect(isLegacyCronEnabled()).toBe(false);
+      await a.start();
+      expect(isLegacyCronEnabled()).toBe(true);
+      await a.stop();
+      expect(isLegacyCronEnabled()).toBe(false);
+    });
+
+    it('with the switch on, a process that does not hold the lock gets false from the gate', async () => {
+      const other = instance();
+      await other.tryAcquire();
+      const a = instance({ heartbeatMs: 50 });
+      await a.start();
+      expect(a.isHeld()).toBe(false);
+      expect(isLegacyCronEnabled()).toBe(false);
+      registerSchedulerLockHolder(null);
+    });
   });
 
   it('a process with crons disabled never tries to take it', async () => {

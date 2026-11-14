@@ -43,6 +43,12 @@
  * last key, `unset=`, lists the variable NAMES (never a value) of those six
  * that are absent, or `none`. The words match the read-only script of #6348:
  * unset, `true`, `false`, and anything else.
+ *
+ * The final key, `scheduler_lock=` (#6357), is the job-lock switch as its
+ * literal-`1`-only gate reads it: `on`, `off`, or `off(invalid)` for any other
+ * set value (the gate treats it as off). It says only that the switch is on,
+ * not that this process holds the lock. It is not one of the six, so it never
+ * appears under `unset=`.
  */
 import { isBotFxEnabled } from '../fx/bot-fx-rates';
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
@@ -57,7 +63,10 @@ import {
   isRewardScheduleEnabled,
 } from '../admin/rewards/reward-schedule-switch';
 import { resolvePaidOnlyWithdrawFrom } from './confirmed-conversion';
-import { isLegacyCronEnabled } from './legacy-cron-gate';
+import {
+  isLegacyCronConfigured,
+  isSchedulerLockEnabled,
+} from './legacy-cron-gate';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
   isWithdrawalRequestsEnabled,
@@ -77,6 +86,8 @@ const PURCHASE_PAYOUT_REPAIR_SPELLINGS = ['apply', 'dry', 'report'];
 const BOT_FX_SPELLINGS = ['1', '0'];
 /** `REWARD_BATCH_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
 const REWARD_LIST_SPELLINGS = ['1', '0'];
+/** `SCHEDULER_LOCK_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
+const SCHEDULER_LOCK_SPELLINGS = ['1', '0'];
 /** `REWARD_SCHEDULE_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
 const REWARD_SCHEDULE_SPELLINGS = ['1', '0'];
 
@@ -134,7 +145,9 @@ export function describeSchedulerOwnership(
   // `?? ''`, never bare: an undefined argument triggers the gate's default
   // parameter and reads ambient process.env, and the referral and repair modes
   // below are derived from this. Blank and absent both mean on.
-  const legacyCrons = isLegacyCronEnabled(env.CRON_ENABLED ?? '');
+  // `isLegacyCronConfigured`, not the gate: the line says what is configured,
+  // while the gate also asks the lock, which is not held yet at boot.
+  const legacyCrons = isLegacyCronConfigured(env.CRON_ENABLED ?? '');
   // Same semantics as quest-task-transaction.service.ts (trim + lowercase).
   const questV2 = env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true';
   const questProvisionalMode = ['shadow', 'live'].includes(
@@ -232,6 +245,14 @@ export function describeSchedulerOwnership(
     (name) => env[name] === undefined,
   );
   const unsetSwitches = unsetNames.length > 0 ? unsetNames.join(',') : 'none';
+  const schedulerLockRaw = env.SCHEDULER_LOCK_ENABLED;
+  const schedulerLockState = onOff(isSchedulerLockEnabled(schedulerLockRaw));
+  const schedulerLock =
+    schedulerLockRaw === undefined ||
+    schedulerLockRaw === '' ||
+    SCHEDULER_LOCK_SPELLINGS.includes(schedulerLockRaw)
+      ? schedulerLockState
+      : `${schedulerLockState}(invalid)`;
   return (
     `scheduler-ownership legacy_crons=${withSwitchValidity(onOff(legacyCrons), env.CRON_ENABLED, true)} ` +
     `quest_v2=${withSwitchValidity(onOff(questV2), env.QUEST_TASK_V2_ENABLED, false)} ` +
@@ -253,6 +274,7 @@ export function describeSchedulerOwnership(
     `bot_fx_key=${botFxKey} ` +
     `reward_list=${rewardList} ` +
     `reward_schedule=${rewardSchedule} ` +
-    `unset=${unsetSwitches}`
+    `unset=${unsetSwitches} ` +
+    `scheduler_lock=${schedulerLock}`
   );
 }
