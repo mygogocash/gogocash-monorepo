@@ -14,14 +14,14 @@ the founder confirms the retire list first.
 | --- | --- |
 | Code files scanned in `apps/api/scripts` | 163 |
 | Code files scanned in `scripts` | 179 |
-| Files that name MongoDB | 167 (146 in `apps/api/scripts`, 21 in `scripts`) |
-| Keep and port | 158 (91 read only, 67 that write) |
+| Files that name MongoDB | 177 (153 in `apps/api/scripts`, 24 in `scripts`) |
+| Keep and port | 168 (52 read only, 116 that write) |
 | Retire (proposed) | 6 |
 | Ask | 3 |
 
 ## Size of the port
 
-**29 to 53 Parts** for the kept scripts. The assumption: one
+**36 to 69 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -35,75 +35,83 @@ ask rows are not in this estimate.
   (`migrate-`, `backfill-`, `seed-`, `repair-`, `fix-`, `resolve-`).
 - **Ask:** nothing names it, and its name does not say.
 - A test follows the script it tests.
-- "Writes" means the file itself calls a database write method. A script
-  that writes only through code it imports is not marked.
+- "Writes" means the script, or code it imports, calls a database write
+  method.
 - A script is listed when its code, comments left out, uses the driver or
-  its tools, boots the API, or imports a file of the API source that uses
-  the driver. Only files that git tracks are read.
+  its tools or boots the API. Code it imports counts: other scripts to any
+  depth, and one step into the API source. A shell or Python script is
+  listed when it runs a listed script. Only files that git tracks are read.
 
 ## Scripts
 
 | Script | Verdict | Writes | Reason |
 | --- | --- | --- | --- |
-| `apps/api/scripts/adjudicate-mycashback-link.ts` | keep-and-port | no | Named by: API source or test, document, knowledge page, package script. |
+| `apps/api/scripts/adjudicate-mycashback-link.ts` | keep-and-port | yes | Named by: API source or test, document, knowledge page, package script. |
 | `apps/api/scripts/apply-brand-affiliate-linkage.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/archive-partner-reread-month.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/audit-accesstrade-links-on-other-rows.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-brand-affiliate-ownership.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-cashback-disallowed-offers.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-consent-link-gap.ts` | keep-and-port | no | Named by: API source or test, another script, package script. |
 | `apps/api/scripts/audit-involve-pending-cohorts.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/audit-legacy-mycashback-companions.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-legacy-partner-hidden.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/audit-max-cap-zero-backpay.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/audit-member-rate-over-partner.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/audit-negative-max-cap.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-notification-campaign-audience.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/audit-partner-tracking-links.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-payout-identifier-validation.ts` | keep-and-port | no | Named by: another script, package script. |
 | `apps/api/scripts/audit-payout-validation-shadow.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/audit-programme-rules.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-purchase-points-owed.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-quest-overlay-divergence.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/audit-referral-cap-overpayment.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/audit-relinked-flagged-programmes.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-shop-media.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-user-cashback-963.mjs` | keep-and-port | no | Named by: document, package script. |
 | `apps/api/scripts/audit-usermycashbacks-governance.ts` | keep-and-port | no | Named by: document, package script. |
 | `apps/api/scripts/audit-wallet-linked-flag.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/backfill-accesstrade-cpa-fixed-amounts.ts` | keep-and-port | yes | Named by: API source or test. |
-| `apps/api/scripts/backfill-admin-roles.ts` | keep-and-port | no | Named by: package script. |
+| `apps/api/scripts/backfill-admin-roles.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/backfill-brand-category-enabled.ts` | keep-and-port | yes | Named by: package script. |
-| `apps/api/scripts/backfill-brand-countries.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/backfill-brand-countries.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/backfill-consent-link-gap.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/backfill-conversion-market.ts` | keep-and-port | yes | Named by: API source or test, package script. |
-| `apps/api/scripts/backfill-conversion-order-number-keys.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/backfill-conversion-order-number-keys.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/backfill-conversion-userid.ts` | keep-and-port | yes | Named by: API source or test, document, package script. |
 | `apps/api/scripts/backfill-gototrack-detection-retention.ts` | keep-and-port | yes | Named by: API source or test, document, knowledge page, package script. |
-| `apps/api/scripts/backfill-hold-release-receipts.ts` | keep-and-port | no | Named by: package script. |
-| `apps/api/scripts/backfill-legacy-quest-reward-tiers.ts` | keep-and-port | no | Named by: API source or test, document. |
+| `apps/api/scripts/backfill-hold-release-receipts.ts` | keep-and-port | yes | Named by: package script. |
+| `apps/api/scripts/backfill-legacy-quest-reward-tiers.ts` | keep-and-port | yes | Named by: API source or test, document. |
 | `apps/api/scripts/backfill-market-availability.ts` | keep-and-port | yes | Named by: API source or test, package script. |
-| `apps/api/scripts/backfill-membership-tier-assignment.ts` | keep-and-port | no | Named by: package script. |
+| `apps/api/scripts/backfill-membership-tier-assignment.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/backfill-mycashback-links.ts` | keep-and-port | yes | Named by: API source or test, another script, document, package script. |
 | `apps/api/scripts/backfill-offer-countries-thailand.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/backfill-offer-is-global.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/backfill-offer-ops-alerted.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/backfill-offer-source.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/backfill-partner-hidden-was-live.ts` | keep-and-port | yes | Named by: API source or test, knowledge page, package script. |
-| `apps/api/scripts/backfill-provider-shop.ts` | keep-and-port | no | Named by: package script. |
+| `apps/api/scripts/backfill-provider-shop.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/backfill-purchase-terms-snapshot.ts` | keep-and-port | yes | Named by: API source or test, knowledge page. |
 | `apps/api/scripts/backfill-quest-tasks.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/backfill-referral-bonus-eligible.ts` | keep-and-port | yes | Named by: API source or test, knowledge page. |
 | `apps/api/scripts/backfill-referral-codes.ts` | keep-and-port | yes | Named by: package script. |
-| `apps/api/scripts/backfill-rejection-reason-types.ts` | keep-and-port | no | Named by: package script. |
-| `apps/api/scripts/backfill-transaction-flag-market.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/backfill-rejection-reason-types.ts` | keep-and-port | yes | Named by: package script. |
+| `apps/api/scripts/backfill-transaction-flag-market.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/census-legacy-quarantine.ts` | ask | no | Nothing in the repo names it, and its name does not say. |
-| `apps/api/scripts/check-post-release-partner-syncs.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/check-post-release-partner-syncs.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/check-shop-now-page-readiness.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/cleanup-blank-unique-contacts.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/cleanup-blank-unique-contacts.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/clear-category-terms-copies.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/configure-manual-offer-provider.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/configure-quest-provisional-scoring.ts` | keep-and-port | yes | Named by: package script. |
-| `apps/api/scripts/count-account-closure-payouts.ts` | keep-and-port | no | Named by: API source or test, knowledge page. |
+| `apps/api/scripts/count-account-closure-payouts.ts` | keep-and-port | yes | Named by: API source or test, knowledge page. |
 | `apps/api/scripts/count-impact-refresh-admin-rows.ts` | keep-and-port | no | Named by: API source or test, knowledge page, package script. |
 | `apps/api/scripts/count-mixed-object-id-collections.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/count-mixed-object-id-strings.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/count-sign-in-field-non-strings.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/generate-api-route-inventory.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/generate-legacy-reward-evidence.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/generate-script-inventory.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/ingest-impact-active-offers.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/inventory-stored-media.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/map-gototrack-merchants.ts` | keep-and-port | yes | Named by: API source or test, another script, package script. |
@@ -111,50 +119,50 @@ ask rows are not in this estimate.
 | `apps/api/scripts/merchant-domain-authority-backfill.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-admin-notification-read-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-auth-provider-availability-market-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-brand-affiliate-indexes.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-brand-affiliate-indexes.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-brands.ts` | keep-and-port | yes | Named by: API source or test, list. |
-| `apps/api/scripts/migrate-conversion-aff-sub1-status-index.ts` | keep-and-port | no | Named by: API source or test, document, package script. |
-| `apps/api/scripts/migrate-conversion-order-number-keys-index.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-conversion-paid-status.ts` | keep-and-port | no | Named by: another script, package script. |
-| `apps/api/scripts/migrate-conversion-provider-identity.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-conversion-user-status-index.ts` | keep-and-port | no | Named by: API source or test, document, package script. |
+| `apps/api/scripts/migrate-conversion-aff-sub1-status-index.ts` | keep-and-port | yes | Named by: API source or test, document, package script. |
+| `apps/api/scripts/migrate-conversion-order-number-keys-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-conversion-paid-status.ts` | keep-and-port | yes | Named by: another script, package script. |
+| `apps/api/scripts/migrate-conversion-provider-identity.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-conversion-user-status-index.ts` | keep-and-port | yes | Named by: API source or test, document, package script. |
 | `apps/api/scripts/migrate-country.ts` | keep-and-port | yes | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-dashboard-indexes.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-deeplink-owner-offer-merchant-index.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-email-count-index.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-gogopass-billing-ledger.ts` | keep-and-port | no | Named by: package script. |
-| `apps/api/scripts/migrate-gogopass-indexes.ts` | keep-and-port | no | Named by: package script. |
+| `apps/api/scripts/migrate-dashboard-indexes.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-deeplink-owner-offer-merchant-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-email-count-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-gogopass-billing-ledger.ts` | keep-and-port | yes | Named by: package script. |
+| `apps/api/scripts/migrate-gogopass-indexes.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/migrate-gototrack-screenshot-job-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-gototrack-shopee-offer.ts` | keep-and-port | yes | Named by: API source or test, another script, package script. |
 | `apps/api/scripts/migrate-gototrack-trip-offer.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-landing-rail-market-index.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/migrate-legal-document-singleton-market-index.ts` | keep-and-port | yes | Named by: API source or test. |
-| `apps/api/scripts/migrate-merchant-order-claims.ts` | keep-and-port | no | Named by: package script. |
-| `apps/api/scripts/migrate-missing-orders-unsent-to-new.ts` | keep-and-port | no | Named by: package script. |
-| `apps/api/scripts/migrate-missing-orders.ts` | retire | no | A one-off by its name, and nothing in the repo names it. |
-| `apps/api/scripts/migrate-money-collection-indexes.ts` | keep-and-port | no | Named by: API source or test, knowledge page, package script. |
+| `apps/api/scripts/migrate-merchant-order-claims.ts` | keep-and-port | yes | Named by: package script. |
+| `apps/api/scripts/migrate-missing-orders-unsent-to-new.ts` | keep-and-port | yes | Named by: package script. |
+| `apps/api/scripts/migrate-missing-orders.ts` | retire | yes | A one-off by its name, and nothing in the repo names it. |
+| `apps/api/scripts/migrate-money-collection-indexes.ts` | keep-and-port | yes | Named by: API source or test, knowledge page, package script. |
 | `apps/api/scripts/migrate-mycashback-buyer-id-hash.ts` | keep-and-port | yes | Named by: API source or test, another script, document, package script. |
-| `apps/api/scripts/migrate-mycashback-link-index.ts` | keep-and-port | no | Named by: API source or test, another script, package script. |
-| `apps/api/scripts/migrate-notification-skip-count-index.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-partner-indexes.ts` | keep-and-port | no | Named by: package script. |
-| `apps/api/scripts/migrate-partner-order-notice-indexes.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-programme-rules-indexes.ts` | keep-and-port | no | Named by: package script. |
-| `apps/api/scripts/migrate-push-device-index.ts` | keep-and-port | no | Named by: document, package script. |
+| `apps/api/scripts/migrate-mycashback-link-index.ts` | keep-and-port | yes | Named by: API source or test, another script, package script. |
+| `apps/api/scripts/migrate-notification-skip-count-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-partner-indexes.ts` | keep-and-port | yes | Named by: package script. |
+| `apps/api/scripts/migrate-partner-order-notice-indexes.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-programme-rules-indexes.ts` | keep-and-port | yes | Named by: package script. |
+| `apps/api/scripts/migrate-push-device-index.ts` | keep-and-port | yes | Named by: document, package script. |
 | `apps/api/scripts/migrate-quest-score-indexes.ts` | keep-and-port | yes | Named by: package script. |
-| `apps/api/scripts/migrate-referral-visit-converted-index.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-referred-by-index.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-rejection-reason-indexes.ts` | keep-and-port | no | Named by: package script. |
-| `apps/api/scripts/migrate-retired-password-uids-index.ts` | keep-and-port | no | Named by: API source or test, knowledge page, package script. |
-| `apps/api/scripts/migrate-reward-conversion-idempotency-index.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-shop-link-indexes.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-sponsor-indexes.ts` | keep-and-port | no | Named by: package script. |
+| `apps/api/scripts/migrate-referral-visit-converted-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-referred-by-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-rejection-reason-indexes.ts` | keep-and-port | yes | Named by: package script. |
+| `apps/api/scripts/migrate-retired-password-uids-index.ts` | keep-and-port | yes | Named by: API source or test, knowledge page, package script. |
+| `apps/api/scripts/migrate-reward-conversion-idempotency-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-shop-link-indexes.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-sponsor-indexes.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/migrate-stored-media-gcs-to-r2.ts` | keep-and-port | yes | Named by: API source or test, list, package script. |
 | `apps/api/scripts/migrate-support-thread-last-message-at.ts` | keep-and-port | yes | Named by: API source or test. |
-| `apps/api/scripts/migrate-telegram-id-index.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-tracking-tap-indexes.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/migrate-user-identity-index.ts` | keep-and-port | no | Named by: package script. |
+| `apps/api/scripts/migrate-telegram-id-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-tracking-tap-indexes.ts` | keep-and-port | yes | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-user-identity-index.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/migrate-withdraw-method-account-digits.ts` | keep-and-port | yes | Named by: API source or test. |
-| `apps/api/scripts/migrate-withdraw-method-index.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-withdraw-method-index.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/minimise-usermycashbacks.ts` | keep-and-port | yes | Named by: API source or test, document, package script. |
 | `apps/api/scripts/operate-quest-conversion-score.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/policy-category-integrity-migration.cjs` | keep-and-port | yes | Named by: API source or test, document, list, skill. |
@@ -162,25 +170,25 @@ ask rows are not in this estimate.
 | `apps/api/scripts/read-only-audit-cli.ts` | keep-and-port | no | Named by: API source or test, another script. |
 | `apps/api/scripts/reconcile-involve-pending-cohorts.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/reconcile-legacy-mycashback-companions.ts` | keep-and-port | yes | Named by: package script. |
-| `apps/api/scripts/reconcile-legacy-quest-rewards.ts` | keep-and-port | no | Named by: API source or test, another script, document, knowledge page. |
+| `apps/api/scripts/reconcile-legacy-quest-rewards.ts` | keep-and-port | yes | Named by: API source or test, another script, document, knowledge page. |
 | `apps/api/scripts/reconcile-quest-task-events.ts` | keep-and-port | no | Named by: API source or test, document, package script. |
 | `apps/api/scripts/reconcile-referral-attribution.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/repair-merchant-order-quarantine.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/repair-poisoned-affiliate-adoptions.cjs` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/requeue-quest-score-conversions.ts` | keep-and-port | yes | Named by: API source or test, knowledge page, package script. |
-| `apps/api/scripts/resolve-legacy-reward-manifests.ts` | keep-and-port | no | Named by: API source or test, another script, document. |
+| `apps/api/scripts/resolve-legacy-reward-manifests.ts` | keep-and-port | yes | Named by: API source or test, another script, document. |
 | `apps/api/scripts/resolve-mycashback-link-gaps.ts` | keep-and-port | yes | Named by: another script, document, package script. |
 | `apps/api/scripts/review-quarantined-attribution.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/seed-app-review-demo.ts` | retire | yes | A one-off by its name, and nothing in the repo names it. |
 | `apps/api/scripts/seed-e2e-fixtures.ts` | keep-and-port | yes | Named by: package script. |
-| `apps/api/scripts/seed-e2e.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/seed-e2e.ts` | keep-and-port | yes | Named by: API source or test, package script. |
 | `apps/api/scripts/seed-gototrack-merchants.ts` | keep-and-port | yes | Named by: API source or test, list, package script, workflow. |
 | `apps/api/scripts/seed-landing-rails.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/seed-legal-documents.ts` | keep-and-port | yes | Named by: API source or test, document, package script. |
 | `apps/api/scripts/seed-local-admin.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/seed-local-customer.ts` | keep-and-port | yes | Named by: another script, package script. |
 | `apps/api/scripts/seed-market-availability.ts` | keep-and-port | yes | Named by: API source or test, package script. |
-| `apps/api/scripts/seed-missing-orders.ts` | retire | no | A one-off by its name, and nothing in the repo names it. |
+| `apps/api/scripts/seed-missing-orders.ts` | retire | yes | A one-off by its name, and nothing in the repo names it. |
 | `apps/api/scripts/seed-mock-profile.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/seed-qa-admin-matrix.ts` | keep-and-port | yes | Named by: package script. |
 | `apps/api/scripts/seed-quest-history.ts` | keep-and-port | yes | Named by: package script. |
@@ -189,17 +197,19 @@ ask rows are not in this estimate.
 | `apps/api/scripts/seed-staging-feerate.mjs` | retire | yes | A one-off by its name, and nothing in the repo names it. |
 | `apps/api/scripts/seed-staging-feerate.ts` | retire | yes | A one-off by its name, and nothing in the repo names it. |
 | `apps/api/scripts/seed-top-brands.ts` | keep-and-port | yes | Named by: another script, package script. |
-| `apps/api/scripts/support-retention-sweep.ts` | keep-and-port | no | Named by: API source or test, knowledge page. |
-| `apps/api/scripts/sync-payout-records.ts` | keep-and-port | no | Named by: API source or test, document, package script. |
+| `apps/api/scripts/support-retention-sweep.ts` | keep-and-port | yes | Named by: API source or test, knowledge page. |
+| `apps/api/scripts/sync-payout-records.ts` | keep-and-port | yes | Named by: API source or test, document, package script. |
 | `scripts/backup/Dockerfile` | keep-and-port | no | Named by: API source or test, Dockerfile, another script, document, knowledge page, list, package script, skill, workflow. |
 | `scripts/backup/local-restore-proof.sh` | keep-and-port | yes | Named by: another script, package script. |
 | `scripts/backup/mongo-r2-backup.sh` | keep-and-port | no | Named by: Dockerfile, another script, document. |
+| `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
 | `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: knowledge page, package script. |
 | `scripts/e2e-run-tests.sh` | keep-and-port | no | Named by: another script, document, list, package script, workflow. |
 | `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, knowledge page, package script. |
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs` | keep-and-port | yes | Named by: API source or test, list, package script. |
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.test.mjs` | keep-and-port | no | A test: it follows sync-offer-media-from-manifest.mjs. |
-| `scripts/involve-partner-row-contamination-audit.cjs` | keep-and-port | no | Named by: API source or test, another script. |
+| `scripts/involve-partner-row-contamination-audit.cjs` | keep-and-port | no | Named by: API source or test. |
+| `scripts/involve-partner-row-contamination-audit.test.mjs` | keep-and-port | no | A test: it follows involve-partner-row-contamination-audit.cjs. |
 | `scripts/mongo-compare.mjs` | ask | no | Nothing in the repo names it, and its name does not say. |
 | `scripts/mongo-compare.test.mjs` | ask | no | A test: it follows mongo-compare.mjs. |
 | `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: package script, skill. |
@@ -210,5 +220,6 @@ ask rows are not in this estimate.
 | `scripts/reconcile-affiliate-mint-reservations.cjs` | keep-and-port | yes | Named by: API source or test, another script, document. |
 | `scripts/selective-sync-beta-db.sh` | keep-and-port | yes | Named by: another script. |
 | `scripts/staging-coupon-qa-mongo.cjs` | keep-and-port | yes | Named by: API source or test, another script. |
+| `scripts/staging-coupon-qa.sh` | keep-and-port | no | Named by: API source or test, document, knowledge page. |
 | `scripts/staging-money-contract-qa.sh` | keep-and-port | no | Named by: API source or test, knowledge page. |
 | `scripts/staging-policy-lifecycle-qa.sh` | keep-and-port | no | Named by: API source or test, another script, document, knowledge page. |

@@ -163,9 +163,15 @@ function callerSources(repoRoot: string, scripts: string[]): CallerSource[] {
   ];
 }
 
-/** `x.test.mjs` tests `x.mjs`; `x.spec.ts` tests `x.ts`. */
-function subjectOf(file: string): string | null {
-  return TEST_FILE.test(file) ? file.replace(/\.(test|spec)\./, '.') : null;
+/** `x.test.mjs` tests `x.mjs`, `x.sh` or `x.cjs`: the same name, any extension. */
+function subjectOf(file: string, all: readonly string[]): string | null {
+  if (!TEST_FILE.test(file)) return null;
+  const stem = file.replace(/\.(test|spec)\.[a-z]+$/, '');
+  return (
+    all.find(
+      (f) => !TEST_FILE.test(f) && f.replace(/\.[a-z]+$/, '') === stem,
+    ) ?? null
+  );
 }
 
 const escapeRegExp = (text: string) =>
@@ -182,39 +188,63 @@ function describeCallers(file: string, sources: CallerSource[]): string[] {
   const named = new RegExp(
     `(?<![\\w.-])${escapeRegExp(name)}(?![\\w-])|scripts/${escapeRegExp(stem)}(?![\\w.-])`,
   );
-  const ownTests = new Set(
-    ['test', 'spec'].map((t) => file.replace(/\.([a-z]+)$/, `.${t}.$1`)),
-  );
+  const base = file.replace(/\.[a-z]+$/, '');
+  const isOwnTest = (other: string) =>
+    TEST_FILE.test(other) &&
+    other.replace(/\.(test|spec)\.[a-z]+$/, '') === base;
   const kinds = new Set<string>();
   for (const source of sources) {
     // A script does not call itself, and its own test is not a user of it.
-    if (source.file === file || ownTests.has(source.file)) continue;
+    if (source.file === file || isOwnTest(source.file)) continue;
     if (named.test(source.text)) kinds.add(source.kind);
   }
   return [...kinds].sort();
 }
 
+const isOwnFile = (file: string) =>
+  OWN_FILE_PREFIXES.some((p) => file.startsWith(p));
+
+function readCode(repoRoot: string, file: string): string {
+  try {
+    return withoutComments(readFileSync(path.join(repoRoot, file), 'utf8'));
+  } catch {
+    // Tracked but not on disk (a sparse checkout, a file deleted locally).
+    return '';
+  }
+}
+
 /**
- * True when a script reaches MongoDB: it uses the driver itself, it boots the
- * API, or it imports a file from the API source that uses the driver. One
- * import deep only: that is how the scripts in this repo are written.
+ * The code a script runs, as far as its own folder shows: the file itself,
+ * the scripts it imports by a relative path (and theirs, to any depth), and
+ * one step into the API source. The count tools import a shared helper script
+ * that holds the connection, so one step is not enough between scripts.
  */
-function reachesMongo(repoRoot: string, file: string, code: string): boolean {
-  if (NAMES_MONGO.test(code) || BOOTS_API.test(code)) return true;
-  const imports = code.matchAll(/from\s+['"](\.\.?\/[^'"]+)['"]/g);
-  for (const [, target] of imports) {
-    const base = path.join(repoRoot, path.dirname(file), target);
-    for (const candidate of [`${base}.ts`, path.join(base, 'index.ts')]) {
-      if (!candidate.includes(`${path.sep}src${path.sep}`)) continue;
-      try {
-        if (NAMES_MONGO.test(withoutComments(readFileSync(candidate, 'utf8'))))
-          return true;
-      } catch {
-        // Not a file at this spelling: try the next one.
-      }
+function reachableCode(
+  repoRoot: string,
+  file: string,
+  seen: Set<string> = new Set(),
+): string[] {
+  if (seen.has(file) || isOwnFile(file)) return [];
+  seen.add(file);
+  const code = readCode(repoRoot, file);
+  const reached = [code];
+  // Past the script folders, read the file but follow it no further.
+  if (!SCRIPT_DIRS.some((dir) => file.startsWith(`${dir}/`))) return reached;
+  const targets = [
+    ...code.matchAll(/from\s+['"](\.\.?\/[^'"]+)['"]/g),
+    ...code.matchAll(/require\(\s*['"](\.\.?\/[^'"]+)['"]\s*\)/g),
+  ].map((m) => m[1]);
+  for (const target of targets) {
+    const base = path.posix.normalize(
+      path.posix.join(path.posix.dirname(file), target),
+    );
+    for (const ext of ['', '.ts', '.mjs', '.cjs', '.js', '/index.ts']) {
+      const candidate = `${base}${ext}`;
+      if (!/\.(ts|mjs|cjs|js)$/.test(candidate)) continue;
+      reached.push(...reachableCode(repoRoot, candidate, seen));
     }
   }
-  return false;
+  return reached.filter(Boolean);
 }
 
 /** Scan the script folders and build the list. */
@@ -222,19 +252,30 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
   const perDir = SCRIPT_DIRS.map((dir) =>
     trackedFiles(repoRoot, [dir]).filter((f) => CODE_FILE.test(f)),
   );
-  const all = perDir.flat();
+  // This scan's own generator is not a database script.
+  const all = perDir.flat().filter((f) => !isOwnFile(f));
   const sources = callerSources(repoRoot, all);
 
-  const code = new Map(
-    all.map((f) => [
-      f,
-      withoutComments(readFileSync(path.join(repoRoot, f), 'utf8')),
-    ]),
-  );
-  const mongo = all.filter((f) => reachesMongo(repoRoot, f, code.get(f) ?? ''));
+  const reached = new Map(all.map((f) => [f, reachableCode(repoRoot, f)]));
+  const usesMongo = (file: string) =>
+    (reached.get(file) ?? []).some(
+      (code) => NAMES_MONGO.test(code) || BOOTS_API.test(code),
+    );
+  const direct = new Set(all.filter(usesMongo));
+  // A shell or Python script that runs a listed script reaches it too.
+  const mongo = all.filter((file) => {
+    if (direct.has(file)) return true;
+    if (!/\.(sh|py)$/.test(file)) return false;
+    const own = reached.get(file)?.[0] ?? '';
+    return [...direct].some((other) =>
+      new RegExp(
+        `(?<![\\w.-])${escapeRegExp(path.basename(other))}(?![\\w-])`,
+      ).test(own),
+    );
+  });
 
   const rows = new Map<string, ScriptRow>();
-  for (const file of mongo.filter((f) => !subjectOf(f))) {
+  for (const file of mongo.filter((f) => !TEST_FILE.test(f))) {
     const callers = describeCallers(file, sources);
     const name = path.basename(file);
     let verdict: ScriptVerdict;
@@ -251,15 +292,15 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
     }
     rows.set(file, {
       file,
-      writes: WRITES.test(code.get(file) ?? ''),
+      writes: (reached.get(file) ?? []).some((code) => WRITES.test(code)),
       callers,
       verdict,
       reason,
     });
   }
   // A test is listed only with the script it tests, and follows its verdict.
-  for (const file of all.filter((f) => subjectOf(f))) {
-    const subject = rows.get(subjectOf(file) ?? '');
+  for (const file of all.filter((f) => TEST_FILE.test(f))) {
+    const subject = rows.get(subjectOf(file, all) ?? '');
     if (!subject) continue;
     rows.set(file, {
       file,
@@ -348,11 +389,12 @@ export function renderScriptInventoryMarkdown(
     '  (`migrate-`, `backfill-`, `seed-`, `repair-`, `fix-`, `resolve-`).',
     '- **Ask:** nothing names it, and its name does not say.',
     '- A test follows the script it tests.',
-    '- "Writes" means the file itself calls a database write method. A script',
-    '  that writes only through code it imports is not marked.',
+    '- "Writes" means the script, or code it imports, calls a database write',
+    '  method.',
     '- A script is listed when its code, comments left out, uses the driver or',
-    '  its tools, boots the API, or imports a file of the API source that uses',
-    '  the driver. Only files that git tracks are read.',
+    '  its tools or boots the API. Code it imports counts: other scripts to any',
+    '  depth, and one step into the API source. A shell or Python script is',
+    '  listed when it runs a listed script. Only files that git tracks are read.',
     '',
     '## Scripts',
     '',

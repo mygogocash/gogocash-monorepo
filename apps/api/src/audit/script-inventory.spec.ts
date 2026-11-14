@@ -81,6 +81,21 @@ describe('script inventory', () => {
     expect(files).toContain('apps/api/scripts/reconcile-quest-task-events.ts');
   });
 
+  // The production count tools hold no connection themselves: they import a
+  // shared helper script that does. They are what this list exists for.
+  it('lists a count tool that connects through a helper script', () => {
+    const files = inventory.rows.map((r) => r.file);
+    expect(files).toContain('apps/api/scripts/audit-negative-max-cap.ts');
+    expect(files).toContain('apps/api/scripts/read-only-audit-cli.ts');
+    expect(files).toContain('scripts/staging-coupon-qa.sh');
+  });
+
+  it('does not list its own generator', () => {
+    expect(inventory.rows.map((r) => r.file)).not.toContain(
+      'apps/api/scripts/generate-script-inventory.ts',
+    );
+  });
+
   // `MONGO_URI` as the name of a secret to set, or as text to redact, is not
   // a use of the database.
   it('does not list a file that only names the connection variable', () => {

@@ -4,19 +4,19 @@
     "rootScripts": 179
   },
   "counts": {
-    "rows": 167,
-    "apiScripts": 146,
-    "rootScripts": 21,
-    "keepAndPort": 158,
-    "keepAndPortReadOnly": 91,
-    "keepAndPortWriting": 67,
+    "rows": 177,
+    "apiScripts": 153,
+    "rootScripts": 24,
+    "keepAndPort": 168,
+    "keepAndPortReadOnly": 52,
+    "keepAndPortWriting": 116,
     "retire": 6,
     "ask": 3
   },
   "rows": [
     {
       "file": "apps/api/scripts/adjudicate-mycashback-link.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "document",
@@ -37,6 +37,16 @@
     },
     {
       "file": "apps/api/scripts/archive-partner-reread-month.ts",
+      "writes": false,
+      "callers": [
+        "API source or test",
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test, package script."
+    },
+    {
+      "file": "apps/api/scripts/audit-accesstrade-links-on-other-rows.ts",
       "writes": false,
       "callers": [
         "API source or test",
@@ -106,7 +116,47 @@
       "reason": "Named by: API source or test, package script."
     },
     {
+      "file": "apps/api/scripts/audit-max-cap-zero-backpay.ts",
+      "writes": false,
+      "callers": [
+        "API source or test",
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test, package script."
+    },
+    {
+      "file": "apps/api/scripts/audit-member-rate-over-partner.ts",
+      "writes": false,
+      "callers": [
+        "API source or test",
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test, package script."
+    },
+    {
+      "file": "apps/api/scripts/audit-negative-max-cap.ts",
+      "writes": false,
+      "callers": [
+        "API source or test",
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test, package script."
+    },
+    {
       "file": "apps/api/scripts/audit-notification-campaign-audience.ts",
+      "writes": false,
+      "callers": [
+        "API source or test",
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test, package script."
+    },
+    {
+      "file": "apps/api/scripts/audit-partner-tracking-links.ts",
       "writes": false,
       "callers": [
         "API source or test",
@@ -156,6 +206,26 @@
     },
     {
       "file": "apps/api/scripts/audit-quest-overlay-divergence.ts",
+      "writes": false,
+      "callers": [
+        "API source or test",
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test, package script."
+    },
+    {
+      "file": "apps/api/scripts/audit-referral-cap-overpayment.ts",
+      "writes": false,
+      "callers": [
+        "API source or test",
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test, package script."
+    },
+    {
+      "file": "apps/api/scripts/audit-relinked-flagged-programmes.ts",
       "writes": false,
       "callers": [
         "API source or test",
@@ -215,7 +285,7 @@
     },
     {
       "file": "apps/api/scripts/backfill-admin-roles.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -233,7 +303,7 @@
     },
     {
       "file": "apps/api/scripts/backfill-brand-countries.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -263,7 +333,7 @@
     },
     {
       "file": "apps/api/scripts/backfill-conversion-order-number-keys.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -296,7 +366,7 @@
     },
     {
       "file": "apps/api/scripts/backfill-hold-release-receipts.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -305,7 +375,7 @@
     },
     {
       "file": "apps/api/scripts/backfill-legacy-quest-reward-tiers.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "document"
@@ -325,7 +395,7 @@
     },
     {
       "file": "apps/api/scripts/backfill-membership-tier-assignment.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -397,7 +467,7 @@
     },
     {
       "file": "apps/api/scripts/backfill-provider-shop.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -445,7 +515,7 @@
     },
     {
       "file": "apps/api/scripts/backfill-rejection-reason-types.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -454,7 +524,7 @@
     },
     {
       "file": "apps/api/scripts/backfill-transaction-flag-market.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -471,7 +541,7 @@
     },
     {
       "file": "apps/api/scripts/check-post-release-partner-syncs.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -491,7 +561,7 @@
     },
     {
       "file": "apps/api/scripts/cleanup-blank-unique-contacts.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -529,7 +599,7 @@
     },
     {
       "file": "apps/api/scripts/count-account-closure-payouts.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "knowledge page"
@@ -578,6 +648,15 @@
       "reason": "Named by: API source or test, package script."
     },
     {
+      "file": "apps/api/scripts/generate-api-route-inventory.ts",
+      "writes": false,
+      "callers": [
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: package script."
+    },
+    {
       "file": "apps/api/scripts/generate-legacy-reward-evidence.ts",
       "writes": false,
       "callers": [
@@ -586,15 +665,6 @@
       ],
       "verdict": "keep-and-port",
       "reason": "Named by: API source or test, package script."
-    },
-    {
-      "file": "apps/api/scripts/generate-script-inventory.ts",
-      "writes": false,
-      "callers": [
-        "package script"
-      ],
-      "verdict": "keep-and-port",
-      "reason": "Named by: package script."
     },
     {
       "file": "apps/api/scripts/ingest-impact-active-offers.ts",
@@ -668,7 +738,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-brand-affiliate-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -688,7 +758,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-conversion-aff-sub1-status-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "document",
@@ -699,7 +769,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-conversion-order-number-keys-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -709,7 +779,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-conversion-paid-status.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "another script",
         "package script"
@@ -719,7 +789,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-conversion-provider-identity.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -729,7 +799,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-conversion-user-status-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "document",
@@ -750,7 +820,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-dashboard-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -760,7 +830,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-deeplink-owner-offer-merchant-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -770,7 +840,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-email-count-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -780,7 +850,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-gogopass-billing-ledger.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -789,7 +859,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-gogopass-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -847,7 +917,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-merchant-order-claims.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -856,7 +926,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-missing-orders-unsent-to-new.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -865,14 +935,14 @@
     },
     {
       "file": "apps/api/scripts/migrate-missing-orders.ts",
-      "writes": false,
+      "writes": true,
       "callers": [],
       "verdict": "retire",
       "reason": "A one-off by its name, and nothing in the repo names it."
     },
     {
       "file": "apps/api/scripts/migrate-money-collection-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "knowledge page",
@@ -895,7 +965,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-mycashback-link-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "another script",
@@ -906,7 +976,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-notification-skip-count-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -916,7 +986,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-partner-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -925,7 +995,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-partner-order-notice-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -935,7 +1005,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-programme-rules-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -944,7 +1014,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-push-device-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "document",
         "package script"
@@ -963,7 +1033,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-referral-visit-converted-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -973,7 +1043,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-referred-by-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -983,7 +1053,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-rejection-reason-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -992,7 +1062,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-retired-password-uids-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "knowledge page",
@@ -1003,7 +1073,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-reward-conversion-idempotency-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -1013,7 +1083,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-shop-link-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -1023,7 +1093,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-sponsor-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -1052,7 +1122,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-telegram-id-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -1062,7 +1132,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-tracking-tap-indexes.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -1072,7 +1142,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-user-identity-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "package script"
       ],
@@ -1090,7 +1160,7 @@
     },
     {
       "file": "apps/api/scripts/migrate-withdraw-method-index.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -1172,7 +1242,7 @@
     },
     {
       "file": "apps/api/scripts/reconcile-legacy-quest-rewards.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "another script",
@@ -1234,7 +1304,7 @@
     },
     {
       "file": "apps/api/scripts/resolve-legacy-reward-manifests.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "another script",
@@ -1282,7 +1352,7 @@
     },
     {
       "file": "apps/api/scripts/seed-e2e.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "package script"
@@ -1353,7 +1423,7 @@
     },
     {
       "file": "apps/api/scripts/seed-missing-orders.ts",
-      "writes": false,
+      "writes": true,
       "callers": [],
       "verdict": "retire",
       "reason": "A one-off by its name, and nothing in the repo names it."
@@ -1427,7 +1497,7 @@
     },
     {
       "file": "apps/api/scripts/support-retention-sweep.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "knowledge page"
@@ -1437,7 +1507,7 @@
     },
     {
       "file": "apps/api/scripts/sync-payout-records.ts",
-      "writes": false,
+      "writes": true,
       "callers": [
         "API source or test",
         "document",
@@ -1483,6 +1553,13 @@
       ],
       "verdict": "keep-and-port",
       "reason": "Named by: Dockerfile, another script, document."
+    },
+    {
+      "file": "scripts/backup/mongo-r2-backup.test.mjs",
+      "writes": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows mongo-r2-backup.sh."
     },
     {
       "file": "scripts/e2e-init-mongo-rs.sh",
@@ -1540,11 +1617,17 @@
       "file": "scripts/involve-partner-row-contamination-audit.cjs",
       "writes": false,
       "callers": [
-        "API source or test",
-        "another script"
+        "API source or test"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, another script."
+      "reason": "Named by: API source or test."
+    },
+    {
+      "file": "scripts/involve-partner-row-contamination-audit.test.mjs",
+      "writes": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows involve-partner-row-contamination-audit.cjs."
     },
     {
       "file": "scripts/mongo-compare.mjs",
@@ -1637,6 +1720,17 @@
       ],
       "verdict": "keep-and-port",
       "reason": "Named by: API source or test, another script."
+    },
+    {
+      "file": "scripts/staging-coupon-qa.sh",
+      "writes": false,
+      "callers": [
+        "API source or test",
+        "document",
+        "knowledge page"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test, document, knowledge page."
     },
     {
       "file": "scripts/staging-money-contract-qa.sh",
