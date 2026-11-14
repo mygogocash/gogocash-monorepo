@@ -17,15 +17,19 @@ import path from 'node:path';
  * A money row answers: what it can move; the gate (env or kill switch, by
  * name); whether its money writes run in a transaction; and what stops a
  * double write today (a unique key, a conditional update, a lease, or nothing,
- * naming the key, filter or token). "not traced: reason" is an answer; an empty
- * column is not. Traced from the code at main cccc65d6ed. Unique indexes are
- * named as the schemas declare them; whether production built each was not
- * checked.
+ * naming the key, filter or token). A unique key stops only a second insert, so
+ * a job that rewrites stored rows says "unique key on insert; nothing on
+ * update" and counts among the rows that say nothing. "not traced: reason" is
+ * an answer; an empty column is not. Traced from the code at main cccc65d6ed.
+ * Unique indexes are named as the schemas declare them; whether production
+ * built each was not checked.
  *
- * The scan reads @Cron, @Interval and @Timeout at the start of a line in
- * non-spec source, so a commented-out decorator is not a job. Jobs started by
- * hand are not read: the two setIntervals today renew leases, and the last
- * test refuses the scheduler registry.
+ * The scan reads @Cron, @Interval and @Timeout anywhere on a line of non-spec
+ * .ts and .tsx source, except on a comment line, so a commented-out decorator
+ * is not a job. A form it cannot read (an alias, a namespace import,
+ * applyDecorators, CronJob, the scheduler registry) fails the last test, so a
+ * person classifies that job by hand. Timers started by hand are not read: the
+ * two setIntervals today renew leases.
  */
 
 const API_SRC = path.resolve(__dirname, '..');
@@ -59,19 +63,19 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
     what: 'Credits purchase points and the inviter cash bonus, then settles and claws back referral bonuses.',
     gate: 'CRON_ENABLED; PURCHASE_PAYOUT_REPAIR (unset is off; apply stamps purchases payable); REFERRAL_BONUS_SETTLE_ENABLED; REFERRAL_BONUS_CLAWBACK_ENABLED; the admin hold referral_bonus_paused',
     tx: 'no: the points credit, the completion stamp, the bonus upsert and each settle and clawback step are separate writes',
-    stop: 'unique key + conditional update: points uniq_point_idempotency_key; conversions uniq_referral_bonus_payout {referral_bonus_payout_key}; referralpayouts uniq_referral_payout_idempotency_key; completion fence {legacy_point_reconciliation_status: ready}; settle {_id, conversion_status: pending}',
+    stop: 'unique key + conditional update: points uniq_point_idempotency_key; conversions uniq_referral_bonus_payout {referral_bonus_payout_key}; referralpayouts uniq_referral_payout_idempotency_key; completion fence {legacy_point_reconciliation_status: ready}; settle {_id, conversion_status: pending}; clawback walletadjustments key referral-bonus-reversal:{bonus _id}:{n}:take_back or restore (uniq_wallet_adjustment_user_command), marker compare-and-sets {referral_bonus_reversal_open_at, referral_bonus_reversal_count} on the bonus conversion, slot release referralpayouts {idempotency_key, voided_at: null}',
   },
   'withdraw/tasksService.ts#handleCron': {
-    what: 'Writes the amount and status of cashback conversions pulled from Involve (last 30 days).',
-    gate: 'CRON_ENABLED (the pull has no switch of its own)',
-    tx: 'partly: one transaction only once the task-v2 fence exists (conversion-lifecycle.service.ts), else plain updates on the legacy path the code calls production; the stamps after the write are separate',
-    stop: 'unique key: conversions {source, provider_account, provider_conversion_id} on a first insert; an update of a stored row is not conditional on the status it read (a backwards move is refused from that earlier read), so two runners can interleave',
+    what: 'Writes the amount and status of cashback conversions pulled from Involve (last 30 days). The same ingest can also write the take-back debit and restore credit lines to walletadjustments, and lock the cashback of a Confirmed order (locked_cashback).',
+    gate: 'CRON_ENABLED (the pull has no switch of its own); PARTNER_REVERSAL_LINE_ENABLED=1 turns on the take-back and restore lines; CASHBACK_LOCK_ENABLED=1 turns on the cashback lock',
+    tx: 'partly: the status write is one transaction only once the task-v2 fence exists (conversion-lifecycle.service.ts), else plain updates on the legacy path the code calls production; the take-back and restore lines and the cashback lock run outside the lifecycle transaction (conversion-ingest.service.ts storeConversion: the lines and the lock before it, the lock again after it), so a check made inside that transaction does not cover them; the stamps after the write are separate',
+    stop: 'unique key on insert; nothing on update: conversions uniq_conversion_provider_identity {source, provider_account, provider_conversion_id} stops a second insert only; an update of a stored row is not conditional on the status it read (a backwards move is refused from that earlier read), so two runners can interleave. Lines: walletadjustments key partner-reversal:{conversion _id}:{episode}:take_back or restore (uniq_wallet_adjustment_user_command) plus marker compare-and-sets {partner_reversal_open_at, partner_reversal_count}. Lock: conditional update {_id, locked_cashback absent, payout and status as read}',
   },
   'withdraw/tasksService.ts#handleHistoricalReconciliation': {
-    what: 'Re-reads past months of partner conversions and rewrites their amount and status.',
-    gate: 'CRON_ENABLED; INVOLVE_RECONCILIATION_ENABLED (only false stops it); PARTNER_REREAD_BY_STATUS_ENABLED=1 and PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1 widen it',
-    tx: 'partly: as handleCron, the same ingest',
-    stop: 'unique key: as handleCron (first insert only; an update of a stored row is last write wins)',
+    what: 'Re-reads past months of partner conversions and rewrites their amount and status, through the same ingest as handleCron: the same take-back and restore lines and cashback lock.',
+    gate: 'CRON_ENABLED; INVOLVE_RECONCILIATION_ENABLED (only false stops it); PARTNER_REREAD_BY_STATUS_ENABLED=1 and PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1 widen it; PARTNER_REVERSAL_LINE_ENABLED=1 and CASHBACK_LOCK_ENABLED=1 as handleCron',
+    tx: 'partly: as handleCron, the same ingest; the take-back and restore lines and the cashback lock are outside the lifecycle transaction too',
+    stop: 'unique key on insert; nothing on update: as handleCron (a re-read is mostly an update of a stored row, which is last write wins); the lines and the lock have the same guards',
   },
   'withdraw/tasksService.ts#addConversionReward': {
     what: 'Pays closed quest rank prizes as approved reward conversions, once per quest, rank and user.',
@@ -106,15 +110,15 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
   'quest-task-engine/quest-reconciliation.service.ts#scheduledReconcile': {
     what: 'Queues missing quest award events and applies verified quarantined conversions.',
     gate: 'QUEST_TASK_V2_ENABLED=true (not CRON_ENABLED); CASHBACK_LOCK_ENABLED=1 for the cashback lock step',
-    tx: 'partly: the conversion write is as in handleCron; outbox inserts and quarantine updates are single-document writes',
+    tx: 'partly: the conversion write is one transaction, or refused: with QUEST_TASK_V2_ENABLED=true the lifecycle never takes the legacy path (quest-task-transaction.service.ts); the cashback lock after it, the outbox inserts and the quarantine updates are single-document writes',
     stop: 'lease + unique key: the cursor lease owner_token; outbox uniq_quest_outbox_source_event; quarantine {_id, status pending}',
   },
   'withdraw/quest-provisional-score-reconciliation.service.ts#scheduledReconciliation':
     {
-      what: 'Re-pulls conversions of the current quest window one at a time through the same ingest as handleCron.',
-      gate: 'QUEST_PROVISIONAL_SCORE_MODE (shadow or live); QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=true; QUEST_PROVISIONAL_SCORE_QUEST_IDS; INVOLVE_RECONCILIATION_ENABLED (only false stops it); not CRON_ENABLED',
-      tx: 'partly: as handleCron; the lease updates are single-document writes',
-      stop: 'lease + unique key: leases {lease_key, owner_token} (5 min); conversions as handleCron',
+      what: 'Re-pulls conversions of the current quest window one at a time through the same ingest as handleCron: the same take-back and restore lines and cashback lock.',
+      gate: 'QUEST_PROVISIONAL_SCORE_MODE (shadow or live); QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=true; QUEST_PROVISIONAL_SCORE_QUEST_IDS; INVOLVE_RECONCILIATION_ENABLED (only false stops it); PARTNER_REVERSAL_LINE_ENABLED=1 and CASHBACK_LOCK_ENABLED=1 as handleCron; not CRON_ENABLED',
+      tx: 'partly: as handleCron, with the take-back and restore lines and the cashback lock outside the lifecycle transaction; the lease updates are single-document writes',
+      stop: 'unique key on insert; nothing on update: as handleCron; the lease {lease_key, owner_token} (5 min) is renewed before each call, but no write checks it',
     },
   'user/user.service.ts#purgeDueAccountDeletionsCron': {
     what: 'Rejects unsent account-closure withdrawals of cancelled deletions (releases the reserved balance), then anonymizes due accounts.',
@@ -190,28 +194,59 @@ const PLAN_CONFIRMED = [
   'admin/stuck-reservations/stuck-reservation-autoclear.cron.ts#run',
 ];
 
-// One level of nested parentheses is enough for a decorator's arguments.
-const CALL = String.raw`\((?:[^()]|\([^()]*\))*\)`;
+/** The jobs that run the partner conversion ingest: handleCron and the re-reads. */
+const PARTNER_PULLS = [
+  'withdraw/tasksService.ts#handleCron',
+  'withdraw/tasksService.ts#handleHistoricalReconciliation',
+  'withdraw/quest-provisional-score-reconciliation.service.ts#scheduledReconciliation',
+];
+
+/** What a decorator is called when the scan finds it but cannot read its method. */
+const UNREADABLE = '<decorator the scan cannot read>';
+
+// A decorator's arguments may nest two levels. One nested deeper is named
+// UNREADABLE, never skipped.
+const CALL = String.raw`\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`;
 // What may sit between a decorator and its method's name.
-const BETWEEN = String.raw`(?:\s|//[^\n]*|/\*[\s\S]*?\*/|@\w+(?:${CALL})?|(?:public|private|protected|static|async|readonly)\b)*`;
-const JOB = new RegExp(
-  String.raw`^[ \t]*@(?:Cron|Interval|Timeout)${CALL}${BETWEEN}([A-Za-z_$][\w$]*)`,
-  'gm',
+const BETWEEN = String.raw`(?:\s|//[^\n]*|/\*[\s\S]*?\*/|@\w+\b(?:${CALL})?|(?:public|private|protected|static|async|readonly)\b)*`;
+const OPENING = /@(?:Cron|Interval|Timeout)\s*\(/g;
+const READ = new RegExp(
+  String.raw`^@(?:Cron|Interval|Timeout)\s*${CALL}${BETWEEN}([A-Za-z_$][\w$]*)`,
 );
+// Comment lines: a decorator named there is prose, not a job.
+const COMMENT_LINES = /^[ \t]*(?:\/\/|\*).*$/gm;
 
 const GATE = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/;
 const TX = /^(?:yes|no|partly|not traced): \S.{8,}$/;
 const KIND = 'unique key|conditional update|lease';
+const KINDS = `(?:${KIND})(?: \\+ (?:${KIND}))*`;
+// A key stops only a second insert: an answer that names one for the insert
+// must say what guards the update, which may be nothing.
 const STOP = new RegExp(
-  `^(?:(?:${KIND})(?: \\+ (?:${KIND}))*|nothing|not traced): \\S.{8,}$`,
+  `^(?:${KINDS}(?: on insert; nothing on update)?|nothing|not traced): \\S.{8,}$`,
 );
+/** Does the answer say nothing stops a double write, on any path? */
+const saysNothing = (stop: string) => /^[^:]*\bnothing\b/.test(stop);
+
+// Ways to schedule a job that the scan cannot read, so a person must classify
+// the job: an alias or namespace import of Cron, Interval or Timeout;
+// applyDecorators around one; CronJob.from or new CronJob; a registry add call.
+const UNREADABLE_FORMS = [
+  /\{[^}]*\b(?:Cron|Interval|Timeout)\s+as\s+\w+[^}]*\}\s*from\s*['"]@nestjs\/schedule['"]/,
+  /\*\s*(?:as\s+\w+\s*)?from\s*['"]@nestjs\/schedule['"]|(?:require|import)\(\s*['"]@nestjs\/schedule['"]/,
+  /^(?=[\s\S]*\bapplyDecorators\s*\()(?=[\s\S]*\b(?:Cron|Interval|Timeout)\s*\()/,
+  /\bCronJob\s*\.\s*from\s*\(|\bnew\s+CronJob\s*\(/,
+  /\.\s*(?:addCronJob|addInterval|addTimeout)\s*\(/,
+];
+const unreadable = (source: string) =>
+  UNREADABLE_FORMS.some((form) => form.test(source));
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const full = path.join(dir, entry);
     if (statSync(full).isDirectory()) return sourceFiles(full);
     // Specs and test support are not wired into the running API.
-    if (!full.endsWith('.ts') || full.endsWith('.spec.ts')) return [];
+    if (!/\.tsx?$/.test(full) || /\.spec\.tsx?$/.test(full)) return [];
     if (full.includes(`${path.sep}test-support${path.sep}`)) return [];
     if (full.includes(`${path.sep}testing${path.sep}`)) return [];
     return [full];
@@ -221,9 +256,16 @@ function sourceFiles(dir: string): string[] {
 const relative = (file: string) =>
   path.relative(API_SRC, file).split(path.sep).join('/');
 
-/** The scheduled methods in one source text, in order. */
-const scheduledMethods = (source: string) =>
-  [...source.matchAll(JOB)].map((match) => match[1]);
+/**
+ * The scheduled methods in one source text, in order: every decorator that
+ * opens outside a comment line, anywhere on its line.
+ */
+function scheduledMethods(source: string): string[] {
+  const code = source.replace(COMMENT_LINES, '');
+  return [...code.matchAll(OPENING)].map(
+    ({ index }) => READ.exec(code.slice(index))?.[1] ?? UNREADABLE,
+  );
+}
 
 /** Every scheduled job in the API, as `file#method`, sorted. */
 const scheduledJobs = () =>
@@ -265,6 +307,8 @@ describe('scheduled job inventory (#6358)', () => {
       'quest-task-engine/quest-outbox-consumer.service.ts#scheduledDrain',
     );
     expect(found.length).toBeGreaterThan(50);
+    // The email templates are .tsx: the scan reads those files too.
+    expect(sourceFiles(API_SRC).some((f) => f.endsWith('.tsx'))).toBe(true);
     // These files carry commented-out decorators beside the live one.
     const live = (file: string) =>
       found.filter((k) => k.startsWith(`${file}#`));
@@ -279,7 +323,7 @@ describe('scheduled job inventory (#6358)', () => {
   it('has a row for every scheduled job', () => {
     expect({
       missing: diff(found, rows).missing,
-      fix: 'Add the job to MONEY (all four columns) or to NOT_MONEY (with why) in scheduled-job-inventory.spec.ts.',
+      fix: `Add the job to MONEY (all four columns) or to NOT_MONEY (with why) in scheduled-job-inventory.spec.ts. A key ending in ${UNREADABLE} is a decorator whose method the scan could not read: teach the scan.`,
     }).toEqual({ missing: [], fix: expect.any(String) });
   });
 
@@ -308,15 +352,31 @@ describe('scheduled job inventory (#6358)', () => {
     expect(PLAN_CONFIRMED.filter((key) => !(key in MONEY))).toEqual([]);
   });
 
-  it('is the only way jobs are scheduled: nothing uses the registry', () => {
-    const registry = /\.(?:addCronJob|addInterval|addTimeout)\(|new CronJob\(/;
-    const dynamic = sourceFiles(API_SRC)
-      .filter((file) => registry.test(readFileSync(file, 'utf8')))
-      .map(relative);
+  it('counts the partner pulls among the rows that say nothing: they go to Fronk', () => {
+    expect(
+      Object.keys(MONEY).filter((key) => saysNothing(MONEY[key].stop)),
+    ).toEqual(PARTNER_PULLS);
+  });
+
+  it('names the take-back lines and the cashback lock, outside the lifecycle transaction, on every partner pull', () => {
+    for (const key of PARTNER_PULLS) {
+      const { gate, tx } = MONEY[key];
+      expect([
+        key,
+        /PARTNER_REVERSAL_LINE_ENABLED=1.*CASHBACK_LOCK_ENABLED=1/.test(gate),
+        /outside the lifecycle transaction/.test(tx),
+      ]).toEqual([key, true, true]);
+    }
+  });
+
+  it('is the only way jobs are scheduled: no form the scan cannot read', () => {
+    const files = sourceFiles(API_SRC).filter((file) =>
+      unreadable(readFileSync(file, 'utf8')),
+    );
     expect({
-      dynamic,
-      fix: 'The scan reads decorators only. Teach it this way of scheduling before using it.',
-    }).toEqual({ dynamic: [], fix: expect.any(String) });
+      files: files.map(relative),
+      fix: 'The scan reads decorators only. Give the job a row by hand, then teach the scan this form.',
+    }).toEqual({ files: [], fix: expect.any(String) });
   });
 
   describe('the scan and the checks', () => {
@@ -337,6 +397,45 @@ describe('scheduled job inventory (#6358)', () => {
         'asyncRun',
       ]);
       expect(read('@Timeout(1000)\n// why\nstart() {}')).toEqual(['start']);
+      // Anywhere on a line, and with arguments nested two levels.
+      expect([
+        read('@Traced() @Cron(A.B) async both() {}'),
+        read("@Cron(cronFor(env('X'))) async deep() {}"),
+      ]).toEqual([['both'], ['deep']]);
+    });
+
+    it('names a decorator it cannot read, so it is never skipped', () => {
+      const tooDeep = '@Cron(a(b(c())))\nasync run() {}';
+      expect([
+        scheduledMethods(tooDeep),
+        scheduledMethods('@Interval('),
+      ]).toEqual([[UNREADABLE], [UNREADABLE]]);
+    });
+
+    it('flags each way of scheduling that the scan cannot read', () => {
+      const missed = [
+        "import { Cron, Timeout as Later } from '@nestjs/schedule';",
+        "import * as schedule from '@nestjs/schedule';",
+        "applyDecorators(Cron('0 0 * * * *'), Traced())",
+        "CronJob.from({ cronTime: '0 0 * * * *' })",
+        "new CronJob('0 0 * * * *', tick)",
+        "registry.addInterval('x', handle)",
+      ].filter((source) => !unreadable(source));
+      expect(missed).toEqual([]);
+    });
+
+    it('counts an answer as saying nothing when any path has no guard', () => {
+      expect([
+        saysNothing('nothing: no key or filter on the write'),
+        saysNothing(
+          'unique key on insert; nothing on update: conversions {id}',
+        ),
+        saysNothing('lease + unique key: points {key}; nothing else is read'),
+        saysNothing('conditional update: withdraws {_id, status as read}'),
+      ]).toEqual([true, true, false, false]);
+      expect(
+        moneyRowProblems('k', { ...valid, stop: 'nothing: no key or filter' }),
+      ).toEqual([]);
     });
 
     it('skips a commented-out decorator and prose that names one', () => {
@@ -368,6 +467,10 @@ describe('scheduled job inventory (#6358)', () => {
       expect(bad({ stop: 'lease' })).toEqual(['k: stop']);
       expect(bad({ stop: 'a lock: held while it runs' })).toEqual(['k: stop']);
       expect(bad({ tx: 'maybe: not sure at all' })).toEqual(['k: tx']);
+      // A key that guards the insert must say what guards the update.
+      expect(bad({ stop: 'unique key on insert: conversions {id}' })).toEqual([
+        'k: stop',
+      ]);
       expect(bad({ stop: 'not traced: needs a live partner to run' })).toEqual(
         [],
       );
