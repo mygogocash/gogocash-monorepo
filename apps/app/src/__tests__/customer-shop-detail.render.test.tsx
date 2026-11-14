@@ -3439,16 +3439,60 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     await screen.findByText(NOT_WORKING_LINE);
   }
 
-  it("Shop Now > 428 consent gate > Go back files the give-up stage", async () => {
+  const abandonedStages = () =>
+    capture.mock.calls
+      .filter((call) => call[0] === "cashback_activation_abandoned")
+      .map((call) => call[1].last_stage);
+
+  // Review of #6300, M1: Go back is the way back to the Terms notice for a member
+  // who tapped "Not now"; only a member-tapped prompt request clears that.
+  it("Shop Now > 428 consent gate > Go back asks the gate for the Terms prompt once and files the terms-review stage", async () => {
+    await renderConsentWall();
+    expect(legalPromptMocks.requestLegalAcceptancePrompt).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+
+    expect(legalPromptMocks.requestLegalAcceptancePrompt).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(NOT_WORKING_LINE)).toBeNull();
+    expect(abandonedStages()).toEqual(["mint_failed_terms_review"]);
+  });
+
+  it("Shop Now > 428 consent gate > no gate takes the request > Go back still leaves, with the existing Terms-unavailable line", async () => {
+    legalPromptMocks.requestLegalAcceptancePrompt.mockReturnValue(0);
     await renderConsentWall();
 
     fireEvent.click(screen.getByRole("button", { name: "Go back" }));
 
-    const abandoned = capture.mock.calls.filter(
-      (call) => call[0] === "cashback_activation_abandoned",
+    expect(legalPromptMocks.requestLegalAcceptancePrompt).toHaveBeenCalledTimes(1);
+    await screen.findByText(
+      "We could not open the Terms right now. Please try again in a moment.",
     );
-    expect(abandoned).toHaveLength(1);
-    expect(abandoned[0]?.[1]).toMatchObject({ last_stage: "mint_failed" });
+    expect(screen.queryByText(NOT_WORKING_LINE)).toBeNull();
+    expect(abandonedStages()).toEqual(["mint_failed_terms_review"]);
+  });
+
+  it("Shop Now > a 500 from the mint > Go back never asks for the Terms and files mint_failed", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: unknown) => void;
+      }) => {
+        onFallback?.("server_error", { status: 500 });
+        return null;
+      },
+    );
+    mountMerchant("Server Error Merchant", "merchant-server-error");
+    webNavigationSpy();
+
+    renderScreen();
+    clickShopNow("Server Error Merchant");
+    await screen.findByText(NOT_WORKING_LINE);
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+
+    expect(legalPromptMocks.requestLegalAcceptancePrompt).not.toHaveBeenCalled();
+    expect(screen.queryByText(NOT_WORKING_LINE)).toBeNull();
+    expect(abandonedStages()).toEqual(["mint_failed"]);
   });
 
   describe("#1405 > salvaged click-out guards", () => {

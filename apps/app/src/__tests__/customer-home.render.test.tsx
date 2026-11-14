@@ -32,6 +32,9 @@ vi.mock("@mobile/observability/client", () => ({
 const liveMember = vi.hoisted(() => ({
   clipboardText: "https://shopee.co.th/product/123456/7890123",
   guest: false,
+  // Review of #6300, M1: a signed-in live member whose paste matches this offer.
+  member: null as GoLinkOfferLike | null,
+  openGoLinkTracked: vi.fn(),
   resolutionOpened: false,
   // The guest's session read has settled (native reads it asynchronously).
   authReady: true,
@@ -53,7 +56,7 @@ vi.mock("@mobile/lib/clipboard", async (importOriginal) => {
   return {
     ...actual,
     readClipboardResult: async () =>
-      liveMember.guest
+      liveMember.guest || liveMember.member
         ? { status: "ok" as const, text: liveMember.clipboardText }
         : actual.readClipboardResult(),
   };
@@ -64,7 +67,12 @@ vi.mock("@mobile/features/useGoLinkResolution", async (importOriginal) => {
     await importOriginal<typeof import("@mobile/features/useGoLinkResolution")>();
   return {
     ...actual,
+    openGoLinkTracked: liveMember.openGoLinkTracked,
     useGoLinkResolution: (open: boolean, href: string) => {
+      if (liveMember.member) {
+        const productPreview = { description: null, imageUrl: null, price: null, resolvedUrl: null, title: null };
+        return { live: true, match: { offer: liveMember.member, status: "matched" as const }, productPreview };
+      }
       if (liveMember.guest) {
         if (open && href) liveMember.resolutionOpened = true;
         return {
@@ -92,11 +100,34 @@ vi.mock("@mobile/auth/useAuthGuardSession", async (importOriginal) => {
     useAuthGuardSession: () =>
       liveMember.guest
         ? { isAuthed: false, ready: liveMember.authReady }
-        : actual.useAuthGuardSession(),
+        : liveMember.member
+          ? { isAuthed: true, ready: true }
+          : actual.useAuthGuardSession(),
   };
 });
 
+vi.mock("@mobile/auth/useMobileSessionSnapshot", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/auth/useMobileSessionSnapshot")>();
+  return {
+    ...actual,
+    useMobileSessionSnapshot: () =>
+      liveMember.member
+        ? { _id: "660f0000abc", access_token: "backend-token-a" }
+        : actual.useMobileSessionSnapshot(),
+  };
+});
+
+// Review of #6300, M1: Go back on the 428 screen asks the legal gate for the
+// Terms prompt. Spy on the channel and keep the rest of the module real.
+const legalPrompt = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("@mobile/legal/legalAcceptanceRecheck", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/legal/legalAcceptanceRecheck")>()),
+  requestLegalAcceptancePrompt: legalPrompt.request,
+}));
+
 import { router } from "expo-router";
+import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 
 import { readHomeSources } from "../test-support/homeSource";
 import { getOnlyRefreshControl } from "../test-support/refreshControls";
@@ -253,6 +284,51 @@ describe("CustomerHomeScreen > a guest paste on the hero GoGoLink banner asks fo
     expect(push).not.toHaveBeenCalled();
     expect(screen.queryByText("Sign in to check this link for cashback.")).toBeNull();
     expect(trackGoLinkPasteResolved).not.toHaveBeenCalledWith({ status: "sign_in_required" });
+  });
+});
+
+// Review of #6300, M1: Go back on the 428 screen asks the gate for the Terms.
+// Any other failure shows a toast and raises no screen, so no Go back, no prompt.
+describe("CustomerHomeScreen > Go back on a Terms-blocked failed link (#3115)", () => {
+  const GO_BACK = { name: "Go back" };
+
+  async function shopNowWith(outcome: { attributed: false; reason: string }) {
+    liveMember.member = { _id: "offer-agoda", offer_name: "Agoda", commission_store: 2.947 };
+    liveMember.openGoLinkTracked.mockResolvedValue(outcome);
+    setViewportWidth(390);
+    renderHome();
+    fireEvent.click(screen.getByTestId("mobile-tablet-golink-sheet-toggle"));
+    const banner = await waitFor(() => screen.getByTestId("mobile-tablet-golink-banner"));
+    fireEvent.click(within(banner).getAllByRole("button", { name: "Paste and Go" })[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Shop Now" }));
+  }
+
+  beforeEach(() => {
+    legalPrompt.request.mockReset().mockReturnValue(1);
+    liveMember.openGoLinkTracked.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    liveMember.member = null;
+  });
+
+  it("given a 428 > when Go back is tapped > then the gate is asked for the Terms once and the wall closes", async () => {
+    await shopNowWith({ attributed: false, reason: "terms_required" });
+    const goBack = await screen.findByRole("button", GO_BACK);
+    expect(legalPrompt.request).not.toHaveBeenCalled(); // the wall never asks by itself
+    fireEvent.click(goBack);
+
+    expect(legalPrompt.request).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("button", GO_BACK)).toBeNull());
+  });
+
+  it("given a 500 > then the existing toast shows, there is no Go back and the gate is never asked", async () => {
+    await shopNowWith({ attributed: false, reason: "server_error" });
+
+    await screen.findByText("Cashback tracking could not be activated. Please try again.");
+    expect(screen.queryByRole("button", GO_BACK)).toBeNull();
+    expect(legalPrompt.request).not.toHaveBeenCalled();
   });
 });
 
