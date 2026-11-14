@@ -67,11 +67,23 @@ function programmeStore(initial: Doc | null) {
           { code: 40 },
         );
       }
+      // #5263: a write that names a version matches only that version.
+      const wanted = _filter.updatedAt;
+      const stored = state.doc?.updatedAt;
+      if (
+        wanted instanceof Date &&
+        !(stored instanceof Date && stored.getTime() === wanted.getTime())
+      ) {
+        return { acknowledged: true, matchedCount: 0, before: null };
+      }
       const before = state.doc ? { ...state.doc } : null;
       const next: Doc = { ...(state.doc ?? {}), ...(update.$set ?? {}) };
       for (const field of Object.keys(update.$unset ?? {})) delete next[field];
+      // Mongoose timestamps: a write moves updatedAt, on a record that has one.
+      if (stored instanceof Date)
+        next.updatedAt = new Date(stored.getTime() + 1000);
       state.doc = next;
-      return { acknowledged: true, before };
+      return { acknowledged: true, matchedCount: before ? 1 : 0, before };
     },
   );
   /** `returnDocument: 'before'`: the record as the write found it. */
@@ -1025,7 +1037,11 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
           filter: Doc,
           update: Update,
           options?: Doc,
-        ) => Promise<{ acknowledged: boolean; before: Doc | null }>;
+        ) => Promise<{
+          acknowledged: boolean;
+          matchedCount: number;
+          before: Doc | null;
+        }>;
         const reached = deferred();
         const released = deferred();
         store.updateOne.mockImplementationOnce(
@@ -1081,7 +1097,11 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
         filter: Doc,
         update: Update,
         options?: Doc,
-      ) => Promise<{ acknowledged: boolean; before: Doc | null }>;
+      ) => Promise<{
+        acknowledged: boolean;
+        matchedCount: number;
+        before: Doc | null;
+      }>;
       const reached = deferred();
       const released = deferred();
       store.updateOne.mockImplementationOnce(
@@ -1244,6 +1264,30 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
           bonus_period_ends_at: new Date('2026-11-20T16:59:59.999Z'),
         });
       });
+
+      it("given a held start of 25 Nov and an end of 10 Nov that commits first > then the stored pair is the start save's valid pair, never 25 Nov to 10 Nov (#5256)", async () => {
+        const { store } = arrange({ ...STORED_PERIOD });
+        const held = holdNextWrite(store);
+
+        const startSave = current.service.save(
+          { bonus_period_starts_at: '2026-11-25' } as never,
+          ACTOR_LABEL,
+        );
+        await Promise.race([held.reached, startSave]);
+        await current.service.save(
+          { bonus_period_ends_at: '2026-11-10' } as never,
+          ACTOR_LABEL,
+        );
+        held.release();
+        await startSave;
+
+        // 25 Nov to 30 Nov. The 10 Nov end is undone: the slow save wrote back
+        // the end it read, which the audit row does not list. A save that sends its version is refused instead (#5263).
+        expect(store.state.doc).toMatchObject({
+          bonus_period_starts_at: new Date('2026-11-24T17:00:00.000Z'),
+          bonus_period_ends_at: new Date('2026-11-30T16:59:59.999Z'),
+        });
+      });
     });
 
     describe('a save with no period field is never refused by the stored period (review B)', () => {
@@ -1292,6 +1336,201 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
         );
         expect(store.updateOne).not.toHaveBeenCalled();
       });
+    });
+
+    describe('a save made against an older version (#5263)', () => {
+      const STORED_AT = new Date('2026-11-10T12:00:00.000Z');
+      const STORED_AT_ISO = '2026-11-10T12:00:00.000Z';
+      const STALE_AT_ISO = '2026-11-01T00:00:00.000Z';
+      const CHANGED = {
+        statusCode: 409,
+        code: 'REFERRAL_PROGRAMME_CHANGED',
+        message: 'This was changed since you opened it. Reload and try again.',
+      };
+      const record = (extra: Doc = {}): Doc => ({
+        updatedAt: STORED_AT,
+        referral_bonus_paused: false,
+        inviter_max_cap: 40,
+        ...extra,
+      });
+
+      it('given a stored record > then the read answers its updated_at as an ISO string', async () => {
+        arrange(record());
+
+        const response = await get();
+
+        expect(response.status).toBe(200);
+        expect(response.body.updated_at).toBe(STORED_AT_ISO);
+      });
+
+      it('given nothing stored yet > then the read answers updated_at null', async () => {
+        arrange(null);
+
+        const response = await get();
+
+        expect(response.status).toBe(200);
+        expect(response.body.updated_at).toBeNull();
+      });
+
+      it('given a rules save with a stale version > then it answers 409 REFERRAL_PROGRAMME_CHANGED and writes nothing', async () => {
+        const { store, audit } = arrange(record());
+
+        const response = await patch({
+          inviter_max_cap: 50,
+          expected_updated_at: STALE_AT_ISO,
+        });
+
+        expect(response.status).toBe(409);
+        expect(response.body).toMatchObject(CHANGED);
+        expect(store.state.doc).toEqual(record());
+        expect(audit.appendRequired).not.toHaveBeenCalled();
+      });
+
+      it('given a Pause with a stale version > then it answers 409, is not refused as a mixed save, and writes nothing', async () => {
+        const { store, audit } = arrange(record());
+
+        const response = await patch({
+          referral_bonus_paused: true,
+          expected_updated_at: STALE_AT_ISO,
+        });
+
+        expect(response.status).toBe(409);
+        expect(response.body).toMatchObject(CHANGED);
+        expect(store.state.doc).toEqual(record());
+        expect(audit.appendRequired).not.toHaveBeenCalled();
+      });
+
+      it.each<[string, boolean]>([
+        ['Pause', true],
+        ['Resume', false],
+      ])(
+        'given a %s with the current version > then it saves and the answer carries the next version',
+        async (_name, to) => {
+          const { store, audit } = arrange(
+            record({ referral_bonus_paused: !to }),
+          );
+
+          const response = await patch({
+            referral_bonus_paused: to,
+            expected_updated_at: STORED_AT_ISO,
+          });
+
+          expect(response.status).toBe(200);
+          expect(store.state.doc).toMatchObject({ referral_bonus_paused: to });
+          expect(audit.appendRequired).toHaveBeenCalledTimes(1);
+          expect(response.body.updated_at).toBe('2026-11-10T12:00:01.000Z');
+        },
+      );
+
+      it('given a rules save with the current version > then it lands, and the same version a second time is refused', async () => {
+        const { store } = arrange(record());
+
+        const first = await patch({
+          inviter_max_cap: 50,
+          expected_updated_at: STORED_AT_ISO,
+        });
+        const second = await patch({
+          inviter_max_cap: 60,
+          expected_updated_at: STORED_AT_ISO,
+        });
+
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(409);
+        expect(second.body).toMatchObject(CHANGED);
+        expect(store.state.doc).toMatchObject({ inviter_max_cap: 50 });
+      });
+
+      it('given a save that read, then another save committed before its write > then the write is refused, not merely the read', async () => {
+        const { store, audit } = arrange(record());
+        const held = holdNextWrite(store);
+
+        const stale = current.service.save(
+          {
+            referral_bonus_paused: true,
+            expected_updated_at: STORED_AT_ISO,
+          } as never,
+          ACTOR_LABEL,
+        );
+        const outcome = stale.then(
+          () => 'saved',
+          (error: unknown) => error,
+        );
+        await Promise.race([held.reached, stale]);
+        // The other admin's save carries no version, so it commits first.
+        await current.service.save(
+          { inviter_max_cap: 50 } as never,
+          ACTOR_LABEL,
+        );
+        held.release();
+
+        expect(await outcome).toMatchObject({ status: 409 });
+        expect(store.state.doc).toMatchObject({
+          referral_bonus_paused: false,
+          inviter_max_cap: 50,
+        });
+        expect(audit.appendRequired).toHaveBeenCalledTimes(1);
+      });
+
+      it.each<[string, Doc]>([
+        ['left out', {}],
+        ['null', { expected_updated_at: null }],
+      ])(
+        'given a save whose version is %s > then it stays last write wins',
+        async (_name, version) => {
+          const { store } = arrange(record());
+
+          const response = await patch({ inviter_max_cap: 50, ...version });
+          const pause = await patch({
+            referral_bonus_paused: true,
+            ...version,
+          });
+
+          expect(response.status).toBe(200);
+          expect(pause.status).toBe(200);
+          expect(store.state.doc).toMatchObject({
+            inviter_max_cap: 50,
+            referral_bonus_paused: true,
+          });
+        },
+      );
+
+      it('given a version and nothing stored > then it answers 409 and creates no record', async () => {
+        const { store } = arrange(null);
+
+        const response = await patch({
+          inviter_max_cap: 50,
+          expected_updated_at: STORED_AT_ISO,
+        });
+
+        expect(response.status).toBe(409);
+        expect(store.state.doc).toBeNull();
+        expect(store.updateOne.mock.calls[0]?.[2]).toMatchObject({
+          upsert: false,
+        });
+      });
+
+      it.each<[string, unknown]>([
+        ['a day only', '2026-11-10'],
+        ['words', 'yesterday'],
+        ['an offset form', '2026-11-10T19:00:00.000+07:00'],
+        ['a number', 1_794_000_000_000],
+      ])(
+        'given a version that is %s > then it is refused as a 400 and nothing is written',
+        async (_name, version) => {
+          const { store } = arrange(record());
+
+          const response = await patch({
+            inviter_max_cap: 50,
+            expected_updated_at: version,
+          });
+
+          expect(response.status).toBe(400);
+          expect(JSON.stringify(response.body)).toContain(
+            'expected_updated_at',
+          );
+          expect(store.updateOne).not.toHaveBeenCalled();
+        },
+      );
     });
   });
 });

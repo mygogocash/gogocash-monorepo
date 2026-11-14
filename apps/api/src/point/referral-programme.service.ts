@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   Optional,
@@ -116,6 +117,11 @@ type ReferralProgrammeSaveInput = ReferralProgrammeCopy &
     bonus_period_ends_at?: string | Date | null;
     /** #3960: why payouts are paused or resumed; for the activity event only. */
     hold_reason?: string | null;
+    /**
+     * #5263: the `updated_at` the admin read (`getForAdmin`). Not a setting: a
+     * precondition. Null counts as left out.
+     */
+    expected_updated_at?: string | null;
   };
 
 /*
@@ -132,9 +138,46 @@ const HOLD_SAVED_ALONE_MESSAGE =
 
 /**
  * #3960 item 3: the hold may carry its reason, and nothing else. The reason
- * changes no setting, so it cannot release or move a hold.
+ * changes no setting, so it cannot release or move a hold. #5263: the version
+ * the page read is no setting either, so a Pause or Resume may carry it.
  */
-const HOLD_SAVE_FIELDS = new Set(['referral_bonus_paused', 'hold_reason']);
+const HOLD_SAVE_FIELDS = new Set([
+  'referral_bonus_paused',
+  'hold_reason',
+  'expected_updated_at',
+]);
+
+/**
+ * #5263: refused when the record changed since the admin read it, so a stale
+ * save never lands over a newer one. The words are the admin's own.
+ */
+const REFERRAL_PROGRAMME_CHANGED_MESSAGE =
+  'This was changed since you opened it. Reload and try again.';
+
+function referralProgrammeChanged(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'REFERRAL_PROGRAMME_CHANGED',
+    message: REFERRAL_PROGRAMME_CHANGED_MESSAGE,
+  });
+}
+
+/**
+ * #5263: the version a save was made against, or none. Null and a missing
+ * value both mean none, so an older admin build keeps saving (last write wins).
+ */
+function loadedVersionOf(input: object | null | undefined): Date | undefined {
+  const value = (input as Record<string, unknown> | null | undefined)
+    ?.expected_updated_at;
+  if (value === undefined || value === null) return undefined;
+  const version = typeof value === 'string' ? new Date(value) : null;
+  if (!version || Number.isNaN(version.getTime())) {
+    throw new BadRequestException(
+      'expected_updated_at must be an ISO-8601 timestamp.',
+    );
+  }
+  return version;
+}
 
 function holdSentWithOtherSettings(input: object | null | undefined): boolean {
   if (!input) return false;
@@ -197,6 +240,13 @@ export interface ReferralProgrammeForAdmin {
   reward: ReferralRewardForAdmin;
   /** Stored sentences the app is currently refusing to serve, and why. */
   errors: ReferralCopyError[];
+  /**
+   * #5263: the record's version, to send back as `expected_updated_at`. Null
+   * when nothing is stored yet. Read before the settings, so a save made
+   * between the two reads makes this version older than what is shown: a
+   * refusal, never a stale save that lands.
+   */
+  updated_at: string | null;
 }
 
 /**
@@ -237,6 +287,17 @@ export class ReferralProgrammeService implements OnModuleInit {
     return typeof value === 'number' && Number.isFinite(value)
       ? value
       : REFERRAL_BONUS_DEFAULT_PERCENT;
+  }
+
+  /** #5263: the stored record's `updatedAt` as an ISO string, or null. */
+  private async storedUpdatedAt(): Promise<string | null> {
+    const row = (await this.programmeModel.findOne().lean()) as unknown as {
+      updatedAt?: unknown;
+    } | null;
+    const at = row?.updatedAt;
+    return at instanceof Date && !Number.isNaN(at.getTime())
+      ? at.toISOString()
+      : null;
   }
 
   private async stored(): Promise<ReferralProgrammeCopy> {
@@ -539,6 +600,7 @@ export class ReferralProgrammeService implements OnModuleInit {
    * they retype it, and it is rejected again for the same unseen reason.
    */
   async getForAdmin(): Promise<ReferralProgrammeForAdmin> {
+    const updatedAt = await this.storedUpdatedAt();
     const [reward, copy] = await Promise.all([
       this.rewardSettings(),
       this.stored(),
@@ -558,6 +620,7 @@ export class ReferralProgrammeService implements OnModuleInit {
         ),
       },
       errors: validateReferralProgrammeCopy(copy),
+      updated_at: updatedAt,
     };
   }
 
@@ -590,6 +653,8 @@ export class ReferralProgrammeService implements OnModuleInit {
         ],
       });
     }
+
+    const loadedVersion = loadedVersionOf(input);
 
     if (holdSentWithOtherSettings(input)) {
       throw new BadRequestException({
@@ -831,7 +896,6 @@ export class ReferralProgrammeService implements OnModuleInit {
       for (const field of periodDates) {
         const at = mergedCampaign[field];
         if (at instanceof Date) set[field] = at;
-        else if (!unset.includes(field)) unset.push(field);
       }
     }
     /*
@@ -902,6 +966,7 @@ export class ReferralProgrammeService implements OnModuleInit {
       changes,
       { ...actor, label: updatedBy.trim() },
       hold,
+      loadedVersion,
     );
     /*
      * #3101 — the switch lives in this record now, so no restart follows a
@@ -946,14 +1011,33 @@ export class ReferralProgrammeService implements OnModuleInit {
     changes: ReferralProgrammeChange[],
     actor: AdminActor,
     hold: HoldSave | null = null,
+    loadedVersion?: Date,
   ): Promise<void> {
+    /*
+     * #5263: with a version, the write matches on it and never upserts, so a
+     * record another save changed (or created) since the page read it is not
+     * written and the save is refused with 409. The compare and the write are
+     * one operation, so two saves holding the same version cannot both land.
+     * Without a version the filter is empty and the write upserts, as before.
+     */
+    const filter: Record<string, unknown> = loadedVersion
+      ? { updatedAt: loadedVersion }
+      : {};
+    const writeOptions = { upsert: !loadedVersion };
     const startSession = (
       this.programmeModel as unknown as {
         db?: { startSession?: () => Promise<ClientSession> };
       }
     ).db?.startSession;
     if (!this.adminActivity || typeof startSession !== 'function') {
-      await this.programmeModel.updateOne({}, update, { upsert: true });
+      const result = await this.programmeModel.updateOne(
+        filter,
+        update,
+        writeOptions,
+      );
+      if (loadedVersion && result?.matchedCount === 0) {
+        throw referralProgrammeChanged();
+      }
       return;
     }
 
@@ -968,12 +1052,14 @@ export class ReferralProgrammeService implements OnModuleInit {
         const clauses: string[] = [];
         if (hold) {
           const before = (await this.programmeModel
-            .findOneAndUpdate({}, update, {
-              upsert: true,
+            .findOneAndUpdate(filter, update, {
+              ...writeOptions,
               session,
               returnDocument: 'before',
             })
             .lean()) as { referral_bonus_paused?: unknown } | null;
+          // No match with a version sent: nothing was written, no row follows.
+          if (loadedVersion && !before) throw referralProgrammeChanged();
           // Resolved as the engine reads it: anything but true is running.
           const was = before?.referral_bonus_paused === true;
           if (was !== hold.to) {
@@ -993,10 +1079,13 @@ export class ReferralProgrammeService implements OnModuleInit {
             });
           }
         } else {
-          await this.programmeModel.updateOne({}, update, {
-            upsert: true,
+          const result = await this.programmeModel.updateOne(filter, update, {
+            ...writeOptions,
             session,
           });
+          if (loadedVersion && result?.matchedCount === 0) {
+            throw referralProgrammeChanged();
+          }
         }
         if (!rowChanges.length) return;
         clauses.push(...rowChanges.map(summaryClause));

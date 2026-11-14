@@ -4487,3 +4487,78 @@ describe("Referral program: referrals on a phone, below 768px (#5707)", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("saves carry the version the page read (#5263)", () => {
+  const READ_AT = "2026-11-10T12:00:00.000Z";
+  const NEXT_AT = "2026-11-10T12:05:00.000Z";
+  const CHANGED = "This was changed since you opened it. Reload and try again.";
+  const versioned = (
+    reward: Record<string, unknown> = {},
+    updatedAt: string = READ_AT,
+  ) => ({ ...programme(reward), updated_at: updatedAt });
+
+  it("a rules save sends the updated_at it read, and the next save sends the one the answer carried", async () => {
+    h.get.mockResolvedValue(versioned());
+    h.save.mockResolvedValue(
+      versioned({ inviter_reward_percent: 15 }, NEXT_AT),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+
+    await saveRate(user, rules, "15");
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    expect(h.save).toHaveBeenLastCalledWith({
+      inviter_reward_percent: 15,
+      expected_updated_at: READ_AT,
+    });
+    expect(await within(rules).findByText("15%")).toBeInTheDocument();
+
+    await saveRate(user, rules, "20");
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
+    expect(h.save).toHaveBeenLastCalledWith({
+      inviter_reward_percent: 20,
+      expected_updated_at: NEXT_AT,
+    });
+  });
+
+  it("a Pause sends the updated_at it read beside the hold", async () => {
+    h.get.mockResolvedValue(versioned());
+    h.save.mockResolvedValue(
+      versioned({ referral_bonus_paused: true }, NEXT_AT),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+
+    await pauseFlow(user, rules);
+
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    expect(h.save).toHaveBeenCalledWith({
+      referral_bonus_paused: true,
+      expected_updated_at: READ_AT,
+    });
+  });
+
+  it("a stale save answered 409 shows the server's words and keeps what the admin typed", async () => {
+    h.get.mockResolvedValue(versioned());
+    h.save.mockRejectedValue(apiError(409, CHANGED));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+
+    await saveRate(user, rules, "15");
+
+    expect(
+      await within(rules).findByText(`The rules were not saved: ${CHANGED}`),
+    ).toBeInTheDocument();
+    expect(
+      within(rules).getByRole("textbox", {
+        name: "Share of the friend's cashback (%)",
+      }),
+    ).toHaveValue("15");
+    expect(
+      within(rules).getByRole("button", { name: "Save rules" }),
+    ).toBeInTheDocument();
+  });
+});
