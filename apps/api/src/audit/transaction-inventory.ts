@@ -166,13 +166,39 @@ function isFunctionLike(scan: Scan, node: TsNode): boolean {
   );
 }
 
-/** The last name of a callee: `a.b.c(` gives `c`, `c(` gives `c`. */
-function calleeName(scan: Scan, call: TsNode): string {
+/**
+ * The node that is really called: `fn.call(x)`, `fn.bind(x)` and `fn.apply(x)`
+ * call `fn`.
+ */
+function calledNode(scan: Scan, call: TsNode): TsNode | null {
   const callee = call.expression;
-  if (!isNode(callee)) return '';
+  if (!isNode(callee)) return null;
+  if (
+    callee.kind === scan.kinds.PropertyAccessExpression &&
+    ['call', 'bind', 'apply'].includes(textOf(callee.name)) &&
+    isNode(callee.expression) &&
+    (callee.expression.kind === scan.kinds.PropertyAccessExpression ||
+      callee.expression.kind === scan.kinds.Identifier)
+  ) {
+    return callee.expression;
+  }
+  return callee;
+}
+
+/** The last name of a callee: `a.b.c(` gives `c`, `c(` gives `c`, `a['c'](` gives `c`. */
+function calleeName(scan: Scan, call: TsNode): string {
+  const callee = calledNode(scan, call);
+  if (!callee) return '';
   if (callee.kind === scan.kinds.Identifier) return textOf(callee);
   if (callee.kind === scan.kinds.PropertyAccessExpression) {
     return textOf(callee.name);
+  }
+  if (
+    callee.kind === scan.kinds.ElementAccessExpression &&
+    isNode(callee.argumentExpression) &&
+    callee.argumentExpression.kind === scan.kinds.StringLiteral
+  ) {
+    return textOf(callee.argumentExpression);
   }
   return '';
 }
@@ -264,7 +290,10 @@ function enclosingDeclarations(scan: Scan, node: TsNode): TsNode[] {
       (cur.kind === k.ArrowFunction || cur.kind === k.FunctionExpression) &&
       cur.parent
     ) {
-      if (cur.parent.kind === k.VariableDeclaration) {
+      if (
+        cur.parent.kind === k.VariableDeclaration ||
+        cur.parent.kind === k.PropertyDeclaration
+      ) {
         found.push(cur);
         return found;
       }
@@ -324,11 +353,31 @@ function classNameOf(scan: Scan, node: TsNode): string {
   return '';
 }
 
-function parameterNames(node: TsNode): string[] {
+/**
+ * The names a function's parameters bind, by position. A destructured
+ * parameter (`({ beforeWrite, id })`) gives every name it binds.
+ */
+function parameterNameLists(node: TsNode): string[][] {
   const parameters = Array.isArray(node.parameters) ? node.parameters : [];
-  return parameters
-    .map((p) => (isNode(p) ? textOf(p.name) : ''))
-    .filter(Boolean);
+  return parameters.filter(isNode).map((p) => {
+    const direct = textOf(p.name);
+    if (direct) return [direct];
+    const elements =
+      isNode(p.name) && Array.isArray(p.name.elements) ? p.name.elements : [];
+    return elements
+      .filter(isNode)
+      .map((element) => textOf(element.name))
+      .filter(Boolean);
+  });
+}
+
+function parameterNames(node: TsNode): string[] {
+  return parameterNameLists(node).flat();
+}
+
+/** The position of the parameter that binds a name, or -1. */
+function parameterPosition(node: TsNode, name: string): number {
+  return parameterNameLists(node).findIndex((names) => names.includes(name));
 }
 
 function walk(scan: Scan, node: TsNode, visit: (n: TsNode) => void): void {
@@ -346,10 +395,10 @@ function callsOwnParameterWithin(
   scan: Scan,
   fn: TsNode,
   call: TsNode,
-): false | 'direct' | Set<string> {
+): false | 'direct' | Map<string, Set<string>> {
   const names = new Set(parameterNames(fn));
   if (names.size === 0) return false;
-  let found: false | 'direct' | Set<string> = false;
+  let found: false | 'direct' | Map<string, Set<string>> = false;
   const args = Array.isArray(call.arguments) ? call.arguments : [];
   for (const arg of args) {
     if (!isNode(arg)) continue;
@@ -377,8 +426,11 @@ function callsOwnParameterWithin(
           (a) => isNode(a) && mentionsSession(scan, a, new Set(['session'])),
         )
       ) {
-        if (found === false) found = new Set<string>();
-        found.add(textOf(callee.expression));
+        if (found === false) found = new Map<string, Set<string>>();
+        const parameter = textOf(callee.expression);
+        const members = found.get(parameter) ?? new Set<string>();
+        members.add(textOf(callee.name));
+        found.set(parameter, members);
       }
     });
   }
@@ -425,6 +477,52 @@ function mentionsSession(
   return found;
 }
 
+const STORE_METHODS = new Set([
+  'aggregate',
+  'bulkWrite',
+  'countDocuments',
+  'create',
+  'deleteMany',
+  'deleteOne',
+  'distinct',
+  'exists',
+  'find',
+  'findById',
+  'findByIdAndDelete',
+  'findByIdAndUpdate',
+  'findOne',
+  'findOneAndDelete',
+  'findOneAndReplace',
+  'findOneAndUpdate',
+  'insertMany',
+  'replaceOne',
+  'updateMany',
+  'updateOne',
+]);
+
+/**
+ * `this.baselines.updateOne(` names a store even though the field is not
+ * called `...Model`: a database method called on a member of `this`.
+ */
+function storeCalled(scan: Scan, call: TsNode): string {
+  const callee = call.expression;
+  if (!isNode(callee) || callee.kind !== scan.kinds.PropertyAccessExpression) {
+    return '';
+  }
+  if (!STORE_METHODS.has(textOf(callee.name))) return '';
+  const receiver = isNode(callee.expression)
+    ? unwrap(scan, callee.expression)
+    : null;
+  if (
+    receiver?.kind === scan.kinds.PropertyAccessExpression &&
+    isNode(receiver.expression) &&
+    receiver.expression.kind === scan.kinds.ThisKeyword
+  ) {
+    return textOf(receiver.name);
+  }
+  return '';
+}
+
 /** The models and raw collections named anywhere inside a function. */
 function storesIn(
   scan: Scan,
@@ -438,9 +536,10 @@ function storesIn(
       const name = n.kind === k.Identifier ? textOf(n) : textOf(n.name);
       if (name.endsWith('Model')) models.add(name);
     }
-    if (n.kind !== k.CallExpression || calleeName(scan, n) !== 'collection') {
-      return;
-    }
+    if (n.kind !== k.CallExpression) return;
+    const store = storeCalled(scan, n);
+    if (store) models.add(store);
+    if (calleeName(scan, n) !== 'collection') return;
     const first = (Array.isArray(n.arguments) ? n.arguments : []).find(isNode);
     const literal =
       first &&
@@ -497,6 +596,8 @@ function describeWork(
         if (name.endsWith('Model')) models.add(name);
       }
       if (n.kind !== k.CallExpression && n.kind !== k.NewExpression) return;
+      const store = storeCalled(scan, n);
+      if (store) models.add(store);
       const name = calleeName(scan, n);
       const callArgs = (Array.isArray(n.arguments) ? n.arguments : []).filter(
         isNode,
@@ -515,7 +616,9 @@ function describeWork(
       const callee = isNode(n.expression) ? n.expression.getText() : '';
       // A call on a model is a collection use, already recorded above.
       if (/Model\b/.test(callee) || callee === 'session' || !callee) return;
-      passedTo.add(callee.replace(/\s+/g, ' ').slice(0, 80));
+      // A store call already counted is not a hand-off.
+      if (store) return;
+      passedTo.add(callee.replace(/\s+/g, '').slice(0, 80));
     });
   }
   for (const callee of passedTo) {
@@ -557,6 +660,10 @@ type WrapperFound = TransactionWrapper & {
    * (`input.beforeWrite`). Empty for a wrapper that takes the work itself.
    */
   hookAt: number[];
+  /** The names of those members: `beforeWrite`, `commit`. */
+  hookNames: string[];
+  /** An arrow on an object property, called as a member of that object. */
+  onProperty: boolean;
 };
 
 function importedNames(
@@ -706,8 +813,8 @@ export function scanTransactionSites(
   const wrapperFor = (file: ParsedFile, call: TsNode): WrapperFound | null => {
     const written = calleeName(scan, call);
     if (!written) return null;
-    const callee = call.expression;
-    if (!isNode(callee)) return null;
+    const callee = calledNode(scan, call);
+    if (!callee) return null;
     const viaProperty = callee.kind === scan.kinds.PropertyAccessExpression;
     // `import { runInOneUnit as oneUnit }`: the wrapper is `runInOneUnit`.
     const name = viaProperty ? written : (file.imports.get(written) ?? written);
@@ -722,6 +829,12 @@ export function scanTransactionSites(
       callee.expression.kind === scan.kinds.ThisKeyword;
     for (const w of wrappers.values()) {
       if (w.name !== name) continue;
+      if (w.onProperty) {
+        // An arrow kept on an object (`{ run: async (work) => ... }`): it is
+        // called as a member, and the work passed in takes a `session`.
+        if (viaProperty && passesSessionWork(scan, call)) return w;
+        continue;
+      }
       if (w.reach === 'function') {
         if (viaNamespace) return w;
         if (viaProperty) continue;
@@ -768,23 +881,88 @@ export function scanTransactionSites(
     wrapperFor(file, call)?.name ?? null;
 
   /**
-   * The positions of a function's own parameters that it passes on to a hook
-   * wrapper in the place where that wrapper expects the hooks.
+   * What a function passes on to a hook wrapper, in the place where that
+   * wrapper expects its hooks: the positions of its own parameters that carry
+   * them, and the names of the hooks.
+   *
+   * Three forms count: the hook object itself (`inner(input)`), a member of a
+   * parameter (`inner(input.hooks)`), and a new object in which a member that
+   * the wrapper calls is taken from a parameter
+   * (`inner({ afterApply: release.afterApply })`). Other members of such an
+   * object are plain data and do not count.
    */
   const handsParameterToHook = (
     file: ParsedFile,
     fn: TsNode,
     call: TsNode,
-  ): number[] => {
-    const hookAt = wrapperFor(file, call)?.hookAt ?? [];
-    if (hookAt.length === 0) return [];
-    const names = parameterNames(fn);
+  ): { positions: number[]; names: string[] } => {
+    const callee = wrapperFor(file, call);
+    const none = { positions: [], names: [] };
+    if (!callee || callee.hookAt.length === 0) return none;
     const args = Array.isArray(call.arguments) ? call.arguments : [];
-    return hookAt
-      .map((position) => args[position])
-      .filter((a): a is TsNode => isNode(a) && a.kind === scan.kinds.Identifier)
-      .map((a) => names.indexOf(textOf(a)))
-      .filter((position) => position >= 0);
+    const k = scan.kinds;
+    const positions = new Set<number>();
+    const names = new Set<string>();
+    /** `x` or `x.member`, where `x` is one of fn's own parameters. */
+    const own = (node: TsNode): { position: number; member: string } => {
+      const value = unwrap(scan, node);
+      if (value.kind === k.Identifier) {
+        return { position: parameterPosition(fn, textOf(value)), member: '' };
+      }
+      if (
+        value.kind === k.PropertyAccessExpression &&
+        isNode(value.expression) &&
+        value.expression.kind === k.Identifier
+      ) {
+        return {
+          position: parameterPosition(fn, textOf(value.expression)),
+          member: textOf(value.name),
+        };
+      }
+      return { position: -1, member: '' };
+    };
+    for (const hookPosition of callee.hookAt) {
+      const arg = args[hookPosition];
+      if (!isNode(arg)) continue;
+      if (arg.kind !== k.ObjectLiteralExpression) {
+        const { position } = own(arg);
+        if (position >= 0) {
+          positions.add(position);
+          callee.hookNames.forEach((name) => names.add(name));
+        }
+        continue;
+      }
+      for (const property of (Array.isArray(arg.properties)
+        ? arg.properties
+        : []
+      ).filter(isNode)) {
+        if (property.kind === k.SpreadAssignment) {
+          const { position } = isNode(property.expression)
+            ? own(property.expression)
+            : { position: -1 };
+          if (position >= 0) {
+            positions.add(position);
+            callee.hookNames.forEach((name) => names.add(name));
+          }
+          continue;
+        }
+        if (!callee.hookNames.includes(textOf(property.name))) continue;
+        const value =
+          property.kind === k.ShorthandPropertyAssignment
+            ? property.name
+            : property.initializer;
+        if (!isNode(value)) continue;
+        const { position, member } = own(value);
+        if (position < 0) continue;
+        positions.add(position);
+        // `release.afterApply`: callers pass `afterApply` on that parameter.
+        if (member) names.add(member);
+      }
+    }
+    return {
+      positions: [...positions].sort((a, b) => a - b),
+      names: [...names].sort(),
+    };
   };
   const insideWrapper = (node: TsNode): boolean => {
     for (let cur = node.parent; cur; cur = cur.parent) {
@@ -808,33 +986,50 @@ export function scanTransactionSites(
           if (
             !calls &&
             !handsOwnWork(scan, declaration, node) &&
-            handsOn.length === 0
+            handsOn.positions.length === 0
           ) {
             continue;
           }
-          const names = parameterNames(declaration);
           // An arrow a method returns is reached through that method.
           const reached =
             declaration.parent?.kind === scan.kinds.ReturnStatement
               ? (owningDeclaration(scan, declaration) ?? declaration)
               : declaration;
-          const isMethod = reached.kind === scan.kinds.MethodDeclaration;
+          // A class property that holds an arrow is called like a method.
+          const classProperty =
+            reached.parent?.kind === scan.kinds.PropertyDeclaration
+              ? reached.parent
+              : null;
+          const isMethod =
+            reached.kind === scan.kinds.MethodDeclaration || !!classProperty;
           wrappers.set(declaration, {
             name: declarationName(scan, declaration),
             className: classNameOf(scan, declaration),
             file: file.relative,
             reach: !isMethod
               ? 'function'
-              : isPrivateMethod(scan, reached)
+              : isPrivateMethod(scan, classProperty ?? reached)
                 ? 'private'
                 : 'public',
             node: declaration,
+            onProperty:
+              declaration.parent?.kind === scan.kinds.PropertyAssignment,
             hookAt:
-              calls instanceof Set
-                ? [...calls].map((name) => names.indexOf(name))
+              calls instanceof Map
+                ? [...calls.keys()].map((name) =>
+                    parameterPosition(declaration, name),
+                  )
                 : calls === 'direct'
                   ? []
-                  : handsOn,
+                  : handsOn.positions,
+            hookNames:
+              calls instanceof Map
+                ? [
+                    ...new Set([...calls.values()].flatMap((m) => [...m])),
+                  ].sort()
+                : calls === 'direct'
+                  ? []
+                  : handsOn.names,
           });
           added = true;
           return;

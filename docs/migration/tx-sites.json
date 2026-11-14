@@ -7,9 +7,9 @@
   },
   "counts": {
     "opening": 54,
-    "wrapper": 39,
+    "wrapper": 40,
     "wrapper-caller": 93,
-    "unresolved": 45
+    "unresolved": 44
   },
   "wrappers": [
     {
@@ -104,6 +104,11 @@
     },
     {
       "name": "attachClaimMemberToUnattributedConversion",
+      "file": "involve/conversion-ingest.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "releaseQuarantinedAttribution",
       "file": "involve/conversion-ingest.service.ts",
       "reach": "public"
     },
@@ -313,7 +318,7 @@
         "(dynamic)"
       ],
       "sessionPassedTo": [
-        "this.connection .collection<{ _id: string; sequence: number }>( ADMIN_SECURITY_L",
+        "this.connection.collection<{_id:string;sequence:number}>(ADMIN_SECURITY_LOCK_COL",
         "work"
       ],
       "unresolved": false
@@ -412,6 +417,20 @@
         "this.policyMediaCleanup.journalLegacyReplacements"
       ],
       "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.releaseQuarantinedConversion",
+      "via": "releaseQuarantinedAttribution",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "conversionId",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -758,12 +777,14 @@
       "enclosing": "PartnerListsService.accept",
       "via": "withTransaction",
       "ordinal": 1,
-      "models": [],
+      "models": [
+        "baselines"
+      ],
       "collections": [],
       "sessionPassedTo": [
         "this.acceptInSession"
       ],
-      "unresolved": true
+      "unresolved": false
     },
     {
       "kind": "opening",
@@ -1145,13 +1166,14 @@
       "enclosing": "UserAdminService.changeOwnPassword",
       "via": "withTransaction",
       "ordinal": 1,
-      "models": [],
+      "models": [
+        "userAdmin"
+      ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
-        "this.userAdmin .updateOne"
+        "this.adminActivity.appendRequired"
       ],
-      "unresolved": true
+      "unresolved": false
     },
     {
       "kind": "wrapper",
@@ -1743,7 +1765,7 @@
       "unresolved": true
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "wrapper",
       "file": "involve/conversion-ingest.service.ts",
       "enclosing": "ConversionIngestService.releaseQuarantinedAttribution",
       "via": "ingest",
@@ -2265,6 +2287,8 @@
       "sessionPassedTo": [
         "categoryIdValue",
         "dto",
+        "mongoEq",
+        "this.categoryContentAssets",
         "this.journalAssets"
       ],
       "unresolved": false
@@ -2284,6 +2308,8 @@
       "sessionPassedTo": [
         "categoryIdValue",
         "dto",
+        "mongoEq",
+        "normalizeCategoryIdentity",
         "this.referenceCounts"
       ],
       "unresolved": false
@@ -2302,8 +2328,13 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "Date",
+        "String",
         "categoryIdValue",
         "dto",
+        "mongoEq",
+        "normalizeCategoryIdentity",
+        "this.categoryAssets",
         "this.journalAssets",
         "this.referenceCounts"
       ],

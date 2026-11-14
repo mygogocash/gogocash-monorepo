@@ -18,10 +18,10 @@ Not run yet. This section is filled by a second PR after the production run (p50
   | Kind | Count | Definition |
   | --- | --- | --- |
   | Opening sites | 54 | A call that opens a transaction itself, outside a wrapper |
-  | Wrapper sites | 39 | A call inside one of the 35 wrappers: functions that run their callers' work in a transaction |
+  | Wrapper sites | 40 | A call inside one of the 36 wrappers: functions that run their callers' work in a transaction |
   | Wrapper callers | 93 | A call to a wrapper from outside a wrapper |
-  | Total sites | 186 | |
-  | Unresolved | 45 | No model and no raw collection is visible in the callback, nor one step on in the same file; each names where the session goes |
+  | Total sites | 187 | |
+  | Unresolved | 44 | No model and no raw collection is visible in the callback, nor one step on in the same file; each names where the session goes |
 
 - **How it compares with the first count:** a text search found 72
   `withTransaction(` calls in 45 files. The scan finds the same 72, plus two
@@ -32,18 +32,31 @@ Not run yet. This section is filled by a second PR after the production run (p50
 - **What a cross-review changed (14 Nov 2026):** the first version of the scan
   found 23 wrappers and 78 callers. It missed wrappers that take their
   callers' work as a hook on an input object (`input.beforeWrite(session)`),
-  as an arrow on an object property, or as an arrow a method returns. Those
-  are now found, with their callers, four of which are money paths: paying a
+  as an arrow on an object property, or as an arrow a method returns. A second
+  review found one more: a hook forwarded as a member of a new object
+  (`{ afterApply: release.afterApply }`), used when an admin releases a
+  quarantined conversion. Those are now found, with their callers, four of
+  which are money paths: paying a
   reward row, settling a scheduled reward, an admin wallet adjustment, and
   granting a reward record on withdrawal.
 - **Limits:**
   - The scan follows a session one step, into a method or function of the
-    same file. It does not follow it into another file, so the 45 unresolved
+    same file. It does not follow it into another file, so the 44 unresolved
     sites name the callee and not its collections.
   - A wrapper is found by its shape, not from a hand-kept list. The hook rule
     (a member of a parameter called with the session) also matches a function
     that is given a port object and calls it with the session; one function,
     `applyBrandLinkageRollout`, is listed as a wrapper for that reason.
+  - A wrapper that only passes a hook object on is a wrapper even when none
+    of its present callers gives it a hook (`storeConversion`,
+    `upsertWithAttributionReceipt`). A caller that passes no work of its own
+    is still listed, with `(the wrapper's own work)` as where the session goes.
+  - A store is recognised by a name ending in `Model`, or by a database
+    method called on a member of `this`. A store reached another way (a field
+    named `model` on another object) is not seen, and its site stays
+    unresolved.
+  - Not found: a wrapper imported as a default import under another name. No
+    production file does this today.
   - A fence that is stored in a variable and called later is listed where it
     is made, or where work is handed to it (`(session work)`), not at every
     later call.

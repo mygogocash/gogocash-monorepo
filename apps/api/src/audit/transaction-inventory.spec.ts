@@ -195,6 +195,40 @@ describe('transaction inventory', () => {
     expect(inFile.map((s) => s.kind)).toEqual(['wrapper']);
   });
 
+  // `releaseQuarantinedAttribution` takes the hook as `release.afterApply...`
+  // and passes it on inside a new object. The admin action that releases a
+  // quarantined payout runs its activity write in that transaction.
+  it('finds a wrapper that forwards one hook as a member of a new object', () => {
+    expect(
+      inventory.wrappers.some(
+        (w) => w.name === 'releaseQuarantinedAttribution',
+      ),
+    ).toBe(true);
+    expect(
+      inventory.sites.find(
+        (s) => s.enclosing === 'AdminService.releaseQuarantinedConversion',
+      ),
+    ).toMatchObject({
+      kind: 'wrapper-caller',
+      via: 'releaseQuarantinedAttribution',
+    });
+  });
+
+  // Plain data taken from a parameter is not a hook: a caller of a hook
+  // wrapper does not become a wrapper because it passes `amount: input.amount`.
+  it('does not take a caller that passes plain data for a wrapper', () => {
+    const names = inventory.wrappers.map((w) => w.name);
+    for (const caller of ['payRow', 'settle', 'adjust', 'grantRewardRecord']) {
+      expect(names).not.toContain(caller);
+    }
+  });
+
+  it('reads a store that is not named ...Model, one step into the same file', () => {
+    expect(
+      inventory.sites.find((s) => s.enclosing === 'PartnerListsService.accept'),
+    ).toMatchObject({ unresolved: false, models: ['baselines'] });
+  });
+
   it('lists work handed to a fence that was passed in', () => {
     expect(
       inventory.sites.some(
@@ -271,6 +305,51 @@ describe('transaction inventory', () => {
          export const go = (conn) => unit.runInUnit(conn, async (session) => session);`,
       );
       expect(scanCallers()).toEqual(['a/namespace.ts runInUnit']);
+    });
+
+    it('finds a wrapper that destructures its hook', () => {
+      write(
+        'a/destructured.ts',
+        `export async function withHook({ beforeWrite, id }, conn) {
+           const session = await conn.startSession();
+           return session.withTransaction(() => beforeWrite(session, id));
+         }
+         export const go = (conn) =>
+           withHook({ beforeWrite: async (session) => session, id: 1 }, conn);`,
+      );
+      expect(scanCallers()).toEqual(['a/destructured.ts withHook']);
+    });
+
+    it('finds a wrapper that is an arrow on a class property', () => {
+      write(
+        'a/property.ts',
+        `export class Runner {
+           run = async (work) => {
+             const session = await this.conn.startSession();
+             return session.withTransaction(() => work(session));
+           };
+           go() { return this.run(async (session) => session); }
+         }`,
+      );
+      expect(scanCallers()).toEqual(['a/property.ts run']);
+    });
+
+    it('finds a wrapper called through call, and a transaction opened by element access', () => {
+      write(
+        'a/forms.ts',
+        `import { runInUnit } from '../unit/unit';
+         export const go = (conn) => runInUnit.call(null, conn, async (session) => session);
+         export async function open(session) {
+           return session?.['withTransaction'](async () => 1);
+         }`,
+      );
+      const sites = scanTransactionSites(dir).sites.filter(
+        (s) => s.file === 'a/forms.ts',
+      );
+      expect(sites.map((s) => `${s.kind} ${s.via}`).sort()).toEqual([
+        'opening withTransaction',
+        'wrapper-caller runInUnit',
+      ]);
     });
 
     it('finds a public wrapper called on a receiver typed as an interface', () => {
