@@ -215,3 +215,99 @@ test('.tsx, .js, .mts and .cts files are scanned; .d.ts and adapters in any of t
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a regular expression cannot hide a call (the legal-documents case)', () => {
+  const root = fixture({
+    'widget/a.service.ts': [
+      'const FENCE = /^\\s*(?:```|~~~)/mu;',
+      "const TRAIL = /\\/*$/;",
+      "const QUOTE = /'/;",
+      'const URL = /^https?:\\/\\//;',
+      'export class A {',
+      '  constructor(@InjectModel(Widget.name) private readonly m: Model<Widget>) {}',
+      '}',
+      '/** a JSDoc */',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
+      ['6:@InjectModel('],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an alias, a namespace member, a bare call and a split decorator are calls', () => {
+  const root = fixture({
+    'widget/a.service.ts': [
+      "import { InjectModel as IM, getModelToken as gmt } from '@nestjs/mongoose';",
+      "import * as nm from '@nestjs/mongoose';",
+      'export class A {',
+      '  constructor(',
+      '    @IM(Widget.name) private readonly a: Model<Widget>,',
+      '    @nm.InjectConnection() private readonly c: Connection,',
+      '    @InjectModel (',
+      '      Other.name,',
+      '    ) private readonly b: Model<Other>,',
+      '  ) {}',
+      '}',
+      'const t = gmt(Widget.name);',
+      'const d = InjectModel(Widget.name);',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
+      ['5:@InjectModel(', '6:@InjectConnection(', '7:@InjectModel(', '12:getModelToken(', '13:InjectModel('],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('one exception excuses one call, not every copy of it', () => {
+  const root = fixture({
+    'ads/ads.service.ts': 'const a = getModelToken(Point.name);\nconst b = getModelToken(Point.name);\n',
+  });
+  try {
+    assert.deepEqual(
+      findViolations({
+        srcRoot: root,
+        modules: ['ads'],
+        exceptions: [{ file: 'ads/ads.service.ts', call: 'getModelToken(Point.name)', ticket: '#6403', why: 'test' }],
+      }).map((f) => `${f.line}:${f.token}`),
+      ['2:getModelToken('],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('nested folders are scanned', () => {
+  const root = fixture({ 'widget/deep/er/x.service.ts': SERVICE_WITH_MODEL });
+  try {
+    assert.equal(findViolations({ srcRoot: root, modules: ['widget'] }).length, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('only the .mongo.adapter suffix and real test files are exempt', () => {
+  const root = fixture({
+    'widget/widget.adapter.ts': SERVICE_WITH_MODEL,
+    'widget/latest-widget.service.ts': SERVICE_WITH_MODEL,
+    'widget/mongo.helpers.ts': SERVICE_WITH_MODEL,
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => f.file).sort(),
+      ['widget/latest-widget.service.ts', 'widget/mongo.helpers.ts', 'widget/widget.adapter.ts'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

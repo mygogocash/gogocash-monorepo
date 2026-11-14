@@ -43,6 +43,12 @@ export function describeTransactionContract(
       expect(await h.committed('commit-b')).toBe(1);
     });
 
+    it('returns a falsy value unchanged', async () => {
+      expect(await h.port().run(async () => 0)).toBe(0);
+      expect(await h.port().run(async () => undefined)).toBeUndefined();
+      expect(await h.port().run(async () => '')).toBe('');
+    });
+
     it('leaves no row behind when the function throws, rethrows, and does not retry', async () => {
       const boom = new Error('planned failure');
       let runs = 0;

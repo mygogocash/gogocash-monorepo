@@ -66,7 +66,8 @@ describeLocalMongo('MongoTransactionAdapter on a real MongoDB (#6395)', () => {
           commitFailures -= 1;
           // A failed commit leaves the transaction aborted, as the server does.
           await session.abortTransaction();
-          throw serverError('planned commit conflict', 112, true);
+          // NoSuchTransaction, not 112: only the label may decide a retry.
+          throw serverError('planned commit conflict', 251, true);
         }
         return realCommit();
       }) as typeof session.commitTransaction;

@@ -9,9 +9,13 @@
  * lets one file keep one call (matched on its text, such as
  * `@InjectModel(Point.name)`) until the ticket that moves it; each exception
  * names that ticket, and an exception that no longer matches is a finding.
- * Comments and the contents of strings are blanked first, by a small lexer
- * that knows strings, template literals and comments. Not covered: an
- * aliased import (`InjectModel as IM`) or a string token (`@Inject('XModel')`). The list starts empty in Part 1; each module is added in
+ * Files are parsed with the TypeScript compiler (the root `typescript`
+ * package, as apps/api/src/audit/transaction-inventory.ts does), so comments,
+ * strings, template literals and regular expressions cannot hide or fake a
+ * call. A call is any call expression whose callee is one of the four names,
+ * a namespace member of that name (`nm.InjectModel(`), or a local alias from
+ * an import (`InjectModel as IM`). Not covered: a string token
+ * (`@Inject('XModel')`). The list starts empty in Part 1; each module is added in
  * the Part that moves it, so the check only ever holds what has moved.
  *
  * Usage:
@@ -20,10 +24,12 @@
  * Exit 0 when clean, 1 with one line per finding.
  */
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ts = createRequire(import.meta.url)('typescript');
 
 /** Modules (folders under apps/api/src) that are behind the layer. */
 export const MODULES_BEHIND_THE_LAYER = Object.freeze([]);
@@ -35,7 +41,7 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([]);
  */
 export const EXCEPTIONS = Object.freeze([]);
 
-const TOKENS = ['@InjectModel(', '@InjectConnection(', 'getModelToken(', 'getConnectionToken('];
+const NAMES = ['InjectModel', 'InjectConnection', 'getModelToken', 'getConnectionToken'];
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const ADAPTER = /\.mongo\.adapter\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const TEST_FILE = /\.(spec|test|e2e-spec)\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
@@ -51,60 +57,53 @@ function listFiles(dir) {
   return out;
 }
 
-/**
- * Blank comments and the contents of strings and template literals, keeping
- * every newline, so a token in a comment or a string is not a finding and a
- * `/*` or `//` inside a string does not hide the code after it.
- */
-export function blankCommentsAndStrings(source) {
-  let out = '';
-  let i = 0;
-  const blank = (text) => text.replace(/[^\n]/g, ' ');
-  while (i < source.length) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (ch === '/' && next === '/') {
-      const end = source.indexOf('\n', i);
-      const stop = end < 0 ? source.length : end;
-      out += blank(source.slice(i, stop));
-      i = stop;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      const end = source.indexOf('*/', i + 2);
-      const stop = end < 0 ? source.length : end + 2;
-      out += blank(source.slice(i, stop));
-      i = stop;
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === '`') {
-      let j = i + 1;
-      while (j < source.length && source[j] !== ch) {
-        if (source[j] === '\\') j += 1;
-        else if (ch !== '`' && source[j] === '\n') break;
-        j += 1;
-      }
-      out += ch + blank(source.slice(i + 1, j)) + (source[j] === ch ? ch : '');
-      i = source[j] === ch ? j + 1 : j;
-      continue;
-    }
-    out += ch;
-    i += 1;
-  }
-  return out;
+function scriptKind(file) {
+  if (file.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (/\.(js|mjs|cjs)$/.test(file)) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
 }
 
-/** The text of a call from `at` to its closing parenthesis, on one line. */
-function callText(line, at) {
-  let depth = 0;
-  for (let k = line.indexOf('(', at); k >= 0 && k < line.length; k += 1) {
-    if (line[k] === '(') depth += 1;
-    else if (line[k] === ')') {
-      depth -= 1;
-      if (depth === 0) return line.slice(at, k + 1).replace(/\s+/g, '');
+/**
+ * Every call of one of the four names in a source file:
+ * { line, token, call } where token is `@InjectModel(` for a decorator and
+ * `getModelToken(` for a plain call, and call is the call's text without
+ * whitespace (what an exception names).
+ */
+export function findCalls(file, source) {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const aliases = new Map(NAMES.map((n) => [n, n]));
+  for (const statement of sf.statements) {
+    if (!ts.isImportDeclaration(statement) || !statement.importClause?.namedBindings) continue;
+    const bindings = statement.importClause.namedBindings;
+    if (!ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      const imported = (element.propertyName ?? element.name).text;
+      if (NAMES.includes(imported)) aliases.set(element.name.text, imported);
     }
   }
-  return line.slice(at).replace(/\s+/g, '');
+  const calls = [];
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const name = ts.isIdentifier(callee)
+        ? aliases.get(callee.text)
+        : ts.isPropertyAccessExpression(callee) && NAMES.includes(callee.name.text)
+          ? callee.name.text
+          : undefined;
+      if (name) {
+        const decorator = ts.isDecorator(node.parent);
+        const start = (decorator ? node.parent : node).getStart(sf);
+        calls.push({
+          line: sf.getLineAndCharacterOfPosition(start).line + 1,
+          token: `${decorator ? '@' : ''}${name}(`,
+          call: (decorator ? node.parent : node).getText(sf).replace(/\s+/g, ''),
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return calls;
 }
 
 /**
@@ -123,20 +122,12 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
     for (const full of listFiles(dir)) {
       const rel = path.relative(srcRoot, full).split(path.sep).join('/');
       if (ADAPTER.test(rel) || TEST_FILE.test(rel)) continue;
-      const original = fs.readFileSync(full, 'utf8').split('\n');
-      const lines = blankCommentsAndStrings(original.join('\n')).split('\n');
-      lines.forEach((text, i) => {
-        for (const token of TOKENS) {
-          let at = text.indexOf(token);
-          while (at >= 0) {
-            const call = callText(original[i], at);
-            const exception = exceptions.find((e) => e.file === rel && e.call === call);
-            if (exception) used.add(exception);
-            else findings.push({ file: rel, line: i + 1, token });
-            at = text.indexOf(token, at + token.length);
-          }
-        }
-      });
+      for (const { line, token, call } of findCalls(rel, fs.readFileSync(full, 'utf8'))) {
+        // Each exception excuses exactly one call.
+        const exception = exceptions.find((e) => !used.has(e) && e.file === rel && e.call === call);
+        if (exception) used.add(exception);
+        else findings.push({ file: rel, line, token });
+      }
     }
   }
   for (const e of exceptions) {

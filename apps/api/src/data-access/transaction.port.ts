@@ -23,6 +23,7 @@
  *     does not use the session: pass an array.
  *   - A `run` inside another `run` opens a second, separate transaction. Do
  *     not nest them.
+ *   - `fn` never commits or aborts the transaction itself; `run` does.
  */
 export interface TransactionToken {
   /** Opaque. Only adapters read it. */
