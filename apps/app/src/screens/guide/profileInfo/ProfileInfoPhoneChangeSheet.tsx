@@ -33,6 +33,8 @@ export type ProfileInfoPhoneChangeActions = {
   start(sendSms: SendSms): PhoneChangeFlow;
   /** The change landed: tell the member (the sheet then closes). */
   onChanged(): void;
+  /** The device's number was out of date and is now the account's: say so (the sheet then closes). */
+  onRefreshed(): void;
 };
 
 /** Firebase limits code sends; the sheet waits this long before offering another code. */
@@ -115,6 +117,11 @@ export function ProfileInfoPhoneChangeSheet({
     setTerminal(isTerminalCurrentRefusal(outcome));
     if (outcome.ok) return outcome;
     playHaptic("saveFailed");
+    if (outcome.refreshed) {
+      actions.onRefreshed();
+      onClose();
+      return outcome;
+    }
     setAlert(outcome.message);
     setVerifyInstead(outcome.verifyInstead === true);
     if (outcome.backTo === "current") {

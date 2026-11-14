@@ -223,7 +223,7 @@ describe("Personal Information · design H · contact details", () => {
 
   it("phone > given change actions while PROFILE_INFO_CHANGE_READY.phone is off > then no Change button and nothing starts (#3665)", () => {
     const start = vi.fn();
-    renderPage({ phone: "+66812345678", phoneChange: { currentPhone: "+66812345678", onChanged: vi.fn(), start } });
+    renderPage({ phone: "+66812345678", phoneChange: { currentPhone: "+66812345678", onChanged: vi.fn(), onRefreshed: vi.fn(), start } });
     expect(within(screen.getByTestId("profile-info-phone-row")).queryByRole("button")).toBeNull();
     expect(start).not.toHaveBeenCalled();
   });

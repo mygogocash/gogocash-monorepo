@@ -1,0 +1,5 @@
+# A unique key guards only the insert, and a job inventory lists every money write the call path makes, not only the transaction's
+
+- Lesson: When you list what stops a double write, say what guards the update separately from the insert; "unique key on insert; nothing on update" is a true answer and counts as "nothing". Trace the whole call path of a scheduled job (here `storeConversion`) and list every money write it makes, including those before or after the lifecycle transaction, not only the writes inside it.
+- Why: In #6363 the partner pull rows said "unique key", but `uniq_conversion_provider_identity` stops only a second insert and these jobs mostly update stored rows, where the legacy path is last write wins. The same ingest also writes the take-back and restore wallet lines and the cashback lock outside the transaction, so a lock-owner check placed inside the transaction (Part 2 of #6358) would have left them unchecked. An inventory that says "unique key" sends the weakest jobs past the review that was meant for them.
+- Source: #6358 (PR #6363, fresh review round 1, `apps/api/src/audit/scheduled-job-inventory.spec.ts`)

@@ -356,6 +356,7 @@
   "guideProfileInfoPhoneChangeDifferentNumber": "Use a different number",
   "guideProfileInfoPhoneChangeSame": "This is already your phone number. Enter a different one.",
   "guideProfileInfoPhoneChanged": "Your phone number is changed",
+  "guideProfileInfoPhoneChangeRefreshed": "Your account's phone number was changed since you signed in on this device. This page now shows the current one. Check it, then try again.",
   "mobileW2_83": "Name / Username",
   "mobileW2_84": "Username",
   "mobileW2_85": "Identification Type",

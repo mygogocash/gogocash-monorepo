@@ -2220,6 +2220,98 @@ test('E2E preview compares screenshots against committed Linux baselines and nev
   assert.match(spec, /reducedMotion: "reduce"/);
 });
 
+test('the screenshot spec waits for images in view, within a time limit, and awaits that wait before every capture', () => {
+  // #3358 review round 3 (Medium): a logo that arrives after the text changes the
+  // picture from run to run, and the report then reads as a design change.
+  // #6331 review, round 1: the capture is the viewport only, and a loading="lazy"
+  // image far below the fold is never fetched (expo-image makes web images lazy by
+  // default), so a wait on every <img> never ends. The wait covers the images whose
+  // box meets the viewport. It also covers document.fonts.ready, which WebKit holds
+  // until the page has finished loading, so one eager request that never ends
+  // blocks it: ASSET_WAIT_MS bounds both, and the failure lists the images still
+  // loading. All of it sits in ONE awaited evaluate: voided, or split into a second
+  // one, the capture starts first and the wait changes nothing.
+  const spec = read(VISUAL_SPEC);
+  const open = /^async function openStill\([^)]*\): Promise<void> \{\n([\s\S]*?)\n\}$/m.exec(spec)?.[1];
+  assert.ok(open, `${VISUAL_SPEC} must define openStill`);
+  assert.equal(
+    [...open.matchAll(/\bpage\.evaluate\(/g)].length,
+    1,
+    'openStill has one page.evaluate for the font and image waits; a second one could run unawaited',
+  );
+  const wait = /^ {2}await page\.evaluate\(async \(limitMs\) => \{\n([\s\S]*?)\n {2}\}, ASSET_WAIT_MS\);$/m.exec(open)?.[1];
+  assert.ok(
+    wait,
+    'the font and image waits are one `await page.evaluate(async (limitMs) => {...}, ASSET_WAIT_MS);`, so the capture cannot start before they end',
+  );
+  const before = [open.search(/\.waitFor\(\{ state: "visible"/), open.search(/^ {2}await page\.evaluate\(/m)];
+  assert.ok(before[0] >= 0 && before[0] < before[1], 'openStill waits for the ready text, then for fonts and images');
+
+  // Only the images the capture can show. toHaveScreenshot takes the viewport,
+  // so a full-page capture would need the wait to cover the whole page.
+  assert.doesNotMatch(spec, /\bfullPage\b/, `${VISUAL_SPEC}: the image wait covers the viewport only; a full-page capture needs a wider wait`);
+  const inView = /^ {4}const inView = \(image: HTMLImageElement\) => \{\n([\s\S]*?)\n {4}\};$/m.exec(wait)?.[1];
+  assert.ok(inView, 'the evaluate defines `inView`, the test for an image the capture can show');
+  assert.deepEqual(
+    inView.split('\n').map((line) => line.trim()),
+    [
+      'const box = image.getBoundingClientRect();',
+      'return box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;',
+    ],
+    'an image is waited for only when its box meets the viewport',
+  );
+
+  // A failed image stays visible in the picture, so it ends the wait rather than
+  // failing it; a pending one holds the capture until it loads or fails, and a
+  // loaded one is decoded first.
+  assert.match(
+    wait,
+    /\bconst whenSettled = \(image: HTMLImageElement\) =>\s*image\.complete\s*\?\s*image\.decode\(\)\s*:\s*new Promise<void>\(\(settle\) => \{[\s\S]*?addEventListener\("load"[\s\S]*?addEventListener\("error"/,
+    'a loaded image is decoded before the capture; a pending one holds it until it loads or fails',
+  );
+  assert.match(
+    wait,
+    /\bconst settled = \(async \(\) => \{\s*await document\.fonts\.ready;\s*await Promise\.allSettled\(Array\.from\(document\.images\)\.filter\(inView\)\.map\(whenSettled\)\);\s*\}\)\(\);/,
+    'the evaluate waits for fonts, then for every image in view, and a failed image ends its wait',
+  );
+
+  // The time limit: the capture waits for the fonts and images or the limit,
+  // whichever ends first, and the limit fails the test with the images still
+  // loading, so a stuck page is reported as itself and not as "Test timeout of
+  // 90000ms". The list is read from the page when the limit passes, so it is
+  // right even while the wait is still stuck on the fonts.
+  assert.match(wait, /^ {4}await Promise\.race\(\[settled, limit\]\);$/m, 'the capture waits for the fonts and images or the limit');
+  const limit = /^ {4}const limit = new Promise<never>\(\(_, reject\) => \{\n([\s\S]*?)\n {4}\}\);$/m.exec(wait)?.[1];
+  assert.ok(limit, 'the evaluate defines `limit`, the promise that fails the wait');
+  assert.match(limit, /\bsetTimeout\(\(\) => \{[\s\S]*?\}, limitMs\);/, 'the limit is the one the caller passes in');
+  assert.match(limit, /\breject\(\s*new Error\(/, 'a stuck page fails the test');
+  assert.match(
+    limit,
+    /Array\.from\(document\.images\)\s*\.filter\(\(image\) => !image\.complete\)\s*\.map\(\(image\) => `\$\{\(image\.currentSrc \|\| image\.src\)/,
+    'the failure lists the images still loading by src',
+  );
+  assert.match(limit, /\$\{inView\(image\) \? "in view" : "out of view"\}/, 'the failure says which of them are in view');
+  const ms = (text) => Number(text?.replaceAll('_', ''));
+  const assetWait = ms(/^const ASSET_WAIT_MS = ([\d_]+);$/m.exec(spec)?.[1]);
+  const readyWait = ms(/\.waitFor\(\{ state: "visible", timeout: ([\d_]+) \}\)/.exec(open)?.[1]);
+  const pictureWait = ms(/^const SCREENSHOT = \{[\s\S]*?\n {2}timeout: ([\d_]+),\n/m.exec(spec)?.[1]);
+  const testTimeout = ms(/\btest\.describe\.configure\(\{ timeout: ([\d_]+) \}\);/.exec(spec)?.[1]);
+  assert.ok(
+    [assetWait, readyWait, pictureWait, testTimeout].every((value) => Number.isFinite(value) && value > 0),
+    'ASSET_WAIT_MS, the ready-text wait, the picture timeout and the test timeout must be plain millisecond numbers',
+  );
+  assert.ok(
+    readyWait + assetWait + pictureWait < testTimeout,
+    `the ready text (${readyWait} ms), the fonts and images (${assetWait} ms) and the picture (${pictureWait} ms) must fit in the ${testTimeout} ms test timeout, or a stuck page fails as "Test timeout" again`,
+  );
+  assert.equal([...spec.matchAll(/\bpage\.goto\(/g)].length, 1, 'only openStill opens a page');
+  assert.equal(
+    [...spec.matchAll(/^ {4}await openStill\(/gm)].length,
+    [...spec.matchAll(/toHaveScreenshot\(/g)].length,
+    'every capture follows an openStill call',
+  );
+});
+
 test('the screenshot fixtures load under the Content-Security-Policy preview enforces', () => {
   // #3358 review round 2, H1: the browser refuses an image from a host that
   // img-src does not list before any request is made, so page.route never sees
@@ -3098,11 +3190,16 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * to 2026-10-31: Expo's packages, including noxcturnal (a single-maintainer
  * package published from GitHub Actions without a provenance attestation), and
  * Meta's React Native and Hermes compiler.
+ *
+ * 2026-11-14: CVE-2026-101916 (@grpc/grpc-js 1.9.16) and CVE-2026-93687 (braces
+ * 3.0.3) were retired one day before their 2026-11-15 expiry, because neither
+ * matched a finding. #3579 (2026-10-18) mapped every @grpc/grpc-js 1.9.x request
+ * onto 1.14.5 through the root overrides, so the 1.9.16 purl is not in the tree,
+ * and the "no copy below 1.13.6" floor in dependency-hygiene.test.mjs keeps it
+ * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
+ * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [
-  { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
-  { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
-];
+const ACCEPTED_TRIVY_EXCEPTIONS = [];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
