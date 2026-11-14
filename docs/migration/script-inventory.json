@@ -3,12 +3,12 @@
     "rows": 178,
     "apiScripts": 152,
     "rootScripts": 26,
-    "keepAndPort": 167,
-    "keepAndPortReadOnly": 43,
+    "keepAndPort": 169,
+    "keepAndPortReadOnly": 45,
     "keepAndPortWriting": 124,
     "keepAndPortWritingOnlyThroughImports": 55,
     "retire": 6,
-    "ask": 5
+    "ask": 3
   },
   "rows": [
     {
@@ -2198,9 +2198,11 @@
       "writes": false,
       "writesBecause": [],
       "writesOnlyThroughImports": false,
-      "callers": [],
-      "verdict": "ask",
-      "reason": "Nothing in the repo names it, and its name does not say."
+      "callers": [
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: document."
     },
     {
       "file": "scripts/migration/prod-facts.test.mjs",
@@ -2208,7 +2210,7 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
-      "verdict": "ask",
+      "verdict": "keep-and-port",
       "reason": "A test: it follows prod-facts.cjs."
     },
     {

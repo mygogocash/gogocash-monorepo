@@ -13,9 +13,9 @@ the founder confirms the retire list first.
 | What | Count |
 | --- | --- |
 | Files that name MongoDB | 178 (152 in `apps/api/scripts`, 26 in `scripts`) |
-| Keep and port | 167 (43 read only, 124 that write) |
+| Keep and port | 169 (45 read only, 124 that write) |
 | Retire (proposed) | 6 |
-| Ask | 5 |
+| Ask | 3 |
 
 ## Size of the port
 
@@ -219,8 +219,8 @@ ask rows are not in this estimate.
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.test.mjs` | keep-and-port | no | A test: it follows sync-offer-media-from-manifest.mjs. |
 | `scripts/involve-partner-row-contamination-audit.cjs` | keep-and-port | no | Named by: API source or test. |
 | `scripts/involve-partner-row-contamination-audit.test.mjs` | keep-and-port | no | A test: it follows involve-partner-row-contamination-audit.cjs. |
-| `scripts/migration/prod-facts.cjs` | ask | no | Nothing in the repo names it, and its name does not say. |
-| `scripts/migration/prod-facts.test.mjs` | ask | no | A test: it follows prod-facts.cjs. |
+| `scripts/migration/prod-facts.cjs` | keep-and-port | no | Named by: document. |
+| `scripts/migration/prod-facts.test.mjs` | keep-and-port | no | A test: it follows prod-facts.cjs. |
 | `scripts/mongo-compare.mjs` | ask | no | Nothing in the repo names it, and its name does not say. |
 | `scripts/mongo-compare.test.mjs` | ask | no | A test: it follows mongo-compare.mjs. |
 | `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: another script, document, package script, skill. |
