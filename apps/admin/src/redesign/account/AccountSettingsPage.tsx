@@ -280,7 +280,7 @@ export default function AccountSettingsPage() {
     <PageContainer width="reading">
       <PageHeader
         title="Account settings"
-        icon="sliders"
+        icon="settings"
         subtitle="Change your display name, password, or appearance."
       />
 
