@@ -82,18 +82,27 @@ test('a module that is not listed is not checked', () => {
 
 test('a named exception excuses that file and that call only', () => {
   const root = fixture({
-    'ads/ads.service.ts': `${SERVICE_WITH_MODEL}const t = getModelToken(Point.name);\n`,
+    'ads/ads.service.ts': [
+      'export class AdsService {',
+      '  constructor(',
+      '    @InjectModel(Point.name) private readonly points: Model<Point>,',
+      '    @InjectModel(RewardedAdPermit.name) private readonly permits: Model<Permit>,',
+      '  ) {}',
+      '}',
+      'const t = getModelToken(Point.name);',
+      '',
+    ].join('\n'),
     'ads/other.service.ts': SERVICE_WITH_MODEL,
   });
   try {
     const found = findViolations({
       srcRoot: root,
       modules: ['ads'],
-      exceptions: [{ file: 'ads/ads.service.ts', token: '@InjectModel(', ticket: '#6403', why: 'test' }],
+      exceptions: [{ file: 'ads/ads.service.ts', call: '@InjectModel(Point.name)', ticket: '#6403', why: 'test' }],
     });
     assert.deepEqual(
-      found.map((f) => `${f.file}:${f.token}`).sort(),
-      ['ads/ads.service.ts:getModelToken(', 'ads/other.service.ts:@InjectModel('],
+      found.map((f) => `${f.file}:${f.line}:${f.token}`).sort(),
+      ['ads/ads.service.ts:4:@InjectModel(', 'ads/ads.service.ts:7:getModelToken(', 'ads/other.service.ts:3:@InjectModel('],
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -133,6 +142,76 @@ test('the repository passes with its own list, and every exception names a ticke
   for (const mod of MODULES_BEHIND_THE_LAYER) assert.match(mod, /^[a-z0-9-]+$/);
   for (const e of EXCEPTIONS) {
     assert.match(e.ticket, /^#\d+$/);
-    assert.ok(e.why && e.file && e.token);
+    assert.ok(e.why && e.file && e.call);
+  }
+});
+
+test('an exception that no longer matches anything is a finding', () => {
+  const root = fixture({ 'ads/ads.service.ts': 'export class AdsService {}\n' });
+  try {
+    assert.deepEqual(
+      findViolations({
+        srcRoot: root,
+        modules: ['ads'],
+        exceptions: [{ file: 'ads/ads.service.ts', call: '@InjectModel(Point.name)', ticket: '#6403', why: 'test' }],
+      }),
+      [{ file: 'ads/ads.service.ts', line: 0, token: 'unused exception @InjectModel(Point.name)' }],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a /* or // inside a string or a comment does not hide the code after it', () => {
+  const root = fixture({
+    'widget/a.service.ts': [
+      '// GET /countries/*',
+      "const ACCEPT = 'image/*';",
+      "const URL = 'http://x'; const t = getModelToken(Widget.name);",
+      'export class A {',
+      '  constructor(@InjectModel(Widget.name) private readonly m: Model<Widget>) {}',
+      '}',
+      '/** a JSDoc that ends here */',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
+      ['3:getModelToken(', '5:@InjectModel('],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a token inside a string or template literal is not a call', () => {
+  const root = fixture({
+    'widget/a.service.ts': "const help = 'use @InjectModel( only in adapters';\nconst t = `getModelToken(${x})`;\n",
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('.tsx, .js, .mts and .cts files are scanned; .d.ts and adapters in any of them are not', () => {
+  const root = fixture({
+    'widget/a.tsx': SERVICE_WITH_MODEL,
+    'widget/b.js': SERVICE_WITH_MODEL,
+    'widget/c.mts': SERVICE_WITH_MODEL,
+    'widget/d.cts': SERVICE_WITH_MODEL,
+    'widget/e.d.ts': 'export declare const x: typeof getModelToken;\n',
+    'widget/f.mongo.adapter.js': SERVICE_WITH_MODEL,
+    'widget/g.spec.tsx': SERVICE_WITH_MODEL,
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => f.file).sort(),
+      ['widget/a.tsx', 'widget/b.js', 'widget/c.mts', 'widget/d.cts'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

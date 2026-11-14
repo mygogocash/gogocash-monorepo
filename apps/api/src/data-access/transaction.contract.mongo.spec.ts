@@ -1,4 +1,4 @@
-import mongoose, { type Connection } from 'mongoose';
+import mongoose, { type ClientSession, type Connection } from 'mongoose';
 
 import {
   localMongoDatabaseUri,
@@ -38,52 +38,95 @@ describeLocalMongo('MongoTransactionAdapter on a real MongoDB (#6395)', () => {
 
   const rows = () => connection.collection('tx_contract_rows');
 
+  // The driver copy Mongoose uses: withTransaction checks the class.
+  const serverError = (message: string, code: number, transient: boolean) => {
+    const error = new mongoose.mongo.MongoServerError({ message, code });
+    if (transient) error.addErrorLabel('TransientTransactionError');
+    return error;
+  };
+
+  // Every session the adapter opens is wrapped: failNextCommit() makes its
+  // next commit fail once with a transient error, as a write conflict at
+  // commit would, and ended counts endSession calls.
+  let commitFailures = 0;
+  let ended = 0;
+  beforeEach(() => {
+    commitFailures = 0;
+    ended = 0;
+    const realStart = Object.getPrototypeOf(connection).startSession.bind(
+      connection,
+    ) as (...args: never[]) => Promise<ClientSession>;
+    jest.spyOn(connection, 'startSession').mockImplementation((async (
+      ...args: never[]
+    ) => {
+      const session = await realStart(...args);
+      const realCommit = session.commitTransaction.bind(session);
+      session.commitTransaction = (async () => {
+        if (commitFailures > 0) {
+          commitFailures -= 1;
+          // A failed commit leaves the transaction aborted, as the server does.
+          await session.abortTransaction();
+          throw serverError('planned commit conflict', 112, true);
+        }
+        return realCommit();
+      }) as typeof session.commitTransaction;
+      const realEnd = session.endSession.bind(session);
+      session.endSession = (async () => {
+        ended += 1;
+        return realEnd();
+      }) as typeof session.endSession;
+      return session;
+    }) as never);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   describeTransactionContract('MongoDB', () => ({
     port: () => new MongoTransactionAdapter(connection),
     insert: async (tx: TransactionToken, key: string) => {
       await rows().insertOne({ key }, { session: mongoSessionOf(tx) });
     },
     committed: (key: string) => rows().countDocuments({ key }),
-    transientError: () => {
-      // The driver copy Mongoose uses: withTransaction checks the class.
-      const error = new mongoose.mongo.MongoServerError({
-        message: 'planned write conflict',
-        code: 112,
-      });
-      error.addErrorLabel('TransientTransactionError');
-      return error;
+    transientError: () => serverError('planned write conflict', 112, true),
+    nonTransientError: () => serverError('planned duplicate key', 11000, false),
+    failNextCommit: () => {
+      commitFailures = 1;
     },
   }));
 
-  it('refuses a token that did not come from this adapter', () => {
+  it('refuses a token that did not come from this adapter, even one that carries a session', async () => {
     expect(() => mongoSessionOf({ kind: 'transaction-token' })).toThrow(
       'not a MongoDB transaction token',
     );
+    const session = await connection.startSession();
+    try {
+      const lookalike = {
+        kind: 'transaction-token',
+        session,
+      } as TransactionToken;
+      expect(() => mongoSessionOf(lookalike)).toThrow(
+        'not a MongoDB transaction token',
+      );
+    } finally {
+      await session.endSession();
+    }
   });
 
-  it('ends the session after a throw', async () => {
-    let ended = 0;
-    const realStart = connection.startSession.bind(connection);
-    const spy = jest
-      .spyOn(connection, 'startSession')
-      .mockImplementation((async () => {
-        const session = await realStart();
-        const realEnd = session.endSession.bind(session);
-        session.endSession = (async () => {
-          ended += 1;
-          return realEnd();
-        }) as typeof session.endSession;
-        return session;
-      }) as never);
-    try {
-      await expect(
-        new MongoTransactionAdapter(connection).run(async () => {
-          throw new Error('planned');
-        }),
-      ).rejects.toThrow('planned');
-      expect(ended).toBe(1);
-    } finally {
-      spy.mockRestore();
-    }
+  it('ends the session after a commit and after a throw', async () => {
+    const port = new MongoTransactionAdapter(connection);
+    await port.run(async (tx) => {
+      await rows().insertOne(
+        { key: 'ends-after-commit' },
+        { session: mongoSessionOf(tx) },
+      );
+    });
+    expect(ended).toBe(1);
+    await expect(
+      port.run(async () => {
+        throw new Error('planned');
+      }),
+    ).rejects.toThrow('planned');
+    expect(ended).toBe(2);
   });
 });

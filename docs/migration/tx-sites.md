@@ -12,11 +12,11 @@ this list stale. `#` tells apart sites in the same function.
 | Kind | Count | Definition |
 | --- | --- | --- |
 | Opening sites | 54 | A call that opens a transaction itself, outside a wrapper: `.withTransaction(`, `.transaction(` on a store, or `runInTransaction(`. |
-| Wrapper sites | 40 | A call inside a function that runs the work of its callers in a transaction. The function contains an opening call, or a call to another wrapper, and inside it the caller's work is run: one of its own parameters is called, a member of a parameter is called with the session (a hook such as `input.beforeWrite(session)`), or a parameter is handed on (a function, or the object that carries the hooks). The function can be a method, a function, a `const` arrow, an arrow on an object property, or an arrow that a method returns. |
+| Wrapper sites | 41 | A call inside a function that runs the work of its callers in a transaction. The function contains an opening call, or a call to another wrapper, and inside it the caller's work is run: one of its own parameters is called, a member of a parameter is called with the session (a hook such as `input.beforeWrite(session)`), or a parameter is handed on (a function, or the object that carries the hooks). The function can be a method, a function, a `const` arrow, an arrow on an object property, or an arrow that a method returns. |
 | Wrapper callers | 93 | A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper, or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee. |
-| Unresolved | 41 | A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. |
+| Unresolved | 42 | A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. |
 
-## Wrappers (36)
+## Wrappers (37)
 
 | Wrapper | File | Reach |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ this list stale. `#` tells apart sites in the same function.
 | `commitWalletAdjustmentWithOutcome` | `admin/wallets/wallet-adjustment-command.ts` | function |
 | `applyBrandLinkageRollout` | `brand/brand-linkage-rollout.ts` | function |
 | `transactionWithRetry` | `brand/brand-linkage-rollout.ts` | function |
+| `run` | `data-access/transaction.mongo.adapter.ts` | public |
 | `inTransaction` | `flash-sale/flash-sale-admin.service.ts` | private |
 | `inTransaction` | `floating-widget/floating-widget.service.ts` | private |
 | `attachClaimMemberToUnattributedConversion` | `involve/conversion-ingest.service.ts` | public |
@@ -149,6 +150,7 @@ this list stale. `#` tells apart sites in the same function.
 | wrapper-caller | `brand/brand.service.ts` | `BrandService.switchBrand > enforced` | `withIntegrityMutation` | 2 | `brandModel`, `offerModel` |  | `switchOn` |
 | opening | `catalog/commerce.service.ts` | `CommerceService.commitAdminStatusChange` | `withTransaction` | 1 | `orderModel` |  | `run` |
 | opening | `daily-checkin/daily-checkin.service.ts` | `DailyCheckinService.claim` | `withTransaction` | 1 | `checkinModel` |  | `this.claimInSession` |
+| wrapper (unresolved) | `data-access/transaction.mongo.adapter.ts` | `MongoTransactionAdapter.run` | `withTransaction` | 1 |  |  | `MongoTransactionToken`, `fn` |
 | wrapper-caller | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.create` | `inTransaction` | 1 | `campaignModel`, `lockModel` |  | `this.activity.appendRequired`, `this.assertNoOverlap` |
 | wrapper-caller | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.update` | `inTransaction` | 1 | `campaignModel`, `lockModel` |  | `this.activity.appendRequired`, `this.assertNoOverlap`, `this.findExisting` |
 | wrapper-caller | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.remove` | `inTransaction` | 1 | `campaignModel` |  | `this.activity.appendRequired`, `this.findExisting` |

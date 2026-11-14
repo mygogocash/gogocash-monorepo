@@ -16,6 +16,10 @@ export interface TransactionContractHarness {
   committed(key: string): Promise<number>;
   /** An error the database would retry the whole transaction for. */
   transientError(): Error;
+  /** A database error that is not transient, such as a unique-key violation. */
+  nonTransientError(): Error;
+  /** Make the next commit fail with a transient error, once. */
+  failNextCommit(): void;
 }
 
 export function describeTransactionContract(
@@ -39,15 +43,18 @@ export function describeTransactionContract(
       expect(await h.committed('commit-b')).toBe(1);
     });
 
-    it('leaves no row behind when the function throws, and rethrows', async () => {
+    it('leaves no row behind when the function throws, rethrows, and does not retry', async () => {
       const boom = new Error('planned failure');
+      let runs = 0;
       await expect(
         h.port().run(async (tx) => {
+          runs += 1;
           await h.insert(tx, 'rollback-a');
           await h.insert(tx, 'rollback-b');
           throw boom;
         }),
       ).rejects.toBe(boom);
+      expect(runs).toBe(1);
       expect(await h.committed('rollback-a')).toBe(0);
       expect(await h.committed('rollback-b')).toBe(0);
     });
@@ -65,6 +72,34 @@ export function describeTransactionContract(
       expect(value).toBe(2);
       expect(await h.committed('retry-a')).toBe(1);
       expect(await h.committed('retry-b')).toBe(1);
+    });
+
+    it('does not retry a database error that is not transient', async () => {
+      const permanent = h.nonTransientError();
+      let runs = 0;
+      await expect(
+        h.port().run(async (tx) => {
+          runs += 1;
+          await h.insert(tx, 'permanent-a');
+          throw permanent;
+        }),
+      ).rejects.toBe(permanent);
+      expect(runs).toBe(1);
+      expect(await h.committed('permanent-a')).toBe(0);
+    });
+
+    it('returns the value of the run that committed, after a failed commit', async () => {
+      let runs = 0;
+      h.failNextCommit();
+      const value = await h.port().run(async (tx) => {
+        runs += 1;
+        await h.insert(tx, `commit-retry-${runs}`);
+        return runs;
+      });
+      expect(runs).toBe(2);
+      expect(value).toBe(2);
+      expect(await h.committed('commit-retry-1')).toBe(0);
+      expect(await h.committed('commit-retry-2')).toBe(1);
     });
   });
 }

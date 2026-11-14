@@ -13,6 +13,16 @@
  *     outside the database, no message sent, no call to another service.
  *   - A throw from `fn` rolls everything back and reaches the caller.
  *   - The value `fn` returns on its last, committed run is what `run` returns.
+ *   - `fn` never catches a database error: it lets it reach `run` unchanged.
+ *     A swallowed error commits a half-done write or makes the retry loop
+ *     spin; a wrapped error loses the label that marks it transient.
+ *   - Every write inside `fn` goes through the token (for MongoDB, the session
+ *     from `mongoSessionOf`), and any Mongoose document `fn` saves is created
+ *     inside `fn`, so a retry starts from a clean document. Mongoose's
+ *     `Model.create(doc, { session })` with a single document, not an array,
+ *     does not use the session: pass an array.
+ *   - A `run` inside another `run` opens a second, separate transaction. Do
+ *     not nest them.
  */
 export interface TransactionToken {
   /** Opaque. Only adapters read it. */
