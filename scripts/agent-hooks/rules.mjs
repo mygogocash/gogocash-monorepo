@@ -41,8 +41,16 @@ const SEPARATORS = new Set(['&&', '||', ';', '|', '&', '\n', '|&']);
  * dropped: writing to a file prints nothing. A backslash before a newline joins
  * the lines, as in the shell.
  */
-function splitCommands(text) {
+function splitCommands(text, depth = 0) {
   const commands = [];
+  // Commands from a $(...) whose output goes into a variable are marked
+  // captured; every command records its depth and whether it pipes onward.
+  const nested = (inner, captured) => {
+    for (const c of inner) {
+      if (captured) c.captured = true;
+    }
+    commands.push(...inner);
+  };
   let words = [];
   let word = '';
   let hasWord = false;
@@ -56,12 +64,17 @@ function splitCommands(text) {
     word = '';
     hasWord = false;
   };
-  const pushCommand = () => {
+  const pushCommand = (pipeNext = false) => {
     pushWord();
     dropNext = false;
-    if (words.length > 0) commands.push(words);
+    if (words.length > 0) {
+      words.depth = depth;
+      words.pipeNext = pipeNext;
+      commands.push(words);
+    }
     words = [];
   };
+  const isAssignmentPrefix = () => /^[A-Za-z_][A-Za-z0-9_]*=$/.test(word) && words.length === 0;
   const src = String(text ?? '');
   for (let i = 0; i < src.length; i += 1) {
     const ch = src[i];
@@ -92,7 +105,7 @@ function splitCommands(text) {
         }
         if (src[j] === '$' && src[j + 1] === '(') {
           const close = matchParen(src, j + 1);
-          commands.push(...splitCommands(src.slice(j + 2, close)));
+          nested(splitCommands(src.slice(j + 2, close), depth + 1), isAssignmentPrefix());
           word += src.slice(j, close + 1);
           j = close + 1;
           continue;
@@ -112,14 +125,14 @@ function splitCommands(text) {
     }
     if (ch === '$' && src[i + 1] === '(') {
       const close = matchParen(src, i + 1);
-      commands.push(...splitCommands(src.slice(i + 2, close)));
+      nested(splitCommands(src.slice(i + 2, close), depth + 1), isAssignmentPrefix());
       i = close;
       hasWord = true;
       continue;
     }
     if (ch === '`') {
       const end = src.indexOf('`', i + 1);
-      commands.push(...splitCommands(end < 0 ? src.slice(i + 1) : src.slice(i + 1, end)));
+      nested(splitCommands(end < 0 ? src.slice(i + 1) : src.slice(i + 1, end), depth + 1), isAssignmentPrefix());
       i = end < 0 ? src.length : end;
       hasWord = true;
       continue;
@@ -190,12 +203,12 @@ function splitCommands(text) {
     }
     const two = src.slice(i, i + 2);
     if (SEPARATORS.has(two)) {
-      pushCommand();
+      pushCommand(two === '|&');
       i += 1;
       continue;
     }
     if (SEPARATORS.has(ch)) {
-      pushCommand();
+      pushCommand(ch === '|');
       continue;
     }
     if (ch === ' ' || ch === '\t' || ch === '\r') {
@@ -236,10 +249,15 @@ const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', 
 function unwrap(words) {
   let w = [...words];
   for (;;) {
-    while (w.length && (ASSIGNMENT.test(w[0]) || KEYWORDS.has(w[0]))) w = w.slice(1);
+    while (w.length && (ASSIGNMENT.test(w[0]) || KEYWORDS.has(w[0]))) {
+      w = w.slice(w[0] === 'time' && w[1] === '-p' ? 2 : 1);
+    }
     if (!w.length) return w;
     // A command named by its path is the same command: /usr/bin/git is git.
-    if (w[0].includes('/') && !w[0].endsWith('/')) w = [w[0].split('/').pop(), ...w.slice(1)];
+    if (w[0].includes('/') && !w[0].endsWith('/')) {
+      w = [w[0].split('/').pop(), ...w.slice(1)];
+      continue;
+    }
     if (w[0] === 'env' && w.length > 1 && !w[1].startsWith('-') && !ASSIGNMENT.test(w[1])) {
       w = w.slice(1);
       continue;
@@ -262,7 +280,14 @@ function unwrap(words) {
     }
     if (w[0] === 'env' && w.length > 1 && (ASSIGNMENT.test(w[1]) || w[1].startsWith('-'))) {
       w = w.slice(1);
-      while (w.length && (ASSIGNMENT.test(w[0]) || w[0].startsWith('-'))) w = w.slice(1);
+      while (w.length && (ASSIGNMENT.test(w[0]) || w[0].startsWith('-'))) {
+        if (w[0] === '-S' || w[0] === '--split-string') {
+          w = [...String(w[1] ?? '').split(/\s+/).filter(Boolean), ...w.slice(2)];
+          break;
+        }
+        const takesValue = ['-u', '--unset', '-C', '--chdir', '-P'].includes(w[0]);
+        w = w.slice(takesValue ? 2 : 1);
+      }
       continue;
     }
     if (w[0] === 'rtk') {
@@ -276,6 +301,13 @@ function unwrap(words) {
       while (w.length && w[0].startsWith('-')) {
         const takesValue = ['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-U'].includes(w[0]);
         w = w.slice(takesValue ? 2 : 1);
+      }
+      continue;
+    }
+    if (w[0] === 'xargs') {
+      w = w.slice(1);
+      while (w.length && w[0].startsWith('-')) {
+        w = w.slice(['-n', '-I', '-L', '-P', '-d', '-s', '-E', '-a'].includes(w[0]) ? 2 : 1);
       }
       continue;
     }
@@ -430,10 +462,65 @@ function isRepoHooks(value) {
  */
 function printsNoValues(cmd, rest) {
   if (cmd === 'grep' || cmd === 'rg') {
-    return rest.some((a) => /^-[A-Za-z]*[qclL][A-Za-z]*$/.test(a) || ['--quiet', '--silent', '--count', '--files-with-matches', '--files-without-match'].includes(a));
+    // rg -L follows links; only grep's -L lists files.
+    const letters = cmd === 'grep' ? /^-[A-Za-z]*[qclL][A-Za-z]*$/ : /^-[A-Za-z]*[qcl][A-Za-z]*$/;
+    if (rest.some((a) => letters.test(a) || ['--quiet', '--silent', '--count', '--files-with-matches', '--files-without-match'].includes(a))) {
+      return true;
+    }
+    // -o with a pattern that ends at the `=`: it prints the keys only.
+    const onlyMatch = rest.some((a) => /^-[A-Za-z]*o[A-Za-z]*$/.test(a) || a === '--only-matching');
+    const pattern = rest.find((a) => !a.startsWith('-'));
+    return onlyMatch && pattern !== undefined && /=\)?\$?$/.test(pattern);
   }
-  if (cmd === 'cut') return rest.some((a) => /^-d=?$|^-d=$/.test(a) || a === '-d=') && rest.some((a) => a === '-f1' || a === '-f' );
-  if (cmd === 'sed') return rest.some((a) => /^-i/.test(a) || a === '--in-place');
+  if (cmd === 'cut') return keepsOnlyKeys(rest);
+  if (cmd === 'sed') return rest.some((a) => /^-i/.test(a) || a.startsWith('--in-place'));
+  return false;
+}
+
+/** `cut -d= -f1` (in any spelling of those two options) and nothing that widens it. */
+function keepsOnlyKeys(rest) {
+  let delim = null;
+  let fields = null;
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (a === '--complement') return false;
+    if (a === '-d') delim = rest[(i += 1)];
+    else if (a.startsWith('-d')) delim = a.slice(2);
+    else if (a === '-f') fields = rest[(i += 1)];
+    else if (a.startsWith('-f')) fields = a.slice(2);
+  }
+  return delim === '=' && fields === '1';
+}
+
+/**
+ * A later stage of a pipeline that lets no value of its input through: a
+ * count, a quiet test or a file list (grep or rg with -c, -q, -l), wc, the
+ * keys only (`cut -d= -f1`, `awk -F= '{print $1}'`, `sed 's/=.*...'`), or
+ * `grep -o` with a pattern that ends at the `=`.
+ */
+function dropsValues(words) {
+  const [cmd, ...rest] = unwrap(words);
+  if (cmd === 'wc') return true;
+  if (cmd === 'grep' || cmd === 'rg') return printsNoValues(cmd, rest);
+  if (cmd === 'cut') return keepsOnlyKeys(rest);
+  if (cmd === 'sed') return rest.some((a) => /^s(.)=\.\*/.test(a));
+  if (cmd === 'awk') {
+    const sepEq = rest.some((a, i) => a === '-F=' || (a === '-F' && rest[i + 1] === '='));
+    return sepEq && rest.some((a) => /^\{\s*print \$1\s*\}$/.test(a.trim()));
+  }
+  return false;
+}
+
+/** Command i's output reaches, later in its pipeline, a stage that drops values. */
+function pipesIntoValueDrop(commands, i) {
+  let at = i;
+  while (commands[at] && commands[at].pipeNext) {
+    let next = at + 1;
+    while (commands[next] && commands[next].depth > commands[at].depth) next += 1;
+    if (!commands[next] || commands[next].depth !== commands[at].depth) return false;
+    if (dropsValues(commands[next])) return true;
+    at = next;
+  }
   return false;
 }
 
@@ -472,6 +559,8 @@ function setsHooksPathByEnv(words) {
 
 function checkWords(raw, branch) {
   if (setsHooksPathByEnv(raw)) return 'no-hook-bypass';
+  // The pre-push hook's own test switch: it stops before any gate runs.
+  if (raw.some((w) => /^PRE_PUSH_PRINT_BASE=./.test(w)) && raw.includes('push')) return 'no-hook-bypass';
   const words = unwrap(raw);
   if (words.length === 0) return null;
   const [cmd, ...rest] = words;
@@ -523,8 +612,12 @@ function checkWords(raw, branch) {
  * `branch` is the checked-out branch where it runs (null when unknown).
  */
 export function checkCommand(text, { branch = null } = {}) {
-  for (const words of splitCommands(text)) {
-    const rule = checkWords(words, branch);
+  const commands = splitCommands(text);
+  for (let i = 0; i < commands.length; i += 1) {
+    let rule = checkWords(commands[i], branch);
+    // Printing is the danger: output kept in a variable, or cut down to keys
+    // or a count later in the pipeline, shows no value.
+    if (rule === 'no-secret-print' && (commands[i].captured || pipesIntoValueDrop(commands, i))) rule = null;
     if (rule) return { rule, reason: RULES[rule] };
   }
   return null;
