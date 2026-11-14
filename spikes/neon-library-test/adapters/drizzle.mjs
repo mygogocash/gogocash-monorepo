@@ -4,6 +4,9 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 
 /** `SELECT $1, $2` with its values, as Drizzle's own SQL object. */
 function toSql(text, params) {
+  // No values: the text goes as it is. `PREPARE ... AS SELECT $1` names its
+  // own parameter and must not get a bound one.
+  if (params.length === 0) return sql.raw(text);
   const chunks = [];
   let last = 0;
   for (const match of text.matchAll(/\$(\d+)/g)) {
@@ -28,5 +31,7 @@ export function create(pool) {
       }),
     // Drizzle wraps the driver's error: the SQLSTATE is on `cause`.
     errorCode: (error) => error?.code ?? error?.cause?.code,
+    codePath: (error) =>
+      error?.code ? 'error.code' : error?.cause?.code ? 'error.cause.code' : 'none',
   };
 }

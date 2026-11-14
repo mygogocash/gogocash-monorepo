@@ -47,11 +47,25 @@ async function main() {
 
   const dir = mkdtempSync(path.join(os.tmpdir(), 'neon-library-test-'));
   let server;
+  let suite;
+  // A child that cannot start must end the run through `finally`, not as an
+  // uncaught error that skips the clean-up.
+  const failed = (child, what) =>
+    new Promise((_, reject) =>
+      child.once('error', () => reject(new Error(`could not start ${what}`))),
+    );
   const cleanUp = () => {
-    try {
-      server?.kill('SIGKILL');
-    } catch {
-      // Already gone.
+    for (const [child, signal] of [
+      [suite, 'SIGKILL'],
+      // SIGQUIT is PostgreSQL's immediate shutdown: the postmaster takes its
+      // backends down with it. A SIGKILL would leave them behind.
+      [server, 'SIGQUIT'],
+    ]) {
+      try {
+        child?.kill(signal);
+      } catch {
+        // Already gone.
+      }
     }
     rmSync(dir, { recursive: true, force: true });
   };
@@ -88,6 +102,10 @@ async function main() {
       quiet,
     );
 
+    server.once('error', () => {
+      process.stderr.write('[neon-library-test] could not start postgres\n');
+    });
+
     // The address is built field by field, so no line of this file holds a
     // user and a password together.
     const url = new URL('postgres://localhost/postgres');
@@ -113,12 +131,15 @@ async function main() {
       }
     }
 
-    const suite = spawn(process.execPath, ['--test', 'run.test.mjs'], {
+    suite = spawn(process.execPath, ['--test', 'run.test.mjs'], {
       cwd: import.meta.dirname,
       env: { ...process.env, NEON_LIBRARY_TEST_URL: url.href },
       stdio: 'inherit',
     });
-    const code = await new Promise((resolve) => suite.on('exit', resolve));
+    const code = await Promise.race([
+      new Promise((resolve) => suite.once('exit', resolve)),
+      failed(suite, 'the suite'),
+    ]);
     process.exitCode = code ?? 1;
   } finally {
     cleanUp();

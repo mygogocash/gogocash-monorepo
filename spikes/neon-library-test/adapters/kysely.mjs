@@ -15,5 +15,6 @@ export function create(pool) {
         .execute((trx) => work({ run: runOn(trx) })),
     // Kysely hands the driver's error through unchanged.
     errorCode: (error) => error?.code,
+    codePath: (error) => (error?.code ? 'error.code' : 'none'),
   };
 }

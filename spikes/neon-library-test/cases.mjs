@@ -23,6 +23,15 @@ const SERIALIZATION_FAILURE = '40001';
  * as the money rules ask. NEON_LIBRARY_TEST_NO_RETRY=1 switches the retry
  * off, to show that the conflict case then fails.
  */
+/** Fails a step that never ends, so a broken barrier cannot hang the run. */
+function within(ms, promise, what) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out: ${what}`)), ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
 async function retrying(adapter, level, work, seen) {
   const attempts = process.env.NEON_LIBRARY_TEST_NO_RETRY === '1' ? 1 : 4;
   for (let attempt = 1; ; attempt += 1) {
@@ -30,7 +39,7 @@ async function retrying(adapter, level, work, seen) {
       return await adapter.tx(level, (tx) => work(tx, attempt));
     } catch (error) {
       const code = adapter.errorCode(error);
-      if (code === SERIALIZATION_FAILURE) seen.push(code);
+      if (code === SERIALIZATION_FAILURE) seen.push(adapter.codePath(error));
       if (code !== SERIALIZATION_FAILURE || attempt >= attempts) throw error;
     }
   }
@@ -62,12 +71,12 @@ export const CASES = [
         await sleep(300);
         await tx.run(`UPDATE ${table} SET v = 41 WHERE k = 10`);
       });
-      await hasLock;
+      await within(5000, Promise.race([hasLock, first]), 'the first transaction took its lock');
       const started = Date.now();
       const second = adapter.tx('read committed', (tx) =>
         tx.run(`SELECT v FROM ${table} WHERE k = 10 FOR UPDATE`),
       );
-      const [, rows] = await Promise.all([first, second]);
+      const [, rows] = await within(5000, Promise.all([first, second]), 'both transactions ended');
       assert.equal(rows[0].v, 41);
       assert.ok(Date.now() - started >= 200, 'the second transaction did not wait');
     },
@@ -90,7 +99,7 @@ export const CASES = [
         if (attempt === 1) {
           readsDone += 1;
           if (readsDone === 2) release();
-          await bothRead;
+          await within(5000, bothRead, 'both transactions read');
         }
         await tx.run(`UPDATE ${table} SET v = $1 WHERE k = $2`, [
           rows[0].total + 1,
@@ -110,7 +119,10 @@ export const CASES = [
         rows.map((row) => row.v),
         [1, 2],
       );
-      return { 'serialization failures seen': seen.length };
+      return {
+        'serialization failures seen': seen.length,
+        'SQLSTATE found on': [...new Set(seen)].join(', '),
+      };
     },
   },
   {
@@ -184,7 +196,7 @@ export const CASES = [
           ? await attempt(() =>
               adapter.named('spike_named', 'SELECT $1::int AS n', [7]),
             )
-          : 'not offered for raw SQL',
+          : 'not used by this adapter',
         'SQL-level PREPARE': await attempt(() =>
           adapter.tx('read committed', async (tx) => {
             await tx.run('PREPARE spike_sql (int) AS SELECT $1 AS n');

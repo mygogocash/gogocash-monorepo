@@ -14,10 +14,10 @@ What differs, in full in [RESULTS.md](../../spikes/neon-library-test/RESULTS.md)
 
 - Drizzle wraps the driver's error, so the SQLSTATE is on `error.cause.code`; `pg` and Kysely leave it on `error.code`.
 - With raw SQL, Drizzle returns a timestamp as text; `pg` and Kysely return a `Date`.
-- `pg` alone needs every transaction hand-written.
+- `pg` alone needs a transaction helper that we write and keep (about 20 lines in the spike).
 - `pg` cannot require channel binding. It uses it when the server offers it; the suite checks the mechanism that was used. This is the same for all three, because the other two sit on the `pg` pool.
 
-D6 (which library): the recommendation on the local run is Kysely on `pg`. The line goes on the #6306 list when the Neon columns are in, and changes first if that run shows a difference.
+All three pass, so no case decides D6 by failing. The suite gives two concrete reasons against Drizzle and only a small one between Kysely and `pg` alone. D6 (which library): the recommendation on the local run is Kysely on `pg`, the Plan's default. The line goes on the #6306 list when the Neon columns are in, and changes first if that run shows a difference.
 
 Not verified:
 

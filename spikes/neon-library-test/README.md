@@ -6,7 +6,7 @@ This folder is not part of the product. It has its own `package.json` and lockfi
 
 ## Candidates
 
-`pg` 8.23.1 on its own, Kysely 0.29.9 on `pg`, and Drizzle 0.45.4 on `pg`. Versions are pinned exactly. Prisma is left out: on 14 Nov 2026 its latest release was a release candidate.
+`pg` 8.23.1 on its own, Kysely 0.29.9 on `pg`, and Drizzle 0.45.4 on `pg`. Versions are pinned exactly. Prisma is left out: the Plan on #6341 records that on 14 Nov 2026 its latest release on npm was a release candidate (8.0.0-rc.33).
 
 ## Run it on a local PostgreSQL 18
 
@@ -16,7 +16,7 @@ npm ci --ignore-scripts
 npm run test:local
 ```
 
-`test:local` starts a throwaway PostgreSQL 18 on localhost with TLS and password sign-in, runs the suite, and deletes the server and its folder, also on a failure or a kill. It needs `initdb`, `postgres` and `openssl`. `PG18_BIN` names the folder with the PostgreSQL 18 binaries; the default is Homebrew's `postgresql@18`.
+`test:local` starts a throwaway PostgreSQL 18 on localhost with TLS and password sign-in, runs the suite, and deletes the server and its folder, also on a failure or a kill. It needs `initdb`, `postgres` and `openssl`. The server runs with `fsync=off`, on localhost only, with no socket file: it is for this test and nothing else. `PG18_BIN` names the folder with the PostgreSQL 18 binaries; the default is Homebrew's `postgresql@18`.
 
 To show that the conflict case depends on the retry: `NEON_LIBRARY_TEST_NO_RETRY=1 npm run test:local`. That case then fails for every library.
 

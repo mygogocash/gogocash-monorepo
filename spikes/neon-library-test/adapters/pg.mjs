@@ -18,21 +18,27 @@ export function create(pool) {
     // at the level, COMMIT, and ROLLBACK on any failure.
     async tx(level, work) {
       const client = await pool.connect();
+      let result;
       try {
         await client.query(BEGIN[level]);
-        const result = await work({
+        result = await work({
           run: async (text, params = []) =>
             (await client.query(text, params)).rows,
         });
         await client.query('COMMIT');
-        return result;
       } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
+        // A client whose ROLLBACK failed is not safe to reuse: destroy it.
+        let broken = false;
+        await client.query('ROLLBACK').catch(() => {
+          broken = true;
+        });
+        client.release(broken);
         throw error;
-      } finally {
-        client.release();
       }
+      client.release();
+      return result;
     },
     errorCode: (error) => error?.code,
+    codePath: (error) => (error?.code ? 'error.code' : 'none'),
   };
 }
