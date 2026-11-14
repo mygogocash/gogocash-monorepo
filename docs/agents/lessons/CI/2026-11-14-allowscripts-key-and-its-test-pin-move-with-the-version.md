@@ -1,0 +1,5 @@
+# An allowScripts key and its test pin move in the same commit as the version
+
+- Lesson: When a bump changes the installed version of a package that has a versioned `allowScripts` key in the root `package.json` (`@swc/core`, `re2`, `bcrypt`, `@sentry/cli`, `fsevents`, `unrs-resolver`), change three things together: the key, the literal `allowScripts` object asserted by `npm policy > dependency install scripts are explicitly reviewed` in `scripts/dependency-hygiene.test.mjs`, and the lockfile. A lockfile-only bump turns `manifest > every approved install-script key matches an installed version` red, and a manifest-only key move turns the literal-object test red.
+- Why: Under npm 12 an install script that `allowScripts` does not cover is blocked, and for an optional native package that fails silently. Dependabot rewrites the lockfile and the dependency specifiers but never `allowScripts`, so a group PR that carries one of these packages is red on the repo-wide hygiene job until a person moves the key and the test pin. #6312 bumped `@swc/core` 1.16.21 to 1.16.22 in its lockfile only and failed that job.
+- Source: #6312
