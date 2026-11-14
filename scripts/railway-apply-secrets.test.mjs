@@ -39,6 +39,8 @@ const RAILWAY_TARGETS = {
     services: {
       "gogocash-api": "912b6753-2f4c-46c5-bdd8-4eebfa0d3271",
       "gogocash-admin": "d51b463c-6efd-4da9-a021-8a0990b9d312",
+      // Production only: no preview worker exists (#6355).
+      "gogocash-worker": "230f1c1e-85c4-4755-859f-c6a9b2a2f316",
     },
   },
   preview: {
@@ -403,6 +405,73 @@ test("apply --dry-run > targets the canonical production services", () => {
   assert.doesNotMatch(result.output, / -> app-web(?:\n|$)/);
 });
 
+test("apply --dry-run > names three production targets, the worker among them", () => {
+  const result = runApply({
+    file: envFile(
+      ["JWT_SECRET=api-test-only", "NEXTAUTH_SECRET=admin-test-only"].join(
+        "\n",
+      ),
+    ),
+    environment: "production",
+  });
+
+  assert.equal(result.status, 0, result.output);
+  const targets = new Set(
+    [...result.output.matchAll(/^set\s+\S+ -> (\S+)$/gm)].map(
+      (match) => match[1],
+    ),
+  );
+  assert.deepEqual([...targets].sort(), [
+    "gogocash-admin",
+    "gogocash-api",
+    "gogocash-worker",
+  ]);
+  assert.match(result.output, /set\s+JWT_SECRET -> gogocash-worker(?:\n|$)/);
+  // Admin runtime keys belong to the admin service only.
+  assert.doesNotMatch(
+    result.output,
+    /set\s+NEXTAUTH_SECRET -> gogocash-worker/,
+  );
+  assert.doesNotMatch(result.output, /api-test-only|admin-test-only/);
+});
+
+test("apply --dry-run > the worker never receives the single-owner Telegram poller switch", () => {
+  const result = runApply({
+    file: envFile(
+      [
+        "TELEGRAM_POLLER_ENABLED=false",
+        "TELEGRAM_BOT_TOKEN=telegram-test-only",
+      ].join("\n"),
+    ),
+    environment: "production",
+  });
+
+  assert.equal(result.status, 0, result.output);
+  assert.match(
+    result.output,
+    /set\s+TELEGRAM_POLLER_ENABLED -> gogocash-api(?:\n|$)/,
+  );
+  assert.doesNotMatch(
+    result.output,
+    /set\s+TELEGRAM_POLLER_ENABLED -> gogocash-worker/,
+  );
+  assert.match(
+    result.output,
+    /set\s+TELEGRAM_BOT_TOKEN -> gogocash-worker(?:\n|$)/,
+  );
+  assert.doesNotMatch(result.output, /telegram-test-only/);
+});
+
+test("apply contract > the worker key set is the API set minus the single-owner exclusions", () => {
+  const apiKeys = scriptArrayKeys("API_KEYS");
+  const excluded = scriptArrayKeys("WORKER_EXCLUDED_KEYS");
+
+  assert.deepEqual(excluded, ["TELEGRAM_POLLER_ENABLED"]);
+  for (const key of excluded) {
+    assert.ok(apiKeys.includes(key), `${key} must be an API key`);
+  }
+});
+
 test("apply > refuses every production app build-time key before any Railway call", () => {
   const fake = fakeRailwayCli();
   const appKeys = scriptAppBuildKeys();
@@ -495,6 +564,8 @@ test("apply --dry-run > targets dedicated preview services only", () => {
   assert.doesNotMatch(result.output, /set\s+\S+ -> gogocash-app-preview/);
   assert.doesNotMatch(result.output, / -> gogocash-api(?:\n|$)/);
   assert.doesNotMatch(result.output, / -> gogocash-admin(?:\n|$)/);
+  // No preview worker exists (#6355): the lane has two targets, not three.
+  assert.doesNotMatch(result.output, / -> gogocash-worker/);
   assert.doesNotMatch(result.output, / -> @gogocash\/mobile(?:\n|$)/);
   assert.doesNotMatch(result.output, / -> app-web(?:\n|$)/);
 });
@@ -689,6 +760,8 @@ for (const [control, attemptedValue] of [
   ["ALLOW_CROSS_ENV_MEDIA", "1"],
   ["RAILWAY_PROJECT", "attacker-project"],
   ["RAILWAY_ENVIRONMENT", "production"],
+  ["WORKER_SERVICE", "gogocash-attacker"],
+  ["WORKER_RAILWAY_SERVICE_UUID", "c3333333-3333-4333-8333-333333333333"],
 ]) {
   test(`apply > env file cannot override immutable ${control}`, () => {
     const fake = fakeRailwayCli();
@@ -1166,7 +1239,7 @@ test("apply > a second-set failure reports staged keys and never redeploys", () 
   for (const value of values) assert.doesNotMatch(output, new RegExp(value));
 });
 
-test("apply > production runtime redeploy order is admin then API", () => {
+test("apply > production runtime redeploy order is admin, API, then worker", () => {
   const fake = fakeRailwayCli();
   const values = [
     "api-order-value-must-not-leak",
@@ -1193,10 +1266,172 @@ test("apply > production runtime redeploy order is admin then API", () => {
   assert.deepEqual(redeploys, [
     RAILWAY_TARGETS.production.services["gogocash-admin"],
     RAILWAY_TARGETS.production.services["gogocash-api"],
+    RAILWAY_TARGETS.production.services["gogocash-worker"],
   ]);
   assert.doesNotMatch(calls, /@gogocash\/mobile|<EXPO_PUBLIC_/);
   for (const value of values) assert.doesNotMatch(output, new RegExp(value));
 });
+
+test("apply > production stages the API keys on the worker by its verified service id", () => {
+  const fake = fakeRailwayCli();
+  const values = ["worker-jwt-must-not-leak", "worker-admin-must-not-leak"];
+  const result = spawnSync("bash", [script], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    env: fakeRailwayEnv(fake, {
+      ENV_FILE: mutationEnvFile(
+        [`JWT_SECRET=${values[0]}`, `NEXTAUTH_SECRET=${values[1]}`].join("\n"),
+        "production",
+      ),
+      RAILWAY_ENVIRONMENT: "production",
+    }),
+  });
+  const calls = readFileSync(fake.callLog, "utf8");
+  const output = `${result.stdout}${result.stderr}${calls}`;
+  const lines = callLines(fake.callLog);
+  const services = RAILWAY_TARGETS.production.services;
+  const stagedOn = (id) =>
+    lines.filter(
+      (line) =>
+        line.includes("<variable> <set>") &&
+        line.includes(`<--service> <${id}>`),
+    ).length;
+
+  assert.equal(result.status, 0, output);
+  assert.match(result.stdout, /stage\s+JWT_SECRET -> gogocash-worker/);
+  assert.doesNotMatch(
+    result.stdout,
+    /stage\s+NEXTAUTH_SECRET -> gogocash-worker/,
+  );
+  // JWT_SECRET goes to the API and the worker; NEXTAUTH_SECRET to admin only.
+  assert.equal(stagedOn(services["gogocash-api"]), 1);
+  assert.equal(stagedOn(services["gogocash-admin"]), 1);
+  assert.equal(stagedOn(services["gogocash-worker"]), 1);
+  assert.equal(
+    lines.filter((line) => line.includes("<redeploy>")).length,
+    3,
+    "each changed service is redeployed exactly once",
+  );
+  // Every write is stdin-only: a value is never an argument.
+  assert.equal((calls.match(/<--stdin>/g) ?? []).length, 3);
+  assert.equal((calls.match(/<--skip-deploys>/g) ?? []).length, 3);
+  for (const value of values) assert.doesNotMatch(output, new RegExp(value));
+});
+
+test("apply > a key only the API owns leaves the worker untouched and not redeployed", () => {
+  const fake = fakeRailwayCli();
+  const value = "poller-owner-value-must-not-leak";
+  const result = spawnSync("bash", [script], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    env: fakeRailwayEnv(fake, {
+      ENV_FILE: mutationEnvFile(
+        `TELEGRAM_POLLER_ENABLED=${value}`,
+        "production",
+      ),
+      RAILWAY_ENVIRONMENT: "production",
+    }),
+  });
+  const calls = readFileSync(fake.callLog, "utf8");
+  const output = `${result.stdout}${result.stderr}${calls}`;
+  const services = RAILWAY_TARGETS.production.services;
+  const writes = callLines(fake.callLog).filter(
+    (line) => line.includes("<variable> <set>") || line.includes("<redeploy>"),
+  );
+
+  assert.equal(result.status, 0, output);
+  assert.equal(
+    writes.some((line) =>
+      line.includes(`<--service> <${services["gogocash-worker"]}>`),
+    ),
+    false,
+  );
+  assert.deepEqual(
+    callLines(fake.callLog)
+      .filter((line) => line.includes("<redeploy>"))
+      .map(callService),
+    [services["gogocash-api"]],
+  );
+  assert.doesNotMatch(output, new RegExp(value));
+});
+
+for (const [scenario, alterStatus] of [
+  [
+    "a worker with no service instance",
+    (status) => {
+      const instances =
+        status.environments.edges[0].node.serviceInstances.edges;
+      const index = instances.findIndex(
+        (edge) => edge.node.serviceName === "gogocash-worker",
+      );
+      instances.splice(index, 1);
+    },
+  ],
+  [
+    "a worker service id substitution",
+    (status) => {
+      const substitutedId = "c3333333-3333-4333-8333-333333333333";
+      status.services.edges.find(
+        (edge) => edge.node.name === "gogocash-worker",
+      ).node.id = substitutedId;
+      status.environments.edges[0].node.serviceInstances.edges.find(
+        (edge) => edge.node.serviceName === "gogocash-worker",
+      ).node.serviceId = substitutedId;
+    },
+  ],
+  [
+    "a project with no worker service",
+    (status) => {
+      status.services.edges = status.services.edges.filter(
+        (edge) => edge.node.name !== "gogocash-worker",
+      );
+    },
+  ],
+  [
+    "a worker sharing the API service identity",
+    (status) => {
+      const api = status.services.edges.find(
+        (edge) => edge.node.name === "gogocash-api",
+      );
+      status.services.edges.find(
+        (edge) => edge.node.name === "gogocash-worker",
+      ).node.id = api.node.id;
+      status.environments.edges[0].node.serviceInstances.edges.find(
+        (edge) => edge.node.serviceName === "gogocash-worker",
+      ).node.serviceId = api.node.id;
+    },
+  ],
+]) {
+  test(`apply > production identity preflight rejects ${scenario} before mutation`, () => {
+    const fake = fakeRailwayCli();
+    const secret = `${scenario.replaceAll(" ", "-")}-must-not-leak`;
+    const result = spawnSync("bash", [script], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      env: fakeRailwayEnv(fake, {
+        ENV_FILE: mutationEnvFile(`JWT_SECRET=${secret}`, "production"),
+        RAILWAY_ENVIRONMENT: "production",
+        RAILWAY_FAKE_STATUS_JSON: alteredRailwayStatusJson(
+          "production",
+          alterStatus,
+        ),
+      }),
+    });
+    const calls = readFileSync(fake.callLog, "utf8");
+    const output = `${result.stdout}${result.stderr}${calls}`;
+    const lines = callLines(fake.callLog);
+
+    assert.notEqual(result.status, 0);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /<status>/);
+    assert.doesNotMatch(calls, /<variable> <set>|<redeploy>/);
+    assert.match(
+      output,
+      /Railway identity preflight.*no variables were staged/is,
+    );
+    assert.doesNotMatch(output, new RegExp(secret));
+  });
+}
 
 test("apply > partial redeploy failure reports completed services truthfully", () => {
   const fake = fakeRailwayCli();
@@ -1229,6 +1464,8 @@ test("apply > partial redeploy failure reports completed services truthfully", (
   ]);
   assert.match(output, /redeploy failed.*gogocash-api/i);
   assert.match(output, /completed before failure.*gogocash-admin/is);
+  // The worker is last in the order, so a failed API redeploy stops before it
+  // (the redeploys deepEqual above already excludes its service id).
   assert.match(output, /deployment state is partial/i);
   assert.doesNotMatch(output, /No redeploy was attempted/i);
   assert.doesNotMatch(calls, /@gogocash\/mobile|<EXPO_PUBLIC_/);

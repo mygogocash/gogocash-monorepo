@@ -77,6 +77,16 @@ describe("parseReferralOffer", () => {
     expect(parseReferralOffer(null).percent).toBeNull();
   });
 
+  it("keeps the server's version as sent, and null when it is missing or not a date (#5263)", () => {
+    const at = "2026-11-10T12:00:00.000Z";
+    expect(
+      parseReferralOffer({ ...SERVER_READ, updated_at: at }).updatedAt,
+    ).toBe(at);
+    expect(parseReferralOffer(SERVER_READ).updatedAt).toBeNull();
+    expect(parseReferralOffer({ updated_at: null }).updatedAt).toBeNull();
+    expect(parseReferralOffer({ updated_at: "soon" }).updatedAt).toBeNull();
+  });
+
   it("reads the rate from the top-level answer first, then from the reward settings", () => {
     expect(
       parseReferralOffer({
