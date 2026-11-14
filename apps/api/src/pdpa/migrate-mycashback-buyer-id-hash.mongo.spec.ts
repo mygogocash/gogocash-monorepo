@@ -28,8 +28,27 @@ import {
   type LegacyRewardReconciliationSnapshot,
 } from '../tasks/legacy-reward-reconciliation';
 import { MongoLegacyRewardReconciliationStore } from '../tasks/legacy-reward-reconciliation.mongo';
+import {
+  QuestConversionLifecycleService,
+  conversionLifecyclePayloadHash,
+} from '../quest-task-engine/conversion-lifecycle.service';
+import {
+  QuestConversionQuarantine,
+  QuestConversionQuarantineSchema,
+} from '../quest-task-engine/schemas/quest-conversion-quarantine.schema';
+import {
+  QuestConversionTransition,
+  QuestConversionTransitionSchema,
+} from '../quest-task-engine/schemas/quest-conversion-transition.schema';
+import {
+  QuestOutbox,
+  QuestOutboxSchema,
+} from '../quest-task-engine/schemas/quest-outbox.schema';
 import { UserMyCashbackSchema } from '../user/schemas/user-my-cashback.schema';
-import { ConversionSchema } from '../withdraw/schemas/conversion.schema';
+import {
+  Conversion,
+  ConversionSchema,
+} from '../withdraw/schemas/conversion.schema';
 
 /**
  * #2229 decision 1 on a REAL replica set. The unit specs prove the decisions with
@@ -450,50 +469,50 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
     });
   });
 
-  describe('one buyer, one transaction', () => {
-    /**
-     * A db whose conversions collection fails its `updateMany`, as a server fault
-     * would: `instead` throws without writing, `after` runs the real write inside
-     * the transaction and THEN throws, as a dropped connection after the write
-     * would.
-     */
-    const faulty = (
-      target: mongoose.mongo.Db,
-      when: 'instead' | 'after' = 'instead',
-    ): mongoose.mongo.Db =>
-      new Proxy(target, {
-        get(t, prop) {
-          if (prop === 'collection') {
-            return (name: string) => {
-              const collection = t.collection(name);
-              if (name !== 'conversions') return collection;
-              return new Proxy(collection, {
-                get(c, cprop) {
-                  if (cprop === 'updateMany') {
-                    return async (...args: unknown[]) => {
-                      if (when === 'after') {
-                        await (
-                          c.updateMany as unknown as (
-                            ...a: unknown[]
-                          ) => Promise<unknown>
-                        ).apply(c, args);
-                      }
-                      throw Object.assign(new Error('injected fault'), {
-                        name: 'InjectedFault',
-                      });
-                    };
-                  }
-                  const value = Reflect.get(c, cprop);
-                  return typeof value === 'function' ? value.bind(c) : value;
-                },
-              });
-            };
-          }
-          const value = Reflect.get(t, prop);
-          return typeof value === 'function' ? value.bind(t) : value;
-        },
-      });
+  /**
+   * A db whose conversions collection fails its `updateMany`, as a server fault
+   * would: `instead` throws without writing, `after` runs the real write inside
+   * the transaction and THEN throws, as a dropped connection after the write
+   * would.
+   */
+  const faulty = (
+    target: mongoose.mongo.Db,
+    when: 'instead' | 'after' = 'instead',
+  ): mongoose.mongo.Db =>
+    new Proxy(target, {
+      get(t, prop) {
+        if (prop === 'collection') {
+          return (name: string) => {
+            const collection = t.collection(name);
+            if (name !== 'conversions') return collection;
+            return new Proxy(collection, {
+              get(c, cprop) {
+                if (cprop === 'updateMany') {
+                  return async (...args: unknown[]) => {
+                    if (when === 'after') {
+                      await (
+                        c.updateMany as unknown as (
+                          ...a: unknown[]
+                        ) => Promise<unknown>
+                      ).apply(c, args);
+                    }
+                    throw Object.assign(new Error('injected fault'), {
+                      name: 'InjectedFault',
+                    });
+                  };
+                }
+                const value = Reflect.get(c, cprop);
+                return typeof value === 'function' ? value.bind(c) : value;
+              },
+            });
+          };
+        }
+        const value = Reflect.get(t, prop);
+        return typeof value === 'function' ? value.bind(t) : value;
+      },
+    });
 
+  describe('one buyer, one transaction', () => {
     it('given the conversions write fails after the row write succeeded > then the server rolls the row back too, so the buyer is never half done', async () => {
       const before = await snapshotOf();
       await expect(
@@ -1143,5 +1162,237 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
       expect(text).not.toMatch(/\d{16,}/);
       for (const n of PLAIN_IDS) expect(text).not.toContain(H(n));
     }
+  });
+
+  // INTEGRITY REVIEW OF #6303, N1. The task-v2 lifecycle stores a hash of each
+  // conversion's canonical payload, and for a MyCashBack conversion (no `user_id`)
+  // the owner in that hash is `aff_sub1`. A rewrite of `aff_sub1` that leaves the
+  // stored hash makes the next unchanged read of the order a new version, or a
+  // parked `provider_order_ambiguous` notice, and lets anyone with the database
+  // recover the phone from the hash without the key. The member merge recomputes
+  // the same hash when it changes the owner; so does this run, but only for a row
+  // whose stored hash it can first reproduce from the plain id.
+  describe('the lifecycle hash of a task-v2 conversion', () => {
+    const PLAIN = 'tmn.0812345678';
+    const HASHED = hashBuyerId(KEY, PLAIN);
+    const ORDER = 940001;
+    let lifecycle: QuestConversionLifecycleService;
+    let conversionModel: mongoose.Model<Doc>;
+    let transitionModel: mongoose.Model<Doc>;
+    let quarantineModel: mongoose.Model<Doc>;
+
+    const order = (affSub1: string): Doc => ({
+      conversion_id: ORDER,
+      source: 'involve',
+      offer_id: 11,
+      merchant_id: 22,
+      aff_sub1: affSub1,
+      conversion_status: 'pending',
+      currency: 'THB',
+      datetime_conversion: new Date('2026-08-01T03:00:00Z'),
+      sale_amount: 1000,
+      payout: 50,
+      raw: { aff_sub: affSub1, source: 'involve_postback' },
+    });
+    const stored = (conversionId = ORDER) =>
+      conversions().findOne({ conversion_id: conversionId }) as Promise<Doc>;
+    const hashOf = (doc: Doc) => doc.lifecycle_payload_hash as string;
+    const orderingOf = (doc: Doc) => doc.lifecycle_ordering_key as string;
+
+    beforeAll(async () => {
+      conversionModel = connection.model(
+        Conversion.name,
+        ConversionSchema,
+      ) as unknown as mongoose.Model<Doc>;
+      transitionModel = connection.model(
+        QuestConversionTransition.name,
+        QuestConversionTransitionSchema,
+      ) as unknown as mongoose.Model<Doc>;
+      quarantineModel = connection.model(
+        QuestConversionQuarantine.name,
+        QuestConversionQuarantineSchema,
+      ) as unknown as mongoose.Model<Doc>;
+      const outboxModel = connection.model(QuestOutbox.name, QuestOutboxSchema);
+      // A transaction cannot create a collection, so they exist first.
+      for (const model of [
+        transitionModel,
+        quarantineModel,
+        outboxModel,
+      ] as Array<{ createCollection(): Promise<unknown> }>) {
+        await model.createCollection();
+      }
+      // The task-v2 path: the durable journal is required, so the lifecycle
+      // writes the versioned transition, and its hash is the one stored.
+      lifecycle = new QuestConversionLifecycleService(
+        connection,
+        conversionModel as never,
+        transitionModel as never,
+        quarantineModel as never,
+        outboxModel as never,
+        {
+          durableJournalRequired: async () => true,
+          assertReady: async () => undefined,
+        } as never,
+        { freezeMatchingInSession: async () => 0 } as never,
+      );
+    });
+
+    beforeEach(async () => {
+      await transitionModel.deleteMany({});
+      await quarantineModel.deleteMany({});
+    });
+
+    it('given a tmn. conversion ingested on task-v2 and then hashed > then a re-read that carries the stored hash is a duplicate, authoritative or not, and the stored hash reproduces from the row', async () => {
+      expect((await lifecycle.ingest(order(PLAIN), {})).outcome).toBe(
+        'applied',
+      );
+      expect((await lifecycle.ingest(order(PLAIN), {})).outcome).toBe(
+        'duplicate',
+      );
+      const before = await stored();
+      expect(before.aff_sub1).toBe(PLAIN);
+      expect(conversionLifecyclePayloadHash(before)).toBe(hashOf(before));
+
+      const result = await mongoHashWrites(db).hashBuyer(PLAIN, HASHED, [
+        String(before._id),
+      ]);
+
+      // The partner's unchanged notice, carrying the id as it is stored now.
+      expect((await lifecycle.ingest(order(HASHED), {})).outcome).toBe(
+        'duplicate',
+      );
+      expect(
+        (await lifecycle.ingest(order(HASHED), { authoritative: true }))
+          .outcome,
+      ).toBe('duplicate');
+      expect(await transitionModel.countDocuments({})).toBe(1);
+      expect(await quarantineModel.countDocuments({})).toBe(0);
+
+      expect(result).toMatchObject({
+        conversions: 1,
+        lifecycle_hashes: 1,
+        lifecycle_hashes_left: 0,
+      });
+
+      const after = await stored();
+      expect(after.aff_sub1).toBe(HASHED);
+      // The hash really changed (it covered the owner), and it still reproduces.
+      expect(hashOf(after)).not.toBe(hashOf(before));
+      expect(conversionLifecyclePayloadHash(after)).toBe(hashOf(after));
+      // The hash half of the ordering key follows it, and the time half stays.
+      expect(orderingOf(after)).toBe(
+        `${orderingOf(before).slice(0, -hashOf(before).length)}${hashOf(after)}`,
+      );
+      expect(orderingOf(after).endsWith(`:${hashOf(after)}`)).toBe(true);
+      expect(orderingOf(after)).not.toContain(hashOf(before));
+    });
+
+    it('given the whole migration over such a conversion > then the report counts it, recomputes it, and the next read is a duplicate', async () => {
+      await lifecycle.ingest(order(PLAIN), {});
+      // The ingest stamped it with the real clock, which the run's fixed `now`
+      // would call recent: age it, as the quiet window needs, leaving the hash.
+      await conversions().updateOne(
+        { conversion_id: ORDER },
+        { $set: { createdAt: OLD, updatedAt: OLD } },
+      );
+      const before = await stored();
+      await rows().insertOne(rowOf(70, PLAIN));
+      const dryReport = await dry();
+      expect(dryReport.before.conversions).toMatchObject({
+        // The fixture's four plain conversions hold a hash that does not
+        // reproduce, and this one holds a real one.
+        plain_rows_with_lifecycle_hash: 5,
+      });
+      expect(dryReport.would_rewrite.lifecycle_hash_rows).toBe(5);
+
+      const report = await apply();
+      expect(report).toMatchObject({
+        ok: true,
+        complete: true,
+        rewritten: { lifecycle_hashes: 1, lifecycle_hashes_left: 4 },
+        after: { conversions: { plain_rows_with_lifecycle_hash: 0 } },
+      });
+      expect(
+        (await lifecycle.ingest(order(HASHED), { authoritative: true }))
+          .outcome,
+      ).toBe('duplicate');
+      const after = await stored();
+      expect(conversionLifecyclePayloadHash(after)).toBe(hashOf(after));
+      expect(hashOf(after)).not.toBe(hashOf(before));
+      // No id, phone digit or hash value in the report.
+      const text = JSON.stringify(report);
+      expect(text).not.toContain(hashOf(after));
+      expect(text).not.toContain(hashOf(before));
+      expect(text).not.toContain(HASHED);
+    });
+
+    it('given one buyer with a row whose stored hash reproduces, one whose does not, and one that names a member > then only the first is recomputed, and the other two stay byte for byte', async () => {
+      const reproduces = {
+        ...conversionOf(81, PLAIN, { raw: { aff_sub: PLAIN } }),
+        lifecycle_payload_hash: undefined,
+      } as Doc;
+      reproduces.lifecycle_payload_hash =
+        conversionLifecyclePayloadHash(reproduces);
+      reproduces.lifecycle_ordering_key = `2025-01-01T00:00:00.000Z:${hashOf(
+        reproduces,
+      )}`;
+      const drifted = conversionOf(82, PLAIN, {
+        lifecycle_payload_hash: 'a-hash-that-does-not-reproduce',
+        lifecycle_ordering_key:
+          '2025-01-01T00:00:00.000Z:a-hash-that-does-not-reproduce',
+      });
+      const member = {
+        ...conversionOf(83, PLAIN, { user_id: new ObjectId(hex(5000)) }),
+        lifecycle_payload_hash: undefined,
+      } as Doc;
+      member.lifecycle_payload_hash = conversionLifecyclePayloadHash(member);
+      member.lifecycle_ordering_key = `2025-01-01T00:00:00.000Z:${hashOf(
+        member,
+      )}`;
+      await conversions().insertMany([reproduces, drifted, member]);
+
+      const result = await mongoHashWrites(db).hashBuyer(PLAIN, HASHED, []);
+      expect(result).toMatchObject({
+        lifecycle_hashes: 1,
+        lifecycle_hashes_left: 1,
+      });
+
+      const recomputed = await conversions().findOne({ _id: reproduces._id });
+      expect(recomputed).toEqual({
+        ...reproduces,
+        aff_sub1: HASHED,
+        raw: { aff_sub: PLAIN },
+        lifecycle_payload_hash: conversionLifecyclePayloadHash({
+          ...reproduces,
+          aff_sub1: HASHED,
+        }),
+        lifecycle_ordering_key: `2025-01-01T00:00:00.000Z:${conversionLifecyclePayloadHash(
+          { ...reproduces, aff_sub1: HASHED },
+        )}`,
+      });
+      expect(hashOf(recomputed!)).not.toBe(hashOf(reproduces));
+      // The one that does not reproduce: only aff_sub1 moved.
+      expect(await conversions().findOne({ _id: drifted._id })).toEqual({
+        ...drifted,
+        aff_sub1: HASHED,
+      });
+      // The one that names a member: its hash covers the member, not aff_sub1,
+      // so there is nothing to recompute and nothing is written to it.
+      expect(await conversions().findOne({ _id: member._id })).toEqual({
+        ...member,
+        aff_sub1: HASHED,
+      });
+    });
+
+    it('given a failure after the hash write > then the stored hash and ordering key roll back with the rest, so the hash was written inside the one transaction', async () => {
+      await lifecycle.ingest(order(PLAIN), {});
+      const before = await stored();
+      await expect(
+        mongoHashWrites(faulty(db, 'after')).hashBuyer(PLAIN, HASHED, [
+          String(before._id),
+        ]),
+      ).rejects.toThrow('injected fault');
+      expect(await stored()).toEqual(before);
+    });
   });
 });

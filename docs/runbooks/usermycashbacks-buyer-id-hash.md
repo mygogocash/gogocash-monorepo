@@ -55,10 +55,26 @@ The same id gives the same value in both collections, whoever asks.
 - **Then the rows that have none**, in batches by `_id`. Each write names the plain
   id it replaces, so a row that changed since it was read does not match: it is
   counted and left for the next run.
+- **It recomputes the lifecycle hash stored on each conversion.** The task-v2 lifecycle
+  stores `lifecycle_payload_hash`, a hash of the conversion's canonical payload. For a
+  MyCashBack conversion (no `user_id`) the owner in that hash is `aff_sub1`, and the
+  ingest reads an unchanged re-pull as a duplicate only when the stored hash equals the
+  hash of the incoming payload. Left stale, a re-read that carries the stored id would
+  be a new version or a parked `provider_order_ambiguous` notice, and anyone holding the
+  database could test candidate phone numbers against the stale hash without the key.
+  So the buyer's transaction first reads that buyer's conversions that carry a string
+  `lifecycle_payload_hash`. For each one whose stored hash reproduces from the row
+  (`conversionLifecyclePayloadHash(row)` equals it, the rule the member merge uses), it
+  writes, by `_id` and only while the stored hash is still the old one,
+  `lifecycle_payload_hash` recomputed with the hashed id, and the hash half of
+  `lifecycle_ordering_key` (`<time>:<hash>`) to the same value. A row whose hash does
+  not reproduce is counted as left and not touched. A row owned by a member has a hash
+  that does not cover `aff_sub1`, so nothing changes for it.
 - **Only those fields are written:** `usermycashbacks.buyerId`,
-  `conversions.aff_sub1`, and the two keys `conversions.raw.aff_sub1` and
-  `conversions.raw.aff_sub`. One `$set` each, no timestamp, so `updatedAt` and the
-  governance audit's dates stay true.
+  `conversions.aff_sub1`, the two keys `conversions.raw.aff_sub1` and
+  `conversions.raw.aff_sub`, and `conversions.lifecycle_payload_hash` with the hash half
+  of `conversions.lifecycle_ordering_key`. One `$set` each, no timestamp, so `updatedAt`
+  and the governance audit's dates stay true.
 - **Left as they are:** an id that is already a hash, an id with another prefix
   (counted as `other_prefix`), an id that begins like a phone id and is none (counted
   as `tmn_other`), and anything that is not `tmn.` and digits.
@@ -87,9 +103,10 @@ The same id gives the same value in both collections, whoever asks.
 | Copy | What this run does |
 | --- | --- |
 | `usermycashbacks.buyerId`, `conversions.aff_sub1` | Rewritten. |
+| `conversions.lifecycle_payload_hash`, and the hash half of `conversions.lifecycle_ordering_key` | Recomputed with the hashed id, in the same transaction, for each conversion whose stored hash reproduces from its row. Counted as left, and not touched, when it does not reproduce: this run cannot tell what it was made from. A hash that does not reproduce from the row as stored cannot be checked against a candidate id with the row's own fields. The census counts the plain rows that carry one (`plain_rows_with_lifecycle_hash`). |
 | `conversions.raw.aff_sub1`, `conversions.raw.aff_sub` | Rewritten with their buyer, in the same transaction. A postback stores its whole query in `raw` ([`involve-postback.mapper.ts`](../../apps/api/src/involve/involve-postback.mapper.ts)), and the top-level `aff_sub1` is the query's `aff_sub` if it has one, else its `aff_sub1`, so when both arrive `raw` can hold an id that the top-level field does not. `raw` is read: the Transactions detail returns the whole stored conversion, and the held-conversions list selects it. A plain copy beside the hash would put a phone next to what names its buyer, so it is rewritten. The script finds only the exact plain shape under those two keys: the same id under another key, or padded, is not found. |
 | `quest_conversion_quarantine.payload.aff_sub1` | Counted (`quest_conversion_quarantine.payload_aff_sub1_plain_rows`), never written. A parked partner notice keeps the whole incoming conversion as `payload`, which is immutable evidence. A person decides from the number, and it never stops a run. |
-| Not looked for, named so they are not forgotten | `quest_conversion_quarantine.authoritative_payload`, and the v2 transition and outbox snapshots, which copy `aff_sub1` (`conversion-lifecycle.service.ts`). |
+| Not looked for, named so they are not forgotten | `quest_conversion_quarantine.authoritative_payload`, and the v2 transition and outbox snapshots, which copy `aff_sub1`, and whose `ordering_key` is the same `<time>:<hash>` as the conversion's `lifecycle_ordering_key` (`conversion-lifecycle.service.ts`). The journal is append-only evidence, so this run does not rewrite it. |
 | The backup this run requires, the scratch database a rollback restores into, the offsite backups, the 28 July archive | Hold every plain id. The retention record names the archive, the offsite backups and the backup taken for the Minimise run. It does not yet name the backup this run needs, the scratch database, the raw copies, the quarantine payloads or the Mongo log. Each needs an owner and a delete-by date. |
 | The Mongo server's own log | Can hold a plain id beside its hash if a statement was slow. See "The Mongo server's own log" below. |
 
@@ -259,11 +276,11 @@ It prints the mode and the target, then a JSON report. Read it like this:
 | `key_check` | the key check value of the key this run was given (8 hex digits, never the key), or null when it had none |
 | `preflight` | `replica_set`, `buyer_id_unique_index` and `conversions_aff_sub1_index`: all three must be true to apply |
 | `before.usermycashbacks` | `scanned`, then each row counted once: `plain` (to rewrite), `hashed`, `other_prefix`, `look_alike`, `tmn_other`, `other` |
-| `before.conversions` | `plain_rows` and `plain_values` (distinct plain ids up top), `hashed_rows`, `look_alike_rows`, `tmn_other_rows`, `plain_rows_recent`, `newest_plain_activity` (a UTC day), and `raw_aff_sub1_plain_rows` and `raw_aff_sub_plain_rows`: the plain copies in `raw` that an apply rewrites |
+| `before.conversions` | `plain_rows` and `plain_values` (distinct plain ids up top), `hashed_rows`, `look_alike_rows`, `tmn_other_rows`, `plain_rows_recent`, `newest_plain_activity` (a UTC day), `raw_aff_sub1_plain_rows` and `raw_aff_sub_plain_rows`: the plain copies in `raw` that an apply rewrites, and `plain_rows_with_lifecycle_hash`: the plain rows that carry a stored lifecycle hash |
 | `before.quest_conversion_quarantine` | `payload_aff_sub1_plain_rows`: parked notices whose payload holds a plain id (counted, never written) |
 | `join.before` | `values`: distinct ids in conversions; `matched`: how many of them have a row |
-| `would_rewrite` | what an apply would change: `rows`, `conversion_values`, `conversion_rows`, `raw_copies` |
-| `rewritten`, `skipped_changed_rows` | apply only: rows, conversions and raw copies written, buyers moved in one step, rows left because they changed. `raw_copies` equals the dry run's on a clean run |
+| `would_rewrite` | what an apply would change: `rows`, `conversion_values`, `conversion_rows`, `raw_copies`, and `lifecycle_hash_rows` (the rows an apply looks at; only those whose hash reproduces are recomputed) |
+| `rewritten`, `skipped_changed_rows` | apply only: rows, conversions and raw copies written, buyers moved in one step, `lifecycle_hashes` (stored hashes recomputed) and `lifecycle_hashes_left` (stored hashes that do not reproduce, not touched), rows left because they changed. `raw_copies` equals the dry run's on a clean run |
 | `after`, `join.after` | apply only: the same counts again |
 | `problems` | empty on a clean run |
 
@@ -395,8 +412,11 @@ scan is capped by `--scan-timeout-sec` (default 600).
 Stop. The script cannot undo itself, and it records no list of what it changed, by design:
 it prints no id. The way back is the backup you named in `--confirm-backup`: restore the
 `usermycashbacks` and `conversions` collections into a scratch database and copy
-`buyerId`, `aff_sub1`, `raw.aff_sub1` and `raw.aff_sub` back onto the same `_id` for the
-documents you need back, and no others. There is no tool for this. Practise it on preview
+`buyerId`, `aff_sub1`, `raw.aff_sub1`, `raw.aff_sub`, `lifecycle_payload_hash` and
+`lifecycle_ordering_key` back onto the same `_id` for the documents you need back, and
+no others. Put the two lifecycle fields back with `aff_sub1`: the stored hash covers the
+owner, so a row with the old id and the new hash (or the other way round) reads as a new
+version at the next re-pull. There is no tool for this. Practise it on preview
 before production.
 
 **A run with the wrong key is refused, not silently accepted.** An apply must be given the

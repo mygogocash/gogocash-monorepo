@@ -19,6 +19,17 @@
  *    admin screens return: a plain copy beside the hash would put a phone next to
  *    what names its buyer. A buyer is any plain id found in aff_sub1 OR in one of
  *    those two raw keys.
+ *  - The same transaction recomputes `lifecycle_payload_hash` (and the hash half of
+ *    `lifecycle_ordering_key`) of each of the buyer's conversions that carries
+ *    one. The task-v2 lifecycle hashes the owner of a conversion, which is
+ *    `aff_sub1` while it has no `user_id`, and reads an unchanged re-pull as a
+ *    duplicate only when that stored hash matches. Left stale, a re-read carrying
+ *    the stored id would be a new version or a parked notice, and the stale hash
+ *    would let anyone with the database test candidate phone numbers against it
+ *    without the key. Only this run knows the plain id, so only it can first check
+ *    that a stored hash reproduces from the row (as the member merge requires)
+ *    before it replaces it. A row whose hash does not reproduce is counted and
+ *    left.
  *  - A row with no conversion needs no such care and goes in batches.
  *  - The hash of an id is the same in both collections, and a hashed id is never
  *    hashed again, so a stopped run is finished by running it again.
@@ -44,6 +55,7 @@
  *    those and would print every command it sends, plain ids included.
  */
 import mongoose from 'mongoose';
+import { conversionLifecyclePayloadHash } from '../src/quest-task-engine/conversion-lifecycle.service';
 import { describeMongoTarget } from './read-only-audit-cli';
 import {
   MinimiseUsageError,
@@ -181,6 +193,13 @@ export type Census = {
      */
     raw_aff_sub1_plain_rows: number;
     raw_aff_sub_plain_rows: number;
+    /**
+     * Plain rows that carry a string `lifecycle_payload_hash`: the task-v2
+     * lifecycle's hash of the row, which covers `aff_sub1` while there is no
+     * `user_id`. An apply recomputes each one that reproduces from its row and
+     * counts the rest as left, so after a complete run this is 0.
+     */
+    plain_rows_with_lifecycle_hash: number;
     /** The newest of those dates over all plain rows, as a UTC day: never a time or an id. */
     newest_plain_activity: string | null;
   };
@@ -224,15 +243,24 @@ export type HashReads = {
 
 export type HashWrites = {
   /**
-   * ONE transaction: the row named `plain`, every conversion that carries it in
-   * `aff_sub1`, and the raw copies of it in the conversions listed (by `_id`, so no
-   * write scans the collection for them).
+   * ONE transaction: the row named `plain`, the stored lifecycle hash of every
+   * conversion that carries it in `aff_sub1` (recomputed, by `_id`, for each that
+   * reproduces), every such conversion's `aff_sub1`, and the raw copies of it in
+   * the conversions listed (by `_id`, so no write scans the collection for them).
    */
   hashBuyer(
     plain: string,
     hashed: string,
     rawCopyIds: readonly string[],
-  ): Promise<{ rows: number; conversions: number; raw_copies: number }>;
+  ): Promise<{
+    rows: number;
+    conversions: number;
+    raw_copies: number;
+    /** Stored lifecycle hashes recomputed with the hashed id. */
+    lifecycle_hashes: number;
+    /** Stored lifecycle hashes that do not reproduce from the row: counted, not written. */
+    lifecycle_hashes_left: number;
+  }>;
   /** One batch of rows with no conversion, each written only while it still holds `plain`. */
   hashRows(
     rows: ReadonlyArray<{ id: string; plain: string; hashed: string }>,
@@ -261,6 +289,12 @@ export type HashReport = {
     conversion_rows: number;
     /** Plain copies in `conversions.raw`, per key: what the census counted. */
     raw_copies: number;
+    /**
+     * Plain conversions with a stored lifecycle hash: what the census counted.
+     * An apply recomputes the ones that reproduce from their row, and counts
+     * the others as left (`rewritten.lifecycle_hashes_left`).
+     */
+    lifecycle_hash_rows: number;
   };
   rewritten: {
     rows: number;
@@ -268,6 +302,10 @@ export type HashReport = {
     /** Plain copies in `conversions.raw` rewritten with their buyer. */
     raw_copies: number;
     buyers_in_one_step: number;
+    /** Stored lifecycle hashes recomputed with the hashed id (and their ordering keys). */
+    lifecycle_hashes: number;
+    /** Stored lifecycle hashes that do not reproduce from their row, so were not touched. */
+    lifecycle_hashes_left: number;
   };
   /** Rows that changed between being read and being written, so were left. */
   skipped_changed_rows: number;
@@ -361,12 +399,15 @@ export async function runHashMigration(args: {
       raw_copies:
         before.conversions.raw_aff_sub1_plain_rows +
         before.conversions.raw_aff_sub_plain_rows,
+      lifecycle_hash_rows: before.conversions.plain_rows_with_lifecycle_hash,
     },
     rewritten: {
       rows: 0,
       conversion_rows: 0,
       raw_copies: 0,
       buyers_in_one_step: 0,
+      lifecycle_hashes: 0,
+      lifecycle_hashes_left: 0,
     },
     skipped_changed_rows: 0,
     ok: true,
@@ -426,6 +467,8 @@ export async function runHashMigration(args: {
         report.rewritten.rows += result.rows;
         report.rewritten.conversion_rows += result.conversions;
         report.rewritten.raw_copies += result.raw_copies;
+        report.rewritten.lifecycle_hashes += result.lifecycle_hashes;
+        report.rewritten.lifecycle_hashes_left += result.lifecycle_hashes_left;
         report.rewritten.buyers_in_one_step += 1;
       }
       report.steps += 1;
@@ -684,6 +727,10 @@ export function mongoHashReads(
         { 'raw.aff_sub': PLAIN },
         options,
       );
+      const lifecycleHashRows = await conversions().countDocuments(
+        { aff_sub1: PLAIN, lifecycle_payload_hash: { $type: 'string' } },
+        options,
+      );
       const newest = (await conversions()
         .aggregate(
           [
@@ -732,6 +779,7 @@ export function mongoHashReads(
           plain_rows_recent: recent,
           raw_aff_sub1_plain_rows: rawAffSub1,
           raw_aff_sub_plain_rows: rawAffSub,
+          plain_rows_with_lifecycle_hash: lifecycleHashRows,
           newest_plain_activity:
             newestDate instanceof Date
               ? newestDate.toISOString().slice(0, 10)
@@ -827,9 +875,9 @@ export function mongoHashReads(
 }
 
 /**
- * Writes. Only `$set` of the one id field: nothing here deletes, inserts,
- * replaces or drops, and no timestamp is touched, because the driver does not
- * run Mongoose timestamps. Each write names the plain value it replaces, so a
+ * Writes. Only `$set` of the id fields and of the stored lifecycle hash and its
+ * ordering key: nothing here deletes, inserts, replaces or drops, and no
+ * timestamp is touched, because the driver does not run Mongoose timestamps. Each write names the plain value it replaces, so a
  * row or conversion that changed since it was read, or was hashed by another run,
  * simply does not match.
  */
@@ -844,7 +892,13 @@ export function mongoHashWrites(
     async hashBuyer(plain, hashed, rawCopyIds) {
       const session = db.client.startSession();
       try {
-        let result = { rows: 0, conversions: 0, raw_copies: 0 };
+        let result = {
+          rows: 0,
+          conversions: 0,
+          raw_copies: 0,
+          lifecycle_hashes: 0,
+          lifecycle_hashes_left: 0,
+        };
         await session.withTransaction(
           async () => {
             const row = await rows().updateOne(
@@ -852,6 +906,52 @@ export function mongoHashWrites(
               { $set: { buyerId: hashed } },
               { session },
             );
+            // The stored lifecycle hashes, BEFORE the id changes: only now can each
+            // be checked against the row it was made from. Read in the same
+            // session, by the aff_sub1 index; a row whose hash does not reproduce
+            // is left as it is, and the member merge's rule is the same.
+            let lifecycleHashes = 0;
+            let lifecycleLeft = 0;
+            const stored = await conversions()
+              .find(
+                {
+                  aff_sub1: plain,
+                  lifecycle_payload_hash: { $type: 'string' },
+                },
+                { session },
+              )
+              .toArray();
+            for (const doc of stored) {
+              const oldHash = doc.lifecycle_payload_hash as string;
+              if (conversionLifecyclePayloadHash(doc) !== oldHash) {
+                lifecycleLeft += 1;
+                continue;
+              }
+              const newHash = conversionLifecyclePayloadHash({
+                ...doc,
+                aff_sub1: hashed,
+              });
+              // A conversion owned by a member hashes the member, not aff_sub1.
+              if (newHash === oldHash) continue;
+              const ordering = doc.lifecycle_ordering_key;
+              const set: Record<string, unknown> = {
+                lifecycle_payload_hash: newHash,
+              };
+              // `<iso time>:<hash>`: the time half stays, the hash half follows.
+              if (
+                typeof ordering === 'string' &&
+                ordering.endsWith(`:${oldHash}`)
+              ) {
+                set.lifecycle_ordering_key = `${ordering.slice(0, -oldHash.length)}${newHash}`;
+              }
+              const written = await conversions().updateOne(
+                { _id: doc._id, lifecycle_payload_hash: oldHash },
+                { $set: set },
+                { session },
+              );
+              if (written.modifiedCount === 1) lifecycleHashes += 1;
+              else lifecycleLeft += 1;
+            }
             const converted = await conversions().updateMany(
               { aff_sub1: plain },
               { $set: { aff_sub1: hashed } },
@@ -880,6 +980,8 @@ export function mongoHashWrites(
               rows: row.modifiedCount,
               conversions: converted.modifiedCount,
               raw_copies: rawCopies,
+              lifecycle_hashes: lifecycleHashes,
+              lifecycle_hashes_left: lifecycleLeft,
             };
           },
           {

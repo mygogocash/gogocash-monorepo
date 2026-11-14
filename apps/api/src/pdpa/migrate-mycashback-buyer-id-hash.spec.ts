@@ -202,6 +202,10 @@ type Conv = {
   datetime_conversion?: Date;
   /** A postback stores its whole query here, so the id can sit in it a second time. */
   raw?: Record<string, unknown>;
+  /** The hash the task-v2 lifecycle stored for this conversion, when it has one. */
+  lifecycle_payload_hash?: string;
+  /** Test switch: the stored hash reproduces from the row, so the run may recompute it. */
+  hashReproduces?: boolean;
 };
 
 /**
@@ -300,6 +304,9 @@ function makeWorld(
           raw_aff_sub_plain_rows: state.convs.filter(
             (conv) => kind(conv.raw?.aff_sub) === 'plain',
           ).length,
+          plain_rows_with_lifecycle_hash: plain.filter(
+            (conv) => typeof conv.lifecycle_payload_hash === 'string',
+          ).length,
           newest_plain_activity:
             newest === undefined
               ? null
@@ -376,10 +383,27 @@ function makeWorld(
       let rowCount = 0;
       let convCount = 0;
       let rawCount = 0;
+      let lifecycleCount = 0;
+      let lifecycleLeft = 0;
       for (const row of state.rows) {
         if (row.buyerId === plain) {
           row.buyerId = hashed;
           rowCount += 1;
+        }
+      }
+      // Before the id is rewritten: the stored lifecycle hash is recomputed only
+      // when it reproduces, and the others are counted and left.
+      for (const conv of state.convs) {
+        if (
+          conv.aff_sub1 === plain &&
+          typeof conv.lifecycle_payload_hash === 'string'
+        ) {
+          if (conv.hashReproduces) {
+            conv.lifecycle_payload_hash = `recomputed-for-${hashed}`;
+            lifecycleCount += 1;
+          } else {
+            lifecycleLeft += 1;
+          }
         }
       }
       for (const conv of state.convs) {
@@ -399,7 +423,13 @@ function makeWorld(
           }
         }
       }
-      return { rows: rowCount, conversions: convCount, raw_copies: rawCount };
+      return {
+        rows: rowCount,
+        conversions: convCount,
+        raw_copies: rawCount,
+        lifecycle_hashes: lifecycleCount,
+        lifecycle_hashes_left: lifecycleLeft,
+      };
     },
     hashRows: async (batch) => {
       hooks.beforeHashRows?.();
@@ -1139,7 +1169,13 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
           convCount += 1;
         }
       }
-      return { rows: 0, conversions: convCount, raw_copies: 0 };
+      return {
+        rows: 0,
+        conversions: convCount,
+        raw_copies: 0,
+        lifecycle_hashes: 0,
+        lifecycle_hashes_left: 0,
+      };
     };
     const { report } = await run(world, APPLY);
     expect(report.join.before).toEqual({ values: 4, matched: 3 });
@@ -1272,7 +1308,13 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
           converted += 1;
         }
       }
-      return { rows: 0, conversions: converted, raw_copies: 0 };
+      return {
+        rows: 0,
+        conversions: converted,
+        raw_copies: 0,
+        lifecycle_hashes: 0,
+        lifecycle_hashes_left: 0,
+      };
     };
     const lostRun = await run(lost, APPLY);
     expect(lostRun.report.join.after?.matched).toBeLessThan(
@@ -1431,6 +1473,8 @@ describe('migrate-mycashback-buyer-id-hash: the copies in conversions.raw', () =
       conversion_rows: 5,
       raw_copies: 6,
       buyers_in_one_step: 3,
+      lifecycle_hashes: 0,
+      lifecycle_hashes_left: 0,
     });
     // What the dry run promised is what the apply did.
     expect(report.rewritten.raw_copies).toBe(report.would_rewrite.raw_copies);
@@ -1616,5 +1660,85 @@ describe('migrate-mycashback-buyer-id-hash: what a report and a log may hold', (
     for (const value of [...ids, ...hashes]) expect(text).not.toContain(value);
     expect(text).not.toMatch(/0812345/);
     expect(text).not.toContain(KEY.toString('hex').slice(0, 12));
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: the lifecycle hash stored on a conversion (integrity review N1)', () => {
+  const h = (n: number) => hashBuyerId(KEY, phoneId(n));
+  // c1 and c3 hold a stored hash that reproduces, c2 one that does not, c4 none,
+  // and c5 names a member (so it is not this run's).
+  const lifecycleWorld = () =>
+    makeWorld(
+      [
+        { id: hex(1), buyerId: phoneId(1) },
+        { id: hex(2), buyerId: phoneId(2) },
+      ],
+      [
+        {
+          id: 'c1',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          lifecycle_payload_hash: 'stored-1',
+          hashReproduces: true,
+        },
+        {
+          id: 'c2',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          lifecycle_payload_hash: 'stored-2',
+          hashReproduces: false,
+        },
+        {
+          id: 'c3',
+          aff_sub1: phoneId(2),
+          createdAt: OLD,
+          lifecycle_payload_hash: 'stored-3',
+          hashReproduces: true,
+        },
+        { id: 'c4', aff_sub1: phoneId(2), createdAt: OLD },
+        {
+          id: 'c5',
+          aff_sub1: MEMBER,
+          createdAt: OLD,
+          lifecycle_payload_hash: 'stored-5',
+          hashReproduces: true,
+        },
+      ],
+    );
+
+  it('given a dry run > then it counts the plain conversions that hold a stored lifecycle hash, and promises that many rows, and writes nothing', async () => {
+    const world = lifecycleWorld();
+    const before = JSON.stringify(world.state);
+    const { report } = await run(world, DRY);
+    expect(JSON.stringify(world.state)).toBe(before);
+    // c1, c2 and c3: not c4 (no hash) and not c5 (a member, not a plain id)
+    expect(report.before.conversions.plain_rows_with_lifecycle_hash).toBe(3);
+    expect(report.would_rewrite.lifecycle_hash_rows).toBe(3);
+    expect(report.rewritten).toMatchObject({
+      lifecycle_hashes: 0,
+      lifecycle_hashes_left: 0,
+    });
+  });
+
+  it('given an apply > then the report says how many stored hashes were recomputed and how many were left, summed over the buyers, and none is left in the census', async () => {
+    const world = lifecycleWorld();
+    const { report } = await run(world, APPLY);
+    expect(report.rewritten).toMatchObject({
+      lifecycle_hashes: 2,
+      lifecycle_hashes_left: 1,
+    });
+    expect(report.after?.conversions.plain_rows_with_lifecycle_hash).toBe(0);
+    const stored = (id: string) =>
+      world.state.convs.find((conv) => conv.id === id)?.lifecycle_payload_hash;
+    expect(stored('c1')).toBe(`recomputed-for-${h(1)}`);
+    expect(stored('c2')).toBe('stored-2');
+    expect(stored('c3')).toBe(`recomputed-for-${h(2)}`);
+    expect(stored('c5')).toBe('stored-5');
+    expect(report.ok).toBe(true);
+    expect(report.problems).toEqual([]);
+    // Counts only: no id and no hash value in the report.
+    const text = JSON.stringify(report);
+    expect(text).not.toContain(h(1));
+    expect(text).not.toContain('recomputed-for');
   });
 });

@@ -6,6 +6,7 @@ import path from 'node:path';
 import type mongoose from 'mongoose';
 import { Types } from 'mongoose';
 import { UnsafeStateError } from '../../scripts/minimise-usermycashbacks';
+import { conversionLifecyclePayloadHash } from '../quest-task-engine/conversion-lifecycle.service';
 import {
   HASH_USAGE,
   buildHashPorts,
@@ -421,8 +422,9 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
     const { db, calls } = recordingDb({
       // rows: scanned, plain, hashed, other prefix, phone-shaped, tmn-prefixed;
       // conversions: plain, hashed, phone-shaped, tmn-prefixed, recent,
-      // raw.aff_sub1, raw.aff_sub; the parked notices' payload.aff_sub1 last
-      counts: [100, 60, 30, 4, 93, 95, 50, 5, 57, 60, 7, 3, 1, 9],
+      // raw.aff_sub1, raw.aff_sub, plain rows with a stored lifecycle hash; the
+      // parked notices' payload.aff_sub1 last
+      counts: [100, 60, 30, 4, 93, 95, 50, 5, 57, 60, 7, 3, 1, 4, 9],
       distinct: { conversions: ['tmn.1', 'tmn.2'] },
       aggregate: [{ _id: null, newest: new Date('2026-11-01T10:00:00.000Z') }],
     });
@@ -446,6 +448,7 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
         plain_rows_recent: 7,
         raw_aff_sub1_plain_rows: 3,
         raw_aff_sub_plain_rows: 1,
+        plain_rows_with_lifecycle_hash: 4,
         newest_plain_activity: '2026-11-01',
       },
       quest_conversion_quarantine: { payload_aff_sub1_plain_rows: 9 },
@@ -528,6 +531,15 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
         op: 'countDocuments',
         args: [{ 'raw.aff_sub': PLAIN }, t],
       },
+      // The task-v2 lifecycle hash covers the owner, so these are recomputed.
+      {
+        collection: 'conversions',
+        op: 'countDocuments',
+        args: [
+          { aff_sub1: PLAIN, lifecycle_payload_hash: { $type: 'string' } },
+          t,
+        ],
+      },
       {
         collection: 'conversions',
         op: 'aggregate',
@@ -579,11 +591,18 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo writes', () => {
       HASHED_ID,
       [],
     );
-    expect(result).toEqual({ rows: 1, conversions: 3, raw_copies: 0 });
+    expect(result).toEqual({
+      rows: 1,
+      conversions: 3,
+      raw_copies: 0,
+      lifecycle_hashes: 0,
+      lifecycle_hashes_left: 0,
+    });
     expect(events).toEqual(['start', 'begin', 'commit', 'end']);
     expect(calls.map((call) => `${call.collection}.${call.op}`)).toEqual([
       '(session).withTransaction',
       'usermycashbacks.updateOne',
+      'conversions.find',
       'conversions.updateMany',
     ]);
     expect(calls[0].args).toEqual([
@@ -600,12 +619,19 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo writes', () => {
       { $set: { buyerId: HASHED_ID } },
       { session },
     ]);
+    // The stored lifecycle hashes are read BEFORE the id changes, in the same
+    // session, by the `aff_sub1` index.
     expect(calls[2].args).toEqual([
+      { aff_sub1: PLAIN_ID, lifecycle_payload_hash: { $type: 'string' } },
+      { session },
+    ]);
+    expect(calls[3].args).toEqual([
       { aff_sub1: PLAIN_ID },
       { $set: { aff_sub1: HASHED_ID } },
       { session },
     ]);
     expect((calls[1].args[2] as { session: unknown }).session).toBe(session);
+    expect((calls[2].args[1] as { session: unknown }).session).toBe(session);
   });
 
   it('given a buyer whose id also sits in raw > then the same transaction rewrites each raw key by _id, each write naming the plain id it replaces, and no write goes outside the session', async () => {
@@ -620,35 +646,44 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo writes', () => {
       ids,
     );
     // The fake answers 3 for every updateMany: the top-level one, then two raw keys.
-    expect(result).toEqual({ rows: 1, conversions: 3, raw_copies: 6 });
+    expect(result).toEqual({
+      rows: 1,
+      conversions: 3,
+      raw_copies: 6,
+      lifecycle_hashes: 0,
+      lifecycle_hashes_left: 0,
+    });
     expect(events).toEqual(['start', 'begin', 'commit', 'end']);
     expect(calls.map((call) => `${call.collection}.${call.op}`)).toEqual([
       '(session).withTransaction',
       'usermycashbacks.updateOne',
+      'conversions.find',
       'conversions.updateMany',
       'conversions.updateMany',
       'conversions.updateMany',
     ]);
     const objectIds = ids.map((id) => new Types.ObjectId(id));
-    expect(calls[2].args).toEqual([
+    expect(calls[3].args).toEqual([
       { aff_sub1: PLAIN_ID },
       { $set: { aff_sub1: HASHED_ID } },
       { session },
     ]);
     // By _id, so no write scans the collection for a raw copy: an update that
     // names `raw.aff_sub1` alone has no index to seek by.
-    expect(calls[3].args).toEqual([
+    expect(calls[4].args).toEqual([
       { _id: { $in: objectIds }, 'raw.aff_sub1': PLAIN_ID },
       { $set: { 'raw.aff_sub1': HASHED_ID } },
       { session },
     ]);
-    expect(calls[4].args).toEqual([
+    expect(calls[5].args).toEqual([
       { _id: { $in: objectIds }, 'raw.aff_sub': PLAIN_ID },
       { $set: { 'raw.aff_sub': HASHED_ID } },
       { session },
     ]);
     for (const call of calls.slice(1)) {
-      expect((call.args[2] as { session: unknown }).session).toBe(session);
+      // A find takes its options second, a write third.
+      const options = call.op === 'find' ? call.args[1] : call.args[2];
+      expect((options as { session: unknown }).session).toBe(session);
     }
   });
 
@@ -658,6 +693,141 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo writes', () => {
     expect(
       calls.filter((call) => call.op === 'updateMany').map((c) => c.args[0]),
     ).toEqual([{ aff_sub1: PLAIN_ID }]);
+  });
+
+  describe('the lifecycle hash stored on a conversion', () => {
+    const ORDER_ID = new Types.ObjectId('65a1b2c3d4e5f60718293a50');
+    // A conversion as the task-v2 lifecycle stores it: its hash covers the owner,
+    // which is `aff_sub1` while no `user_id` is set.
+    const stored = (extra: Record<string, unknown> = {}) => {
+      const doc: Record<string, unknown> = {
+        _id: ORDER_ID,
+        conversion_id: 940001,
+        source: 'involve',
+        offer_id: 11,
+        merchant_id: 22,
+        aff_sub1: PLAIN_ID,
+        conversion_status: 'pending',
+        currency: 'THB',
+        datetime_conversion: new Date('2026-08-01T03:00:00Z'),
+        sale_amount: 1000,
+        payout: 50,
+        ...extra,
+      };
+      const hash = conversionLifecyclePayloadHash(doc);
+      return {
+        ...doc,
+        lifecycle_payload_hash: hash,
+        lifecycle_ordering_key: `2026-08-01T03:00:00.000Z:${hash}`,
+        ...extra,
+      };
+    };
+    const recomputedHash = (doc: Record<string, unknown>) =>
+      conversionLifecyclePayloadHash({ ...doc, aff_sub1: HASHED_ID });
+    const names = (calls: Array<{ collection: string; op: string }>) =>
+      calls.map((call) => `${call.collection}.${call.op}`);
+
+    it('given a stored hash that reproduces from the row > then it is recomputed with the hashed id, with a compare-and-set on the old hash, by _id, before the id changes and in the same session, and the ordering key follows it', async () => {
+      const doc = stored();
+      const { db, calls, session } = recordingDb({
+        find: { conversions: [doc] },
+      });
+      const result = await mongoHashWrites(db).hashBuyer(
+        PLAIN_ID,
+        HASHED_ID,
+        [],
+      );
+      expect(result).toMatchObject({
+        lifecycle_hashes: 1,
+        lifecycle_hashes_left: 0,
+      });
+      expect(names(calls)).toEqual([
+        '(session).withTransaction',
+        'usermycashbacks.updateOne',
+        'conversions.find',
+        'conversions.updateOne',
+        'conversions.updateMany',
+      ]);
+      const next = recomputedHash(doc);
+      expect(next).not.toBe(doc.lifecycle_payload_hash);
+      expect(calls[3].args).toEqual([
+        { _id: ORDER_ID, lifecycle_payload_hash: doc.lifecycle_payload_hash },
+        {
+          $set: {
+            lifecycle_payload_hash: next,
+            lifecycle_ordering_key: `2026-08-01T03:00:00.000Z:${next}`,
+          },
+        },
+        { session },
+      ]);
+    });
+
+    it('given a stored hash that does not reproduce > then it is counted as left and nothing is written to the row', async () => {
+      const doc = {
+        ...stored(),
+        lifecycle_payload_hash: 'a-hash-the-row-does-not-give',
+      };
+      const { db, calls } = recordingDb({ find: { conversions: [doc] } });
+      const result = await mongoHashWrites(db).hashBuyer(
+        PLAIN_ID,
+        HASHED_ID,
+        [],
+      );
+      expect(result).toMatchObject({
+        lifecycle_hashes: 0,
+        lifecycle_hashes_left: 1,
+      });
+      expect(names(calls)).not.toContain('conversions.updateOne');
+    });
+
+    it('given a conversion whose owner is a member > then its hash does not change with aff_sub1, so nothing is written and it is not counted either way', async () => {
+      const doc = stored({ user_id: new Types.ObjectId(HEX1) });
+      expect(recomputedHash(doc)).toBe(conversionLifecyclePayloadHash(doc));
+      const { db, calls } = recordingDb({ find: { conversions: [doc] } });
+      const result = await mongoHashWrites(db).hashBuyer(
+        PLAIN_ID,
+        HASHED_ID,
+        [],
+      );
+      expect(result).toMatchObject({
+        lifecycle_hashes: 0,
+        lifecycle_hashes_left: 0,
+      });
+      expect(names(calls)).not.toContain('conversions.updateOne');
+    });
+
+    it('given an ordering key that does not end with the stored hash > then only the hash is written, and the key is left as it was', async () => {
+      const doc = stored({
+        lifecycle_ordering_key: 'written-by-something-else',
+      });
+      const { db, calls } = recordingDb({ find: { conversions: [doc] } });
+      await mongoHashWrites(db).hashBuyer(PLAIN_ID, HASHED_ID, []);
+      const write = calls.find(
+        (call) => call.op === 'updateOne' && call.collection === 'conversions',
+      );
+      expect(write?.args[1]).toEqual({
+        $set: { lifecycle_payload_hash: recomputedHash(doc) },
+      });
+    });
+
+    it('given the compare-and-set matches nothing > then the row is counted as left, not as recomputed', async () => {
+      const doc = stored();
+      // The fake answers every updateOne alike: 0 modified for the hash write.
+      const { db } = recordingDb({
+        find: { conversions: [doc] },
+        updateOne: { modifiedCount: 0 },
+      });
+      const result = await mongoHashWrites(db).hashBuyer(
+        PLAIN_ID,
+        HASHED_ID,
+        [],
+      );
+      expect(result).toMatchObject({
+        rows: 0,
+        lifecycle_hashes: 0,
+        lifecycle_hashes_left: 1,
+      });
+    });
   });
 
   it('given a write that fails inside the transaction > then nothing is committed, the session is still ended, and the error goes up', async () => {
