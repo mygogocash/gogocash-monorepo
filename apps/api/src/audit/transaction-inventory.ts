@@ -98,17 +98,16 @@ export type TransactionInventory = {
   sites: TransactionSite[];
 };
 
-const TRANSACTION_SITE_DEFINITIONS: TransactionInventory['definitions'] =
-  {
-    opening:
-      'A call that opens a transaction itself: `.withTransaction(`, `.transaction(` on a store, or `runInTransaction(`. Calls inside a wrapper are counted under wrapper.',
-    wrapper:
-      'A function that opens a transaction for its callers: it contains an opening call and calls one of its own parameters.',
-    'wrapper-caller':
-      'A call to a wrapper. A private method is matched as `this.name(` in its own file; a plain function is matched by name in any file.',
-    unresolved:
-      'A site where no model and no raw collection is visible in its own file. `sessionPassedTo` says where the session goes.',
-  };
+const TRANSACTION_SITE_DEFINITIONS: TransactionInventory['definitions'] = {
+  opening:
+    'A call that opens a transaction itself: `.withTransaction(`, `.transaction(` on a store, or `runInTransaction(`. Calls inside a wrapper are counted under wrapper.',
+  wrapper:
+    'A function that opens a transaction for its callers: it contains an opening call and calls one of its own parameters.',
+  'wrapper-caller':
+    'A call to a wrapper. A private method is matched as `this.name(` in its own file; a plain function is matched by name in any file.',
+  unresolved:
+    'A site where no model and no raw collection is visible in its own file. `sessionPassedTo` says where the session goes.',
+};
 
 /** Names that open a transaction when called. */
 const OPENER_NAMES = new Set(['withTransaction', 'runInTransaction']);
