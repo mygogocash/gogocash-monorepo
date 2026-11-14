@@ -41,10 +41,13 @@ copied exactly. The guard only says how such a value counts in a sum.
 | 0.07999999999999999 | 0.08 with dust below | 0.08 | 0.07 |
 | 0.33499999999999996 (6 decimals) | 0.5 - 0.165 | 0.335000 | 0.334999 |
 
-- **A, recommended: keep the guard, in its 2-decimal form, at both scales.**
+- **A, recommended: keep the guard, the same digit rule at both scales.**
   Balances in baht on Postgres equal today's to the satang. The vectors are
-  written this way. At 6 decimals the rule is then the same digit rule, three
-  digits deep, and today's code has to be brought to it first.
+  written this way. At 6 decimals the rule reads seven more digits below the
+  millionth: 9999995 or more counts as the next millionth. So
+  0.33499999999999996 is 0.335000, and 0.334995 stays 0.334995. Today's
+  6-decimal code does not follow this rule; bringing it to the rule is the
+  same change that fixes #6377.
 - **B: a pure cut.** Simpler to state, but a balance that holds such a value
   changes by one satang at the switch, and the check in rule 4 would then
   report a difference that the rule itself caused.

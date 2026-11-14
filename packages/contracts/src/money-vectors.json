@@ -183,7 +183,7 @@
     {
       "name": "binary dust just under a satang (the guard)",
       "scale": 2,
-      "what": "A value within a millionth of a satang below the next satang counts as that satang. A pure cut of the printed digits gives one satang less.",
+      "what": "A value whose seven digits below the satang are 9999995 or more counts as the next satang. A pure cut of the printed digits gives one satang less.",
       "vectors": [
         {
           "input": "6.369999999999999",
