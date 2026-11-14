@@ -201,7 +201,7 @@ describe("golink v2 seam (presentation only)", () => {
     expect(wall).toContain(
       "logoUri={resolvePublicOfferLogo(consentWallOffer)}",
     );
-    expect(wall).toContain("onCancel={() => setConsentWallOffer(null)}");
+    expect(wall).toContain("onCancel={goBackFromConsentWall}");
     expect(wall).not.toContain("onReviewTerms");
     expect(wall).not.toContain("onRetry");
   });

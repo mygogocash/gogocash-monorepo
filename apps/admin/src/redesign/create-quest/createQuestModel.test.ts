@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { bangkokDateTimeInputToISOString } from "@/components/quest/questDateTime";
 import {
   aboutStepReady,
   canLaunch,
@@ -31,6 +32,25 @@ describe("create quest model", () => {
     expect(nameAfterStartChange(draft, "2026-12-01T00:00")).toBe(
       "Sponsor Black Friday",
     );
+  });
+
+  it("defaults the window to next month, 00:00 to 23:59 Bangkok", () => {
+    const draft = emptyCreateQuestDraft(new Date("2026-10-15T00:00:00.000Z"));
+    expect(draft.startDate).toBe("2026-11-01T00:00");
+    expect(draft.endDate).toBe("2026-11-30T23:59");
+  });
+
+  it("saves the default end as 16:59 UTC, which is 23:59 in Bangkok", () => {
+    const draft = emptyCreateQuestDraft(new Date("2026-10-15T00:00:00.000Z"));
+    // The save path reads the field as Bangkok time (UTC+7).
+    expect(bangkokDateTimeInputToISOString(draft.endDate)).toBe(
+      "2026-11-30T16:59:00.000Z",
+    );
+  });
+
+  it("rolls a December draft's default end into January", () => {
+    const draft = emptyCreateQuestDraft(new Date("2026-12-10T00:00:00.000Z"));
+    expect(draft.endDate).toBe("2027-01-31T23:59");
   });
 
   it("blocks about until the four required pictures exist", () => {

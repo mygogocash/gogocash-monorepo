@@ -32,13 +32,6 @@ export type MixedObjectIdPath = {
 
 export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
   {
-    file: 'admin/credit-scores/schemas/credit-score-audit.schema.ts',
-    declaredAt: 'CreditScoreAudit.user_id',
-    schema: 'CreditScoreAuditSchema',
-    path: 'user_id',
-    collection: 'creditscoreaudits',
-  },
-  {
     file: 'admin/subscriptions/schemas/subscription.schema.ts',
     declaredAt: 'Subscription.user_id',
     schema: 'SubscriptionSchema',

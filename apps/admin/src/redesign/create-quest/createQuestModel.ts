@@ -98,8 +98,9 @@ function defaultStartInput(now: Date): string {
 function defaultEndInput(now: Date): string {
   const y = now.getUTCFullYear();
   const m = now.getUTCMonth();
-  // Last moment of next month.
-  const end = new Date(Date.UTC(y, m + 2, 0, 16, 59));
+  // 23:59 on the last day of next month. The form reads this string as Bangkok
+  // time (toLocalInput prints UTC fields as-is), so do not shift it to UTC.
+  const end = new Date(Date.UTC(y, m + 2, 0, 23, 59));
   return toLocalInput(end);
 }
 
