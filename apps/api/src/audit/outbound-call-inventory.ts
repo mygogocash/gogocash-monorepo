@@ -9,7 +9,7 @@ import path from 'node:path';
  * twice. A call that left the building cannot be rolled back by a
  * transaction, so for each one the freeze plan needs to know what makes a
  * repeat safe. This module finds the calls. The table of what each file does
- * with them, and what guards a repeat, is kept by hand in the spec beside it,
+ * with them, and what guards a repeat, is kept by hand in the table below,
  * because that answer is a judgement about the code and not a pattern.
  */
 
@@ -22,9 +22,10 @@ const OUTBOUND_PRIMITIVES: Readonly<Record<string, RegExp>> = {
   fetch: /(?<![\w.])fetch\(|\bfetchImpl\(|\.fetch(?:Impl)?\(/g,
   axios:
     /\baxios(?:\.(?:get|post|put|patch|delete|request|head))?(?:<[^>()]*>)?\(/g,
-  // A contract method call, or building a provider, wallet or contract.
+  // A contract method call, or building a provider, wallet or contract. A
+  // string that happens to be named `contract` (an address) is not a call.
   chain:
-    /\bnew\s+(?:ethers\.)?(?:Contract|JsonRpcProvider|Wallet)\(|\bcontract\.[A-Za-z_]\w*\(/g,
+    /\bnew\s+(?:ethers\.)?(?:Contract|JsonRpcProvider|Wallet)\(|\bcontract\.(?!(?:toLowerCase|toUpperCase|trim|startsWith|endsWith|includes|slice|replace|split|match|toString)\()[A-Za-z_]\w*\(/g,
   storage:
     /\bnew\s+(?:Put|Get|Delete|Head|Copy)Object(?:s)?Command\(|\bnew\s+ListObjectsV2Command\(|\bgetSignedUrl\(/g,
   email: /\.emails\.send\(|\bsendMail\(/g,
@@ -33,7 +34,7 @@ const OUTBOUND_PRIMITIVES: Readonly<Record<string, RegExp>> = {
   // A file that imports a client for another system can call it, whatever
   // the call looks like. This is the net under the patterns above.
   sdkImport:
-    /from\s+'(?:axios|ethers|resend|telegraf|posthog-node|stripe|googleapis|google-auth-library|firebase-admin(?:\/[a-z-]+)?|@aws-sdk\/[a-z0-9-]+)'/g,
+    /(?:from\s+|import\(\s*|require\(\s*)'(?:axios|ethers|resend|telegraf|posthog-node|stripe|googleapis|google-auth-library|web-push|expo-server-sdk|firebase-admin(?:\/[a-z-]+)?|@aws-sdk\/[a-z0-9-]+|@opentelemetry\/exporter-[a-z0-9-]+|(?:node:)?https?|(?:node:)?dns(?:\/promises)?)'/g,
   firebaseAdmin:
     /\b(?:getAuth|getMessaging|getAppCheck)\(\)|\.messaging\(\)|\.verifyIdToken\(|\.sendEachForMulticast\(/g,
 };
@@ -62,6 +63,51 @@ function withoutComments(source: string): string {
   return source
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+}
+
+/** Calls that run their argument inside a database transaction. */
+const TRANSACTION_OPENERS =
+  /\b(?:withTransaction|runInTransaction|inTransaction|inCouponTransaction|runSerializedWithdraw|withIntegrityMutation|withPolicyContentMutation|withPolicyCategoryAssignment|withTaskConfigEditFence|transactionWithRetry)\(|\bstore\.transaction\(/g;
+
+/** The text between the bracket at `open` and the bracket that closes it. */
+function bracketed(source: string, open: number): string {
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === '(') depth += 1;
+    else if (source[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, i);
+    }
+  }
+  return source.slice(open);
+}
+
+/**
+ * Files where an outbound primitive is written inside the brackets of a
+ * transaction call. It reads the text only: a call made by a method that the
+ * transaction calls is not seen. It backs the `inTransaction` column, so that
+ * column cannot say "no" while such a call sits in plain sight.
+ */
+export function scanOutboundCallsInTransactions(
+  apiSrc: string = API_SRC,
+): string[] {
+  const files: string[] = [];
+  for (const full of productionFiles(apiSrc)) {
+    const source = withoutComments(readFileSync(full, 'utf8'));
+    let inside = false;
+    for (const opener of source.matchAll(TRANSACTION_OPENERS)) {
+      const callback = bracketed(source, opener.index + opener[0].length - 1);
+      inside = Object.entries(OUTBOUND_PRIMITIVES).some(
+        ([name, pattern]) =>
+          name !== 'sdkImport' && new RegExp(pattern.source).test(callback),
+      );
+      if (inside) break;
+    }
+    if (inside) {
+      files.push(path.relative(apiSrc, full).split(path.sep).join('/'));
+    }
+  }
+  return files;
 }
 
 /** For each production file that makes an outbound call: how many, by primitive. */
@@ -142,7 +188,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     kind: 'partner write',
     calls: 'Accesstrade: creates a tracking link; reads reports',
     repeatGuard:
-      'dedup on our side: the link row is looked up by member, offer, merchant and destination before the create',
+      'dedup on our side: the link row is looked up before the create, which guards one repeat after another; two calls at the same moment can both create a link at the partner',
     inTransaction: false,
   },
   'ads/rewarded-ads-ssv-verifier.ts': {
@@ -166,7 +212,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     calls:
       'PostHog and GA4: capture and identify, direct or through the outbox',
     repeatGuard:
-      'dedup on our side: money events go through the outbox with a unique insert id; other events have none',
+      'dedup on our side: money events are queued once in the outbox by a unique insert id (the send itself is the outbox consumer row); other events have no key',
     inTransaction: false,
   },
   'analytics/create-posthog-client.ts': {
@@ -183,6 +229,13 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     repeatGuard: 'no key: a repeat counts a second analytics event',
     inTransaction: false,
   },
+  'analytics/logging.ts': {
+    hits: { sdkImport: 1 },
+    kind: 'analytics',
+    calls: 'PostHog: exports log lines',
+    repeatGuard: 'no key: a repeat exports a log line twice',
+    inTransaction: false,
+  },
   'analytics/person-profile-sync.service.ts': {
     hits: { sdkImport: 1 },
     kind: 'analytics',
@@ -196,6 +249,13 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     calls: 'PostHog: asks for a person to be deleted, and reads the status',
     repeatGuard:
       'claimed first: the request row is leased before the call, and a repeated delete is the same delete',
+    inTransaction: false,
+  },
+  'analytics/tracing.ts': {
+    hits: { sdkImport: 1 },
+    kind: 'analytics',
+    calls: 'PostHog: exports trace spans',
+    repeatGuard: 'no key: a repeat exports a span twice',
     inTransaction: false,
   },
   'audit/api-route-inventory.ts': {
@@ -249,7 +309,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     kind: 'email',
     calls: 'Resend: sends an email',
     repeatGuard:
-      'idempotency key: a key built from the delivery ledger key is sent as Idempotency-Key',
+      'idempotency key: a key built from the delivery ledger key is sent as Idempotency-Key; a send with no ledger key gets a fresh key and is not guarded',
     inTransaction: false,
   },
   'email/resend.provider.ts': {
@@ -263,6 +323,14 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     hits: { fetch: 1 },
     kind: 'partner read',
     calls: 'Bank of Thailand: reads exchange rates',
+    repeatGuard: 'read only: a repeat changes nothing',
+    inTransaction: false,
+  },
+  'golink/golink-preview.service.ts': {
+    hits: { sdkImport: 2 },
+    kind: 'partner read',
+    calls:
+      'A shop page: resolves the host and reads the page for a link preview',
     repeatGuard: 'read only: a repeat changes nothing',
     inTransaction: false,
   },
@@ -322,7 +390,23 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     kind: 'storage',
     calls: 'R2: puts, gets, lists and deletes objects',
     repeatGuard:
-      'the other system dedups: the same key is written or deleted again with the same result',
+      'the other system dedups: an upload at a key the caller chose overwrites the same object; an upload with a generated key makes a second object on a repeat',
+    inTransaction: false,
+  },
+  'notification/expo-push.adapter.ts': {
+    hits: { sdkImport: 1 },
+    kind: 'notification',
+    calls: 'Expo push service: sends push notifications to phones',
+    repeatGuard:
+      'claimed first: the dispatcher claims a delivery row with a unique key (event, channel, occurrence) before the send',
+    inTransaction: false,
+  },
+  'notification/web-push.adapter.ts': {
+    hits: { sdkImport: 1 },
+    kind: 'notification',
+    calls: 'Web push services: sends push notifications to browsers',
+    repeatGuard:
+      'claimed first: the dispatcher claims a delivery row with a unique key (event, channel, occurrence) before the send',
     inTransaction: false,
   },
   'ops-alert/external-heartbeat.service.ts': {
@@ -381,7 +465,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     calls:
       'Salt Edge: creates and deletes a customer, opens a connect session, reads data',
     repeatGuard:
-      'no key: a repeat creates a second customer or connect session',
+      'no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified',
     inTransaction: false,
   },
   'support-inbox/support-provider-client.ts': {
@@ -436,7 +520,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     inTransaction: false,
   },
   'withdraw/withdraw.service.ts': {
-    hits: { chain: 12, sdkImport: 1 },
+    hits: { chain: 10, sdkImport: 1 },
     kind: 'chain write',
     calls:
       'Celo: records the conversion ids of a withdrawal on a contract; reads ids and receipts',
@@ -482,7 +566,11 @@ export function renderOutboundCallsMarkdown(
     '## Calls made inside a database transaction',
     '',
     ...(inTransaction.length === 0
-      ? ['None. Every outbound call is made outside a transaction callback.']
+      ? [
+          'None. No outbound call is written inside a transaction callback. The',
+          'check reads the text of each callback; a call made by a method that',
+          'the transaction calls is not seen by it.',
+        ]
       : [...header, ...inTransaction.map(line)]),
     '',
     `## No key (${noKey.length})`,

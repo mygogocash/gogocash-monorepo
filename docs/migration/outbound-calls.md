@@ -15,9 +15,11 @@ moves no money.
 
 ## Calls made inside a database transaction
 
-None. Every outbound call is made outside a transaction callback.
+None. No outbound call is written inside a transaction callback. The
+check reads the text of each callback; a call made by a method that
+the transaction calls is not seen by it.
 
-## No key (8)
+## No key (10)
 
 A repeat of these has a real effect. None of them moves money. Each is a
 candidate for its own ticket; none is changed here.
@@ -26,9 +28,11 @@ candidate for its own ticket; none is changed here.
 | --- | --- | --- | --- |
 | `analytics/analytics-outbox-consumer.service.ts` | analytics | PostHog: sends one event from the outbox | no key: the row is leased before the send, but the event carries no id, so a crash after the send repeats one analytics event |
 | `analytics/destinations/ga4-measurement-protocol.ts` | analytics | Google Analytics 4: posts events | no key: a repeat counts a second analytics event |
+| `analytics/logging.ts` | analytics | PostHog: exports log lines | no key: a repeat exports a log line twice |
+| `analytics/tracing.ts` | analytics | PostHog: exports trace spans | no key: a repeat exports a span twice |
 | `customer-billing/stripe-customer-billing.provider.ts` | payment provider | Stripe: creates checkout and portal sessions; reads customers | no key: a repeat creates a second checkout or portal session; no money moves until the member pays |
 | `google-drive/google-drive.service.ts` | storage | Google Drive: uploads, shares, reads and deletes a file | no key: a repeated upload makes a second file |
-| `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat creates a second customer or connect session |
+| `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
 | `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message | no key: a LINE push carries a retry key, but a LINE reply and a Messenger send do not, so a repeat sends a second message |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |
 | `telegram-bot/telegram-bot.update.ts` | notification | Telegram: replies to bot commands | no key: a repeat sends a second reply |
@@ -39,39 +43,42 @@ candidate for its own ticket; none is changed here.
 | --- | --- |
 | chain write | 1 |
 | chain read | 2 |
-| partner read | 13 |
+| partner read | 14 |
 | partner write | 3 |
 | payment provider | 2 |
 | storage | 3 |
 | email | 1 |
-| notification | 3 |
-| analytics | 5 |
+| notification | 5 |
+| analytics | 7 |
 | sign-in provider | 3 |
 | tooling | 3 |
 | client only | 3 |
 
-## All files (42)
+## All files (47)
 
 | File | Kind | What it calls | What makes a repeat safe |
 | --- | --- | --- | --- |
 | `accesstrade/accesstrade-tracking-hop.ts` | partner read | Accesstrade: follows a tracking link one hop | read only: a repeat changes nothing |
-| `accesstrade/accesstrade.service.ts` | partner write | Accesstrade: creates a tracking link; reads reports | dedup on our side: the link row is looked up by member, offer, merchant and destination before the create |
+| `accesstrade/accesstrade.service.ts` | partner write | Accesstrade: creates a tracking link; reads reports | dedup on our side: the link row is looked up before the create, which guards one repeat after another; two calls at the same moment can both create a link at the partner |
 | `ads/rewarded-ads-ssv-verifier.ts` | partner read | Google AdMob: reads the public verifier keys | read only: a repeat changes nothing |
 | `analytics/analytics-outbox-consumer.service.ts` | analytics | PostHog: sends one event from the outbox | no key: the row is leased before the send, but the event carries no id, so a crash after the send repeats one analytics event |
-| `analytics/analytics.service.ts` | analytics | PostHog and GA4: capture and identify, direct or through the outbox | dedup on our side: money events go through the outbox with a unique insert id; other events have none |
+| `analytics/analytics.service.ts` | analytics | PostHog and GA4: capture and identify, direct or through the outbox | dedup on our side: money events are queued once in the outbox by a unique insert id (the send itself is the outbox consumer row); other events have no key |
 | `analytics/create-posthog-client.ts` | client only | Builds the PostHog client | read only: a repeat changes nothing |
 | `analytics/destinations/ga4-measurement-protocol.ts` | analytics | Google Analytics 4: posts events | no key: a repeat counts a second analytics event |
+| `analytics/logging.ts` | analytics | PostHog: exports log lines | no key: a repeat exports a log line twice |
 | `analytics/person-profile-sync.service.ts` | analytics | PostHog: sets person properties | the other system dedups: the same properties are set again |
 | `analytics/posthog-person-deletion.service.ts` | analytics | PostHog: asks for a person to be deleted, and reads the status | claimed first: the request row is leased before the call, and a repeated delete is the same delete |
+| `analytics/tracing.ts` | analytics | PostHog: exports trace spans | no key: a repeat exports a span twice |
 | `audit/api-route-inventory.ts` | tooling | Our own preview API: reads the route list | read only: a repeat changes nothing |
 | `auth/auth.service.ts` | sign-in provider | LINE and Firebase: verifies tokens, reads a profile, revokes sessions | the other system dedups: a repeated revoke only moves the revoke time forward; the rest are reads |
 | `auth/firebase-admin.provider.ts` | sign-in provider | Firebase: verifies an id token | read only: a repeat changes nothing |
 | `catalog/providers/stripe-commerce-payment.provider.ts` | payment provider | Stripe: creates a checkout session for an order | idempotency key: the order key is sent as the Stripe idempotency key |
 | `customer-billing/revenuecat-entitlement.provider.ts` | partner read | RevenueCat: reads a subscriber entitlement | read only: a repeat changes nothing |
 | `customer-billing/stripe-customer-billing.provider.ts` | payment provider | Stripe: creates checkout and portal sessions; reads customers | no key: a repeat creates a second checkout or portal session; no money moves until the member pays |
-| `email/email.service.ts` | email | Resend: sends an email | idempotency key: a key built from the delivery ledger key is sent as Idempotency-Key |
+| `email/email.service.ts` | email | Resend: sends an email | idempotency key: a key built from the delivery ledger key is sent as Idempotency-Key; a send with no ledger key gets a fresh key and is not guarded |
 | `email/resend.provider.ts` | client only | Builds the Resend client | read only: a repeat changes nothing |
 | `fx/bot-fx-rates.ts` | partner read | Bank of Thailand: reads exchange rates | read only: a repeat changes nothing |
+| `golink/golink-preview.service.ts` | partner read | A shop page: resolves the host and reads the page for a link preview | read only: a repeat changes nothing |
 | `google-drive/google-drive.service.ts` | storage | Google Drive: uploads, shares, reads and deletes a file | no key: a repeated upload makes a second file |
 | `impact/impact-tracking-hop.ts` | partner read | Impact: follows a tracking link one hop | read only: a repeat changes nothing |
 | `impact/impact.service.ts` | partner read | Impact: reads actions and contracts | read only: a repeat changes nothing |
@@ -79,7 +86,9 @@ candidate for its own ticket; none is changed here.
 | `involve/involve-tracking-hop.ts` | partner read | Involve: follows a tracking link one hop | read only: a repeat changes nothing |
 | `involve/involve.service.ts` | partner write | Involve: creates a tracking link; signs in; reads offers and conversions | claimed first: a reservation row is claimed before the link is created; the reads change nothing |
 | `media/cdn-cache-purge.service.ts` | tooling | Cloudflare: purges cached URLs | the other system dedups: purging a purged URL does nothing |
-| `media/r2-object-storage.service.ts` | storage | R2: puts, gets, lists and deletes objects | the other system dedups: the same key is written or deleted again with the same result |
+| `media/r2-object-storage.service.ts` | storage | R2: puts, gets, lists and deletes objects | the other system dedups: an upload at a key the caller chose overwrites the same object; an upload with a generated key makes a second object on a repeat |
+| `notification/expo-push.adapter.ts` | notification | Expo push service: sends push notifications to phones | claimed first: the dispatcher claims a delivery row with a unique key (event, channel, occurrence) before the send |
+| `notification/web-push.adapter.ts` | notification | Web push services: sends push notifications to browsers | claimed first: the dispatcher claims a delivery row with a unique key (event, channel, occurrence) before the send |
 | `ops-alert/external-heartbeat.service.ts` | tooling | Heartbeat monitor: one ping | the other system dedups: a repeated ping is one more check-in |
 | `optimise/optimise-tracking-hop.ts` | partner read | Optimise: follows a tracking link one hop | read only: a repeat changes nothing |
 | `optimise/optimise.service.ts` | partner read | Optimise: reads campaigns and a deep link | read only: a repeat changes nothing |
@@ -87,7 +96,7 @@ candidate for its own ticket; none is changed here.
 | `play-integrity/play-integrity-decoder.ts` | sign-in provider | Google Play Integrity: decodes a token | read only: a repeat changes nothing |
 | `quest-task-engine/quest-fx-rate.provider.ts` | partner read | Frankfurter: reads an exchange rate | read only: a repeat changes nothing |
 | `share/share-logo.ts` | partner read | An allowlisted host: reads a shop logo | read only: a repeat changes nothing |
-| `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat creates a second customer or connect session |
+| `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
 | `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message | no key: a LINE push carries a retry key, but a LINE reply and a Messenger send do not, so a repeat sends a second message |
 | `telegram-bot/telegram-auth.controller.ts` | client only | Serves a login page; the fetch is browser code inside it | read only: a repeat changes nothing |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |

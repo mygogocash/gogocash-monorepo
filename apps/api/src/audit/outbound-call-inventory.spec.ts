@@ -7,6 +7,7 @@ import {
   REPEAT_GUARD_OPENINGS,
   renderOutboundCallsMarkdown,
   scanOutboundCalls,
+  scanOutboundCallsInTransactions,
 } from './outbound-call-inventory';
 
 /**
@@ -22,24 +23,40 @@ import {
  * and the guard if the call is new), then run
  * `npm run audit:outbound-calls -w gogocash-api`.
  */
+/** Shown with every failure, so the fix is in the test output. */
+const HOW_TO_FIX =
+  'Update the row for this file in apps/api/src/audit/outbound-call-inventory.ts ' +
+  '(its hits, and what makes a repeat safe if the call is new), then run ' +
+  '`npm run audit:outbound-calls -w gogocash-api` and commit the document.';
+
 describe('outbound call inventory', () => {
   const found = scanOutboundCalls();
 
   it('every file that makes an outbound call has a row', () => {
-    expect(
-      Object.keys(found).filter((file) => !OUTBOUND_CALL_TABLE[file]),
-    ).toEqual([]);
+    expect({
+      howToFix: HOW_TO_FIX,
+      filesWithNoRow: Object.keys(found).filter(
+        (file) => !OUTBOUND_CALL_TABLE[file],
+      ),
+    }).toEqual({ howToFix: HOW_TO_FIX, filesWithNoRow: [] });
   });
 
   it('no row is left for a file that makes no outbound call any more', () => {
-    expect(
-      Object.keys(OUTBOUND_CALL_TABLE).filter((file) => !found[file]),
-    ).toEqual([]);
+    expect({
+      howToFix: HOW_TO_FIX,
+      rowsWithNoCall: Object.keys(OUTBOUND_CALL_TABLE).filter(
+        (file) => !found[file],
+      ),
+    }).toEqual({ howToFix: HOW_TO_FIX, rowsWithNoCall: [] });
   });
 
   it('each row counts the calls the file makes today', () => {
     for (const [file, row] of Object.entries(OUTBOUND_CALL_TABLE)) {
-      expect({ file, hits: found[file] }).toEqual({ file, hits: row.hits });
+      expect({ howToFix: HOW_TO_FIX, file, hits: found[file] }).toEqual({
+        howToFix: HOW_TO_FIX,
+        file,
+        hits: row.hits,
+      });
     }
   });
 
@@ -89,6 +106,22 @@ describe('outbound call inventory', () => {
     expect(readFileSync(OUTBOUND_CALLS_MARKDOWN_PATH, 'utf8')).toBe(
       renderOutboundCallsMarkdown(),
     );
+  });
+
+  // The column is not taken on trust: a call written inside a transaction
+  // callback must be marked, and a row may not claim it without one.
+  it('the in-transaction column matches what the code shows', () => {
+    const marked = Object.entries(OUTBOUND_CALL_TABLE)
+      .filter(([, row]) => row.inTransaction)
+      .map(([file]) => file)
+      .sort();
+    expect(marked).toEqual(scanOutboundCallsInTransactions().sort());
+  });
+
+  it('finds the push senders, which import their client at run time', () => {
+    expect(found['notification/expo-push.adapter.ts']).toBeDefined();
+    expect(found['notification/web-push.adapter.ts']).toBeDefined();
+    expect(found['golink/golink-preview.service.ts']).toBeDefined();
   });
 
   it('the document lists calls inside a transaction separately', () => {
