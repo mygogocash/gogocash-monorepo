@@ -74,6 +74,7 @@ export const PROFILE_INFO_GUIDE_COPY = {
   phoneChangeSame: "This is already your phone number. Enter a different one.",
   phoneChangeVerifyInstead: "Verify Phone",
   phoneChanged: "Your phone number is changed",
+  phoneChangeRefreshed: "Your account's phone number was changed since you signed in on this device. This page now shows the current one. Check it, then try again.",
   signInTitle: "Sign in with",
   signInLine: "Link your accounts to sign in with one tap",
   linked: "Linked",

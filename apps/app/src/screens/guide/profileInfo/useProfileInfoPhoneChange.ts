@@ -51,6 +51,9 @@ export function useProfileInfoPhoneChange(
         toast.show(tc(COPY.phoneChanged));
         playHaptic("saveLanded");
       },
+      onRefreshed() {
+        toast.show(tc(COPY.phoneChangeRefreshed));
+      },
       start: (sendSms) =>
         createPhoneChangeFlow({
           accountDataSource: env.accountDataSource,

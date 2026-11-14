@@ -35,12 +35,34 @@ const UNAVAILABLE = {
   status: 503,
   body: { message: "Service Unavailable", statusCode: 503 },
 };
+/** The account's profile when a test says nothing: it holds the number this device holds. */
+const profileWith = (phone: string): Reply => ({
+  status: 200,
+  body: { _id: "member-1", verified_phone_e164: phone },
+});
+/** The line the sheet shows once, and then closes, when the device's number was out of date. */
+const REFRESHED = {
+  backTo: null,
+  message:
+    "Your account's phone number was changed since you signed in on this device. This page now shows the current one. Check it, then try again.",
+  ok: false,
+  refreshed: true,
+};
+const TRY_AGAIN =
+  "We couldn't change your phone number right now. Please try again.";
 
 function fakeApi(routes: Record<string, Reply[]>) {
   const calls: Call[] = [];
+  /** The Authorization of each GET /user/profile; `calls` lists the proof and link requests only. */
+  const profileReads: Array<string | null> = [];
   const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url).pathname;
     const headers = (init?.headers ?? {}) as Record<string, string>;
+    if (path === "/user/profile") {
+      profileReads.push(headers.Authorization ?? null);
+      const { body, status } = routes[path]?.shift() ?? profileWith(CURRENT);
+      return { json: async () => body, ok: status < 300, status } as unknown as Response;
+    }
     calls.push({
       authorization: headers.Authorization ?? null,
       body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
@@ -54,7 +76,12 @@ function fakeApi(routes: Record<string, Reply[]>) {
       status: reply.status,
     } as unknown as Response;
   });
-  return { calls, fetchImpl: fetchImpl as unknown as typeof fetch };
+  return {
+    calls,
+    fetchImpl: fetchImpl as unknown as typeof fetch,
+    fetchSpy: fetchImpl,
+    profileReads,
+  };
 }
 
 function fakeStore(session: MobileSession | null) {
@@ -160,8 +187,11 @@ describe("change phone flow: step 1, a code to the current number (#3665)", () =
     expect(sendSms).toHaveBeenCalledWith(CURRENT);
   });
 
-  it("a value on this device that is not a phone number > offers Verify Phone instead and sends no code", async () => {
-    const { flow, sendSms } = makeFlow({ currentPhone: "12345", routes: {} });
+  it("a value on this device that is not a phone number, and none on the account either > offers Verify Phone instead and sends no code", async () => {
+    const { flow, sendSms } = makeFlow({
+      currentPhone: "12345",
+      routes: { "/user/profile": [{ status: 200, body: { _id: "member-1" } }] },
+    });
 
     await expect(flow.sendCurrentCode()).resolves.toEqual({
       backTo: null,
@@ -192,8 +222,8 @@ describe("change phone flow: step 1, a code to the current number (#3665)", () =
     });
   });
 
-  it("the account's verified number is not the one on this device > the support line, and that sign-in is not sent again", async () => {
-    const { api, confirmSms, flow } = makeFlow({
+  it("the server refuses the number although the account's number is the one on this device > the support line, the number is checked, and that sign-in is not sent again", async () => {
+    const { api, confirmSms, flow, state } = makeFlow({
       routes: {
         "/auth/reauth/phone": [
           { status: 400, body: { code: "CURRENT_PHONE_MISMATCH" } },
@@ -213,6 +243,9 @@ describe("change phone flow: step 1, a code to the current number (#3665)", () =
     });
     expect(confirmSms).toHaveBeenCalledTimes(1);
     expect(api.calls).toHaveLength(1);
+    // One read before the code, one after the refusal: the number was checked, and it had not changed.
+    expect(api.profileReads).toHaveLength(2);
+    expect(state.session).toEqual(SESSION);
   });
 
   it("a wrong code keeps the attempt, so the member can type it again", async () => {
@@ -338,6 +371,146 @@ describe("change phone flow: step 1, a code to the current number (#3665)", () =
       ok: false,
     });
   });
+});
+
+describe("change phone flow: the account's number is read before a code goes out (#3665)", () => {
+  const OTHER = "+66634129852";
+
+  it("the account's number is the one on this device, a national-form copy too > the read comes first, the code goes to it, and nothing is written", async () => {
+    const { api, flow, sendSms, state } = makeFlow({
+      currentPhone: "0812346789",
+      routes: { "/user/profile": [profileWith(CURRENT)] },
+    });
+
+    await expect(flow.sendCurrentCode()).resolves.toEqual({ ok: true });
+
+    expect(api.profileReads).toEqual(["Bearer backend-jwt"]);
+    expect(api.fetchSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      sendSms.mock.invocationCallOrder[0],
+    );
+    expect(sendSms).toHaveBeenCalledWith(CURRENT);
+    expect(state.session).toEqual(SESSION);
+  });
+
+  it.each<
+    [account: string, fields: Record<string, string>, taken: string | null]
+  >([
+    ["a different verified number", { verified_phone_e164: OTHER }, OTHER],
+    [
+      "a different verified number and a mobile that is the device's, the verified one wins",
+      { mobile: CURRENT, verified_phone_e164: OTHER },
+      OTHER,
+    ],
+    ["only a mobile, in its national form", { mobile: "0634129852" }, "0634129852"],
+    ["no number", {}, null],
+    ["the text undefined as its mobile", { mobile: "undefined" }, null],
+  ])(
+    "the account holds %s > no code is sent, the session takes it, and the flow says it refreshed",
+    async (_account, fields, taken) => {
+      const { api, flow, sendSms, state } = makeFlow({
+        routes: {
+          "/user/profile": [
+            { status: 200, body: { _id: "member-1", ...fields } },
+          ],
+        },
+      });
+
+      await expect(flow.sendCurrentCode()).resolves.toEqual(REFRESHED);
+
+      expect(sendSms).not.toHaveBeenCalled();
+      expect(state.session).toEqual({ ...SESSION, mobile: taken });
+      expect(api.calls).toEqual([]);
+    },
+  );
+
+  it.each<[why: string, reply: Reply, message: string]>([
+    ["the server is unavailable", UNAVAILABLE, TRY_AGAIN],
+    ["the answer names no account", { status: 200, body: {} }, TRY_AGAIN],
+    [
+      "the answer is for another account",
+      { status: 200, body: { _id: "member-2", verified_phone_e164: OTHER } },
+      "Your sign-in session expired. Sign in again, then change your phone number.",
+    ],
+  ])(
+    "the read fails because %s > no code is sent, nothing is written, the line shows, and the next tap reads again",
+    async (_why, reply, message) => {
+      const { flow, sendSms, state } = makeFlow({
+        routes: { "/user/profile": [reply] },
+      });
+
+      await expect(flow.sendCurrentCode()).resolves.toEqual({
+        backTo: null,
+        message,
+        ok: false,
+      });
+      expect(sendSms).not.toHaveBeenCalled();
+      expect(state.session).toEqual(SESSION);
+
+      await expect(flow.sendCurrentCode()).resolves.toEqual({ ok: true });
+      expect(sendSms).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("the session cannot take the account's number > no code is sent, and the flow does not claim a refresh", async () => {
+    const { flow, sendSms, store } = makeFlow({
+      routes: { "/user/profile": [profileWith(OTHER)] },
+    });
+    store.updateSessionIfAccessTokenMatches.mockResolvedValueOnce(false);
+
+    await expect(flow.sendCurrentCode()).resolves.toMatchObject({
+      message: TRY_AGAIN,
+      ok: false,
+    });
+    expect(sendSms).not.toHaveBeenCalled();
+  });
+
+  it("a code already sent to the old number > the refresh drops it, so that code cannot be confirmed afterwards", async () => {
+    const { confirmSms, flow } = makeFlow({
+      routes: { "/user/profile": [profileWith(CURRENT), profileWith(OTHER)] },
+    });
+    await flow.sendCurrentCode();
+    await expect(flow.sendCurrentCode()).resolves.toEqual(REFRESHED);
+    expect(flow.sentTo()).toBe("");
+
+    await expect(flow.confirmCurrentCode("123456")).resolves.toMatchObject({
+      message:
+        "That code is invalid or expired. Check the code or request a new one.",
+    });
+    expect(confirmSms).not.toHaveBeenCalled();
+  });
+
+  it.each<[code: string, changed: Reply, taken: string | null]>([
+    ["CURRENT_PHONE_MISMATCH", profileWith(OTHER), OTHER],
+    ["NO_CURRENT_PHONE", { status: 200, body: { _id: "member-1" } }, null],
+  ])(
+    "%s at the code step, the account's number changed in between > the session takes it, the proof is empty, and the flow says it refreshed",
+    async (code, changed, taken) => {
+      const { flow, sendSms, state } = makeFlow({
+        routes: {
+          "/auth/reauth/phone": [
+            { status: 201, body: { reauth_proof: "phone-proof-13" } },
+            { status: 400, body: { code } },
+          ],
+          // Unchanged before each code; changed when the second proof is refused.
+          "/user/profile": [profileWith(CURRENT), profileWith(CURRENT), changed],
+        },
+      });
+      await flow.sendCurrentCode();
+      await flow.confirmCurrentCode("123456"); // the proof is held now
+      await flow.sendCurrentCode();
+
+      await expect(flow.confirmCurrentCode("654321")).resolves.toEqual(
+        REFRESHED,
+      );
+
+      expect(state.session).toEqual({ ...SESSION, mobile: taken });
+      await expect(flow.sendNewCode("089 123 4567")).resolves.toMatchObject({
+        backTo: "current",
+        ok: false,
+      });
+      expect(sendSms).toHaveBeenCalledTimes(2);
+    },
+  );
 });
 
 describe("change phone flow: steps 2 and 3 (#3665)", () => {
@@ -519,6 +692,7 @@ describe("change phone flow: the account it started for (#3665)", () => {
     expect(sendSms).not.toHaveBeenCalled();
     expect(confirmSms).not.toHaveBeenCalled();
     expect(api.calls).toEqual([]);
+    expect(api.profileReads).toEqual([]);
   });
 
   it("the session changes after the code is sent > the code is not used and nothing reaches the server", async () => {
@@ -564,6 +738,7 @@ describe("change phone: never logs (#3665)", () => {
 
   it("PIN: the change-phone files hold no console call and no error or analytics report", () => {
     for (const file of [
+      "auth/phoneLink.ts",
       "screens/guide/profileInfo/phoneChangeFlow.ts",
       "screens/guide/profileInfo/useProfileInfoPhoneChange.ts",
       "screens/guide/profileInfo/ProfileInfoPhoneChangeSheet.tsx",
@@ -620,6 +795,11 @@ describe("change phone words (#3665)", () => {
         "Your phone number is changed",
         "เปลี่ยนหมายเลขโทรศัพท์แล้ว",
         "Đã đổi số điện thoại",
+      ],
+      [
+        "Your account's phone number was changed since you signed in on this device. This page now shows the current one. Check it, then try again.",
+        "หมายเลขโทรศัพท์ของบัญชีคุณมีการเปลี่ยนแปลงหลังจากที่คุณเข้าสู่ระบบบนอุปกรณ์นี้ หน้านี้แสดงหมายเลขปัจจุบันแล้ว โปรดตรวจสอบแล้วลองอีกครั้ง",
+        "Số điện thoại của tài khoản bạn đã thay đổi kể từ khi bạn đăng nhập trên thiết bị này. Trang này hiện hiển thị số hiện tại. Hãy kiểm tra rồi thử lại.",
       ],
       [
         "We couldn't change your phone number right now. Please try again.",
