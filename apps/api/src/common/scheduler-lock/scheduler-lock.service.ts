@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 
 import {
   Inject,
@@ -25,16 +26,28 @@ export type SchedulerLockOptions = {
 };
 
 /**
- * A lock for the scheduled jobs that a stale process cannot write through
- * (#6357). One record, one owner token per instance, and a counter that rises
- * by one each time a DIFFERENT owner takes the lock: the fencing token a
- * later write can be checked against.
+ * A lock for the scheduled jobs, with a fencing counter (#6357). One record,
+ * one owner token per instance, and a counter that rises by one each time a
+ * DIFFERENT owner takes the lock: the fencing token a later write can be
+ * checked against. A same owner taking it again, even after its own expiry,
+ * keeps the counter: nobody else wrote in between, or the token would differ.
  *
  * Every transition is a single compare-and-set on the record. Expiry is read
- * from the database clock (`$$NOW`), so two hosts with skewed clocks cannot
- * disagree on whether the lock is free. This slice stands alone: nothing in
- * the API starts it yet, and it reads `CRON_ENABLED` only to stay out of the
- * way of a process that does not run jobs.
+ * from the database clock (`$$NOW`) on every take, the first included, so two
+ * hosts with skewed clocks cannot disagree on whether the lock is free. The
+ * local deadline behind `isHeld()` runs on a monotonic clock, started before
+ * the request, so a holder stops believing before the server frees the lock.
+ *
+ * What this does NOT do: stop a paused holder from writing. `isHeld()` and
+ * `onLost` are advisory. A process that checks once and then stalls (a GC
+ * pause, a blocked event loop, a long job) can still write for as long as the
+ * stall lasts after another owner has taken over. Only a write that checks
+ * `fencingToken` against the record (#6358) closes that window; until then a
+ * stale process is stopped from STARTING work, not from finishing it.
+ *
+ * This slice stands alone: nothing in the API starts it yet, and it reads
+ * `CRON_ENABLED` only to stay out of the way of a process that does not run
+ * jobs. Register it in exactly one non-global module.
  */
 @Injectable()
 export class SchedulerLockService implements OnApplicationShutdown {
@@ -44,10 +57,10 @@ export class SchedulerLockService implements OnApplicationShutdown {
   private readonly ttlMs: number;
   private readonly heartbeatMs: number;
   private counter: number | null = null;
-  /** Local clock: a renew that failed to answer must not extend this. */
+  /** Monotonic ms (performance.now): a renew that failed to answer must not extend this. */
   private localExpiresAt = 0;
   private timer: NodeJS.Timeout | null = null;
-  private beating = false;
+  private inFlight: Promise<void> | null = null;
   private readonly lostListeners = new Set<() => void>();
 
   constructor(
@@ -68,7 +81,7 @@ export class SchedulerLockService implements OnApplicationShutdown {
   }
 
   isHeld(): boolean {
-    return this.counter !== null && Date.now() < this.localExpiresAt;
+    return this.counter !== null && performance.now() < this.localExpiresAt;
   }
 
   /** Called once each time a lock this process held is found lost. */
@@ -81,14 +94,12 @@ export class SchedulerLockService implements OnApplicationShutdown {
    * Take the lock when it is expired or already this owner's. A different
    * owner raises the counter by one; this owner taking it again does not.
    *
-   * Step 1 is one compare-and-set on the database clock. When the record does
-   * not exist yet, step 2 creates it: `_id` is the key, so two creators collide
-   * on the primary key and the loser gets E11000, which means "not taken". (A
-   * filter with `$expr` cannot be an upsert, hence two steps. The first expiry
-   * is stamped from this host's clock and the first beat replaces it.)
+   * Step 1 is one compare-and-set on the database clock. A filter with `$expr`
+   * cannot be an upsert, so when the record does not exist yet, step 2 creates
+   * it (see below).
    */
   async tryAcquire(): Promise<boolean> {
-    const askedAt = Date.now();
+    const askedAt = performance.now();
     const taken = await this.lockModel
       .findOneAndUpdate(
         {
@@ -98,34 +109,30 @@ export class SchedulerLockService implements OnApplicationShutdown {
             { $expr: { $lte: ['$expires_at', '$$NOW'] } },
           ],
         },
-        [
-          {
-            $set: {
-              counter: {
-                $cond: [
-                  { $eq: ['$owner_token', this.ownerToken] },
-                  '$counter',
-                  { $add: [{ $ifNull: ['$counter', 0] }, 1] },
-                ],
-              },
-              owner_token: this.ownerToken,
-              expires_at: { $add: ['$$NOW', this.ttlMs] },
-            },
-          },
-        ],
+        this.takePipeline(),
         { returnDocument: 'after', lean: true, updatePipeline: true },
       )
       .exec();
     if (taken) return this.holdsAs(taken, askedAt);
     if (await this.recordExists()) return false;
     try {
-      const created = await this.lockModel.create({
-        _id: this.lockKey,
-        owner_token: this.ownerToken,
-        counter: 1,
-        expires_at: new Date(askedAt + this.ttlMs),
-      });
-      return this.holdsAs(created, askedAt);
+      // The record is absent: create it with the same pipeline, so the first
+      // expiry is `$$NOW + ttl` too. The filter matches only a record with no
+      // owner, so an existing one cannot match; the upsert then tries to insert
+      // the same `_id` and the loser gets E11000, which means "not taken".
+      const created = await this.lockModel
+        .findOneAndUpdate(
+          { _id: this.lockKey, owner_token: { $exists: false } },
+          this.takePipeline(),
+          {
+            upsert: true,
+            returnDocument: 'after',
+            lean: true,
+            updatePipeline: true,
+          },
+        )
+        .exec();
+      return created ? this.holdsAs(created, askedAt) : false;
     } catch (error) {
       if ((error as { code?: number })?.code === 11000) return false;
       throw error;
@@ -138,7 +145,7 @@ export class SchedulerLockService implements OnApplicationShutdown {
    * the lock is lost and this says so at once.
    */
   async renew(): Promise<boolean> {
-    const askedAt = Date.now();
+    const askedAt = performance.now();
     const renewed = await this.lockModel
       .updateOne(
         { _id: this.lockKey, owner_token: this.ownerToken },
@@ -185,6 +192,9 @@ export class SchedulerLockService implements OnApplicationShutdown {
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    // A beat in flight may still take or renew the lock: let it land first, or
+    // the process would end up holding it with no heartbeat and no release.
+    await this.inFlight;
     if (this.counter === null) return;
     try {
       await this.release();
@@ -199,9 +209,15 @@ export class SchedulerLockService implements OnApplicationShutdown {
     await this.stop();
   }
 
-  private async beat(): Promise<void> {
-    if (this.beating) return;
-    this.beating = true;
+  private beat(): Promise<void> {
+    this.inFlight ??= this.runBeat().finally(() => {
+      this.inFlight = null;
+    });
+    return this.inFlight;
+  }
+
+  /** Never rejects: a failed beat is logged and the next one tries again. */
+  private async runBeat(): Promise<void> {
     try {
       if (this.counter === null) {
         await this.tryAcquire();
@@ -214,15 +230,33 @@ export class SchedulerLockService implements OnApplicationShutdown {
       }
     } catch (error) {
       this.logger.warn(`Scheduler lock beat failed: ${errorName(error)}`);
-    } finally {
-      this.beating = false;
     }
+  }
+
+  /** Same owner keeps the counter; a different owner raises it by one. */
+  private takePipeline() {
+    return [
+      {
+        $set: {
+          counter: {
+            $cond: [
+              { $eq: ['$owner_token', this.ownerToken] },
+              '$counter',
+              { $add: [{ $ifNull: ['$counter', 0] }, 1] },
+            ],
+          },
+          owner_token: this.ownerToken,
+          expires_at: { $add: ['$$NOW', this.ttlMs] },
+        },
+      },
+    ];
   }
 
   private async recordExists(): Promise<boolean> {
     return (await this.lockModel.exists({ _id: this.lockKey })) !== null;
   }
 
+  /** `askedAt` is performance.now() taken before the request was sent. */
   private holdsAs(record: SchedulerLock, askedAt: number): boolean {
     if (record.owner_token !== this.ownerToken) return false;
     this.counter = record.counter;
@@ -235,7 +269,13 @@ export class SchedulerLockService implements OnApplicationShutdown {
     this.counter = null;
     this.localExpiresAt = 0;
     this.logger.error('Scheduler lock lost: this process no longer holds it.');
-    for (const listener of this.lostListeners) listener();
+    for (const listener of this.lostListeners) {
+      try {
+        listener();
+      } catch (error) {
+        this.logger.error(`A lost-lock listener threw: ${errorName(error)}`);
+      }
+    }
   }
 }
 

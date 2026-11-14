@@ -51,6 +51,60 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
 
   const record = () => lockModel.findById(SCHEDULER_LOCK_KEY).lean();
 
+  /**
+   * A model whose calls can be made to fail ("the network is down") or to
+   * answer late (the write lands, the answer is held back). The service gets
+   * this; the other owner gets the real model.
+   */
+  type Fault = { mode: 'ok' | 'slow' | 'fail' };
+  const WRITES = ['findOneAndUpdate', 'updateOne', 'exists', 'create'];
+  function faultyModel(fault: Fault, slowMs = 150) {
+    return new Proxy(lockModel, {
+      get(target, prop) {
+        const value: unknown = Reflect.get(target, prop, target);
+        if (typeof value !== 'function') return value;
+        if (!WRITES.includes(String(prop))) return value.bind(target);
+        return (...args: unknown[]) => {
+          const run = async (): Promise<unknown> => {
+            if (fault.mode === 'fail') throw new Error('network down');
+            const pending = value.apply(target, args) as {
+              exec?: () => Promise<unknown>;
+            };
+            const answer = await (pending.exec ? pending.exec() : pending);
+            if (fault.mode === 'slow') {
+              await new Promise((resolve) => setTimeout(resolve, slowMs));
+            }
+            return answer;
+          };
+          return { exec: run, then: (a: never, b: never) => run().then(a, b) };
+        };
+      },
+    });
+  }
+  function faultyInstance(
+    fault: Fault,
+    options: { ttlMs: number; heartbeatMs: number },
+  ): SchedulerLockService {
+    const service = new SchedulerLockService(
+      faultyModel(fault) as unknown as mongoose.Model<SchedulerLock>,
+      options,
+    );
+    services.push(service);
+    return service;
+  }
+
+  /** B keeps asking until it gets the lock; returns when A last held it. */
+  async function takeOverWhenFree(
+    b: SchedulerLockService,
+    withinMs: number,
+  ): Promise<void> {
+    const started = Date.now();
+    while (!(await b.tryAcquire())) {
+      if (Date.now() - started > withinMs) throw new Error('never freed');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+
   /** The holder stopped renewing: its expiry has passed on the database clock. */
   const expireRecord = () =>
     lockModel.updateOne(
@@ -267,6 +321,113 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
     expect(a.isHeld()).toBe(false);
     expect(await b.tryAcquire()).toBe(true);
     expect(b.fencingToken).toBe(2);
+  });
+
+  it('a holder whose renewals fail with errors stops holding before another owner can take over, and says so once', async () => {
+    const fault: Fault = { mode: 'ok' };
+    const a = faultyInstance(fault, { ttlMs: 600, heartbeatMs: 100 });
+    const b = instance({ ttlMs: 600 });
+    const lost = jest.fn();
+    a.onLost(lost);
+    await a.start();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(a.isHeld()).toBe(true);
+
+    fault.mode = 'fail';
+    await takeOverWhenFree(b, 5_000);
+    // The instant B holds it, A must already have stopped believing it does.
+    expect(a.isHeld()).toBe(false);
+    expect(a.fencingToken).toBeNull();
+    expect(b.fencingToken).toBe(2);
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(a.isHeld()).toBe(false);
+  });
+
+  it('a holder whose renewals answer late is not believed past the server expiry', async () => {
+    const fault: Fault = { mode: 'slow' };
+    const a = faultyInstance(fault, { ttlMs: 600, heartbeatMs: 100 });
+    const b = instance({ ttlMs: 600 });
+    await a.start();
+    // Several renewals land on the server and are answered 150 ms later.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(a.isHeld()).toBe(true);
+
+    fault.mode = 'fail';
+    await takeOverWhenFree(b, 5_000);
+    expect(a.isHeld()).toBe(false);
+  });
+
+  it('measures the local deadline on a monotonic clock, so a wall-clock step back cannot extend it', async () => {
+    const a = instance({ ttlMs: 300 });
+    await a.tryAcquire();
+    const realNow = Date.now.bind(Date);
+    const stepped = jest
+      .spyOn(Date, 'now')
+      .mockImplementation(() => realNow() - 3_600_000);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(a.isHeld()).toBe(false);
+    } finally {
+      stepped.mockRestore();
+    }
+  });
+
+  it('stamps the first expiry from the database clock, not this host clock', async () => {
+    const a = instance();
+    const b = instance();
+    const realNow = Date.now.bind(Date);
+    // This host runs two minutes behind the database.
+    const behind = jest
+      .spyOn(Date, 'now')
+      .mockImplementation(() => realNow() - 120_000);
+    try {
+      expect(await a.tryAcquire()).toBe(true);
+    } finally {
+      behind.mockRestore();
+    }
+    const left = (await record())!.expires_at.getTime() - Date.now();
+    expect(left).toBeGreaterThan(TTL_MS - 5_000);
+    expect(await b.tryAcquire()).toBe(false);
+  });
+
+  it('stop while the first beat is in flight releases what that beat takes', async () => {
+    const a = instance({ heartbeatMs: 100 });
+    const b = instance();
+    const starting = a.start();
+    await a.stop();
+    await starting;
+    expect(a.isHeld()).toBe(false);
+    expect(await b.tryAcquire()).toBe(true);
+    expect(b.fencingToken).toBe(2);
+  });
+
+  it('one throwing onLost listener does not stop the others or make renew throw', async () => {
+    const a = instance();
+    const b = instance();
+    await a.tryAcquire();
+    const after = jest.fn();
+    a.onLost(() => {
+      throw new Error('listener bug');
+    });
+    a.onLost(after);
+    await expireRecord();
+    await b.tryAcquire();
+
+    await expect(a.renew()).resolves.toBe(false);
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not raise the counter when the same owner takes it again after its own expiry', async () => {
+    // Nobody else wrote in between: another owner would have replaced the
+    // token. So the fencing token is unchanged and still valid.
+    const a = instance();
+    await a.tryAcquire();
+    await expireRecord();
+    expect(await a.tryAcquire()).toBe(true);
+    expect(a.fencingToken).toBe(1);
+    expect((await record())!.counter).toBe(1);
   });
 
   it('a process with crons disabled never tries to take it', async () => {
