@@ -212,7 +212,7 @@ ask rows are not in this estimate.
 | `scripts/backup/local-restore-proof.sh` | keep-and-port | yes (write method) | Named by: another script, package script. |
 | `scripts/backup/mongo-r2-backup.sh` | keep-and-port | no | Named by: Dockerfile, another script, document. |
 | `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
-| `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: knowledge page, package script. |
+| `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: document, knowledge page, package script. |
 | `scripts/e2e-run-tests.sh` | keep-and-port | no | Named by: another script, document, list, package script, workflow. |
 | `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, knowledge page, package script. |
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs` | keep-and-port | yes (write method) | Named by: API source or test, list, package script. |
@@ -221,7 +221,7 @@ ask rows are not in this estimate.
 | `scripts/involve-partner-row-contamination-audit.test.mjs` | keep-and-port | no | A test: it follows involve-partner-row-contamination-audit.cjs. |
 | `scripts/mongo-compare.mjs` | ask | no | Nothing in the repo names it, and its name does not say. |
 | `scripts/mongo-compare.test.mjs` | ask | no | A test: it follows mongo-compare.mjs. |
-| `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: package script, skill. |
+| `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: document, package script, skill. |
 | `scripts/mongo-test-replset.test.mjs` | keep-and-port | no | A test: it follows mongo-test-replset.mjs. |
 | `scripts/ops/tiktok-shop-1525-audit.mjs` | keep-and-port | yes (runs a script that writes) | Named by: another script, package script. |
 | `scripts/ops/tiktok-shop-1525-remediate.mjs` | keep-and-port | yes (writes through an API) | Named by: another script, package script. |

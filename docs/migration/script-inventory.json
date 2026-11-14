@@ -2114,11 +2114,12 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
+        "document",
         "knowledge page",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: knowledge page, package script."
+      "reason": "Named by: document, knowledge page, package script."
     },
     {
       "file": "scripts/e2e-run-tests.sh",
@@ -2216,11 +2217,12 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
+        "document",
         "package script",
         "skill"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script, skill."
+      "reason": "Named by: document, package script, skill."
     },
     {
       "file": "scripts/mongo-test-replset.test.mjs",

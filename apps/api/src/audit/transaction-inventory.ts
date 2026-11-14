@@ -116,7 +116,7 @@ const TRANSACTION_SITE_DEFINITIONS: TransactionInventory['definitions'] = {
   'wrapper-caller':
     'A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper, or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee.',
   unresolved:
-    "A site where no model and no raw collection is visible in the transaction's callback, nor, one step on, in a method or function of the same file that the callback hands the session to. `sessionPassedTo` says where the session goes.",
+    "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself.",
 };
 
 /** Names that open a transaction when called. */
@@ -371,6 +371,27 @@ function parameterNameLists(node: TsNode): string[][] {
   });
 }
 
+/**
+ * Parameters that are a store, not a carrier of hooks: named as a model or a
+ * repository, or typed as one. `walletModel.updateOne(..., { session })` is a
+ * write, not the caller's work.
+ */
+function storeParameters(node: TsNode): Set<string> {
+  const parameters = Array.isArray(node.parameters) ? node.parameters : [];
+  const stores = new Set<string>();
+  for (const p of parameters.filter(isNode)) {
+    const name = textOf(p.name);
+    const type = isNode(p.type) ? p.type.getText() : '';
+    if (
+      /(Model|Repository|Repo)$/.test(name) ||
+      /^(Model|Collection)\b|Repository\b/.test(type)
+    ) {
+      stores.add(name);
+    }
+  }
+  return stores;
+}
+
 function parameterNames(node: TsNode): string[] {
   return parameterNameLists(node).flat();
 }
@@ -398,6 +419,7 @@ function callsOwnParameterWithin(
 ): false | 'direct' | Map<string, Set<string>> {
   const names = new Set(parameterNames(fn));
   if (names.size === 0) return false;
+  const stores = storeParameters(fn);
   let found: false | 'direct' | Map<string, Set<string>> = false;
   const args = Array.isArray(call.arguments) ? call.arguments : [];
   for (const arg of args) {
@@ -422,6 +444,7 @@ function callsOwnParameterWithin(
         isNode(callee.expression) &&
         callee.expression.kind === scan.kinds.Identifier &&
         names.has(textOf(callee.expression)) &&
+        !stores.has(textOf(callee.expression)) &&
         (Array.isArray(n.arguments) ? n.arguments : []).some(
           (a) => isNode(a) && mentionsSession(scan, a, new Set(['session'])),
         )
@@ -566,34 +589,94 @@ function describeWork(
   const direct = (Array.isArray(call.arguments) ? call.arguments : []).filter(
     isNode,
   );
-  // Hooks arrive as the function-valued members of an object argument:
-  // `{ beforeWrite: async (session) => ... }`. They are the work too.
-  const hooks = direct
-    .filter((arg) => arg.kind === k.ObjectLiteralExpression)
-    .flatMap((arg) => (Array.isArray(arg.properties) ? arg.properties : []))
-    .filter(isNode)
-    .map((property) =>
-      property.kind === k.MethodDeclaration
-        ? property
-        : isNode(property.initializer)
-          ? property.initializer
-          : null,
-    )
-    .filter((fn): fn is TsNode => fn !== null && isFunctionLike(scan, fn));
-  const args = [...direct, ...hooks];
+  // `fence(id, quest)(persist)`: the work is handed to what this call
+  // returns, so the arguments of the call around it are the work too.
+  const outer = call.parent;
+  if (
+    outer?.kind === k.CallExpression &&
+    outer.expression === call &&
+    Array.isArray(outer.arguments)
+  ) {
+    direct.push(...outer.arguments.filter(isNode));
+  }
+  // `const fence = cond ? makeFence(...) : other; ... fence(persist)`: the
+  // work is handed to the variable later, in the same function.
+  direct.push(...argumentsGivenToVariableOf(scan, call));
 
-  for (const arg of args) {
-    if (arg.kind === k.Identifier) {
-      // The work is a function passed by name: its body is somewhere else.
-      passedTo.add(textOf(arg));
+  /**
+   * The functions an expression stands for: itself, either arm of
+   * `a ? f : g`, or a function of this file passed by name.
+   */
+  const functionsOf = (node: TsNode): TsNode[] => {
+    const value = unwrap(scan, node);
+    if (isFunctionLike(scan, value)) return [value];
+    if (value.kind === k.ConditionalExpression) {
+      return [value.whenTrue, value.whenFalse]
+        .filter(isNode)
+        .flatMap(functionsOf);
+    }
+    const name =
+      value.kind === k.Identifier
+        ? textOf(value)
+        : value.kind === k.PropertyAccessExpression &&
+            isNode(value.expression) &&
+            value.expression.kind === k.ThisKeyword
+          ? textOf(value.name)
+          : '';
+    return (name && localFunctions.get(name)) || [];
+  };
+
+  const work: TsNode[] = [];
+  for (const arg of direct) {
+    if (arg.kind === k.ObjectLiteralExpression) {
+      // Hooks arrive as the members of an object argument:
+      // `{ beforeWrite: async (session) => ... }`. They are the work too.
+      for (const property of (Array.isArray(arg.properties)
+        ? arg.properties
+        : []
+      ).filter(isNode)) {
+        if (property.kind === k.MethodDeclaration) work.push(property);
+        else if (
+          property.kind === k.ShorthandPropertyAssignment &&
+          isNode(property.name)
+        ) {
+          work.push(...functionsOf(property.name));
+        } else if (isNode(property.initializer)) {
+          work.push(...functionsOf(property.initializer));
+        }
+      }
       continue;
     }
-    if (!isFunctionLike(scan, arg)) continue;
-    const sessionNames = new Set(['session', ...parameterNames(arg)]);
-    walk(scan, arg, (n) => {
+    const found = functionsOf(arg);
+    work.push(...found);
+    if (found.length > 0 && !isFunctionLike(scan, unwrap(scan, arg))) {
+      // Work passed by name: say which function of this file it is.
+      passedTo.add(arg.getText().replace(/\s+/g, '').slice(0, 80));
+    } else if (found.length === 0 && arg.kind === k.Identifier) {
+      // A name that is no function of this file. It is the caller's work
+      // only when a function around this call takes it as a function.
+      if (takenAsFunctionParameter(scan, call, textOf(arg))) {
+        passedTo.add(`${textOf(arg)} (work passed in)`);
+      }
+    }
+  }
+
+  for (const fn of new Set(work)) {
+    // Only a parameter that is named as a session is one: `(state, session)`,
+    // `(tx)`. A callback's other parameters are data.
+    const sessionNames = new Set([
+      'session',
+      ...parameterNames(fn).filter((name) => /session|^tx$|^trx$/i.test(name)),
+    ]);
+    let usesSession = false;
+    const calls: string[] = [];
+    walk(scan, fn, (n) => {
       if (n.kind === k.Identifier || n.kind === k.PropertyAccessExpression) {
         const name = n.kind === k.Identifier ? textOf(n) : textOf(n.name);
         if (name.endsWith('Model')) models.add(name);
+        if (n.kind === k.Identifier && sessionNames.has(name)) {
+          usesSession = true;
+        }
       }
       if (n.kind !== k.CallExpression && n.kind !== k.NewExpression) return;
       const store = storeCalled(scan, n);
@@ -612,17 +695,45 @@ function describeWork(
         collections.add(literal ? textOf(first) : '(dynamic)');
         return;
       }
-      if (!callArgs.some((a) => mentionsSession(scan, a, sessionNames))) return;
-      const callee = isNode(n.expression) ? n.expression.getText() : '';
-      // A call on a model is a collection use, already recorded above.
-      if (/Model\b/.test(callee) || callee === 'session' || !callee) return;
-      // A store call already counted is not a hand-off.
-      if (store) return;
-      passedTo.add(callee.replace(/\s+/g, '').slice(0, 80));
+      const callee = isNode(n.expression)
+        ? n.expression.getText().replace(/\s+/g, '').slice(0, 80)
+        : '';
+      // A call on a model is a collection use, already recorded above. A
+      // built-in (`Boolean(session)`, `Promise.all`) is not a destination.
+      if (
+        /Model\b/.test(callee) ||
+        callee === 'session' ||
+        !callee ||
+        store ||
+        BUILT_INS.has(callee.split('.')[0]) ||
+        // `query.session(session)` binds a query, and a call chained on
+        // `.collection(...)` is that collection's use: neither is a hand-on.
+        callee.endsWith('.session') ||
+        /\.collection[<(]/.test(callee)
+      ) {
+        return;
+      }
+      if (callArgs.some((a) => mentionsSession(scan, a, sessionNames))) {
+        passedTo.add(callee);
+      } else if (
+        /^this\.\w+\.\w+$/.test(callee) ||
+        localFunctions.has(callee)
+      ) {
+        // A call on another service, or to a function of this file, made
+        // inside the work without the session.
+        calls.push(callee);
+      }
     });
+    if (!usesSession) {
+      // Work that never touches the session still runs inside the
+      // transaction. Say what it calls, so a reader can follow it.
+      for (const callee of calls) passedTo.add(`${callee} (no session)`);
+    }
   }
   for (const callee of passedTo) {
-    const local = /^(?:this\.)?([A-Za-z_$][\w$]*)$/.exec(callee)?.[1];
+    const local = /^(?:this\.)?([A-Za-z_$][\w$]*)(?: \(no session\))?$/.exec(
+      callee,
+    )?.[1];
     for (const fn of (local && localFunctions.get(local)) || []) {
       storesIn(scan, fn, models, collections);
     }
@@ -637,6 +748,70 @@ function describeWork(
     collections: [...collections].sort(),
     sessionPassedTo: [...passedTo].sort(),
   };
+}
+
+const BUILT_INS = new Set([
+  'Array',
+  'Boolean',
+  'Date',
+  'JSON',
+  'Number',
+  'Object',
+  'Promise',
+  'String',
+]);
+
+/**
+ * When a call is the value a variable is declared with (directly, or as an
+ * arm of `a ? x : y`), the arguments later given to that variable in the same
+ * function: `const fence = makeFence(); await fence(persist);` gives `persist`.
+ */
+function argumentsGivenToVariableOf(scan: Scan, call: TsNode): TsNode[] {
+  const k = scan.kinds;
+  let cur: TsNode | undefined = call.parent;
+  while (
+    cur &&
+    (cur.kind === k.ConditionalExpression ||
+      cur.kind === k.ParenthesizedExpression ||
+      cur.kind === k.AwaitExpression)
+  ) {
+    cur = cur.parent;
+  }
+  if (cur?.kind !== k.VariableDeclaration) return [];
+  const name = textOf(cur.name);
+  let scope: TsNode | undefined = cur.parent;
+  while (scope && !isFunctionLike(scan, scope)) scope = scope.parent;
+  if (!name || !scope) return [];
+  const given: TsNode[] = [];
+  walk(scan, scope, (n) => {
+    if (
+      n.kind === k.CallExpression &&
+      isNode(n.expression) &&
+      n.expression.kind === k.Identifier &&
+      textOf(n.expression) === name &&
+      Array.isArray(n.arguments)
+    ) {
+      given.push(...n.arguments.filter(isNode));
+    }
+  });
+  return given;
+}
+
+/** True when a function around a node takes `name` as a parameter typed as a function. */
+function takenAsFunctionParameter(
+  scan: Scan,
+  node: TsNode,
+  name: string,
+): boolean {
+  for (let cur = node.parent; cur; cur = cur.parent) {
+    if (
+      isFunctionLike(scan, cur) &&
+      functionTypedParameters(scan, cur).has(name)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 type ParsedFile = {
@@ -1049,8 +1224,14 @@ export function scanTransactionSites(
       // Work that takes a `session`, handed to something this scan cannot
       // name as a wrapper (a fence passed in as `input.commitFence`): the
       // work still runs in a transaction, so the call is listed.
+      // `this.fence(id)(work)`: the inner call is the row, and it reads the
+      // work from the outer call. A second row here would count it twice.
+      const innerIsWrapper =
+        isNode(node.expression) &&
+        node.expression.kind === scan.kinds.CallExpression &&
+        !!wrapperCalled(file, node.expression);
       const handedOn =
-        !opener && !wrapper && passesSessionWork(scan, node)
+        !opener && !wrapper && !innerIsWrapper && passesSessionWork(scan, node)
           ? `(session work) ${(isNode(node.expression) ? node.expression.getText() : '').replace(/\s+/g, ' ').slice(0, 60)}`
           : null;
       const via = opener ?? wrapper ?? handedOn;

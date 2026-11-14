@@ -334,6 +334,52 @@ describe('transaction inventory', () => {
       expect(scanCallers()).toEqual(['a/property.ts run']);
     });
 
+    // Cross-review round 2, L6: one call, one row.
+    it('counts a returned fence called with inline work once', () => {
+      write(
+        'a/returned.ts',
+        `export class Maker {
+           make(conn) {
+             return async (work) => {
+               const session = await conn.startSession();
+               return session.withTransaction(() => work(session));
+             };
+           }
+           go(conn) { return this.make(conn)(async (session) => this.rowModel.find().session(session)); }
+         }`,
+      );
+      const sites = scanTransactionSites(dir).sites.filter(
+        (s) => s.file === 'a/returned.ts' && s.kind === 'wrapper-caller',
+      );
+      expect(sites.map((s) => s.via)).toEqual(['make']);
+      expect(sites[0].models).toEqual(['rowModel']);
+    });
+
+    // Cross-review round 2, L7: a store handed in as a parameter is not a hook.
+    it('does not take a model or repository parameter as a hook', () => {
+      write(
+        'a/store-parameter.ts',
+        `export async function bump(conn, walletModel, id) {
+           const session = await conn.startSession();
+           return session.withTransaction(() => walletModel.updateOne({ id }, {}, { session }));
+         }
+         export async function bumpTyped(conn, wallets: WalletRepository, id) {
+           const session = await conn.startSession();
+           return session.withTransaction(() => wallets.save(id, session));
+         }
+         export const caller = (conn, m) => bump(conn, m, 1);`,
+      );
+      const inventory = scanTransactionSites(dir);
+      expect(
+        inventory.wrappers.filter((w) => w.file === 'a/store-parameter.ts'),
+      ).toEqual([]);
+      expect(
+        inventory.sites
+          .filter((s) => s.file === 'a/store-parameter.ts')
+          .map((s) => `${s.kind} ${s.enclosing}`),
+      ).toEqual(['opening bump', 'opening bumpTyped']);
+    });
+
     it('finds a wrapper called through call, and a transaction opened by element access', () => {
       write(
         'a/forms.ts',
@@ -381,6 +427,52 @@ describe('transaction inventory', () => {
     for (const key of ['opening', 'wrapper', 'wrapper-caller', 'unresolved']) {
       expect(definitions[key as keyof typeof definitions]).toMatch(/\S/);
     }
+  });
+
+  // Cross-review round 2: the column listed plain data (`id`, `quest`,
+  // `payload`) as destinations, treated every callback parameter as the
+  // session, and did not read a hook that was not written inline.
+  it('names only real destinations for the session', () => {
+    const data = ['id', 'quest', 'payload', 'dto', 'body', 'userId', 'input'];
+    const listed = inventory.sites.flatMap((s) => s.sessionPassedTo);
+    for (const name of [...data, 'Boolean', 'String', 'Date']) {
+      expect(listed).not.toContain(name);
+    }
+    expect(
+      listed.filter((d) => /^Promise\.|\.session$|\.collection[<(]/.test(d)),
+    ).toEqual([]);
+  });
+
+  it('reads a hook that is one arm of a conditional, and what it calls', () => {
+    const adjust = inventory.sites.find(
+      (s) => s.enclosing === 'WalletsService.adjust',
+    );
+    expect(adjust?.unresolved).toBe(false);
+    expect(adjust?.sessionPassedTo).toContain(
+      'this.withdrawService.checkWithdraw (no session)',
+    );
+  });
+
+  it('reads work passed to a fence, called at once or kept in a variable', () => {
+    for (const enclosing of [
+      'PointService.updateQuestRewards',
+      'PointService.createQuest',
+    ]) {
+      const site = inventory.sites.find((s) => s.enclosing === enclosing);
+      expect({ enclosing, unresolved: site?.unresolved }).toEqual({
+        enclosing,
+        unresolved: false,
+      });
+      expect(site?.models).toContain('questModel');
+    }
+  });
+
+  it('names the hook that runs in a forwarded transaction', () => {
+    expect(
+      inventory.sites.find(
+        (s) => s.enclosing === 'AdminService.releaseQuarantinedConversion',
+      )?.sessionPassedTo,
+    ).toEqual(['this.adminActivity.appendRequired']);
   });
 
   it('every unresolved site names where the session goes', () => {

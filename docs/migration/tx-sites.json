@@ -3,13 +3,13 @@
     "opening": "A call that opens a transaction itself, outside a wrapper: `.withTransaction(`, `.transaction(` on a store, or `runInTransaction(`.",
     "wrapper": "A call inside a function that runs the work of its callers in a transaction. The function contains an opening call, or a call to another wrapper, and inside it the caller's work is run: one of its own parameters is called, a member of a parameter is called with the session (a hook such as `input.beforeWrite(session)`), or a parameter is handed on (a function, or the object that carries the hooks). The function can be a method, a function, a `const` arrow, an arrow on an object property, or an arrow that a method returns.",
     "wrapper-caller": "A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper, or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee.",
-    "unresolved": "A site where no model and no raw collection is visible in the transaction's callback, nor, one step on, in a method or function of the same file that the callback hands the session to. `sessionPassedTo` says where the session goes."
+    "unresolved": "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself."
   },
   "counts": {
     "opening": 54,
     "wrapper": 40,
     "wrapper-caller": 93,
-    "unresolved": 44
+    "unresolved": 41
   },
   "wrappers": [
     {
@@ -219,7 +219,6 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "body",
         "this.adminActivity.appendRequired"
       ],
       "unresolved": true
@@ -233,8 +232,6 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "body",
-        "id",
         "this.adminActivity.appendRequired"
       ],
       "unresolved": true
@@ -248,7 +245,6 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "id",
         "this.adminActivity.appendRequired"
       ],
       "unresolved": true
@@ -318,7 +314,6 @@
         "(dynamic)"
       ],
       "sessionPassedTo": [
-        "this.connection.collection<{_id:string;sequence:number}>(ADMIN_SECURITY_LOCK_COL",
         "work"
       ],
       "unresolved": false
@@ -378,11 +373,19 @@
       "via": "withPolicyCategoryAssignment",
       "ordinal": 1,
       "models": [
+        "brandTermsVersionModel",
         "offerModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "save"
+        "save",
+        "this.adminActivity.appendRequired",
+        "this.offerProgrammeBefore",
+        "this.policyMediaCleanup.journalLegacyReplacements",
+        "this.policyMediaRegistry.touchAttachInSession",
+        "this.recordOfferProgrammeActivity",
+        "this.recordOfferTermsVersion",
+        "writePartnerCurrencyAccept"
       ],
       "unresolved": false
     },
@@ -412,7 +415,6 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "Object.assign",
         "this.categoryIntegrity.reserveLegacyCategoryRenameInSession",
         "this.policyMediaCleanup.journalLegacyReplacements"
       ],
@@ -427,7 +429,6 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "conversionId",
         "this.adminActivity.appendRequired"
       ],
       "unresolved": true
@@ -441,7 +442,6 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "payload",
         "this.adminActivity.appendRequired"
       ],
       "unresolved": true
@@ -495,7 +495,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "work"
+        "work (work passed in)"
       ],
       "unresolved": true
     },
@@ -721,8 +721,8 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "claimAttachState",
-        "hashState",
+        "claimAttachState (no session)",
+        "hashState (no session)",
         "this.adminActivity.appendRequired"
       ],
       "unresolved": true
@@ -890,7 +890,7 @@
       "collections": [],
       "sessionPassedTo": [
         "assertRewardKeyOpen",
-        "grantedActivity",
+        "grantedActivity (no session)",
         "this.conversionHoldsKey"
       ],
       "unresolved": false
@@ -957,7 +957,7 @@
       "collections": [],
       "sessionPassedTo": [
         "assertRewardKeyNotReleased",
-        "paidActivity",
+        "paidActivity (no session)",
         "this.markPaid",
         "this.refuseConversionKey"
       ],
@@ -1079,8 +1079,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "ids",
-        "this.clearedActivity"
+        "(the wrapper's own work)"
       ],
       "unresolved": true
     },
@@ -1203,8 +1202,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "deps",
-        "input"
+        "(the wrapper's own work)"
       ],
       "unresolved": true
     },
@@ -1230,12 +1228,21 @@
       "enclosing": "WalletsService.adjust",
       "via": "commitWalletAdjustment",
       "ordinal": 1,
-      "models": [],
+      "models": [
+        "conversionModel",
+        "missionOrderModel",
+        "offerModel",
+        "rewardKeyRefusalModel",
+        "rewardKeyReleaseModel",
+        "walletAdjustmentModel"
+      ],
       "collections": [],
       "sessionPassedTo": [
-        "(the wrapper's own work)"
+        "assertCompensationAllowed",
+        "assertRewardKeyOpen",
+        "this.withdrawService.checkWithdraw (no session)"
       ],
-      "unresolved": true
+      "unresolved": false
     },
     {
       "kind": "opening",
@@ -1339,7 +1346,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "work"
+        "work (work passed in)"
       ],
       "unresolved": true
     },
@@ -1352,7 +1359,6 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "port",
         "port.ensureActiveBrand",
         "port.linkOffer",
         "port.listActiveBrandIntegrations",
@@ -1370,7 +1376,6 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "port",
         "port.loadTopBrandConfig",
         "port.saveTopBrandConfig"
       ],
@@ -1684,8 +1689,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "conversion",
-        "trustedSource"
+        "(the wrapper's own work)"
       ],
       "unresolved": true
     },
@@ -1698,9 +1702,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "conversion",
-        "trail",
-        "trustedSource"
+        "(the wrapper's own work)"
       ],
       "unresolved": true
     },
@@ -1713,10 +1715,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "lifecycleOptions",
-        "partner",
-        "receipt",
-        "receipted"
+        "(the wrapper's own work)"
       ],
       "unresolved": true
     },
@@ -1729,8 +1728,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "guarded",
-        "writeReceipt"
+        "(the wrapper's own work)"
       ],
       "unresolved": true
     },
@@ -1743,10 +1741,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "conversion",
-        "lifecycleOptions",
-        "partner",
-        "writeReceipt"
+        "(the wrapper's own work)"
       ],
       "unresolved": true
     },
@@ -1759,8 +1754,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "lifecycleOptions",
-        "priced"
+        "(the wrapper's own work)"
       ],
       "unresolved": true
     },
@@ -1773,7 +1767,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "releasedPayload"
+        "(the wrapper's own work)"
       ],
       "unresolved": true
     },
@@ -1786,8 +1780,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "attach.audit",
-        "attachedPayload"
+        "attach.audit"
       ],
       "unresolved": true
     },
@@ -1992,7 +1985,10 @@
         "offerModel"
       ],
       "collections": [],
-      "sessionPassedTo": [],
+      "sessionPassedTo": [
+        "this.categoryIntegrity.policyCategoryAssignmentInSession",
+        "this.policyMediaRegistry.touchAttachInSession"
+      ],
       "unresolved": false
     },
     {
@@ -2081,9 +2077,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "Boolean",
-        "commit",
-        "questId"
+        "commit"
       ],
       "unresolved": true
     },
@@ -2094,13 +2088,17 @@
       "via": "withTaskConfigEditFence",
       "ordinal": 1,
       "models": [
+        "membershipTierModel",
+        "offerModel",
         "questModel",
         "rewardModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "id",
-        "persist"
+        "persist",
+        "this.adminActivity.appendRequired",
+        "this.assertActiveMembershipAudienceTiers",
+        "this.mirrorActiveQuestExtraPoints"
       ],
       "unresolved": false
     },
@@ -2110,13 +2108,20 @@
       "enclosing": "PointService.updateQuestRewards",
       "via": "taskV2EconomicCommitFence",
       "ordinal": 1,
-      "models": [],
+      "models": [
+        "membershipTierModel",
+        "offerModel",
+        "questModel",
+        "rewardModel"
+      ],
       "collections": [],
       "sessionPassedTo": [
-        "id",
-        "quest"
+        "persist",
+        "this.adminActivity.appendRequired",
+        "this.assertActiveMembershipAudienceTiers",
+        "this.mirrorActiveQuestExtraPoints"
       ],
-      "unresolved": true
+      "unresolved": false
     },
     {
       "kind": "wrapper-caller",
@@ -2124,12 +2129,20 @@
       "enclosing": "PointService.createQuest",
       "via": "taskV2EconomicCommitFence",
       "ordinal": 1,
-      "models": [],
+      "models": [
+        "membershipTierModel",
+        "offerModel",
+        "questModel",
+        "rewardModel"
+      ],
       "collections": [],
       "sessionPassedTo": [
-        "existingQuestRecord"
+        "persist",
+        "this.adminActivity.appendRequired",
+        "this.assertActiveMembershipAudienceTiers",
+        "this.mirrorActiveQuestExtraPoints"
       ],
-      "unresolved": true
+      "unresolved": false
     },
     {
       "kind": "wrapper-caller",
@@ -2222,7 +2235,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "writer"
+        "writer (work passed in)"
       ],
       "unresolved": true
     },
@@ -2267,7 +2280,6 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "sourceQuery.session",
         "this.fenceReady",
         "writer"
       ],
@@ -2285,10 +2297,6 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "categoryIdValue",
-        "dto",
-        "mongoEq",
-        "this.categoryContentAssets",
         "this.journalAssets"
       ],
       "unresolved": false
@@ -2306,10 +2314,6 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "categoryIdValue",
-        "dto",
-        "mongoEq",
-        "normalizeCategoryIdentity",
         "this.referenceCounts"
       ],
       "unresolved": false
@@ -2328,13 +2332,6 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "Date",
-        "String",
-        "categoryIdValue",
-        "dto",
-        "mongoEq",
-        "normalizeCategoryIdentity",
-        "this.categoryAssets",
         "this.journalAssets",
         "this.referenceCounts"
       ],
@@ -2520,9 +2517,7 @@
         "writeCommandModel"
       ],
       "collections": [],
-      "sessionPassedTo": [
-        "Boolean"
-      ],
+      "sessionPassedTo": [],
       "unresolved": false
     },
     {
@@ -2550,9 +2545,7 @@
         "lifecycleCommandModel"
       ],
       "collections": [],
-      "sessionPassedTo": [
-        "Boolean"
-      ],
+      "sessionPassedTo": [],
       "unresolved": false
     },
     {
@@ -2661,9 +2654,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "attemptToken",
-        "input",
-        "planned"
+        "(the wrapper's own work)"
       ],
       "unresolved": true
     },
@@ -2871,7 +2862,6 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "Promise.all",
         "operation",
         "this.revisionFence.touchSourceConfigFenceInSession"
       ],
@@ -2946,11 +2936,7 @@
         "withdrawModel"
       ],
       "collections": [],
-      "sessionPassedTo": [
-        "authenticatedUserId",
-        "ethers.getAddress",
-        "ethers.isAddress"
-      ],
+      "sessionPassedTo": [],
       "unresolved": false
     },
     {
@@ -2963,9 +2949,7 @@
         "withdrawModel"
       ],
       "collections": [],
-      "sessionPassedTo": [
-        "userId"
-      ],
+      "sessionPassedTo": [],
       "unresolved": false
     },
     {
@@ -2980,7 +2964,6 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "id",
         "this.createGatedMyCashbackCompanion"
       ],
       "unresolved": false
@@ -3013,8 +2996,7 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.resolveGoGoPassWithdrawalBenefit",
-        "userId"
+        "this.resolveGoGoPassWithdrawalBenefit"
       ],
       "unresolved": false
     },
@@ -3085,7 +3067,6 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "id",
         "this.adminActivity.appendRequired",
         "this.closureDeletionStillPending",
         "this.createGatedMyCashbackCompanion",
