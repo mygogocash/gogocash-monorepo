@@ -144,17 +144,27 @@ Scanned on 14 Nov 2026 (main as merged into this branch that day): `npm run audi
   - A write sent with a method held in a variable (`fetch(url, { method })`), or by `curl -d` with no method named, is not marked. No listed script does either today.
   - A verdict of keep-and-port means something in the repo names the script, not that it is still used.
 
-Not run yet. This section is filled by a second PR after the production run (p50, p95 and maximum per host and per container, the date, the region from S0.1 and the verdict).
-
 ## S0.12 Making MongoDB read-only for the freeze (#6349)
 
-Run on 14 Nov 2026 on a developer Mac, not on production: `node scripts/migration/mongo-readonly-drill.mjs`. The drill starts its own MongoDB 8.3.7 (the pinned, hash-checked build the tests use), one member, replica set `rs0`, with a keyfile and two users: root, and an application user with read and write on one database. The table is the output of one run; a second run differed only in the number of milliseconds in row B.
+Run on 15 Nov 2026 on a developer Mac, not on production: `node scripts/migration/mongo-readonly-drill.mjs`. The drill starts its own MongoDB 8.3.7 (the pinned, hash-checked build the tests use), one member, replica set `rs0`, with a keyfile and two users: root, and an application user with read and write on one database. The tables are the output of one run; a second run differed only in the number of milliseconds in row B.
+
+**Table 1, straight to the member** (`directConnection=true`, `readPreference=secondaryPreferred`: how the copy will connect):
 
 | Way                                                    | A write by the application user | A read | A full read of every collection | A transaction that was open                                                                        | A write by root              | The lift        |
 | ------------------------------------------------------ | ------------------------------- | ------ | ------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------- | --------------- |
 | A. Role change: the application user becomes read only | refused (Unauthorized)          | ok     | ok                              | next write: refused (Unauthorized); commit: ok                                                     | ok                           | lifted in 0.0 s |
-| B. Lock: `fsyncLock` on the member                     | left waiting                    | ok     | ok                              | the way did not go on in 3 s while it was open; it went on 96 ms after the drill aborted it        | left waiting                 | lifted in 0.0 s |
+| B. Lock: `fsyncLock` on the member                     | left waiting                    | ok     | ok                              | the way did not go on in 3 s while it was open; it went on 147 ms after the drill aborted it       | left waiting                 | lifted in 0.0 s |
 | C. Step-down: the member stops being primary           | refused (NotWritablePrimary)    | ok     | ok                              | next write: refused (NotWritablePrimary, marked for a retry); commit: refused (NotWritablePrimary) | refused (NotWritablePrimary) | lifted in 0.1 s |
+
+**Table 2, as the API connects** (`replicaSet=rs0` and the driver's defaults, which is what `docs/railway-mongo-replica-set.md` requires and `apps/api/src/app.module.ts` passes; the connection was open and used before the way went on). The last column is the same connection with one option added:
+
+| Way                                                    | A write, connected as the API connects         | A read, connected as the API connects          | A read there with `readPreference=secondaryPreferred` added |
+| ------------------------------------------------------ | ---------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------- |
+| A. Role change: the application user becomes read only | refused (Unauthorized) after 0.0 s             | ok after 0.0 s                                 | ok after 0.0 s                                              |
+| B. Lock: `fsyncLock` on the member                     | left waiting after 40.0 s                      | ok after 0.0 s                                 | ok after 0.0 s                                              |
+| C. Step-down: the member stops being primary           | error (MongoServerSelectionError) after 30.0 s | error (MongoServerSelectionError) after 30.0 s | ok after 0.0 s                                              |
+
+The first version of this section had Table 1 only and said a write under C is refused at once. A cross-review measured the API's kind of connection and found otherwise; Table 2 is that measurement, repeated by the drill.
 
 "Refused" means the server answered with one of a fixed list of refusal codes. A dropped connection or any other failure is printed as "error" and disqualifies the way.
 
@@ -162,14 +172,26 @@ What each row means for the freeze:
 
 - **A does not bind root, and lets an open transaction finish.** A root connection still writes. The production services are believed to connect as root (#6348 prints the role names), so A alone protects nothing until each service has its own user. The transaction that was open could not write again, but it committed what it had already written.
 - **B refuses nothing.** A write waits, holds its connection and gets no answer. The lock command did not go on within 3 seconds while a transaction was open, and went on about 0.1 seconds after the drill aborted that transaction. The drill did not wait to see whether the lock would have gone on by itself later.
-- **C binds every user, root included, and refuses at once.** A transaction that was open could neither write again nor commit. Reads worked on the drill's connection, which goes straight to the member and allows reads from a member that is not primary (`directConnection=true`, `readPreference=secondaryPreferred`). The copy must connect the same way.
+- **C binds every user, root included. How it answers depends on the connection.** Straight to the member, a write is refused at once, and a transaction that was open could neither write again nor commit. On the API's kind of connection nothing is refused: the driver looks for a primary for 30 seconds (its default `serverSelectionTimeoutMS`) and then fails with `MongoServerSelectionError`, for a write and for a read alike. So while C is on, every API request that touches the database holds its caller for 30 seconds and then fails, reads included.
+- **Reads under C work only where the connection allows a member that is not primary.** Table 1's connection does (the copy must connect that way), and so does the API's connection once `readPreference=secondaryPreferred` is added to it (Table 2, last column). Without that option the API cannot read.
 - **The next write inside a transaction under C is refused with a mark for a retry.** The API runs transactions through the driver's `withTransaction` (for example `apps/api/src/admin/admin.service.ts:1289`), and driver 7.8.0 keeps retrying such an error for up to 120 seconds (`node_modules/mongodb/lib/sessions.js:466`). So a caller in a transaction may wait up to two minutes for its error, not get it at once. The drill did not time this. It is one more reason for the runbook to stop the writers before C goes on.
 
-**Recommendation: C, the step-down** (`replSetStepDown` with `force: true` as root; lifted with `replSetFreeze: 0`; both as the drill ran them). The freeze runbook proves it with one refused write as root before the copy starts.
+**Recommendation: C, the step-down, with a condition.** It is the only way that binds root and stops an open transaction from committing. Put on with `replSetStepDown` (`force: true`, as root) and lifted with `replSetFreeze: 0`, both as the drill ran them. The freeze runbook proves it with one refused write as root, on a direct connection, before the copy starts.
+
+The condition: C alone breaks the API's reads, and the maintenance message approved on #6406 says "You can still browse". One of these has to hold before the freeze, and the choice is Fronk's (it is on the #6306 list):
+
+|     | What                                                                                                                                             | Cost                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | The API reads from a member that is not primary during the freeze: `readPreference=secondaryPreferred` on its `MONGO_URI`, set before the freeze | A production variable change and a restart of the API and the worker, each on his go; measured here on one member, not on production |
+| 2   | Members cannot browse during the freeze, and the message says so                                                                                 | New wording on #6406, in three languages                                                                                             |
+| 3   | Way A instead of C, after every service has its own user that is not root                                                                        | The users must exist first (#6348 shows today's); an open transaction can still commit under A                                       |
+
+How each way is lifted, as the drill ran it: A with `updateUser` giving the application user `readWrite` back; B with `fsyncUnlock`; C with `replSetFreeze: 0`, after which the member elects itself. Each lift is counted as done when the application user's next write succeeds.
 
 Not verified by this drill:
 
 - Whether C survives a restart of the member. With one member, a restarted `mongod` may elect itself again. The runbook must stop Railway from restarting the service, or check the refused write again after any restart.
 - How long C holds. The drill asked for 600 seconds and lifted it after a few. The runbook must ask for a period longer than the copy, or repeat the command.
-- What the API's own reads do while C is on. The drill never connected with the API's connection options.
+- The API itself. Table 2 uses the driver with the API's connection options, not the API: Mongoose buffering, the API's own timeouts and its error mapping were not exercised.
+- Option 1 on production. `secondaryPreferred` was measured against one local member; whether every read path of the API accepts it (a read inside a transaction does not) is not checked.
 - Production itself: the server version, the users and their roles, and the connection options the services use. Those come from the #6348 run.

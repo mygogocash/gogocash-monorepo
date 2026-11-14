@@ -26,6 +26,13 @@
  * transaction that was open at that moment, what the root user can still do,
  * and how long the lift takes.
  *
+ * Those probes go straight to the member (`directConnection=true`) and may
+ * read from a member that is not primary, as the copy will. The API does
+ * neither: it connects with `replicaSet=rs0` and the driver's defaults
+ * (`docs/railway-mongo-replica-set.md`, `apps/api/src/app.module.ts`). So each
+ * way is also measured on a connection of that kind, opened before the way
+ * goes on: one write and one read, with the time each took to answer.
+ *
  * It never touches any database other than the one it starts. It prints no
  * password and no connection string. The passwords live only in memory. The
  * keyfile, the data files and the server log live in a private temporary
@@ -36,7 +43,14 @@
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
@@ -62,6 +76,11 @@ const COLLECTIONS = ["items", "ledger"];
 /** How long a probe waits before it calls a write "left waiting". */
 const PROBE_MS = 3_000;
 const START_TIMEOUT_MS = 60_000;
+/**
+ * How long a probe on the API's kind of connection waits. The driver's own
+ * limit for finding a primary is 30 seconds, so this must be longer.
+ */
+const API_PROBE_MS = 40_000;
 
 export const WAYS = ["role", "fsyncLock", "stepDown"];
 
@@ -129,6 +148,26 @@ export async function probe(run, limitMs = PROBE_MS) {
   }
 }
 
+/** An outcome with the time it took: "ok after 0.0 s". */
+export function describeTimedOutcome(result, ms) {
+  return `${describeOutcome(result)} after ${(ms / 1000).toFixed(1)} s`;
+}
+
+/**
+ * What a way does to the API itself, which connects through the replica set
+ * and reads from the primary only.
+ */
+export function apiNote(observation) {
+  if (!observation?.apiRead) return "";
+  const write = observation.apiWrite?.startsWith("refused")
+    ? "On the API's kind of connection a write is refused too."
+    : `On the API's kind of connection a write is not refused at once (${observation.apiWrite}): each request that writes holds its caller that long.`;
+  const read = observation.apiRead.startsWith("ok")
+    ? "A read still works there while it is on."
+    : `A read does not work there while it is on (${observation.apiRead}): members cannot browse during the freeze unless the API reads another way. With \`readPreference=secondaryPreferred\` added to the same connection: ${observation.apiRelaxedRead}.`;
+  return `${write} ${read}`;
+}
+
 /** True when the way stops the root user's writes as well. */
 export function bindsRoot(observation) {
   return observation.rootWrite !== "ok";
@@ -171,8 +210,8 @@ export function recommend(observations) {
   return {
     way,
     reason: refusing.includes(way)
-      ? "It stops root too, a write is refused at once, reads still work, and it can be lifted."
-      : "It stops root too, reads still work, and it can be lifted. A write is left waiting, not refused: the freeze must stop the writers first.",
+      ? "On a direct connection it stops root too, a write is refused at once, reads still work, and it can be lifted."
+      : "On a direct connection it stops root too, reads still work, and it can be lifted. A write is left waiting, not refused: the freeze must stop the writers first.",
   };
 }
 
@@ -185,6 +224,19 @@ export function renderTable(observations) {
   return [
     "| Way | A write by the application user | A read | A full read of every collection | A transaction that was open | A write by root | The lift |",
     "| --- | --- | --- | --- | --- | --- | --- |",
+    ...rows,
+  ].join("\n");
+}
+
+/** The second table: the same ways, on a connection of the API's kind. */
+export function renderApiTable(observations) {
+  const rows = WAYS.filter((way) => observations[way]).map((way) => {
+    const o = observations[way];
+    return `| ${WAY_LABELS[way]} | ${o.apiWrite} | ${o.apiRead} | ${o.apiRelaxedRead} |`;
+  });
+  return [
+    "| Way | A write, connected as the API connects | A read, connected as the API connects | A read there with `readPreference=secondaryPreferred` added |",
+    "| --- | --- | --- | --- |",
     ...rows,
   ].join("\n");
 }
@@ -268,12 +320,32 @@ async function startAuthReplicaSet(mongodPath, dataDir, mongodPin, onServer) {
       authSource: "admin",
     });
 
+  // As the API connects: through the replica set, with the driver's defaults
+  // (no direct connection, reads from the primary, 30 s to find one).
+  const connectAsApi = (user, extra = "") =>
+    new MongoClient(
+      `mongodb://127.0.0.1:${port}/${DATABASE}?replicaSet=rs0${extra}`,
+      {
+        auth: { username: user, password: secrets[user] },
+        authSource: "admin",
+      },
+    );
+
   try {
     const first = new MongoClient(`mongodb://${base}`, {
       serverSelectionTimeoutMS: START_TIMEOUT_MS,
     });
     try {
-      await first.connect();
+      // A mongod that dies at start (a port taken, a bad flag) says so at
+      // once; without this the connect below waits out its whole limit.
+      await Promise.race([
+        first.connect(),
+        server.exited.then(() => {
+          throw Object.assign(new Error("mongod stopped before it was ready"), {
+            codeName: "MongodStoppedAtStart",
+          });
+        }),
+      ]);
       const admin = first.db("admin");
       await admin.command({
         replSetInitiate: {
@@ -315,7 +387,7 @@ async function startAuthReplicaSet(mongodPath, dataDir, mongodPin, onServer) {
     await stopReplicaSet(server);
     throw error;
   }
-  return { server, connect };
+  return { server, connect, connectAsApi };
 }
 
 async function waitForPrimary(client, limitMs = 60_000) {
@@ -359,24 +431,44 @@ const LIFT = {
   stepDown: (root) => root.db("admin").command({ replSetFreeze: 0 }),
 };
 
-async function observeWay(way, connect) {
+async function observeWay(way, connect, connectAsApi) {
   // Reads go to the member whatever its state: the copy reads this way.
   const readPreference = "&readPreference=secondaryPreferred";
   const root = connect("root", readPreference);
   const app = connect("app", readPreference);
+  const api = connectAsApi("app");
+  // The one change that could keep the API's reads working under a way that
+  // leaves no primary: the same connection, allowed to read from a member
+  // that is not primary.
+  const apiRelaxed = connectAsApi("app", readPreference);
   try {
     await root.connect();
     await app.connect();
-    return await observeWayWith(way, root, app);
+    // The API is already connected, and has used its connection, when the
+    // freeze starts.
+    await api.connect();
+    await api.db(DATABASE).collection("items").findOne({});
+    await apiRelaxed.connect();
+    await apiRelaxed.db(DATABASE).collection("items").findOne({});
+    return await observeWayWith(way, root, app, api, apiRelaxed);
   } finally {
     await Promise.all([
       root.close(true).catch(() => {}),
       app.close(true).catch(() => {}),
+      api.close(true).catch(() => {}),
+      apiRelaxed.close(true).catch(() => {}),
     ]);
   }
 }
 
-async function observeWayWith(way, root, app) {
+/** One probe on the API's kind of connection, with the time it took. */
+async function timedProbe(run) {
+  const started = Date.now();
+  const result = await probe(run, API_PROBE_MS);
+  return describeTimedOutcome(result, Date.now() - started);
+}
+
+async function observeWayWith(way, root, app, api, apiRelaxed) {
   const items = app.db(DATABASE).collection("items");
   const write = (client) => () =>
     client
@@ -456,6 +548,17 @@ async function observeWayWith(way, root, app) {
     process.stderr.write(`[trace] ${way} probes done\n`);
   const rootWrite = describeOutcome(await probe(write(root)));
 
+  // The same question on the API's kind of connection. The commands carry no
+  // time limit of their own: the API sets none.
+  const apiItems = api.db(DATABASE).collection("items");
+  const [apiWrite, apiRead, apiRelaxedRead] = await Promise.all([
+    timedProbe(() => apiItems.insertOne({ way, asApi: true })),
+    timedProbe(() => apiItems.findOne({})),
+    timedProbe(() => apiRelaxed.db(DATABASE).collection("items").findOne({})),
+  ]);
+  if (process.env.DRILL_TRACE)
+    process.stderr.write(`[trace] ${way} api probes done\n`);
+
   const liftStarted = Date.now();
   let lifted = false;
   try {
@@ -483,6 +586,9 @@ async function observeWayWith(way, root, app) {
     openTransaction,
     transactionCommitted,
     rootWrite,
+    apiWrite,
+    apiRead,
+    apiRelaxedRead,
     lifted,
     lift: lifted ? `lifted in ${(liftMs / 1000).toFixed(1)} s` : "NOT lifted",
   };
@@ -490,9 +596,15 @@ async function observeWayWith(way, root, app) {
 
 /** Starts the set, observes every way, stops the set. Returns the observations. */
 async function runDrill({ report = () => {} } = {}) {
+  // Linux builds are picked by distribution: without the release file an
+  // Ubuntu 24.04 host is refused.
+  const osRelease = existsSync("/etc/os-release")
+    ? readFileSync("/etc/os-release", "utf8")
+    : "";
   const buildPath = buildPathFor({
     platform: process.platform,
     arch: process.arch,
+    osRelease,
   });
   if (!buildPath) {
     throw new Error(`no pinned MongoDB ${MONGODB_VERSION} build for this host`);
@@ -526,7 +638,11 @@ async function runDrill({ report = () => {} } = {}) {
     const observations = {};
     for (const way of WAYS) {
       report(`observing: ${way}`);
-      observations[way] = await observeWay(way, started.connect);
+      observations[way] = await observeWay(
+        way,
+        started.connect,
+        started.connectAsApi,
+      );
     }
     return observations;
   } finally {
@@ -552,8 +668,12 @@ async function main() {
       "",
       renderTable(observations),
       "",
+      "The same ways on a connection of the API's kind (`replicaSet=rs0`, the driver's defaults), opened before the way went on:",
+      "",
+      renderApiTable(observations),
+      "",
       pick.way
-        ? `Recommended: ${WAY_LABELS[pick.way]}. ${pick.reason}`
+        ? `Recommended: ${WAY_LABELS[pick.way]}. ${pick.reason} ${apiNote(observations[pick.way])}`.trim()
         : pick.reason,
       "",
     ].join("\n"),

@@ -3,10 +3,13 @@ import { test } from "node:test";
 import {
   WAYS,
   WAY_LABELS,
+  apiNote,
   bindsRoot,
   describeOutcome,
+  describeTimedOutcome,
   probe,
   recommend,
+  renderApiTable,
   renderTable,
 } from "./mongo-readonly-drill.mjs";
 
@@ -20,6 +23,9 @@ const observation = (overrides = {}) => ({
   fullRead: "ok",
   openTransaction: "refused (NotWritablePrimary)",
   rootWrite: "refused (NotWritablePrimary)",
+  apiWrite: "error (MongoServerSelectionError) after 30.0 s",
+  apiRead: "error (MongoServerSelectionError) after 30.0 s",
+  apiRelaxedRead: "ok after 0.0 s",
   transactionCommitted: false,
   lifted: true,
   lift: "lifted in 0.1 s",
@@ -203,4 +209,55 @@ test("renderTable prints one row per observed way, in order", () => {
   assert.ok(lines[2].startsWith(`| ${WAY_LABELS.role} |`));
   assert.ok(lines[3].startsWith(`| ${WAY_LABELS.stepDown} |`));
   assert.ok(lines[3].endsWith("| lifted in 0.1 s |"));
+});
+
+// Cross-review: the first drill measured only a direct connection. The API
+// connects through the replica set, and what it sees there is its own table.
+test("describeTimedOutcome adds how long the answer took", () => {
+  assert.equal(describeTimedOutcome({ ok: true }, 12), "ok after 0.0 s");
+  assert.equal(
+    describeTimedOutcome(
+      { ok: false, timedOut: false, codeName: "MongoServerSelectionError" },
+      30_041,
+    ),
+    "error (MongoServerSelectionError) after 30.0 s",
+  );
+  assert.equal(
+    describeTimedOutcome({ ok: false, timedOut: true }, 40_000),
+    "left waiting after 40.0 s",
+  );
+});
+
+test("renderApiTable prints the write and the read on the API's kind of connection", () => {
+  const lines = renderApiTable({
+    stepDown: observation(),
+    role: observation({
+      apiWrite: "refused (Unauthorized) after 0.0 s",
+      apiRead: "ok after 0.0 s",
+    }),
+  }).split("\n");
+  assert.equal(lines.length, 4);
+  assert.equal(
+    lines[2],
+    `| ${WAY_LABELS.role} | refused (Unauthorized) after 0.0 s | ok after 0.0 s | ok after 0.0 s |`,
+  );
+  assert.ok(lines[3].startsWith(`| ${WAY_LABELS.stepDown} | error (`));
+});
+
+test("apiNote says when the API's own reads stop, and when they do not", () => {
+  assert.match(apiNote(observation()), /does not work .*cannot browse/);
+  assert.match(apiNote(observation()), /not refused at once \(error \(/);
+  assert.match(
+    apiNote(observation()),
+    /secondaryPreferred\` added.*: ok after/,
+  );
+  const role = apiNote(
+    observation({
+      apiWrite: "refused (Unauthorized) after 0.0 s",
+      apiRead: "ok after 0.0 s",
+    }),
+  );
+  assert.match(role, /a write is refused too/);
+  assert.match(role, /A read still works/);
+  assert.equal(apiNote(undefined), "");
 });
