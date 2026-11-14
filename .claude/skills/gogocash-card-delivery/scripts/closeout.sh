@@ -18,7 +18,11 @@
 #     commit message, which the squash message carries) or links in Development. Such a PR is
 #     refused ("use Part of #<card>") unless --close-card is passed, no proof is pending, no
 #     other open PR cites the card and the card has no p0, cashback or ledger label (any
-#     case; option B, 12 Nov 2026).
+#     case; option B, 12 Nov 2026);
+#   - merging it does not close any OTHER ticket that close-guard.sh holds or cannot read.
+#     GitHub closes every ticket the merged PR names that way, whichever card it cites, and
+#     --close-card does not lift this: such a PR is refused with the HOLD lines ("use Part of
+#     #N", #5494).
 # Merge: mark ready, then squash-merge with --match-head-commit. Once the guards have
 # passed, every path that does not end MERGED puts the PR back to Draft (checked, retried
 # once), so cursor[bot] cannot merge an unreviewed head. If that fails, it says so loudly
@@ -104,8 +108,12 @@ ghk() { if [ -n "$TOK" ]; then GH_TOKEN="$TOK" gh "$@"; else gh "$@"; fi; }
 CITES='(((.body // "") | test("(?i)\\b(part of|close[sd]?|fix(e[sd])?|resolve[sd]?):?\\s*#'"$card"'([^0-9]|$)")) or ((.title // "") | test("\\(#'"$card"'\\)\\s*$")))'
 # CLOSES: grep -Ei test for a GitHub closing keyword that names the card, as #<card>,
 # <repo>#<card> or the card's URL. It errs towards a match: a false match only refuses.
+# CLOSES_ANY is the same keyword and reference forms with any number, for closes_held: grep -o
+# prints each match, so it ends in the whole number, not in a character after it.
 RE_R=$(printf '%s' "$R" | sed 's/[.]/\\./g')
-CLOSES="(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]*(#|$RE_R#|https?://github\\.com/$RE_R/issues/)$card([^0-9]|\$)"
+CLOSE_REF="(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]*(#|$RE_R#|https?://github\\.com/$RE_R/issues/)"
+CLOSES="$CLOSE_REF$card([^0-9]|\$)"
+CLOSES_ANY="$CLOSE_REF[0-9]+"
 MARK="<!-- card-closeout pr=$pr -->"
 
 pr_open=0; merged=0
@@ -217,6 +225,30 @@ closes_card() {
   printf '%s\n' "$text" | grep -Eiq -- "$CLOSES" && return 0
   return 1
 }
+# closes_held: refuse (exit 5) when merging the PR would close a ticket other than the card that
+# close-guard.sh holds or cannot read (#5494). GitHub closes every ticket the merged PR names with a
+# closing keyword or links in Development, whichever card the PR cites: #6249 cited its own card
+# with "Part of" and said "closed #5923", so #5923 (its LINE check still owed) closed on merge. The
+# tickets are the Development links and the CLOSES_ANY matches in the title, body and commit
+# messages, in this repo (a ticket elsewhere is not on this board), minus the card, which
+# closes_card judges. Any close-guard.sh exit but 0 refuses, a ticket it cannot read included.
+closes_held() {
+  local refs text nums out rc here
+  refs=$(ghk pr view "$pr" --repo "$R" --json closingIssuesReferences --jq '(.closingIssuesReferences // [])[].url') \
+    || refuse "cannot read PR $pr closing references and commit messages"
+  text=$(ghk pr view "$pr" --repo "$R" --json title,body,commits \
+    --jq '.title // "", .body // "", ((.commits // [])[] | .messageHeadline // "", .messageBody // "")') \
+    || refuse "cannot read PR $pr closing references and commit messages"
+  nums=$({ printf '%s\n' "$refs" | grep -Eio -- "^https://github\\.com/$RE_R/issues/[0-9]+\$"
+           printf '%s\n' "$text" | grep -Eio -- "$CLOSES_ANY"; } | grep -Eo '[0-9]+$' | sort -un | grep -vx "$card")
+  [ -n "$nums" ] || return 0
+  here=$(cd "$(dirname "$0")" && pwd -P)
+  out=$(CARD_REPO="$R" bash "$here/close-guard.sh" $nums 2>&1); rc=$?
+  [ "$rc" != 0 ] || return 0
+  refuse "PR $pr would close a ticket that close-guard.sh holds or cannot read (a closing keyword in its body, title or a commit message, or a Development link):
+$(printf '%s\n' "$out" | grep -v '^OK ')
+Use 'Part of #N' for each ticket above (rewording a commit moves the head, so review again)"
+}
 # closed_by: who closed the card last, from its latest ClosedEvent: "pr <n>", "commit <oid>",
 # "none" (by hand, or a script's gh issue close) or the closer's type (ProjectV2: a board
 # workflow). Fails when it cannot be read.
@@ -251,6 +283,8 @@ else
     [ -z "$keep" ] || refuse "PR $pr closes #$card when it merges (a closing keyword in its body, title or a commit message, or a Development link), but the card must stay open: $keep. Change it to 'Part of #$card' (rewording a commit moves the head, so review again)"
     echo "PR $pr closes #$card when it merges: --close-card, no proof pending, no other open PR cites it"
   fi
+  # Nor may it close any other ticket that close-guard.sh holds (#5494), --close-card or not.
+  closes_held
   G=$(ghk api "repos/$R/commits/$H/check-runs?filter=latest&per_page=100" \
     --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"') \
     || { echo "cannot read the CI gate on $H; GATE NOT GREEN"; exit 3; }

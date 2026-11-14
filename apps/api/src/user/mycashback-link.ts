@@ -33,13 +33,21 @@
  * Without it two users could hold the same id and each withdraw against the same
  * balance, paying out the same real money twice.
  *
+ * REPRESENTATION (#3180)
+ * `uniq_user_mycashback_linked_id` and every ownership lookup
+ * (`buildMyCashbackLinkOwnerFilter` and the claim, adjudication and
+ * stranded-account queries) compare BSON values, so they see only ObjectId
+ * elements. The schema types the field as `[ObjectId]`, and every writer writes
+ * ObjectIds: the backfill, resolve-gaps and adjudicate scripts, the admin
+ * adjudication, and both claim services. This resolver must nevertheless keep
+ * accepting string elements, because dropping one would hide a real link.
+ *
  * Deliberately fails CLOSED: an unlinked user sees a zero balance instead of
- * someone else's money. Linking is an explicit operation, and the only writer
- * today is scripts/backfill-mycashback-links.ts — the audited one-time backfill
- * of provably unambiguous matches. There is no admin or self-service link flow
- * yet, so the users that backfill reports as ambiguous, contested (two users
- * resolving to one account) or unmatched stay unlinked, and therefore have
- * nothing to withdraw, until one is built.
+ * someone else's money. Linking is an explicit operation, performed only by
+ * the writers listed above: the audited backfill of provably unambiguous
+ * matches, the gap-resolution and adjudication scripts, the admin
+ * adjudication, and the self-service and admin claim flows. A user none of
+ * them has linked stays unlinked, and therefore has nothing to withdraw.
  */
 import { Types } from 'mongoose';
 
@@ -55,6 +63,10 @@ export type MyCashbackLinkableUser = {
  * "no MyCashback balance and nothing to deduct" — never as "fall back to
  * matching". Invalid ids are dropped rather than throwing, so one malformed
  * legacy value cannot 500 a withdrawal check.
+ *
+ * De-duplicates on the canonical lowercase hex (#3180), so an ObjectId and its
+ * 24-hex string in any letter case are one account and yield one id, in order
+ * of first appearance.
  */
 export function resolveLinkedMyCashbackIds(
   user: MyCashbackLinkableUser | null | undefined,
@@ -69,9 +81,12 @@ export function resolveLinkedMyCashbackIds(
   for (const value of raw) {
     if (value === null || value === undefined) continue;
     const asString = String(value);
-    if (!Types.ObjectId.isValid(asString) || seen.has(asString)) continue;
-    seen.add(asString);
-    ids.push(new Types.ObjectId(asString));
+    if (!Types.ObjectId.isValid(asString)) continue;
+    const id = new Types.ObjectId(asString);
+    const key = id.toHexString();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ids.push(id);
   }
   return ids;
 }

@@ -124,6 +124,12 @@ proof check looks for the last one), then run
   the step FAILED (exit 6). A card that someone else closed (a sibling PR's
   close-out, the founder after the proof, a board workflow) stays closed, and
   its Status and labels are left alone.
+- The same holds for any other ticket the PR names with a closing word (body,
+  title or a commit message) or links under Development: GitHub closes it on
+  merge, whatever card the PR cites (#6249 closed #5923 that way). Cite it with
+  `Part of #<n>`. `closeout.sh` runs `close-guard.sh` on each such ticket and
+  refuses the PR (exit 5, before it is marked ready, with the HOLD lines) when
+  one is held or cannot be read, `--close-card` or not (#5494).
 - Each `<run>` is a returned run's worktree prefix (`wf_124b419f-dde`) or one
   `agent-<id>`. Dirty, unpushed, locked or busy worktrees are kept.
 - The card stays open by default with Status In review, as the board rule after

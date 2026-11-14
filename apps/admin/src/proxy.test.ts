@@ -153,3 +153,33 @@ describe("isPublicPath — static-asset extension rule", () => {
     expect(isPublicPath(path)).toBe(true);
   });
 });
+
+describe("the no-session 401 on API paths (#3632)", () => {
+  // next.config sets no CSP on /api/backend/*, so the edge's own 401 there has
+  // to forbid framing itself. Other API paths get theirs from next.config.
+  it.each([
+    ["/api/backend/x", "frame-ancestors 'none'"],
+    ["/api/mock/x", null],
+  ])(
+    "given %s without a session > then the 401's Content-Security-Policy is %s",
+    async (pathname, csp) => {
+      const response = await proxy(
+        new NextRequest(`https://admin.gogocash.co${pathname}`),
+      );
+
+      expect(response.status).toBe(401);
+      expect(response.headers.get("Content-Security-Policy")).toBe(csp);
+    },
+  );
+
+  it("given a public backend path > then the pass-through sets no CSP, so a proxied file's sandbox is never replaced", async () => {
+    const response = await proxy(
+      new NextRequest(
+        "https://admin.gogocash.co/api/backend/admin/forgot-password",
+      ),
+    );
+
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.headers.get("Content-Security-Policy")).toBeNull();
+  });
+});

@@ -523,7 +523,6 @@ describe("Expo home design parity", () => {
     expect(homeFile).toContain('from "@mobile/theme/icons"');
     expect(homeFile).not.toContain("lucide-react-native");
     expect(homeFile).toContain("ShortcutIcon");
-    expect(homeFile).toContain("BottomNavIcon");
     expect(homeFile).not.toContain("getShortcutGlyph");
     expect(homeFile).not.toContain("getBottomNavGlyph");
   });

@@ -6,7 +6,7 @@
  */
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { isValidElement, type ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 // The admin layout's parts, stubbed as frame/route.test.tsx stubs them.
 vi.mock("@/redesign/frame/AdminFrame", () => ({
@@ -62,6 +62,13 @@ const props = {
   params: Promise.resolve({}),
   searchParams: Promise.resolve({}),
 };
+
+// NotFoundRoute loads the admin layout and the page on demand, so a cold
+// module load is not part of what a test below waits for.
+beforeAll(async () => {
+  await import("@/app/(admin)/layout");
+  await import("./NotFoundPage");
+});
 
 afterEach(() => {
   cleanup();
@@ -210,7 +217,10 @@ describe("2A opens inside the admin", () => {
       within(screen.getByTestId("auth-guard")).getByTestId("redesign-frame"),
     ).toBe(frame);
     expect(
-      within(frame).getByRole("heading", { level: 1, name: "Page not found" }),
+      await within(frame).findByRole("heading", {
+        level: 1,
+        name: "Page not found",
+      }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("legacy-header")).toBeNull();
   });
@@ -223,7 +233,10 @@ describe("2A opens inside the admin", () => {
     expect(within(guard).getByTestId("legacy-header")).toBeInTheDocument();
     expect(within(guard).getByTestId("legacy-sidebar")).toBeInTheDocument();
     expect(
-      within(guard).getByRole("heading", { level: 1, name: "Page not found" }),
+      await within(guard).findByRole("heading", {
+        level: 1,
+        name: "Page not found",
+      }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("redesign-frame")).toBeNull();
   });

@@ -122,9 +122,9 @@ function sameId(a: unknown, b: unknown): boolean {
 
 function matches(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([key, condition]) => {
-    // `CreditScoreAudit.user_id` is a Mixed path (#2867,
-    // src/audit/mixed-object-id-paths.ts): mongoose never casts a string, so
-    // only an ObjectId matches the stored ObjectIds.
+    // `CreditScoreAudit.user_id` is an ObjectId path (#2867), so a real model
+    // would cast a hex string here too. This fake is stricter on purpose: only
+    // an ObjectId matches, so a service that sent a string would find no rows.
     if (key === 'user_id') {
       return (
         condition instanceof Types.ObjectId && sameId(row.user_id, condition)

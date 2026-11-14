@@ -162,6 +162,11 @@ or in a sweep:
 - A `p0`, `cashback` or `ledger` label is always a `HOLD`: the founder closes P0
   and money tickets himself (option B). Post the status, add
   `awaiting-founder-proof`, and do not ask for a "close #N" override.
+- A merge closes tickets too: any ticket a PR names with a closing word
+  (`Closes`, `Fixes`, `Resolves`, in its body, title or a commit message) or
+  links under Development closes when the PR merges, whatever card it cites.
+  Cite it with `Part of #<n>`. `closeout.sh` runs this guard on each such ticket
+  and refuses the PR (exit 5) when one is held or cannot be read (#5494).
 
 No comment counts as settled: a later "done" does not clear an earlier "stays
 open". `closeout.sh --close-card` applies the same rule. Keeping a ticket open by

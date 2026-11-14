@@ -6,9 +6,9 @@
  * with `errors` on, such a visitor is sent to sign in and shown nothing of
  * the admin. The real AuthGuard runs here; route.test.tsx stubs it.
  */
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -34,6 +34,13 @@ vi.mock("@/components/RememberLastPage", () => ({
 
 import NotFoundRoute from "./NotFoundRoute";
 
+// NotFoundRoute loads the admin layout and the page on demand, so a cold
+// module load is not part of what a test below waits for.
+beforeAll(async () => {
+  await import("@/app/(admin)/layout");
+  await import("./NotFoundPage");
+});
+
 afterEach(() => {
   cleanup();
   nav.replace.mockReset();
@@ -47,8 +54,12 @@ describe("2A for a signed-out visitor", () => {
       render(<NotFoundRoute />);
     });
 
-    expect(nav.replace).toHaveBeenCalledWith(
-      "/signin?callbackUrl=%2Ferror-404",
+    // The guard sits in the layout that loads on demand, so it runs a moment
+    // after the render; the checks below only mean something once it has.
+    await waitFor(() =>
+      expect(nav.replace).toHaveBeenCalledWith(
+        "/signin?callbackUrl=%2Ferror-404",
+      ),
     );
     expect(screen.getByText("Redirecting to sign in…")).toBeInTheDocument();
     expect(screen.queryByTestId("redesign-frame")).toBeNull();

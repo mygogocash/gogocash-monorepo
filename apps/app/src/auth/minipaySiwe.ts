@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 
+import { readClientBuildHeaders } from "@mobile/api/clientBuildHeader";
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
 import {
@@ -192,6 +193,8 @@ export async function exchangeMiniPaySiweAuth({
       Accept: "application/json",
       "Content-Type": "application/json",
       ...consentHeaders,
+      // #5364: the API logs the build's platform and version per sign-in.
+      ...readClientBuildHeaders(),
     },
     method: "POST",
   });
