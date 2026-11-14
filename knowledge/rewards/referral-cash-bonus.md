@@ -69,9 +69,12 @@ writes both from the pair it validated. Two racing saves cannot leave half a
 period, or a start of 25 Nov stored with an end of 10 Nov. The stored pair is
 always one save's validated pair.
 
-The other date is the value that save read. A slow save can put back a date a
-later save already changed or cleared, and its audit row is built from that same
-read, so the revert is not listed on the row. A save that sends
+The other date is the value that save read. A date that was neither stored nor
+sent is unset along with the one that was, so a lone clear (`null`) on a record
+that held no period still writes both dates as absent. Without that, it could
+race a save that wrote the whole pair and leave an end date with no start. A
+slow save can put back a date a later save already changed or cleared, and its
+audit row is built from that same read, so the revert is not listed on the row. A save that sends
 `expected_updated_at` is refused with 409 `REFERRAL_PROGRAMME_CHANGED` when the
 programme changed since the admin read it, which stops that slow save (#5263).
 The compare is part of the write, so two saves holding the same version cannot

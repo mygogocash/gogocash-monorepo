@@ -896,6 +896,7 @@ export class ReferralProgrammeService implements OnModuleInit {
       for (const field of periodDates) {
         const at = mergedCampaign[field];
         if (at instanceof Date) set[field] = at;
+        else if (!unset.includes(field)) unset.push(field);
       }
     }
     /*

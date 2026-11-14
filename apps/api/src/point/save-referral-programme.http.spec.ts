@@ -1288,6 +1288,32 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
           bonus_period_ends_at: new Date('2026-11-30T16:59:59.999Z'),
         });
       });
+
+      it('given a held clear of the start on a record with no period, and a full pair that commits first > then neither date is left stored, never an end with no start (#5256)', async () => {
+        const { store } = arrange({ inviter_max_cap: 5 });
+        const held = holdNextWrite(store);
+
+        const clearSave = current.service.save(
+          { bonus_period_starts_at: null } as never,
+          ACTOR_LABEL,
+        );
+        await Promise.race([held.reached, clearSave]);
+        await current.service.save(
+          {
+            bonus_period_starts_at: '2026-11-25',
+            bonus_period_ends_at: '2026-11-30',
+          } as never,
+          ACTOR_LABEL,
+        );
+        held.release();
+        await clearSave;
+
+        // The clear carried a date and read none stored, so it unsets both:
+        // one consistent state. Unsetting only the one it sent would leave the
+        // end of the pair that committed first, which is half a period.
+        expect(store.state.doc).not.toHaveProperty('bonus_period_starts_at');
+        expect(store.state.doc).not.toHaveProperty('bonus_period_ends_at');
+      });
     });
 
     describe('a save with no period field is never refused by the stored period (review B)', () => {
