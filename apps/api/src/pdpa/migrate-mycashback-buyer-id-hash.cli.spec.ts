@@ -796,9 +796,19 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
       '--max-batches',
       HASH_KEY_ENV,
       'dry run',
+      // Where the key is kept: the runbook forbids a Railway variable, which is
+      // what most readers call the secret store.
+      'password manager',
+      'MONGODB_LOG_',
     ]) {
       expect(usage).toContain(word);
     }
+    expect(usage).not.toContain('secret store');
+    // A --max-batches stop exits 0, so the exit codes must not call it a failure:
+    // only a run that a failure stopped part way is exit 3.
+    expect(usage).not.toContain('or a run that stopped part way');
+    expect(usage).toContain('a --max-batches stop too');
+    expect(usage).toContain('a run that a failure');
   });
 
   it.each([
@@ -1115,6 +1125,27 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
       expect(text).not.toContain('s3cr3t');
       expect(text).not.toContain('mongodb://');
     }
+  });
+
+  it('given --max-batches that stops the run early > then it exits 0, says in the report that it is incomplete, and stops after the first group of buyers', async () => {
+    // The runbook and the usage text said an early stop exits 3. It does not: a
+    // stop the operator asked for is ok, and `complete: false` says it is not done.
+    const run = cli([...APPLY, '--batch-size=1', '--max-batches=1'], {
+      env: { ...ENV, [HASH_KEY_ENV]: KEY },
+      seed: {
+        distinct: { conversions: ['tmn.0812345001', 'tmn.0812345002'] },
+      },
+    });
+    expect(await run.code()).toBe(0);
+    const report = JSON.parse(
+      run.out.find((line) => line.startsWith('{')) ?? '{}',
+    );
+    expect(report).toMatchObject({ complete: false, ok: true, steps: 1 });
+    // One buyer was done whole, the second was not reached, and no rows batch ran.
+    expect(run.writes().map((call) => call.op)).toEqual([
+      'updateOne',
+      'updateMany',
+    ]);
   });
 
   describe('an apply that really runs a phase', () => {

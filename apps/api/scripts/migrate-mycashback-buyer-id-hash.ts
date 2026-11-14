@@ -6,8 +6,10 @@
  * written as 32 digits, so everything that reads the shape still does.
  *
  * DRY RUN IS THE DEFAULT and prints counts only: no id, no phone, no hash, no
- * key. A dry run needs no key. This script does not run itself against anything;
- * running it is the founder's go, after a backup.
+ * key. A dry run needs no key (given one it prints the key check value, 8 hex
+ * digits of a keyed hash of a public label, which is not the key). This script
+ * does not run itself against anything; running it is the founder's go, after a
+ * backup.
  *
  * HOW IT KEEPS THE JOIN WHOLE
  *  - A buyer that has conversions is rewritten together with them in ONE
@@ -944,11 +946,16 @@ is the default: it needs no key, prints counts only and changes nothing.
   --scan-timeout-sec=<60-7200>   time limit for each read over a whole collection;
                                  default 600
 
-Reads MONGO_URI from the environment. An apply also reads ${HASH_KEY_ENV}:
-at least 32 random bytes as hex digits (for example "openssl rand -hex 32"),
-kept in the secret store and never a flag. Exit codes: 0 ok, 1 failed, 2 usage,
-3 unsafe state, a failed check, or a run that stopped part way (the report says
-which). Take a backup before --apply.`;
+Reads MONGO_URI from the environment, and only from the environment: a .env file
+is not loaded. An apply also reads ${HASH_KEY_ENV}: at least 32 random bytes as
+hex digits (for example "openssl rand -hex 32"), kept in the password manager and
+never a flag, a file or a Railway variable. A dry run reads it only when it is set,
+to print the key check value. Refuses to start when any MONGODB_LOG_* variable is
+set: the driver would log every command it sends, plain ids included.
+
+Exit codes: 0 ok (a --max-batches stop too: the report says complete is false),
+1 failed, 2 usage, 3 an unsafe state, a failed check, or a run that a failure
+stopped part way (the report says which). Take a backup before --apply.`;
 
 const TAG = '[migrate-mycashback-buyer-id-hash]';
 
@@ -964,9 +971,11 @@ export function hashConnectionOptions(database: string | null) {
 
 /**
  * The whole command, with its connection and printing handed in so the order of
- * refusals can be tested: help, then flags, then MONGO_URI, then the apply gate
- * and the key, and only then a connection. Returns the exit code: 0 ok, 1
- * failed, 2 usage, 3 unsafe state, a failed check, or a run that stopped part way.
+ * refusals can be tested: help, then flags, then MONGO_URI, then the MONGODB_LOG_
+ * variables, then the apply gate
+ * and the key, and only then a connection. Returns the exit code: 0 ok (a
+ * --max-batches stop too), 1 failed, 2 usage, 3 unsafe state, a failed check, or a
+ * run that a failure stopped part way.
  */
 export async function runHashMigrationCli(
   argv: readonly string[],

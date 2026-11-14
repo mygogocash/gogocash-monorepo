@@ -821,7 +821,12 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
     expect(await rows().countDocuments({ buyerId: 'abc.0000000001' })).toBe(1);
   });
 
-  it('given a conversion that arrives with the plain id after its buyer was moved > then the run says it is not whole, and running it again hashes that conversion and restores the join', async () => {
+  // The late conversion below is dated OLD on purpose: a conversion written or
+  // touched inside the quiet window would make the rerun refuse (the changeover
+  // guard; the unit spec shows that path and what lowering --quiet-days costs), so
+  // this proves the repair a rerun makes once the conversion has been quiet for the
+  // window, and not that any rerun is allowed.
+  it('given a conversion that arrives with the plain id after its buyer was moved, and has been quiet for the window > then the run says it is not whole, and running it again hashes that conversion and restores the join', async () => {
     const writes = mongoHashWrites(db);
     let late = 0;
     const lateWriter: HashWrites = {

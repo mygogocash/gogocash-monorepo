@@ -1,0 +1,5 @@
+# A regex that runs in JavaScript and on the Mongo server must spell out its white space: prove it on the server
+
+- Lesson: A pattern that the code runs in JavaScript and sends to MongoDB as `$regex` must not lean on `\s`. Put the characters you mean in the class (built from code points, so no editor can turn them into invisible characters), and give the spec that runs on a real server the same samples as the JavaScript spec. A spec that only runs the pattern in JavaScript agrees with itself.
+- Why: In #2229 JavaScript's `\s` and `trim()` know 25 white-space characters in the BMP and MongoDB's `$regex` (PCRE2, no UCP) knows the six ASCII ones. The reward reconciler `trim()`s a no-break-space-padded id into a phone id, and the census counted none: on a real replica set four padded rows counted 0 and the Minimise "phones left" number read 4 instead of 6. The 19 other characters now sit in the class, a helper test derives the set from the engine over the whole BMP, and another reads each source the way the server reads `\s`.
+- Source: #2229, #6303 (`apps/api/scripts/mycashback-buyer-id-hash.ts`, `apps/api/src/pdpa/mycashback-buyer-id-hash.spec.ts`)

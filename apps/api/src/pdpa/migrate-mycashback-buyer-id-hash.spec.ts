@@ -1147,9 +1147,50 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
     expect(report.problems.join(' ')).toMatch(/join/);
   });
 
+  it('given a late conversion that is recent > then the rerun is refused by the quiet window and writes nothing, and only a lower --quiet-days finishes the run', async () => {
+    // The runbook used to say a run is safe to run again after any stop. A
+    // conversion that lands after its buyer moved is recent, so the very guard that
+    // protects the changeover refuses the rerun until the window has passed. The way
+    // through is a lower --quiet-days, which gives that protection up: the runbook
+    // says so, and this pins that it is what happens.
+    const world = mixedWorld();
+    let late = 0;
+    const original = world.writes.hashBuyer;
+    world.writes.hashBuyer = async (plain, hashed, rawCopyIds) => {
+      const result = await original(plain, hashed, rawCopyIds);
+      if (plain === phoneId(2) && late === 0) {
+        late += 1;
+        // Lands just after its buyer moved, a day before the rerun.
+        world.state.convs.push({
+          id: 'late',
+          aff_sub1: plain,
+          createdAt: daysAgo(1),
+        });
+      }
+      return result;
+    };
+    const first = await run(world, APPLY);
+    expect(late).toBe(1);
+    expect(first.report.ok).toBe(false);
+    expect(first.report.problems.join(' ')).toMatch(/still hold/);
+
+    world.writes.hashBuyer = original;
+    const writesBefore = world.calls.order.length;
+    const state = JSON.stringify(world.state);
+    await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
+    expect(world.calls.order.length).toBe(writesBefore);
+    expect(JSON.stringify(world.state)).toBe(state);
+
+    const forced = await run(world, APPLY, { quietDays: 0 });
+    expect(forced.report.ok).toBe(true);
+    expect(forced.report.rewritten.conversion_rows).toBe(1);
+  });
+
   it('given a run that repairs a half-done state > then merging a plain id with its hash is not a broken join, and the counts say what improved', async () => {
     // Buyer 1's row is already hashed, one conversion still carries the plain id
-    // (a conversion that arrived late) and another carries the hash. Before: two
+    // (written after its buyer moved, and quiet since for longer than the quiet
+    // window: a more recent one would stop this rerun, as the next test shows) and
+    // another carries the hash. Before: two
     // ids in conversions, one with a row. After: one id, with a row. The run
     // fixed the join, so it must not be reported as breaking it.
     const world = makeWorld(
