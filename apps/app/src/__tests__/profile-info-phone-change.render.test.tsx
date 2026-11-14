@@ -51,6 +51,14 @@ import type { ProfileInfoPhoneChangeActions } from "@mobile/screens/guide/profil
 const OK: PhoneChangeOutcome = { ok: true };
 const TRY_AGAIN =
   "We couldn't change your phone number right now. Please try again.";
+/** The device's number was out of date and is now the account's (#3665). */
+const REFRESHED: PhoneChangeOutcome = {
+  backTo: null,
+  message:
+    "Your account's phone number was changed since you signed in on this device. This page now shows the current one. Check it, then try again.",
+  ok: false,
+  refreshed: true,
+};
 
 function fakeFlow(overrides: Partial<PhoneChangeFlow> = {}): PhoneChangeFlow {
   return {
@@ -67,6 +75,7 @@ function actionsWith(flow: PhoneChangeFlow): ProfileInfoPhoneChangeActions {
   return {
     currentPhone: "+66812346789",
     onChanged: vi.fn(),
+    onRefreshed: vi.fn(),
     start: vi.fn(() => flow),
   };
 }
@@ -381,6 +390,17 @@ describe("Personal Information · change phone (#3665)", () => {
     type("profile-info-phone-change-current-code", "654321");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(await confirmDisabled()).toBe(false);
+  });
+
+  it("step 1 > given the device's number was out of date > then the member is told once and the pop-up closes", async () => {
+    const actions = actionsWith(
+      fakeFlow({ sendCurrentCode: vi.fn(async () => REFRESHED) }),
+    );
+    renderPage({ phoneChange: actions });
+    openSheet();
+    await press("profile-info-phone-change-send-current");
+    expect(actions.onRefreshed).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("profile-info-phone-change-sheet")).toBeNull();
   });
 
   it("step 1 > given no verified phone on the account > then Confirm waits for an edit, Verify Phone stays, and editing the code clears both", async () => {
