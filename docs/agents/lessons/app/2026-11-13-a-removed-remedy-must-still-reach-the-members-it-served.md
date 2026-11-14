@@ -1,0 +1,5 @@
+# A removed remedy button must still reach the members it served
+
+- Lesson: When a change removes a control because another channel covers it, trace that channel to the members who used the control and check that it reaches them. "Review Terms now" left the failed-link screen because Terms changes are announced by popup, but `LegalReacceptanceGate` hides that popup for the rest of the session after a member taps "Not now", and only `requestLegalAcceptancePrompt` brings it back. The fix keeps the one-button screen and makes its Go back ask the gate for the Terms after a 428 (`terms_required`) on Shop Detail, Home and GoGoLink.
+- Why: the members who tapped "Not now" were the ones the button served. Without it every Shop now repeated the 428 behind a "temporarily unavailable" screen until the gate's state reset (an app restart, a new sign-in or a new access token).
+- Source: #6300 review, M1 (#3115); `apps/app/src/legal/legalAcceptanceRecheck.ts`, `apps/app/src/legal/LegalReacceptanceGate.tsx`

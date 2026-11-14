@@ -65,6 +65,7 @@ import {
   goLinkFailureRemedy,
 } from "@mobile/features/goLinkFailureRemedy";
 import { type GoLinkOfferLike } from "@mobile/features/golinkResolve";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
 import { resolvePublicOfferLogo } from "@mobile/api/offerLogo";
 import {
@@ -505,6 +506,22 @@ export function CustomerHomeScreen() {
   // scroll-to-top / pull-to-refresh behaviour while Home is the focused tab.
   useHostedActiveTabPress(handleActiveTabPress, useScreenFocused());
 
+  /**
+   * Go back on the Terms-blocked screen (#1390; review of #6300, M1). Raised
+   * only for the 428, so it also asks the gate for the Terms notice, which "Not
+   * now" hides for the session (#1361). Same shape as Shop Detail's
+   * `cancelFailedRedirect`: ask, then close, and say why if no gate answered.
+   */
+  const goBackFromConsentWall = useCallback(() => {
+    if (requestLegalAcceptancePrompt() === 0) {
+      showToast(
+        tc("We could not open the Terms right now. Please try again in a moment."),
+        { durationMs: motion.duration.toastLong },
+      );
+    }
+    setConsentWallOffer(null);
+  }, [showToast, tc]);
+
   useEffect(() => {
     goLinkToggleProgress.stopAnimation();
     Animated.timing(goLinkToggleProgress, {
@@ -771,7 +788,7 @@ export function CustomerHomeScreen() {
               brand={goLinkConsentWallBrand(consentWallOffer)}
               failed
               logoUri={resolvePublicOfferLogo(consentWallOffer)}
-              onCancel={() => setConsentWallOffer(null)}
+              onCancel={goBackFromConsentWall}
             />
           ) : null}
           <AppOpenPopupModal />
@@ -946,7 +963,7 @@ export function CustomerHomeScreen() {
             brand={goLinkConsentWallBrand(consentWallOffer)}
             failed
             logoUri={resolvePublicOfferLogo(consentWallOffer)}
-            onCancel={() => setConsentWallOffer(null)}
+            onCancel={goBackFromConsentWall}
           />
         ) : null}
         <AppOpenPopupModal />

@@ -31,8 +31,10 @@ export type GoLinkFailureRemedy =
   | "none"
   /**
    * A 428 consent gate. Not retryable (#1359's verdict stands), but entirely
-   * member-fixable, so the member gets the same wall Shop Detail shows: the
-   * cause named, and a control that re-opens the Terms prompt.
+   * member-fixable, so the member gets the same failed-link screen Shop Detail
+   * shows. Its one control, Go back, also asks the legal gate for the Terms
+   * prompt (review of #6300, M1): nothing else on these screens can bring the
+   * notice back for a member who tapped "Not now".
    */
   | "consent"
   /**

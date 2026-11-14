@@ -32,13 +32,6 @@ export type MixedObjectIdPath = {
 
 export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
   {
-    file: 'admin/credit-scores/schemas/credit-score-audit.schema.ts',
-    declaredAt: 'CreditScoreAudit.user_id',
-    schema: 'CreditScoreAuditSchema',
-    path: 'user_id',
-    collection: 'creditscoreaudits',
-  },
-  {
     file: 'admin/subscriptions/schemas/subscription.schema.ts',
     declaredAt: 'Subscription.user_id',
     schema: 'SubscriptionSchema',
@@ -191,13 +184,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'PushOutboxSchema',
     path: 'device_id',
     collection: 'push_outbox',
-  },
-  {
-    file: 'offer/schemas/coupon.schema.ts',
-    declaredAt: 'Coupon.offer_id',
-    schema: 'CouponSchema',
-    path: 'offer_id',
-    collection: 'coupons',
   },
   {
     file: 'offer/schemas/favorite-offer.schema.ts',

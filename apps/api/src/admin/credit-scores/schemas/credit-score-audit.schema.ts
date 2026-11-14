@@ -1,11 +1,16 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type CreditScoreAuditDocument = HydratedDocument<CreditScoreAudit>;
 
 @Schema({ timestamps: true })
 export class CreditScoreAudit {
-  @Prop({ type: Types.ObjectId, required: true, ref: 'User', index: true })
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    required: true,
+    ref: 'User',
+    index: true,
+  })
   user_id: Types.ObjectId;
 
   @Prop({ required: true, type: Number })

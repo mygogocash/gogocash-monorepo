@@ -59,6 +59,7 @@ import {
   goLinkFailureRemedy,
   goLinkResolutionFailureCopy,
 } from "@mobile/features/goLinkFailureRemedy";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
 import {
   hasGoLinkProductPreview,
@@ -278,7 +279,7 @@ export function CustomerGoLinkScreen({
     // actionable thing". It is not, for the member who tapped "Not now":
     // `LegalReacceptanceGate` short-circuits on the dismissal, so the exclusion
     // turned the one recoverable failure into the only silent one. The consent
-    // wall now carries that sentence itself.
+    // wall's Go back now asks the gate for the notice (`goBackFromConsentWall`).
     const remedy = goLinkFailureRemedy(outcome);
     if (remedy === "consent") {
       setConsentWallOffer(offer);
@@ -425,15 +426,27 @@ export function CustomerGoLinkScreen({
   /*
     #1390 — the same wall Shop Detail shows for a 428, mounted here because
     GoGoLink had none. No `onRetry`: #1359 established that a consent gate
-    reproduces identically on retry, so the only control that can help is
-    the one that re-opens the Terms.
+    reproduces identically on retry, so the only control is Go back. Raised only
+    for the 428, it also asks the gate for the Terms notice, which "Not now"
+    hides for the session (#1361; review of #6300, M1). Same shape as Shop
+    Detail's `cancelFailedRedirect`: ask, then close, and say why if no gate
+    answered.
   */
+  const goBackFromConsentWall = () => {
+    if (requestLegalAcceptancePrompt() === 0) {
+      showToast(
+        tc("We could not open the Terms right now. Please try again in a moment."),
+        { durationMs: motion.duration.toastLong },
+      );
+    }
+    setConsentWallOffer(null);
+  };
   const consentWallOverlay = consentWallOffer ? (
     <ShopRedirectOverlay
       brand={goLinkConsentWallBrand(consentWallOffer)}
       failed
       logoUri={resolvePublicOfferLogo(consentWallOffer)}
-      onCancel={() => setConsentWallOffer(null)}
+      onCancel={goBackFromConsentWall}
     />
   ) : null;
 

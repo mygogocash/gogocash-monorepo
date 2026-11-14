@@ -98,7 +98,7 @@ const HEADERS_OUTSIDE_THE_MENU: Readonly<Record<string, FrameIconName>> = {
   // One person, as on GoGoCash users and Admin users.
   Profile: "user",
   // The Settings section's picture on the rail.
-  "Account settings": "sliders",
+  "Account settings": "settings",
 };
 
 /**

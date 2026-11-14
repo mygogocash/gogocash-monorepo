@@ -1,3 +1,5 @@
+import { formatDate } from "@/lib/dateFormat";
+
 export const BANGKOK_TIMEZONE_LABEL = "Bangkok time (UTC+7)";
 
 const BANGKOK_OFFSET_MINUTES = 7 * 60;
@@ -52,4 +54,19 @@ export function bangkokDateTimeInputToISOString(value: string): string {
   return new Date(
     bangkokAsUtcMillis - BANGKOK_OFFSET_MINUTES * 60_000,
   ).toISOString();
+}
+
+/**
+ * `dd/mm/yyyy HH:mm` in Bangkok time, read from the instant and not from the
+ * viewer's clock (`formatDateTime` uses the browser's timezone, so one quest end
+ * would read a different hour on every machine). A missing or unreadable value
+ * gets `formatDate`'s placeholder, as the quest list always showed.
+ */
+export function formatBangkokDateTime(
+  value: Date | string | null | undefined,
+): string {
+  const match = DATETIME_LOCAL_RE.exec(toBangkokDateTimeInput(value));
+  if (!match) return formatDate(value);
+  const [, year, month, day, hour, minute] = match;
+  return `${day}/${month}/${year} ${hour}:${minute}`;
 }
