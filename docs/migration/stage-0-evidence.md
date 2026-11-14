@@ -66,7 +66,11 @@ Not run yet. This section is filled by a second PR after the production run (p50
   - Sites carry no line number, so an edit that only moves code does not make
     the list stale. A site inside an arrow on an object property is named by
     the method around it, then the property (`BrandPagesService.writeInfo > enforced`).
-  - Scope: production files under `apps/api/src`. The operator scripts that
-    open a transaction themselves, or implement a port's `withTransaction`
-    (about 13 in `apps/api/scripts`, counted by the cross-review), are not in this list; #6361 lists the
-    scripts.
+  - Scope: production files under `apps/api/src`. The operator scripts in
+    `apps/api/scripts` that open a transaction themselves, or implement a
+    port's `withTransaction`, are not in this list; #6361 lists the scripts.
+  - A hook is recognised when it is called with an argument named `session`,
+    which is what every production use does. A hook forwarded through a local
+    variable (`const hooks = input; inner(hooks)`) is not followed. In both
+    cases the function is still listed as a site; what would be lost is its
+    own callers. No production file does either today.
