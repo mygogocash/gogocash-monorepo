@@ -20,7 +20,7 @@ Workers. Each has a pass condition and a way to test it.
 
 | Route | Upstream | What nginx adds or removes | Pass condition on Workers |
 | --- | --- | --- | --- |
-| `/__/auth/` (`:275`) | The sign-in helper host (`FIREBASE_HELPER_HOST`) | Sets `Host`, forwards the client address, `Cache-Control: no-store`, its own `frame-ancestors` policy (`:295`) | Sign-in on Safari completes through the same origin. The frame policy still names Telegram and LINE. |
+| `/__/auth/` (`:275`) | The sign-in helper host (`FIREBASE_HELPER_HOST`) | Sets `Host`, forwards the client address, `Cache-Control: no-store`, `X-Content-Type-Options`, `Strict-Transport-Security` (`:281-283`), its own `frame-ancestors` policy (`:295`) | Sign-in on Safari completes through the same origin. The frame policy still names Telegram and LINE. |
 | `/ingest/static/` (`:310`) | `us-assets.i.posthog.com/static/` | Rate limit 10 a second with a burst of 40 (`:12`, `:311`), clears `Cookie` and `Referer`, 1 MB body cap | Assets load; a burst above the limit is refused; no cookie reaches PostHog. |
 | `/ingest/` (`:322`) | `us.i.posthog.com/` | The same limit, clears and cap | Events arrive; the limit, the cleared headers and the cap hold. |
 | `/q/` (`:353`) | The share API, `/share/q/` | Sets `Host`, forwards the client address, clears `Cookie` and `CF-Connecting-IP` | A quest share link opens, with its `ref` kept. |
@@ -28,12 +28,24 @@ Workers. Each has a pass condition and a way to test it.
 | `/i/` (`:373`) | The share API, `/share/i/` | The same | An invite link opens. |
 | `/share/og/` (`:383`) | The share API, `/share/og/` | The same | The preview image loads. |
 
-Two rules cover all seven:
+Three points cover all seven:
 
-- Every proxied request keeps the edge secret header and the real client
-  address. Without them the API's rate limiter puts all traffic in one bucket.
-- The Worker proxies personal data in transit, so where its logs are stored is
-  set and verified before the switch.
+- **What nginx does with the client address today.** It adds the visitor's
+  address to `X-Forwarded-For` on every proxy. On the four share routes it
+  also clears `CF-Connecting-IP`, because the API's own Cloudflare edge refuses
+  a request that still carries it (Error 1000; the production share links
+  failed this way on 18 Oct 2026, `:345-350`). The side effect is that all
+  share traffic lands in one of the API's share rate-limit buckets today.
+- **What the Worker must settle.** The API trusts a client address only from a
+  request that presents its edge secret (`CF_EDGE_SECRET`,
+  `apps/api/src/auth/client-ip.ts:54`). Whether the Worker's requests to the
+  API present it, and which address the API then sees, is a design decision of
+  Part 2. The pass condition is: the share routes answer, with no Error 1000,
+  and the document for Part 2 states which rate-limit bucket share traffic
+  lands in. Keeping today's single bucket is acceptable; making it worse is
+  not.
+- **Logs.** The Worker proxies personal data in transit, so where its logs are
+  stored is set and verified before the switch.
 
 ### 1.2 Exact files that must be a plain 404 when missing
 
@@ -100,16 +112,31 @@ they become pass conditions for the Worker, one by one:
 | An id it did not render, under `/shop/`, `/quest/`, `/gototrack/merchant/`, `/go/`, `/catalog/product/`, `/compare/`, `/category/`, `/legal/` | 200 with the shell |
 | A name with a space, an ampersand or a dot under `/category/`, `/legal/`, `/catalog/product/` | 200 with the shell |
 | A path ending in `.map` under those prefixes | 404 |
-| Two path parts where one is expected, or an encoded slash or `..` in the id | 404 |
+| Two path parts where one is expected (`/go/a/b`, `/category/a/b`), or an encoded slash or `..` in the id | 404 with the not-found page |
+| A made-up code with a dot: `/go/a.b` | 404 with the not-found page |
+| A look-alike prefix: `/goal/x`, `/shopping/x` | 404 with the not-found page |
+| A prefix in another case: `/Shop/<id>`, `/Category/Beauty` | 404 with the not-found page |
+| An id with a trailing slash: `/shop/<id>/` | 301 to `/shop/<id>` |
+| An encoded CR and LF in the path | 301 with the encoding kept, so no header is injected |
+| `/%5Cgogocash.co@evil.example/` | 404 with the not-found page |
+| `/shop/1.map` | A plain 404: the source-map rule answers first |
+| A missing `/ads.txt` | A plain 404, not the not-found page |
+
+The list of record is the `CASES` array of the script. If a case is added
+there, it is a pass condition here too.
 
 ## 2. What each slice of #4020 becomes on Workers
 
 | #4020 slice | What it changes on nginx | On Workers |
 | --- | --- | --- |
 | 0 (merged) | The `EXPO_WEB_OUTPUT` switch and the root document | Nothing to port. The Worker serves whichever export it is given. |
-| 3 Part 1 (merged, #6336) | The routing snippet and its cases | The cases of section 1.6. The routing is written again as Worker code or as static-asset settings. |
+| 1 | A first render that is safe to hydrate | Nothing nginx serves changes. Nothing to port. |
+| 2 | A head per route and the public route list | Nothing nginx serves changes. Nothing to port. |
+| 3 Part 1 (merged, #6336) | The routing snippet and its cases | The cases of section 1.6. The routing is written again for Workers; how is open question 2. |
 | 3 Part 2 | `_shell.html`, the not-found page, private routes swapped onto the shell | Files in the export. Nothing to port. |
-| 4 | A per-file script-hash map for the content security policy, as an nginx `map` | The same map, applied by the Worker per file. This is the hardest piece: see the open questions. |
+| 4 | A per-file script-hash map for the content security policy, as an nginx `map`. Also short category links, with redirects from the old ones. | The same hashes must reach the same files, and the same redirects must answer. How is open question 3. This is the hardest piece. |
+| 5 | More text in the pages | Nothing nginx serves changes. Nothing to port. |
+| 6 | Web-only code kept out of the phone apps | Nothing nginx serves changes. Nothing to port. |
 | 7 | The Dockerfile argument and the switch on Railway | Replaced by the Worker's build and deploy. |
 | 8 | Removes the single-page stamping scripts | Nothing to port. |
 
@@ -122,11 +149,14 @@ they become pass conditions for the Worker, one by one:
   `apps/app/scripts/webEnvManifest.mjs` and read by the deploy gate, the
   staging smoke test, the preview end-to-end run and `promote:status`. It
   stays in the export and the Worker serves it as a file.
-- The export is a directory of files. On Workers it is uploaded as static
-  assets. The repo has one Workers configuration to copy the conventions from:
+- The export is a directory of files. The plan is to serve it as Workers
+  static assets; Part 1 confirms the limits (file count, file size, headers
+  per file) against Cloudflare's current documentation. The repo has one
+  Workers configuration to copy the conventions from:
   `packages/admin-mcp/wrangler.jsonc`.
 - nginx fills `PORT`, `FIREBASE_HELPER_HOST` and `SHARE_API_HOST` when the
-  container starts. A Worker reads them as variables.
+  container starts. The two host names need an equivalent setting on the
+  Worker, per environment; Part 1 names it.
 
 ## 4. The deploy gate
 
@@ -136,7 +166,7 @@ founder's merge.
 
 | Check today | Where | Replacement |
 | --- | --- | --- |
-| The preview image digest | `.depot/workflows/pre-deploy-verify.yml` | The Worker version id of the preview deployment. A `.depot` change. |
+| The preview image digest | `.depot/workflows/pre-deploy-verify.yml` | An identity of the deployed Worker build that the gate can read. Which one is settled in Part 7 from Cloudflare's documentation. A `.depot` change. |
 | The build manifest's commit | `.depot/workflows/pre-deploy-verify.yml` | Unchanged: the same file, served by the Worker. |
 | "Served by Railway" | `scripts/railway-lane-check.mjs:66-82` | "Served by the expected Worker version". Not locked, but it is the check that caught the frozen preview of 16 Oct 2026. |
 
@@ -147,7 +177,8 @@ one. It is replaced, not removed.
 
 ## 5. The tests that read the template
 
-Twenty-one files read `nginx.conf.template`. Each assertion moves to the
+Twenty-two files name `nginx.conf.template`: 16 under
+`apps/app/src/__tests__` and 6 under `scripts/`. Each assertion moves to the
 Worker's configuration or to a response check.
 
 | File | What it pins | Becomes |
@@ -163,6 +194,7 @@ Worker's configuration or to a response check.
 | `scripts/ci-workflows.test.mjs` | Pinned text of the workflows | Updated with the `.depot` change |
 | `scripts/perf-budgets.mjs`, `scripts/perf-budgets.test.mjs` | Compression assumptions | Checked against the Worker's responses |
 | `scripts/posthog-web-sourcemaps.test.mjs`, `scripts/probe-public-sourcemaps.test.mjs` | Source maps are not public | The `.map` rule in the Worker |
+| `scripts/ci/areas.json` | Not a test: it lists the template among the files that trigger the app's CI area | The Worker's files are added to the same area |
 
 ## 6. Rollback
 
