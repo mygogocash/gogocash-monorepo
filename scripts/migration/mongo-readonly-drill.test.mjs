@@ -20,6 +20,7 @@ const observation = (overrides = {}) => ({
   fullRead: "ok",
   openTransaction: "refused (NotWritablePrimary)",
   rootWrite: "refused (NotWritablePrimary)",
+  transactionCommitted: false,
   lifted: true,
   lift: "lifted in 0.1 s",
   ...overrides,
@@ -30,7 +31,7 @@ test("every way has a label", () => {
   for (const way of WAYS) assert.ok(WAY_LABELS[way]);
 });
 
-test("describeOutcome words the three results", () => {
+test("describeOutcome words a success, a wait, a refusal and an error", () => {
   assert.equal(describeOutcome({ ok: true }), "ok");
   assert.equal(describeOutcome({ ok: false, timedOut: true }), "left waiting");
   assert.equal(
@@ -39,8 +40,41 @@ test("describeOutcome words the three results", () => {
   );
   assert.equal(
     describeOutcome({ ok: false, timedOut: false, codeName: null }),
-    "refused (no code name)",
+    "error (no name)",
   );
+  assert.equal(
+    describeOutcome({
+      ok: false,
+      timedOut: false,
+      codeName: "NotWritablePrimary",
+      transient: true,
+    }),
+    "refused (NotWritablePrimary, marked for a retry)",
+  );
+});
+
+test("describeOutcome never calls a dropped connection or a bug a refusal", () => {
+  for (const codeName of [
+    "MongoNetworkError",
+    "MongoServerSelectionError",
+    "TypeError",
+  ]) {
+    assert.equal(
+      describeOutcome({ ok: false, timedOut: false, codeName }),
+      `error (${codeName})`,
+    );
+  }
+});
+
+test("probe records the label that makes the driver try a transaction again", async () => {
+  const error = Object.assign(new Error("x"), {
+    codeName: "NotWritablePrimary",
+    hasErrorLabel: (label) => label === "TransientTransactionError",
+  });
+  const result = await probe(async () => {
+    throw error;
+  }, 50);
+  assert.equal(result.transient, true);
 });
 
 test("probe reports a write that succeeds", async () => {
@@ -61,6 +95,7 @@ test("probe reports a refused write by its code name, never by its message", asy
     ok: false,
     timedOut: false,
     codeName: "Unauthorized",
+    transient: false,
   });
   assert.ok(!JSON.stringify(result).includes("app"));
 });
@@ -115,6 +150,22 @@ test("recommend rejects a way that lets the application write", () => {
     recommend({ stepDown: observation({ appWrite: "ok" }) }).way,
     null,
   );
+});
+
+test("recommend rejects a way where the open transaction still commits", () => {
+  assert.equal(
+    recommend({ stepDown: observation({ transactionCommitted: true }) }).way,
+    null,
+  );
+});
+
+test("recommend rejects a way whose write probe ended in an error", () => {
+  for (const field of ["appWrite", "rootWrite"]) {
+    const pick = recommend({
+      stepDown: observation({ [field]: "error (MongoNetworkError)" }),
+    });
+    assert.equal(pick.way, null);
+  }
 });
 
 test("recommend prefers a refused write to a waiting one", () => {

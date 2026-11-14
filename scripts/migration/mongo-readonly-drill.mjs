@@ -26,8 +26,9 @@
  * and how long the lift takes.
  *
  * It never touches any database other than the one it starts. It prints no
- * password and no connection string: both live only in memory and in a
- * private temporary folder that is deleted at the end.
+ * password and no connection string. The passwords live only in memory. The
+ * keyfile, the data files and the server log live in a private temporary
+ * folder that is deleted at the end, also on a failure or a kill.
  *
  * USAGE (from the repo root):
  *   node scripts/migration/mongo-readonly-drill.mjs
@@ -70,14 +71,35 @@ export const WAY_LABELS = {
 };
 
 /**
- * What one probe saw, in words a report can print: "ok", "refused (<code
- * name>)" or "left waiting". Never the error's message: it can carry a
- * namespace or a user name.
+ * The server answers that mean "this write is not allowed now". Any other
+ * failure (a dropped connection, a bug in the probe) is an error, not a
+ * refusal, and a way is never recommended on the strength of one.
+ */
+const REFUSALS = new Set([
+  "Unauthorized",
+  "NotWritablePrimary",
+  "NotPrimaryNoSecondaryOk",
+  "NotPrimaryOrSecondary",
+  "PrimarySteppedDown",
+  "InterruptedDueToReplStateChange",
+  "NoSuchTransaction",
+]);
+
+/**
+ * What one probe saw, in words a report can print: "ok", "left waiting",
+ * "refused (<code name>)" or "error (<name>)". A refusal the server marks as
+ * one the driver may try again says so. Never the error's message: it can
+ * carry a namespace or a user name.
  */
 export function describeOutcome(result) {
   if (result.ok) return "ok";
   if (result.timedOut) return "left waiting";
-  return `refused (${result.codeName ?? "no code name"})`;
+  if (!REFUSALS.has(result.codeName)) {
+    return `error (${result.codeName ?? "no name"})`;
+  }
+  return result.transient
+    ? `refused (${result.codeName}, marked for a retry)`
+    : `refused (${result.codeName})`;
 }
 
 /** Runs one probe with a time limit. A probe that outlives it is "left waiting". */
@@ -94,7 +116,10 @@ export async function probe(run, limitMs = PROBE_MS) {
       // fail, it never got its turn.
       const codeName = error?.codeName ?? error?.name ?? null;
       if (codeName === "MaxTimeMSExpired") return { ok: false, timedOut: true };
-      return { ok: false, timedOut: false, codeName };
+      const transient =
+        typeof error?.hasErrorLabel === "function" &&
+        error.hasErrorLabel("TransientTransactionError");
+      return { ok: false, timedOut: false, codeName, transient };
     });
   try {
     return await Promise.race([attempt, limit]);
@@ -113,17 +138,20 @@ export function bindsRoot(observation) {
  *
  * A way qualifies only if it stops the application's writes AND root's (the
  * services may connect as root), reads and a full read still work (the copy
- * needs them), and the lift works (the way back needs it). Among those, a way
- * that refuses a write beats one that leaves it waiting: a waiting write
- * holds its connection, and the API retries a transaction for up to two
- * minutes.
+ * needs them), a transaction that was open did not commit, and the lift works
+ * (the way back needs it). A probe that ended in an error proves nothing, so
+ * it disqualifies the way. Among those left, a way that refuses a write beats
+ * one that leaves it waiting: a waiting write holds its connection and gives
+ * the caller no answer.
  */
 export function recommend(observations) {
+  const stopped = (outcome) => outcome !== "ok" && !outcome.startsWith("error");
   const qualifies = (o) =>
-    o.appWrite !== "ok" &&
-    bindsRoot(o) &&
+    stopped(o.appWrite) &&
+    stopped(o.rootWrite) &&
     o.read === "ok" &&
     o.fullRead === "ok" &&
+    !o.transactionCommitted &&
     o.lifted;
   const candidates = WAYS.filter(
     (way) => observations[way] && qualifies(observations[way]),
@@ -185,7 +213,7 @@ function loadMongoDriver() {
  * initiates the set through the localhost exception, and creates the two
  * users. Returns the server handle and one client factory per user.
  */
-async function startAuthReplicaSet(mongodPath, dataDir, mongodPin) {
+async function startAuthReplicaSet(mongodPath, dataDir, mongodPin, onServer) {
   const { MongoClient } = loadMongoDriver();
   const binary = await stageMongod(mongodPath, dataDir, mongodPin);
   const port = await freePort();
@@ -218,8 +246,10 @@ async function startAuthReplicaSet(mongodPath, dataDir, mongodPin) {
     { stdio: ["ignore", "ignore", "inherit"] },
   );
   const server = { child, exited: waitForExit(child), port, logFile };
+  onServer(server);
 
-  // Secrets stay in this closure: never logged, never written to disk.
+  // The passwords stay in this closure: never logged, never written to disk.
+  // (The keyfile is on disk, in the private folder that is deleted at the end.)
   const secrets = {
     root: randomBytes(18).toString("hex"),
     app: randomBytes(18).toString("hex"),
@@ -312,8 +342,11 @@ const APPLY = {
     root
       .db("admin")
       .command({ replSetStepDown: 600, force: true })
-      // The server closes connections on a step-down; that is the success.
-      .catch(() => {}),
+      // The server may close the connection as it steps down. Only that kind
+      // of error is let through; the write probes then show whether it worked.
+      .catch((error) => {
+        if (!/Network|PoolCleared/.test(error?.name ?? "")) throw error;
+      }),
 };
 const LIFT = {
   role: (root) =>
@@ -330,8 +363,19 @@ async function observeWay(way, connect) {
   const readPreference = "&readPreference=secondaryPreferred";
   const root = connect("root", readPreference);
   const app = connect("app", readPreference);
-  await root.connect();
-  await app.connect();
+  try {
+    await root.connect();
+    await app.connect();
+    return await observeWayWith(way, root, app);
+  } finally {
+    await Promise.all([
+      root.close(true).catch(() => {}),
+      app.close(true).catch(() => {}),
+    ]);
+  }
+}
+
+async function observeWayWith(way, root, app) {
   const items = app.db(DATABASE).collection("items");
   const write = (client) => () =>
     client
@@ -355,6 +399,7 @@ async function observeWay(way, connect) {
   );
   const applyStarted = Date.now();
   let waitedOnTransaction = false;
+  let onAfterAbortMs = null;
   let applied = await Promise.race([
     applying,
     sleep(PROBE_MS).then(() => null),
@@ -362,7 +407,9 @@ async function observeWay(way, connect) {
   if (applied === null) {
     waitedOnTransaction = true;
     await session.abortTransaction().catch(() => {});
+    const aborted = Date.now();
     applied = await applying;
+    onAfterAbortMs = Date.now() - aborted;
   }
   const applyMs = Date.now() - applyStarted;
   if (!applied.ok) {
@@ -390,17 +437,20 @@ async function observeWay(way, connect) {
       }
     }),
   );
-  const openTransaction = waitedOnTransaction
-    ? "blocked the way until it ended (the drill aborted it)"
-    : describeOutcome(
-        await probe(async () => {
-          await items.insertOne(
-            { way, inTransaction: true, second: true },
-            { session },
-          );
-          await session.commitTransaction();
-        }),
-      );
+  // Two separate questions: can the open transaction write again, and can it
+  // commit what it already wrote.
+  let openTransaction;
+  let transactionCommitted = false;
+  if (waitedOnTransaction) {
+    openTransaction = `the way did not go on in ${(PROBE_MS / 1000).toFixed(0)} s while it was open; it went on ${onAfterAbortMs} ms after the drill aborted it`;
+  } else {
+    const again = await probe(() =>
+      items.insertOne({ way, inTransaction: true, second: true }, { session }),
+    );
+    const commit = await probe(() => session.commitTransaction());
+    transactionCommitted = commit.ok;
+    openTransaction = `next write: ${describeOutcome(again)}; commit: ${describeOutcome(commit)}`;
+  }
   if (process.env.DRILL_TRACE)
     process.stderr.write(`[trace] ${way} probes done\n`);
   const rootWrite = describeOutcome(await probe(write(root)));
@@ -425,15 +475,12 @@ async function observeWay(way, connect) {
   const liftMs = Date.now() - liftStarted;
 
   await session.endSession().catch(() => {});
-  await Promise.all([
-    root.close(true).catch(() => {}),
-    app.close(true).catch(() => {}),
-  ]);
   return {
     appWrite,
     read,
     fullRead,
     openTransaction,
+    transactionCommitted,
     rootWrite,
     lifted,
     lift: lifted ? `lifted in ${(liftMs / 1000).toFixed(1)} s` : "NOT lifted",
@@ -452,13 +499,28 @@ async function runDrill({ report = () => {} } = {}) {
   const mongodPath = await ensureMongod(buildPath, { report });
   const dataDir = mkdtempSync(path.join(os.tmpdir(), "mongo-readonly-drill-"));
   let server;
+  // A kill must not leave mongod running or the folder (keyfile, data files,
+  // log) behind.
+  const onSignal = () => {
+    try {
+      server?.child.kill("SIGKILL");
+    } catch {
+      // Already gone.
+    }
+    rmSync(dataDir, { recursive: true, force: true });
+    process.exit(130);
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
   try {
     const started = await startAuthReplicaSet(
       mongodPath,
       dataDir,
       PINNED_MONGOD_SHA256[buildPath],
+      (spawned) => {
+        server = spawned;
+      },
     );
-    server = started.server;
     const observations = {};
     for (const way of WAYS) {
       report(`observing: ${way}`);
@@ -466,8 +528,13 @@ async function runDrill({ report = () => {} } = {}) {
     }
     return observations;
   } finally {
-    await stopReplicaSet(server, { report });
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await stopReplicaSet(server, { report });
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+      process.off("SIGINT", onSignal);
+      process.off("SIGTERM", onSignal);
+    }
   }
 }
 
