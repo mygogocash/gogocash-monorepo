@@ -11,7 +11,6 @@
  * founder's go, after a backup.
  */
 
-import 'dotenv/config';
 import mongoose from 'mongoose';
 import { PHONE_BEARING_BUYER_ID_REGEX } from './mycashback-buyer-id-hash';
 import { describeMongoTarget, redactSecrets } from './read-only-audit-cli';
@@ -1406,6 +1405,12 @@ export async function runMinimiseCli(
 }
 
 async function main(): Promise<void> {
+  // The environment file is read here, when this script is run, and not when it is
+  // imported: the keyed-hash migration imports this module for its flag parser and
+  // its types, and an import must not read a `.env` (which could supply that
+  // script's key, which is never to come from a file, or its database). Run on its
+  // own, this script loads a `.env` from the working directory as it always did.
+  await import('dotenv/config');
   process.exitCode = await runMinimiseCli(process.argv.slice(2), process.env, {
     connect: async (uri, database) => {
       const connection = await mongoose

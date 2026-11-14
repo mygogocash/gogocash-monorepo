@@ -513,9 +513,13 @@ export async function runHashMigration(args: {
     const was = report.join.before;
     const is = report.join.after;
     // A run may merge a plain id with its hash (fewer ids) and may match more
-    // (it repaired a buyer that was half done). It must never lose a match or
-    // leave a new id: that is a join that got worse.
-    if (is.matched < was.matched || is.values > was.values) {
+    // (it repaired a buyer that was half done), and a conversion may arrive
+    // mid-run for a buyer that has a row (one more id, one more match). It must
+    // never lose a match or leave an id with no row that was not there before: it
+    // is the ids WITHOUT a row that count, not the number of ids.
+    const unmatchedWas = was.values - was.matched;
+    const unmatchedIs = is.values - is.matched;
+    if (is.matched < was.matched || unmatchedIs > unmatchedWas) {
       report.problems.push(
         `The reward join is worse after the run (ids in conversions ${was.values} to ${is.values}, with a row ${was.matched} to ${is.matched}). Check it before anything reads it.`,
       );

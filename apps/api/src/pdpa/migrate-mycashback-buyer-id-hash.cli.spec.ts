@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type mongoose from 'mongoose';
 import { Types } from 'mongoose';
 import { UnsafeStateError } from '../../scripts/minimise-usermycashbacks';
@@ -1092,5 +1096,95 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
       expect(text).not.toContain('s3cr3t');
       expect(text).not.toContain('mongodb://');
     }
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: the environment file', () => {
+  // The Minimise script, which this one imports for its parser, used to load a
+  // `.env` from the working directory when it was imported. An operator who
+  // skipped the hidden prompt, in a directory whose `.env` held the key or
+  // MONGO_URI (a dev or stale one), would have had it taken silently. The key is
+  // never to come from a file, so loading this script reads no `.env`. The child
+  // process below gets one through DOTENV_CONFIG_PATH, which `dotenv/config`
+  // honours, and prints only whether each name is set, never a value.
+  const apiRoot = path.resolve(__dirname, '../..');
+  const NAMES = [HASH_KEY_ENV, 'MONGO_URI'];
+
+  function child(code: string, envFile: string, extra: string[] = []) {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      DOTENV_CONFIG_PATH: envFile,
+    };
+    for (const name of NAMES) delete env[name];
+    return spawnSync(
+      process.execPath,
+      ['-r', './scripts/register-swc-runtime.cjs', ...extra, '-e', code],
+      { cwd: apiRoot, env, encoding: 'utf8' },
+    );
+  }
+
+  const withEnvFile = (body: string, run: (file: string) => void) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'hash-dotenv-'));
+    try {
+      const file = path.join(dir, 'a.env');
+      writeFileSync(file, body);
+      run(file);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('given a .env that defines the key and MONGO_URI > then loading the script sets neither, and the control shows the same file does load when dotenv is asked to', () => {
+    withEnvFile(
+      `${HASH_KEY_ENV}=a-test-value-never-used\nMONGO_URI=mongodb://example.invalid/x\n`,
+      (file) => {
+        const code = `
+          const names = ${JSON.stringify(NAMES)};
+          require('./scripts/migrate-mycashback-buyer-id-hash.ts');
+          const afterImport = names.map((name) => name in process.env);
+          require('dotenv/config');
+          const afterDotenv = names.map((name) => name in process.env);
+          console.log(JSON.stringify({ afterImport, afterDotenv }));
+        `;
+        const result = child(code, file);
+        expect(result.stderr).not.toMatch(/Error/);
+        const line = result.stdout.trim().split('\n').pop() ?? '';
+        expect(JSON.parse(line)).toEqual({
+          afterImport: [false, false],
+          // The control: the file was readable, and dotenv would have loaded it.
+          afterDotenv: [true, true],
+        });
+      },
+    );
+  });
+
+  it('given the Minimise script run on its own > then it still loads a .env, as it always did', () => {
+    withEnvFile('MONGO_URI=not-a-mongodb-uri\n', (file) => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          '-r',
+          './scripts/register-swc-runtime.cjs',
+          'scripts/minimise-usermycashbacks.ts',
+        ],
+        {
+          cwd: apiRoot,
+          env: (() => {
+            const env: NodeJS.ProcessEnv = {
+              ...process.env,
+              DOTENV_CONFIG_PATH: file,
+            };
+            delete env.MONGO_URI;
+            return env;
+          })(),
+          encoding: 'utf8',
+        },
+      );
+      // "is not set" would mean the file was not read; this message is about the
+      // value the file supplied, and it never connects (nothing is a URI here).
+      expect(result.stderr).toContain('this script can describe safely');
+      expect(result.stderr).not.toContain('is not set');
+      expect(result.status).toBe(2);
+    });
   });
 });

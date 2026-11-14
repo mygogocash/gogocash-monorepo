@@ -1123,6 +1123,36 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
     expect(report.ok).toBe(true);
   });
 
+  it('given a conversion that arrives mid-run already hashed, for a buyer whose row exists under that hash > then the join is whole and the run is ok: the rule counts ids with no row, not ids', async () => {
+    // Once the ingest hashes at the boundary, a conversion can arrive carrying
+    // the hash of a buyer that already has a row. That adds an id to conversions
+    // and a match with it: nothing is lost and nothing is left without a row.
+    // Comparing the number of ids would call it a worse join.
+    const world = makeWorld(
+      [
+        { id: hex(1), buyerId: phoneId(1) },
+        { id: hex(7), buyerId: hashBuyerId(KEY, phoneId(7)) },
+      ],
+      [{ id: 'c1', aff_sub1: phoneId(1), createdAt: OLD }],
+    );
+    let arrived = false;
+    world.hooks.beforeHashBuyer = () => {
+      if (arrived) return;
+      arrived = true;
+      world.state.convs.push({
+        id: 'late',
+        aff_sub1: hashBuyerId(KEY, phoneId(7)),
+        createdAt: NOW,
+      });
+    };
+    const { report } = await run(world, APPLY);
+    expect(arrived).toBe(true);
+    expect(report.join.before).toEqual({ values: 1, matched: 1 });
+    expect(report.join.after).toEqual({ values: 2, matched: 2 });
+    expect(report.problems).toEqual([]);
+    expect(report.ok).toBe(true);
+  });
+
   it('given a run after which an id in conversions has no row it had before, or a new id appears > then the join is reported as broken', async () => {
     // Fewer matched ids: conversions hashed with another key.
     const lost = mixedWorld();
