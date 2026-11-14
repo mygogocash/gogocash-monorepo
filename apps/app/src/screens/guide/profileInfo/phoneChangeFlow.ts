@@ -14,6 +14,7 @@ import {
   PhoneLinkError,
   type PhoneLinkErrorCode,
   proveCurrentPhone,
+  readAccountPhone,
 } from "@mobile/auth/phoneLink";
 import { maskPhoneE164 } from "@mobile/auth/profilePhoneAttempt";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
@@ -41,7 +42,10 @@ import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
  * flow's memory, for one opening of the sheet. Nothing here logs, stores or
  * puts in a URL a proof, a token, a code or a number. Before every request the
  * flow re-reads the stored session and stops if it is not the account it
- * started for.
+ * started for. The device's copy of the number can be out of date, and the old
+ * number may belong to someone else by now, so no code goes out before the
+ * account's number is read: when it differs, the session takes it, nothing is
+ * sent, and the flow says so (#3665).
  */
 
 export type PhoneChangeStep = "current" | "newNumber" | "newCode";
@@ -56,6 +60,8 @@ export type PhoneChangeOutcome =
       backTo: PhoneChangeStep | null;
       /** The account has no verified phone: the sheet offers today's Verify Phone page. */
       verifyInstead?: boolean;
+      /** The device's number was out of date (#3665): the session took the account's, and the sheet says so once and closes. */
+      refreshed?: boolean;
     };
 
 export type SendSms = (phoneE164: string) => Promise<PhoneOtpConfirmation>;
@@ -101,6 +107,14 @@ const E164 = /^\+[1-9]\d{7,14}$/;
  * device held for this number when the code was requested (#3665).
  */
 const FRESH: ConfirmPhoneOtpOptions = { freshSignIn: true };
+
+/** The outcome once the device's number has been replaced by the account's (#3665). */
+const PHONE_REFRESHED: PhoneChangeOutcome = {
+  backTo: null,
+  message: COPY.phoneChangeRefreshed,
+  ok: false,
+  refreshed: true,
+};
 
 /** The account's number as E.164: as it is, or a Thai number saved in its national form. */
 export function toAccountPhoneE164(value: string): string {
@@ -207,10 +221,55 @@ export function createPhoneChangeFlow(
     return idToken;
   }
 
+  /**
+   * #3665: the device's number against the account's, read with the stored
+   * session. Equal: null. Different: the session takes the account's number
+   * (none, when it holds none), what the flow held for the old number is
+   * dropped, and the answer is PHONE_REFRESHED. A failed read, an answer for
+   * another account, or a session that cannot take the number throws, and
+   * nothing was written.
+   */
+  async function refreshIfStale(): Promise<PhoneChangeOutcome | null> {
+    const { accessToken, store } = await liveSession();
+    const account = await readAccountPhone({
+      ...api,
+      backendAccessToken: accessToken,
+    });
+    if (deps.owner.accountId && account.accountId !== deps.owner.accountId) {
+      throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
+    }
+    if (toAccountPhoneE164(account.phone) === currentPhone) return null;
+    const written = await store.updateSessionIfAccessTokenMatches?.(
+      accessToken,
+      { mobile: account.phone || null },
+    );
+    if (written !== true) throw new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE");
+    proof = "";
+    newPhone = "";
+    sentToPhone = "";
+    confirmation = null;
+    signedIn = null;
+    return PHONE_REFRESHED;
+  }
+
+  /** A refusal that the device's number is out of date: PHONE_REFRESHED when it is, else null and today's refusal stands. */
+  async function refreshedAfter(error: unknown) {
+    const stale =
+      error instanceof PhoneLinkError &&
+      (error.code === "CURRENT_PHONE_MISMATCH" ||
+        error.code === "NO_CURRENT_PHONE");
+    return stale ? refreshIfStale().catch(() => null) : null;
+  }
+
   return {
     sentTo: () => (sentToPhone ? maskPhoneE164(sentToPhone) : ""),
 
     async sendCurrentCode() {
+      // No code goes out before the account's number is read (#3665).
+      const stale = await refreshIfStale().catch((error) =>
+        failure(error, "send"),
+      );
+      if (stale) return stale;
       if (!currentPhone) return refusal("NO_CURRENT_PHONE");
       return send(currentPhone);
     },
@@ -230,7 +289,7 @@ export function createPhoneChangeFlow(
         return OK;
       } catch (error) {
         if (!keepsSignIn(error)) signedIn = null;
-        return failure(error, "confirm");
+        return (await refreshedAfter(error)) ?? failure(error, "confirm");
       }
     },
 
