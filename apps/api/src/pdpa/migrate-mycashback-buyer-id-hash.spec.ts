@@ -167,14 +167,26 @@ function makeWorld(
     /** An index on conversions that starts with aff_sub1. */
     convIndex?: boolean;
   } = {},
+  /** `quest_conversion_quarantine`: the run only counts what its payload holds. */
+  quarantine: Array<{ id: string; payload: Record<string, unknown> }> = [],
 ) {
   const state = {
     rows: rows.map((row) => ({ ...row })),
-    convs: convs.map((conv) => ({ ...conv })),
+    // `raw` is copied too, so a write to it can never reach the fixture.
+    convs: convs.map((conv) => ({
+      ...conv,
+      ...(conv.raw ? { raw: { ...conv.raw } } : {}),
+    })),
+    quarantine: quarantine.map((entry) => ({
+      ...entry,
+      payload: { ...entry.payload },
+    })),
   };
   const calls = {
     order: [] as string[],
     hashBuyer: [] as Array<[string, string]>,
+    /** The conversions each buyer step was told hold the plain id in `raw`. */
+    rawCopyIds: [] as string[][],
     hashRows: [] as string[][],
     rowReads: 0,
     batchLimits: [] as number[],
@@ -242,6 +254,11 @@ function makeWorld(
               ? null
               : new Date(newest).toISOString().slice(0, 10),
         },
+        quest_conversion_quarantine: {
+          payload_aff_sub1_plain_rows: state.quarantine.filter(
+            (entry) => kind(entry.payload.aff_sub1) === 'plain',
+          ).length,
+        },
       };
       return census;
     },
@@ -260,13 +277,31 @@ function makeWorld(
         matched: [...values].filter((value) => buyers.has(value)).length,
       };
     },
-    plainConversionValues: async () => [
-      ...new Set(
-        state.convs
-          .map((conv) => conv.aff_sub1)
-          .filter((value): value is string => kind(value) === 'plain'),
-      ),
-    ],
+    plainConversionTargets: async () => {
+      // The union of three places a plain id can sit: aff_sub1, raw.aff_sub1 and
+      // raw.aff_sub. A value found only in raw is still a buyer of its own.
+      const byValue = new Map<string, Set<string>>();
+      for (const conv of state.convs) {
+        if (kind(conv.aff_sub1) === 'plain') {
+          const value = conv.aff_sub1 as string;
+          byValue.set(value, byValue.get(value) ?? new Set());
+        }
+      }
+      for (const conv of state.convs) {
+        for (const key of ['aff_sub1', 'aff_sub']) {
+          const value = conv.raw?.[key];
+          if (kind(value) === 'plain') {
+            const ids = byValue.get(value as string) ?? new Set<string>();
+            ids.add(conv.id);
+            byValue.set(value as string, ids);
+          }
+        }
+      }
+      return [...byValue].map(([plain, ids]) => ({
+        plain,
+        rawCopyIds: [...ids],
+      }));
+    },
     plainRowBatch: async (after, limit) => {
       calls.rowReads += 1;
       calls.batchLimits.push(limit);
@@ -282,12 +317,14 @@ function makeWorld(
   };
 
   const writes: HashWrites = {
-    hashBuyer: async (plain, hashed) => {
+    hashBuyer: async (plain, hashed, rawCopyIds) => {
       hooks.beforeHashBuyer?.(plain);
       calls.order.push('A');
       calls.hashBuyer.push([plain, hashed]);
+      calls.rawCopyIds.push([...rawCopyIds]);
       let rowCount = 0;
       let convCount = 0;
+      let rawCount = 0;
       for (const row of state.rows) {
         if (row.buyerId === plain) {
           row.buyerId = hashed;
@@ -300,7 +337,18 @@ function makeWorld(
           convCount += 1;
         }
       }
-      return { rows: rowCount, conversions: convCount };
+      // Only the conversions it was told about, and only a key that still holds
+      // the plain id: each write names the value it replaces.
+      for (const id of rawCopyIds) {
+        const raw = state.convs.find((conv) => conv.id === id)?.raw;
+        for (const key of ['aff_sub1', 'aff_sub']) {
+          if (raw && raw[key] === plain) {
+            raw[key] = hashed;
+            rawCount += 1;
+          }
+        }
+      }
+      return { rows: rowCount, conversions: convCount, raw_copies: rawCount };
     },
     hashRows: async (batch) => {
       hooks.beforeHashRows?.();
@@ -424,8 +472,18 @@ describe('migrate-mycashback-buyer-id-hash: a dry run', () => {
       // Values in conversions: three plain and one hashed. Rows for three of
       // them (the plain ones with a row, and the hashed one).
       join: { before: { values: 4, matched: 3 }, after: null },
-      would_rewrite: { rows: 3, conversion_values: 3, conversion_rows: 4 },
-      rewritten: { rows: 0, conversion_rows: 0, buyers_in_one_step: 0 },
+      would_rewrite: {
+        rows: 3,
+        conversion_values: 3,
+        conversion_rows: 4,
+        raw_copies: 0,
+      },
+      rewritten: {
+        rows: 0,
+        conversion_rows: 0,
+        raw_copies: 0,
+        buyers_in_one_step: 0,
+      },
       skipped_changed_rows: 0,
       ok: true,
       problems: [],
@@ -524,7 +582,12 @@ describe('migrate-mycashback-buyer-id-hash: an apply', () => {
         before: { values: 4, matched: 3 },
         after: { values: 4, matched: 3 },
       },
-      rewritten: { rows: 3, conversion_rows: 4, buyers_in_one_step: 3 },
+      rewritten: {
+        rows: 3,
+        conversion_rows: 4,
+        raw_copies: 0,
+        buyers_in_one_step: 3,
+      },
       skipped_changed_rows: 0,
       ok: true,
       problems: [],
@@ -924,8 +987,8 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
   it('given a plain id still there after a complete run > then it is a problem to rerun, not a success', async () => {
     const world = mixedWorld();
     const original = world.writes.hashBuyer;
-    world.writes.hashBuyer = async (plain, hashed) => {
-      const result = await original(plain, hashed);
+    world.writes.hashBuyer = async (plain, hashed, rawCopyIds) => {
+      const result = await original(plain, hashed, rawCopyIds);
       // A conversion arrives with the plain id just after its buyer moved.
       world.state.convs.push({ id: 'late', aff_sub1: plain, createdAt: NOW });
       return result;
@@ -951,7 +1014,7 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
           convCount += 1;
         }
       }
-      return { rows: 0, conversions: convCount };
+      return { rows: 0, conversions: convCount, raw_copies: 0 };
     };
     const { report } = await run(world, APPLY);
     expect(report.join.before).toEqual({ values: 4, matched: 3 });
@@ -993,7 +1056,7 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
           converted += 1;
         }
       }
-      return { rows: 0, conversions: converted };
+      return { rows: 0, conversions: converted, raw_copies: 0 };
     };
     const lostRun = await run(lost, APPLY);
     expect(lostRun.report.join.after?.matched).toBeLessThan(
@@ -1005,8 +1068,8 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
     // More ids: a conversion with a plain id arrives after its buyer moved.
     const added = mixedWorld();
     const writes = added.writes.hashBuyer;
-    added.writes.hashBuyer = async (plain, hashed) => {
-      const result = await writes(plain, hashed);
+    added.writes.hashBuyer = async (plain, hashed, rawCopyIds) => {
+      const result = await writes(plain, hashed, rawCopyIds);
       added.state.convs.push({
         id: `late-${plain}`,
         aff_sub1: plain,
@@ -1022,60 +1085,13 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
     expect(addedRun.report.problems.join(' ')).toMatch(/join/);
   });
 
-  it('given conversions whose raw payload also holds the plain id > then the census counts them under each key, an apply leaves them as they are, and the run is still ok', async () => {
-    // A postback stores its whole query in `raw`, so the id can sit there a second
-    // time, under `aff_sub1` or `aff_sub`. Nothing reads it back, and this script
-    // does not rewrite it: it counts it, so the founder can decide on numbers.
-    const world = makeWorld(
-      [{ id: hex(1), buyerId: phoneId(1) }],
-      [
-        {
-          id: 'c1',
-          aff_sub1: phoneId(1),
-          createdAt: OLD,
-          raw: { aff_sub1: phoneId(1) },
-        },
-        {
-          id: 'c2',
-          aff_sub1: phoneId(1),
-          createdAt: OLD,
-          raw: { aff_sub: phoneId(1), source: 'involve_postback' },
-        },
-        {
-          id: 'c3',
-          aff_sub1: phoneId(1),
-          createdAt: OLD,
-          raw: { aff_sub1: MEMBER },
-        },
-      ],
-    );
-    const dryRun = await run(world, DRY);
-    expect(dryRun.report.before.conversions).toMatchObject({
-      raw_aff_sub1_plain_rows: 1,
-      raw_aff_sub_plain_rows: 1,
-    });
-    const raws = world.state.convs.map((conv) => conv.raw);
-    const applied = await run(world, APPLY);
-    expect(world.state.convs.map((conv) => conv.raw)).toEqual(raws);
-    expect(world.state.convs.map((conv) => conv.aff_sub1)).toEqual([
-      hashBuyerId(KEY, phoneId(1)),
-      hashBuyerId(KEY, phoneId(1)),
-      hashBuyerId(KEY, phoneId(1)),
-    ]);
-    expect(applied.report.after?.conversions).toMatchObject({
-      raw_aff_sub1_plain_rows: 1,
-      raw_aff_sub_plain_rows: 1,
-    });
-    expect(applied.report.ok).toBe(true);
-  });
-
   it('given the conversions read hands back an id that is not plain > then the run stops and writes nothing', async () => {
     const world = makeWorld(
       [{ id: hex(1), buyerId: phoneId(1) }],
       [{ id: 'c1', aff_sub1: phoneId(1), createdAt: OLD }],
     );
-    world.reads.plainConversionValues = async () => [
-      hashBuyerId(KEY, phoneId(1)),
+    world.reads.plainConversionTargets = async () => [
+      { plain: hashBuyerId(KEY, phoneId(1)), rawCopyIds: [] },
     ];
     await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
     expect(world.calls.order).toEqual([]);
@@ -1088,6 +1104,258 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
     ];
     await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
     expect(world.calls.hashRows).toEqual([]);
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: the copies in conversions.raw', () => {
+  // A postback stores its whole query in `raw`, and the top-level aff_sub1 is the
+  // query's `aff_sub` if it has one, else its `aff_sub1`. So the plain id can sit
+  // in `raw.aff_sub1` and in `raw.aff_sub` as well as in `aff_sub1`, and when both
+  // keys arrive with different values, `raw` can hold a buyer's id that the
+  // top-level field does not. conversions.raw is read: the Transactions detail
+  // returns the whole stored conversion, and the held-conversions list selects it.
+  // So a plain copy beside the hash is a copy of the phone next to the thing that
+  // names its buyer, and an apply rewrites each in the same step as its buyer.
+  const h = (n: number) => hashBuyerId(KEY, phoneId(n));
+  const rawWorld = () =>
+    makeWorld(
+      [
+        { id: hex(1), buyerId: phoneId(1) },
+        { id: hex(2), buyerId: phoneId(2) },
+        { id: hex(3), buyerId: phoneId(3) },
+      ],
+      [
+        // The usual postback: the id in aff_sub1 and again in raw.
+        {
+          id: 'c1',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          raw: { aff_sub1: phoneId(1), source: 'involve_postback' },
+        },
+        {
+          id: 'c2',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          raw: { aff_sub: phoneId(1), aff_sub1: phoneId(1) },
+        },
+        // Raw holds buyer 2's id where the top-level field holds a member.
+        {
+          id: 'c3',
+          aff_sub1: MEMBER,
+          createdAt: OLD,
+          raw: { aff_sub: MEMBER, aff_sub1: phoneId(2) },
+        },
+        // And the other way round: aff_sub is the buyer, aff_sub1 a member.
+        {
+          id: 'c4',
+          aff_sub1: phoneId(2),
+          createdAt: OLD,
+          raw: { aff_sub: phoneId(2), aff_sub1: MEMBER },
+        },
+        // The raw key holds something else: it is not this buyer's copy.
+        {
+          id: 'c5',
+          aff_sub1: phoneId(1),
+          createdAt: OLD,
+          raw: { aff_sub1: MEMBER },
+        },
+        { id: 'c6', aff_sub1: phoneId(1), createdAt: OLD },
+        { id: 'c7', aff_sub1: MEMBER, createdAt: OLD, raw: { kept: true } },
+        // Buyer 3's id is only in raw: no conversion carries it up top.
+        {
+          id: 'c8',
+          aff_sub1: MEMBER,
+          createdAt: OLD,
+          raw: { aff_sub1: phoneId(3), kept: 'yes' },
+        },
+      ],
+    );
+
+  it('given plain copies in raw > then a dry run counts them per key and says how many an apply would rewrite, and writes nothing', async () => {
+    const world = rawWorld();
+    const before = JSON.stringify(world.state);
+    const { report } = await run(world, DRY);
+    expect(JSON.stringify(world.state)).toBe(before);
+    expect(report.before.conversions).toMatchObject({
+      // c1, c2, c3 and c8 under aff_sub1; c2 and c4 under aff_sub
+      raw_aff_sub1_plain_rows: 4,
+      raw_aff_sub_plain_rows: 2,
+    });
+    expect(report.would_rewrite.raw_copies).toBe(6);
+    expect(report.ok).toBe(true);
+  });
+
+  it('given plain copies in raw > then an apply rewrites each with the hash of ITS OWN id, beside its conversion, and nothing else in raw changes', async () => {
+    const world = rawWorld();
+    const { report } = await run(world, APPLY);
+    const rawOf = (id: string) =>
+      world.state.convs.find((conv) => conv.id === id)?.raw;
+    const topOf = (id: string) =>
+      world.state.convs.find((conv) => conv.id === id)?.aff_sub1;
+    expect(rawOf('c1')).toEqual({ aff_sub1: h(1), source: 'involve_postback' });
+    expect(rawOf('c2')).toEqual({ aff_sub: h(1), aff_sub1: h(1) });
+    // The top-level field was a member and stays one; only the raw copy moved.
+    expect(topOf('c3')).toBe(MEMBER);
+    expect(rawOf('c3')).toEqual({ aff_sub: MEMBER, aff_sub1: h(2) });
+    expect(topOf('c4')).toBe(h(2));
+    expect(rawOf('c4')).toEqual({ aff_sub: h(2), aff_sub1: MEMBER });
+    // A raw key that held another id is not this buyer's copy.
+    expect(rawOf('c5')).toEqual({ aff_sub1: MEMBER });
+    expect(topOf('c5')).toBe(h(1));
+    // No raw at all stays no raw: nothing is created.
+    expect(rawOf('c6')).toBeUndefined();
+    expect(rawOf('c7')).toEqual({ kept: true });
+    expect(rawOf('c8')).toEqual({ aff_sub1: h(3), kept: 'yes' });
+    // Every copy matches the hash its own conversion carries up top.
+    expect(
+      world.state.convs.filter((c) => c.raw?.aff_sub1 === h(1)),
+    ).toHaveLength(2);
+    expect(report.rewritten).toEqual({
+      rows: 3,
+      conversion_rows: 5,
+      raw_copies: 6,
+      buyers_in_one_step: 3,
+    });
+    // What the dry run promised is what the apply did.
+    expect(report.rewritten.raw_copies).toBe(report.would_rewrite.raw_copies);
+    expect(report.after?.conversions).toMatchObject({
+      plain_rows: 0,
+      raw_aff_sub1_plain_rows: 0,
+      raw_aff_sub_plain_rows: 0,
+    });
+    expect(report.problems).toEqual([]);
+    expect(report.ok).toBe(true);
+  });
+
+  it('given a plain id that only raw holds > then it is a buyer of its own: its row is rewritten with its raw copy in one step, not left for the rows phase', async () => {
+    const world = rawWorld();
+    await run(world, APPLY);
+    expect(world.calls.hashBuyer.map(([plain]) => plain)).toEqual([
+      phoneId(1),
+      phoneId(2),
+      phoneId(3),
+    ]);
+    expect(world.calls.hashRows).toEqual([]);
+    expect(world.state.rows.map((row) => row.buyerId)).toEqual([
+      h(1),
+      h(2),
+      h(3),
+    ]);
+  });
+
+  it('given a buyer step > then it is told exactly the conversions that hold its id in raw, each once', async () => {
+    const world = rawWorld();
+    await run(world, APPLY);
+    expect(world.calls.rawCopyIds.map((ids) => [...ids].sort())).toEqual([
+      ['c1', 'c2'],
+      ['c3', 'c4'],
+      ['c8'],
+    ]);
+  });
+
+  it('given a raw copy that arrives after the read > then the run is not ok and says it still holds a plain id, and a second run rewrites it', async () => {
+    const world = rawWorld();
+    let late = 0;
+    world.hooks.beforeHashBuyer = (plain) => {
+      if (plain === phoneId(1) && late === 0) {
+        late += 1;
+        // A postback lands after the targets were read: its raw copy is not on
+        // the list, though the top-level field is caught by the write itself.
+        world.state.convs.push({
+          id: 'late',
+          aff_sub1: phoneId(1),
+          createdAt: NOW,
+          raw: { aff_sub1: phoneId(1) },
+        });
+      }
+    };
+    const first = await run(world, APPLY);
+    expect(first.report.complete).toBe(true);
+    expect(first.report.ok).toBe(false);
+    expect(first.report.problems.join(' ')).toMatch(/still hold/);
+    expect(first.report.problems.join(' ')).toMatch(/raw/);
+    expect(first.report.after?.conversions.raw_aff_sub1_plain_rows).toBe(1);
+    world.hooks.beforeHashBuyer = undefined;
+    const second = await run(world, APPLY);
+    expect(second.report.ok).toBe(true);
+    expect(second.report.after?.conversions).toMatchObject({
+      raw_aff_sub1_plain_rows: 0,
+      raw_aff_sub_plain_rows: 0,
+    });
+    expect(
+      world.state.convs.find((conv) => conv.id === 'late')?.raw?.aff_sub1,
+    ).toBe(h(1));
+  });
+
+  it('given a copy of the plain id in raw after a complete run > then the run is not ok even when every row and conversion moved', async () => {
+    const world = rawWorld();
+    // A faulty writer that forgets raw: the census must still say so.
+    const original = world.writes.hashBuyer;
+    world.writes.hashBuyer = (plain, hashed) => original(plain, hashed, []);
+    const { report } = await run(world, APPLY);
+    expect(report.after?.conversions.plain_rows).toBe(0);
+    expect(report.after?.conversions.raw_aff_sub1_plain_rows).toBeGreaterThan(
+      0,
+    );
+    expect(report.ok).toBe(false);
+    expect(report.problems.join(' ')).toMatch(/still hold/);
+  });
+
+  it('given plain copies in raw > then the report and the log hold counts only', async () => {
+    const world = rawWorld();
+    const plains = idsIn(world);
+    const dry = await run(world, DRY);
+    const applied = await run(world, APPLY);
+    for (const text of [JSON.stringify(dry), JSON.stringify(applied)]) {
+      for (const value of plains) expect(text).not.toContain(value);
+      expect(text).not.toMatch(/0812345/);
+    }
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: the quarantine copies', () => {
+  // A partner notice that was parked (`immutable_attribution_conflict` and the
+  // like) stores the whole incoming conversion as `payload`, plain id included.
+  // The payload is immutable evidence, so this script counts it and never writes
+  // it: the founder decides from the number, and it never stops a run.
+  const quarantineWorld = () =>
+    makeWorld(
+      [{ id: hex(1), buyerId: phoneId(1) }],
+      [{ id: 'c1', aff_sub1: phoneId(1), createdAt: OLD }],
+      {},
+      [
+        { id: 'q1', payload: { aff_sub1: phoneId(1), conversion_id: 1 } },
+        { id: 'q2', payload: { aff_sub1: phoneId(9), conversion_id: 2 } },
+        { id: 'q3', payload: { aff_sub1: MEMBER } },
+        { id: 'q4', payload: { aff_sub1: hashBuyerId(KEY, phoneId(1)) } },
+        { id: 'q5', payload: { conversion_id: 5 } },
+      ],
+    );
+
+  it('given parked notices whose payload holds a plain id > then the census counts them, an apply leaves every payload as it was, and the run is ok', async () => {
+    const world = quarantineWorld();
+    const before = JSON.stringify(world.state.quarantine);
+    const dry = await run(world, DRY);
+    expect(
+      dry.report.before.quest_conversion_quarantine.payload_aff_sub1_plain_rows,
+    ).toBe(2);
+    expect(dry.report.ok).toBe(true);
+    const applied = await run(world, APPLY);
+    expect(JSON.stringify(world.state.quarantine)).toBe(before);
+    expect(
+      applied.report.after?.quest_conversion_quarantine
+        .payload_aff_sub1_plain_rows,
+    ).toBe(2);
+    expect(applied.report.ok).toBe(true);
+    expect(applied.report.problems).toEqual([]);
+  });
+
+  it('given parked notices > then the report names a count and never an id', async () => {
+    const { report, logs } = await run(quarantineWorld(), APPLY);
+    const text = JSON.stringify({ report, logs });
+    expect(text).not.toContain(phoneId(1));
+    expect(text).not.toContain(phoneId(9));
+    expect(text).not.toMatch(/0812345/);
   });
 });
 

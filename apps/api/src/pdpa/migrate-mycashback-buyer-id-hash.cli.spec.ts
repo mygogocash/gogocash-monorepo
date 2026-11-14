@@ -278,19 +278,96 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
     },
   );
 
-  it('given the plain ids in conversions > then it asks Mongo for the distinct values of aff_sub1 that are plain, and keeps only text', async () => {
-    const { db, calls } = recordingDb({
-      distinct: { conversions: ['tmn.0812345001', 7, null, 'tmn.0812345002'] },
+  describe('the buyers that have conversions', () => {
+    const IDS = [
+      '65a1b2c3d4e5f60718293a4b',
+      '65a1b2c3d4e5f60718293a4c',
+      '65a1b2c3d4e5f60718293a4d',
+      '65a1b2c3d4e5f60718293a4e',
+      '65a1b2c3d4e5f60718293a4f',
+      '65a1b2c3d4e5f60718293a50',
+      '65a1b2c3d4e5f60718293a51',
+    ];
+    const [A, B, C, D, E, F, G] = IDS.map((id) => new Types.ObjectId(id));
+    const byPlain = <T extends { plain: string }>(items: T[]) =>
+      [...items].sort((x, y) => (x.plain < y.plain ? -1 : 1));
+
+    it('given the plain ids in conversions > then it reads the distinct plain aff_sub1 values and, in one projection-only find, the conversions that hold a plain id in raw, and keeps only text', async () => {
+      const { db, calls } = recordingDb({
+        distinct: {
+          conversions: ['tmn.0812345001', 7, null, 'tmn.0812345002'],
+        },
+        find: {
+          conversions: [
+            // Both keys, and a buyer that no conversion carries up top.
+            {
+              _id: A,
+              raw: { aff_sub1: 'tmn.0812345001', aff_sub: 'tmn.0812345009' },
+            },
+            { _id: B, raw: { aff_sub: 'tmn.0812345001' } },
+            // Not this buyer's copy: a member, and a padded look-alike.
+            {
+              _id: C,
+              raw: {
+                aff_sub1: 'user_id:65a1b2c3d4e5f60718293a4b',
+                aff_sub: ' tmn.0812345001',
+              },
+            },
+            // Raw is not an object, is missing, or holds a number.
+            { _id: D, raw: ['x'] },
+            { _id: E },
+            { _id: F, raw: { aff_sub1: 77 } },
+            // The same id under both keys is one conversion, listed once.
+            {
+              _id: G,
+              raw: { aff_sub1: 'tmn.0812345001', aff_sub: 'tmn.0812345001' },
+            },
+          ],
+        },
+      });
+      const targets = await mongoHashReads(db, 1234).plainConversionTargets();
+      expect(byPlain(targets)).toEqual([
+        { plain: 'tmn.0812345001', rawCopyIds: [IDS[0], IDS[1], IDS[6]] },
+        { plain: 'tmn.0812345002', rawCopyIds: [] },
+        { plain: 'tmn.0812345009', rawCopyIds: [IDS[0]] },
+      ]);
+      expect(calls).toEqual([
+        {
+          collection: 'conversions',
+          op: 'distinct',
+          args: ['aff_sub1', { aff_sub1: PLAIN }, { maxTimeMS: 1234 }],
+        },
+        {
+          collection: 'conversions',
+          op: 'find',
+          args: [
+            { $or: [{ 'raw.aff_sub1': PLAIN }, { 'raw.aff_sub': PLAIN }] },
+            {
+              projection: { _id: 1, 'raw.aff_sub1': 1, 'raw.aff_sub': 1 },
+              maxTimeMS: 1234,
+            },
+          ],
+        },
+      ]);
     });
-    const values = await mongoHashReads(db, 1234).plainConversionValues();
-    expect(values).toEqual(['tmn.0812345001', 'tmn.0812345002']);
-    expect(calls).toEqual([
-      {
-        collection: 'conversions',
-        op: 'distinct',
-        args: ['aff_sub1', { aff_sub1: PLAIN }, { maxTimeMS: 1234 }],
+
+    it.each([
+      ['hex text', IDS[0]],
+      ['a number', 7],
+      ['null', null],
+    ])(
+      'given a conversion with a raw copy whose _id is %s > then the read refuses',
+      async (_name, id) => {
+        const { db } = recordingDb({
+          find: {
+            conversions: [{ _id: id, raw: { aff_sub1: 'tmn.0812345001' } }],
+          },
+        });
+        await expect(
+          mongoHashReads(db).plainConversionTargets(),
+        ).rejects.toThrow(UnsafeStateError);
       },
-    ]);
+    );
   });
 
   it('given the join > then the ids are the plain and the hashed ones in conversions, and the rows are counted a thousand ids at a time', async () => {
@@ -330,8 +407,8 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
     const { db, calls } = recordingDb({
       // rows: scanned, plain, hashed, other prefix, phone-shaped, tmn-prefixed;
       // conversions: plain, hashed, phone-shaped, tmn-prefixed, recent,
-      // raw.aff_sub1, raw.aff_sub
-      counts: [100, 60, 30, 4, 93, 95, 50, 5, 57, 60, 7, 3, 1],
+      // raw.aff_sub1, raw.aff_sub; the parked notices' payload.aff_sub1 last
+      counts: [100, 60, 30, 4, 93, 95, 50, 5, 57, 60, 7, 3, 1, 9],
       distinct: { conversions: ['tmn.1', 'tmn.2'] },
       aggregate: [{ _id: null, newest: new Date('2026-11-01T10:00:00.000Z') }],
     });
@@ -357,6 +434,7 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
         raw_aff_sub_plain_rows: 1,
         newest_plain_activity: '2026-11-01',
       },
+      quest_conversion_quarantine: { payload_aff_sub1_plain_rows: 9 },
     });
     const t = { maxTimeMS: 777 };
     expect(calls).toEqual([
@@ -456,6 +534,13 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
           t,
         ],
       },
+      // Parked partner notices keep the whole incoming conversion as `payload`.
+      // Counted and never written: the payload is immutable evidence.
+      {
+        collection: 'quest_conversion_quarantine',
+        op: 'countDocuments',
+        args: [{ 'payload.aff_sub1': PLAIN }, t],
+      },
     ]);
   });
 
@@ -478,8 +563,9 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo writes', () => {
     const result = await mongoHashWrites(db, 5000).hashBuyer(
       PLAIN_ID,
       HASHED_ID,
+      [],
     );
-    expect(result).toEqual({ rows: 1, conversions: 3 });
+    expect(result).toEqual({ rows: 1, conversions: 3, raw_copies: 0 });
     expect(events).toEqual(['start', 'begin', 'commit', 'end']);
     expect(calls.map((call) => `${call.collection}.${call.op}`)).toEqual([
       '(session).withTransaction',
@@ -508,10 +594,62 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo writes', () => {
     expect((calls[1].args[2] as { session: unknown }).session).toBe(session);
   });
 
+  it('given a buyer whose id also sits in raw > then the same transaction rewrites each raw key by _id, each write naming the plain id it replaces, and no write goes outside the session', async () => {
+    const { db, calls, events, session } = recordingDb({
+      updateOne: { modifiedCount: 1 },
+      updateMany: { modifiedCount: 3 },
+    });
+    const ids = [HEX1, '65a1b2c3d4e5f60718293a4c'];
+    const result = await mongoHashWrites(db, 5000).hashBuyer(
+      PLAIN_ID,
+      HASHED_ID,
+      ids,
+    );
+    // The fake answers 3 for every updateMany: the top-level one, then two raw keys.
+    expect(result).toEqual({ rows: 1, conversions: 3, raw_copies: 6 });
+    expect(events).toEqual(['start', 'begin', 'commit', 'end']);
+    expect(calls.map((call) => `${call.collection}.${call.op}`)).toEqual([
+      '(session).withTransaction',
+      'usermycashbacks.updateOne',
+      'conversions.updateMany',
+      'conversions.updateMany',
+      'conversions.updateMany',
+    ]);
+    const objectIds = ids.map((id) => new Types.ObjectId(id));
+    expect(calls[2].args).toEqual([
+      { aff_sub1: PLAIN_ID },
+      { $set: { aff_sub1: HASHED_ID } },
+      { session },
+    ]);
+    // By _id, so no write scans the collection for a raw copy: an update that
+    // names `raw.aff_sub1` alone has no index to seek by.
+    expect(calls[3].args).toEqual([
+      { _id: { $in: objectIds }, 'raw.aff_sub1': PLAIN_ID },
+      { $set: { 'raw.aff_sub1': HASHED_ID } },
+      { session },
+    ]);
+    expect(calls[4].args).toEqual([
+      { _id: { $in: objectIds }, 'raw.aff_sub': PLAIN_ID },
+      { $set: { 'raw.aff_sub': HASHED_ID } },
+      { session },
+    ]);
+    for (const call of calls.slice(1)) {
+      expect((call.args[2] as { session: unknown }).session).toBe(session);
+    }
+  });
+
+  it('given no raw copy > then no raw write is made at all', async () => {
+    const { db, calls } = recordingDb();
+    await mongoHashWrites(db).hashBuyer(PLAIN_ID, HASHED_ID, []);
+    expect(
+      calls.filter((call) => call.op === 'updateMany').map((c) => c.args[0]),
+    ).toEqual([{ aff_sub1: PLAIN_ID }]);
+  });
+
   it('given a write that fails inside the transaction > then nothing is committed, the session is still ended, and the error goes up', async () => {
     const { db, events } = recordingDb({ failUpdateMany: true });
     await expect(
-      mongoHashWrites(db).hashBuyer(PLAIN_ID, HASHED_ID),
+      mongoHashWrites(db).hashBuyer(PLAIN_ID, HASHED_ID, [HEX1]),
     ).rejects.toThrow('boom');
     expect(events).toEqual(['start', 'begin', 'end']);
   });
@@ -569,7 +707,7 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo writes', () => {
     await buildHashPorts(
       db,
       parseHashOptions(['--scan-timeout-sec=90']),
-    ).reads.plainConversionValues();
+    ).reads.plainConversionTargets();
     expect(calls[0].args[2]).toEqual({ maxTimeMS: 90_000 });
   });
 });

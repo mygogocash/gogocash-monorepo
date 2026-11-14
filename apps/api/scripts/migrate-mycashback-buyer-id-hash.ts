@@ -12,7 +12,11 @@
  * HOW IT KEEPS THE JOIN WHOLE
  *  - A buyer that has conversions is rewritten together with them in ONE
  *    transaction, so no reader ever sees the row hashed and its conversions not
- *    (or the other way round).
+ *    (or the other way round). The same transaction rewrites the plain copies the
+ *    postback left in `conversions.raw` (`raw.aff_sub1`, `raw.aff_sub`), which the
+ *    admin screens return: a plain copy beside the hash would put a phone next to
+ *    what names its buyer. A buyer is any plain id found in aff_sub1 OR in one of
+ *    those two raw keys.
  *  - A row with no conversion needs no such care and goes in batches.
  *  - The hash of an id is the same in both collections, and a hashed id is never
  *    hashed again, so a stopped run is finished by running it again.
@@ -138,18 +142,29 @@ export type Census = {
     plain_rows_recent: number;
     /**
      * Conversions whose `raw` payload also holds a plain id, under `aff_sub1` or
-     * `aff_sub`: a postback stores its whole query there. Counted and left alone:
-     * nothing reads them back, but rewriting an audit payload is the founder's call.
+     * `aff_sub`: a postback stores its whole query there. An apply rewrites them
+     * with their buyer, so after a complete run both counts are 0, and the run is
+     * not ok while either is not.
      */
     raw_aff_sub1_plain_rows: number;
     raw_aff_sub_plain_rows: number;
     /** The newest of those dates over all plain rows, as a UTC day: never a time or an id. */
     newest_plain_activity: string | null;
   };
+  /**
+   * `quest_conversion_quarantine`: a parked partner notice keeps the whole
+   * incoming conversion as `payload`, plain id included. The payload is immutable
+   * evidence, so this is counted and never written, and it never stops a run: the
+   * founder decides from the number.
+   */
+  quest_conversion_quarantine: { payload_aff_sub1_plain_rows: number };
 };
 
 /** The join as the reward reconciler reads it: the distinct ids in conversions, and how many of them name a row. */
 export type JoinCounts = { values: number; matched: number };
+
+/** A plain id, and the conversions (`_id`, hex) that hold it in a raw key and so must be rewritten with it. */
+export type ConversionTarget = { plain: string; rawCopyIds: string[] };
 
 export type Preflight = {
   replica_set: boolean;
@@ -162,8 +177,12 @@ export type HashReads = {
   preflight(): Promise<Preflight>;
   census(since: Date): Promise<Census>;
   joinCounts(): Promise<JoinCounts>;
-  /** The distinct plain ids in conversions. Held in memory and never printed. */
-  plainConversionValues(): Promise<string[]>;
+  /**
+   * Every plain id found in conversions, in `aff_sub1` or in `raw.aff_sub1` or
+   * `raw.aff_sub` (the union of the three), each with the conversions that hold it
+   * in a raw key. Held in memory and never printed.
+   */
+  plainConversionTargets(): Promise<ConversionTarget[]>;
   plainRowBatch(
     afterId: string | null,
     limit: number,
@@ -171,11 +190,16 @@ export type HashReads = {
 };
 
 export type HashWrites = {
-  /** ONE transaction: the row named `plain` and every conversion that carries it. */
+  /**
+   * ONE transaction: the row named `plain`, every conversion that carries it in
+   * `aff_sub1`, and the raw copies of it in the conversions listed (by `_id`, so no
+   * write scans the collection for them).
+   */
   hashBuyer(
     plain: string,
     hashed: string,
-  ): Promise<{ rows: number; conversions: number }>;
+    rawCopyIds: readonly string[],
+  ): Promise<{ rows: number; conversions: number; raw_copies: number }>;
   /** One batch of rows with no conversion, each written only while it still holds `plain`. */
   hashRows(
     rows: ReadonlyArray<{ id: string; plain: string; hashed: string }>,
@@ -197,10 +221,14 @@ export type HashReport = {
     rows: number;
     conversion_values: number;
     conversion_rows: number;
+    /** Plain copies in `conversions.raw`, per key: what the census counted. */
+    raw_copies: number;
   };
   rewritten: {
     rows: number;
     conversion_rows: number;
+    /** Plain copies in `conversions.raw` rewritten with their buyer. */
+    raw_copies: number;
     buyers_in_one_step: number;
   };
   /** Rows that changed between being read and being written, so were left. */
@@ -291,8 +319,16 @@ export async function runHashMigration(args: {
       rows: before.usermycashbacks.plain,
       conversion_values: before.conversions.plain_values,
       conversion_rows: before.conversions.plain_rows,
+      raw_copies:
+        before.conversions.raw_aff_sub1_plain_rows +
+        before.conversions.raw_aff_sub_plain_rows,
     },
-    rewritten: { rows: 0, conversion_rows: 0, buyers_in_one_step: 0 },
+    rewritten: {
+      rows: 0,
+      conversion_rows: 0,
+      raw_copies: 0,
+      buyers_in_one_step: 0,
+    },
     skipped_changed_rows: 0,
     ok: true,
     problems: [],
@@ -334,19 +370,28 @@ export async function runHashMigration(args: {
   };
 
   try {
-    // Buyers that have conversions, one transaction each, in groups.
-    const values = (await reads.plainConversionValues()).slice().sort();
-    for (let start = 0; start < values.length; start += options.batchSize) {
+    // Buyers that have conversions, one transaction each, in groups. A buyer is a
+    // plain id found in aff_sub1 or in a raw copy, so one that only raw holds is
+    // rewritten with its row too and not left for the batches below.
+    const targets = (await reads.plainConversionTargets())
+      .slice()
+      .sort((a, b) => (a.plain < b.plain ? -1 : a.plain > b.plain ? 1 : 0));
+    for (let start = 0; start < targets.length; start += options.batchSize) {
       if (stopEarly()) break;
-      for (const plain of values.slice(start, start + options.batchSize)) {
-        const result = await writes.hashBuyer(plain, hashOf(plain));
+      for (const target of targets.slice(start, start + options.batchSize)) {
+        const result = await writes.hashBuyer(
+          target.plain,
+          hashOf(target.plain),
+          target.rawCopyIds,
+        );
         report.rewritten.rows += result.rows;
         report.rewritten.conversion_rows += result.conversions;
+        report.rewritten.raw_copies += result.raw_copies;
         report.rewritten.buyers_in_one_step += 1;
       }
       report.steps += 1;
       log(
-        `buyers with conversions: ${report.rewritten.buyers_in_one_step} of ${values.length} done`,
+        `buyers with conversions: ${report.rewritten.buyers_in_one_step} of ${targets.length} done`,
       );
       if (options.sleepMs > 0) await sleep(options.sleepMs);
     }
@@ -418,9 +463,12 @@ export async function runHashMigration(args: {
   if (report.complete && report.after) {
     const rowsLeft = report.after.usermycashbacks.plain;
     const conversionsLeft = report.after.conversions.plain_rows;
-    if (rowsLeft + conversionsLeft > 0) {
+    const rawLeft =
+      report.after.conversions.raw_aff_sub1_plain_rows +
+      report.after.conversions.raw_aff_sub_plain_rows;
+    if (rowsLeft + conversionsLeft + rawLeft > 0) {
       report.problems.push(
-        `${rowsLeft} row(s) and ${conversionsLeft} conversion(s) still hold a plain id after a complete run; run again.`,
+        `${rowsLeft} row(s), ${conversionsLeft} conversion(s) and ${rawLeft} copy(ies) in conversions.raw still hold a plain id after a complete run; run again.`,
       );
     }
   }
@@ -487,17 +535,22 @@ function isAffSub1LeadingIndex(index: unknown): boolean {
   );
 }
 
-/** The row's own _id: an ObjectId and nothing else, or the run stops. */
-function rowId(value: unknown): string {
+/** A document's own _id: an ObjectId and nothing else, or the run stops. */
+function documentId(value: unknown, what: string): string {
   const key =
     typeof value === 'object' && value !== null ? linkKey(value) : null;
   if (key === null) {
     throw new UnsafeStateError(
-      'A usermycashbacks row has an _id that is not an ObjectId. Nothing more was written.',
+      `${what} has an _id that is not an ObjectId. Nothing more was written.`,
     );
   }
   return key;
 }
+const rowId = (value: unknown): string =>
+  documentId(value, 'A usermycashbacks row');
+
+/** The two keys of a postback's own query that can hold the buyer's id a second time. */
+const RAW_KEYS = ['raw.aff_sub1', 'raw.aff_sub'] as const;
 
 const onlyText = (values: readonly unknown[]): string[] =>
   values.filter((value): value is string => typeof value === 'string');
@@ -607,6 +660,9 @@ export function mongoHashReads(
         )
         .toArray()) as Array<{ newest?: unknown }>;
       const newestDate = newest[0]?.newest;
+      const quarantinePayload = await db
+        .collection('quest_conversion_quarantine')
+        .countDocuments({ 'payload.aff_sub1': PLAIN }, options);
 
       return {
         usermycashbacks: {
@@ -638,6 +694,9 @@ export function mongoHashReads(
               ? newestDate.toISOString().slice(0, 10)
               : null,
         },
+        quest_conversion_quarantine: {
+          payload_aff_sub1_plain_rows: quarantinePayload,
+        },
       };
     },
 
@@ -659,10 +718,44 @@ export function mongoHashReads(
       return { values: values.length, matched };
     },
 
-    async plainConversionValues() {
-      return onlyText(
+    async plainConversionTargets() {
+      // The distinct plain ids up top, then ONE scan for the raw copies. That scan
+      // reads the plain ids out of raw once, so that no per-buyer write has to look
+      // for them: the per-buyer writes go by _id.
+      const topLevel = onlyText(
         await conversions().distinct('aff_sub1', { aff_sub1: PLAIN }, options),
       );
+      const found = await conversions()
+        .find(
+          { $or: [{ 'raw.aff_sub1': PLAIN }, { 'raw.aff_sub': PLAIN }] },
+          {
+            projection: { _id: 1, 'raw.aff_sub1': 1, 'raw.aff_sub': 1 },
+            maxTimeMS,
+          },
+        )
+        .toArray();
+      const byValue = new Map<string, Set<string>>(
+        topLevel.map((value) => [value, new Set<string>()]),
+      );
+      for (const doc of found) {
+        // Raw that is not an object (missing, null, text, a list) holds no key.
+        const raw: unknown = doc.raw;
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+          continue;
+        }
+        for (const key of ['aff_sub1', 'aff_sub']) {
+          const value = (raw as Record<string, unknown>)[key];
+          if (typeof value === 'string' && classifyBuyerId(value) === 'plain') {
+            const ids = byValue.get(value) ?? new Set<string>();
+            ids.add(documentId(doc._id, 'A conversion'));
+            byValue.set(value, ids);
+          }
+        }
+      }
+      return [...byValue].map(([plain, ids]) => ({
+        plain,
+        rawCopyIds: [...ids],
+      }));
     },
 
     async plainRowBatch(afterId, limit) {
@@ -705,10 +798,10 @@ export function mongoHashWrites(
   const conversions = () => db.collection('conversions');
 
   return {
-    async hashBuyer(plain, hashed) {
+    async hashBuyer(plain, hashed, rawCopyIds) {
       const session = db.client.startSession();
       try {
-        let result = { rows: 0, conversions: 0 };
+        let result = { rows: 0, conversions: 0, raw_copies: 0 };
         await session.withTransaction(
           async () => {
             const row = await rows().updateOne(
@@ -721,11 +814,29 @@ export function mongoHashWrites(
               { $set: { aff_sub1: hashed } },
               { session },
             );
+            // The raw copies, by _id: an update that named `raw.aff_sub1` alone
+            // has no index to seek by and would scan `conversions` once per
+            // buyer, and a slow statement is logged with the plain id. Each key
+            // names the plain id it replaces, so a copy that changed since it
+            // was read does not match.
+            let rawCopies = 0;
+            if (rawCopyIds.length > 0) {
+              const ids = rawCopyIds.map((id) => new ObjectId(id));
+              for (const key of RAW_KEYS) {
+                const copied = await conversions().updateMany(
+                  { _id: { $in: ids }, [key]: plain },
+                  { $set: { [key]: hashed } },
+                  { session },
+                );
+                rawCopies += copied.modifiedCount;
+              }
+            }
             // Set on every attempt: the callback may run again after a
             // transient error, and only the committed attempt is reported.
             result = {
               rows: row.modifiedCount,
               conversions: converted.modifiedCount,
+              raw_copies: rawCopies,
             };
           },
           {

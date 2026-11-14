@@ -142,10 +142,30 @@ const PLAIN_IDS = [
 function expectedAfter(original: Doc, field: 'buyerId' | 'aff_sub1'): Doc {
   const mapped = new Map(PLAIN_IDS.map((n) => [phoneId(n), H(n)]));
   const value = original[field];
-  return {
+  const after: Doc = {
     ...original,
     [field]: typeof value === 'string' ? (mapped.get(value) ?? value) : value,
   };
+  // conversions.raw holds the postback's own query, so the id can sit there too,
+  // under `aff_sub1` or `aff_sub`: each key that holds a plain id moves with it.
+  // Any other shape of raw (missing, null, text, a list) is left as it was.
+  const raw = original.raw;
+  if (
+    field === 'aff_sub1' &&
+    typeof raw === 'object' &&
+    raw !== null &&
+    !Array.isArray(raw)
+  ) {
+    const moved: Doc = { ...(raw as Doc) };
+    for (const key of ['aff_sub1', 'aff_sub']) {
+      const copy = moved[key];
+      if (typeof copy === 'string' && mapped.has(copy)) {
+        moved[key] = mapped.get(copy);
+      }
+    }
+    after.raw = moved;
+  }
+  return after;
 }
 
 // The same spellings the helper spec pins on the JavaScript side.
@@ -206,6 +226,7 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
   const rows = () => db.collection('usermycashbacks');
   const conversions = () => db.collection('conversions');
   const users = () => db.collection('users');
+  const quarantine = () => db.collection('quest_conversion_quarantine');
   const snapshotOf = async () => ({
     rows: await rows().find({}).sort({ _id: 1 }).toArray(),
     conversions: await conversions().find({}).sort({ _id: 1 }).toArray(),
@@ -215,6 +236,7 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
     await rows().deleteMany({});
     await conversions().deleteMany({});
     await users().deleteMany({});
+    await quarantine().deleteMany({});
     await rows().insertMany([...ROWS(), ...extraRows]);
     await conversions().insertMany([...CONVERSIONS(), ...extraConversions]);
     // Buyer 1 linked a GoGoCash account.
@@ -475,7 +497,7 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
     it('given the conversions write fails after the row write succeeded > then the server rolls the row back too, so the buyer is never half done', async () => {
       const before = await snapshotOf();
       await expect(
-        mongoHashWrites(faulty(db)).hashBuyer(phoneId(1), H(1)),
+        mongoHashWrites(faulty(db)).hashBuyer(phoneId(1), H(1), []),
       ).rejects.toThrow('injected fault');
       expect(await snapshotOf()).toEqual(before);
       // The row really was written inside the transaction before the fault.
@@ -486,7 +508,7 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
     it('given the conversions write has already succeeded and the call then fails > then the server rolls both collections back, so the conversions were written inside the transaction', async () => {
       const before = await snapshotOf();
       await expect(
-        mongoHashWrites(faulty(db, 'after')).hashBuyer(phoneId(1), H(1)),
+        mongoHashWrites(faulty(db, 'after')).hashBuyer(phoneId(1), H(1), []),
       ).rejects.toThrow('injected fault');
       // Had the conversions write run outside the transaction it would have stayed.
       expect(await snapshotOf()).toEqual(before);
@@ -539,37 +561,238 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
     });
   });
 
-  it('given conversions whose raw payload also holds the plain id > then the census counts them under each key, an apply leaves raw as it is, and the report is still ok', async () => {
-    // A postback stores its whole query in `raw`, so the id can sit there a second
-    // time. This script counts that copy and does not rewrite it.
-    await reset(
-      [],
-      [
-        conversionOf(80, phoneId(1), {
-          raw: { aff_sub1: phoneId(1), source: 'involve_postback' },
+  describe('the copies in conversions.raw', () => {
+    // A postback stores its whole query in `raw`, and the top-level aff_sub1 is the
+    // query's `aff_sub` if it has one, else its `aff_sub1`: the id can sit in raw
+    // under either key, and under the other key too when both arrive. raw IS read
+    // (the Transactions detail returns the whole stored conversion), so a plain
+    // copy beside the hash would put a phone next to what names its buyer.
+    const RAW_CONVERSIONS = (): Doc[] => [
+      conversionOf(80, phoneId(1), {
+        raw: { aff_sub1: phoneId(1), source: 'involve_postback' },
+      }),
+      conversionOf(81, phoneId(1), {
+        raw: { aff_sub: phoneId(1), aff_sub1: phoneId(1), kept: 1 },
+      }),
+      // A different key holds something else: not this buyer's copy.
+      conversionOf(82, phoneId(1), { raw: { aff_sub1: MEMBER_SUB } }),
+      // Raw holds buyer 2's id where the top-level field holds a member.
+      conversionOf(83, MEMBER_SUB, {
+        raw: { aff_sub: MEMBER_SUB, aff_sub1: phoneId(2) },
+      }),
+      // Buyer 20's id is ONLY in raw: no conversion carries it up top, and its row
+      // has no conversion of its own, so only the union finds it as a buyer.
+      conversionOf(84, MEMBER_SUB, { raw: { aff_sub1: phoneId(20), kept: 2 } }),
+      // Shapes of raw that hold no key at all, on a conversion that does move.
+      conversionOf(85, phoneId(1), { raw: ['x'] }),
+      conversionOf(86, phoneId(1), { raw: 'text' }),
+      conversionOf(87, phoneId(1), { raw: null }),
+    ];
+
+    it('given plain copies in raw > then the dry run counts them under each key and promises exactly what the apply then does', async () => {
+      await reset([], RAW_CONVERSIONS());
+      const dryReport = await dry();
+      expect(dryReport.before.conversions).toMatchObject({
+        // 80, 81, 83 and 84 under aff_sub1; 81 under aff_sub
+        raw_aff_sub1_plain_rows: 4,
+        raw_aff_sub_plain_rows: 1,
+      });
+      expect(dryReport.would_rewrite.raw_copies).toBe(5);
+      const report = await apply();
+      expect(report.rewritten.raw_copies).toBe(5);
+      expect(report.after?.conversions).toMatchObject({
+        plain_rows: 0,
+        raw_aff_sub1_plain_rows: 0,
+        raw_aff_sub_plain_rows: 0,
+      });
+      expect(report.problems).toEqual([]);
+      expect(report.ok).toBe(true);
+    });
+
+    it('given plain copies in raw > then every stored document ends exactly as it was built to: each plain copy replaced by the hash of its own id, nothing else in raw touched, and no raw created or reshaped', async () => {
+      await reset([], RAW_CONVERSIONS());
+      const before = await snapshotOf();
+      await apply();
+      const after = await snapshotOf();
+      expect(after.rows).toEqual(
+        before.rows.map((row) => expectedAfter(row, 'buyerId')),
+      );
+      expect(after.conversions).toEqual(
+        before.conversions.map((conv) => expectedAfter(conv, 'aff_sub1')),
+      );
+      // Spelled out for the cases that matter, so the helper is not its own proof.
+      const byId = (n: number) =>
+        after.conversions.find((doc) => String(doc._id) === hex(1000 + n));
+      expect(byId(80)?.raw).toEqual({
+        aff_sub1: H(1),
+        source: 'involve_postback',
+      });
+      expect(byId(81)?.raw).toEqual({ aff_sub: H(1), aff_sub1: H(1), kept: 1 });
+      expect(byId(82)?.raw).toEqual({ aff_sub1: MEMBER_SUB });
+      expect(byId(83)?.aff_sub1).toBe(MEMBER_SUB);
+      expect(byId(83)?.raw).toEqual({ aff_sub: MEMBER_SUB, aff_sub1: H(2) });
+      expect(byId(84)?.raw).toEqual({ aff_sub1: H(20), kept: 2 });
+      expect(byId(85)?.raw).toEqual(['x']);
+      expect(byId(86)?.raw).toBe('text');
+      expect(byId(87)?.raw).toBeNull();
+      expect(byId(85)?.aff_sub1).toBe(H(1));
+    });
+
+    it('given a plain id only raw holds > then its row is rewritten with its raw copy in one step, as a buyer of its own', async () => {
+      await reset([], RAW_CONVERSIONS());
+      const writes = mongoHashWrites(db);
+      const buyers: string[] = [];
+      const spy: HashWrites = {
+        ...writes,
+        hashBuyer: async (plain, hashed, rawCopyIds) => {
+          buyers.push(plain);
+          return writes.hashBuyer(plain, hashed, rawCopyIds);
+        },
+      };
+      await apply({}, { writes: spy });
+      expect(buyers).toContain(phoneId(20));
+      expect(await rows().countDocuments({ buyerId: H(20) })).toBe(1);
+    });
+
+    it.each([2, 3])(
+      'given the call after write number %s of the buyer step fails > then the server rolls back the row, the top-level ids AND the raw copies, so no plain copy is ever left beside a hash',
+      async (failAfter) => {
+        await reset([], RAW_CONVERSIONS());
+        const before = await snapshotOf();
+        let seen = 0;
+        const faultyAfter = new Proxy(db, {
+          get(target, prop) {
+            if (prop === 'collection') {
+              return (name: string) => {
+                const collection = target.collection(name);
+                if (name !== 'conversions') return collection;
+                return new Proxy(collection, {
+                  get(c, cprop) {
+                    if (cprop === 'updateMany') {
+                      return async (...args: unknown[]) => {
+                        const result = await (
+                          c.updateMany as unknown as (
+                            ...a: unknown[]
+                          ) => Promise<unknown>
+                        ).apply(c, args);
+                        seen += 1;
+                        if (seen === failAfter) {
+                          throw Object.assign(new Error('injected fault'), {
+                            name: 'InjectedFault',
+                          });
+                        }
+                        return result;
+                      };
+                    }
+                    const value = Reflect.get(c, cprop);
+                    return typeof value === 'function' ? value.bind(c) : value;
+                  },
+                });
+              };
+            }
+            const value = Reflect.get(target, prop);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        }) as mongoose.mongo.Db;
+        await expect(
+          mongoHashWrites(faultyAfter).hashBuyer(phoneId(1), H(1), [
+            hex(1080),
+            hex(1081),
+          ]),
+        ).rejects.toThrow('injected fault');
+        // Every write ran before the fault, and none of them survived.
+        expect(seen).toBe(failAfter);
+        expect(await snapshotOf()).toEqual(before);
+      },
+    );
+
+    it('given a raw copy that arrives after the targets were read > then the run is not ok and says a plain id remains, and a second run rewrites it', async () => {
+      await reset([], RAW_CONVERSIONS());
+      const writes = mongoHashWrites(db);
+      let late = 0;
+      const lateWriter: HashWrites = {
+        ...writes,
+        hashBuyer: async (plain, hashed, rawCopyIds) => {
+          if (plain === phoneId(1) && late === 0) {
+            late += 1;
+            await conversions().insertOne(
+              conversionOf(88, phoneId(1), { raw: { aff_sub1: phoneId(1) } }),
+            );
+          }
+          return writes.hashBuyer(plain, hashed, rawCopyIds);
+        },
+      };
+      const first = await apply({}, { writes: lateWriter });
+      expect(late).toBe(1);
+      expect(first.complete).toBe(true);
+      expect(first.ok).toBe(false);
+      expect(first.problems.join(' ')).toMatch(/still hold/);
+      expect(first.after?.conversions.raw_aff_sub1_plain_rows).toBe(1);
+      // The top-level id of the late conversion was caught by the write itself.
+      expect(await conversions().countDocuments({ aff_sub1: phoneId(1) })).toBe(
+        0,
+      );
+      const second = await apply();
+      expect(second).toMatchObject({ complete: true, ok: true });
+      expect(
+        await conversions().countDocuments({
+          _id: new ObjectId(hex(1088)),
+          'raw.aff_sub1': H(1),
         }),
-        conversionOf(81, phoneId(1), { raw: { aff_sub: phoneId(1) } }),
-        conversionOf(82, phoneId(1), { raw: { aff_sub1: MEMBER_SUB } }),
-      ],
-    );
-    const dryReport = await dry();
-    expect(dryReport.before.conversions).toMatchObject({
-      raw_aff_sub1_plain_rows: 1,
-      raw_aff_sub_plain_rows: 1,
+      ).toBe(1);
     });
-    const before = await snapshotOf();
-    const report = await apply();
-    const after = await snapshotOf();
-    // The top-level id moved; the raw copies are exactly as they were.
-    expect(after.conversions).toEqual(
-      before.conversions.map((conv) => expectedAfter(conv, 'aff_sub1')),
-    );
-    expect(report.after?.conversions).toMatchObject({
-      plain_rows: 0,
-      raw_aff_sub1_plain_rows: 1,
-      raw_aff_sub_plain_rows: 1,
+
+    it('given a second apply over the first > then not one stored byte changes, raw included', async () => {
+      await reset([], RAW_CONVERSIONS());
+      await apply();
+      const settled = await snapshotOf();
+      const second = await apply();
+      expect(await snapshotOf()).toEqual(settled);
+      expect(second).toMatchObject({
+        rewritten: { rows: 0, conversion_rows: 0, raw_copies: 0 },
+        ok: true,
+      });
     });
-    expect(report.ok).toBe(true);
+  });
+
+  describe('the quarantine copies', () => {
+    it('given parked notices whose payload holds a plain id > then the census counts them and an apply leaves every payload byte for byte as it was, and the run is ok', async () => {
+      await reset();
+      const payloads: Doc[] = [
+        {
+          ambiguity_key: 'q1',
+          payload: { aff_sub1: phoneId(1), conversion_id: 1 },
+        },
+        { ambiguity_key: 'q2', payload: { aff_sub1: phoneId(77) } },
+        { ambiguity_key: 'q3', payload: { aff_sub1: MEMBER_SUB } },
+        { ambiguity_key: 'q4', payload: { aff_sub1: H(1) } },
+        { ambiguity_key: 'q5', payload: { conversion_id: 5 } },
+        { ambiguity_key: 'q6', payload: 'not an object' },
+        // Only an exact plain id counts here, as everywhere in this census.
+        { ambiguity_key: 'q7', payload: { aff_sub1: ` ${phoneId(2)}` } },
+      ];
+      await quarantine().insertMany(payloads.map((doc) => ({ ...doc })));
+      const dryReport = await dry();
+      expect(
+        dryReport.before.quest_conversion_quarantine
+          .payload_aff_sub1_plain_rows,
+      ).toBe(2);
+      expect(dryReport.ok).toBe(true);
+      const before = await quarantine()
+        .find({})
+        .sort({ ambiguity_key: 1 })
+        .toArray();
+      const report = await apply();
+      const after = await quarantine()
+        .find({})
+        .sort({ ambiguity_key: 1 })
+        .toArray();
+      expect(after).toEqual(before);
+      expect(
+        report.after?.quest_conversion_quarantine.payload_aff_sub1_plain_rows,
+      ).toBe(2);
+      expect(report.ok).toBe(true);
+    });
   });
 
   it('given a row that changes between the read and the write > then the write does not match it, it is counted and left, and the run says so', async () => {
@@ -603,8 +826,8 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
     let late = 0;
     const lateWriter: HashWrites = {
       ...writes,
-      hashBuyer: async (plain, hashed) => {
-        const result = await writes.hashBuyer(plain, hashed);
+      hashBuyer: async (plain, hashed, rawCopyIds) => {
+        const result = await writes.hashBuyer(plain, hashed, rawCopyIds);
         if (plain === phoneId(2)) {
           late += 1;
           await conversions().insertOne(conversionOf(70, plain));
