@@ -556,13 +556,12 @@ export class HomeFeedService {
     now: Date,
     horizon: Date,
   ): Promise<HomeFeedCouponItem[]> {
-    // `coupons.offer_id` is declared with the `Types.ObjectId` value class,
-    // which resolves to a Mixed path at runtime
-    // (`CouponSchema.path('offer_id').instance === 'Mixed'`), so Mongoose does
-    // NOT cast this filter. Coupons are written with an ObjectId
-    // (`OfferService.updateCoupon`), so the filter must carry ObjectIds; the
-    // hex spelling also matches any legacy row stored as a string. The rows
-    // are re-keyed through `idOf` below, which reads both.
+    // `coupons.offer_id` is an ObjectId path (#2867), so Mongoose casts both
+    // spellings below to the same ObjectId, and the hex entries add nothing.
+    // A coupon row stored with a string `offer_id` would no longer match; the
+    // #2867 production count found none. Coupons are written with an ObjectId
+    // (`OfferService.updateCoupon`). The rows are re-keyed through `idOf`
+    // below, which reads both.
     const parentIds = [...parents.keys()];
     const rows = (await this.couponModel
       .find({

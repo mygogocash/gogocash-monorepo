@@ -293,14 +293,62 @@ async function holdPageStill(page: Page, baseURL: string): Promise<void> {
   });
 }
 
+/**
+ * How long openStill lets the fonts and the images in view finish loading. The
+ * spec answers every image request itself, so a healthy page settles in
+ * milliseconds. One that has not settled by then is stuck, and the test fails
+ * listing the images still loading. scripts/ci-workflows.test.mjs keeps this and
+ * the other waits inside the test timeout, so a stuck page is reported as itself
+ * and not as a timeout.
+ */
+const ASSET_WAIT_MS = 15_000;
+
 async function openStill(page: Page, baseURL: string, routePath: string, ready: RegExp): Promise<void> {
   await holdPageStill(page, baseURL);
   const response = await page.goto(routePath, { waitUntil: "domcontentloaded" });
   expect(response?.ok()).toBeTruthy();
   await page.getByText(ready).locator("visible=true").first().waitFor({ state: "visible", timeout: 45_000 });
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-  });
+  // Fonts and images arrive after the text. The capture is the viewport only, so
+  // every image whose box meets the viewport settles (decoded, or failed) before
+  // it, and a logo that lands late cannot be the difference. A broken image ends
+  // its wait and shows in the picture. An image below the fold is left out: a
+  // loading="lazy" one beyond the browser's lazy-load distance is never fetched
+  // (expo-image makes web images lazy unless told otherwise), so waiting for it
+  // would only run into the test timeout. The limit covers the font wait too:
+  // WebKit holds document.fonts.ready until the page has finished loading, so one
+  // request that never ends (an eager image anywhere) would hold it for good.
+  // When ASSET_WAIT_MS passes the test fails and lists the images still loading.
+  await page.evaluate(async (limitMs) => {
+    const inView = (image: HTMLImageElement) => {
+      const box = image.getBoundingClientRect();
+      return box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
+    };
+    const whenSettled = (image: HTMLImageElement) =>
+      image.complete
+        ? image.decode()
+        : new Promise<void>((settle) => {
+            image.addEventListener("load", () => settle(), { once: true });
+            image.addEventListener("error", () => settle(), { once: true });
+          });
+    const settled = (async () => {
+      await document.fonts.ready;
+      await Promise.allSettled(Array.from(document.images).filter(inView).map(whenSettled));
+    })();
+    const limit = new Promise<never>((_, reject) => {
+      const timer = setTimeout(() => {
+        const loading = Array.from(document.images)
+          .filter((image) => !image.complete)
+          .map((image) => `${(image.currentSrc || image.src).slice(0, 200)} (${inView(image) ? "in view" : "out of view"})`);
+        reject(
+          new Error(
+            `fonts and images not settled after ${limitMs} ms (document ${document.readyState}, fonts ${document.fonts.status}); images still loading: ${loading.join(", ") || "none"}`,
+          ),
+        );
+      }, limitMs);
+      settled.then(() => clearTimeout(timer));
+    });
+    await Promise.race([settled, limit]);
+  }, ASSET_WAIT_MS);
 }
 
 /**

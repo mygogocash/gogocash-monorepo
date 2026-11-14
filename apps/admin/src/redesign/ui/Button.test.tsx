@@ -133,7 +133,7 @@ describe("redesign Button", () => {
       }
       const scale = tokens.filter((token) => token.includes("scale"));
       expect(scale, variant).toEqual([
-        "motion-safe:not-disabled:active:scale-[0.98]",
+        "motion-safe:not-disabled:active:scale-[0.97]",
       ]);
     }
     expect(buttonClasses("primary")).toContain(
@@ -197,7 +197,7 @@ describe("redesign ButtonLink", () => {
     expect(link.getAttribute("href")).toBe("/rewards");
     expect(link.className).toContain("text-ggc-accent");
     expect(link.className).toContain(
-      "motion-safe:not-disabled:active:scale-[0.98]",
+      "motion-safe:not-disabled:active:scale-[0.97]",
     );
   });
 });
@@ -233,7 +233,7 @@ describe("redesign IconButton", () => {
     const plain = screen.getByRole("button", { name: "Copy user ID" });
     expect(plain.className).toContain("not-disabled:hover:text-ggc-ink");
     expect(plain.className).toContain(
-      "motion-safe:not-disabled:active:scale-[0.98]",
+      "motion-safe:not-disabled:active:scale-[0.97]",
     );
   });
 });

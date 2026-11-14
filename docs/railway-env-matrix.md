@@ -558,6 +558,8 @@ railway variables --set 'EXPO_PUBLIC_FRONTEND_URL=https://app-staging.gogocash.c
 # non-Tester users get 400 on access.line.me. Publish channel + LIFF for public QA:
 # docs/line-login-channel.md (#382)
 railway variable set 'EXPO_PUBLIC_LIFF_ID=2008237916-KY5oR5mW' --service '@gogocash/mobile' --environment staging
+# Proof LIFF app id ("confirm it's you with LINE" on the web, #3670 s3c): optional, unset = off.
+# railway variables --set 'EXPO_PUBLIC_LIFF_PROOF_ID=<SET_ME: proof LIFF id>' --service app-web
 railway variables --set 'EXPO_PUBLIC_FIREBASE_API_KEY=<SET_ME: public web key>' --service app-web
 railway variables --set 'EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=<SET_ME>' --service app-web
 railway variables --set 'EXPO_PUBLIC_FIREBASE_PROJECT_ID=<SET_ME>' --service app-web

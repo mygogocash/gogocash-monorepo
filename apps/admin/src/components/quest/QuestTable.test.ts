@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatDate } from "@/lib/dateFormat";
 import type { OfferLike } from "@/lib/offerDisplay";
 import {
   buildQuestRewardPayloads,
@@ -8,6 +9,7 @@ import {
 } from "./questRewardEditor";
 import {
   bangkokDateTimeInputToISOString,
+  formatBangkokDateTime,
   toBangkokDateTimeInput,
 } from "./questDateTime";
 import {
@@ -582,6 +584,28 @@ describe("QuestTable task helpers", () => {
     expect(bangkokDateTimeInputToISOString("2026-07-01T09:30")).toBe(
       "2026-07-01T02:30:00.000Z",
     );
+  });
+
+  // Run under TZ=America/New_York and TZ=Asia/Bangkok: a formatter that reads the
+  // viewer's clock passes in Bangkok and fails everywhere else.
+  it("formats stored quest dates as Bangkok dd/mm/yyyy HH:mm in any viewer timezone", () => {
+    // 16:00Z is 23:00 in Bangkok, 12:00 in New York and 16:00 in UTC.
+    expect(formatBangkokDateTime("2026-10-31T16:00:00.000Z")).toBe(
+      "31/10/2026 23:00",
+    );
+    // 17:00Z is already the next calendar day in Bangkok.
+    expect(formatBangkokDateTime("2026-10-31T17:00:00.000Z")).toBe(
+      "01/11/2026 00:00",
+    );
+    expect(formatBangkokDateTime(new Date("2026-11-30T16:59:00.000Z"))).toBe(
+      "30/11/2026 23:59",
+    );
+  });
+
+  it("keeps the list placeholder for a missing or unreadable quest date", () => {
+    for (const value of [undefined, null, "", "not-a-date"]) {
+      expect(formatBangkokDateTime(value)).toBe(formatDate(value));
+    }
   });
 });
 

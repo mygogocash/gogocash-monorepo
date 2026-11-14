@@ -356,6 +356,7 @@
   "guideProfileInfoPhoneChangeDifferentNumber": "ใช้หมายเลขอื่น",
   "guideProfileInfoPhoneChangeSame": "นี่คือหมายเลขโทรศัพท์ของคุณอยู่แล้ว โปรดกรอกหมายเลขอื่น",
   "guideProfileInfoPhoneChanged": "เปลี่ยนหมายเลขโทรศัพท์แล้ว",
+  "guideProfileInfoPhoneChangeRefreshed": "หมายเลขโทรศัพท์ของบัญชีคุณมีการเปลี่ยนแปลงหลังจากที่คุณเข้าสู่ระบบบนอุปกรณ์นี้ หน้านี้แสดงหมายเลขปัจจุบันแล้ว โปรดตรวจสอบแล้วลองอีกครั้ง",
   "mobileW2_83": "ชื่อ / ชื่อผู้ใช้",
   "mobileW2_84": "ชื่อผู้ใช้",
   "mobileW2_85": "ประเภทเอกสารยืนยันตัวตน",

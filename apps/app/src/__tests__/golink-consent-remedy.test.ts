@@ -166,6 +166,32 @@ describe("GoGoLink consent dead end (#1390)", () => {
   });
 
   /*
+   * Go back is the only control on the wall, so it is where a member who tapped
+   * "Not now" gets the Terms notice back (review of #6300, M1): only the prompt
+   * channel clears that dismissal. Every overlay names one handler, and the
+   * handler asks the gate before it clears the wall.
+   */
+  it("GoGoLink click-out sites > given the 428 wall > then Go back asks the legal gate for the Terms prompt first", () => {
+    for (const rel of goLinkClickOutSites()) {
+      const source = read(rel);
+      const walls = shopRedirectOverlayElements(source);
+      expect(walls.length, `${rel} mounts no consent wall`).toBeGreaterThan(0);
+      for (const wall of walls) {
+        expect(wall, `${rel} must route Go back through its handler`).toContain(
+          "onCancel={goBackFromConsentWall}",
+        );
+      }
+      const start = source.indexOf("const goBackFromConsentWall = ");
+      const end = source.indexOf("setConsentWallOffer(null)", start);
+      expect(start, `${rel} defines no goBackFromConsentWall`).toBeGreaterThan(-1);
+      expect(
+        source.slice(start, end),
+        `${rel}: Go back must ask for the Terms prompt before it clears the wall`,
+      ).toContain("requestLegalAcceptancePrompt()");
+    }
+  });
+
+  /*
    * Parity with Shop Detail is the whole point of the chosen fix: the member
    * sees the same wall, in the same words, in both places. Reusing the
    * component is also what keeps this free of new copy — every string it

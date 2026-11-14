@@ -318,6 +318,50 @@ export async function proveCurrentPhone({
 }
 
 /**
+ * #3665: the signed-in account's id and phone number, from GET /user/profile
+ * with the stored session. It reads only `_id`, `verified_phone_e164` and
+ * `mobile`, the verified number first as the server's own rule does
+ * (apps/api auth/current-phone.ts), and nothing here logs them. A mobile of the
+ * text "undefined" is no number.
+ */
+export async function readAccountPhone(input: {
+  apiUrl: string;
+  backendAccessToken: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ accountId: string; phone: string }> {
+  const storedToken = input.backendAccessToken.trim();
+  if (!storedToken) throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
+  const apiUrl = input.apiUrl.trim().replace(/\/+$/, "");
+  if (!apiUrl) throw new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE");
+  let response: Response;
+  try {
+    response = await (input.fetchImpl ?? fetch)(`${apiUrl}/user/profile`, {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${storedToken}`,
+      },
+      method: "GET",
+    });
+  } catch {
+    throw new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE");
+  }
+  const payload = await response.json().catch(() => null);
+  const text = (name: string) =>
+    isRecord(payload) && typeof payload[name] === "string"
+      ? String(payload[name]).trim()
+      : "";
+  const accountId = text("_id");
+  if (!response.ok || !accountId) {
+    throw new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE", response.status);
+  }
+  const mobile = text("mobile");
+  return {
+    accountId,
+    phone: text("verified_phone_e164") || (mobile === "undefined" ? "" : mobile),
+  };
+}
+
+/**
  * #3665 screen copy for each change-phone refusal, in English; the Personal
  * Information pop-up passes it through `tc()`. Every entry reads in Thai and
  * Vietnamese (the mobile overlay).

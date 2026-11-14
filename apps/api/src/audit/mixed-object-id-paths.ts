@@ -32,13 +32,6 @@ export type MixedObjectIdPath = {
 
 export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
   {
-    file: 'admin/credit-scores/schemas/credit-score-audit.schema.ts',
-    declaredAt: 'CreditScoreAudit.user_id',
-    schema: 'CreditScoreAuditSchema',
-    path: 'user_id',
-    collection: 'creditscoreaudits',
-  },
-  {
     file: 'admin/subscriptions/schemas/subscription.schema.ts',
     declaredAt: 'Subscription.user_id',
     schema: 'SubscriptionSchema',
@@ -79,13 +72,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'GoGoPassEnrollmentPermitSchema',
     path: 'user_id',
     collection: 'gogopass_enrollment_permits',
-  },
-  {
-    file: 'daily-checkin/schemas/daily-checkin.schema.ts',
-    declaredAt: 'DailyCheckin.user_id',
-    schema: 'DailyCheckinSchema',
-    path: 'user_id',
-    collection: 'daily_checkins',
   },
   {
     file: 'involve/schemas/deeplink.schema.ts',
@@ -191,13 +177,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'PushOutboxSchema',
     path: 'device_id',
     collection: 'push_outbox',
-  },
-  {
-    file: 'offer/schemas/coupon.schema.ts',
-    declaredAt: 'Coupon.offer_id',
-    schema: 'CouponSchema',
-    path: 'offer_id',
-    collection: 'coupons',
   },
   {
     file: 'offer/schemas/favorite-offer.schema.ts',
