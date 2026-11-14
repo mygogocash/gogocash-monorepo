@@ -1,0 +1,5 @@
+# The admin keeps axios at 1.20.0 while the API takes 1.21.0: the bump costs the admin 2.45 KB of first load
+
+- Lesson: Leave `apps/admin` on `"axios": "1.20.0"` (exact) while `apps/api` asks for `^1.21.0`. The lockfile then holds two copies, `apps/admin/node_modules/axios` at 1.20.0 and the root `node_modules/axios` at 1.21.0, as `main` does. A dependency group PR that moves the admin to 1.21.0 is put back with `npm install axios@1.20.0 -w gogocash-admin --save-exact --package-lock-only` (one manifest line, one new lockfile path, nothing else moves). Raising the admin median budget in `perf-budgets.json` to take the bump is a separate decision that a pull request has to argue.
+- Why: Built from one tree with production's flags, the admin measured 230,967, 378,893 and 558,103 B (shared, median, heaviest) with axios 1.21.0 and 228,504, 376,442 and 555,652 B with 1.20.0, so 1.21.0 costs about 2.45 KB on the median and the heaviest page. With 1.21.0 the admin median read 379.8 KB of its 380.0 KB budget on CI, which left 0.2 KB for the next admin change.
+- Source: #6333 fix round 1 (the safe part of #6312)

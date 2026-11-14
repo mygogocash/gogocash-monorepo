@@ -1,45 +1,40 @@
-vulnerabilities:
-  - id: CVE-2026-101916
-    purls:
-      - "pkg:npm/@grpc/grpc-js@1.9.16"
-    expired_at: 2026-11-15
-    statement: >-
-      Security/CTO reviewed 2026-10-16: @grpc/grpc-js 1.9.16 is required only
-      by @firebase/firestore (client SDK, ~1.9.0 in every published release
-      through 4.18.0) and resolves to the single root copy. Both advisories
-      under this CVE are server-side behaviours: getAuthContext returning
-      unauthorized certificates as authorized, and server handlers leaking
-      error text in status messages. No workspace runs a grpc-js server or
-      calls getAuthContext; the client SDK uses grpc-js only as a Node
-      Firestore transport and does not import it in React Native or web
-      bundles. The patched lines (1.13.6 / 1.14.5) are already pinned for
-      every 1.14 consumer via the root overrides block. Residual risk
-      accepted: none reachable from client transport use. Re-review by
-      2026-11-15, or immediately when @firebase/firestore ships a patched
-      grpc-js line or the Firebase client major migration lands; replace
-      this entry with the upstream pin then, do not extend it without
-      re-deriving reachability.
-  - id: CVE-2026-93687
-    purls:
-      - "pkg:npm/braces@3.0.3"
-    expired_at: 2026-11-15
-    statement: >-
-      Security/CTO reviewed 2026-10-16: braces can be driven into a stack
-      overflow by a crafted, deeply nested brace pattern. There is no fixed
-      release: 3.0.3 is the latest braces version and micromatch (latest)
-      still depends on it. Braces runs only inside build and test tooling
-      glob expansion (micromatch, through metro-file-map, fast-glob and globby,
-      and chokidar) over developer-controlled
-      patterns; no member, partner, or network input supplies a brace
-      pattern at runtime. The API image is built without braces: the build
-      stage deletes it before the runtime copies node_modules (#3872), so
-      this entry now covers the repository scan and build tooling only.
-      Residual risk accepted: a malicious pattern could
-      crash a local or CI tooling process. Re-review by 2026-11-15, or
-      immediately if braces or micromatch publishes a fix; replace this
-      entry with the upstream pin once a fixed version clears
-      min-release-age=7.
+vulnerabilities: []
 
+# CVE-2026-101916 (@grpc/grpc-js 1.9.16) retired 2026-11-14, the day before it
+# expired. #3579 (2026-10-18, two days after the waiver was written) added the
+# root override "@grpc/grpc-js@>=1.9.0 <1.10.0": "1.14.5" beside the 1.14.x one,
+# so @firebase/firestore 4.17.0 and 4.17.2, which still declare ~1.9.0, resolve
+# to the single grpc-js copy in package-lock.json: 1.14.5, a patched release (the
+# advisory fixes 1.13.6 and 1.14.5). Checked 2026-11-14: `npm ls @grpc/grpc-js
+# --all` ends every path at 1.14.5, `grep -c 'grpc-js-1\.9' package-lock.json`
+# prints 0, and the "no copy below 1.13.6" test in
+# scripts/dependency-hygiene.test.mjs fails any older copy. Trivy 0.72.0 with the
+# 2026-11-14 DB flags 1.9.16 as HIGH in a control lockfile and reports no HIGH or
+# CRITICAL finding on this tree with no ignore file at all, so the entry matched
+# nothing. Nothing in
+# the repo imports @grpc/grpc-js or calls getAuthContext. The override is what
+# holds the line: @firebase/firestore 4.20.0 (latest, 2026-11-11) still declares
+# ~1.9.0 and firebase 13.3.0 is a major above the 12.x in use, so dropping the
+# override would bring 1.9.16 back and fail the hygiene floor first.
+#
+# CVE-2026-93687 (braces 3.0.3) retired 2026-11-14, the day before it expired.
+# GitHub withdrew the advisory behind it (GHSA-vfj7-8cjw-p6xm, published
+# 2026-09-18) on 2026-10-23, and the Trivy DB of 2026-11-14 holds no record for
+# braces 3.0.3 at any severity: a control lockfile pinning braces 3.0.3 beside
+# lodash 4.17.15 reports six findings for lodash and none for braces, and a scan
+# of this tree with no ignore file reports no HIGH or CRITICAL finding, so the
+# entry matched nothing. Reachability, kept in case the advisory returns: the one
+# braces copy is 3.0.3, reached only through micromatch 4.0.8, which metro-file-map
+# 0.87.1 (Metro, the app bundler) and fast-glob 3.3.3 and globby 16.2.4 (root
+# devDependency repomix 1.18.1) require; chokidar 4.0.3 and 5.0.0 depend on
+# readdirp only. braces has no release after 3.0.3 (2024-05-21) and micromatch
+# 4.0.8 still depends on it, so a returning finding has no pin to take. Neither
+# image that Images scans carries it: apps/api/Dockerfile:64 deletes it in the
+# build stage, and the app-web images copy only dist/ into nginx:alpine
+# (apps/app/Dockerfile.web:59, Dockerfile.web.depot:325, Dockerfile.web.railway:266).
+# If the DB lists braces again, add a new exact-version waiver with fresh
+# reachability evidence instead of reviving this one.
+#
 # CVE-2023-54404 (zod 3.25.76, Dependabot #180) retired 2026-11-01. #5161 moved
 # the app to Expo SDK 58.0.22, whose @expo/cli 58.1.18 no longer depends on zod,
 # and the root overrides now pin zod 4.6.7, so the lockfile has a single zod
