@@ -31,7 +31,10 @@ type Call = { collection: string; op: string; args: unknown[] };
 function recordingDb(
   seed: {
     hello?: Record<string, unknown>;
+    /** The index list of usermycashbacks. */
     indexes?: unknown[];
+    /** The index list of conversions. */
+    conversionIndexes?: unknown[];
     find?: Record<string, unknown[]>;
     distinct?: Record<string, unknown[]>;
     counts?: number[];
@@ -93,6 +96,17 @@ function recordingDb(
         },
         indexes: async () => {
           record('indexes', []);
+          if (collection === 'conversions') {
+            return (
+              seed.conversionIndexes ?? [
+                { name: '_id_', key: { _id: 1 } },
+                {
+                  name: 'aff_sub1_1_conversion_status_1',
+                  key: { aff_sub1: 1, conversion_status: 1 },
+                },
+              ]
+            );
+          }
           return (
             seed.indexes ?? [
               { name: '_id_', key: { _id: 1 } },
@@ -126,15 +140,17 @@ const PHONE_SHAPE = { $regex: LOOK_ALIKE_BUYER_ID_REGEX, $options: 'i' };
 const TMN_PREFIXED = { $regex: TMN_PREFIXED_BUYER_ID_REGEX, $options: 'i' };
 
 describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
-  it('given the preflight > then it asks the server who it is and reads the index list of usermycashbacks, nothing else', async () => {
+  it('given the preflight > then it asks the server who it is and reads the index lists of usermycashbacks and conversions, nothing else', async () => {
     const { db, calls } = recordingDb();
     expect(await mongoHashReads(db).preflight()).toEqual({
       replica_set: true,
       buyer_id_unique_index: true,
+      conversions_aff_sub1_index: true,
     });
     expect(calls).toEqual([
       { collection: '(db)', op: 'command', args: [{ hello: 1 }] },
       { collection: 'usermycashbacks', op: 'indexes', args: [] },
+      { collection: 'conversions', op: 'indexes', args: [] },
     ]);
   });
 
@@ -165,6 +181,45 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
       { buyer_id_unique_index: false },
     ],
     ['no indexes', { indexes: [] }, { buyer_id_unique_index: false }],
+    [
+      'no index on conversions but _id',
+      { conversionIndexes: [{ key: { _id: 1 } }] },
+      { conversions_aff_sub1_index: false },
+    ],
+    [
+      'an index on conversions where aff_sub1 is not the first key',
+      {
+        conversionIndexes: [
+          { key: { _id: 1 } },
+          { key: { conversion_status: 1, aff_sub1: 1 } },
+        ],
+      },
+      { conversions_aff_sub1_index: false },
+    ],
+    [
+      'a partial index on aff_sub1: a query without its filter cannot use it',
+      {
+        conversionIndexes: [
+          {
+            key: { aff_sub1: 1 },
+            partialFilterExpression: { conversion_status: 'approved' },
+          },
+        ],
+      },
+      { conversions_aff_sub1_index: false },
+    ],
+    [
+      'an index on aff_sub1 alone',
+      { conversionIndexes: [{ key: { aff_sub1: 1 } }] },
+      { conversions_aff_sub1_index: true },
+    ],
+    [
+      'the compound (aff_sub1, conversion_status) index the wallet reads use',
+      {
+        conversionIndexes: [{ key: { aff_sub1: 1, conversion_status: 1 } }],
+      },
+      { conversions_aff_sub1_index: true },
+    ],
   ])('given %s > then the preflight says so', async (_name, seed, expected) => {
     const { db } = recordingDb(seed);
     expect(await mongoHashReads(db).preflight()).toMatchObject(expected);
@@ -622,6 +677,79 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
     expect(await run.code()).toBe(3);
     expect(run.err.join('\n')).toMatch(/replica set/);
   });
+
+  it('given conversions has no index that starts with aff_sub1 > then a dry run is not ok, it exits 3, and it names the existing migration that creates one', async () => {
+    const run = cli([], {
+      seed: { conversionIndexes: [{ name: '_id_', key: { _id: 1 } }] },
+    });
+    expect(await run.code()).toBe(3);
+    const text = run.err.join('\n');
+    expect(text).toMatch(/aff_sub1/);
+    expect(text).toContain('migrate:conversion-aff-sub1-status-index');
+  });
+
+  // The driver reads these eight from the environment and, when one asks for
+  // it, writes every command it sends, with its filter, to a log. The per-buyer
+  // update and the join count carry plain ids, a dry run's join count included.
+  const DRIVER_LOG_VARIABLES = [
+    'MONGODB_LOG_COMMAND',
+    'MONGODB_LOG_TOPOLOGY',
+    'MONGODB_LOG_SERVER_SELECTION',
+    'MONGODB_LOG_CONNECTION',
+    'MONGODB_LOG_CLIENT',
+    'MONGODB_LOG_ALL',
+    'MONGODB_LOG_MAX_DOCUMENT_LENGTH',
+    'MONGODB_LOG_PATH',
+  ];
+
+  it.each(DRIVER_LOG_VARIABLES)(
+    'given %s in the environment > then a dry run and an apply both exit 2 before they connect, name the variable and never its value',
+    async (name) => {
+      for (const argv of [[], APPLY]) {
+        const run = cli(argv, {
+          env: { ...ENV, [HASH_KEY_ENV]: KEY, [name]: 'not-for-the-log-7' },
+        });
+        expect(await run.code()).toBe(2);
+        expect(run.stats.connects).toBe(0);
+        const text = [...run.out, ...run.err].join('\n');
+        expect(text).toContain(name);
+        expect(text).not.toContain('not-for-the-log-7');
+      }
+    },
+  );
+
+  it('given a MONGODB_LOG_ variable that is set but empty > then it is still refused: set is set', async () => {
+    const run = cli([], { env: { ...ENV, MONGODB_LOG_ALL: '' } });
+    expect(await run.code()).toBe(2);
+    expect(run.stats.connects).toBe(0);
+  });
+
+  it('given several of them > then each is named once, in order', async () => {
+    const run = cli([], {
+      env: { ...ENV, MONGODB_LOG_PATH: 'stderr', MONGODB_LOG_COMMAND: 'debug' },
+    });
+    expect(await run.code()).toBe(2);
+    const text = run.err.join('\n');
+    expect(text.split('MONGODB_LOG_COMMAND').length - 1).toBe(1);
+    expect(text.split('MONGODB_LOG_PATH').length - 1).toBe(1);
+    expect(text.indexOf('MONGODB_LOG_COMMAND')).toBeLessThan(
+      text.indexOf('MONGODB_LOG_PATH'),
+    );
+  });
+
+  it.each([
+    'MONGODB_LOGGER',
+    'MONGODB_LOG',
+    'MY_MONGODB_LOG_ALL',
+    'MONGODB_URI',
+  ])(
+    'given %s, which the driver does not read as a log setting > then the run goes on',
+    async (name) => {
+      const run = cli([], { env: { ...ENV, [name]: 'x' } });
+      expect(await run.code()).toBe(0);
+      expect(run.stats.connects).toBe(1);
+    },
+  );
 
   it.each([
     [['--apply']],

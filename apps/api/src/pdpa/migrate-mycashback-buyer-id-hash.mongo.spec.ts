@@ -29,6 +29,7 @@ import {
 } from '../tasks/legacy-reward-reconciliation';
 import { MongoLegacyRewardReconciliationStore } from '../tasks/legacy-reward-reconciliation.mongo';
 import { UserMyCashbackSchema } from '../user/schemas/user-my-cashback.schema';
+import { ConversionSchema } from '../withdraw/schemas/conversion.schema';
 
 /**
  * #2229 decision 1 on a REAL replica set. The unit specs prove the decisions with
@@ -65,6 +66,8 @@ const hex = (n: number) => (0xa1b2c3 * 4096 + n).toString(16).padStart(24, '0');
 const phoneId = (n: number) => `tmn.0812345${String(n).padStart(3, '0')}`;
 const H = (n: number) => hashBuyerId(KEY, phoneId(n));
 const MEMBER_SUB = 'user_id:65a1b2c3d4e5f60718293a4b';
+/** The name the server gives `ConversionSchema.index({ aff_sub1: 1, conversion_status: 1 })`. */
+const AFF_SUB1_INDEX = 'aff_sub1_1_conversion_status_1';
 // Code points, never escapes or the characters themselves: an editor can turn
 // either into an invisible character that no reviewer can see.
 const ch = (code: number) => String.fromCharCode(code);
@@ -268,6 +271,17 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
       key as mongoose.mongo.IndexSpecification,
       { ...indexOptions } as mongoose.mongo.CreateIndexesOptions,
     );
+    // The index every per-buyer update needs (production has none yet), taken from
+    // the real schema for the same reason.
+    const affSub1 = ConversionSchema.indexes().find(
+      ([indexKey]) =>
+        Object.keys(indexKey).join() === 'aff_sub1,conversion_status',
+    );
+    expect(affSub1).toBeDefined();
+    await conversions().createIndex(
+      affSub1![0] as mongoose.mongo.IndexSpecification,
+      { ...affSub1![1] } as mongoose.mongo.CreateIndexesOptions,
+    );
   });
 
   beforeEach(() => reset());
@@ -277,10 +291,11 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
     await connection?.close();
   });
 
-  it('given the preflight > then this server is a replica set with the unique index, and the preflight sees both', async () => {
+  it('given the preflight > then this server is a replica set with the unique index and the aff_sub1 index, and the preflight sees all three', async () => {
     expect(await mongoHashReads(db).preflight()).toEqual({
       replica_set: true,
       buyer_id_unique_index: true,
+      conversions_aff_sub1_index: true,
     });
   });
 
@@ -635,6 +650,49 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
         await rows().createIndex(
           { buyerId: 1 },
           { unique: true, name: 'buyerId_1' },
+        );
+      }
+    });
+
+    it('given conversions has no index that starts with aff_sub1 > then the preflight says so and an apply refuses, writing nothing: every buyer would scan, and a slow statement is logged with the plain id', async () => {
+      await conversions().dropIndex(AFF_SUB1_INDEX);
+      try {
+        const before = await snapshotOf();
+        expect(await mongoHashReads(db).preflight()).toMatchObject({
+          conversions_aff_sub1_index: false,
+        });
+        const report = await dry();
+        expect(report.ok).toBe(false);
+        expect(report.problems.join(' ')).toMatch(/starts with aff_sub1/);
+        await expect(apply()).rejects.toThrow(UnsafeStateError);
+        expect(await snapshotOf()).toEqual(before);
+      } finally {
+        await conversions().createIndex(
+          { aff_sub1: 1, conversion_status: 1 },
+          { name: AFF_SUB1_INDEX },
+        );
+      }
+    });
+
+    it('given the only index on aff_sub1 is partial > then the preflight does not count it: a query without its filter cannot use it', async () => {
+      await conversions().dropIndex(AFF_SUB1_INDEX);
+      await conversions().createIndex(
+        { aff_sub1: 1 },
+        {
+          name: 'aff_sub1_partial',
+          partialFilterExpression: { conversion_status: 'approved' },
+        },
+      );
+      try {
+        expect(await mongoHashReads(db).preflight()).toMatchObject({
+          conversions_aff_sub1_index: false,
+        });
+        await expect(apply()).rejects.toThrow(UnsafeStateError);
+      } finally {
+        await conversions().dropIndex('aff_sub1_partial');
+        await conversions().createIndex(
+          { aff_sub1: 1, conversion_status: 1 },
+          { name: AFF_SUB1_INDEX },
         );
       }
     });

@@ -29,7 +29,13 @@
  *    `aff_sub1` is write-once in the partner ingest, so a re-pull that still
  *    carries the plain value against a hashed stored one is parked as
  *    `immutable_attribution_conflict`, with the plain id in the quarantine row;
- *  - a target that is not a replica set, or has no unique index on buyerId.
+ *  - a target that is not a replica set, has no unique index on buyerId, or has no
+ *    index on conversions that starts with aff_sub1. Without that index each
+ *    buyer's update scans the collection, and the server writes any statement
+ *    slower than `slowms` to its own log with the whole command: the plain id
+ *    beside its hash, outside the database and outside every backup;
+ *  - and a run that starts with a MONGODB_LOG_* variable set: the driver reads
+ *    those and would print every command it sends, plain ids included.
  */
 import mongoose from 'mongoose';
 import { describeMongoTarget } from './read-only-audit-cli';
@@ -148,6 +154,8 @@ export type JoinCounts = { values: number; matched: number };
 export type Preflight = {
   replica_set: boolean;
   buyer_id_unique_index: boolean;
+  /** An index on conversions whose first key is aff_sub1, not partial: what the per-buyer update seeks by. */
+  conversions_aff_sub1_index: boolean;
 };
 
 export type HashReads = {
@@ -216,6 +224,11 @@ function blockingProblems(
   if (!preflight.buyer_id_unique_index) {
     problems.push(
       'usermycashbacks has no unique index on buyerId, so a clash between two hashed ids could not be caught.',
+    );
+  }
+  if (!preflight.conversions_aff_sub1_index) {
+    problems.push(
+      "There is no index on conversions that starts with aff_sub1, so each buyer's rewrite would scan the whole collection, and the server writes any statement slower than its slow-operation threshold to its own log with the plain id and its hash side by side. Create the existing index first: npm run migrate:conversion-aff-sub1-status-index -w apps/api (dry run by default; read its flags).",
     );
   }
   const lookRows = census.usermycashbacks.look_alike;
@@ -459,6 +472,21 @@ function isBuyerIdUniqueIndex(index: unknown): boolean {
   );
 }
 
+/**
+ * An index the per-buyer update can seek by: its first key is `aff_sub1`, and it
+ * is not partial (a query that does not repeat the partial filter cannot use one).
+ */
+function isAffSub1LeadingIndex(index: unknown): boolean {
+  const entry = index as {
+    key?: Record<string, unknown>;
+    partialFilterExpression?: unknown;
+  };
+  return (
+    Object.keys(entry.key ?? {})[0] === 'aff_sub1' &&
+    entry.partialFilterExpression === undefined
+  );
+}
+
 /** The row's own _id: an ObjectId and nothing else, or the run stops. */
 function rowId(value: unknown): string {
   const key =
@@ -491,9 +519,13 @@ export function mongoHashReads(
     async preflight() {
       const hello = (await db.command({ hello: 1 })) as { setName?: unknown };
       const indexes = await rows().indexes();
+      const conversionIndexes = await conversions().indexes();
       return {
         replica_set: typeof hello.setName === 'string' && hello.setName !== '',
         buyer_id_unique_index: indexes.some(isBuyerIdUniqueIndex),
+        conversions_aff_sub1_index: conversionIndexes.some(
+          isAffSub1LeadingIndex,
+        ),
       };
     },
 
@@ -787,6 +819,7 @@ export async function runHashMigrationCli(
     MONGO_URI?: string;
     RAILWAY_ENVIRONMENT_NAME?: string;
     MYCASHBACK_BUYER_ID_HASH_KEY?: string;
+    [name: string]: string | undefined;
   },
   deps: CliDeps,
 ): Promise<number> {
@@ -812,6 +845,21 @@ export async function runHashMigrationCli(
   if (!target) {
     deps.err(
       `${TAG} MONGO_URI is not a mongodb:// or mongodb+srv:// URI this script can describe safely. Refusing to connect.`,
+    );
+    return 2;
+  }
+  // The driver reads these from the environment (connection_string.js hands all
+  // eight to its logger) and, when one asks for it, writes every command it sends,
+  // with its filter, to stdout or stderr. The per-buyer update and the join count
+  // carry plain ids, a dry run's join count included. Set is set: only the names
+  // are printed, never a value.
+  const driverLogVariables = Object.keys(env)
+    .filter((name) => name.startsWith('MONGODB_LOG_'))
+    .sort();
+  if (driverLogVariables.length > 0) {
+    const many = driverLogVariables.length > 1;
+    deps.err(
+      `${TAG} ${driverLogVariables.join(', ')} ${many ? 'are' : 'is'} set in the environment. The MongoDB driver would write every command it sends, filter included, to a log, and this script's updates and join counts carry plain buyer ids. Unset ${many ? 'them' : 'it'} and run again. Nothing was connected.`,
     );
     return 2;
   }

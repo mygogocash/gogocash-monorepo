@@ -161,7 +161,12 @@ type Conv = {
 function makeWorld(
   rows: Row[],
   convs: Conv[] = [],
-  flags: { replicaSet?: boolean; uniqueIndex?: boolean } = {},
+  flags: {
+    replicaSet?: boolean;
+    uniqueIndex?: boolean;
+    /** An index on conversions that starts with aff_sub1. */
+    convIndex?: boolean;
+  } = {},
 ) {
   const state = {
     rows: rows.map((row) => ({ ...row })),
@@ -189,6 +194,7 @@ function makeWorld(
     preflight: async () => ({
       replica_set: flags.replicaSet ?? true,
       buyer_id_unique_index: flags.uniqueIndex ?? true,
+      conversions_aff_sub1_index: flags.convIndex ?? true,
     }),
     census: async (since) => {
       const rowsOf = (what: string) =>
@@ -387,7 +393,11 @@ describe('migrate-mycashback-buyer-id-hash: a dry run', () => {
       complete: true,
       steps: 0,
       quiet_days: 35,
-      preflight: { replica_set: true, buyer_id_unique_index: true },
+      preflight: {
+        replica_set: true,
+        buyer_id_unique_index: true,
+        conversions_aff_sub1_index: true,
+      },
       before: {
         usermycashbacks: {
           scanned: 6,
@@ -426,13 +436,14 @@ describe('migrate-mycashback-buyer-id-hash: a dry run', () => {
     const world = makeWorld(
       [{ id: hex(1), buyerId: phoneId(1) }],
       [{ id: 'c1', aff_sub1: phoneId(1), createdAt: OLD }],
-      { replicaSet: false, uniqueIndex: false },
+      { replicaSet: false, uniqueIndex: false, convIndex: false },
     );
     const { report } = await run(world, DRY);
     expect(world.calls.order).toEqual([]);
     expect(report.ok).toBe(false);
     expect(report.problems.join(' ')).toMatch(/replica set/);
     expect(report.problems.join(' ')).toMatch(/unique index/);
+    expect(report.problems.join(' ')).toMatch(/starts with aff_sub1/);
   });
 
   it('given ids that look like phone ids in another spelling > then a dry run counts them and is not ok', async () => {
@@ -734,6 +745,29 @@ describe('migrate-mycashback-buyer-id-hash: what stops an apply before it writes
     const world = mixedWorld({ uniqueIndex: false });
     await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
     neverWrites(world);
+  });
+
+  it("given conversions has no index that starts with aff_sub1 > then apply is refused and writes nothing: each buyer's update would scan the collection, and a slow statement is logged with the plain id beside its hash", async () => {
+    const world = mixedWorld({ convIndex: false });
+    await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
+    neverWrites(world);
+  });
+
+  it('given that refusal > then it says why in plain words, names the migration that creates the index, and holds no value', async () => {
+    const world = mixedWorld({ convIndex: false });
+    let message = '';
+    try {
+      await run(world, APPLY);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(
+      /no index on conversions that starts with aff_sub1/,
+    );
+    expect(message).toMatch(/scan/);
+    expect(message).toMatch(/log/);
+    expect(message).toContain('migrate:conversion-aff-sub1-status-index');
+    expect(message).not.toMatch(/0812345/);
   });
 
   it('given a refusal > then the message holds counts and no value', async () => {
