@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -21,6 +22,7 @@ import {
   PLAIN_BUYER_ID_REGEX,
   TMN_PREFIXED_BUYER_ID_REGEX,
   hashBuyerId,
+  keyCheckValue,
 } from '../../scripts/mycashback-buyer-id-hash';
 
 /**
@@ -729,13 +731,13 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
     'mongodb://app:s3cr3t%2Fpw@mongodb.railway.internal:27017/gogocash';
   const LABEL = 'mongodb.railway.internal:27017/gogocash';
   const BACKUP = 'snapshot-2026-11-16T0300Z';
-  // A TEST key, public in this repository. It is valid (it repeats no block, which
-  // the parser refuses), and its check value is the known answer computed with
-  // Python's hmac, not read off the code under test.
-  const KEY =
-    '00112233445566778899aabbccddeeff' + 'ffeeddccbbaa99887766554433221100';
-  const KEY_CHECK = '08493309';
-  const OTHER_KEY_CHECK = 'ffe88f85';
+  // A TEST key, made at run time and never written in this file: a key that the
+  // parser accepts, committed here, would be a key anyone with the repository can
+  // use (privacy review of #6303, N1). Its check value is read from `keyCheckValue`,
+  // which the helper spec pins to Python's `hmac` over keys the parser refuses.
+  const KEY = randomBytes(32).toString('hex');
+  const KEY_CHECK = keyCheckValue(Buffer.from(KEY, 'hex'));
+  const OTHER_KEY_CHECK = keyCheckValue(randomBytes(32));
   const ENV = { MONGO_URI: URI, RAILWAY_ENVIRONMENT_NAME: 'production' };
   const APPLY = [
     '--apply',
@@ -993,6 +995,25 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
       expect([...run.out, ...run.err].join('\n')).not.toContain(key);
     },
   );
+
+  // Valid to every shape rule, and the key this spec used before it was made at run
+  // time. It stays in the branch history, so the command line refuses it even when
+  // it is given the right check value: only the key itself can be what refuses it.
+  it('given an apply with a key an earlier version of this spec committed, and its own check value > then it exits 2 before it connects, says the key is a committed one, and never repeats it', async () => {
+    const published =
+      '00112233445566778899aabbccddeeff' + 'ffeeddccbbaa99887766554433221100';
+    const argv = [
+      ...APPLY.filter((arg) => !arg.startsWith('--confirm-key-check')),
+      '--confirm-key-check=08493309',
+    ];
+    const run = cli(argv, { env: { ...ENV, [HASH_KEY_ENV]: published } });
+    expect(await run.code()).toBe(2);
+    expect(run.stats.connects).toBe(0);
+    const text = [...run.out, ...run.err].join('\n');
+    expect(text).toMatch(/committed/);
+    expect(text).not.toContain(published);
+    expect(text).not.toContain('08493309');
+  });
 
   const WITHOUT_KEY_CHECK = APPLY.filter(
     (arg) => !arg.startsWith('--confirm-key-check'),

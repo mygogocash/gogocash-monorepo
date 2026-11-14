@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -14,6 +15,7 @@ import {
   OTHER_PREFIX_BUYER_ID_REGEX,
   PHONE_BEARING_BUYER_ID_REGEX,
   PLAIN_BUYER_ID_REGEX,
+  PUBLISHED_KEY_CHECK_VALUES,
   TMN_PREFIXED_BUYER_ID_REGEX,
   classifyBuyerId,
   hashBuyerId,
@@ -35,18 +37,20 @@ import {
  * `hmac`, not with this code.
  */
 
-// TEST keys: 32 bytes, as hex. Never real ones, and public in this repository.
-// The first two repeat a block, so `parseHashKey` refuses them (a key copied from
-// an example is public); they feed the hash with raw bytes, which the hash
-// function accepts. The next two are what a parser test needs: valid keys.
+// TEST keys. The first two repeat a block, so `parseHashKey` refuses them (a key
+// copied from an example is public); they feed the hash with raw bytes, which the
+// hash function accepts, and their check values are pinned below against Python's
+// `hmac`. A key that the parser ACCEPTS is never written in this file: the parser
+// tests make theirs at run time, with a secure random generator, because a key in
+// a spec is a key anyone with the repository can use (privacy review of #6303, N1).
+// The one exception is the list of published keys further down, which exists to
+// prove that the parser refuses each of them.
 const KEY_HEX = '0123456789abcdef'.repeat(4);
 const KEY = Buffer.from(KEY_HEX, 'hex');
 const OTHER_KEY_HEX = 'fedcba9876543210'.repeat(4);
 const OTHER_KEY = Buffer.from(OTHER_KEY_HEX, 'hex');
-const PARSE_KEY_HEX =
-  '00112233445566778899aabbccddeeff' + 'ffeeddccbbaa99887766554433221100';
-const OTHER_PARSE_KEY_HEX =
-  'a1b2c3d4e5f60718293a4b5c6d7e8f90' + '0918f7e6d5c4b3a2918273645546372a';
+const PARSE_KEY_HEX = randomBytes(32).toString('hex');
+const OTHER_PARSE_KEY_HEX = randomBytes(32).toString('hex');
 
 // Every character JavaScript's `\s` and `trim()` treat as white space, as code
 // points. This is a second, hand-written copy: a test below proves it against the
@@ -551,16 +555,21 @@ describe('mycashback-buyer-id-hash: the key', () => {
   );
 
   // The digit-diversity threshold is exactly 8 different digits, pinned from both
-  // sides, and it is measured after lower-casing. Each key below is 64 digits and
-  // repeats no shorter block, so only the threshold can decide.
+  // sides, and it is measured after lower-casing. Each key is 64 digits made at run
+  // time from the digits named, in a random order, so it repeats no shorter block
+  // and is no key anyone published: only the threshold can decide.
+  const keyOfDigits = (digits: string): string => {
+    const pick = () => digits[randomBytes(1)[0] % digits.length];
+    return `${digits}${Array.from({ length: 64 - digits.length }, pick).join('')}`;
+  };
   it('given 7 different digits > then it is refused; given 8 > then it is accepted', () => {
-    const seven = `${'0123456'.repeat(9)}0`;
-    const eight = `${'0123456'.repeat(9)}7`;
+    const seven = keyOfDigits('0123456');
+    const eight = keyOfDigits('01234567');
     expect(seven).toHaveLength(64);
     expect(eight).toHaveLength(64);
     expect(new Set(seven).size).toBe(7);
     expect(new Set(eight).size).toBe(8);
-    expect(() => parseHashKey(seven)).toThrow(HashKeyError);
+    expect(() => parseHashKey(seven)).toThrow(/different digits/);
     expect(() => parseHashKey(eight)).not.toThrow();
   });
 
@@ -592,6 +601,123 @@ describe('mycashback-buyer-id-hash: the key', () => {
   });
 });
 
+// The keys that an earlier round of this PR committed to its specs. They stay in
+// the branch history, so anyone can read them, and each one was valid to the
+// parser. Each is listed with its key check value, which Python's `hmac` computed
+// (not this code). `parseHashKey` refuses every one by that value.
+const PUBLISHED_KEYS: ReadonlyArray<{
+  name: string;
+  hex: string;
+  check: string;
+}> = [
+  {
+    name: 'the old CLI apply key',
+    hex:
+      '00112233445566778899aabbccddeeff' + 'ffeeddccbbaa99887766554433221100',
+    check: '08493309',
+  },
+  {
+    name: 'the old second parser key',
+    hex:
+      'a1b2c3d4e5f60718293a4b5c6d7e8f90' + '0918f7e6d5c4b3a2918273645546372a',
+    check: 'ffe88f85',
+  },
+  {
+    name: 'the old eight-digit key',
+    hex: `${'0123456'.repeat(9)}7`,
+    check: 'f65f19d9',
+  },
+  {
+    name: 'the old 128-digit key',
+    hex:
+      '00112233445566778899aabbccddeeff' +
+      'ffeeddccbbaa99887766554433221100' +
+      'a1b2c3d4e5f60718293a4b5c6d7e8f90' +
+      '0918f7e6d5c4b3a2918273645546372a',
+    check: 'f37b53f3',
+  },
+];
+
+describe('mycashback-buyer-id-hash: keys that were committed to the specs', () => {
+  it('the refused check values are exactly the six of the committed keys', () => {
+    expect([...PUBLISHED_KEY_CHECK_VALUES].sort()).toEqual(
+      [
+        '215469ee',
+        'c259a202',
+        '08493309',
+        'ffe88f85',
+        'f65f19d9',
+        'f37b53f3',
+      ].sort(),
+    );
+  });
+
+  it.each(PUBLISHED_KEYS)(
+    'given $name, which is valid to the shape rules > then its check value is the known answer, and it is refused without being repeated',
+    ({ hex, check }) => {
+      expect(keyCheckValue(Buffer.from(hex, 'hex'))).toBe(check);
+      for (const raw of [hex, hex.toUpperCase()]) {
+        let thrown: unknown;
+        try {
+          parseHashKey(raw);
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(HashKeyError);
+        expect((thrown as Error).message).toMatch(/committed|published/);
+        expect((thrown as Error).message).not.toContain(raw);
+        expect((thrown as Error).message).not.toContain(check);
+      }
+    },
+  );
+
+  it('given a fresh random key > then it is accepted', () => {
+    for (let i = 0; i < 20; i += 1) {
+      const hex = randomBytes(32).toString('hex');
+      expect(parseHashKey(hex).equals(Buffer.from(hex, 'hex'))).toBe(true);
+    }
+  });
+
+  // The runs of 64 or more hex digits in this PR's spec files, with a string
+  // written in pieces ('abc' + 'def') joined first. Every one must be refused:
+  // a key that the parser accepts, committed in a spec, is a public key.
+  const joinPieces = (source: string) =>
+    source.replace(/(['"`])\s*\+\s*\1/g, '');
+  const hexRuns = (source: string) =>
+    joinPieces(source).match(/[0-9a-fA-F]{64,}/g) ?? [];
+
+  it('the extractor joins a key written in pieces', () => {
+    expect(hexRuns(`const k = 'aa11bb22' + 'cc33dd44'.repeat(1);`)).toEqual([]);
+    expect(
+      hexRuns(`const k =\n  '${'ab'.repeat(16)}' +\n  '${'cd'.repeat(16)}';`),
+    ).toEqual([`${'ab'.repeat(16)}${'cd'.repeat(16)}`]);
+    expect(hexRuns(`x = "${'ef'.repeat(40)}"`)).toEqual(['ef'.repeat(40)]);
+  });
+
+  const SPEC_FILES = [
+    'mycashback-buyer-id-hash.spec.ts',
+    'migrate-mycashback-buyer-id-hash.spec.ts',
+    'migrate-mycashback-buyer-id-hash.cli.spec.ts',
+    'migrate-mycashback-buyer-id-hash.mongo.spec.ts',
+    'minimise-usermycashbacks.spec.ts',
+    'minimise-usermycashbacks.mongo.spec.ts',
+  ];
+
+  it('given every run of 64 or more hex digits in the PR spec files > then parseHashKey refuses each one', () => {
+    const found: string[] = [];
+    for (const file of SPEC_FILES) {
+      for (const run of hexRuns(readFileSync(join(__dirname, file), 'utf8'))) {
+        found.push(run);
+      }
+    }
+    // The scan sees the published keys written above, so it is not looking at nothing.
+    expect(found.length).toBeGreaterThanOrEqual(3);
+    for (const run of found) {
+      expect(() => parseHashKey(run)).toThrow(HashKeyError);
+    }
+  });
+});
+
 describe('mycashback-buyer-id-hash: the key check value', () => {
   // HMAC-SHA256 of the label "gogocash:mycashback-buyer-id:key-check:v1" under the
   // key, the first 8 hex digits. Computed with Python's `hmac`, a second
@@ -602,12 +728,6 @@ describe('mycashback-buyer-id-hash: the key check value', () => {
   it.each([
     ['the first spec key', '215469ee', KEY],
     ['the second spec key', 'c259a202', OTHER_KEY],
-    ['a valid test key', '08493309', Buffer.from(PARSE_KEY_HEX, 'hex')],
-    [
-      'another valid test key',
-      'ffe88f85',
-      Buffer.from(OTHER_PARSE_KEY_HEX, 'hex'),
-    ],
   ])('given %s > then the known answer is %s', (_name, expected, key) => {
     expect(keyCheckValue(key)).toBe(expected);
   });

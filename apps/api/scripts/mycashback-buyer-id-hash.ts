@@ -149,9 +149,28 @@ function repeatsAShorterBlock(digits: string): boolean {
 }
 
 /**
+ * The key check values of the keys that this PR committed to its specs. Those keys
+ * stay in the branch history, so anyone with the repository can read them, and the
+ * parser refuses a key by its check value, not its text: it cannot match them in
+ * any spelling. Two are periodic (refused by shape as well), four were valid to
+ * every shape rule. The check value is 32 bits, so a fresh random key meets one of
+ * these six with a chance of about 1.4 in a billion: the operator makes another.
+ * Never add a value for a real key: this list is public.
+ */
+export const PUBLISHED_KEY_CHECK_VALUES: ReadonlySet<string> = new Set([
+  '215469ee',
+  'c259a202',
+  '08493309',
+  'ffe88f85',
+  'f65f19d9',
+  'f37b53f3',
+]);
+
+/**
  * At least 32 bytes, written as hex digits and nothing else (no spaces, no
- * quotes), with enough different digits to be random (8, counted in lower case)
- * and not a shorter block repeated. No message carries the text it was given.
+ * quotes), with enough different digits to be random (8, counted in lower case),
+ * not a shorter block repeated, and not one of the keys that were committed to
+ * this PR's specs. No message carries the text it was given.
  */
 export function parseHashKey(raw: string | undefined): Buffer {
   if (raw === undefined || raw === '') {
@@ -172,7 +191,13 @@ export function parseHashKey(raw: string | undefined): Buffer {
       `${HASH_KEY_ENV} repeats a shorter block of digits, so it is not random, and a key copied from an example is public. Make a new one with a secure random generator.`,
     );
   }
-  return Buffer.from(raw, 'hex');
+  const key = Buffer.from(raw, 'hex');
+  if (PUBLISHED_KEY_CHECK_VALUES.has(keyCheckValue(key))) {
+    throw new HashKeyError(
+      `${HASH_KEY_ENV} is a key that was committed to this repository's tests, so it is public. Make a new one with a secure random generator.`,
+    );
+  }
+  return key;
 }
 
 // Names what the key signs, and its version, so the same key can never produce

@@ -74,8 +74,13 @@ The same id gives the same value in both collections, whoever asks.
   an apply must be given it back with `--confirm-key-check`, so the second step of a
   staged run cannot use another key. Use one key per environment: the value printed
   by a preview run is for the preview key. The script refuses a key that repeats a
-  shorter block of digits (so any key copied from an example or from a spec is
-  refused), and one with fewer than 8 different digits.
+  shorter block of digits, one with fewer than 8 different digits, and the six keys
+  that earlier versions of this change committed to its specs (it knows them by their
+  key check values: `215469ee`, `c259a202`, `08493309`, `ffe88f85`, `f65f19d9` and
+  `f37b53f3`). That is all it can refuse. It cannot tell that some other key was copied
+  from an example, a ticket or a chat, so a key must be made fresh, on the operator's own
+  machine, and used nowhere else. The specs now make their keys at run time and hold no
+  key that the parser accepts, and a spec fails if a good key is written into one as a run of 64 or more hex digits.
 
 ## Copies of the plain id
 
