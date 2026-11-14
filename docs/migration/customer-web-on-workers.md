@@ -16,7 +16,7 @@ The customer web is an Expo web export served by nginx from
 `apps/app/Dockerfile.web.railway`. Every behaviour below must still hold on
 Workers. Each has a pass condition and a way to test it.
 
-### 1.1 Proxies (seven routes, three upstreams)
+### 1.1 Proxies (seven routes, three services on four hosts)
 
 | Route | Upstream | What nginx adds or removes | Pass condition on Workers |
 | --- | --- | --- | --- |
@@ -97,7 +97,7 @@ Today: `try_files $uri $uri/ $uri.html /index.html` (`:534`), so every unknown
 path answers the home page.
 
 After #4020 the fallback is `apps/app/nginx.static-routes.conf` (merged in
-#6336). Its cases are in `apps/app/scripts/check-static-routes.mjs:60-125` and
+#6336). Its cases are in `apps/app/scripts/check-static-routes.mjs:59-128` and
 they become pass conditions for the Worker, one by one:
 
 | Case | Expected |
@@ -111,7 +111,7 @@ they become pass conditions for the Worker, one by one:
 | An id the build rendered: `/shop/known`, `/category/Beauty`, `/legal/terms-of-service` | 200 with its own page |
 | An id it did not render, under `/shop/`, `/quest/`, `/gototrack/merchant/`, `/go/`, `/catalog/product/`, `/compare/`, `/category/`, `/legal/` | 200 with the shell |
 | A name with a space, an ampersand or a dot under `/category/`, `/legal/`, `/catalog/product/` | 200 with the shell |
-| A path ending in `.map` under those prefixes | 404 |
+| A path ending in `.map` under those prefixes, in any letter case | 404 |
 | Two path parts where one is expected (`/go/a/b`, `/category/a/b`), or an encoded slash or `..` in the id | 404 with the not-found page |
 | A made-up code with a dot: `/go/a.b` | 404 with the not-found page |
 | A look-alike prefix: `/goal/x`, `/shopping/x` | 404 with the not-found page |
@@ -230,7 +230,7 @@ Worker's configuration or to a response check.
 | 9 | Preview soak and the timed rollback | S |
 | 10 | The production DNS switch | S |
 
-**Range: 9 to 13 Parts.** The low end folds the tests into the Parts they
+**Range: 9 to 12 Parts.** The low end folds the tests into the Parts they
 belong to. The high end splits Part 4 and Part 7 in two.
 
 **The founder's touch points, by name:**
