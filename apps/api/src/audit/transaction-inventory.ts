@@ -98,7 +98,7 @@ export type TransactionInventory = {
   sites: TransactionSite[];
 };
 
-export const TRANSACTION_SITE_DEFINITIONS: TransactionInventory['definitions'] =
+const TRANSACTION_SITE_DEFINITIONS: TransactionInventory['definitions'] =
   {
     opening:
       'A call that opens a transaction itself: `.withTransaction(`, `.transaction(` on a store, or `runInTransaction(`. Calls inside a wrapper are counted under wrapper.',
