@@ -160,6 +160,7 @@ import {
   ShopRedirectOverlay,
   type PendingRedirectTimeout,
 } from "@mobile/components/ShopRedirectOverlay";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -264,19 +265,18 @@ export function CustomerShopDetailScreen({
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
   const [redirectFailed, setRedirectFailed] = useState(false);
-  // #1251: whether the LAST mint failure is worth retrying. Kept separate from
-  // `redirectFailed` because the wall is shown for every failure, but only a
-  // transient one may advertise recovery.
+  // Bumps to restart the overlay's 12 s stall timer (see restartStallTimer).
   const [pendingEpoch, setPendingEpoch] = useState(0);
   // Shop Now could not open the shop: one failure haptic each time the
   // fail-closed wall appears (mint refused, open refused, or the account
-  // changed mid-redirect). Try again clears it, so a second failure buzzes again.
+  // changed mid-redirect). Go back clears it, so a second failure buzzes again.
   useEffect(() => {
     if (redirectFailed) playHaptic("saveFailed");
   }, [redirectFailed]);
-  // The exact click-out to re-run on "Try again". Each begin* path stores its
-  // own re-invocation here so a retry reproduces that path (shop mint / coupon
-  // / manual / Xtra) rather than collapsing them into one generic remint.
+  // The exact click-out to re-run on the automatic retry. Each begin* path
+  // stores its own re-invocation here so a retry reproduces that path (shop
+  // mint / coupon / manual / Xtra) rather than collapsing them into one generic
+  // remint. A member who wants another go taps Go back and then Shop Now.
   const retryRedirectRef = useRef<(() => void) | null>(null);
   const merchantResource = useCustomerAccountResource({
     fixtureData: fixtureShop,
@@ -381,8 +381,8 @@ export function CustomerShopDetailScreen({
 
   // Mint the per-user tracked link while the redirect overlay plays:
   // the raw tracking_link carries no aff_sub, so conversions through it cannot
-  // credit the buyer. Mint failures stay on GoGoCash (Stay / retry / Review
-  // Terms). Shop Now never opens an unattributed merchant URL.
+  // credit the buyer. Mint failures stay on GoGoCash (Stay on GoGoCash / Go
+  // back). Shop Now never opens an unattributed merchant URL.
   const session = useMobileSessionSnapshot();
   const webmcp = useWebMcpSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(session);
@@ -395,15 +395,16 @@ export function CustomerShopDetailScreen({
     identity: MobileSessionIdentity;
     route: string | null;
     /**
-     * Set when the member closes this attempt on purpose: Stay on GoGoCash,
-     * Go back, or Review Terms. A mint that settles after that changes
-     * nothing: no overlay, no retry, no navigation, no login detour.
+     * Set when the member closes this attempt on purpose: Stay on GoGoCash or
+     * Go back. A mint that settles after that changes nothing: no overlay, no
+     * retry, no navigation, no login detour.
      */
     dismissed: boolean;
     /**
      * This attempt's own mint failure. Kept on the attempt, not on the
      * screen, so a late fallback from an earlier attempt never steers the
-     * attempt on screen now.
+     * attempt on screen now. Go back reads it to tell a Terms-blocked attempt
+     * (`terms_required`) from any other failure.
      */
     failure: { reason: MintFallbackReason; status?: number } | null;
   };
@@ -748,9 +749,10 @@ export function CustomerShopDetailScreen({
           });
           // Kept as the floor for the returns that name no cause — a missing
           // offer/shop id, or a deeplink that failed URL validation. Guarded
-          // because `reportMintFallback` sets the failure kind and the last
-          // writer wins: firing it unconditionally would relabel the consent
-          // gate `onFallback` just classified back to a retryable transient.
+          // because `reportMintFallback` sets the attempt's failure and the
+          // last writer wins: firing it unconditionally would relabel the
+          // `terms_required` that `onFallback` just reported as `network_error`,
+          // and Go back would then skip the Terms prompt.
           if (!xtraFallbackReported) reportMintFallback("network_error");
           return null;
         }
@@ -1176,13 +1178,13 @@ export function CustomerShopDetailScreen({
   /**
    * Close the mint wall and file why this activation attempt ended.
    *
-   * `lastStage` is the ONLY thing that distinguishes the two ways out of the
-   * wall, and #1398 turns on being able to count them apart: the whole point of
-   * the consent remedy is that the ~18 blocked click-outs convert instead of
-   * being abandoned, and a shared `mint_failed` makes the member who took the
-   * remedy and the member who gave up the same row in the funnel. Same event
-   * (this attempt really is over either way — the member must re-tap Shop Now
-   * after accepting), distinguishing property.
+   * `lastStage` is the ONLY thing that distinguishes the ways out of the wall,
+   * and #1398 turns on being able to count them apart: the point of showing a
+   * Terms-blocked member the Terms is that the ~18 blocked click-outs convert
+   * instead of being abandoned, and a shared `mint_failed` makes that member
+   * and a member whose mint simply failed the same row in the funnel. Same
+   * event (this attempt really is over either way — the member must re-tap Shop
+   * Now after accepting), distinguishing property.
    */
   const finishFailedRedirect = (lastStage: CashbackActivationLastStage) => {
     // #5242: the member chose to leave this attempt. Its mint may still be
@@ -1204,12 +1206,35 @@ export function CustomerShopDetailScreen({
     }
   };
 
-  const cancelFailedRedirect = () =>
+  /**
+   * "Go back", the one control on the failed-link screen (owner, 13 Nov 2026).
+   *
+   * After a 428 it also asks the legal gate for the Terms prompt (#1398; review
+   * of #6300, M1): the gate hides its notice for the rest of the session once a
+   * member taps "Not now" (#1361), and the prompt channel is the only thing
+   * that brings it back. Go back is a member tap, so this stays inside that
+   * channel's contract. It always leaves: the notice sits under this screen
+   * (zIndex 80 against 100), and closing releases `clickoutInFlightRef`. If no
+   * gate takes the request (`=== 0`) a line the app already ships says why.
+   */
+  const cancelFailedRedirect = () => {
+    const termsBlocked =
+      clickoutAttemptRef.current?.failure?.reason === "terms_required";
+    if (termsBlocked && requestLegalAcceptancePrompt() === 0) {
+      toast.show(
+        tc(
+          "We could not open the Terms right now. Please try again in a moment.",
+        ),
+      );
+    }
     finishFailedRedirect(
-      retryExhaustedRef.current
-        ? exhaustedLastStageRef.current
-        : "mint_failed",
+      termsBlocked
+        ? "mint_failed_terms_review"
+        : retryExhaustedRef.current
+          ? exhaustedLastStageRef.current
+          : "mint_failed",
     );
+  };
   const stopWaitingForRedirect = () => finishFailedRedirect("redirect_stalled");
 
   /**
