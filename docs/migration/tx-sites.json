@@ -1,0 +1,1769 @@
+{
+  "definitions": {
+    "opening": "A call that opens a transaction itself: `.withTransaction(`, `.transaction(` on a store, or `runInTransaction(`. Calls inside a wrapper are counted under wrapper.",
+    "wrapper": "A function that opens a transaction for its callers: it contains an opening call and calls one of its own parameters.",
+    "wrapper-caller": "A call to a wrapper. A private method is matched as `this.name(` in its own file; a plain function is matched by name in any file.",
+    "unresolved": "A site where no model and no raw collection is visible in its own file. `sessionPassedTo` says where the session goes."
+  },
+  "counts": {
+    "opening": 59,
+    "wrapper": 16,
+    "wrapper-caller": 31,
+    "unresolved": 27
+  },
+  "wrappers": [
+    {
+      "name": "withAdminRosterLock",
+      "file": "admin/admin.service.ts",
+      "line": 2102
+    },
+    {
+      "name": "writeWithActivity",
+      "file": "admin/missing-orders/missing-orders.service.ts",
+      "line": 168
+    },
+    {
+      "name": "inTransaction",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "line": 3424
+    },
+    {
+      "name": "inTransaction",
+      "file": "admin/roles/admin-role.service.ts",
+      "line": 87
+    },
+    {
+      "name": "clearRows",
+      "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
+      "line": 411
+    },
+    {
+      "name": "inTransaction",
+      "file": "admin/subscriptions/subscriptions.service.ts",
+      "line": 388
+    },
+    {
+      "name": "inTransaction",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "line": 632
+    },
+    {
+      "name": "inTransaction",
+      "file": "floating-widget/floating-widget.service.ts",
+      "line": 398
+    },
+    {
+      "name": "inCouponTransaction",
+      "file": "offer/offer.service.ts",
+      "line": 3193
+    },
+    {
+      "name": "withPolicyCategoryAssignment",
+      "file": "policy/category-integrity.service.ts",
+      "line": 629
+    },
+    {
+      "name": "withPolicyContentMutation",
+      "file": "policy/category-integrity.service.ts",
+      "line": 863
+    },
+    {
+      "name": "withInvolveCategoryAssignment",
+      "file": "policy/category-integrity.service.ts",
+      "line": 919
+    },
+    {
+      "name": "executeLifecycle",
+      "file": "policy/category-integrity.service.ts",
+      "line": 1313
+    },
+    {
+      "name": "withIntegrityMutation",
+      "file": "policy/policy-integrity-fence.service.ts",
+      "line": 349
+    },
+    {
+      "name": "withTaskConfigEditFence",
+      "file": "quest-task-engine/quest-task-state-inspector.service.ts",
+      "line": 43
+    },
+    {
+      "name": "runSerializedWithdraw",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 5851
+    }
+  ],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/admin-invite.service.ts",
+      "line": 499,
+      "enclosing": "AdminInviteService.resetPassword",
+      "via": "withTransaction",
+      "models": [
+        "tokenModel",
+        "userAdminModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "line": 1064,
+      "enclosing": "AdminService.update",
+      "via": "withAdminRosterLock",
+      "models": [
+        "userAdminModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertAnotherSuperadminExists"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/admin.service.ts",
+      "line": 1289,
+      "enclosing": "AdminService.updateRequestWithdraw",
+      "via": "withTransaction",
+      "models": [
+        "goGoPassBenefitRedemptionModel",
+        "userModel",
+        "withdrawFeeCouponModel",
+        "withdrawFeeCouponRedemptionModel",
+        "withdrawMethodModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "refuseIfMerged",
+        "releaseWithdrawReservation",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "line": 2050,
+      "enclosing": "AdminService.remove",
+      "via": "withAdminRosterLock",
+      "models": [
+        "userAdminModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertAnotherSuperadminExists"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/admin.service.ts",
+      "line": 2108,
+      "enclosing": "AdminService.withAdminRosterLock",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [
+        "ADMIN_SECURITY_LOCK_COLLECTION"
+      ],
+      "sessionPassedTo": [
+        "this.connection .collection<{ _id: string; sequence: number }>( ADMIN_SECURITY_L",
+        "work"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/admin.service.ts",
+      "line": 3048,
+      "enclosing": "AdminService.updateFeeRate",
+      "via": "withTransaction",
+      "models": [
+        "brandTermsVersionModel",
+        "feeRateModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "created.save",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/member-merge/member-merge-write.ts",
+      "line": 505,
+      "enclosing": "mergeInTransaction",
+      "via": "withTransaction",
+      "models": [
+        "memberMergeModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "claim",
+        "deps.adminActivity.appendRequired",
+        "lockBoth",
+        "mover.move",
+        "pointClosedAtKept",
+        "recheckBlocks"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/membership/membership.service.ts",
+      "line": 146,
+      "enclosing": "MembershipService.createTier",
+      "via": "withTransaction",
+      "models": [
+        "membershipTierModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/membership/membership.service.ts",
+      "line": 214,
+      "enclosing": "MembershipService.updateTier",
+      "via": "withTransaction",
+      "models": [
+        "membershipTierModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/membership/membership.service.ts",
+      "line": 303,
+      "enclosing": "MembershipService.deleteTier",
+      "via": "withTransaction",
+      "models": [
+        "membershipModel",
+        "membershipTierModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/membership/membership.service.ts",
+      "line": 501,
+      "enclosing": "MembershipService.changeTier",
+      "via": "withTransaction",
+      "models": [
+        "membershipModel",
+        "membershipTierModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/missing-orders/missing-orders.service.ts",
+      "line": 181,
+      "enclosing": "MissingOrdersService.writeWithActivity",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "recorder.appendRequired",
+        "write"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/missing-orders/missing-orders.service.ts",
+      "line": 875,
+      "enclosing": "MissingOrdersService.submit",
+      "via": "writeWithActivity",
+      "models": [
+        "missingOrderModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/missing-orders/missing-orders.service.ts",
+      "line": 936,
+      "enclosing": "MissingOrdersService.addNote",
+      "via": "writeWithActivity",
+      "models": [
+        "missingOrderModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "line": 1168,
+      "enclosing": "AdminMoneyOperationsService.decideHeldConversion",
+      "via": "inTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.conversionIngest.recordQuarantineKeep"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "line": 1409,
+      "enclosing": "AdminMoneyOperationsService.adjudicateMyCashback",
+      "via": "inTransaction",
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "writeAdjudicatedLink"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "line": 2825,
+      "enclosing": "AdminMoneyOperationsService.changeKeepNote",
+      "via": "inTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.conversionIngest.recordQuarantineKeepNote"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/money-operations/admin-money-operations.service.ts",
+      "line": 3430,
+      "enclosing": "AdminMoneyOperationsService.inTransaction",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/mycashback-claim/admin-mycashback-claim.service.ts",
+      "line": 289,
+      "enclosing": "AdminMyCashbackClaimService.verifyClaim",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "doc.save",
+        "this.adminActivity.appendRequired",
+        "this.linkAccounts"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/partner-lists/partner-lists.service.ts",
+      "line": 333,
+      "enclosing": "PartnerListsService.accept",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.acceptInSession"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/payout-details-expiry/payout-details-expiry.service.ts",
+      "line": 734,
+      "enclosing": "PayoutDetailsExpiryService.expireOne",
+      "via": "withTransaction",
+      "models": [
+        "goGoPassBenefitRedemptionModel",
+        "withdrawFeeCouponModel",
+        "withdrawFeeCouponRedemptionModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "releaseWithdrawReservation",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/referrals/referral-attribution-repair.service.ts",
+      "line": 259,
+      "enclosing": "ReferralAttributionRepairService.transaction",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/referrals/referral-attribution-repair.ts",
+      "line": 427,
+      "enclosing": "applyAttributionRepair",
+      "via": "store.transaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "appendRecord",
+        "ctx.store.appendActivity",
+        "ctx.store.listForFriend",
+        "ctx.store.queueJoinPoints",
+        "ctx.store.setInviterIfUnset",
+        "previewAttributionRepair"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/referrals/referral-attribution-repair.ts",
+      "line": 531,
+      "enclosing": "undoAttributionRepair",
+      "via": "store.transaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "appendRecord",
+        "ctx.store.appendActivity",
+        "ctx.store.creditedForFriend",
+        "ctx.store.findRepair",
+        "ctx.store.findUndoOf",
+        "ctx.store.joinPointsUnsettled",
+        "ctx.store.questPointsEarned",
+        "ctx.store.restoreInviterIfStill"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/rewards/reward-key-release.service.ts",
+      "line": 209,
+      "enclosing": "RewardKeyReleaseService.release",
+      "via": "withTransaction",
+      "models": [
+        "conversionModel",
+        "releaseModel",
+        "scheduledRewardModel",
+        "userModel",
+        "walletAdjustmentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/rewards/reward-list.service.ts",
+      "line": 683,
+      "enclosing": "RewardListService.scheduleRow",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.keepPayout"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/rewards/reward-list.service.ts",
+      "line": 878,
+      "enclosing": "RewardListService.recordList",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/rewards/scheduled-reward-cancel.service.ts",
+      "line": 115,
+      "enclosing": "ScheduledRewardCancelService.cancel",
+      "via": "withTransaction",
+      "models": [
+        "scheduledRewardModel",
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/rewards/scheduled-reward-payout.service.ts",
+      "line": 512,
+      "enclosing": "ScheduledRewardPayoutService.closeOut",
+      "via": "withTransaction",
+      "models": [
+        "scheduledRewardModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/roles/admin-role.service.ts",
+      "line": 98,
+      "enclosing": "AdminRoleService.inTransaction",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/roles/admin-role.service.ts",
+      "line": 189,
+      "enclosing": "AdminRoleService.create",
+      "via": "inTransaction",
+      "models": [
+        "roleModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "record"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/roles/admin-role.service.ts",
+      "line": 238,
+      "enclosing": "AdminRoleService.update",
+      "via": "inTransaction",
+      "models": [
+        "roleModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "record"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/roles/admin-role.service.ts",
+      "line": 280,
+      "enclosing": "AdminRoleService.remove",
+      "via": "inTransaction",
+      "models": [
+        "roleModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "record"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/shop-links/shop-links-xtra-import.service.ts",
+      "line": 184,
+      "enclosing": "ShopLinksXtraImportService.apply",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.write"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
+      "line": 280,
+      "enclosing": "StuckReservationAdminService.adoptExistingDeeplink",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.cachedDeeplinkEvidence",
+        "this.reservations().findOne",
+        "this.reservations().updateOne"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
+      "line": 401,
+      "enclosing": "StuckReservationAdminService.clear",
+      "via": "clearRows",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "ids",
+        "this.clearedActivity"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/stuck-reservations/stuck-reservation-admin.service.ts",
+      "line": 463,
+      "enclosing": "StuckReservationAdminService.clearRows",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.cachedDeeplinkEvidence",
+        "this.reservations().findOne",
+        "this.reservations().updateOne"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/subscriptions/subscriptions.service.ts",
+      "line": 247,
+      "enclosing": "SubscriptionsService.createPlan",
+      "via": "inTransaction",
+      "models": [
+        "subscriptionPlanModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/subscriptions/subscriptions.service.ts",
+      "line": 297,
+      "enclosing": "SubscriptionsService.updatePlan",
+      "via": "inTransaction",
+      "models": [
+        "subscriptionPlanModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/subscriptions/subscriptions.service.ts",
+      "line": 346,
+      "enclosing": "SubscriptionsService.deletePlan",
+      "via": "inTransaction",
+      "models": [
+        "subscriptionPlanModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/subscriptions/subscriptions.service.ts",
+      "line": 393,
+      "enclosing": "SubscriptionsService.inTransaction",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/user-admin/user-admin-service.ts",
+      "line": 352,
+      "enclosing": "UserAdminService.changeOwnPassword",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.userAdmin .updateOne"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/wallets/wallet-adjustment-command.ts",
+      "line": 196,
+      "enclosing": "commitWalletAdjustmentWithOutcome",
+      "via": "withTransaction",
+      "models": [
+        "userModel",
+        "walletAdjustmentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "deps.adminActivity.appendRequired",
+        "input.beforeWrite",
+        "mergedKeyOwners",
+        "recordPayoutSource"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/wallets/wallets.service.ts",
+      "line": 389,
+      "enclosing": "WalletsService.changeFreezeState",
+      "via": "withTransaction",
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "refuseIfMerged",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/wallets/wallets.service.ts",
+      "line": 815,
+      "enclosing": "WalletsService.resolveCashbackRequest",
+      "via": "withTransaction",
+      "models": [
+        "conversionModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertCashbackRequestInScope",
+        "this.assertCashbackRequestOwnerOpen",
+        "this.refusePendingCashbackRequest"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
+      "line": 349,
+      "enclosing": "WithdrawFeeCouponsService.create",
+      "via": "withTransaction",
+      "models": [
+        "couponModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
+      "line": 405,
+      "enclosing": "WithdrawFeeCouponsService.update",
+      "via": "withTransaction",
+      "models": [
+        "couponModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "existing.save",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "auth-provider-availability/auth-provider-availability.service.ts",
+      "line": 194,
+      "enclosing": "AuthProviderAvailabilityService.writeCells",
+      "via": "withTransaction",
+      "models": [
+        "entryModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "brand/brand-countries-backfill.ts",
+      "line": 306,
+      "enclosing": "runBrandCountriesBackfill",
+      "via": "runInTransaction",
+      "models": [
+        "brandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "deps.activity.insertOne"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "brand/brand-linkage-rollout.ts",
+      "line": 317,
+      "enclosing": "transactionWithRetry",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "catalog/commerce.service.ts",
+      "line": 514,
+      "enclosing": "CommerceService.commitAdminStatusChange",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "run"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "daily-checkin/daily-checkin.service.ts",
+      "line": 307,
+      "enclosing": "DailyCheckinService.claim",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.claimInSession"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "line": 243,
+      "enclosing": "FlashSaleAdminService.create",
+      "via": "inTransaction",
+      "models": [
+        "campaignModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.assertNoOverlap"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "line": 284,
+      "enclosing": "FlashSaleAdminService.update",
+      "via": "inTransaction",
+      "models": [
+        "campaignModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.assertNoOverlap",
+        "this.findExisting"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "line": 334,
+      "enclosing": "FlashSaleAdminService.remove",
+      "via": "inTransaction",
+      "models": [
+        "campaignModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.findExisting"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "flash-sale/flash-sale-admin.service.ts",
+      "line": 638,
+      "enclosing": "FlashSaleAdminService.inTransaction",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "floating-widget/floating-widget.service.ts",
+      "line": 181,
+      "enclosing": "FloatingWidgetService.replaceSet",
+      "via": "inTransaction",
+      "models": [
+        "setModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired",
+        "this.findSet"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "floating-widget/floating-widget.service.ts",
+      "line": 404,
+      "enclosing": "FloatingWidgetService.inTransaction",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "legal-documents/legal-document.service.ts",
+      "line": 401,
+      "enclosing": "LegalDocumentService.createDocument",
+      "via": "withTransaction",
+      "models": [
+        "documentModel",
+        "revisionModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "legal-documents/legal-document.service.ts",
+      "line": 473,
+      "enclosing": "LegalDocumentService.createNextDraft",
+      "via": "withTransaction",
+      "models": [
+        "revisionModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "legal-documents/legal-document.service.ts",
+      "line": 541,
+      "enclosing": "LegalDocumentService.updateDraft",
+      "via": "withTransaction",
+      "models": [
+        "revisionModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "legal-documents/legal-document.service.ts",
+      "line": 619,
+      "enclosing": "LegalDocumentService.publishDraft",
+      "via": "withTransaction",
+      "models": [
+        "revisionModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "legal-documents/legal-document.service.ts",
+      "line": 683,
+      "enclosing": "LegalDocumentService.cancelScheduled",
+      "via": "withTransaction",
+      "models": [
+        "revisionModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "legal-documents/legal-document.service.ts",
+      "line": 737,
+      "enclosing": "LegalDocumentService.archiveDocument",
+      "via": "withTransaction",
+      "models": [
+        "documentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "legal-documents/legal-document.service.ts",
+      "line": 904,
+      "enclosing": "LegalDocumentService.acceptTerms",
+      "via": "withTransaction",
+      "models": [
+        "acceptanceModel",
+        "decisionModel",
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "offer/offer.service.ts",
+      "line": 3066,
+      "enclosing": "OfferService.updateCoupon",
+      "via": "inCouponTransaction",
+      "models": [
+        "couponModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "activity.appendRequired",
+        "this.assertStoredCouponOfferWritable"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "offer/offer.service.ts",
+      "line": 3119,
+      "enclosing": "OfferService.updateCoupon",
+      "via": "inCouponTransaction",
+      "models": [
+        "couponModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "activity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "offer/offer.service.ts",
+      "line": 3207,
+      "enclosing": "OfferService.inCouponTransaction",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "offer/offer.service.ts",
+      "line": 3291,
+      "enclosing": "OfferService.archiveCoupon",
+      "via": "inCouponTransaction",
+      "models": [
+        "couponModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "activity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "point/point.service.ts",
+      "line": 735,
+      "enclosing": "PointService.adminCreatePoint",
+      "via": "withTransaction",
+      "models": [
+        "pointModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertAdminPointRecipientOpen"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "point/referral-programme.service.ts",
+      "line": 964,
+      "enclosing": "ReferralProgrammeService.writeWithAudit",
+      "via": "withTransaction",
+      "models": [
+        "programmeModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity!.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "policy/category-integrity.service.ts",
+      "line": 323,
+      "enclosing": "CategoryIntegrityService.createCategoryWithIntegrity",
+      "via": "withTransaction",
+      "models": [
+        "categoryModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.fenceReady"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "policy/category-integrity.service.ts",
+      "line": 394,
+      "enclosing": "CategoryIntegrityService.updateLegacyCategoryMetadata",
+      "via": "withTransaction",
+      "models": [
+        "categoryModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.fenceReady",
+        "this.mediaCleanup.journalLegacyReplacements",
+        "this.mediaRegistry.touchAttachInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "line": 664,
+      "enclosing": "CategoryIntegrityService.withPolicyCategoryAssignment",
+      "via": "withTransaction",
+      "models": [
+        "categoryModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "rawCategoryLoader",
+        "this.fenceReady",
+        "writer"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "line": 884,
+      "enclosing": "CategoryIntegrityService.withPolicyContentMutation",
+      "via": "withTransaction",
+      "models": [
+        "categoryModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.fenceReady",
+        "writer"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "line": 936,
+      "enclosing": "CategoryIntegrityService.withInvolveCategoryAssignment",
+      "via": "withTransaction",
+      "models": [
+        "categoryModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "sourceQuery.session",
+        "this.fenceReady",
+        "writer"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/category-integrity.service.ts",
+      "line": 1085,
+      "enclosing": "CategoryIntegrityService.deleteContent",
+      "via": "executeLifecycle",
+      "models": [
+        "categoryModel",
+        "policyModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "categoryIdValue",
+        "dto",
+        "this.journalAssets"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/category-integrity.service.ts",
+      "line": 1164,
+      "enclosing": "CategoryIntegrityService.retire",
+      "via": "executeLifecycle",
+      "models": [
+        "categoryModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "categoryIdValue",
+        "dto",
+        "this.referenceCounts"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/category-integrity.service.ts",
+      "line": 1232,
+      "enclosing": "CategoryIntegrityService.purge",
+      "via": "executeLifecycle",
+      "models": [
+        "categoryModel",
+        "policyModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "categoryIdValue",
+        "dto",
+        "this.journalAssets",
+        "this.referenceCounts"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "line": 1354,
+      "enclosing": "CategoryIntegrityService.executeLifecycle",
+      "via": "withTransaction",
+      "models": [
+        "categoryModel",
+        "commandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "handler",
+        "this.fenceReady"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "policy/policy-aggregate.service.ts",
+      "line": 815,
+      "enclosing": "PolicyAggregateService.journalAndPut",
+      "via": "withTransaction",
+      "models": [
+        "commandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.categoryIntegrity.fenceReady",
+        "this.mediaRegistry.registerCommandOwnedInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "policy/policy-aggregate.service.ts",
+      "line": 899,
+      "enclosing": "PolicyAggregateService.commitAggregate",
+      "via": "withTransaction",
+      "models": [
+        "categoryModel",
+        "commandModel",
+        "policyModel",
+        "sourceModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.assertSourceIdentityAvailable",
+        "this.categoryIntegrity.fenceReady",
+        "this.findDuplicateCategory",
+        "this.mediaCleanup.journalCommandOwnedAssets",
+        "this.mediaRegistry.touchAttachInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/policy-integrity-fence.service.ts",
+      "line": 356,
+      "enclosing": "PolicyIntegrityFenceService.withIntegrityMutation",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.fenceReady",
+        "writer"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "policy/policy-media-write.service.ts",
+      "line": 375,
+      "enclosing": "PolicyMediaWriteService.journalBeforePut",
+      "via": "withTransaction",
+      "models": [
+        "commandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.integrityFence.fenceReady",
+        "this.registry.registerCommandOwnedInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "policy/policy-media-write.service.ts",
+      "line": 422,
+      "enclosing": "PolicyMediaWriteService.commit",
+      "via": "withTransaction",
+      "models": [
+        "commandModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "input.commit",
+        "this.integrityFence.fenceReady",
+        "this.registry.touchAttachInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.service.ts",
+      "line": 733,
+      "enclosing": "QuestProvisionalScoreService.refreshPointDerivedProjection",
+      "via": "withTransaction",
+      "models": [
+        "pointModel",
+        "questModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.rebuildUserProjectionInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "quest-provisional-score/quest-provisional-score.worker.ts",
+      "line": 145,
+      "enclosing": "QuestProvisionalScoreWorker.drainOne",
+      "via": "withTransaction",
+      "models": [
+        "jobModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.scoreService.applyPreparedInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "quest-task-engine/account-registration.service.ts",
+      "line": 393,
+      "enclosing": "AccountRegistrationService.registerTaskV2Transaction",
+      "via": "withTransaction",
+      "models": [
+        "accountTransitionModel",
+        "outboxModel",
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.recordRegistrationTermsAcceptance",
+        "this.resolveEligibleReferral",
+        "this.revisionFence.freezeMatchingInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "quest-task-engine/account-registration.service.ts",
+      "line": 622,
+      "enclosing": "AccountRegistrationService.registerLegacyCompatible",
+      "via": "withTransaction",
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.recordRegistrationTermsAcceptance",
+        "this.resolveEligibleReferral"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "quest-task-engine/conversion-lifecycle.service.ts",
+      "line": 715,
+      "enclosing": "QuestConversionLifecycleService.ingest",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "options.afterApplyInTransaction",
+        "this.ingestInSession"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "quest-task-engine/quest-outbox-consumer.service.ts",
+      "line": 104,
+      "enclosing": "QuestOutboxConsumerService.drainOne",
+      "via": "withTransaction",
+      "models": [
+        "outboxModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.progress.applyOutboxInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "quest-task-engine/quest-task-state-inspector.service.ts",
+      "line": 64,
+      "enclosing": "QuestTaskStateInspectorService.withTaskConfigEditFence",
+      "via": "withTransaction",
+      "models": [
+        "accountTransitionModel",
+        "conversionTransitionModel",
+        "pointModel",
+        "progressModel",
+        "questModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "operation",
+        "this.revisionFence.touchSourceConfigFenceInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/account-closure-payout-cancel.ts",
+      "line": 144,
+      "enclosing": "rejectPendingAccountClosurePayout",
+      "via": "withTransaction",
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "rejectInSession"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/admin-member-erasure.service.ts",
+      "line": 125,
+      "enclosing": "AdminMemberErasureService.scheduleErasure",
+      "via": "withTransaction",
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/admin-member-erasure.service.ts",
+      "line": 256,
+      "enclosing": "AdminMemberErasureService.adoptFollowedDeletion",
+      "via": "withTransaction",
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 1368,
+      "enclosing": "WithdrawService.getSign",
+      "via": "runSerializedWithdraw",
+      "models": [
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "authenticatedUserId"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 1623,
+      "enclosing": "WithdrawService.reconcileExpiredSignatureReservations",
+      "via": "runSerializedWithdraw",
+      "models": [
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "userId"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 4131,
+      "enclosing": "WithdrawService.create",
+      "via": "runSerializedWithdraw",
+      "models": [
+        "feeRateModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "id",
+        "this.createGatedMyCashbackCompanion"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 4516,
+      "enclosing": "WithdrawService.throwDefinitiveChainFailure",
+      "via": "withTransaction",
+      "models": [
+        "gogopassBenefitRedemptionModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 5032,
+      "enclosing": "WithdrawService.createManualWithdrawRequest",
+      "via": "runSerializedWithdraw",
+      "models": [
+        "feeRateModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.resolveGoGoPassWithdrawalBenefit",
+        "userId"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 5465,
+      "enclosing": "WithdrawService.markWithdrawPaid",
+      "via": "runSerializedWithdraw",
+      "models": [
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertAndSettleCompanions",
+        "this.assertDualPayoutReady"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 5692,
+      "enclosing": "WithdrawService.approveWithdrawRequest",
+      "via": "runSerializedWithdraw",
+      "models": [
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertAndSettleCompanions",
+        "this.assertDualPayoutReady"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 5858,
+      "enclosing": "WithdrawService.runSerializedWithdraw",
+      "via": "withTransaction",
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "refuseIfMerged",
+        "work"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 6104,
+      "enclosing": "WithdrawService.createBankTransfer",
+      "via": "runSerializedWithdraw",
+      "models": [
+        "feeRateModel",
+        "gogopassBenefitRedemptionModel",
+        "withdrawFeeCouponModel",
+        "withdrawFeeCouponRedemptionModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "id",
+        "this.adminActivity.appendRequired",
+        "this.closureDeletionStillPending",
+        "this.createGatedMyCashbackCompanion",
+        "this.resolveGoGoPassWithdrawalBenefit"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 6932,
+      "enclosing": "WithdrawService.correctPayoutDetails",
+      "via": "withTransaction",
+      "models": [
+        "withdrawMethodModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/withdraw.service.ts",
+      "line": 7690,
+      "enclosing": "WithdrawService.writeConversionReward",
+      "via": "withTransaction",
+      "models": [
+        "conversionModel",
+        "rewardKeyRefusalModel",
+        "rewardKeyReleaseModel",
+        "userModel",
+        "walletAdjustmentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen",
+        "recordPayoutSource",
+        "refuseIfMerged",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    }
+  ]
+}
