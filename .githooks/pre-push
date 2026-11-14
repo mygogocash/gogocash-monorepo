@@ -15,8 +15,8 @@
 #
 # PATH-FILTERED via scripts/ci/areas.json (shared with ci.yml's dorny filters).
 # A change under apps/api runs only the api gates. Root config fans out to the
-# knowledge checks in full and to api/app/admin as checks only (typecheck and
-# lint); their test steps run in CI's app and admin-test jobs, which run on every
+# knowledge checks in full and to api/app/admin as checks only (typecheck, and
+# lint where the workspace has it); their test steps run in CI's app and admin-test jobs, which run on every
 # root change (#6456, knowledge/delivery/check-map.md). PRE_PUSH_FULL=1 runs
 # every test here too. See fanOutLocal and fanOutLocalChecksOnly in the manifest.
 #
@@ -109,7 +109,10 @@ if [ "$ROOT" = 1 ]; then
   if [ "$APP_TESTS" = 1 ] && [ "$ADMIN_TESTS" = 1 ]; then
     say 'root/build config changed — gating every workspace'
   else
-    say 'root/build config changed — typecheck and lint for every workspace here; app and admin tests run in CI (PRE_PUSH_FULL=1 runs them here)'
+    LEFT_TO_CI=''
+    [ "$APP_TESTS" = 1 ] || LEFT_TO_CI="$LEFT_TO_CI app"
+    [ "$ADMIN_TESTS" = 1 ] || LEFT_TO_CI="$LEFT_TO_CI admin"
+    say "root/build config changed — typecheck and lint here; tests left to CI:$LEFT_TO_CI (PRE_PUSH_FULL=1 runs them here)"
   fi
 fi
 
