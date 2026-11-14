@@ -105,7 +105,7 @@ The same id gives the same value in both collections, whoever asks.
 | `usermycashbacks.buyerId`, `conversions.aff_sub1` | Rewritten. |
 | `conversions.lifecycle_payload_hash`, and the hash half of `conversions.lifecycle_ordering_key` | Recomputed with the hashed id, in the same transaction, for each conversion whose stored hash reproduces from its row. Counted as left, and not touched, when it does not reproduce: this run cannot tell what it was made from. A hash that does not reproduce from the row as stored cannot be checked against a candidate id with the row's own fields. The census counts the plain rows that carry one (`plain_rows_with_lifecycle_hash`). |
 | `conversions.raw.aff_sub1`, `conversions.raw.aff_sub` | Rewritten with their buyer, in the same transaction. A postback stores its whole query in `raw` ([`involve-postback.mapper.ts`](../../apps/api/src/involve/involve-postback.mapper.ts)), and the top-level `aff_sub1` is the query's `aff_sub` if it has one, else its `aff_sub1`, so when both arrive `raw` can hold an id that the top-level field does not. `raw` is read: the Transactions detail returns the whole stored conversion, and the held-conversions list selects it. A plain copy beside the hash would put a phone next to what names its buyer, so it is rewritten. The script finds only the exact plain shape under those two keys: the same id under another key, or padded, is not found. |
-| `quest_conversion_quarantine.payload.aff_sub1` | Counted (`quest_conversion_quarantine.payload_aff_sub1_plain_rows`), never written. A parked partner notice keeps the whole incoming conversion as `payload`, which is immutable evidence. A person decides from the number, and it never stops a run. |
+| `quest_conversion_quarantine.payload.aff_sub1` | Counted (`quest_conversion_quarantine.payload_aff_sub1_plain_rows`), never written. A parked partner notice keeps the whole incoming conversion as `payload`, which is immutable evidence. Each counted payload puts a phone beside its hash: its `provider_conversion_id` names a conversion whose `aff_sub1` is now the hash, so anyone who can read the database joins the two without the key and re-identifies that buyer's row and every one of their conversions. The count is a lower bound: it counts only `payload.aff_sub1`, not `payload.raw.*` or `authoritative_payload`. The founder decides from the number on that basis, and it never stops a run. |
 | Not looked for, named so they are not forgotten | `quest_conversion_quarantine.authoritative_payload`, and the v2 transition and outbox snapshots, which copy `aff_sub1`, and whose `ordering_key` is the same `<time>:<hash>` as the conversion's `lifecycle_ordering_key` (`conversion-lifecycle.service.ts`). The journal is append-only evidence, so this run does not rewrite it. |
 | The backup this run requires, the scratch database a rollback restores into, the offsite backups, the 28 July archive | Hold every plain id. The retention record names the archive, the offsite backups and the backup taken for the Minimise run. It does not yet name the backup this run needs, the scratch database, the raw copies, the quarantine payloads or the Mongo log. Each needs an owner and a delete-by date. |
 | The Mongo server's own log | Can hold a plain id beside its hash if a statement was slow. See "The Mongo server's own log" below. |
@@ -165,10 +165,11 @@ step). Until then, after the run do not use Sync now or Refresh from partner on
 MyCashBack orders.
 
 A run that stops with a plain conversion left behind (the report says "still hold")
-cannot simply be run again while that conversion is recent: the same check refuses the
-rerun until the window has passed. `--quiet-days=0` gets past it, and gives the
-protection up for every conversion, not only that one. Use it only for a conversion
-you have looked at.
+cannot be run again while that conversion is recent: the same check refuses the rerun
+until the window has passed. Wait for the quiet window to pass, and run it again. Do not
+use `--quiet-days=0` to finish a split run: it lifts the changeover guard for the whole
+run, so that run hashes every recent plain conversion and a partner notice for any of
+them is parked with the plain id in the quarantine row.
 
 ## Hold these still for the run
 
@@ -230,8 +231,9 @@ push a statement over the threshold, and the join count (a `$in` of up to 1,000 
 ids) can do so more easily, on a dry run too. The threshold is per mongod instance, used
 by the profiler and the log alike, and not saved across a restart.
 
-For the window of the run, in a Mongo shell connected to the primary (the run reads and
-writes the primary only):
+For the window of every run, a dry run included (its join count sends up to 1,000 plain
+ids in one command, and a cold cache can make one chunk slow), in a Mongo shell connected
+to the primary (the run reads and writes the primary only):
 
 1. **Read the settings and write them down:** `db.getProfilingStatus()` prints `slowms`
    and `sampleRate`, and a `filter` if one is set (a filter replaces the other two).
@@ -239,8 +241,8 @@ writes the primary only):
    should be `logLevel: 0`, and `db.getLogComponents()` the verbosity of each component.
    If the verbosity is 1 or more, every client operation is logged with its command:
    stop and decide with whoever owns the Mongo service.
-2. **Raise the threshold above any statement this run can legitimately take**, for
-   example `db.setProfilingLevel(0, { slowms: 60000 })`. With the profiler off (level
+2. **Raise the threshold above any statement this run can legitimately take** (before the
+   dry run as well as before the apply), for example `db.setProfilingLevel(0, { slowms: 60000 })`. With the profiler off (level
    0) this configures the diagnostic log only. It applies to every database on that
    instance, so the log is blind to other slow operations until you restore it: agree
    that with whoever watches it. It is per instance, so a member that becomes primary
@@ -349,25 +351,33 @@ unset MYCASHBACK_BUYER_ID_HASH_KEY
 `join.before`, `ok` is true, `key_check` is the value you wrote down, and `complete` is
 false because it stopped on purpose.
 
-Then check one buyer by hand, with a projection and never a bare `find()`: an unprojected
-read prints neighbouring rows with names and phones. In a Mongo shell connected to this
-database:
+Then check one buyer by hand, with one statement that prints a count and nothing else:
+never a bare `find()` (an unprojected read prints neighbouring rows with names and
+phones), and never a hashed id for you to read and type back (a hash is pseudonymous
+personal data, and the terminal and the shell history would keep it). In a Mongo shell
+connected to this database:
 
 ```js
-// one hashed id, and nothing else from the document
-db.conversions.findOne({ aff_sub1: /^tmn\.\d{32}$/ }, { aff_sub1: 1, _id: 0 })
-// then count the rows that carry that value (put what the line above printed in the quotes)
-db.usermycashbacks.countDocuments({ buyerId: "<that value>" })
+// the first hashed conversion, and how many rows carry its value: a number, no id
+db.conversions.aggregate([
+  { $match: { aff_sub1: /^tmn\.\d{32}$/ } },
+  { $limit: 1 },
+  { $lookup: { from: 'usermycashbacks', localField: 'aff_sub1', foreignField: 'buyerId', as: 'r' } },
+  { $project: { _id: 0, rows: { $size: '$r' } } },
+])
 ```
 
-The count is 1. A buyer with a row and conversions carries the same `tmn.` and 32 digits
-in both.
+It prints `[ { rows: 1 } ]`. A buyer with a row and conversions carries the same `tmn.` and
+32 digits in both. If it prints `rows: 0`, that conversion's buyer has no row of its own
+(the run hashes such a conversion too): that alone is not a break, so read `join.after`
+in the report.
 
 **Step 2, the rest.** The same command without `--max-batches`, with the same
 `--confirm-key-check`: a different key is refused before anything is written. A run that
 a failure stopped (a timeout, a dropped connection) is finished by running it again: the
 plain ids that remain are the only ones it touches. A run that stopped with a recent plain
-conversion left behind is the exception (see "The quiet window guards the changeover").
+conversion left behind is the exception: wait for the quiet window and run it again (see
+"The quiet window guards the changeover").
 For production use `--environment production --service gogocash-api`, the database you
 verified and `--confirm-environment=production`. **Time the production dry run first:**
 preview holds 27 MB, so it cannot say how long the scans over 1.4 million rows take. Each
