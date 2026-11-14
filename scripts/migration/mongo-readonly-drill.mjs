@@ -6,9 +6,10 @@
  *
  * WHY. The switch to Postgres copies the data while nothing may write. The
  * freeze plan says "make MongoDB read-only for every credential and prove it
- * with a refused write", and nothing in the repo does that today. Production
- * is one Railway service, replica set `rs0`, one member, started with a
- * keyfile, and only a root user is documented. So a way that does not bind
+ * with a refused write", and nothing in the repo does that today. The Plan
+ * on #6349 describes production as one Railway service, replica set `rs0`,
+ * one member, started with a keyfile, with only a root user documented; the
+ * #6348 run confirms it. So a way that does not bind
  * root protects nothing if the services connect as root.
  *
  * WHAT IT DOES. It starts a single-node replica set with a keyfile and two
@@ -512,6 +513,7 @@ async function runDrill({ report = () => {} } = {}) {
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
+  process.once("SIGHUP", onSignal);
   try {
     const started = await startAuthReplicaSet(
       mongodPath,
@@ -534,6 +536,7 @@ async function runDrill({ report = () => {} } = {}) {
       rmSync(dataDir, { recursive: true, force: true });
       process.off("SIGINT", onSignal);
       process.off("SIGTERM", onSignal);
+      process.off("SIGHUP", onSignal);
     }
   }
 }
