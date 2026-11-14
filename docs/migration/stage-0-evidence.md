@@ -18,19 +18,19 @@ own section.
   | Kind | Count | Definition |
   | --- | --- | --- |
   | Opening sites | 58 | A call that opens a transaction itself, outside a wrapper |
-  | Wrapper sites | 23 | A call inside one of the 22 wrappers: functions that run their callers' work in a transaction |
-  | Wrapper callers | 74 | A call to a wrapper from outside a wrapper |
-  | Total sites | 155 | |
-  | Unresolved | 54 | No model and no raw collection is visible in the site's own file; each names where the session goes |
+  | Wrapper sites | 24 | A call inside one of the 23 wrappers: functions that run their callers' work in a transaction |
+  | Wrapper callers | 78 | A call to a wrapper from outside a wrapper |
+  | Total sites | 160 | |
+  | Unresolved | 55 | No model and no raw collection is visible in the site's own file; each names where the session goes |
 
 - **How it compares with the first count:** a text search found 72
   `withTransaction(` calls in 45 files. The scan finds the same 72, plus two
   `store.transaction(` calls and one `runInTransaction(` call that the search
-  missed: 75 opening calls, 58 outside a wrapper and 17 inside one. The 74
+  missed: 75 opening calls, 58 outside a wrapper and 17 inside one. The 78
   wrapper callers were in no earlier count; 37 of them call
-  `withIntegrityMutation` from eleven files.
+  `withIntegrityMutation` from nine files.
 - **Limits:**
-  - The scan does not follow a session into another file, so the 54
+  - The scan does not follow a session into another file, so the 55
     unresolved sites name the callee and not its collections.
   - A wrapper is found by its shape, not from a hand-kept list: it contains an
     opening call, or a call to another wrapper, and it either calls one of its

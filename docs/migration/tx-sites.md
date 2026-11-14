@@ -12,16 +12,17 @@ this list stale. `#` tells apart sites in the same function.
 | Kind | Count | Definition |
 | --- | --- | --- |
 | Opening sites | 58 | A call that opens a transaction itself, outside a wrapper: `.withTransaction(`, `.transaction(` on a store, or `runInTransaction(`. |
-| Wrapper sites | 23 | A call inside a function that runs the work of its callers in a transaction: the function contains an opening call, or a call to another wrapper, and either calls one of its own parameters or hands one to that call. |
-| Wrapper callers | 74 | A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper; a plain function by its name in its own file or in a file that imports it. |
-| Unresolved | 54 | A site where no model and no raw collection is visible in its own file. `sessionPassedTo` says where the session goes. |
+| Wrapper sites | 24 | A call inside a function that runs the work of its callers in a transaction: the function contains an opening call, or a call to another wrapper, and either calls one of its own parameters or hands one to that call. |
+| Wrapper callers | 78 | A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper; a plain function by its name in its own file or in a file that imports it. |
+| Unresolved | 55 | A site where no model and no raw collection is visible in its own file. `sessionPassedTo` says where the session goes. |
 
-## Wrappers (22)
+## Wrappers (23)
 
 | Wrapper | File | Reach |
 | --- | --- | --- |
 | `withAdminRosterLock` | `admin/admin.service.ts` | private |
-| `enforced` | `admin/brand-grouping/brand-grouping.unit.ts` | function |
+| `inOneUnit` | `admin/brand-grouping/brand-grouping.service.ts` | private |
+| `runInOneUnit` | `admin/brand-grouping/brand-grouping.unit.ts` | function |
 | `writeWithActivity` | `admin/missing-orders/missing-orders.service.ts` | private |
 | `inTransaction` | `admin/money-operations/admin-money-operations.service.ts` | private |
 | `create` | `admin/roles/admin-role.service.ts` | public |
@@ -54,12 +55,17 @@ this list stale. `#` tells apart sites in the same function.
 | wrapper-caller | `admin/admin.service.ts` | `AdminService.update` | `withAdminRosterLock` | 1 | `userAdminModel` |  | `this.adminActivity.appendRequired`, `this.assertAnotherSuperadminExists` |
 | opening | `admin/admin.service.ts` | `AdminService.updateRequestWithdraw` | `withTransaction` | 1 | `goGoPassBenefitRedemptionModel`, `userModel`, `withdrawFeeCouponModel`, `withdrawFeeCouponRedemptionModel`, `withdrawMethodModel`, `withdrawModel` |  | `refuseIfMerged`, `releaseWithdrawReservation`, `this.adminActivity.appendRequired` |
 | wrapper-caller | `admin/admin.service.ts` | `AdminService.remove` | `withAdminRosterLock` | 1 | `userAdminModel` |  | `this.adminActivity.appendRequired`, `this.assertAnotherSuperadminExists` |
-| wrapper | `admin/admin.service.ts` | `AdminService.withAdminRosterLock` | `withTransaction` | 1 |  | `ADMIN_SECURITY_LOCK_COLLECTION` | `this.connection .collection<{ _id: string; sequence: number }>( ADMIN_SECURITY_L`, `work` |
+| wrapper | `admin/admin.service.ts` | `AdminService.withAdminRosterLock` | `withTransaction` | 1 |  | `(dynamic)` | `this.connection .collection<{ _id: string; sequence: number }>( ADMIN_SECURITY_L`, `work` |
 | opening | `admin/admin.service.ts` | `AdminService.updateFeeRate` | `withTransaction` | 1 | `brandTermsVersionModel`, `feeRateModel` |  | `created.save`, `this.adminActivity.appendRequired` |
 | wrapper-caller (unresolved) | `admin/admin.service.ts` | `AdminService.enforced` | `withIntegrityMutation` | 1 |  |  | `save` |
 | wrapper-caller | `admin/admin.service.ts` | `AdminService.updateOfferWithIntegrity` | `withPolicyCategoryAssignment` | 1 | `offerModel` |  | `save` |
 | wrapper-caller (unresolved) | `admin/admin.service.ts` | `AdminService.updateOfferWithIntegrity` | `withIntegrityMutation` | 1 |  |  | `save` |
+| wrapper-caller | `admin/brand-grouping/brand-grouping.service.ts` | `BrandGroupingService.apply` | `inOneUnit` | 1 | `brandModel`, `groupingModel`, `offerModel`, `routeModel` |  | `holdInvolveDuplicates`, `this.activity.appendRequired`, `this.mediaRegistry.touchAttachInSession` |
+| wrapper-caller | `admin/brand-grouping/brand-grouping.service.ts` | `BrandGroupingService.undo` | `inOneUnit` | 1 | `brandModel`, `groupingModel`, `offerModel`, `routeModel` |  | `duplicateHeldElsewhere`, `holdInvolveDuplicates`, `this.activity.appendRequired` |
+| wrapper (unresolved) | `admin/brand-grouping/brand-grouping.service.ts` | `BrandGroupingService.inOneUnit` | `runInOneUnit` | 1 |  |  | `work` |
 | wrapper (unresolved) | `admin/brand-grouping/brand-grouping.unit.ts` | `enforced` | `withIntegrityMutation` | 1 |  |  | `work` |
+| wrapper-caller | `admin/brand-grouping/brand-join.service.ts` | `BrandJoinService.join` | `runInOneUnit` | 1 | `brandModel`, `joinModel`, `offerModel` |  | `this.activity.appendRequired` |
+| wrapper-caller | `admin/brand-grouping/brand-join.service.ts` | `BrandJoinService.undo` | `runInOneUnit` | 1 | `joinModel`, `offerModel`, `routeModel` |  | `this.activity.appendRequired` |
 | wrapper-caller | `admin/brand-pages/brand-pages.service.ts` | `BrandPagesService.enforced` | `withIntegrityMutation` | 1 | `offerModel` |  |  |
 | opening | `admin/member-merge/member-merge-write.ts` | `mergeInTransaction` | `withTransaction` | 1 | `memberMergeModel` |  | `claim`, `deps.adminActivity.appendRequired`, `lockBoth`, `mover.move`, `pointClosedAtKept`, `recheckBlocks` |
 | opening | `admin/membership/membership.service.ts` | `MembershipService.createTier` | `withTransaction` | 1 | `membershipTierModel` |  | `this.adminActivity.appendRequired` |

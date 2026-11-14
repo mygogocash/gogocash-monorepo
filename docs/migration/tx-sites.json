@@ -7,9 +7,9 @@
   },
   "counts": {
     "opening": 58,
-    "wrapper": 23,
-    "wrapper-caller": 74,
-    "unresolved": 54
+    "wrapper": 24,
+    "wrapper-caller": 78,
+    "unresolved": 55
   },
   "wrappers": [
     {
@@ -18,7 +18,12 @@
       "reach": "private"
     },
     {
-      "name": "enforced",
+      "name": "inOneUnit",
+      "file": "admin/brand-grouping/brand-grouping.service.ts",
+      "reach": "private"
+    },
+    {
+      "name": "runInOneUnit",
       "file": "admin/brand-grouping/brand-grouping.unit.ts",
       "reach": "function"
     },
@@ -245,7 +250,7 @@
       "ordinal": 1,
       "models": [],
       "collections": [
-        "ADMIN_SECURITY_LOCK_COLLECTION"
+        "(dynamic)"
       ],
       "sessionPassedTo": [
         "this.connection .collection<{ _id: string; sequence: number }>( ADMIN_SECURITY_L",
@@ -312,6 +317,59 @@
       "unresolved": true
     },
     {
+      "kind": "wrapper-caller",
+      "file": "admin/brand-grouping/brand-grouping.service.ts",
+      "enclosing": "BrandGroupingService.apply",
+      "via": "inOneUnit",
+      "ordinal": 1,
+      "models": [
+        "brandModel",
+        "groupingModel",
+        "offerModel",
+        "routeModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "holdInvolveDuplicates",
+        "this.activity.appendRequired",
+        "this.mediaRegistry.touchAttachInSession"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/brand-grouping/brand-grouping.service.ts",
+      "enclosing": "BrandGroupingService.undo",
+      "via": "inOneUnit",
+      "ordinal": 1,
+      "models": [
+        "brandModel",
+        "groupingModel",
+        "offerModel",
+        "routeModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "duplicateHeldElsewhere",
+        "holdInvolveDuplicates",
+        "this.activity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/brand-grouping/brand-grouping.service.ts",
+      "enclosing": "BrandGroupingService.inOneUnit",
+      "via": "runInOneUnit",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    },
+    {
       "kind": "wrapper",
       "file": "admin/brand-grouping/brand-grouping.unit.ts",
       "enclosing": "enforced",
@@ -323,6 +381,40 @@
         "work"
       ],
       "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/brand-grouping/brand-join.service.ts",
+      "enclosing": "BrandJoinService.join",
+      "via": "runInOneUnit",
+      "ordinal": 1,
+      "models": [
+        "brandModel",
+        "joinModel",
+        "offerModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/brand-grouping/brand-join.service.ts",
+      "enclosing": "BrandJoinService.undo",
+      "via": "runInOneUnit",
+      "ordinal": 1,
+      "models": [
+        "joinModel",
+        "offerModel",
+        "routeModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.activity.appendRequired"
+      ],
+      "unresolved": false
     },
     {
       "kind": "wrapper-caller",

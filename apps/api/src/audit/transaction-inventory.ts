@@ -250,6 +250,32 @@ function enclosingDeclaration(scan: Scan, node: TsNode): TsNode | null {
   return null;
 }
 
+/**
+ * The name of a wrapper: taken from the declaration itself, never from an
+ * inner arrow function. `runInOneUnit` returns an object whose `enforced`
+ * property holds the transaction call; the wrapper is `runInOneUnit`.
+ */
+function declarationName(scan: Scan, declaration: TsNode): string {
+  const k = scan.kinds;
+  if (
+    declaration.kind === k.MethodDeclaration ||
+    declaration.kind === k.FunctionDeclaration
+  ) {
+    return textOf(declaration.name);
+  }
+  return declaration.parent ? textOf(declaration.parent.name) : '';
+}
+
+function classNameOf(scan: Scan, node: TsNode): string {
+  const k = scan.kinds;
+  for (let cur = node.parent; cur; cur = cur.parent) {
+    if (cur.kind === k.ClassDeclaration || cur.kind === k.ClassExpression) {
+      return textOf(cur.name);
+    }
+  }
+  return '';
+}
+
 function parameterNames(node: TsNode): string[] {
   const parameters = Array.isArray(node.parameters) ? node.parameters : [];
   return parameters
@@ -364,9 +390,11 @@ function describeWork(scan: Scan, call: TsNode): Work {
       if (name === 'collection') {
         const first = callArgs[0];
         // A name built at run time cannot be read here: say so, do not drop it.
-        collections.add(
-          first && typeof first.text === 'string' ? first.text : '(dynamic)',
-        );
+        const literal =
+          first &&
+          (first.kind === k.StringLiteral ||
+            first.kind === k.NoSubstitutionTemplateLiteral);
+        collections.add(literal ? textOf(first) : '(dynamic)');
         return;
       }
       if (!callArgs.some((a) => mentionsSession(scan, a, sessionNames))) return;
@@ -572,11 +600,10 @@ export function scanTransactionSites(
         ) {
           return;
         }
-        const enclosing = enclosingName(scan, node);
         const isMethod = declaration.kind === scan.kinds.MethodDeclaration;
         wrappers.set(declaration, {
-          name: enclosing.split('.').pop() ?? enclosing,
-          className: enclosing.includes('.') ? enclosing.split('.')[0] : '',
+          name: declarationName(scan, declaration),
+          className: classNameOf(scan, declaration),
           file: file.relative,
           reach: !isMethod
             ? 'function'

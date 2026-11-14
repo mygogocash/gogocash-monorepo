@@ -97,6 +97,17 @@ describe('transaction inventory', () => {
     ).toBe(true);
   });
 
+  // The transaction call sits in an arrow on a property named `enforced`.
+  // The wrapper is the function around it, and its callers must be found.
+  it('names a wrapper after its own declaration, not an inner arrow', () => {
+    const names = inventory.wrappers.map((w) => w.name);
+    expect(names).toContain('runInOneUnit');
+    expect(names).not.toContain('enforced');
+    expect(
+      inventory.sites.filter((s) => s.via === 'runInOneUnit').length,
+    ).toBeGreaterThanOrEqual(3);
+  });
+
   it('finds a wrapper that hands its work on without calling it', () => {
     expect(
       inventory.wrappers.some(
