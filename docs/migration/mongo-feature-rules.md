@@ -13,27 +13,27 @@ No change stream, geo query, text index or graph lookup is used, so there is no 
 **Example:** `OpsDailyReportService.readUnsentClaims`, `apps/api/src/ops-alert/ops-daily-report.service.ts:680`. Stages: `$match`, `$group`, `$lookup`, `$project`.
 
 ```sql
-SELECT o.id,
-       count(*)                                  AS count,
-       min(m.created_at)                         AS oldest,
+SELECT m.offer_id,
+       count(*)                                     AS count,
+       min(m.created_at)                            AS oldest,
        coalesce(o.offer_name_display, o.offer_name) AS offer_name
 FROM mission_orders m
 LEFT JOIN offers o ON o.id = m.offer_id
 WHERE m.status = 'pending'
-GROUP BY o.id, o.offer_name_display, o.offer_name;
+GROUP BY m.offer_id, o.offer_name_display, o.offer_name;
 ```
 
-The pipeline also takes the first snapshot name per group (`$first`). In SQL that needs a stated order (`DISTINCT ON` or an ordered aggregate); the adapter's test fixes which row is "first".
+The group key is the order's own `offer_id`, as in the pipeline, so orders whose offer no longer exists stay in their own groups. The sketch leaves out two things the adapter must keep: the sort the pipeline applies after the group, and the snapshot name and source it takes from the first row of each group (`$first`). In SQL "first" needs a stated order (`DISTINCT ON` or an ordered aggregate); the adapter's parity test fixes which row that is.
 
 ## 2. A raw driver call
 
 **Rule:** it moves behind the data-access layer like a model call. Nothing outside the layer holds a collection. The index migrations that read and create indexes through the driver do not move: they are replaced by the schema migrations.
 
-**Example:** the same function, `ops-daily-report.service.ts:681`, reaches `missionorders` through `this.offerModel.db.collection(MISSION_ORDER_COLLECTION)`. It becomes a method on the adapter that owns that table, called by the report.
+**Example:** the same function, `ops-daily-report.service.ts:682`, reaches `missionorders` through `this.offerModel.db.collection(MISSION_ORDER_COLLECTION)`. It becomes a method on the adapter that owns that table, called by the report.
 
 ## 3. An expiry index
 
-**Rule:** a scheduled delete with the same time, run under the job lock (#6357), with a test that a row past its time is gone after one run and a row inside its time is kept. Until the job runs, an expired row still exists, so every read that relies on expiry must also filter on the time. MongoDB's own deletion is also late by up to about a minute, so code that is correct today already filters or tolerates a late row; the adapter keeps that filter.
+**Rule:** a scheduled delete with the same time, run under the job lock (#6357), with a test that a row past its time is gone after one run and a row inside its time is kept. Until the job runs, an expired row still exists, so every read that relies on expiry must also filter on the time. MongoDB does not delete at the exact moment either (its documentation says the background task runs every 60 seconds and can fall behind), so each Part checks whether the read already filters on the time and adds the filter where it does not.
 
 There are two forms, and the list shows which one each index is:
 
@@ -44,7 +44,7 @@ These times are the retention times the privacy notice states. The list goes to 
 
 ## 4. A pattern match or a case-insensitive match
 
-**Rule:** state the operator and the index that serves it, per query. A case-insensitive "contains" search uses `ILIKE '%...%'` with a trigram index (`pg_trgm`) where the table is large enough to need one. A case-insensitive equality (today a collation) uses a `citext` column or an index on `lower(column)`, and a unique rule under a collation becomes a unique index on the same expression. The escaping of the member's input stays in the service.
+**Rule:** state the operator and the index that serves it, per query. A case-insensitive "contains" search uses `ILIKE '%...%'` with a trigram index (`pg_trgm`) where the table is large enough to need one. A case-insensitive equality (today a collation) uses a `citext` column or an index on `lower(column)`, and a unique rule under a collation becomes a unique index on the same expression. The escaping of the member's input stays in the service but changes: today it escapes the characters of a regular expression; for `LIKE` it must escape `%`, `_` and the escape character.
 
 **Examples:**
 
@@ -61,7 +61,7 @@ These times are the retention times the privacy notice states. The list goes to 
 
 **Rule:** one atomic statement: `UPDATE ... SET n = n + 1 WHERE <the same guard> RETURNING *`. The guard that is in the MongoDB filter stays in the `WHERE`. A read followed by a write is not an equivalent. "No row returned" keeps the meaning it has today (the guard did not hold). An upsert becomes `INSERT ... ON CONFLICT`.
 
-**Example:** `apps/api/src/auth/otp.service.ts:262`: `findOneAndUpdate` with `{ $inc: { attempts: 1 } }`, guarded by `attempts < EMAIL_OTP_MAX_ATTEMPTS` and an unexpired code.
+**Example:** `apps/api/src/auth/otp.service.ts:262`: `findOneAndUpdate` with `{ $inc: { attempts: 1 } }`, guarded by `attempts < EMAIL_OTP_MAX_ATTEMPTS` and an unexpired code. The code compares the expiry with the API's clock (`new Date()`); the sketch uses the database's `now()`. Each Part says which clock it uses and keeps one per table.
 
 ```sql
 UPDATE email_otps
@@ -75,6 +75,12 @@ RETURNING *;
 **Rule:** a join in the adapter's query, or a second query by the ids, chosen per call. The service receives the same shape it receives today.
 
 **Example:** `MembershipService.getMembers`, `apps/api/src/admin/membership/membership.service.ts` (two calls in that function).
+
+## 8. The kinds with no rule of their own
+
+The scan also counts upserts, bulk writes, `distinct`, array matches (`$elemMatch`, `arrayFilters`) and expression filters (`$expr`). They follow rule 6 (an upsert is `INSERT ... ON CONFLICT`), a multi-row statement or a batch inside one transaction (a bulk write), `SELECT DISTINCT`, and a plain `WHERE` on a child table or a JSON path (an array match, an expression). No worked example is given here; #6344 samples them.
+
+Transactions are listed by #6347, not here.
 
 ## Not decided here
 

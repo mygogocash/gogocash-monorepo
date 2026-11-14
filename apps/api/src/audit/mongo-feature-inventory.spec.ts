@@ -94,6 +94,19 @@ describe('mongo feature inventory (#6362)', () => {
       ]);
     });
 
+    it('counts a model collection kept in a variable or handed to a helper', () => {
+      const { rawDriverCalls } = scanText(`
+        async function move(models, deps) {
+          const users = models.users.collection;
+          await ready(deps.memberMergeModel.collection, 1);
+          return users;
+        }`);
+      expect(rawDriverCalls.map((site) => site.via)).toEqual([
+        'collection kept',
+        'collection kept',
+      ]);
+    });
+
     it('does not count a read of the collection name or a text field', () => {
       const { rawDriverCalls } = scanText(`
         function names(model, row) {
@@ -164,9 +177,55 @@ describe('mongo feature inventory (#6362)', () => {
     expect(row('pattern-match', 'SampleService.find')).toBe(2);
     expect(row('collation', 'SampleService.find')).toBe(1);
     expect(row('populate', 'SampleService.find')).toBe(1);
-    expect(row('atomic-update', 'SampleService.bump')).toBe(2);
+    expect(row('increment', 'SampleService.bump')).toBe(1);
+    expect(row('find-and-update', 'SampleService.bump')).toBe(1);
     expect(row('free-form-field', 'Sample')).toBe(2);
     expect(counts['pattern-match']).toBe(2);
+  });
+
+  it('counts upserts, bulk writes, distinct, array matches and expression filters', () => {
+    const { counts } = scanText(`
+      async function write(model) {
+        await model.updateOne({ a: 1 }, { $setOnInsert: { b: 1 } }, { upsert: true });
+        await model.bulkWrite([]);
+        await model.distinct('a', { rows: { $elemMatch: { n: 1 } } });
+        await model.find({ $expr: { $gt: ['$a', '$b'] } });
+        await model.aggregate([{ $match: { $expr: { $regexMatch: { input: '$a', regex: 'x' } } } }]);
+      }`);
+    expect(counts).toMatchObject({
+      upsert: 2,
+      'bulk-write': 1,
+      distinct: 1,
+      'array-match': 1,
+      'expression-filter': 2,
+      'pattern-match': 1,
+    });
+  });
+
+  it('does not take an API body described as an object for a free-form field', () => {
+    const { counts } = scanText(`
+      class SampleDto {
+        @ApiProperty({ type: Object })
+        body;
+      }`);
+    expect(counts['free-form-field']).toBe(0);
+  });
+
+  it('names a site inside an arrow function kept in a constant', () => {
+    const { aggregations } = scanText(`
+      const report = async (model) => model.aggregate([{ $match: {} }]);`);
+    expect(aggregations[0].enclosing).toBe('report');
+  });
+
+  it('reads production files only', () => {
+    const files = new Set(
+      scanMongoFeatures().aggregations.map((site) => site.file),
+    );
+    for (const file of files) {
+      expect(file).not.toMatch(
+        /\.spec\.ts$|\/testing\/|\/test-support\/|\/audit\//,
+      );
+    }
   });
 
   describe('the committed list', () => {
@@ -185,10 +244,12 @@ describe('mongo feature inventory (#6362)', () => {
       );
     });
 
-    it('gives every expiry index a time', () => {
-      expect(fresh.expiryIndexes.length).toBeGreaterThan(0);
-      for (const site of fresh.expiryIndexes) {
-        expect(site.time).not.toBe('');
+    it('gives every declared expiry index its field', () => {
+      const declared = fresh.expiryIndexes.filter((site) => site.on !== '');
+      expect(declared.length).toBeGreaterThan(0);
+      for (const site of declared) {
+        expect(site.fields.length).toBeGreaterThan(0);
+        expect(site.resolvedTime).toMatch(/^[0-9* ]+$/);
       }
     });
 

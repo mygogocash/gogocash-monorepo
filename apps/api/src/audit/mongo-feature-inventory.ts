@@ -20,9 +20,12 @@ import path from 'node:path';
  * - `expiry-index`: an index option `expireAfterSeconds`, with its field and
  *   its time.
  *
- * Five kinds are counted per function, because one rule covers every use:
- * a pattern match, a collation, a free-form field, a populate, and an atomic
- * update (an increment or a find-and-update).
+ * The other kinds are counted per function, because one rule covers every
+ * use: a pattern match, a collation, a free-form field, a populate, an
+ * increment, a find-and-update, an upsert, a bulk write, a distinct, an array
+ * match and an expression filter.
+ *
+ * Transactions are not here: #6347 lists them (`docs/migration/tx-sites.md`).
  *
  * Rows carry no line number: an unrelated edit above a site would make the
  * list stale. A site is named by its file, its enclosing function and its
@@ -94,7 +97,7 @@ export type RawDriverSite = {
   file: string;
   enclosing: string;
   ordinal: number;
-  /** `collection()` for a call that asks for a collection by name, else the driver method called on a model's collection. */
+  /** `collection()` for a call that asks for a collection by name, `collection kept` for a model's collection used as a value, else the driver method called on a model's collection. */
   via: string;
   /** The collection asked for, as written: a quoted name or a constant. Empty for a model's own collection. */
   target: string;
@@ -119,7 +122,13 @@ export type CountedKind =
   | 'collation'
   | 'free-form-field'
   | 'populate'
-  | 'atomic-update';
+  | 'increment'
+  | 'find-and-update'
+  | 'upsert'
+  | 'bulk-write'
+  | 'distinct'
+  | 'array-match'
+  | 'expression-filter';
 
 export type CountedUse = {
   kind: CountedKind;
@@ -141,17 +150,24 @@ const DEFINITIONS: MongoFeatureInventory['definitions'] = {
   aggregation:
     'A call whose callee ends in `.aggregate`. `stages` lists the first `$` key of each element when the pipeline is an array written in the call.',
   'raw-driver':
-    "A call to `.collection(...)`, or a call to a method on `<something>.collection` (a model's own driver collection). Reading `.collection.name` is not a call and is not counted.",
+    "A call to `.collection(...)`, or a call to a method on `<something>.collection` (a model's own driver collection). Reading `.collection.name` is not a call and is not counted. A row is one place the code takes hold of a collection or calls it, not one operation: a collection kept in a variable and used several times is one row. A model's collection that is kept in a variable or handed to a helper (`someModel.collection` used as a value) is one row with `via: collection kept`.",
   'expiry-index':
     'An object property named `expireAfterSeconds` with a value. Type declarations and comparisons are not counted. A time of 0 means the indexed field holds the moment of deletion.',
-  'pattern-match': 'An object key `$regex`.',
+  'pattern-match':
+    'An object key `$regex` or `$regexMatch`. A `RegExp` object passed as a query value is not found by this scan.',
   collation:
     'A call to `.collation(` or an object key `collation` with a value.',
   'free-form-field':
-    '`Types.Mixed` or `Schema.Types.Mixed` in a schema, or a property `type: Object`.',
+    '`Types.Mixed` in a schema, or `type: Object` inside a `@Prop(...)`.',
   populate: 'A call whose callee ends in `.populate`.',
-  'atomic-update':
-    'An object key `$inc`, or a call to `findOneAndUpdate`, `findByIdAndUpdate`, `findOneAndDelete`, `findByIdAndDelete` or `findOneAndReplace`.',
+  increment: 'An object key `$inc`.',
+  'find-and-update':
+    'A call to `findOneAndUpdate`, `findByIdAndUpdate`, `findOneAndDelete`, `findByIdAndDelete` or `findOneAndReplace`. One statement with an `$inc` inside is counted here and under `increment`.',
+  upsert: 'An object key `$setOnInsert`, or `upsert: true`.',
+  'bulk-write': 'A call whose callee ends in `.bulkWrite`.',
+  distinct: 'A call whose callee ends in `.distinct`.',
+  'array-match': 'An object key `$elemMatch` or `arrayFilters`.',
+  'expression-filter': 'An object key `$expr`.',
 };
 
 const STRING_METHODS = new Set([
@@ -174,6 +190,11 @@ const FIND_AND_MODIFY = new Set([
   'findByIdAndDelete',
   'findOneAndReplace',
 ]);
+
+/** Order by code unit: the same on every machine, whatever its locale. */
+function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 function productionFiles(dir: string): string[] {
   return readdirSync(dir)
@@ -273,6 +294,19 @@ export function scanMongoFeatures(
     }
     if (className && functionName) return `${className}.${functionName}`;
     return functionName || className || '(module)';
+  };
+
+  const insidePropDecorator = (node: TsNode): boolean => {
+    for (let at = node.parent; at; at = at.parent) {
+      if (
+        at.kind === K.CallExpression &&
+        nodeProp(at, 'expression')?.getText() === 'Prop'
+      ) {
+        return true;
+      }
+      if (at.kind === K.Decorator) return false;
+    }
+    return false;
   };
 
   const ordinals = new Map<string, number>();
@@ -392,7 +426,11 @@ export function scanMongoFeatures(
           }
           if (method === 'populate') count('populate', file, node);
           if (method === 'collation') count('collation', file, node);
-          if (FIND_AND_MODIFY.has(method)) count('atomic-update', file, node);
+          if (FIND_AND_MODIFY.has(method)) {
+            count('find-and-update', file, node);
+          }
+          if (method === 'bulkWrite') count('bulk-write', file, node);
+          if (method === 'distinct') count('distinct', file, node);
         }
       }
 
@@ -436,12 +474,52 @@ export function scanMongoFeatures(
             resolvedTime: constants.get(time) ?? time,
           });
         }
-        if (name === '$regex') count('pattern-match', file, node);
+        if (name === '$regex' || name === '$regexMatch') {
+          count('pattern-match', file, node);
+        }
         if (name === 'collation') count('collation', file, node);
-        if (name === '$inc') count('atomic-update', file, node);
-        if (name === 'type' && initializer?.getText() === 'Object') {
+        if (name === '$inc') count('increment', file, node);
+        if (name === '$setOnInsert') count('upsert', file, node);
+        if (name === 'upsert' && initializer?.getText() === 'true') {
+          count('upsert', file, node);
+        }
+        if (name === '$elemMatch' || name === 'arrayFilters') {
+          count('array-match', file, node);
+        }
+        if (name === '$expr') count('expression-filter', file, node);
+        // `type: Object` is a free-form field only in a schema property. The
+        // same words in `@ApiProperty(...)` describe an API body.
+        if (
+          name === 'type' &&
+          initializer?.getText() === 'Object' &&
+          insidePropDecorator(node)
+        ) {
           count('free-form-field', file, node);
         }
+      }
+
+      // A model's driver collection kept in a variable or handed to a helper:
+      // `const users = models.users.collection;`
+      if (
+        node.kind === K.PropertyAccessExpression &&
+        nameText(nodeProp(node, 'name')) === 'collection' &&
+        node.parent?.kind !== K.PropertyAccessExpression &&
+        !(
+          node.parent?.kind === K.CallExpression &&
+          nodeProp(node.parent, 'expression') === node
+        ) &&
+        /(Model|\.model|models\.\w+)$/.test(
+          nodeProp(node, 'expression')?.getText() ?? '',
+        )
+      ) {
+        const enclosing = enclosingOf(node);
+        rawDriverCalls.push({
+          file,
+          enclosing,
+          ordinal: nextOrdinal('raw-driver', file, enclosing),
+          via: 'collection kept',
+          target: '',
+        });
       }
 
       if (
@@ -459,9 +537,9 @@ export function scanMongoFeatures(
 
   const countedUses = [...counted.values()].sort(
     (a, b) =>
-      a.kind.localeCompare(b.kind) ||
-      a.file.localeCompare(b.file) ||
-      a.enclosing.localeCompare(b.enclosing),
+      byCodeUnit(a.kind, b.kind) ||
+      byCodeUnit(a.file, b.file) ||
+      byCodeUnit(a.enclosing, b.enclosing),
   );
   const total = (kind: CountedKind) =>
     countedUses
@@ -487,7 +565,13 @@ export function scanMongoFeatures(
       collation: total('collation'),
       'free-form-field': total('free-form-field'),
       populate: total('populate'),
-      'atomic-update': total('atomic-update'),
+      increment: total('increment'),
+      'find-and-update': total('find-and-update'),
+      upsert: total('upsert'),
+      'bulk-write': total('bulk-write'),
+      distinct: total('distinct'),
+      'array-match': total('array-match'),
+      'expression-filter': total('expression-filter'),
     },
     aggregations,
     rawDriverCalls,
@@ -538,7 +622,7 @@ export function renderMongoFeatureInventoryMarkdown(
     const files = new Map<string, number>();
     for (const row of rows) files.set(row.file, (files.get(row.file) ?? 0) + 1);
     return [...files.entries()].sort(
-      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+      (a, b) => b[1] - a[1] || byCodeUnit(a[0], b[0]),
     );
   };
   const table = (head: string[], rows: string[][]) => [

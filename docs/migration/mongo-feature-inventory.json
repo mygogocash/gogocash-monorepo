@@ -1,26 +1,38 @@
 {
   "definitions": {
     "aggregation": "A call whose callee ends in `.aggregate`. `stages` lists the first `$` key of each element when the pipeline is an array written in the call.",
-    "raw-driver": "A call to `.collection(...)`, or a call to a method on `<something>.collection` (a model's own driver collection). Reading `.collection.name` is not a call and is not counted.",
+    "raw-driver": "A call to `.collection(...)`, or a call to a method on `<something>.collection` (a model's own driver collection). Reading `.collection.name` is not a call and is not counted. A row is one place the code takes hold of a collection or calls it, not one operation: a collection kept in a variable and used several times is one row. A model's collection that is kept in a variable or handed to a helper (`someModel.collection` used as a value) is one row with `via: collection kept`.",
     "expiry-index": "An object property named `expireAfterSeconds` with a value. Type declarations and comparisons are not counted. A time of 0 means the indexed field holds the moment of deletion.",
-    "pattern-match": "An object key `$regex`.",
+    "pattern-match": "An object key `$regex` or `$regexMatch`. A `RegExp` object passed as a query value is not found by this scan.",
     "collation": "A call to `.collation(` or an object key `collation` with a value.",
-    "free-form-field": "`Types.Mixed` or `Schema.Types.Mixed` in a schema, or a property `type: Object`.",
+    "free-form-field": "`Types.Mixed` in a schema, or `type: Object` inside a `@Prop(...)`.",
     "populate": "A call whose callee ends in `.populate`.",
-    "atomic-update": "An object key `$inc`, or a call to `findOneAndUpdate`, `findByIdAndUpdate`, `findOneAndDelete`, `findByIdAndDelete` or `findOneAndReplace`."
+    "increment": "An object key `$inc`.",
+    "find-and-update": "A call to `findOneAndUpdate`, `findByIdAndUpdate`, `findOneAndDelete`, `findByIdAndDelete` or `findOneAndReplace`. One statement with an `$inc` inside is counted here and under `increment`.",
+    "upsert": "An object key `$setOnInsert`, or `upsert: true`.",
+    "bulk-write": "A call whose callee ends in `.bulkWrite`.",
+    "distinct": "A call whose callee ends in `.distinct`.",
+    "array-match": "An object key `$elemMatch` or `arrayFilters`.",
+    "expression-filter": "An object key `$expr`."
   },
   "counts": {
     "aggregation": 117,
     "aggregation with $lookup": 24,
     "aggregation with $facet": 8,
     "aggregation built outside the call": 26,
-    "raw-driver": 205,
+    "raw-driver": 231,
     "expiry-index": 33,
-    "pattern-match": 85,
+    "pattern-match": 90,
     "collation": 6,
-    "free-form-field": 54,
+    "free-form-field": 51,
     "populate": 30,
-    "atomic-update": 436
+    "increment": 105,
+    "find-and-update": 331,
+    "upsert": 247,
+    "bulk-write": 14,
+    "distinct": 26,
+    "array-match": 21,
+    "expression-filter": 32
   },
   "aggregations": [
     {
@@ -1455,6 +1467,125 @@
       "target": "USER_ADMIN_COLLECTION"
     },
     {
+      "file": "apps/api/src/admin/member-merge/member-merge-late-sweep.ts",
+      "enclosing": "runMemberMergeLateSweep",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-late-trail.ts",
+      "enclosing": "recordMemberMergeLateMoves",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "ledgerSources",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "ledgerSources",
+      "ordinal": 2,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "ledgerSources",
+      "ordinal": 3,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "ledgerSources",
+      "ordinal": 4,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 2,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 3,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 4,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 5,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 6,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "afterCommit",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "afterCommit",
+      "ordinal": 2,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "afterCommit",
+      "ordinal": 3,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 7,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 8,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
       "file": "apps/api/src/admin/membership/membership-summary.service.ts",
       "enclosing": "MembershipSummaryService.ledgerRecording",
       "ordinal": 1,
@@ -1518,6 +1649,27 @@
       "target": "'offers'"
     },
     {
+      "file": "apps/api/src/admin/money-operations/admin-money-operations.service.ts",
+      "enclosing": "AdminMoneyOperationsService.evidenceLookups",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/money-operations/admin-money-operations.service.ts",
+      "enclosing": "AdminMoneyOperationsService.evidenceLookups",
+      "ordinal": 2,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/notifications/admin-notification.service.ts",
+      "enclosing": "AdminNotificationService.onModuleInit",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
       "file": "apps/api/src/admin/notifications/admin-notification.service.ts",
       "enclosing": "AdminNotificationService.reservations",
       "ordinal": 1,
@@ -1525,11 +1677,32 @@
       "target": "AFFILIATE_MINT_RESERVATION_COLLECTION"
     },
     {
+      "file": "apps/api/src/admin/notifications/admin-notification.service.ts",
+      "enclosing": "AdminNotificationService.markRead",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
       "file": "apps/api/src/admin/shop-links/shop-link-index.migration.ts",
       "enclosing": "migrateShopLinkIndexes",
       "ordinal": 1,
       "via": "collection()",
       "target": "SHOP_LINK_COLLECTION"
+    },
+    {
+      "file": "apps/api/src/admin/shop-links/shop-links-xtra-import.service.ts",
+      "enclosing": "ShopLinksXtraImportService.assertUniqueIndexesReady",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/shop-links/shop-links.service.ts",
+      "enclosing": "ShopLinksService.assertUniqueIndexesReady",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
     },
     {
       "file": "apps/api/src/admin/stuck-reservations/stuck-reservation-admin.service.ts",
@@ -1756,6 +1929,13 @@
       "target": "NOTIFICATION_SKIP_COUNT_COLLECTION"
     },
     {
+      "file": "apps/api/src/notification/notification-skip-counter.service.ts",
+      "enclosing": "NotificationSkipCounterService.checkIndex",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
       "file": "apps/api/src/notification/push-device-index.migration.ts",
       "enclosing": "findPushDeviceTokenConflicts",
       "ordinal": 1,
@@ -1791,6 +1971,13 @@
       "target": "'users'"
     },
     {
+      "file": "apps/api/src/offer/landing-rail-market-index.reporter.ts",
+      "enclosing": "LandingRailMarketIndexReporter.ensureMarketUniqueIndex",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
       "file": "apps/api/src/offer/offer.service.ts",
       "enclosing": "OfferService.migrateLegacyOfferIndex",
       "ordinal": 1,
@@ -1802,6 +1989,13 @@
       "enclosing": "OfferService.migrateLegacyOfferIndex",
       "ordinal": 2,
       "via": "dropIndex",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/offer/specific-page-banner-market-index.reporter.ts",
+      "enclosing": "SpecificPageBannerMarketIndexReporter.ensureMarketUniqueIndex",
+      "ordinal": 1,
+      "via": "collection kept",
       "target": ""
     },
     {
@@ -3214,1768 +3408,196 @@
   ],
   "countedUses": [
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin-invite.service.ts",
-      "enclosing": "AdminInviteService.acquireInviteLease",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin-invite.service.ts",
-      "enclosing": "AdminInviteService.invite",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin-invite.service.ts",
-      "enclosing": "AdminInviteService.resetPassword",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.approveOffer",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.patchOfferCountryMembership",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.rejectOffer",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.remove",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.save",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.saveTopBrands",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.update",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.updateBanner",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.updateCategoryLegacy",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.updateCategoryWithIntegrity",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.updateFeeRate",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.updateOfferLegacy",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.updateRequestWithdraw",
-      "count": 4
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/admin.service.ts",
-      "enclosing": "AdminService.withAdminRosterLock",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/brand-grouping/brand-grouping.service.ts",
-      "enclosing": "BrandGroupingService.undo",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/brand-grouping/brand-join.service.ts",
-      "enclosing": "BrandJoinService.undo",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
+      "kind": "array-match",
       "file": "apps/api/src/admin/brand-pages/brand-pages.service.ts",
-      "enclosing": "BrandPagesService.writeBrandSlug",
+      "enclosing": "BrandPagesService.autoPickMainLinks",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/credit-scores/credit-scores.service.ts",
-      "enclosing": "CreditScoresService.updateConfig",
+      "kind": "array-match",
+      "file": "apps/api/src/admin/brand-pages/program-takeover.ts",
+      "enclosing": "ProgramTakeoverService.check",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/discover/discover.service.ts",
-      "enclosing": "DiscoverService.addItem",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/discover/discover.service.ts",
-      "enclosing": "DiscoverService.deleteItem",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/discover/discover.service.ts",
-      "enclosing": "DiscoverService.updateItem",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/member-merge/member-merge-late-sweep.ts",
-      "enclosing": "runMemberMergeLateSweep",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/member-merge/member-merge-late-trail.ts",
-      "enclosing": "recordMemberMergeLateMoves",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/member-merge/member-merge-write.ts",
-      "enclosing": "lock",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/member-merge/member-merge-write.ts",
-      "enclosing": "pointClosedAtKept",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/membership/membership.service.ts",
-      "enclosing": "MembershipService.cancelMembership",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/membership/membership.service.ts",
-      "enclosing": "MembershipService.changeTier",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/membership/membership.service.ts",
-      "enclosing": "MembershipService.updateTier",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/missing-orders/missing-orders.service.ts",
-      "enclosing": "MissingOrdersService.addNote",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/missing-orders/missing-orders.service.ts",
-      "enclosing": "MissingOrdersService.submit",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/mycashback-claim/admin-mycashback-claim.service.ts",
-      "enclosing": "AdminMyCashbackClaimService.requestClaim",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/offer-partner-currency-accept.ts",
-      "enclosing": "writePartnerCurrencyAccept",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/payout-details-expiry/payout-details-expiry.service.ts",
-      "enclosing": "PayoutDetailsExpiryService.expireOne",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/rewards/reward-key-release.service.ts",
-      "enclosing": "RewardKeyReleaseService.release",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/rewards/reward-list.service.ts",
-      "enclosing": "RewardListService.keepPayout",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/rewards/scheduled-reward-cancel.service.ts",
-      "enclosing": "ScheduledRewardCancelService.cancel",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/rewards/scheduled-reward-payout.service.ts",
-      "enclosing": "ScheduledRewardPayoutService.claim",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/rewards/scheduled-reward-payout.service.ts",
-      "enclosing": "ScheduledRewardPayoutService.closeOut",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/rewards/scheduled-reward-payout.service.ts",
-      "enclosing": "ScheduledRewardPayoutService.markPaid",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/roles/admin-role.service.ts",
-      "enclosing": "AdminRoleService.update",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/search/search.service.ts",
-      "enclosing": "SearchService.deleteBlacklistEntry",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/search/search.service.ts",
-      "enclosing": "SearchService.deleteBoostRule",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/search/search.service.ts",
-      "enclosing": "SearchService.deleteFeaturedTerm",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/search/search.service.ts",
-      "enclosing": "SearchService.deleteRule",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/search/search.service.ts",
-      "enclosing": "SearchService.updateBoostRule",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/search/search.service.ts",
-      "enclosing": "SearchService.updateFeaturedTerm",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/search/search.service.ts",
-      "enclosing": "SearchService.updateRule",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/session/admin-session.service.ts",
-      "enclosing": "AdminSessionService.revokeAllForCurrentVersion",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/session/admin-session.service.ts",
-      "enclosing": "AdminSessionService.rotateWithinChain",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/shop-links/shop-links.service.ts",
-      "enclosing": "ShopLinksService.update",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/subscriptions/subscriptions.service.ts",
-      "enclosing": "SubscriptionsService.updatePlan",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/tracking-test-orders/tracking-test-orders.service.ts",
-      "enclosing": "TrackingTestOrdersService.updateResult",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/transactions/transactions.service.ts",
-      "enclosing": "TransactionsService.flagTransaction",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/user-admin/user-admin-service.ts",
-      "enclosing": "UserAdminService.changeOwnPassword",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/user-admin/user-admin-service.ts",
-      "enclosing": "UserAdminService.update",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/user-admin/user-admin-service.ts",
-      "enclosing": "UserAdminService.updateOwnProfile",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/wallets/wallet-adjustment-command.ts",
-      "enclosing": "commitWalletAdjustmentWithOutcome",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/wallets/wallets.service.ts",
-      "enclosing": "WalletsService.assertCashbackRequestOwnerOpen",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/wallets/wallets.service.ts",
-      "enclosing": "WalletsService.changeFreezeState",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/wallets/wallets.service.ts",
-      "enclosing": "WalletsService.resolveCashbackRequest",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/admin/withdraw-reservation-release.ts",
-      "enclosing": "releaseWithdrawReservation",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/ads/rewarded-ads.service.ts",
-      "enclosing": "RewardedAdsService.consumeDouble",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/ads/rewarded-ads.service.ts",
-      "enclosing": "RewardedAdsService.handleSsv",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/analytics/analytics-outbox-consumer.service.ts",
-      "enclosing": "AnalyticsOutboxConsumerService.drainOne",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/analytics/analytics-outbox.service.ts",
-      "enclosing": "AnalyticsOutboxService.enqueueMoneyEvent",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.enqueueDeletion",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.processDue",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.suppress",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/app-open-popup/app-open-popup.service.ts",
-      "enclosing": "AppOpenPopupService.replaceAll",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/app-open-popup/app-open-popup.service.ts",
-      "enclosing": "AppOpenPopupService.replaceThSet",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/auth.service.ts",
-      "enclosing": "AuthService.consumeTelegramSignature",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/auth.service.ts",
-      "enclosing": "AuthService.exchangeMobileAuthHandoff",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/auth.service.ts",
-      "enclosing": "AuthService.linkMiniPayIdentity",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/auth.service.ts",
-      "enclosing": "AuthService.proveWithMiniPay",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/auth.service.ts",
-      "enclosing": "AuthService.signInMiniPaySiwe",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/mongo-rate-limit.store.ts",
-      "enclosing": "MongoRateLimitHitStore.tryConsume",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/otp.service.ts",
-      "enclosing": "OtpService.markAsVerified",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/otp.service.ts",
-      "enclosing": "OtpService.updateOtpAttempts",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/otp.service.ts",
-      "enclosing": "OtpService.upsertOtp",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/otp.service.ts",
-      "enclosing": "OtpService.verifyOtp",
-      "count": 6
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/auth/reauth-proof.service.ts",
-      "enclosing": "ReauthProofService.consume",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand-countries.service.ts",
-      "enclosing": "BrandCountriesService.write",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.attachIntegrationInSession",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.backfillLegacyRouteCoverageInSession",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.commitBulkImpactAttach",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.persist",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.reviewProductImportInSession",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.softDelete",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.stageProductImport",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.switchOff",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.switchOn",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.syncIntegrationRouteCountries",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.update",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.updateIntegration",
+      "kind": "array-match",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "DashboardService.distinctActiveUserIdGroups",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.updateMedia",
+      "kind": "array-match",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "DashboardService.distinctMonthlyShopperIdGroups",
       "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.upsertRouteInSession",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/brand/brand.service.ts",
-      "enclosing": "BrandService.writeRoutesInSession",
-      "count": 2
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/catalog.service.ts",
-      "enclosing": "CatalogService.updateBanner",
+      "kind": "array-match",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "DashboardService.getInsights",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/catalog.service.ts",
-      "enclosing": "CatalogService.updateProduct",
+      "kind": "array-match",
+      "file": "apps/api/src/admin/missing-orders/missing-order-partner-tracer.service.ts",
+      "enclosing": "MissingOrderPartnerTracer.traceTaps",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/catalog.service.ts",
-      "enclosing": "CatalogService.updateShop",
+      "kind": "array-match",
+      "file": "apps/api/src/analytics/person-profile-sync.service.ts",
+      "enclosing": "PersonProfileSyncService.aggregateActiveProfiles",
       "count": 1
     },
     {
-      "kind": "atomic-update",
+      "kind": "array-match",
       "file": "apps/api/src/catalog/commerce.service.ts",
-      "enclosing": "CommerceService.applyPaymentEvent",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/commerce.service.ts",
-      "enclosing": "CommerceService.commitReservedInventory",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/commerce.service.ts",
-      "enclosing": "CommerceService.createCheckoutSession",
+      "enclosing": "CommerceService.availableDefaultSkuFilter",
       "count": 1
     },
     {
-      "kind": "atomic-update",
+      "kind": "array-match",
       "file": "apps/api/src/catalog/commerce.service.ts",
-      "enclosing": "CommerceService.releaseReservedInventory",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/commerce.service.ts",
-      "enclosing": "CommerceService.removeCartItem",
+      "enclosing": "CommerceService.availableVariantFilter",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/commerce.service.ts",
-      "enclosing": "CommerceService.reserveItemInventory",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/commerce.service.ts",
-      "enclosing": "CommerceService.restoreCommittedInventory",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/commerce.service.ts",
-      "enclosing": "CommerceService.run",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/commerce.service.ts",
-      "enclosing": "CommerceService.transitionActiveReservations",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/catalog/commerce.service.ts",
-      "enclosing": "CommerceService.upsertCartItem",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.service.ts",
-      "enclosing": "SchedulerLockService.tryAcquire",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
+      "kind": "array-match",
       "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
-      "enclosing": "CustomerEntitlementService.activateEnrollmentPermit",
+      "enclosing": "CustomerEntitlementService.questBenefitsCompatible",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
-      "enclosing": "CustomerEntitlementService.ensureAppUserId",
+      "kind": "array-match",
+      "file": "apps/api/src/involve/unattributed-click-match.ts",
+      "enclosing": "memberClickQuery",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
-      "enclosing": "CustomerEntitlementService.projectSnapshot",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
-      "enclosing": "CustomerEntitlementService.reconcileInactivePurchaseStartedPermit",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
-      "enclosing": "CustomerEntitlementService.reconcilePurchaseStartedAppUserId",
+      "kind": "array-match",
+      "file": "apps/api/src/involve/unattributed-click-match.ts",
+      "enclosing": "xtraClickQuery",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
-      "enclosing": "CustomerEntitlementService.releaseEnrollment",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
-      "enclosing": "CustomerEntitlementService.reserveEnrollment",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
-      "enclosing": "CustomerEntitlementService.startEnrollmentPurchase",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
-      "enclosing": "CustomerEntitlementService.syncCosmeticMembershipTier",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/customer-billing/revenuecat-webhook.service.ts",
-      "enclosing": "RevenueCatWebhookService.handle",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/flash-sale/flash-sale-admin.service.ts",
-      "enclosing": "FlashSaleAdminService.assertNoOverlap",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/flash-sale/flash-sale-admin.service.ts",
-      "enclosing": "FlashSaleAdminService.update",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/floating-widget/floating-widget.service.ts",
-      "enclosing": "FloatingWidgetService.replaceSet",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/fx/bot-fx-outage.service.ts",
-      "enclosing": "BotFxOutageService.recordFailure",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/fx/fallback-fx-refusal-alert.service.ts",
-      "enclosing": "FallbackFxRefusalAlertService.recordRefusal",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/gototrack/gototrack.service.ts",
-      "enclosing": "GototrackService.activateWithReservedDetectionEvent",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/gototrack/gototrack.service.ts",
-      "enclosing": "GototrackService.updateSettings",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/conversion-ingest.service.ts",
-      "enclosing": "ConversionIngestService.storeConversion",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/involve-tracking-liveness.service.ts",
-      "enclosing": "InvolveTrackingLivenessService.drainNextRunInner",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/involve.service.ts",
-      "enclosing": "InvolveService.persistProviderResult",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/involve.service.ts",
-      "enclosing": "InvolveService.reclaimExpiredUncertainProviderStartedReservation",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/involve.service.ts",
-      "enclosing": "InvolveService.reclaimExpiredUnstartedReservation",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/involve.service.ts",
-      "enclosing": "InvolveService.reclaimPreMintFailedReservation",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/involve.service.ts",
-      "enclosing": "InvolveService.reclaimProviderRejectedReservation",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/involve.service.ts",
-      "enclosing": "InvolveService.recordBrandMintCircuitFailure",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/involve.service.ts",
-      "enclosing": "InvolveService.touchExactDestination",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/rejection-reason.service.ts",
-      "enclosing": "RejectionReasonService.mapNote",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/involve/rejection-reason.service.ts",
-      "enclosing": "RejectionReasonService.queueUnmapped",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/legal-documents/legal-document.service.ts",
-      "enclosing": "LegalDocumentService.acceptTerms",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/legal-documents/legal-document.service.ts",
-      "enclosing": "LegalDocumentService.archiveDocument",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/legal-documents/legal-document.service.ts",
-      "enclosing": "LegalDocumentService.cancelScheduled",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/legal-documents/legal-document.service.ts",
-      "enclosing": "LegalDocumentService.publishDraft",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/legal-documents/legal-document.service.ts",
-      "enclosing": "LegalDocumentService.updateDraft",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.drainOne",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.parkUntil",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
-      "enclosing": "NotificationCampaignService.approve",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
-      "enclosing": "NotificationCampaignService.cancel",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
-      "enclosing": "NotificationCampaignService.processOneDueSchedule",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
-      "enclosing": "NotificationCampaignService.retract",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
-      "enclosing": "NotificationCampaignService.send",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
-      "enclosing": "NotificationCampaignService.sendBack",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
-      "enclosing": "NotificationCampaignService.update",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
-      "enclosing": "ExpoReceiptReconcilerService.leaseOne",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
-      "enclosing": "ExpoReceiptReconcilerService.scheduledReconcile",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification/notification-preference.service.ts",
-      "enclosing": "NotificationPreferenceService.setPreferences",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification/notification-skip-counter.service.ts",
-      "enclosing": "NotificationSkipCounterService.write",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification/push-device.service.ts",
-      "enclosing": "PushDeviceService.upsertDevice",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/notification/push-outbox-consumer.service.ts",
-      "enclosing": "PushOutboxConsumerService.drainOne",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/offer/offer.service.ts",
-      "enclosing": "OfferService.archiveCoupon",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/offer/offer.service.ts",
-      "enclosing": "OfferService.removeOffer",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/offer/offer.service.ts",
-      "enclosing": "OfferService.updateCoupon",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/ops-alert/untagged-order-alert-settings.service.ts",
-      "enclosing": "UntaggedOrderAlertSettingsService.update",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/partner/partner-identity-reattribution.service.ts",
-      "enclosing": "PartnerIdentityReattributionService.promoteIdentityQuarantineReceipt",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/partner/partner-registry.service.ts",
-      "enclosing": "PartnerRegistryService.seedMiniPayDraft",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/pdpa/pdpa-consent.service.ts",
-      "enclosing": "PdpaConsentService.linkConsentToUser",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/play-integrity/play-integrity-challenge.service.ts",
-      "enclosing": "PlayIntegrityChallengeService.consume",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/point.service.ts",
-      "enclosing": "PointService.addPointsToUser",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/point.service.ts",
-      "enclosing": "PointService.assertAdminPointRecipientOpen",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/point.service.ts",
-      "enclosing": "PointService.closeQuest",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/point.service.ts",
-      "enclosing": "PointService.persist",
-      "count": 6
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/point.service.ts",
-      "enclosing": "PointService.questSocial",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/point.service.ts",
-      "enclosing": "PointService.removePointsFromUser",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/point.service.ts",
-      "enclosing": "PointService.updateQuestSocial",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
+      "kind": "array-match",
       "file": "apps/api/src/point/quest-media-cleanup.service.ts",
       "enclosing": "QuestMediaCleanupService.deleteRow",
-      "count": 2
+      "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/quest-media-qa.service.ts",
-      "enclosing": "QuestMediaQaService.cleanupAcceptance",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/quest-media-write.service.ts",
-      "enclosing": "QuestMediaWriteService.commitQuest",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/quest-media-write.service.ts",
-      "enclosing": "QuestMediaWriteService.compensate",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
+      "kind": "array-match",
       "file": "apps/api/src/point/quest-media-write.service.ts",
       "enclosing": "QuestMediaWriteService.execute",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/quest-media-write.service.ts",
-      "enclosing": "QuestMediaWriteService.journal",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/quest-media-write.service.ts",
-      "enclosing": "QuestMediaWriteService.markCommitted",
+      "kind": "array-match",
+      "file": "apps/api/src/point/referral-bonus-clawback.ts",
+      "enclosing": "takeBackCandidatePipeline",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/quest-revision.service.ts",
-      "enclosing": "QuestRevisionService.createRevision",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/quest-revision.service.ts",
-      "enclosing": "QuestRevisionService.publishRevision",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/quest-task-insights.service.ts",
-      "enclosing": "QuestTaskInsightsService.upsertEvent",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/referral-bonus-sweep.ts",
-      "enclosing": "planReferralBonusSweep",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/point/referral-programme.service.ts",
-      "enclosing": "ReferralProgrammeService.writeWithAudit",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.createCategoryWithIntegrity",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.deleteContent",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.executeLifecycle",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.policyCategoryAssignmentInSession",
-      "count": 4
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.purge",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.reserveLegacyCategoryRenameInSession",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.retire",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.updateLegacyCategoryMetadata",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.withInvolveCategoryAssignment",
-      "count": 7
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.withPolicyCategoryAssignment",
-      "count": 4
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "enclosing": "CategoryIntegrityService.withPolicyContentMutation",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-aggregate.service.ts",
-      "enclosing": "PolicyAggregateService.beginCompensation",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-aggregate.service.ts",
-      "enclosing": "PolicyAggregateService.claimCommandStep",
-      "count": 4
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-aggregate.service.ts",
-      "enclosing": "PolicyAggregateService.commitAggregate",
-      "count": 5
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-aggregate.service.ts",
-      "enclosing": "PolicyAggregateService.journalAndPut",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-aggregate.service.ts",
-      "enclosing": "PolicyAggregateService.moveExpiredToCompensating",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-aggregate.service.ts",
-      "enclosing": "PolicyAggregateService.recoverExpiredCommands",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-aggregate.service.ts",
-      "enclosing": "PolicyAggregateService.renewExpiredCompensation",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.fenceReady",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
-      "enclosing": "PolicyMediaAssetRegistryService.beginDeleteInSession",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
-      "enclosing": "PolicyMediaAssetRegistryService.failDelete",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
-      "enclosing": "PolicyMediaAssetRegistryService.finalizeDeleted",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
-      "enclosing": "PolicyMediaAssetRegistryService.registerCommandOwnedInSession",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
-      "enclosing": "PolicyMediaAssetRegistryService.touchAttachInSession",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
+      "kind": "array-match",
       "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
-      "enclosing": "PolicyMediaCleanupService.compensateLifecycleCommand",
+      "enclosing": "PolicyMediaCleanupService.originalOwnerIsProven",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
-      "enclosing": "PolicyMediaCleanupService.compensateMediaWriteCommand",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
-      "enclosing": "PolicyMediaCleanupService.quarantine",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
-      "enclosing": "PolicyMediaCleanupService.release",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
-      "enclosing": "PolicyMediaCleanupService.tryCleanup",
-      "count": 8
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
-      "enclosing": "PolicyMediaCleanupService.upsertJournal",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-write.service.ts",
-      "enclosing": "PolicyMediaWriteService.commit",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
+      "kind": "array-match",
       "file": "apps/api/src/policy/policy-media-write.service.ts",
       "enclosing": "PolicyMediaWriteService.execute",
+      "count": 3
+    },
+    {
+      "kind": "array-match",
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "threadScopeStages",
+      "count": 1
+    },
+    {
+      "kind": "array-match",
+      "file": "apps/api/src/withdraw/stablecoin-withdraw-fee.seed.ts",
+      "enclosing": "StablecoinWithdrawFeeSeed.seedUsdLaneRules",
+      "count": 1
+    },
+    {
+      "kind": "bulk-write",
+      "file": "apps/api/src/admin/category-order/category-order.service.ts",
+      "enclosing": "CategoryOrderService.saveCategoryOrder",
+      "count": 1
+    },
+    {
+      "kind": "bulk-write",
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "writeOps",
+      "count": 1
+    },
+    {
+      "kind": "bulk-write",
+      "file": "apps/api/src/admin/notifications/admin-notification.service.ts",
+      "enclosing": "AdminNotificationService.markRead",
       "count": 2
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-write.service.ts",
-      "enclosing": "PolicyMediaWriteService.recoverExpiredCommands",
+      "kind": "bulk-write",
+      "file": "apps/api/src/admin/search/search.service.ts",
+      "enclosing": "SearchService.bulkImportBlacklist",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy-media-write.service.ts",
-      "enclosing": "PolicyMediaWriteService.resolveFailure",
+      "kind": "bulk-write",
+      "file": "apps/api/src/admin/search/search.service.ts",
+      "enclosing": "SearchService.reorderFeaturedTerms",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/policy/policy.service.ts",
-      "enclosing": "PolicyService.upsert",
+      "kind": "bulk-write",
+      "file": "apps/api/src/admin/shop-links/shop-links-xtra-import.service.ts",
+      "enclosing": "ShopLinksXtraImportService.write",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/problem-report/problem-report.service.ts",
-      "enclosing": "ProblemReportService.setEmail",
+      "kind": "bulk-write",
+      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.service.ts",
+      "enclosing": "AuthProviderAvailabilityService.writeCells",
       "count": 1
     },
     {
-      "kind": "atomic-update",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.setMode",
+      "kind": "bulk-write",
+      "file": "apps/api/src/countries/countries.service.ts",
+      "enclosing": "CountriesService.seedCompiledCountries",
       "count": 1
     },
     {
-      "kind": "atomic-update",
+      "kind": "bulk-write",
+      "file": "apps/api/src/involve/provider-shop-backfill.ts",
+      "enclosing": "flush",
+      "count": 1
+    },
+    {
+      "kind": "bulk-write",
+      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
+      "enclosing": "CampaignUpdatesService.deliver",
+      "count": 1
+    },
+    {
+      "kind": "bulk-write",
+      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
+      "enclosing": "ExpoReceiptReconcilerService.recordTickets",
+      "count": 1
+    },
+    {
+      "kind": "bulk-write",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.mirrorActiveQuestExtraPoints",
+      "count": 1
+    },
+    {
+      "kind": "bulk-write",
       "file": "apps/api/src/quest-provisional-score/quest-provisional-score.coordinator.ts",
-      "enclosing": "QuestProvisionalScoreCoordinator.scheduledGapScan",
+      "enclosing": "QuestProvisionalScoreCoordinator.enqueueConversionDocument",
       "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.point-refresh.ts",
-      "enclosing": "QuestProvisionalScorePointRefresh.scheduledPointGapScan",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.service.ts",
-      "enclosing": "QuestProvisionalScoreService.rebuildUserProjectionInSession",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.worker.ts",
-      "enclosing": "QuestProvisionalScoreWorker.drainOne",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/quest-task-engine/account-registration.service.ts",
-      "enclosing": "AccountRegistrationService.registerLegacyCompatible",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
-      "enclosing": "QuestConversionLifecycleService.ingest",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
-      "enclosing": "QuestConversionLifecycleService.ingestInSession",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/quest-task-engine/quest-outbox-consumer.service.ts",
-      "enclosing": "QuestOutboxConsumerService.drainOne",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/quest-task-engine/quest-reconciliation.service.ts",
-      "enclosing": "QuestReconciliationService.acquireCursorLease",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/quest-task-engine/quest-revision-fence.service.ts",
-      "enclosing": "QuestRevisionFenceService.touchSourceConfigFenceInSession",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/quest-task-engine/quest-task-progress.service.ts",
-      "enclosing": "QuestTaskProgressService.acquireAwardCapacity",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/spend/spend-bank-link.service.ts",
-      "enclosing": "SpendBankLinkService.handleCallback",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/spend/spend-import.service.ts",
-      "enclosing": "SpendImportService.drainOne",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/spend/spend-import.service.ts",
-      "enclosing": "SpendImportService.enqueue",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/spend/spend-import.service.ts",
-      "enclosing": "SpendImportService.persistRows",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/spend/spend.service.ts",
-      "enclosing": "SpendService.addTx",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/spend/spend.service.ts",
-      "enclosing": "SpendService.createCategory",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/spend/spend.service.ts",
-      "enclosing": "SpendService.updateTx",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/sponsor/sponsor-attribution.service.ts",
-      "enclosing": "SponsorAttributionService.observeConversionInner",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/support-inbox/support-chat.service.ts",
-      "enclosing": "SupportChatService.applyMemberStatus",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/support-inbox/support-inbox-notes.service.ts",
-      "enclosing": "SupportInboxNotesService.updateSavedReply",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
-      "enclosing": "SupportInboxService.claimOutbound",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
-      "enclosing": "SupportInboxService.closeThread",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
-      "enclosing": "SupportInboxService.getOrCreateMemberThread",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
-      "enclosing": "SupportInboxService.storeInbound",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/tasks/tasks.service.ts",
-      "enclosing": "TasksService.getSpacialPointNextRound",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/tracking-tap/tracking-tap.service.ts",
-      "enclosing": "TrackingTapService.flushDropCounts",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/tracking-tap/tracking-tap.service.ts",
-      "enclosing": "TrackingTapService.recordOrderState",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/mycashback-claim.service.ts",
-      "enclosing": "MyCashbackClaimService.requestEmailClaim",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/referral-member-step.ts",
-      "enclosing": "recordReferralMemberStep",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/referral-visit-conversion.ts",
-      "enclosing": "convertReferralVisitToMember",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/referral-visit.ts",
-      "enclosing": "recordReferralVisitStep",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/referral-visit.ts",
-      "enclosing": "writeVisit",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/referral-visit.ts",
-      "enclosing": "writeVisitorRecord",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.cancelAccountDeletion",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.claimSocialIdentity",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.claimVerifiedEmail",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.claimVerifiedPhone",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.createFromFirebase",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.incrementSessionVersion",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.releaseSocialIdentity",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.replaceVerifiedEmail",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.requestAccountDeletion",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.update",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.updateCountry",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.updateLocale",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.updateProfile",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/user/user.service.ts",
-      "enclosing": "UserService.uploadProfileAvatar",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/account-closure-payout-cancel.ts",
-      "enclosing": "rejectInSession",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/admin-member-erasure.service.ts",
-      "enclosing": "AdminMemberErasureService.adoptFollowedDeletion",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/admin-member-erasure.service.ts",
-      "enclosing": "AdminMemberErasureService.scheduleErasure",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/mongo-payout-shadow-histogram.store.ts",
-      "enclosing": "MongoPayoutShadowHistogramStore.record",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/quest-provisional-score-reconciliation.service.ts",
-      "enclosing": "QuestProvisionalScoreReconciliationService.acquireLease",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/user-contact-otp.service.ts",
-      "enclosing": "UserContactOtpService.sendOtp",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/user-contact-otp.service.ts",
-      "enclosing": "UserContactOtpService.updateWithdrawUser",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.adminAddRewardConversionForQuest",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.approveWithdrawRequest",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.correctPayoutDetails",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.create",
-      "count": 6
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.createBankTransfer",
-      "count": 4
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.deleteMethodData",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.markChainRecordConfirmed",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.markWithdrawPaid",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.reconcileExpiredSignatureReservations",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.runSerializedWithdraw",
-      "count": 2
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.throwDefinitiveChainFailure",
-      "count": 3
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.updateMethodData",
-      "count": 1
-    },
-    {
-      "kind": "atomic-update",
-      "file": "apps/api/src/withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.writeConversionReward",
-      "count": 2
     },
     {
       "kind": "collation",
@@ -5005,6 +3627,1896 @@
       "kind": "collation",
       "file": "apps/api/src/withdraw/schemas/withdraw.schema.ts",
       "enclosing": "(module)",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.allLinkedMyCashbackIds",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.buildWithdrawSearchClauses",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "DashboardService.computeGrowthTruth",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "DashboardService.distinctActiveUserIdGroups",
+      "count": 4
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "DashboardService.distinctMonthlyShopperIdGroups",
+      "count": 2
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.list",
+      "count": 3
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/catalog/catalog.service.ts",
+      "enclosing": "CatalogService.scopedCatalogBrandIds",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/involve/involve-mint-quota.service.ts",
+      "enclosing": "InvolveMintQuotaService.assertAllows",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
+      "enclosing": "CampaignOutboxConsumerService.channelOptedInIds",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
+      "enclosing": "CampaignOutboxConsumerService.inboxEligibleIds",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/offer/cashback-allowed.ts",
+      "enclosing": "assertInvolveCardAllowsCashback",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/offer/offer.service.ts",
+      "enclosing": "OfferService.getCoupon",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.summariseInvitedFriends",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.referenceCounts",
+      "count": 3
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.coordinator.ts",
+      "enclosing": "QuestProvisionalScoreCoordinator.enqueueConversionDocument",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/quest-task-engine/quest-task-progress.service.ts",
+      "enclosing": "QuestTaskProgressService.referralCapacity",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/user/referral-step-advance.ts",
+      "enclosing": "advanceReferralMemberSteps",
+      "count": 1
+    },
+    {
+      "kind": "distinct",
+      "file": "apps/api/src/withdraw/account-closure-payout-cancel.ts",
+      "enclosing": "findClosurePayoutsOfCancelledDeletions",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.conversionListOfferPayoutStages",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.getDeepLinkList",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "DashboardService.getInsights",
+      "count": 3
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "awaitingPayoutDetailsPipeline",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "currencySharePipeline",
+      "count": 2
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "topOfferLogoLookup",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/member-activity/member-activity.service.ts",
+      "enclosing": "MemberActivityService.conversionPipeline",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/missing-orders/missing-orders.cli.ts",
+      "enclosing": "buildMissingOrdersMigrationCasFilter",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/payout-details-expiry/payout-details-expiry.service.ts",
+      "enclosing": "(module)",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/referrals/referrals.service.ts",
+      "enclosing": "ReferralsService.getFunnel",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/referrals/referrals.service.ts",
+      "enclosing": "ReferralsService.getInsights",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/rewards/reward-history-filters.ts",
+      "enclosing": "rewardGiverStages",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/admin/rewards/reward-history-filters.ts",
+      "enclosing": "rewardSearchStage",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/analytics/person-profile-sync.service.ts",
+      "enclosing": "PersonProfileSyncService.aggregateActiveProfiles",
+      "count": 2
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/auth/mongo-rate-limit.store.ts",
+      "enclosing": "MongoRateLimitHitStore.tryConsume",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.availableDefaultSkuFilter",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.availableVariantFilter",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.service.ts",
+      "enclosing": "SchedulerLockService.tryAcquire",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.getConversationAllPage",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/notification-campaign/admin-emails.service.ts",
+      "enclosing": "AdminEmailsService.listMembers",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.countReachable",
+      "count": 2
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.listDeliverableEmails",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.preferenceLookup",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/point/referral-bonus-clawback.ts",
+      "enclosing": "unfinishedTakeBackLinePipeline",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.checkWithdraw",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.createBankTransfer",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.listCheckWithdrawNew",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin-invite.service.ts",
+      "enclosing": "AdminInviteService.acquireInviteLease",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin-invite.service.ts",
+      "enclosing": "AdminInviteService.invite",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin-invite.service.ts",
+      "enclosing": "AdminInviteService.resetPassword",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.approveOffer",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.patchOfferCountryMembership",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.rejectOffer",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.remove",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.save",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.saveTopBrands",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.update",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.updateBanner",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.updateCategoryLegacy",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.updateCategoryWithIntegrity",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.updateFeeRate",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.updateOfferLegacy",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.updateRequestWithdraw",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.withAdminRosterLock",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/brand-grouping/brand-grouping.service.ts",
+      "enclosing": "BrandGroupingService.undo",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/brand-grouping/brand-join.service.ts",
+      "enclosing": "BrandJoinService.undo",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/brand-pages/brand-pages.service.ts",
+      "enclosing": "BrandPagesService.writeBrandSlug",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/credit-scores/credit-scores.service.ts",
+      "enclosing": "CreditScoresService.updateConfig",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/discover/discover.service.ts",
+      "enclosing": "DiscoverService.addItem",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/discover/discover.service.ts",
+      "enclosing": "DiscoverService.deleteItem",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/discover/discover.service.ts",
+      "enclosing": "DiscoverService.updateItem",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/member-merge/member-merge-late-sweep.ts",
+      "enclosing": "runMemberMergeLateSweep",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/member-merge/member-merge-write.ts",
+      "enclosing": "lock",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/membership/membership.service.ts",
+      "enclosing": "MembershipService.cancelMembership",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/membership/membership.service.ts",
+      "enclosing": "MembershipService.changeTier",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/membership/membership.service.ts",
+      "enclosing": "MembershipService.updateTier",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/missing-orders/missing-orders.service.ts",
+      "enclosing": "MissingOrdersService.addNote",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/missing-orders/missing-orders.service.ts",
+      "enclosing": "MissingOrdersService.submit",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/mycashback-claim/admin-mycashback-claim.service.ts",
+      "enclosing": "AdminMyCashbackClaimService.requestClaim",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/offer-partner-currency-accept.ts",
+      "enclosing": "writePartnerCurrencyAccept",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/payout-details-expiry/payout-details-expiry.service.ts",
+      "enclosing": "PayoutDetailsExpiryService.expireOne",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/rewards/reward-key-release.service.ts",
+      "enclosing": "RewardKeyReleaseService.release",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/rewards/reward-list.service.ts",
+      "enclosing": "RewardListService.keepPayout",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/rewards/scheduled-reward-cancel.service.ts",
+      "enclosing": "ScheduledRewardCancelService.cancel",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/rewards/scheduled-reward-payout.service.ts",
+      "enclosing": "ScheduledRewardPayoutService.claim",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/rewards/scheduled-reward-payout.service.ts",
+      "enclosing": "ScheduledRewardPayoutService.closeOut",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/rewards/scheduled-reward-payout.service.ts",
+      "enclosing": "ScheduledRewardPayoutService.markPaid",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/roles/admin-role.service.ts",
+      "enclosing": "AdminRoleService.update",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/search/search.service.ts",
+      "enclosing": "SearchService.deleteBlacklistEntry",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/search/search.service.ts",
+      "enclosing": "SearchService.deleteBoostRule",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/search/search.service.ts",
+      "enclosing": "SearchService.deleteFeaturedTerm",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/search/search.service.ts",
+      "enclosing": "SearchService.deleteRule",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/search/search.service.ts",
+      "enclosing": "SearchService.updateBoostRule",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/search/search.service.ts",
+      "enclosing": "SearchService.updateFeaturedTerm",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/search/search.service.ts",
+      "enclosing": "SearchService.updateRule",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/session/admin-session.service.ts",
+      "enclosing": "AdminSessionService.rotateWithinChain",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/shop-links/shop-links.service.ts",
+      "enclosing": "ShopLinksService.update",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/subscriptions/subscriptions.service.ts",
+      "enclosing": "SubscriptionsService.updatePlan",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/tracking-test-orders/tracking-test-orders.service.ts",
+      "enclosing": "TrackingTestOrdersService.updateResult",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/transactions/transactions.service.ts",
+      "enclosing": "TransactionsService.flagTransaction",
+      "count": 3
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/user-admin/user-admin-service.ts",
+      "enclosing": "UserAdminService.update",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/user-admin/user-admin-service.ts",
+      "enclosing": "UserAdminService.updateOwnProfile",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/wallets/wallet-adjustment-command.ts",
+      "enclosing": "commitWalletAdjustmentWithOutcome",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/wallets/wallets.service.ts",
+      "enclosing": "WalletsService.assertCashbackRequestOwnerOpen",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/wallets/wallets.service.ts",
+      "enclosing": "WalletsService.changeFreezeState",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/wallets/wallets.service.ts",
+      "enclosing": "WalletsService.resolveCashbackRequest",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/admin/withdraw-reservation-release.ts",
+      "enclosing": "releaseWithdrawReservation",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/ads/rewarded-ads.service.ts",
+      "enclosing": "RewardedAdsService.consumeDouble",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/ads/rewarded-ads.service.ts",
+      "enclosing": "RewardedAdsService.handleSsv",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/analytics/analytics-outbox-consumer.service.ts",
+      "enclosing": "AnalyticsOutboxConsumerService.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/analytics/analytics-outbox.service.ts",
+      "enclosing": "AnalyticsOutboxService.enqueueMoneyEvent",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
+      "enclosing": "PosthogPersonDeletionService.enqueueDeletion",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
+      "enclosing": "PosthogPersonDeletionService.processDue",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
+      "enclosing": "PosthogPersonDeletionService.suppress",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/app-open-popup/app-open-popup.service.ts",
+      "enclosing": "AppOpenPopupService.replaceAll",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/app-open-popup/app-open-popup.service.ts",
+      "enclosing": "AppOpenPopupService.replaceThSet",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/auth.service.ts",
+      "enclosing": "AuthService.consumeTelegramSignature",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/auth.service.ts",
+      "enclosing": "AuthService.exchangeMobileAuthHandoff",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/auth.service.ts",
+      "enclosing": "AuthService.linkMiniPayIdentity",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/auth.service.ts",
+      "enclosing": "AuthService.proveWithMiniPay",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/auth.service.ts",
+      "enclosing": "AuthService.signInMiniPaySiwe",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/mongo-rate-limit.store.ts",
+      "enclosing": "MongoRateLimitHitStore.tryConsume",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/otp.service.ts",
+      "enclosing": "OtpService.markAsVerified",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/otp.service.ts",
+      "enclosing": "OtpService.updateOtpAttempts",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/otp.service.ts",
+      "enclosing": "OtpService.upsertOtp",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/otp.service.ts",
+      "enclosing": "OtpService.verifyOtp",
+      "count": 4
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/auth/reauth-proof.service.ts",
+      "enclosing": "ReauthProofService.consume",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand-countries.service.ts",
+      "enclosing": "BrandCountriesService.write",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.attachIntegrationInSession",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.backfillLegacyRouteCoverageInSession",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.commitBulkImpactAttach",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.persist",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.reviewProductImportInSession",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.softDelete",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.stageProductImport",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.switchOff",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.switchOn",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.syncIntegrationRouteCountries",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.update",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.updateIntegration",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.updateMedia",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.upsertRouteInSession",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.writeRoutesInSession",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/catalog/catalog.service.ts",
+      "enclosing": "CatalogService.updateBanner",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/catalog/catalog.service.ts",
+      "enclosing": "CatalogService.updateProduct",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/catalog/catalog.service.ts",
+      "enclosing": "CatalogService.updateShop",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.applyPaymentEvent",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.createCheckoutSession",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.removeCartItem",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.run",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.transitionActiveReservations",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.upsertCartItem",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.service.ts",
+      "enclosing": "SchedulerLockService.tryAcquire",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.activateEnrollmentPermit",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.ensureAppUserId",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.projectSnapshot",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.reconcileInactivePurchaseStartedPermit",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.reconcilePurchaseStartedAppUserId",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.releaseEnrollment",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.reserveEnrollment",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.startEnrollmentPurchase",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.syncCosmeticMembershipTier",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/customer-billing/revenuecat-webhook.service.ts",
+      "enclosing": "RevenueCatWebhookService.handle",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.update",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/floating-widget/floating-widget.service.ts",
+      "enclosing": "FloatingWidgetService.replaceSet",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/fx/bot-fx-outage.service.ts",
+      "enclosing": "BotFxOutageService.recordFailure",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/fx/fallback-fx-refusal-alert.service.ts",
+      "enclosing": "FallbackFxRefusalAlertService.recordRefusal",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/gototrack/gototrack.service.ts",
+      "enclosing": "GototrackService.activateWithReservedDetectionEvent",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/gototrack/gototrack.service.ts",
+      "enclosing": "GototrackService.updateSettings",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.storeConversion",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/involve/involve-tracking-liveness.service.ts",
+      "enclosing": "InvolveTrackingLivenessService.drainNextRunInner",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.persistProviderResult",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.reclaimExpiredUncertainProviderStartedReservation",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.reclaimExpiredUnstartedReservation",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.reclaimPreMintFailedReservation",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.reclaimProviderRejectedReservation",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.recordBrandMintCircuitFailure",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.touchExactDestination",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/involve/rejection-reason.service.ts",
+      "enclosing": "RejectionReasonService.mapNote",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.acceptTerms",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.archiveDocument",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.cancelScheduled",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.publishDraft",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.updateDraft",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
+      "enclosing": "CampaignOutboxConsumerService.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.approve",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.cancel",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.processOneDueSchedule",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.retract",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.send",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.sendBack",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.update",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
+      "enclosing": "ExpoReceiptReconcilerService.leaseOne",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification/notification-preference.service.ts",
+      "enclosing": "NotificationPreferenceService.setPreferences",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification/push-device.service.ts",
+      "enclosing": "PushDeviceService.upsertDevice",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification/push-outbox-consumer.service.ts",
+      "enclosing": "PushOutboxConsumerService.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/offer/offer.service.ts",
+      "enclosing": "OfferService.archiveCoupon",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/offer/offer.service.ts",
+      "enclosing": "OfferService.removeOffer",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/offer/offer.service.ts",
+      "enclosing": "OfferService.updateCoupon",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/ops-alert/untagged-order-alert-settings.service.ts",
+      "enclosing": "UntaggedOrderAlertSettingsService.update",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/partner/partner-identity-reattribution.service.ts",
+      "enclosing": "PartnerIdentityReattributionService.promoteIdentityQuarantineReceipt",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/partner/partner-registry.service.ts",
+      "enclosing": "PartnerRegistryService.seedMiniPayDraft",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/pdpa/pdpa-consent.service.ts",
+      "enclosing": "PdpaConsentService.linkConsentToUser",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/play-integrity/play-integrity-challenge.service.ts",
+      "enclosing": "PlayIntegrityChallengeService.consume",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.addPointsToUser",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.assertAdminPointRecipientOpen",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.closeQuest",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.persist",
+      "count": 3
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.questSocial",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.removePointsFromUser",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.updateQuestSocial",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/quest-media-cleanup.service.ts",
+      "enclosing": "QuestMediaCleanupService.deleteRow",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/quest-media-qa.service.ts",
+      "enclosing": "QuestMediaQaService.cleanupAcceptance",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/quest-media-write.service.ts",
+      "enclosing": "QuestMediaWriteService.commitQuest",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/quest-media-write.service.ts",
+      "enclosing": "QuestMediaWriteService.compensate",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/quest-media-write.service.ts",
+      "enclosing": "QuestMediaWriteService.execute",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/quest-media-write.service.ts",
+      "enclosing": "QuestMediaWriteService.journal",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/quest-media-write.service.ts",
+      "enclosing": "QuestMediaWriteService.markCommitted",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/quest-revision.service.ts",
+      "enclosing": "QuestRevisionService.createRevision",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/quest-revision.service.ts",
+      "enclosing": "QuestRevisionService.publishRevision",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/point/referral-programme.service.ts",
+      "enclosing": "ReferralProgrammeService.writeWithAudit",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.createCategoryWithIntegrity",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.deleteContent",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.executeLifecycle",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.policyCategoryAssignmentInSession",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.reserveLegacyCategoryRenameInSession",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.retire",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.updateLegacyCategoryMetadata",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withInvolveCategoryAssignment",
+      "count": 4
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withPolicyCategoryAssignment",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withPolicyContentMutation",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.beginCompensation",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.claimCommandStep",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.commitAggregate",
+      "count": 4
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.journalAndPut",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.moveExpiredToCompensating",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.recoverExpiredCommands",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.renewExpiredCompensation",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
+      "enclosing": "PolicyIntegrityFenceService.fenceReady",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.beginDeleteInSession",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.failDelete",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.finalizeDeleted",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.registerCommandOwnedInSession",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.touchAttachInSession",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.compensateLifecycleCommand",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.compensateMediaWriteCommand",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.quarantine",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.release",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.tryCleanup",
+      "count": 5
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.upsertJournal",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.commit",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.execute",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.recoverExpiredCommands",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.resolveFailure",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/policy/policy.service.ts",
+      "enclosing": "PolicyService.upsert",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/problem-report/problem-report.service.ts",
+      "enclosing": "ProblemReportService.setEmail",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/product-access/product-access.service.ts",
+      "enclosing": "ProductAccessService.setMode",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.coordinator.ts",
+      "enclosing": "QuestProvisionalScoreCoordinator.scheduledGapScan",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.point-refresh.ts",
+      "enclosing": "QuestProvisionalScorePointRefresh.scheduledPointGapScan",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.service.ts",
+      "enclosing": "QuestProvisionalScoreService.rebuildUserProjectionInSession",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.worker.ts",
+      "enclosing": "QuestProvisionalScoreWorker.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/quest-task-engine/account-registration.service.ts",
+      "enclosing": "AccountRegistrationService.registerLegacyCompatible",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "QuestConversionLifecycleService.ingest",
+      "count": 3
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "QuestConversionLifecycleService.ingestInSession",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/quest-task-engine/quest-outbox-consumer.service.ts",
+      "enclosing": "QuestOutboxConsumerService.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/quest-task-engine/quest-reconciliation.service.ts",
+      "enclosing": "QuestReconciliationService.acquireCursorLease",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/spend/spend-bank-link.service.ts",
+      "enclosing": "SpendBankLinkService.handleCallback",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/spend/spend-import.service.ts",
+      "enclosing": "SpendImportService.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/spend/spend-import.service.ts",
+      "enclosing": "SpendImportService.enqueue",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/spend/spend-import.service.ts",
+      "enclosing": "SpendImportService.persistRows",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/spend/spend.service.ts",
+      "enclosing": "SpendService.addTx",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/spend/spend.service.ts",
+      "enclosing": "SpendService.createCategory",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/spend/spend.service.ts",
+      "enclosing": "SpendService.updateTx",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/sponsor/sponsor-attribution.service.ts",
+      "enclosing": "SponsorAttributionService.observeConversionInner",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/support-inbox/support-chat.service.ts",
+      "enclosing": "SupportChatService.applyMemberStatus",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/support-inbox/support-inbox-notes.service.ts",
+      "enclosing": "SupportInboxNotesService.updateSavedReply",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "SupportInboxService.claimOutbound",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "SupportInboxService.closeThread",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "SupportInboxService.getOrCreateMemberThread",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "SupportInboxService.storeInbound",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/tasks/tasks.service.ts",
+      "enclosing": "TasksService.getSpacialPointNextRound",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/mycashback-claim.service.ts",
+      "enclosing": "MyCashbackClaimService.requestEmailClaim",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/referral-visit.ts",
+      "enclosing": "writeVisit",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/referral-visit.ts",
+      "enclosing": "writeVisitorRecord",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.cancelAccountDeletion",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.claimSocialIdentity",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.claimVerifiedEmail",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.claimVerifiedPhone",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.createFromFirebase",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.incrementSessionVersion",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.releaseSocialIdentity",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.replaceVerifiedEmail",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.requestAccountDeletion",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.update",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.updateCountry",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.updateLocale",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.updateProfile",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.uploadProfileAvatar",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/account-closure-payout-cancel.ts",
+      "enclosing": "rejectInSession",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/admin-member-erasure.service.ts",
+      "enclosing": "AdminMemberErasureService.adoptFollowedDeletion",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/admin-member-erasure.service.ts",
+      "enclosing": "AdminMemberErasureService.scheduleErasure",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/quest-provisional-score-reconciliation.service.ts",
+      "enclosing": "QuestProvisionalScoreReconciliationService.acquireLease",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/user-contact-otp.service.ts",
+      "enclosing": "UserContactOtpService.sendOtp",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/user-contact-otp.service.ts",
+      "enclosing": "UserContactOtpService.updateWithdrawUser",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.adminAddRewardConversionForQuest",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.approveWithdrawRequest",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.correctPayoutDetails",
+      "count": 3
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.create",
+      "count": 5
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.createBankTransfer",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.deleteMethodData",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.markChainRecordConfirmed",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.markWithdrawPaid",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.reconcileExpiredSignatureReservations",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.runSerializedWithdraw",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.throwDefinitiveChainFailure",
+      "count": 3
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.updateMethodData",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.writeConversionReward",
       "count": 1
     },
     {
@@ -5051,12 +5563,6 @@
     },
     {
       "kind": "free-form-field",
-      "file": "apps/api/src/admin/rewards/dto/reward-give.dto.ts",
-      "enclosing": "RewardGiveDto",
-      "count": 1
-    },
-    {
-      "kind": "free-form-field",
       "file": "apps/api/src/admin/schemas/admin-token.schema.ts",
       "enclosing": "AdminToken",
       "count": 1
@@ -5087,20 +5593,8 @@
     },
     {
       "kind": "free-form-field",
-      "file": "apps/api/src/flash-sale/dto/flash-sale-campaign.dto.ts",
-      "enclosing": "FlashSaleCampaignDto",
-      "count": 1
-    },
-    {
-      "kind": "free-form-field",
       "file": "apps/api/src/flash-sale/schemas/flash-sale-campaign.schema.ts",
       "enclosing": "FlashSaleCampaignRecord",
-      "count": 1
-    },
-    {
-      "kind": "free-form-field",
-      "file": "apps/api/src/floating-widget/dto/floating-widget.dto.ts",
-      "enclosing": "FloatingWidgetInputDto",
       "count": 1
     },
     {
@@ -5218,6 +5712,510 @@
       "count": 3
     },
     {
+      "kind": "increment",
+      "file": "apps/api/src/admin/admin-invite.service.ts",
+      "enclosing": "AdminInviteService.resetPassword",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.updateCategoryWithIntegrity",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.updateRequestWithdraw",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.withAdminRosterLock",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/discover/discover.service.ts",
+      "enclosing": "DiscoverService.addItem",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/member-merge/member-merge-late-sweep.ts",
+      "enclosing": "runMemberMergeLateSweep",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/member-merge/member-merge-late-trail.ts",
+      "enclosing": "recordMemberMergeLateMoves",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/member-merge/member-merge-write.ts",
+      "enclosing": "lock",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/member-merge/member-merge-write.ts",
+      "enclosing": "pointClosedAtKept",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/membership/membership.service.ts",
+      "enclosing": "MembershipService.changeTier",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/rewards/reward-key-release.service.ts",
+      "enclosing": "RewardKeyReleaseService.release",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/rewards/reward-list.service.ts",
+      "enclosing": "RewardListService.keepPayout",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/rewards/scheduled-reward-payout.service.ts",
+      "enclosing": "ScheduledRewardPayoutService.claim",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/session/admin-session.service.ts",
+      "enclosing": "AdminSessionService.revokeAllForCurrentVersion",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/user-admin/user-admin-service.ts",
+      "enclosing": "UserAdminService.changeOwnPassword",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/wallets/wallet-adjustment-command.ts",
+      "enclosing": "commitWalletAdjustmentWithOutcome",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/wallets/wallets.service.ts",
+      "enclosing": "WalletsService.assertCashbackRequestOwnerOpen",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/withdraw-reservation-release.ts",
+      "enclosing": "releaseWithdrawReservation",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/analytics/analytics-outbox-consumer.service.ts",
+      "enclosing": "AnalyticsOutboxConsumerService.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
+      "enclosing": "PosthogPersonDeletionService.processDue",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/auth/otp.service.ts",
+      "enclosing": "OtpService.verifyOtp",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.commitReservedInventory",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.releaseReservedInventory",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.reserveItemInventory",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/catalog/commerce.service.ts",
+      "enclosing": "CommerceService.restoreCommittedInventory",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.reconcileInactivePurchaseStartedPermit",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.assertNoOverlap",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.recordBrandMintCircuitFailure",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/involve/rejection-reason.service.ts",
+      "enclosing": "RejectionReasonService.queueUnmapped",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.archiveDocument",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.cancelScheduled",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.publishDraft",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.updateDraft",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
+      "enclosing": "CampaignOutboxConsumerService.drainOne",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
+      "enclosing": "CampaignOutboxConsumerService.parkUntil",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      "enclosing": "NotificationCampaignService.processOneDueSchedule",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
+      "enclosing": "ExpoReceiptReconcilerService.leaseOne",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
+      "enclosing": "ExpoReceiptReconcilerService.scheduledReconcile",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/notification/notification-skip-counter.service.ts",
+      "enclosing": "NotificationSkipCounterService.write",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/notification/push-outbox-consumer.service.ts",
+      "enclosing": "PushOutboxConsumerService.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.assertAdminPointRecipientOpen",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.closeQuest",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.persist",
+      "count": 3
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/point/quest-media-cleanup.service.ts",
+      "enclosing": "QuestMediaCleanupService.deleteRow",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/point/quest-media-write.service.ts",
+      "enclosing": "QuestMediaWriteService.commitQuest",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/point/quest-task-insights.service.ts",
+      "enclosing": "QuestTaskInsightsService.upsertEvent",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/point/referral-bonus-sweep.ts",
+      "enclosing": "planReferralBonusSweep",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.deleteContent",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.policyCategoryAssignmentInSession",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.purge",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.retire",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.updateLegacyCategoryMetadata",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withInvolveCategoryAssignment",
+      "count": 3
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withPolicyCategoryAssignment",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withPolicyContentMutation",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.claimCommandStep",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.commitAggregate",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
+      "enclosing": "PolicyIntegrityFenceService.fenceReady",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.beginDeleteInSession",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.failDelete",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.finalizeDeleted",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.registerCommandOwnedInSession",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.touchAttachInSession",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.quarantine",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.release",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.tryCleanup",
+      "count": 3
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.worker.ts",
+      "enclosing": "QuestProvisionalScoreWorker.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/quest-task-engine/quest-outbox-consumer.service.ts",
+      "enclosing": "QuestOutboxConsumerService.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/quest-task-engine/quest-revision-fence.service.ts",
+      "enclosing": "QuestRevisionFenceService.touchSourceConfigFenceInSession",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/quest-task-engine/quest-task-progress.service.ts",
+      "enclosing": "QuestTaskProgressService.acquireAwardCapacity",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/spend/spend-import.service.ts",
+      "enclosing": "SpendImportService.drainOne",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/tracking-tap/tracking-tap.service.ts",
+      "enclosing": "TrackingTapService.flushDropCounts",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/tracking-tap/tracking-tap.service.ts",
+      "enclosing": "TrackingTapService.recordOrderState",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/user/referral-member-step.ts",
+      "enclosing": "recordReferralMemberStep",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/user/referral-visit-conversion.ts",
+      "enclosing": "convertReferralVisitToMember",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/user/referral-visit.ts",
+      "enclosing": "recordReferralVisitStep",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.incrementSessionVersion",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.replaceVerifiedEmail",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/withdraw/account-closure-payout-cancel.ts",
+      "enclosing": "rejectInSession",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/withdraw/mongo-payout-shadow-histogram.store.ts",
+      "enclosing": "MongoPayoutShadowHistogramStore.record",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.create",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.createBankTransfer",
+      "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.runSerializedWithdraw",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.writeConversionReward",
+      "count": 1
+    },
+    {
       "kind": "pattern-match",
       "file": "apps/api/src/admin/activity/admin-activity.service.ts",
       "enclosing": "AdminActivityService.buildFilter",
@@ -5245,6 +6243,18 @@
       "kind": "pattern-match",
       "file": "apps/api/src/admin/brand-match/brand-match.service.ts",
       "enclosing": "read",
+      "count": 1
+    },
+    {
+      "kind": "pattern-match",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "DashboardService.getInsights",
+      "count": 1
+    },
+    {
+      "kind": "pattern-match",
+      "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
+      "enclosing": "heldByAWallet",
       "count": 1
     },
     {
@@ -5287,24 +6297,12 @@
       "kind": "pattern-match",
       "file": "apps/api/src/admin/rewards/reward-history-filters.ts",
       "enclosing": "rewardSearchStage",
-      "count": 1
+      "count": 2
     },
     {
       "kind": "pattern-match",
       "file": "apps/api/src/admin/shop-links/shop-links.service.ts",
       "enclosing": "ShopLinksService.list",
-      "count": 1
-    },
-    {
-      "kind": "pattern-match",
-      "file": "apps/api/src/admin/transactions/transactions.service.ts",
-      "enclosing": "memberIdClauses",
-      "count": 1
-    },
-    {
-      "kind": "pattern-match",
-      "file": "apps/api/src/admin/transactions/transactions.service.ts",
-      "enclosing": "ownDataClauses",
       "count": 1
     },
     {
@@ -5318,6 +6316,18 @@
       "file": "apps/api/src/admin/transactions/transactions.service.ts",
       "enclosing": "TransactionsService.buildWithdrawFilter",
       "count": 2
+    },
+    {
+      "kind": "pattern-match",
+      "file": "apps/api/src/admin/transactions/transactions.service.ts",
+      "enclosing": "memberIdClauses",
+      "count": 1
+    },
+    {
+      "kind": "pattern-match",
+      "file": "apps/api/src/admin/transactions/transactions.service.ts",
+      "enclosing": "ownDataClauses",
+      "count": 1
     },
     {
       "kind": "pattern-match",
@@ -5371,6 +6381,12 @@
       "kind": "pattern-match",
       "file": "apps/api/src/offer/category-terms.ts",
       "enclosing": "sameCategoryNameFilter",
+      "count": 1
+    },
+    {
+      "kind": "pattern-match",
+      "file": "apps/api/src/offer/manual-catalog-policy-audit.ts",
+      "enclosing": "buildValidManualCatalogPolicyExpression",
       "count": 1
     },
     {
@@ -5528,6 +6544,12 @@
       "file": "apps/api/src/user/user.service.ts",
       "enclosing": "UserService.findAll",
       "count": 4
+    },
+    {
+      "kind": "pattern-match",
+      "file": "apps/api/src/withdraw/upsize-max-cap.ts",
+      "enclosing": "mongoUpsizeBound",
+      "count": 1
     },
     {
       "kind": "pattern-match",
@@ -5690,6 +6712,882 @@
       "file": "apps/api/src/withdraw/withdraw.service.ts",
       "enclosing": "WithdrawService.detailWithdraw",
       "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/admin-invite.service.ts",
+      "enclosing": "AdminInviteService.acquireInviteLease",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.saveLandingRails",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.saveTopBrands",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.updateBanner",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.updateFeeRate",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/admin.service.ts",
+      "enclosing": "AdminService.withAdminRosterLock",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/credit-scores/credit-scores.service.ts",
+      "enclosing": "CreditScoresService.updateConfig",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/discover/discover.service.ts",
+      "enclosing": "DiscoverService.addItem",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/missing-orders/missing-orders.cli.ts",
+      "enclosing": "upsertBySeedRecordKey",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/mycashback-claim/admin-mycashback-claim.service.ts",
+      "enclosing": "AdminMyCashbackClaimService.requestClaim",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/notifications/admin-notification.service.ts",
+      "enclosing": "AdminNotificationService.markRead",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/referrals/referral-attribution-repair.service.ts",
+      "enclosing": "ReferralAttributionRepairService.store",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/rewards/reward-key-release.ts",
+      "enclosing": "recordRewardKeyRefusal",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/roles/admin-role.service.ts",
+      "enclosing": "AdminRoleService.onModuleInit",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/scope/admin-scope.service.ts",
+      "enclosing": "AdminScopeService.seedDefaultRegion",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/search/search.service.ts",
+      "enclosing": "SearchService.bulkImportBlacklist",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/session/admin-session.service.ts",
+      "enclosing": "AdminSessionService.adoptUnpersistedChain",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/admin/session/admin-session.service.ts",
+      "enclosing": "AdminSessionService.revoke",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/ads/ad-double-reversal.ts",
+      "enclosing": "reverseQuestTaskAdDouble",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/affiliate/affiliate-commercial-sync.ts",
+      "enclosing": "buildManagedAffiliateSyncUpdate",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/affiliate/affiliate-commercial-sync.ts",
+      "enclosing": "keepStoredPayoutCap",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/affiliate/cap-currency-guard.ts",
+      "enclosing": "withCapCurrencyPlan",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/affiliate/catalogue-visibility.ts",
+      "enclosing": "recordFeedVerdict",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/affiliate/programme-intake-rules.ts",
+      "enclosing": "withIntakeAnswer",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/analytics/analytics-outbox.service.ts",
+      "enclosing": "AnalyticsOutboxService.enqueueMoneyEvent",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
+      "enclosing": "PosthogPersonDeletionService.enqueueDeletion",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
+      "enclosing": "PosthogPersonDeletionService.suppress",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/app-chrome/app-chrome.service.ts",
+      "enclosing": "AppChromeService.applyPatch",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/app-chrome/app-chrome.service.ts",
+      "enclosing": "AppChromeService.seedLaunchFavorites",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/app-open-popup/app-open-popup.service.ts",
+      "enclosing": "AppOpenPopupService.replaceAll",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/app-open-popup/app-open-popup.service.ts",
+      "enclosing": "AppOpenPopupService.replaceThSet",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.service.ts",
+      "enclosing": "AuthProviderAvailabilityService.writeCells",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/auth/auth.service.ts",
+      "enclosing": "AuthService.consumeTelegramSignature",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/auth/otp.service.ts",
+      "enclosing": "OtpService.upsertOtp",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/brand/brand-affiliate-index.migration.ts",
+      "enclosing": "migrateBrandAffiliateIndexes",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.backfillLegacyRouteCoverageInSession",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.stageProductImport",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.upsertRouteInSession",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/brand/brand.service.ts",
+      "enclosing": "BrandService.writeRoutesInSession",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.service.ts",
+      "enclosing": "SchedulerLockService.tryAcquire",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/countries/countries.service.ts",
+      "enclosing": "CountriesService.seedCompiledCountries",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.projectSnapshot",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "enclosing": "CustomerEntitlementService.reserveEnrollment",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.assertNoOverlap",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/flash-sale/flash-sale-admin.service.ts",
+      "enclosing": "FlashSaleAdminService.provisionMarketLock",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/floating-widget/floating-widget.service.ts",
+      "enclosing": "FloatingWidgetService.replaceSet",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/fx/bot-fx-outage.service.ts",
+      "enclosing": "BotFxOutageService.recordFailure",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/fx/fallback-fx-refusal-alert.service.ts",
+      "enclosing": "FallbackFxRefusalAlertService.recordRefusal",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/fx/fx-rate-store.service.ts",
+      "enclosing": "FxRateStoreService.saveLastGood",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/gototrack/gototrack.service.ts",
+      "enclosing": "GototrackService.updateSettings",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/home-layout/home-layout.service.ts",
+      "enclosing": "HomeLayoutService.replace",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/impact/impact-offer-seed.ts",
+      "enclosing": "impactSeedUpsert",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/impact/impact.provider.ts",
+      "enclosing": "ImpactAffiliateProvider.recordMintReceipt",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/involve-xtra/commissions-xtra-sync.service.ts",
+      "enclosing": "CommissionsXtraSyncService.syncCampaigns",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/involve-xtra/commissions-xtra-sync.service.ts",
+      "enclosing": "CommissionsXtraSyncService.syncShopeeXtra",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.storeConversion",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.importOfferFromFeed",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.insert",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.registerXtraClick",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/involve/rejection-reason.service.ts",
+      "enclosing": "RejectionReasonService.mapNote",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/involve/rejection-reason.service.ts",
+      "enclosing": "RejectionReasonService.queueUnmapped",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/legal-documents/legal-document.service.ts",
+      "enclosing": "LegalDocumentService.acceptTerms",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/market-availability/market-availability.service.ts",
+      "enclosing": "MarketAvailabilityService.writeRow",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/media/media-original-archive.service.ts",
+      "enclosing": "MediaOriginalArchiveService.archiveOriginal",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
+      "enclosing": "CampaignUpdatesService.deliver",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
+      "enclosing": "CampaignUpdatesService.write",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
+      "enclosing": "ExpoReceiptReconcilerService.recordTickets",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/notification/notification-preference.service.ts",
+      "enclosing": "NotificationPreferenceService.setPreferences",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/notification/notification-skip-counter.service.ts",
+      "enclosing": "NotificationSkipCounterService.write",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/notification/push-device.service.ts",
+      "enclosing": "PushDeviceService.upsertDevice",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/offer/coupon-insights.service.ts",
+      "enclosing": "CouponInsightsService.recordEngagement",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/offer/coupon-insights.service.ts",
+      "enclosing": "CouponInsightsService.recordRedemption",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/offer/top-brand-membership.ts",
+      "enclosing": "syncOfferTopBrandMembership",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/ops-alert/scheduled-flow-health.service.ts",
+      "enclosing": "ScheduledFlowHealthService.stamp",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/ops-alert/scheduler-heartbeat.writer.ts",
+      "enclosing": "SchedulerHeartbeatWriter.beat",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/ops-alert/shop-orders-watch-runs.service.ts",
+      "enclosing": "ShopOrdersWatchRunsService.save",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/ops-alert/untagged-order-alert-settings.service.ts",
+      "enclosing": "UntaggedOrderAlertSettingsService.update",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/optimise/optimise.service.ts",
+      "enclosing": "OptimiseService.syncOffers",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/pdpa/pdpa-consent.service.ts",
+      "enclosing": "PdpaConsentService.linkConsentToUser",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/pdpa/pdpa-export.service.ts",
+      "enclosing": "PdpaExportService.claimExportSlot",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.addPointsToUser",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.questSocial",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/point/point.service.ts",
+      "enclosing": "PointService.removePointsFromUser",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/point/quest-media-cleanup.service.ts",
+      "enclosing": "QuestMediaCleanupService.journal",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/point/quest-revision.service.ts",
+      "enclosing": "QuestRevisionService.createRevision",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/point/quest-task-insights.service.ts",
+      "enclosing": "QuestTaskInsightsService.upsertEvent",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/point/referral-bonus-hook.ts",
+      "enclosing": "creditReferrerCash",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/point/referral-bonus-writer.ts",
+      "enclosing": "awardReferralBonusForConversion",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/point/referral-programme.service.ts",
+      "enclosing": "ReferralProgrammeService.ensureSingletonDocument",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.createCategoryWithIntegrity",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.reserveLegacyCategoryRenameInSession",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.updateLegacyCategoryMetadata",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withInvolveCategoryAssignment",
+      "count": 4
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/policy/policy-aggregate.service.ts",
+      "enclosing": "PolicyAggregateService.commitAggregate",
+      "count": 3
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "enclosing": "PolicyMediaAssetRegistryService.registerCommandOwnedInSession",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.upsertJournal",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/problem-report/problem-report.service.ts",
+      "enclosing": "ProblemReportService.setEmail",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/product-access/product-access.service.ts",
+      "enclosing": "ProductAccessService.addGrant",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/product-access/product-access.service.ts",
+      "enclosing": "ProductAccessService.ensureCompareOff",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/product-access/product-access.service.ts",
+      "enclosing": "ProductAccessService.ensureSpendFromEnvOrOff",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/product-access/product-access.service.ts",
+      "enclosing": "ProductAccessService.setMode",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.coordinator.ts",
+      "enclosing": "QuestProvisionalScoreCoordinator.enqueueConversionDocument",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.coordinator.ts",
+      "enclosing": "QuestProvisionalScoreCoordinator.scheduledGapScan",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.point-refresh.ts",
+      "enclosing": "QuestProvisionalScorePointRefresh.scheduledPointGapScan",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.service.ts",
+      "enclosing": "QuestProvisionalScoreService.rebuildUserProjectionInSession",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/account-registration.service.ts",
+      "enclosing": "AccountRegistrationService.recordRegistrationTermsAcceptance",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/account-registration.service.ts",
+      "enclosing": "AccountRegistrationService.registerLegacyCompatible",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "QuestConversionLifecycleService.claimMerchantOrder",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "QuestConversionLifecycleService.ingest",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "QuestConversionLifecycleService.ingestInSession",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "QuestConversionLifecycleService.quarantineImmutableTimestamp",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "QuestConversionLifecycleService.recordIgnoredRegression",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/merchant-order-claim.migration.ts",
+      "enclosing": "migrateMerchantOrderClaims",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/quest-outbox-consumer.service.ts",
+      "enclosing": "QuestOutboxConsumerService.markIngestionRetryable",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/quest-reconciliation.service.ts",
+      "enclosing": "QuestReconciliationService.acquireCursorLease",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/quest-reconciliation.service.ts",
+      "enclosing": "QuestReconciliationService.repairOutboxPage",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/quest-task-index.migration.ts",
+      "enclosing": "migrateQuestTaskIndexes",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/quest-task-engine/quest-task-progress.service.ts",
+      "enclosing": "QuestTaskProgressService.applyEffect",
+      "count": 4
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/saved/saved-items.service.ts",
+      "enclosing": "SavedItemsService.save",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/spend/spend-bank-link.service.ts",
+      "enclosing": "SpendBankLinkService.handleCallback",
+      "count": 4
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/spend/spend-import.service.ts",
+      "enclosing": "SpendImportService.persistRows",
+      "count": 4
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/spend/spend.service.ts",
+      "enclosing": "SpendService.addTx",
+      "count": 4
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/spend/spend.service.ts",
+      "enclosing": "SpendService.createCategory",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/spend/spend.service.ts",
+      "enclosing": "SpendService.updateTx",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/sponsor/sponsor-attribution.service.ts",
+      "enclosing": "SponsorAttributionService.observeConversionInner",
+      "count": 3
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "SupportInboxService.getOrCreateMemberThread",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "SupportInboxService.storeInbound",
+      "count": 4
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/tasks/legacy-reward-manifest-resolution.mongo.ts",
+      "enclosing": "MongoLegacyManifestResolutionStore.apply",
+      "count": 4
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/tracking-tap/tracking-tap.service.ts",
+      "enclosing": "TrackingTapService.flushDropCounts",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/user/mycashback-claim.service.ts",
+      "enclosing": "MyCashbackClaimService.requestEmailClaim",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/user/referral-claim-settle.ts",
+      "enclosing": "queueReferralJoinPoints",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/user/referral-member-step.ts",
+      "enclosing": "recordReferralMemberStep",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/user/referral-reconcile.ts",
+      "enclosing": "reconcileReferralAttribution",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/user/referral-visit-conversion.ts",
+      "enclosing": "convertReferralVisitToMember",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/user/referral-visit.ts",
+      "enclosing": "recordReferralVisitStep",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/user/referral-visit.ts",
+      "enclosing": "writeVisitorRecord",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.createFromFirebase",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/user/user.service.ts",
+      "enclosing": "UserService.enqueueReferralPhoneVerifiedRecovery",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/withdraw/cronjob/partner-reread-health.service.ts",
+      "enclosing": "PartnerRereadHealthService.save",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/withdraw/mongo-payout-shadow-histogram.store.ts",
+      "enclosing": "MongoPayoutShadowHistogramStore.record",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/withdraw/payout-record-dual-write.ts",
+      "enclosing": "recordPayoutSource",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/withdraw/payout-record-sync.ts",
+      "enclosing": "syncPayoutRecords",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/withdraw/payout-record.ts",
+      "enclosing": "payoutRecordInsert",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/withdraw/quest-provisional-score-reconciliation.service.ts",
+      "enclosing": "QuestProvisionalScoreReconciliationService.acquireLease",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/withdraw/user-contact-otp.service.ts",
+      "enclosing": "UserContactOtpService.sendOtp",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/withdraw/withdraw.service.ts",
+      "enclosing": "WithdrawService.adminAddRewardConversionForQuest",
+      "count": 2
     }
   ]
 }
