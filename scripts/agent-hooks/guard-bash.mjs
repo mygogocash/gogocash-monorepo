@@ -10,8 +10,7 @@
  * stop all work, and the git hooks and CI still stand behind it.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { checkCommand } from './rules.mjs';
@@ -44,7 +43,14 @@ export function guard(rawInput, { branchOf = currentBranch } = {}) {
   // The branch matters only for a lease push; skip the git call otherwise.
   const needsBranch = /\bpush\b/.test(command) && /force-with-lease|force-if-includes/.test(command);
   const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
-  const result = checkCommand(command, { branch: needsBranch ? branchOf(cwd) : null });
+  let result;
+  try {
+    result = checkCommand(command, { branch: needsBranch ? branchOf(cwd) : null });
+  } catch {
+    // A guard that cannot parse a command lets it through, silently: the git
+    // hooks and CI still stand behind it.
+    return { code: 0, stderr: '' };
+  }
   if (!result) return { code: 0, stderr: '' };
   return {
     code: 2,
@@ -52,8 +58,18 @@ export function guard(rawInput, { branchOf = currentBranch } = {}) {
   };
 }
 
+// Compare real paths: Node resolves import.meta.url through symlinks (on macOS
+// /tmp is one), and a plain comparison would make the guard silently do nothing.
+function realPath(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
 const invokedAsCli =
-  process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] !== undefined && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url));
 
 if (invokedAsCli) {
   let raw = '';

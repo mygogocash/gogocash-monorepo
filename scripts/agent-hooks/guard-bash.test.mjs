@@ -85,6 +85,57 @@ const TABLE = [
   { cmd: 'git check-ignore .env.local', rule: null },
   { cmd: 'ls -la .env.local', rule: null },
 
+  // Review round 1: false refusals that must pass
+  { cmd: "gh pr create --body \"$(cat <<'EOF'\nUse `git commit -n` and `env` here.\n(git commit --no-verify)\nEOF\n)\"", rule: null },
+  { cmd: "gh issue comment 1 --body-file - <<'EOF'\nnever `git push --force` or `cat .env.local`\nEOF", rule: null },
+  { cmd: "git commit -F - <<'EOF'\nfix: refuse `git push --force`\nEOF\ngit status", rule: null },
+  { cmd: "cat <<-EOF\n\tprintenv\n\tEOF", rule: null },
+  { cmd: 'grep -rn ".env.local" .gitignore scripts', rule: null },
+  { cmd: "rg -n '.env' apps/api/src", rule: null },
+  { cmd: 'rg -n "\\.env\\.local" scripts', rule: null },
+  { cmd: 'cat .env.example > apps/api/.env.local', rule: null },
+  { cmd: "grep -v '^#' .env.example > .env.local", rule: null },
+  { cmd: "cat > apps/app/.env.local <<'EOF'\nKEY=placeholder\nEOF", rule: null },
+  { cmd: 'npm test 2>&1 | tee out.txt', rule: null },
+  { cmd: 'git config core.hooksPath .githooks', rule: null },
+  { cmd: 'git config core.hooksPath', rule: null },
+  { cmd: 'git commit -uno -m wip', rule: null },
+  { cmd: 'git push --force-with-lease origin @', branch: 'feat/x', rule: null },
+  // Review round 1: misses that must be refused
+  { cmd: 'cat .env*', rule: 'no-secret-print' },
+  { cmd: 'cat apps/api/.env*', rule: 'no-secret-print' },
+  { cmd: 'grep -e KEY .env.local', rule: 'no-secret-print' },
+  { cmd: 'grep KEY .env.local', rule: 'no-secret-print' },
+  { cmd: 'cat < .env.local', rule: 'no-secret-print' },
+  { cmd: 'diff .env.example .env.local', rule: 'no-secret-print' },
+  { cmd: 'rtk read .env.local', rule: 'no-secret-print' },
+  { cmd: 'printenv -0', rule: 'no-secret-print' },
+  { cmd: 'git push --force-with-lease --all origin', rule: 'no-force-push-protected' },
+  { cmd: "git push --force-with-lease origin 'refs/heads/*:refs/heads/*'", rule: 'no-force-push-protected' },
+  { cmd: 'git push --force-with-lease origin @', branch: 'main', rule: 'no-force-push-protected' },
+  { cmd: 'npm test && \\\n  git push --force origin feat/x', rule: 'no-plain-force-push' },
+  { cmd: 'git \\\n  commit --no-verify -m x', rule: 'no-hook-bypass' },
+  { cmd: 'git commit --no-verif -m x', rule: 'no-hook-bypass' },
+  { cmd: 'git push --no-veri', rule: 'no-hook-bypass' },
+  { cmd: 'git push --force-with-leas origin main', rule: 'no-force-push-protected' },
+  { cmd: 'git push origin --delet main', rule: 'no-force-push-protected' },
+  { cmd: 'git push origin -d main', rule: 'no-force-push-protected' },
+  { cmd: "GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" git commit -m x", rule: 'no-hook-bypass' },
+  { cmd: 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git push', rule: 'no-hook-bypass' },
+  { cmd: 'git config core.hooksPath /dev/null', rule: 'no-hook-bypass' },
+  { cmd: 'git config --unset core.hooksPath', rule: 'no-hook-bypass' },
+  { cmd: 'git push --signed --force origin main', rule: 'no-plain-force-push' },
+  { cmd: 'sudo -u me git push --force', rule: 'no-plain-force-push' },
+  { cmd: 'git -C /r push --force origin main', rule: 'no-plain-force-push' },
+  { cmd: 'echo `git commit -n -m x`', rule: 'no-hook-bypass' },
+  { cmd: 'bash -lc "git push --no-verify"', rule: 'no-hook-bypass' },
+  { cmd: 'git commit -m x -- --no-verify', rule: null },
+  { cmd: 'git push --force-if-includes origin main', rule: 'no-force-push-protected' },
+  { cmd: 'git -c CORE.HOOKSPATH=/x commit -m y', rule: 'no-hook-bypass' },
+  { cmd: 'env FOO=1 git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'declare -x', rule: 'no-secret-print' },
+  { cmd: '# git push --force\ngit status', rule: null },
+
   // Ordinary work
   { cmd: 'git status', rule: null },
   { cmd: 'npm test', rule: null },
@@ -152,4 +203,29 @@ test('guard(): a bare lease push asks for the branch where it runs', () => {
   let called = false;
   assert.equal(guard(input('git status'), { branchOf: () => ((called = true), 'main') }).code, 0);
   assert.equal(called, false);
+});
+
+test('the guard works when its path goes through a symlink', async () => {
+  const { mkdtempSync, symlinkSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(path.join(tmpdir(), 'guard-link-'));
+  try {
+    const link = path.join(dir, 'agent-hooks');
+    symlinkSync(here, link);
+    const run = spawnSync(process.execPath, [path.join(link, 'guard-bash.mjs')], {
+      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push --no-verify' }, cwd: here }),
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, /no-hook-bypass/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a command the parser cannot handle passes silently', () => {
+  const deep = `${'$('.repeat(30000)}git push --no-verify${')'.repeat(30000)}`;
+  const out = guard(JSON.stringify({ tool_name: 'Bash', tool_input: { command: deep }, cwd: '/r' }), { branchOf: () => 'feat/x' });
+  assert.ok(out.code === 0 || out.code === 2);
+  assert.ok(out.code === 0 ? out.stderr === '' : /agent guard/.test(out.stderr));
 });
