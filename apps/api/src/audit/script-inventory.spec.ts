@@ -1,12 +1,23 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   SCRIPT_INVENTORY_JSON_PATH,
   SCRIPT_INVENTORY_MARKDOWN_PATH,
   estimateParts,
+  inventoryDrift,
   renderScriptInventoryMarkdown,
   scanScripts,
-  serializeScriptInventory,
+  stableRows,
+  type ScriptInventory,
 } from './script-inventory';
 
 /**
@@ -23,15 +34,51 @@ import {
 describe('script inventory', () => {
   const inventory = scanScripts();
 
-  it('the committed JSON is what the scan finds today', () => {
-    expect(readFileSync(SCRIPT_INVENTORY_JSON_PATH, 'utf8')).toBe(
-      serializeScriptInventory(inventory),
+  const committed = JSON.parse(
+    readFileSync(SCRIPT_INVENTORY_JSON_PATH, 'utf8'),
+  ) as ScriptInventory;
+
+  // Which scripts are listed, and whether each can write, is decided by the
+  // scripts alone, so it is compared exactly. The callers also depend on
+  // documents and skills, which change in pull requests that never run this
+  // spec: for those the check is the safe direction only.
+  it('the committed list has every script the scan finds, with the same writes mark', () => {
+    expect(stableRows(committed)).toBe(stableRows(inventory));
+  });
+
+  it('no script proposed for retirement, or to ask about, has gained a caller', () => {
+    expect(inventoryDrift(committed, inventory)).toEqual([]);
+  });
+
+  it('reports a new script, a changed mark and an unsafe retirement', () => {
+    const first = inventory.rows.find((row) => row.verdict === 'keep-and-port');
+    const fresh: ScriptInventory = {
+      ...inventory,
+      rows: [
+        ...inventory.rows.map((row) =>
+          row === first ? { ...row, writes: !row.writes } : row,
+        ),
+        { ...first!, file: 'scripts/zz-new-mongo-script.mjs' },
+      ],
+    };
+    const stale: ScriptInventory = {
+      ...inventory,
+      rows: inventory.rows.map((row) =>
+        row === first ? { ...row, verdict: 'retire' as const } : row,
+      ),
+    };
+    expect(inventoryDrift(inventory, fresh)).toEqual([
+      `"writes" changed: ${first!.file}`,
+      'not in the list: scripts/zz-new-mongo-script.mjs',
+    ]);
+    expect(inventoryDrift(stale, inventory)[0]).toMatch(
+      /^listed as retire, but now named by /,
     );
   });
 
-  it('the committed table is built from that JSON', () => {
+  it('the committed table is built from the committed JSON', () => {
     expect(readFileSync(SCRIPT_INVENTORY_MARKDOWN_PATH, 'utf8')).toBe(
-      renderScriptInventoryMarkdown(inventory),
+      renderScriptInventoryMarkdown(committed),
     );
   });
 
@@ -110,6 +157,110 @@ describe('script inventory', () => {
         (r) => r.file === 'apps/api/scripts/count-mixed-object-id-strings.ts',
       ),
     ).toMatchObject({ writes: false });
+  });
+
+  // Cross-review: both reconcile scripts were marked read only. One calls
+  // write methods through a `src/` import; the other writes several steps
+  // into the API, which it boots.
+  it('marks a script that boots the API, or writes through a src/ import, as writing', () => {
+    const row = (name: string) =>
+      inventory.rows.find((r) => r.file === `apps/api/scripts/${name}`);
+    expect(row('reconcile-quest-task-events.ts')).toMatchObject({
+      writes: true,
+    });
+    expect(row('reconcile-involve-pending-cohorts.ts')).toMatchObject({
+      writes: true,
+      writesBecause: ['boots the API'],
+    });
+  });
+
+  describe('forms the scan must follow, on a small repo', () => {
+    let repo: string;
+    const write = (name: string, text: string) => {
+      mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
+      writeFileSync(path.join(repo, name), text);
+    };
+    const listed = () => {
+      execFileSync('git', ['add', '-A'], { cwd: repo });
+      return scanScripts(repo).rows.map((row) => row.file);
+    };
+    beforeEach(() => {
+      repo = mkdtempSync(path.join(os.tmpdir(), 'script-inventory-'));
+      execFileSync('git', ['init', '-q'], { cwd: repo });
+      write(
+        'apps/api/package.json',
+        JSON.stringify({
+          scripts: { 'audit:rows': 'node scripts/connect.ts' },
+        }),
+      );
+      write(
+        'apps/api/scripts/connect.ts',
+        `import mongoose from 'mongoose';\nexport const open = () => mongoose.connect(process.env.MONGO_URI);\n`,
+      );
+      write(
+        'apps/api/src/tool/tool.cli.ts',
+        `import { MongoClient } from 'mongodb';\nexport const run = () => new MongoClient('x');\n`,
+      );
+    });
+    afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+    it('follows a dynamic import and a side-effect import', () => {
+      write(
+        'apps/api/scripts/dynamic.ts',
+        `export const go = async () => (await import('./connect')).open();\n`,
+      );
+      write('apps/api/scripts/side-effect.ts', `import './connect';\n`);
+      expect(listed()).toEqual(
+        expect.arrayContaining([
+          'apps/api/scripts/dynamic.ts',
+          'apps/api/scripts/side-effect.ts',
+        ]),
+      );
+    });
+
+    it('follows the src/ alias into API source', () => {
+      write(
+        'apps/api/scripts/alias.ts',
+        `import { run } from 'src/tool/tool.cli';\nrun();\n`,
+      );
+      expect(listed()).toContain('apps/api/scripts/alias.ts');
+    });
+
+    it('lists a wrapper of any kind that runs a listed script by file or by package script', () => {
+      write(
+        'scripts/by-file.mjs',
+        `import { spawnSync } from 'node:child_process';\nspawnSync('node', ['apps/api/scripts/connect.ts']);\n`,
+      );
+      write(
+        'scripts/by-package-script.sh',
+        `#!/bin/sh\nnpm run audit:rows -w gogocash-api\n`,
+      );
+      write('scripts/unrelated.sh', `#!/bin/sh\nnpm run audit:rows-other\n`);
+      const files = listed();
+      expect(files).toEqual(
+        expect.arrayContaining([
+          'scripts/by-file.mjs',
+          'scripts/by-package-script.sh',
+        ]),
+      );
+      expect(files).not.toContain('scripts/unrelated.sh');
+    });
+
+    it('does not take a glob in a string for the start of a comment', () => {
+      write(
+        'scripts/glob.mjs',
+        `const pattern = 'apps/*/x';\nconst { MongoClient } = require('mongodb');\nnew MongoClient('y'); /* done */\n`,
+      );
+      expect(listed()).toContain('scripts/glob.mjs');
+    });
+
+    it('does not list a script that only names the driver in a comment', () => {
+      write(
+        'scripts/comment.mjs',
+        `// uses mongoose elsewhere\nconsole.log('hi');\n`,
+      );
+      expect(listed()).not.toContain('scripts/comment.mjs');
+    });
   });
 
   it('the counts add up', () => {

@@ -1,16 +1,12 @@
 {
-  "scanned": {
-    "apiScripts": 163,
-    "rootScripts": 179
-  },
   "counts": {
     "rows": 176,
     "apiScripts": 152,
     "rootScripts": 24,
     "keepAndPort": 167,
-    "keepAndPortReadOnly": 51,
-    "keepAndPortWriting": 116,
-    "keepAndPortWritingOnlyThroughImports": 49,
+    "keepAndPortReadOnly": 48,
+    "keepAndPortWriting": 119,
+    "keepAndPortWritingOnlyThroughImports": 52,
     "retire": 6,
     "ask": 3
   },
@@ -18,6 +14,9 @@
     {
       "file": "apps/api/scripts/adjudicate-mycashback-link.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -31,6 +30,9 @@
     {
       "file": "apps/api/scripts/apply-brand-affiliate-linkage.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -41,6 +43,7 @@
     {
       "file": "apps/api/scripts/archive-partner-reread-month.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -52,6 +55,7 @@
     {
       "file": "apps/api/scripts/audit-accesstrade-links-on-other-rows.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -63,6 +67,7 @@
     {
       "file": "apps/api/scripts/audit-brand-affiliate-ownership.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -74,6 +79,9 @@
     {
       "file": "apps/api/scripts/audit-cashback-disallowed-offers.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -85,6 +93,7 @@
     {
       "file": "apps/api/scripts/audit-consent-link-gap.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -97,6 +106,7 @@
     {
       "file": "apps/api/scripts/audit-involve-pending-cohorts.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -107,6 +117,7 @@
     {
       "file": "apps/api/scripts/audit-legacy-mycashback-companions.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -118,6 +129,7 @@
     {
       "file": "apps/api/scripts/audit-legacy-partner-hidden.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -129,6 +141,7 @@
     {
       "file": "apps/api/scripts/audit-max-cap-zero-backpay.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -140,6 +153,7 @@
     {
       "file": "apps/api/scripts/audit-member-rate-over-partner.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -151,6 +165,7 @@
     {
       "file": "apps/api/scripts/audit-negative-max-cap.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -162,6 +177,7 @@
     {
       "file": "apps/api/scripts/audit-notification-campaign-audience.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -173,6 +189,7 @@
     {
       "file": "apps/api/scripts/audit-partner-tracking-links.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -184,6 +201,7 @@
     {
       "file": "apps/api/scripts/audit-payout-identifier-validation.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
@@ -195,6 +213,7 @@
     {
       "file": "apps/api/scripts/audit-payout-validation-shadow.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -205,6 +224,7 @@
     {
       "file": "apps/api/scripts/audit-programme-rules.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -216,6 +236,7 @@
     {
       "file": "apps/api/scripts/audit-purchase-points-owed.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -227,6 +248,7 @@
     {
       "file": "apps/api/scripts/audit-quest-overlay-divergence.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -238,6 +260,7 @@
     {
       "file": "apps/api/scripts/audit-referral-cap-overpayment.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -249,6 +272,7 @@
     {
       "file": "apps/api/scripts/audit-relinked-flagged-programmes.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -260,6 +284,7 @@
     {
       "file": "apps/api/scripts/audit-shop-media.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -271,6 +296,7 @@
     {
       "file": "apps/api/scripts/audit-user-cashback-963.mjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "document",
@@ -282,6 +308,7 @@
     {
       "file": "apps/api/scripts/audit-usermycashbacks-governance.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "document",
@@ -293,6 +320,7 @@
     {
       "file": "apps/api/scripts/audit-wallet-linked-flag.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -304,6 +332,9 @@
     {
       "file": "apps/api/scripts/backfill-accesstrade-cpa-fixed-amounts.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test"
@@ -314,6 +345,9 @@
     {
       "file": "apps/api/scripts/backfill-admin-roles.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -324,6 +358,9 @@
     {
       "file": "apps/api/scripts/backfill-brand-category-enabled.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -334,6 +371,9 @@
     {
       "file": "apps/api/scripts/backfill-brand-countries.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -345,6 +385,9 @@
     {
       "file": "apps/api/scripts/backfill-consent-link-gap.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -356,6 +399,9 @@
     {
       "file": "apps/api/scripts/backfill-conversion-market.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -367,6 +413,9 @@
     {
       "file": "apps/api/scripts/backfill-conversion-order-number-keys.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -378,6 +427,9 @@
     {
       "file": "apps/api/scripts/backfill-conversion-userid.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -390,6 +442,9 @@
     {
       "file": "apps/api/scripts/backfill-gototrack-detection-retention.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -403,6 +458,9 @@
     {
       "file": "apps/api/scripts/backfill-hold-release-receipts.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -413,6 +471,9 @@
     {
       "file": "apps/api/scripts/backfill-legacy-quest-reward-tiers.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -424,6 +485,9 @@
     {
       "file": "apps/api/scripts/backfill-market-availability.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -435,6 +499,9 @@
     {
       "file": "apps/api/scripts/backfill-membership-tier-assignment.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -445,6 +512,9 @@
     {
       "file": "apps/api/scripts/backfill-mycashback-links.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -458,6 +528,9 @@
     {
       "file": "apps/api/scripts/backfill-offer-countries-thailand.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -469,6 +542,9 @@
     {
       "file": "apps/api/scripts/backfill-offer-is-global.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -480,6 +556,9 @@
     {
       "file": "apps/api/scripts/backfill-offer-ops-alerted.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -491,6 +570,9 @@
     {
       "file": "apps/api/scripts/backfill-offer-source.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -502,6 +584,9 @@
     {
       "file": "apps/api/scripts/backfill-partner-hidden-was-live.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -514,6 +599,9 @@
     {
       "file": "apps/api/scripts/backfill-provider-shop.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -524,6 +612,9 @@
     {
       "file": "apps/api/scripts/backfill-purchase-terms-snapshot.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -535,6 +626,9 @@
     {
       "file": "apps/api/scripts/backfill-quest-tasks.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -546,6 +640,9 @@
     {
       "file": "apps/api/scripts/backfill-referral-bonus-eligible.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -557,6 +654,9 @@
     {
       "file": "apps/api/scripts/backfill-referral-codes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -567,6 +667,9 @@
     {
       "file": "apps/api/scripts/backfill-rejection-reason-types.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -577,6 +680,9 @@
     {
       "file": "apps/api/scripts/backfill-transaction-flag-market.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -588,6 +694,7 @@
     {
       "file": "apps/api/scripts/census-legacy-quarantine.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "ask",
@@ -596,6 +703,9 @@
     {
       "file": "apps/api/scripts/check-post-release-partner-syncs.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -607,6 +717,7 @@
     {
       "file": "apps/api/scripts/check-shop-now-page-readiness.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -618,6 +729,9 @@
     {
       "file": "apps/api/scripts/cleanup-blank-unique-contacts.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -629,6 +743,9 @@
     {
       "file": "apps/api/scripts/clear-category-terms-copies.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -640,6 +757,9 @@
     {
       "file": "apps/api/scripts/configure-manual-offer-provider.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -650,6 +770,9 @@
     {
       "file": "apps/api/scripts/configure-quest-provisional-scoring.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -660,6 +783,10 @@
     {
       "file": "apps/api/scripts/count-account-closure-payouts.ts",
       "writes": true,
+      "writesBecause": [
+        "write method",
+        "boots the API"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -671,6 +798,7 @@
     {
       "file": "apps/api/scripts/count-impact-refresh-admin-rows.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -683,6 +811,7 @@
     {
       "file": "apps/api/scripts/count-mixed-object-id-collections.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -694,6 +823,7 @@
     {
       "file": "apps/api/scripts/count-mixed-object-id-strings.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -704,6 +834,7 @@
     {
       "file": "apps/api/scripts/count-sign-in-field-non-strings.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -714,8 +845,12 @@
     },
     {
       "file": "apps/api/scripts/generate-legacy-reward-evidence.ts",
-      "writes": false,
-      "writesOnlyThroughImports": false,
+      "writes": true,
+      "writesBecause": [
+        "write method",
+        "boots the API"
+      ],
+      "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
         "package script"
@@ -726,6 +861,9 @@
     {
       "file": "apps/api/scripts/ingest-impact-active-offers.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -737,6 +875,7 @@
     {
       "file": "apps/api/scripts/inventory-stored-media.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -747,6 +886,10 @@
     {
       "file": "apps/api/scripts/map-gototrack-merchants.ts",
       "writes": true,
+      "writesBecause": [
+        "write method",
+        "boots the API"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -759,6 +902,7 @@
     {
       "file": "apps/api/scripts/match-unattributed-clicks.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -770,6 +914,9 @@
     {
       "file": "apps/api/scripts/merchant-domain-authority-backfill.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -781,6 +928,9 @@
     {
       "file": "apps/api/scripts/migrate-admin-notification-read-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -792,6 +942,9 @@
     {
       "file": "apps/api/scripts/migrate-auth-provider-availability-market-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -803,6 +956,9 @@
     {
       "file": "apps/api/scripts/migrate-brand-affiliate-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -814,6 +970,9 @@
     {
       "file": "apps/api/scripts/migrate-brands.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -825,6 +984,9 @@
     {
       "file": "apps/api/scripts/migrate-conversion-aff-sub1-status-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -837,6 +999,9 @@
     {
       "file": "apps/api/scripts/migrate-conversion-order-number-keys-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -848,6 +1013,9 @@
     {
       "file": "apps/api/scripts/migrate-conversion-paid-status.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "another script",
@@ -859,6 +1027,9 @@
     {
       "file": "apps/api/scripts/migrate-conversion-provider-identity.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -870,6 +1041,9 @@
     {
       "file": "apps/api/scripts/migrate-conversion-user-status-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -882,6 +1056,9 @@
     {
       "file": "apps/api/scripts/migrate-country.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -893,6 +1070,9 @@
     {
       "file": "apps/api/scripts/migrate-dashboard-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -904,6 +1084,9 @@
     {
       "file": "apps/api/scripts/migrate-deeplink-owner-offer-merchant-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -915,6 +1098,9 @@
     {
       "file": "apps/api/scripts/migrate-email-count-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -926,6 +1112,9 @@
     {
       "file": "apps/api/scripts/migrate-gogopass-billing-ledger.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -936,6 +1125,9 @@
     {
       "file": "apps/api/scripts/migrate-gogopass-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -946,6 +1138,9 @@
     {
       "file": "apps/api/scripts/migrate-gototrack-screenshot-job-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -957,6 +1152,10 @@
     {
       "file": "apps/api/scripts/migrate-gototrack-shopee-offer.ts",
       "writes": true,
+      "writesBecause": [
+        "write method",
+        "boots the API"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -969,6 +1168,10 @@
     {
       "file": "apps/api/scripts/migrate-gototrack-trip-offer.ts",
       "writes": true,
+      "writesBecause": [
+        "write method",
+        "boots the API"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -980,6 +1183,9 @@
     {
       "file": "apps/api/scripts/migrate-landing-rail-market-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -990,6 +1196,9 @@
     {
       "file": "apps/api/scripts/migrate-legal-document-singleton-market-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test"
@@ -1000,6 +1209,9 @@
     {
       "file": "apps/api/scripts/migrate-merchant-order-claims.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -1010,6 +1222,9 @@
     {
       "file": "apps/api/scripts/migrate-missing-orders-unsent-to-new.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -1020,6 +1235,9 @@
     {
       "file": "apps/api/scripts/migrate-missing-orders.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [],
       "verdict": "retire",
@@ -1028,6 +1246,9 @@
     {
       "file": "apps/api/scripts/migrate-money-collection-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1040,6 +1261,9 @@
     {
       "file": "apps/api/scripts/migrate-mycashback-buyer-id-hash.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1053,6 +1277,9 @@
     {
       "file": "apps/api/scripts/migrate-mycashback-link-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1065,6 +1292,9 @@
     {
       "file": "apps/api/scripts/migrate-notification-skip-count-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1076,6 +1306,9 @@
     {
       "file": "apps/api/scripts/migrate-partner-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -1086,6 +1319,9 @@
     {
       "file": "apps/api/scripts/migrate-partner-order-notice-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1097,6 +1333,9 @@
     {
       "file": "apps/api/scripts/migrate-programme-rules-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -1107,6 +1346,9 @@
     {
       "file": "apps/api/scripts/migrate-push-device-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "document",
@@ -1118,6 +1360,9 @@
     {
       "file": "apps/api/scripts/migrate-quest-score-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1128,6 +1373,9 @@
     {
       "file": "apps/api/scripts/migrate-referral-visit-converted-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1139,6 +1387,9 @@
     {
       "file": "apps/api/scripts/migrate-referred-by-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1150,6 +1401,9 @@
     {
       "file": "apps/api/scripts/migrate-rejection-reason-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -1160,6 +1414,9 @@
     {
       "file": "apps/api/scripts/migrate-retired-password-uids-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1172,6 +1429,9 @@
     {
       "file": "apps/api/scripts/migrate-reward-conversion-idempotency-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1183,6 +1443,9 @@
     {
       "file": "apps/api/scripts/migrate-shop-link-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1194,6 +1457,9 @@
     {
       "file": "apps/api/scripts/migrate-sponsor-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -1204,6 +1470,9 @@
     {
       "file": "apps/api/scripts/migrate-stored-media-gcs-to-r2.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1216,6 +1485,9 @@
     {
       "file": "apps/api/scripts/migrate-support-thread-last-message-at.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test"
@@ -1226,6 +1498,9 @@
     {
       "file": "apps/api/scripts/migrate-telegram-id-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1237,6 +1512,9 @@
     {
       "file": "apps/api/scripts/migrate-tracking-tap-indexes.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1248,6 +1526,9 @@
     {
       "file": "apps/api/scripts/migrate-user-identity-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "package script"
@@ -1258,6 +1539,9 @@
     {
       "file": "apps/api/scripts/migrate-withdraw-method-account-digits.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test"
@@ -1268,6 +1552,9 @@
     {
       "file": "apps/api/scripts/migrate-withdraw-method-index.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1279,6 +1566,9 @@
     {
       "file": "apps/api/scripts/minimise-usermycashbacks.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1291,6 +1581,10 @@
     {
       "file": "apps/api/scripts/operate-quest-conversion-score.ts",
       "writes": true,
+      "writesBecause": [
+        "write method",
+        "boots the API"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1302,6 +1596,9 @@
     {
       "file": "apps/api/scripts/policy-category-integrity-migration.cjs",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1315,6 +1612,9 @@
     {
       "file": "apps/api/scripts/purge-identity-document-fields.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1326,6 +1626,7 @@
     {
       "file": "apps/api/scripts/read-only-audit-cli.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1336,8 +1637,11 @@
     },
     {
       "file": "apps/api/scripts/reconcile-involve-pending-cohorts.ts",
-      "writes": false,
-      "writesOnlyThroughImports": false,
+      "writes": true,
+      "writesBecause": [
+        "boots the API"
+      ],
+      "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
         "package script"
@@ -1348,6 +1652,9 @@
     {
       "file": "apps/api/scripts/reconcile-legacy-mycashback-companions.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1358,6 +1665,9 @@
     {
       "file": "apps/api/scripts/reconcile-legacy-quest-rewards.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1370,8 +1680,12 @@
     },
     {
       "file": "apps/api/scripts/reconcile-quest-task-events.ts",
-      "writes": false,
-      "writesOnlyThroughImports": false,
+      "writes": true,
+      "writesBecause": [
+        "write method",
+        "boots the API"
+      ],
+      "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
         "document",
@@ -1383,6 +1697,9 @@
     {
       "file": "apps/api/scripts/reconcile-referral-attribution.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1393,6 +1710,9 @@
     {
       "file": "apps/api/scripts/repair-merchant-order-quarantine.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1403,6 +1723,9 @@
     {
       "file": "apps/api/scripts/repair-poisoned-affiliate-adoptions.cjs",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1414,6 +1737,9 @@
     {
       "file": "apps/api/scripts/requeue-quest-score-conversions.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1426,6 +1752,9 @@
     {
       "file": "apps/api/scripts/resolve-legacy-reward-manifests.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1438,6 +1767,9 @@
     {
       "file": "apps/api/scripts/resolve-mycashback-link-gaps.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
@@ -1450,6 +1782,7 @@
     {
       "file": "apps/api/scripts/review-quarantined-attribution.ts",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1461,6 +1794,9 @@
     {
       "file": "apps/api/scripts/seed-app-review-demo.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "retire",
@@ -1469,6 +1805,9 @@
     {
       "file": "apps/api/scripts/seed-e2e-fixtures.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1479,6 +1818,9 @@
     {
       "file": "apps/api/scripts/seed-e2e.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1490,6 +1832,9 @@
     {
       "file": "apps/api/scripts/seed-gototrack-merchants.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1503,6 +1848,9 @@
     {
       "file": "apps/api/scripts/seed-landing-rails.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1513,6 +1861,9 @@
     {
       "file": "apps/api/scripts/seed-legal-documents.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1525,6 +1876,9 @@
     {
       "file": "apps/api/scripts/seed-local-admin.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1535,6 +1889,9 @@
     {
       "file": "apps/api/scripts/seed-local-customer.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
@@ -1546,6 +1903,9 @@
     {
       "file": "apps/api/scripts/seed-market-availability.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1557,6 +1917,9 @@
     {
       "file": "apps/api/scripts/seed-missing-orders.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [],
       "verdict": "retire",
@@ -1565,6 +1928,9 @@
     {
       "file": "apps/api/scripts/seed-mock-profile.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1575,6 +1941,9 @@
     {
       "file": "apps/api/scripts/seed-qa-admin-matrix.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1585,6 +1954,9 @@
     {
       "file": "apps/api/scripts/seed-quest-history.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1595,6 +1967,9 @@
     {
       "file": "apps/api/scripts/seed-quest-tasks-from-offers.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script"
@@ -1605,6 +1980,9 @@
     {
       "file": "apps/api/scripts/seed-staging-feerate.cjs",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "retire",
@@ -1613,6 +1991,9 @@
     {
       "file": "apps/api/scripts/seed-staging-feerate.mjs",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "retire",
@@ -1621,6 +2002,9 @@
     {
       "file": "apps/api/scripts/seed-staging-feerate.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "retire",
@@ -1629,6 +2013,9 @@
     {
       "file": "apps/api/scripts/seed-top-brands.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
@@ -1640,6 +2027,9 @@
     {
       "file": "apps/api/scripts/support-retention-sweep.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1651,6 +2041,9 @@
     {
       "file": "apps/api/scripts/sync-payout-records.ts",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
@@ -1663,6 +2056,7 @@
     {
       "file": "scripts/backup/Dockerfile",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1681,6 +2075,9 @@
     {
       "file": "scripts/backup/local-restore-proof.sh",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
@@ -1692,6 +2089,7 @@
     {
       "file": "scripts/backup/mongo-r2-backup.sh",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "Dockerfile",
@@ -1704,6 +2102,7 @@
     {
       "file": "scripts/backup/mongo-r2-backup.test.mjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "keep-and-port",
@@ -1712,6 +2111,7 @@
     {
       "file": "scripts/e2e-init-mongo-rs.sh",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "knowledge page",
@@ -1723,6 +2123,7 @@
     {
       "file": "scripts/e2e-run-tests.sh",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
@@ -1737,6 +2138,7 @@
     {
       "file": "scripts/e2e-stack.sh",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
@@ -1749,6 +2151,9 @@
     {
       "file": "scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1761,6 +2166,7 @@
     {
       "file": "scripts/figma-brand-logos/sync-offer-media-from-manifest.test.mjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "keep-and-port",
@@ -1769,6 +2175,7 @@
     {
       "file": "scripts/involve-partner-row-contamination-audit.cjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test"
@@ -1779,6 +2186,7 @@
     {
       "file": "scripts/involve-partner-row-contamination-audit.test.mjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "keep-and-port",
@@ -1787,6 +2195,7 @@
     {
       "file": "scripts/mongo-compare.mjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "ask",
@@ -1795,6 +2204,7 @@
     {
       "file": "scripts/mongo-compare.test.mjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "ask",
@@ -1803,6 +2213,7 @@
     {
       "file": "scripts/mongo-test-replset.mjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "package script",
@@ -1814,6 +2225,7 @@
     {
       "file": "scripts/mongo-test-replset.test.mjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "keep-and-port",
@@ -1822,6 +2234,7 @@
     {
       "file": "scripts/ops/tiktok-shop-1525-audit.mjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
@@ -1833,6 +2246,7 @@
     {
       "file": "scripts/ops/tiktok-shop-1525-remediate.mjs",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
@@ -1844,6 +2258,9 @@
     {
       "file": "scripts/policy-category-integrity-qa.sh",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1856,6 +2273,9 @@
     {
       "file": "scripts/reconcile-affiliate-mint-reservations.cjs",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1868,6 +2288,9 @@
     {
       "file": "scripts/selective-sync-beta-db.sh",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "another script"
@@ -1878,6 +2301,9 @@
     {
       "file": "scripts/staging-coupon-qa-mongo.cjs",
       "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1889,6 +2315,7 @@
     {
       "file": "scripts/staging-coupon-qa.sh",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1901,6 +2328,7 @@
     {
       "file": "scripts/staging-money-contract-qa.sh",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
@@ -1912,6 +2340,7 @@
     {
       "file": "scripts/staging-policy-lifecycle-qa.sh",
       "writes": false,
+      "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",

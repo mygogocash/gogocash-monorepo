@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 
 /**
@@ -33,13 +34,52 @@ import path from 'node:path';
 const API_ROOT = path.resolve(__dirname, '../..');
 const REPO_ROOT = path.resolve(API_ROOT, '../..');
 
+/** The slice of the TypeScript 6 API this scan uses, to read imports. */
+type TsNode = { kind: number; getText(): string; [key: string]: unknown };
+type TsApi = {
+  SyntaxKind: Record<string, number>;
+  ScriptTarget: { Latest: number };
+  createSourceFile(
+    fileName: string,
+    text: string,
+    target: number,
+    setParentNodes: boolean,
+  ): TsNode;
+  forEachChild(node: TsNode, visit: (child: TsNode) => void): void;
+};
+
+let typescript: TsApi | undefined;
+/**
+ * `apps/api` resolves TypeScript 7, which has no JS API. The repo root keeps
+ * TypeScript 6 for tools, so the parser is loaded from there.
+ */
+function loadTypeScript(): TsApi {
+  if (typescript) return typescript;
+  const ts = createRequire(path.join(REPO_ROOT, 'package.json'))(
+    'typescript',
+  ) as Partial<TsApi>;
+  if (typeof ts.createSourceFile !== 'function') {
+    throw new Error(
+      'script-inventory needs the TypeScript 6 JS API at the repo root: the `typescript` alias that scripts/dependency-hygiene.test.mjs pins',
+    );
+  }
+  typescript = ts as TsApi;
+  return typescript;
+}
+
 export type ScriptVerdict = 'keep-and-port' | 'retire' | 'ask';
 
 export type ScriptRow = {
   /** Path from the repo root. */
   file: string;
-  /** True when the script, or code it imports, calls a database write method. */
+  /**
+   * True when the script can write to the database: it or code it imports
+   * calls a write method, or it boots the API (and can then call any
+   * service).
+   */
   writes: boolean;
+  /** Why `writes` is true: `write method`, `boots the API`. */
+  writesBecause: string[];
   /**
    * True when the write method is only in code the script imports. Such a
    * script may still only read: a count tool that imports a whole service.
@@ -52,7 +92,6 @@ export type ScriptRow = {
 };
 
 export type ScriptInventory = {
-  scanned: { apiScripts: number; rootScripts: number };
   counts: {
     rows: number;
     apiScripts: number;
@@ -99,12 +138,45 @@ const WRITES =
 /** Names that mark a one-off: it ran once, or was written to run once. */
 const ONE_OFF_NAME = /^(migrate|backfill|seed|repair|fix|resolve)[-_.]/;
 
-/** The source with its comments blanked, so a word in a comment is not code. */
-function withoutComments(source: string): string {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
-    .replace(/^\s*#[^\n]*/gm, '');
+/**
+ * The source with its comments blanked, so a word in a comment is not code.
+ * Strings are respected: `'apps/*\/x'` is a glob, not the start of a comment.
+ * `hash` also blanks `#` comments, for shell and Python.
+ */
+function withoutComments(source: string, hash: boolean): string {
+  let out = '';
+  let quote = '';
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i];
+    const next = source[i + 1];
+    if (quote) {
+      out += char;
+      if (char === '\\') {
+        out += next ?? '';
+        i += 1;
+      } else if (char === quote) {
+        quote = '';
+      }
+      continue;
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
+      out += char;
+    } else if (!hash && char === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      i = end < 0 ? source.length : end + 1;
+      out += ' ';
+    } else if (
+      (!hash && char === '/' && next === '/' && source[i - 1] !== ':') ||
+      (hash && char === '#' && (i === 0 || /\s/.test(source[i - 1])))
+    ) {
+      const end = source.indexOf('\n', i);
+      i = end < 0 ? source.length : end - 1;
+    } else {
+      out += char;
+    }
+  }
+  return out;
 }
 
 /**
@@ -218,9 +290,22 @@ function describeCallers(file: string, sources: CallerSource[]): string[] {
 const isOwnFile = (file: string) =>
   OWN_FILE_PREFIXES.some((p) => file.startsWith(p));
 
+const codeCache = new Map<string, string>();
 function readCode(repoRoot: string, file: string): string {
+  const key = `${repoRoot}\0${file}`;
+  const known = codeCache.get(key);
+  if (known !== undefined) return known;
+  const code = readCodeUncached(repoRoot, file);
+  codeCache.set(key, code);
+  return code;
+}
+
+function readCodeUncached(repoRoot: string, file: string): string {
   try {
-    return withoutComments(readFileSync(path.join(repoRoot, file), 'utf8'));
+    return withoutComments(
+      readFileSync(path.join(repoRoot, file), 'utf8'),
+      /\.(sh|py)$|(^|\/)Dockerfile$/.test(file),
+    );
   } catch {
     // Tracked but not on disk (a sparse checkout, a file deleted locally).
     return '';
@@ -228,10 +313,67 @@ function readCode(repoRoot: string, file: string): string {
 }
 
 /**
+ * The modules a file loads, read from its syntax tree: `import ... from`,
+ * a side-effect `import 'x'`, `export ... from`, `require('x')`,
+ * `import('x')` and `import x = require('x')`.
+ */
+function importTargets(file: string, code: string): string[] {
+  if (!/\.(ts|mjs|cjs|js)$/.test(file)) return [];
+  const ts = loadTypeScript();
+  const k = ts.SyntaxKind;
+  const isNode = (value: unknown): value is TsNode =>
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as TsNode).kind === 'number';
+  const literal = (value: unknown): string =>
+    isNode(value) &&
+    (value.kind === k.StringLiteral ||
+      value.kind === k.NoSubstitutionTemplateLiteral) &&
+    typeof value.text === 'string'
+      ? value.text
+      : '';
+  const found: string[] = [];
+  const visit = (node: TsNode) => {
+    if (
+      node.kind === k.ImportDeclaration ||
+      node.kind === k.ExportDeclaration
+    ) {
+      found.push(literal(node.moduleSpecifier));
+    } else if (node.kind === k.ExternalModuleReference) {
+      found.push(literal(node.expression));
+    } else if (node.kind === k.CallExpression && isNode(node.expression)) {
+      const callee = node.expression;
+      const loads =
+        callee.kind === k.ImportKeyword ||
+        (callee.kind === k.Identifier && callee.text === 'require');
+      const args = Array.isArray(node.arguments) ? node.arguments : [];
+      if (loads) found.push(literal(args[0]));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(file, code, ts.ScriptTarget.Latest, false));
+  return found.filter(Boolean);
+}
+
+/** Where a module specifier points, as a path from the repo root, or ''. */
+function resolveTarget(file: string, target: string): string {
+  if (target.startsWith('.')) {
+    return path.posix.normalize(
+      path.posix.join(path.posix.dirname(file), target),
+    );
+  }
+  // The API's path alias: `src/x` is `apps/api/src/x`.
+  if (target.startsWith('src/') && file.startsWith('apps/api/')) {
+    return `apps/api/${target}`;
+  }
+  return '';
+}
+
+/**
  * The code a script runs, as far as its own folder shows: the file itself,
- * the scripts it imports by a relative path (and theirs, to any depth), and
- * one step into the API source. The count tools import a shared helper script
- * that holds the connection, so one step is not enough between scripts.
+ * the scripts it loads (and theirs, to any depth), and one step into the API
+ * source. The count tools import a shared helper script that holds the
+ * connection, so one step is not enough between scripts.
  */
 function reachableCode(
   repoRoot: string,
@@ -244,14 +386,9 @@ function reachableCode(
   const reached = [code];
   // Past the script folders, read the file but follow it no further.
   if (!SCRIPT_DIRS.some((dir) => file.startsWith(`${dir}/`))) return reached;
-  const targets = [
-    ...code.matchAll(/from\s+['"](\.\.?\/[^'"]+)['"]/g),
-    ...code.matchAll(/require\(\s*['"](\.\.?\/[^'"]+)['"]\s*\)/g),
-  ].map((m) => m[1]);
-  for (const target of targets) {
-    const base = path.posix.normalize(
-      path.posix.join(path.posix.dirname(file), target),
-    );
+  for (const target of importTargets(file, code)) {
+    const base = resolveTarget(file, target);
+    if (!base) continue;
     for (const ext of ['', '.ts', '.mjs', '.cjs', '.js', '/index.ts']) {
       const candidate = `${base}${ext}`;
       if (!/\.(ts|mjs|cjs|js)$/.test(candidate)) continue;
@@ -259,6 +396,36 @@ function reachableCode(
     }
   }
   return reached.filter(Boolean);
+}
+
+/**
+ * The package scripts that run a file: `"audit:x": "node scripts/x.ts"` gives
+ * `audit:x` for `x.ts`. A wrapper that runs `npm run audit:x` reaches `x.ts`.
+ */
+function packageScriptsFor(repoRoot: string): Map<string, string[]> {
+  const byFileName = new Map<string, string[]>();
+  for (const manifest of ['package.json', 'apps/api/package.json']) {
+    let scripts: Record<string, string> = {};
+    try {
+      scripts =
+        (
+          JSON.parse(readFileSync(path.join(repoRoot, manifest), 'utf8')) as {
+            scripts?: Record<string, string>;
+          }
+        ).scripts ?? {};
+    } catch {
+      continue;
+    }
+    for (const [name, command] of Object.entries(scripts)) {
+      for (const match of command.matchAll(
+        /[\w./-]+\.(?:ts|mjs|cjs|js|sh|py)\b/g,
+      )) {
+        const fileName = path.posix.basename(match[0]);
+        byFileName.set(fileName, [...(byFileName.get(fileName) ?? []), name]);
+      }
+    }
+  }
+  return byFileName;
 }
 
 /** Scan the script folders and build the list. */
@@ -278,17 +445,36 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
       (code) => NAMES_MONGO.test(code) || BOOTS_API.test(code),
     );
   const direct = new Set(all.filter(usesMongo));
-  // A shell or Python script that runs a listed script reaches it too.
-  const mongo = all.filter((file) => {
-    if (direct.has(file)) return true;
-    if (!/\.(sh|py)$/.test(file)) return false;
-    const own = reached.get(file)?.[0] ?? '';
-    return [...direct].some((other) =>
+  // A script of any kind that runs a listed script reaches the database too:
+  // by its file name, or by the package script that runs it. Repeated, so a
+  // wrapper of a wrapper is found.
+  const packageScripts = packageScriptsFor(repoRoot);
+  const runs = (own: string, other: string): boolean => {
+    const fileName = path.basename(other);
+    if (
+      new RegExp(`(?<![\\w.-])${escapeRegExp(fileName)}(?![\\w-])`).test(own)
+    ) {
+      return true;
+    }
+    return (packageScripts.get(fileName) ?? []).some((name) =>
       new RegExp(
-        `(?<![\\w.-])${escapeRegExp(path.basename(other))}(?![\\w-])`,
+        `npm(?:\\s+run)?(?:\\s+-\\S+)*\\s+${escapeRegExp(name)}(?![\\w:-])`,
       ).test(own),
     );
-  });
+  };
+  const listed = new Set(direct);
+  for (let added = true; added;) {
+    added = false;
+    for (const file of all) {
+      if (listed.has(file)) continue;
+      const own = reached.get(file)?.[0] ?? '';
+      if ([...listed].some((other) => other !== file && runs(own, other))) {
+        listed.add(file);
+        added = true;
+      }
+    }
+  }
+  const mongo = all.filter((file) => listed.has(file));
 
   const rows = new Map<string, ScriptRow>();
   for (const file of mongo.filter((f) => !TEST_FILE.test(f))) {
@@ -306,12 +492,17 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
       verdict = 'ask';
       reason = 'Nothing in the repo names it, and its name does not say.';
     }
+    const code = reached.get(file) ?? [];
+    const writesBecause = [
+      code.some((text) => WRITES.test(text)) ? 'write method' : '',
+      code.some((text) => BOOTS_API.test(text)) ? 'boots the API' : '',
+    ].filter(Boolean);
     rows.set(file, {
       file,
-      writes: (reached.get(file) ?? []).some((code) => WRITES.test(code)),
+      writes: writesBecause.length > 0,
+      writesBecause,
       writesOnlyThroughImports:
-        !WRITES.test(reached.get(file)?.[0] ?? '') &&
-        (reached.get(file) ?? []).some((code) => WRITES.test(code)),
+        !WRITES.test(code[0] ?? '') && writesBecause.length > 0,
       callers,
       verdict,
       reason,
@@ -324,6 +515,7 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
     rows.set(file, {
       file,
       writes: false,
+      writesBecause: [],
       writesOnlyThroughImports: false,
       callers: [],
       verdict: subject.verdict,
@@ -334,7 +526,6 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
   const list = [...rows.values()].sort((a, b) => (a.file < b.file ? -1 : 1));
   const kept = list.filter((r) => r.verdict === 'keep-and-port');
   return {
-    scanned: { apiScripts: perDir[0].length, rootScripts: perDir[1].length },
     counts: {
       rows: list.length,
       apiScripts: list.filter((r) => r.file.startsWith('apps/api/scripts/'))
@@ -372,7 +563,7 @@ export function estimateParts(counts: ScriptInventory['counts']): {
 export function renderScriptInventoryMarkdown(
   inventory: ScriptInventory,
 ): string {
-  const { counts, scanned, rows } = inventory;
+  const { counts, rows } = inventory;
   const estimate = estimateParts(counts);
   return [
     '# Scripts that talk to MongoDB',
@@ -389,8 +580,6 @@ export function renderScriptInventoryMarkdown(
     '',
     '| What | Count |',
     '| --- | --- |',
-    `| Code files scanned in \`apps/api/scripts\` | ${scanned.apiScripts} |`,
-    `| Code files scanned in \`scripts\` | ${scanned.rootScripts} |`,
     `| Files that name MongoDB | ${counts.rows} (${counts.apiScripts} in \`apps/api/scripts\`, ${counts.rootScripts} in \`scripts\`) |`,
     `| Keep and port | ${counts.keepAndPort} (${counts.keepAndPortReadOnly} read only, ${counts.keepAndPortWriting} that write) |`,
     `| Retire (proposed) | ${counts.retire} |`,
@@ -412,15 +601,22 @@ export function renderScriptInventoryMarkdown(
     '  (`migrate-`, `backfill-`, `seed-`, `repair-`, `fix-`, `resolve-`).',
     '- **Ask:** nothing names it, and its name does not say.',
     '- A test follows the script it tests.',
-    '- "Writes" means the script, or code it imports, calls a database write',
-    `  method. For ${counts.keepAndPortWritingOnlyThroughImports} of the ${counts.keepAndPortWriting} kept scripts that write, the write method is only in`,
-    '  imported code. Some of those only read: a count tool that imports a whole',
-    '  service is marked. So the number that write is an upper bound, and so is',
-    '  the high end of the estimate.',
+    '- "Writes" means the script can change the database. It is marked for',
+    '  either of two reasons: it, or code it imports, calls a database write',
+    '  method; or it boots the API, and can then call any service, however',
+    '  deep the write is. The mark errs towards "writes": a count tool that',
+    '  imports a whole service is marked. A script marked "no" has neither',
+    '  reason as far as the scan reads, which is the script, the',
+    '  scripts it loads, and one step into the API source. So "no" is the',
+    `  scan's reading, not a proof. For ${counts.keepAndPortWritingOnlyThroughImports} of the ${counts.keepAndPortWriting} kept scripts that write, the`,
+    '  reason is only in imported code or in booting the API.',
     '- A script is listed when its code, comments left out, uses the driver or',
-    '  its tools or boots the API. Code it imports counts: other scripts to any',
-    '  depth, and one step into the API source. A shell or Python script is',
-    '  listed when it runs a listed script. Only files that git tracks are read.',
+    '  its tools or boots the API. Code it loads counts, read from the syntax',
+    '  tree: `import`, a side-effect import, `export ... from`, `require` and',
+    '  `import()`, by a relative path or the API alias `src/`; other scripts to',
+    '  any depth, and one step into the API source. A script of any kind is also',
+    '  listed when it runs a listed script, by its file name or by the package',
+    '  script that runs it. Only files that git tracks are read.',
     '',
     '## Scripts',
     '',
@@ -428,7 +624,7 @@ export function renderScriptInventoryMarkdown(
     '| --- | --- | --- | --- |',
     ...rows.map(
       (r) =>
-        `| \`${r.file}\` | ${r.verdict} | ${r.writes ? 'yes' : 'no'} | ${r.reason} |`,
+        `| \`${r.file}\` | ${r.verdict} | ${r.writes ? `yes (${r.writesBecause.join(', ')})` : 'no'} | ${r.reason} |`,
     ),
     '',
   ].join('\n');
@@ -442,6 +638,55 @@ export const SCRIPT_INVENTORY_MARKDOWN_PATH = path.join(
   REPO_ROOT,
   'docs/migration/script-inventory.md',
 );
+
+/**
+ * The part of the list that only the scripts themselves decide: which files
+ * are listed, and whether each can write. The callers, and so the verdict and
+ * its reason, also depend on documents and skills, which change in pull
+ * requests that never run this spec. Comparing only this part keeps a
+ * document edit from turning the API tests red.
+ */
+export function stableRows(inventory: Pick<ScriptInventory, 'rows'>): string {
+  return JSON.stringify(
+    inventory.rows.map(({ file, writes }) => ({ file, writes })),
+    null,
+    2,
+  );
+}
+
+/**
+ * What is wrong with a committed list against a fresh scan, in words, or an
+ * empty list. A committed proposal to retire a script, or to ask, is unsafe
+ * the moment something in the repo names that script.
+ */
+export function inventoryDrift(
+  committed: ScriptInventory,
+  fresh: ScriptInventory,
+): string[] {
+  const problems: string[] = [];
+  if (stableRows(committed) !== stableRows(fresh)) {
+    const was = new Map(committed.rows.map((row) => [row.file, row.writes]));
+    const now = new Map(fresh.rows.map((row) => [row.file, row.writes]));
+    for (const [file, writes] of now) {
+      if (!was.has(file)) problems.push(`not in the list: ${file}`);
+      else if (was.get(file) !== writes) {
+        problems.push(`"writes" changed: ${file}`);
+      }
+    }
+    for (const file of was.keys()) {
+      if (!now.has(file)) problems.push(`no longer a database script: ${file}`);
+    }
+  }
+  const named = new Map(fresh.rows.map((row) => [row.file, row.callers]));
+  for (const row of committed.rows) {
+    if (row.verdict !== 'keep-and-port' && (named.get(row.file) ?? []).length) {
+      problems.push(
+        `listed as ${row.verdict}, but now named by ${named.get(row.file)?.join(', ')}: ${row.file}`,
+      );
+    }
+  }
+  return problems;
+}
 
 export function serializeScriptInventory(inventory: ScriptInventory): string {
   return `${JSON.stringify(inventory, null, 2)}\n`;
