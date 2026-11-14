@@ -1,7 +1,7 @@
 {
   "definitions": {
     "aggregation": "A call whose callee ends in `.aggregate`. `stages` lists the first `$` key of each element when the pipeline is an array written in the call.",
-    "raw-driver": "A call to `.collection(...)`, or a call to a method on `<something>.collection` (a model's own driver collection). Reading `.collection.name` is not a call and is not counted. A row is one place the code takes hold of a collection or calls it, not one operation: a collection kept in a variable and used several times is one row. A model's collection that is kept in a variable or handed to a helper (`someModel.collection` used as a value) is one row with `via: collection kept`.",
+    "raw-driver": "A call to `.collection(...)`, or a call to a method on `<something>.collection` (a model's own driver collection). Reading `.collection.name` is not a call and is not counted. A row is one place the code takes hold of a collection or calls it, not one operation: a collection kept in a variable and used several times is one row. A model's collection that is kept in a variable or handed to a helper (`someModel.collection` used as a value) is one row with `via: collection kept`; that match is by name (a name ending in `Model`, a member of `models`, or a direct member of `this`), so a model held in a local variable with another name is not found.",
     "expiry-index": "An object property named `expireAfterSeconds` with a value. Type declarations and comparisons are not counted. A time of 0 means the indexed field holds the moment of deletion.",
     "pattern-match": "An object key `$regex` or `$regexMatch`. A `RegExp` object passed as a query value is not found by this scan.",
     "collation": "A call to `.collation(` or an object key `collation` with a value.",
@@ -9,7 +9,7 @@
     "populate": "A call whose callee ends in `.populate`.",
     "increment": "An object key `$inc`.",
     "find-and-update": "A call to `findOneAndUpdate`, `findByIdAndUpdate`, `findOneAndDelete`, `findByIdAndDelete` or `findOneAndReplace`. One statement with an `$inc` inside is counted here and under `increment`.",
-    "upsert": "An object key `$setOnInsert`, or `upsert: true`.",
+    "upsert": "An object key `$setOnInsert`, or `upsert: true`. One statement often holds both and is then counted twice; an upsert inside a bulk write is counted here too.",
     "bulk-write": "A call whose callee ends in `.bulkWrite`.",
     "distinct": "A call whose callee ends in `.distinct`.",
     "array-match": "An object key `$elemMatch` or `arrayFilters`.",
@@ -20,7 +20,7 @@
     "aggregation with $lookup": 24,
     "aggregation with $facet": 8,
     "aggregation built outside the call": 26,
-    "raw-driver": 231,
+    "raw-driver": 244,
     "expiry-index": 33,
     "pattern-match": 90,
     "collation": 6,
@@ -1586,6 +1586,55 @@
       "target": ""
     },
     {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 9,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 10,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 11,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "mergedReferredByReader",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 12,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 13,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/admin/member-merge/member-merge-record-movers.ts",
+      "enclosing": "move",
+      "ordinal": 14,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
       "file": "apps/api/src/admin/membership/membership-summary.service.ts",
       "enclosing": "MembershipSummaryService.ledgerRecording",
       "ordinal": 1,
@@ -1948,6 +1997,27 @@
       "ordinal": 1,
       "via": "collection()",
       "target": "PUSH_DEVICE_TOKEN_INDEX.collection"
+    },
+    {
+      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
+      "enclosing": "AdminEmailCountsService.skipCounterSetUp",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
+      "enclosing": "AdminEmailCountsService.assertIndexesReady",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
+      "enclosing": "AdminEmailCountsService.assertIndexesReady",
+      "ordinal": 2,
+      "via": "collection kept",
+      "target": ""
     },
     {
       "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
@@ -2640,6 +2710,27 @@
       "enclosing": "SupportIndexBootstrap.build",
       "ordinal": 1,
       "via": "createIndex",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/support-inbox/support-inbox-notes.service.ts",
+      "enclosing": "SupportInboxNotesService",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "SupportInboxService",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "SupportInboxService",
+      "ordinal": 2,
+      "via": "collection kept",
       "target": ""
     },
     {

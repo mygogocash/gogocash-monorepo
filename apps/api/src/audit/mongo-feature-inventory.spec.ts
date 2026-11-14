@@ -99,9 +99,14 @@ describe('mongo feature inventory (#6362)', () => {
         async function move(models, deps) {
           const users = models.users.collection;
           await ready(deps.memberMergeModel.collection, 1);
-          return users;
+          const more = modelsOf(context).users.collection;
+          const notes = this.notes?.collection;
+          const name = required.collection;
+          return [users, more, notes, name];
         }`);
       expect(rawDriverCalls.map((site) => site.via)).toEqual([
+        'collection kept',
+        'collection kept',
         'collection kept',
         'collection kept',
       ]);

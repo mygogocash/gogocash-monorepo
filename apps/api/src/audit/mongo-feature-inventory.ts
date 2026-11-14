@@ -150,7 +150,7 @@ const DEFINITIONS: MongoFeatureInventory['definitions'] = {
   aggregation:
     'A call whose callee ends in `.aggregate`. `stages` lists the first `$` key of each element when the pipeline is an array written in the call.',
   'raw-driver':
-    "A call to `.collection(...)`, or a call to a method on `<something>.collection` (a model's own driver collection). Reading `.collection.name` is not a call and is not counted. A row is one place the code takes hold of a collection or calls it, not one operation: a collection kept in a variable and used several times is one row. A model's collection that is kept in a variable or handed to a helper (`someModel.collection` used as a value) is one row with `via: collection kept`.",
+    "A call to `.collection(...)`, or a call to a method on `<something>.collection` (a model's own driver collection). Reading `.collection.name` is not a call and is not counted. A row is one place the code takes hold of a collection or calls it, not one operation: a collection kept in a variable and used several times is one row. A model's collection that is kept in a variable or handed to a helper (`someModel.collection` used as a value) is one row with `via: collection kept`; that match is by name (a name ending in `Model`, a member of `models`, or a direct member of `this`), so a model held in a local variable with another name is not found.",
   'expiry-index':
     'An object property named `expireAfterSeconds` with a value. Type declarations and comparisons are not counted. A time of 0 means the indexed field holds the moment of deletion.',
   'pattern-match':
@@ -163,7 +163,8 @@ const DEFINITIONS: MongoFeatureInventory['definitions'] = {
   increment: 'An object key `$inc`.',
   'find-and-update':
     'A call to `findOneAndUpdate`, `findByIdAndUpdate`, `findOneAndDelete`, `findByIdAndDelete` or `findOneAndReplace`. One statement with an `$inc` inside is counted here and under `increment`.',
-  upsert: 'An object key `$setOnInsert`, or `upsert: true`.',
+  upsert:
+    'An object key `$setOnInsert`, or `upsert: true`. One statement often holds both and is then counted twice; an upsert inside a bulk write is counted here too.',
   'bulk-write': 'A call whose callee ends in `.bulkWrite`.',
   distinct: 'A call whose callee ends in `.distinct`.',
   'array-match': 'An object key `$elemMatch` or `arrayFilters`.',
@@ -182,6 +183,17 @@ const STRING_METHODS = new Set([
   'split',
   'slice',
 ]);
+
+/**
+ * What a model's collection is read from when it is used as a value. The
+ * match is by name, because no type check is run: a name ending in `Model`
+ * or `.model`, a member of `models` or of `modelsOf(...)`, or a direct
+ * member of `this`. Plain objects with a text field called `collection`
+ * (`required.collection`, `operation.collection`) must not match. A model
+ * held in a local variable with another name is not found.
+ */
+const KEPT_COLLECTION_RECEIVER =
+  /(Model|\.model|models\.\w+|modelsOf\([^)]*\)\.\w+)\??$|^this\.\w+\??$/;
 
 const FIND_AND_MODIFY = new Set([
   'findOneAndUpdate',
@@ -508,8 +520,8 @@ export function scanMongoFeatures(
           node.parent?.kind === K.CallExpression &&
           nodeProp(node.parent, 'expression') === node
         ) &&
-        /(Model|\.model|models\.\w+)$/.test(
-          nodeProp(node, 'expression')?.getText() ?? '',
+        KEPT_COLLECTION_RECEIVER.test(
+          (nodeProp(node, 'expression')?.getText() ?? '').replace(/\s+/g, ''),
         )
       ) {
         const enclosing = enclosingOf(node);
