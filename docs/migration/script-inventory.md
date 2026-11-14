@@ -212,7 +212,7 @@ ask rows are not in this estimate.
 | `scripts/backup/local-restore-proof.sh` | keep-and-port | yes (write method) | Named by: another script, package script. |
 | `scripts/backup/mongo-r2-backup.sh` | keep-and-port | no | Named by: Dockerfile, another script, document. |
 | `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
-| `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: knowledge page, package script. |
+| `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: document, knowledge page, package script. |
 | `scripts/e2e-run-tests.sh` | keep-and-port | no | Named by: another script, document, list, package script, workflow. |
 | `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, knowledge page, package script. |
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs` | keep-and-port | yes (write method) | Named by: API source or test, list, package script. |
