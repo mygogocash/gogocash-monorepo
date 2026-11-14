@@ -57,6 +57,10 @@
 #     verified service IDs rather than mutable names.
 #   - Supports only the repository's isolated `production` and `preview`
 #     service contracts. Unknown environments fail before any write.
+#   - The production lane also targets gogocash-worker (the API's runtime keys,
+#     minus the single-owner exclusions below), verified by its pinned service
+#     ID and redeployed last. No preview worker exists, so preview never
+#     reads, stages or redeploys one.
 #
 if [[ "$-" == *x* ]]; then
   set +x
@@ -115,6 +119,8 @@ case "$ENVIRONMENT" in
     BACKEND_RAILWAY_SERVICE_UUID="912b6753-2f4c-46c5-bdd8-4eebfa0d3271"
     ADMIN_SERVICE="gogocash-admin"
     ADMIN_RAILWAY_SERVICE_UUID="d51b463c-6efd-4da9-a021-8a0990b9d312"
+    WORKER_SERVICE="gogocash-worker"
+    WORKER_RAILWAY_SERVICE_UUID="230f1c1e-85c4-4755-859f-c6a9b2a2f316"
     ;;
   preview)
     ENVIRONMENT_ID="$PREVIEW_ENVIRONMENT_ID"
@@ -122,6 +128,9 @@ case "$ENVIRONMENT" in
     BACKEND_RAILWAY_SERVICE_UUID="3d541b8e-ad90-4fee-be19-75634338bdfd"
     ADMIN_SERVICE="gogocash-admin-preview"
     ADMIN_RAILWAY_SERVICE_UUID="11a4e1da-bae6-4a10-8b1d-e141ea2eac06"
+    # No preview worker exists: the preview lane has two targets, not three.
+    WORKER_SERVICE=""
+    WORKER_RAILWAY_SERVICE_UUID=""
     ;;
   *)
     echo "ERROR: Railway environment must be preview or production." >&2
@@ -141,6 +150,7 @@ readonly REQUESTED_ENVIRONMENT ENVIRONMENT ENVIRONMENT_ID ALLOW_CROSS_ENV_MEDIA
 readonly DRY_RUN ROTATION_PRESEED
 readonly API_SERVICE BACKEND_RAILWAY_SERVICE_UUID
 readonly ADMIN_SERVICE ADMIN_RAILWAY_SERVICE_UUID
+readonly WORKER_SERVICE WORKER_RAILWAY_SERVICE_UUID
 
 FILE_METADATA_KEYS=(
   GOGOCASH_RAILWAY_LANE
@@ -187,6 +197,25 @@ API_KEYS=(
   R2_SECRET_ACCESS_KEY
   BRAND_AFFILIATE_INDEXES_READY
 )
+
+# The worker boots the same code as the API, so it receives the API's key set
+# except keys whose value is owned by exactly one service. The worker is the
+# single owner of the Telegram poller (docs/railway-env-matrix.md, Legacy cron
+# gate): the API carries `false` and the worker `true`, so this script must
+# never write one value to both. Set the worker's value by hand.
+WORKER_EXCLUDED_KEYS=(
+  TELEGRAM_POLLER_ENABLED
+)
+
+WORKER_KEYS=()
+for worker_key in "${API_KEYS[@]}"; do
+  skip_worker_key=0
+  for excluded_key in "${WORKER_EXCLUDED_KEYS[@]}"; do
+    [[ "$worker_key" == "$excluded_key" ]] && skip_worker_key=1
+  done
+  [[ "$skip_worker_key" -eq 1 ]] || WORKER_KEYS+=("$worker_key")
+done
+unset worker_key excluded_key skip_worker_key
 
 ADMIN_BUILD_TIME_KEYS=(
   NEXT_PUBLIC_API_URL
@@ -277,10 +306,12 @@ EXECUTION_CONTROL_KEYS=(
   BACKEND_RAILWAY_SERVICE_UUID
   ADMIN_SERVICE
   ADMIN_RAILWAY_SERVICE_UUID
+  WORKER_SERVICE
+  WORKER_RAILWAY_SERVICE_UUID
   APP_WEB_SERVICE
 )
 
-readonly -a FILE_METADATA_KEYS API_KEYS
+readonly -a FILE_METADATA_KEYS API_KEYS WORKER_EXCLUDED_KEYS WORKER_KEYS
 readonly -a ADMIN_BUILD_TIME_KEYS ADMIN_RUNTIME_KEYS ADMIN_KEYS
 readonly -a APP_WEB_BUILD_TIME_KEYS
 readonly -a ROTATION_PRESEED_KEYS MANAGED_KEYS EXECUTION_CONTROL_KEYS
@@ -307,10 +338,12 @@ STAGED_SERVICES=()
 REDEPLOYED_SERVICES=()
 STAGED_API=0
 STAGED_ADMIN=0
+STAGED_WORKER=0
 STAGED_COUNT=0
 REDEPLOYED_COUNT=0
 VERIFIED_BACKEND_SERVICE_UUID=""
 VERIFIED_ADMIN_SERVICE_UUID=""
+VERIFIED_WORKER_SERVICE_UUID=""
 CURRENT_KEY=""
 CURRENT_SERVICE=""
 CURRENT_SERVICE_ID=""
@@ -574,10 +607,16 @@ build_plan() {
   for key in "${ADMIN_RUNTIME_KEYS[@]}"; do
     queue_var "$ADMIN_SERVICE" "$key"
   done
+  if [[ -n "$WORKER_SERVICE" ]]; then
+    for key in "${WORKER_KEYS[@]}"; do
+      queue_var "$WORKER_SERVICE" "$key"
+    done
+  fi
 }
 
 is_known_service() {
-  [[ "$1" == "$API_SERVICE" || "$1" == "$ADMIN_SERVICE" ]]
+  [[ "$1" == "$API_SERVICE" || "$1" == "$ADMIN_SERVICE" ||
+    ( -n "$WORKER_SERVICE" && "$1" == "$WORKER_SERVICE" ) ]]
 }
 
 preflight_plan() {
@@ -649,6 +688,8 @@ preflight_railway_target() {
           apiId,
           adminName,
           adminId,
+          workerName,
+          workerId,
         ] = process.argv.slice(1);
         const uuid =
           /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -690,10 +731,13 @@ preflight_railway_target() {
           process.exit(14);
         }
         const serviceIds = [];
-        for (const [expectedName, expectedId] of [
+        const expectedServices = [
           [apiName, apiId],
           [adminName, adminId],
-        ]) {
+        ];
+        // Production only: preview has no worker and passes an empty name.
+        if (workerName) expectedServices.push([workerName, workerId]);
+        for (const [expectedName, expectedId] of expectedServices) {
           const matches = projectServices
             .map((edge) => edge?.node)
             .filter((service) => service?.name === expectedName);
@@ -730,17 +774,20 @@ preflight_railway_target() {
       "$API_SERVICE" \
       "$BACKEND_RAILWAY_SERVICE_UUID" \
       "$ADMIN_SERVICE" \
-      "$ADMIN_RAILWAY_SERVICE_UUID" 2>/dev/null
+      "$ADMIN_RAILWAY_SERVICE_UUID" \
+      "$WORKER_SERVICE" \
+      "$WORKER_RAILWAY_SERVICE_UUID" 2>/dev/null
   )"; then
     echo "ERROR: Railway identity preflight rejected the returned" >&2
     echo "       project/environment/service identities; no variables were staged." >&2
     exit 1
   fi
 
-  IFS=$'\t' read -r VERIFIED_BACKEND_SERVICE_UUID VERIFIED_ADMIN_SERVICE_UUID <<< "$verified_ids"
+  IFS=$'\t' read -r VERIFIED_BACKEND_SERVICE_UUID VERIFIED_ADMIN_SERVICE_UUID VERIFIED_WORKER_SERVICE_UUID <<< "$verified_ids"
   if [[
     "$VERIFIED_BACKEND_SERVICE_UUID" != "$BACKEND_RAILWAY_SERVICE_UUID" ||
-      "$VERIFIED_ADMIN_SERVICE_UUID" != "$ADMIN_RAILWAY_SERVICE_UUID"
+      "$VERIFIED_ADMIN_SERVICE_UUID" != "$ADMIN_RAILWAY_SERVICE_UUID" ||
+      "$VERIFIED_WORKER_SERVICE_UUID" != "$WORKER_RAILWAY_SERVICE_UUID"
   ]]; then
     echo "ERROR: Railway identity preflight returned unexpected service IDs;" >&2
     echo "       no variables were staged." >&2
@@ -755,6 +802,8 @@ mark_service_staged() {
     STAGED_API=1
   elif [[ "$service" == "$ADMIN_SERVICE" ]]; then
     STAGED_ADMIN=1
+  elif [[ -n "$WORKER_SERVICE" && "$service" == "$WORKER_SERVICE" ]]; then
+    STAGED_WORKER=1
   else
     echo "ERROR: unknown Railway service '$service'." >&2
     return 2
@@ -767,6 +816,8 @@ set_current_verified_service_id() {
     CURRENT_SERVICE_ID="$VERIFIED_BACKEND_SERVICE_UUID"
   elif [[ "$service" == "$ADMIN_SERVICE" ]]; then
     CURRENT_SERVICE_ID="$VERIFIED_ADMIN_SERVICE_UUID"
+  elif [[ -n "$WORKER_SERVICE" && "$service" == "$WORKER_SERVICE" ]]; then
+    CURRENT_SERVICE_ID="$VERIFIED_WORKER_SERVICE_UUID"
   else
     echo "ERROR: unknown Railway service '$service'." >&2
     return 2
@@ -872,13 +923,18 @@ service_was_staged() {
     [[ "$STAGED_API" -eq 1 ]]
   elif [[ "$service" == "$ADMIN_SERVICE" ]]; then
     [[ "$STAGED_ADMIN" -eq 1 ]]
+  elif [[ -n "$WORKER_SERVICE" && "$service" == "$WORKER_SERVICE" ]]; then
+    [[ "$STAGED_WORKER" -eq 1 ]]
   else
     return 1
   fi
 }
 
 redeploy_staged_services() {
+  # The worker is last: it owns the crons, so it restarts only after the API
+  # and admin already run on the new values.
   local order=("$ADMIN_SERVICE" "$API_SERVICE")
+  [[ -z "$WORKER_SERVICE" ]] || order+=("$WORKER_SERVICE")
 
   local service
   for service in "${order[@]}"; do
