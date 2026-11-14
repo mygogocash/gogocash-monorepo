@@ -3,15 +3,17 @@
  * READ-ONLY cashback audit for #963.
  *
  * Usage:
- *   LABEL=railway-beta MONGO_URI=… node apps/api/scripts/audit-user-cashback-963.mjs
- *   LABEL=atlas USER_ID=695603b1e1e210338c1d2bd8 EMAIL=benzakoong@gmail.com node …
+ *   LABEL=railway-beta MONGO_URI=… USER_ID=<member-id> node apps/api/scripts/audit-user-cashback-963.mjs
+ *   LABEL=atlas USER_ID=<member-id> EMAIL=<member-email> node …
  *
  * Never prints connection strings or full PII dumps — aggregates + ids only.
  */
 import { MongoClient, ObjectId } from 'mongodb';
 
-const USER_ID = (process.env.USER_ID || '695603b1e1e210338c1d2bd8').trim();
-const EMAIL = (process.env.EMAIL || 'benzakoong@gmail.com')
+import { resolveLinkedMyCashbackIds } from '../src/user/mycashback-link.ts';
+
+const USER_ID = (process.env.USER_ID || '').trim();
+const EMAIL = (process.env.EMAIL || '')
   .trim()
   .toLowerCase();
 const LABEL = process.env.LABEL || 'mongo';
@@ -202,10 +204,10 @@ async function auditUser(db, oid) {
       .toArray(),
   ]);
 
-  // MyCashback: by linked ids, then by phone/email contact on user doc
-  const linkedIds = Array.isArray(user?.mycashback_linked_ids)
-    ? user.mycashback_linked_ids
-    : [];
+  // MyCashback: by linked ids, then by phone/email contact on user doc. The
+  // linked ids are read through the money-path resolver (#3180), so a string
+  // element still finds its account and one account counts once.
+  const linkedIds = resolveLinkedMyCashbackIds(user);
   let mcbByLink = [];
   if (linkedIds.length > 0) {
     mcbByLink = await mycashbacks
@@ -366,9 +368,9 @@ async function sampleOtherUsers(db) {
         },
       },
     );
-    const linkedCount = Array.isArray(user?.mycashback_linked_ids)
-      ? user.mycashback_linked_ids.length
-      : 0;
+    // The accounts settlement would see (#3180): a raw array length counts one
+    // account once per representation and counts elements the resolver drops.
+    const linkedCount = resolveLinkedMyCashbackIds(user).length;
     let mcbContactThb = 0;
     const contactOr = [];
     if (user?.email)
