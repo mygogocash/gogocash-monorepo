@@ -1,0 +1,210 @@
+/**
+ * Proves the web export's nginx routing on a real nginx (#4020 slice 3, Part 1).
+ *
+ * Renders nginx.conf.template with render-nginx-conf.mjs, starts it in
+ * nginx:alpine over a fixture shaped like Expo's static export, and requests
+ * each case over HTTP. `--mode static` (the default) is the routing this slice
+ * adds and must pass. `--mode single` is today's unmodified config on the same
+ * cases: it fails where a static export needs the new routing, which is the
+ * answer to the spike's F8 (docs/superpowers/plans/2026-10-24-web-static-rendering.md).
+ *
+ *   npm run check:static-routes -w @gogocash/mobile [-- --mode single]
+ *
+ * Needs a reachable Docker daemon and pulls nothing but nginx:alpine. One
+ * container runs for the check and is removed when it ends. No image,
+ * Dockerfile or deploy uses the static config yet.
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
+const IMAGE = "nginx:alpine";
+const ID = "000000000000000000000001"; // a Mongo id the fixture's build does not hold
+
+/**
+ * What Expo's static export emits that routing has to cope with (spike F8 and
+ * F9; the names are the ones @expo/cli's getHtmlFiles writes).
+ */
+const FIXTURE = [
+  "index.html",
+  "shops.html",
+  "+not-found.html",
+  "_shell.html",
+  "spend.html", // beside a spend/ directory that has no index.html
+  "spend/confirm.html",
+  "wallet.html",
+  "wallet/history.html",
+  "category/index.html", // directory pages, no category.html or legal.html
+  "legal/index.html",
+  "(tabs)/shops.html", // route-group copy
+  "dev/dual-pane-preview.html",
+  "shop/known.html", // a shop id the build rendered
+  "_md/index.md", // markdown twins
+  "_md/faqs.md",
+];
+
+const MARKDOWN = { accept: "text/markdown" };
+/** A body names its file (`file`) or is nginx's own error page (`plain`). */
+const CASES = [
+  { path: "/", status: 200, file: "index.html" },
+  { path: "/shops", status: 200, file: "shops.html" },
+  { path: "/spend", status: 200, file: "spend.html" },
+  { path: "/wallet", status: 200, file: "wallet.html" },
+  { path: "/category", status: 200, file: "category/index.html" },
+  { path: "/legal", status: 200, file: "legal/index.html" },
+  { path: "/shops/", status: 301, location: "/shops" },
+  { path: "/shops/?tab=new", status: 301, location: "/shops?tab=new" },
+  { path: "/spend/", status: 301, location: "/spend" }, // a directory with no index.html
+  { path: "/category/", status: 301, location: "/category" }, // a directory with one: one redirect, then 200
+  { path: "//evil.example/", status: 301, location: "/evil.example" }, // never a protocol-relative Location
+  { path: "/faqs/", status: 301, location: "/faqs" },
+  { path: "/faqs/", ...MARKDOWN, status: 200, file: "_md/faqs.md" }, // the twin comes before the redirect
+  { path: "/", ...MARKDOWN, status: 200, file: "_md/index.md" },
+  { path: "/garbage", status: 404, file: "+not-found.html" },
+  { path: "/(tabs)/shops", status: 404, file: "+not-found.html" },
+  { path: "/%28tabs%29/shops", status: 404, file: "+not-found.html" },
+  { path: "/dev/dual-pane-preview", status: 404, file: "+not-found.html" },
+  { path: "/shop/known", status: 200, file: "shop/known.html" },
+  { path: `/shop/${ID}`, status: 200, file: "_shell.html" },
+  { path: `/quest/${ID}`, status: 200, file: "_shell.html" },
+  { path: `/gototrack/merchant/${ID}`, status: 200, file: "_shell.html" },
+  { path: `/shop/${ID}/`, status: 301, location: `/shop/${ID}` },
+  { path: "/shop/1.map", status: 404, plain: true }, // the source-map guard still answers first
+  { path: "/ads.txt", status: 404, plain: true }, // error_page stays out of the exact-match blocks
+];
+
+const docker = (...args) => execFileSync("docker", args, { encoding: "utf8" }).trim();
+
+function request(port, requestPath, headers) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, path: requestPath, headers, agent: false }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () =>
+        resolve({
+          status: res.statusCode,
+          location: res.headers.location,
+          csp: res.headers["content-security-policy"],
+          body,
+        }),
+      );
+    });
+    req.setTimeout(5000, () => req.destroy(new Error(`GET ${requestPath} timed out`)));
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+async function waitUntilServing(port, name) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try {
+      await request(port, "/", {});
+      return;
+    } catch {
+      // not listening yet
+    }
+    if (docker("inspect", "-f", "{{.State.Running}}", name) !== "true") break;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  const logs = spawnSync("docker", ["logs", name], { encoding: "utf8" });
+  throw new Error(`nginx did not start serving:\n${logs.stdout}${logs.stderr}`);
+}
+
+// A page nginx serves from `location /` or a block nested in it must carry the
+// document CSP: a nested block with an add_header of its own would drop it.
+function bodyLabel({ body, csp }) {
+  const file = /^fixture:(.+)\n$/.exec(body);
+  if (file) return file[1].endsWith(".html") && !csp ? `${file[1]} without CSP` : file[1];
+  const error = /<title>(\d{3}) /.exec(body);
+  return error ? `nginx ${error[1]} page` : "unknown body";
+}
+
+const summary = ({ status, location }, label) =>
+  [status, location && `-> ${location}`, label].filter(Boolean).join(" ");
+
+async function main() {
+  const flag = process.argv.indexOf("--mode");
+  const mode = flag === -1 ? "static" : process.argv[flag + 1];
+  if (mode !== "static" && mode !== "single") throw new Error(`--mode takes static or single, not ${mode}`);
+
+  try {
+    docker("version", "--format", "{{.Server.Version}}");
+  } catch {
+    throw new Error("check:static-routes needs a reachable Docker daemon; `docker version` failed.");
+  }
+
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "static-routes-"));
+  const name = `static-routes-check-${process.pid}`;
+  const cleanup = () => {
+    spawnSync("docker", ["rm", "-f", name], { stdio: "ignore" });
+    fs.rmSync(work, { recursive: true, force: true });
+  };
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.on(signal, () => {
+      cleanup();
+      process.exit(130);
+    });
+  }
+
+  try {
+    for (const file of FIXTURE) {
+      const target = path.join(work, "html", file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, `fixture:${file}\n`);
+    }
+    fs.mkdirSync(path.join(work, "templates"));
+    fs.writeFileSync(
+      path.join(work, "templates", "default.conf.template"),
+      execFileSync(process.execPath, [path.join(scriptsDir, "render-nginx-conf.mjs"), "--mode", mode], {
+        encoding: "utf8",
+      }),
+    );
+    // docker cp keeps modes, and nginx's worker is not the user who made these files.
+    execFileSync("chmod", ["-R", "a+rX", work]);
+
+    // The image's own entrypoint renders the template, as in production. The hosts
+    // nginx resolves at start-up point at loopback, so the check needs no network.
+    docker(
+      ...["create", "--name", name, "-p", "127.0.0.1::8080"],
+      ...["--add-host", "us.i.posthog.com:127.0.0.1", "--add-host", "us-assets.i.posthog.com:127.0.0.1"],
+      ...["-e", "PORT=8080", "-e", "FIREBASE_HELPER_HOST=localhost", "-e", "SHARE_API_HOST=localhost"],
+      ...["-e", "NGINX_ENVSUBST_FILTER=^(PORT|FIREBASE_HELPER_HOST|SHARE_API_HOST)$", IMAGE],
+    );
+    docker("cp", `${path.join(work, "templates")}/.`, `${name}:/etc/nginx/templates`);
+    docker("cp", `${path.join(work, "html")}/.`, `${name}:/usr/share/nginx/html`);
+    docker("start", name);
+    const port = Number(/:(\d+)$/m.exec(docker("port", name, "8080/tcp"))?.[1]);
+    await waitUntilServing(port, name);
+
+    const nginx = spawnSync("docker", ["exec", name, "nginx", "-v"], { encoding: "utf8" }).stderr.trim();
+    console.log(`check-static-routes: ${mode} config, ${nginx} (${IMAGE})`);
+    let failed = 0;
+    for (const testCase of CASES) {
+      const res = await request(port, testCase.path, testCase.accept ? { Accept: testCase.accept } : {});
+      const expected = summary(testCase, testCase.file ?? (testCase.plain ? "nginx 404 page" : undefined));
+      const actual = summary(res, testCase.file || testCase.plain ? bodyLabel(res) : undefined);
+      const label = `GET ${testCase.path}${testCase.accept ? ` (Accept: ${testCase.accept})` : ""}`;
+      const ok = expected === actual;
+      if (!ok) failed += 1;
+      console.log(`${ok ? "PASS" : "FAIL"}  ${label}  ${ok ? actual : `expected ${expected}, got ${actual}`}`);
+    }
+    if (failed > 0) {
+      const errors = spawnSync("docker", ["logs", name], { encoding: "utf8" }).stderr;
+      console.log(`nginx error log:\n${errors.split("\n").filter((line) => line.includes("[error]")).join("\n")}`);
+    }
+    console.log(`${failed === 0 ? "PASS" : "FAIL"}: ${CASES.length - failed} of ${CASES.length} cases as expected (${mode} config).`);
+    process.exitCode = failed === 0 ? 0 : 1;
+  } finally {
+    cleanup();
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});

@@ -1,0 +1,5 @@
+# Prove the static export's nginx routing on a real nginx: two rules were invisible in the config text
+
+- Lesson: Before trusting a change to the `location /` routing in `apps/app/nginx.conf.template`, add a case for it to `npm run check:static-routes -w @gogocash/mobile` (nginx:alpine, `--mode single` runs today's config on the same cases). Two nginx rules shaped the static config and neither shows in the text: a `$uri/` entry in `try_files` makes nginx answer a directory with a 301 to its trailing slash (`/spend` went 301 to `/spend/`, then 403, where the spike's F8 had guessed only the 403), and a regex `location` nested in `location /` is matched before any server-level regex, so an id pattern that allows a dot answered `/shop/x.map` with the app shell instead of the `.map` guard's 404.
+- Why: Both showed only as real responses. The cases on today's config failed 18 of 25, and each mutant (a dot allowed in the id, `$uri/` back in `try_files`, an `add_header` inside the nested block that drops the inherited CSP, the redirect placed before the markdown-twin `if`) turned exactly the case that guards that rule red.
+- Source: #4020 (slice 3 Part 1)
