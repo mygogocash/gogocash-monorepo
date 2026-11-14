@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import Glide, { useGlideMemory } from "./Glide";
 import { PRESS } from "./interactiveMotion";
 
 export type TabItem = {
@@ -43,8 +44,13 @@ export function tabLook(current: boolean): string {
 /** Pulls a tab 1px down so its underline covers the row's line. */
 export const TAB_SLOT = "-mb-px";
 
+/**
+ * A tab in the Tabs row: the one tab look, but its underline is the gliding
+ * underline (owner's pick, 14 Nov 2026, "Like the app"), so the border
+ * itself stays clear.
+ */
 function tabClass(current: boolean): string {
-  return `${TAB_SLOT} ${tabLook(current)}`;
+  return `${TAB_SLOT} relative ${tabLook(current).replace("border-ggc-ink ", "border-transparent ")}`;
 }
 
 function Count({
@@ -95,8 +101,10 @@ export default function Tabs({
   as?: "nav" | "group";
 }) {
   const Row = as === "group" ? "div" : "nav";
+  const glide = useGlideMemory();
   return (
     <Row
+      data-ggc-glide-group=""
       role={as === "group" ? "group" : undefined}
       aria-label={label}
       className={`border-ggc-line flex flex-wrap items-end gap-x-6 border-b ${className ?? ""}`.trim()}
@@ -108,6 +116,13 @@ export default function Tabs({
             {item.label}
             {item.count !== undefined ? (
               <Count count={item.count} unit={countUnit} />
+            ) : null}
+            {/* The current tab's underline glides to the next tab. */}
+            {current ? (
+              <Glide
+                memory={glide}
+                className="bg-ggc-ink inset-x-0 -bottom-0.5 h-0.5"
+              />
             ) : null}
           </>
         );

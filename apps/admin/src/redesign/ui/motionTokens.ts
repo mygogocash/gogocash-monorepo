@@ -18,6 +18,16 @@ export const DURATION_MS = {
   small: 200,
   medium: 280,
   page: 360,
+  // The customer app's timings (apps/app/src/theme/motion.ts), picked by the
+  // owner on 14 Nov 2026 ("Like the app"): a press goes in over the app's
+  // micro, glides and fades take its base, a fold opens on its accordion
+  // time. `release` and `drop` are how long the app's press and snappy
+  // springs take to settle, so CSS can play them on `ease-settle`.
+  press: 90,
+  glide: 220,
+  fold: 300,
+  release: 290,
+  drop: 460,
 } as const;
 
 /** tokens.json's curves, as CSS writes them. */
@@ -25,6 +35,12 @@ export const EASING = {
   enter: "cubic-bezier(0.05, 0.7, 0.1, 1)",
   exit: "cubic-bezier(0.3, 0, 1, 1)",
   spring: "cubic-bezier(0.34, 1.3, 0.64, 1)",
+  // The app's ease-out: fast away, soft into place.
+  glide: "cubic-bezier(0.16, 1, 0.3, 1)",
+  // A critically damped spring (the app's press and snappy springs share this
+  // shape), sampled as a CSS curve. It arrives and stops, no overshoot.
+  settle:
+    "linear(0, 0.05, 0.16, 0.289, 0.416, 0.531, 0.629, 0.711, 0.777, 0.829, 0.87, 0.902, 0.926, 0.945, 0.959, 0.969, 0.977, 0.983, 0.988, 0.991, 0.993, 0.995, 0.996, 0.997, 1)",
 } as const;
 
 /** A CSS `cubic-bezier(…)` as its four numbers, for motion's `ease`. */
@@ -77,10 +93,21 @@ export const KIT_SPRING = {
   bounce: bounceForOvershoot(bezierOvershoot(cubicBezier(EASING.spring))),
 } as const;
 
-/** Arriving: `duration-medium` on `ease-enter`. */
-const ENTER: Transition = {
-  duration: DURATION_MS.medium / 1000,
-  ease: cubicBezier(EASING.enter),
+/**
+ * The customer app's springs for `motion`, its own numbers (motion.ts): a sheet
+ * or panel travels and settles softly, a card or dialog arrives gently. Owner's
+ * pick of 14 Nov 2026; `motionTokens.test.ts` reads the app file and fails if
+ * the two drift apart.
+ */
+export const APP_SPRING = {
+  sheet: { type: "spring", damping: 36, stiffness: 300, mass: 1 },
+  gentle: { type: "spring", damping: 30, stiffness: 180, mass: 1 },
+} as const;
+
+/** The scrim dims on the app's base duration and ease-out. */
+const DIM: Transition = {
+  duration: DURATION_MS.glide / 1000,
+  ease: cubicBezier(EASING.glide),
 };
 
 /** Leaving: `duration-small` on `ease-exit`, quicker than the arrival. */
@@ -104,20 +131,21 @@ export type SurfaceKind =
 
 /** Where each surface comes from, and leaves to. */
 const AWAY: Record<SurfaceKind, Record<string, number | string>> = {
-  // From its right edge, fading as it slides.
-  panel: { x: "100%", opacity: 0 },
-  // The scrim's fade carries the dialog or sheet on it, so they fade too.
+  // From its right edge, on the app's sheet spring, with no fade.
+  panel: { x: "100%" },
+  // The scrim's fade carries the sheet on it, so it fades too.
   scrim: { opacity: 0 },
-  dialog: { scale: 0.98 },
+  // Rises gently from 96% as it fades in (the app's dialog feel).
+  dialog: { scale: 0.96, opacity: 0, y: "6%" },
   "sheet-up": { y: "100%" },
   "sheet-side": { x: "-100%" },
 };
 
 /** Where each surface rests. */
 const HOME: Record<SurfaceKind, Record<string, number>> = {
-  panel: { x: 0, opacity: 1 },
+  panel: { x: 0 },
   scrim: { opacity: 1 },
-  dialog: { scale: 1 },
+  dialog: { scale: 1, opacity: 1, y: 0 },
   "sheet-up": { y: 0 },
   "sheet-side": { x: 0 },
 };
@@ -151,19 +179,34 @@ export function surfaceMotionProps(kind: SurfaceKind, reduced: boolean) {
   } as const;
 }
 
+/** Under reduced motion a panel still fades, so something shows it came. */
+const REDUCED_FADE: Partial<Record<SurfaceKind, boolean>> = { panel: true };
+
 function reducedVariants(kind: SurfaceKind): Variants {
+  if (REDUCED_FADE[kind]) {
+    return {
+      hidden: { opacity: 0, transition: REDUCED },
+      shown: { opacity: 1, transition: REDUCED },
+    };
+  }
   return {
     hidden: { ...fadeOnly(AWAY[kind]), transition: REDUCED },
     shown: { ...fadeOnly(HOME[kind]), transition: REDUCED },
   };
 }
 
+/** How each surface arrives, in the app's feel (owner, 14 Nov 2026). */
+const ARRIVAL: Record<SurfaceKind, Transition> = {
+  panel: APP_SPRING.sheet,
+  scrim: DIM,
+  dialog: APP_SPRING.gentle,
+  "sheet-up": APP_SPRING.sheet,
+  "sheet-side": APP_SPRING.sheet,
+};
+
 function fullVariants(kind: SurfaceKind): Variants {
   return {
     hidden: { ...AWAY[kind], transition: EXIT },
-    shown: {
-      ...HOME[kind],
-      transition: kind === "dialog" ? KIT_SPRING : ENTER,
-    },
+    shown: { ...HOME[kind], transition: ARRIVAL[kind] },
   };
 }

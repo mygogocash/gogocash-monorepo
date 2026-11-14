@@ -299,7 +299,9 @@ test("app contract > manages every EXPO_PUBLIC build arg from both Dockerfiles",
   // + the two design-mix chat flags (support chat, updates hub), pinned "0".
   // + the GoGoLink server resolver (#2587 slice 1), pinned "0".
   // + home-screen widgets (native-only, fail-closed), pinned "0".
-  assert.equal(managed.length, 41);
+  // + the proof LIFF app id (#3670 s3c-1b), blank unless a lane sets it.
+  assert.equal(managed.length, 42);
+  assert.ok(managed.includes("EXPO_PUBLIC_LIFF_PROOF_ID"));
 
   for (const dockerfile of appDockerfiles) {
     assert.deepEqual([...appBuildArgKeys(dockerfile)].sort(), managed);

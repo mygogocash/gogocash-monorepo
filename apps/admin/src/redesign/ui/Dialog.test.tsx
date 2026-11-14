@@ -1462,7 +1462,7 @@ describe("redesign Dialog", () => {
 
 /**
  * #5709 M2: inside the frame's MotionRoot, once motion has loaded, the scrim
- * fades in and the dialog scales from 98% to 100% (a sheet rises), with focus
+ * fades in and the dialog rises from 96% to 100% (a sheet rises), with focus
  * already inside on the first frame. A page that wraps the dialog in
  * AnimatePresence gets the exit too, and the leaving dialog lets go of focus,
  * keys and presses at once, so nothing waits on the motion.
@@ -1561,7 +1561,7 @@ describe("motion (#5709 M2)", () => {
     return { opener, dialog, scrim: dialog.parentElement as HTMLElement };
   }
 
-  it("given a dialog opening > then the scrim fades in from nothing and the dialog grows from 98%, with focus on its first field from the first frame", async () => {
+  it("given a dialog opening > then the scrim fades in from nothing and the dialog rises from 96%, with focus on its first field from the first frame", async () => {
     vi.mocked(surfaceMotionProps).mockClear();
     const { dialog, scrim } = await openInMotion();
     // The full fade for the scrim, never the reduced one.
@@ -1575,7 +1575,7 @@ describe("motion (#5709 M2)", () => {
     ]);
     expect(tierName()).toHaveFocus();
     expect(scrim.style.opacity).toBe("0");
-    expect(dialog.style.transform).toBe("scale(0.98)");
+    expect(dialog.style.transform).toBe("translateY(6%) scale(0.96)");
     await waitFor(
       () => {
         expect(scrim.style.opacity).toBe("1");

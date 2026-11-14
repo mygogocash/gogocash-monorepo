@@ -18,6 +18,7 @@ variable "POSTHOG_SOURCEMAP_CACHE_BUST" {
 }
 
 variable "EXPO_PUBLIC_LIFF_ID" { default = "" }
+variable "EXPO_PUBLIC_LIFF_PROOF_ID" { default = "" }
 variable "EXPO_PUBLIC_FIREBASE_API_KEY" { default = "" }
 variable "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN" { default = "" }
 variable "EXPO_PUBLIC_FIREBASE_PROJECT_ID" { default = "" }
@@ -90,6 +91,7 @@ target "app-web" {
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
     EXPO_PUBLIC_FRONTEND_URL              = "https://preview.gogocash.co"
     EXPO_PUBLIC_LIFF_ID                   = "${EXPO_PUBLIC_LIFF_ID}"
+    EXPO_PUBLIC_LIFF_PROOF_ID             = "${EXPO_PUBLIC_LIFF_PROOF_ID}"
     EXPO_PUBLIC_FIREBASE_API_KEY          = "${EXPO_PUBLIC_FIREBASE_API_KEY}"
     # Cache warming has no deploy-lane environment. Use the public Firebase
     # helper host so the Nginx layer can build; preview and production targets
@@ -184,6 +186,7 @@ target "app-web-preview" {
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
     EXPO_PUBLIC_FRONTEND_URL              = "https://preview.gogocash.co"
     EXPO_PUBLIC_LIFF_ID                   = "${EXPO_PUBLIC_LIFF_ID}"
+    EXPO_PUBLIC_LIFF_PROOF_ID             = "${EXPO_PUBLIC_LIFF_PROOF_ID}"
     EXPO_PUBLIC_FIREBASE_API_KEY          = "${EXPO_PUBLIC_FIREBASE_API_KEY}"
     EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = "${EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN}"
     EXPO_PUBLIC_FIREBASE_PROJECT_ID       = "${EXPO_PUBLIC_FIREBASE_PROJECT_ID}"
@@ -272,6 +275,7 @@ target "app-web-production" {
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
     EXPO_PUBLIC_FRONTEND_URL              = "https://app.gogocash.co"
     EXPO_PUBLIC_LIFF_ID                   = "${EXPO_PUBLIC_LIFF_ID}"
+    EXPO_PUBLIC_LIFF_PROOF_ID             = "${EXPO_PUBLIC_LIFF_PROOF_ID}"
     EXPO_PUBLIC_FIREBASE_API_KEY          = "${EXPO_PUBLIC_FIREBASE_API_KEY}"
     EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = "${EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN}"
     EXPO_PUBLIC_FIREBASE_PROJECT_ID       = "${EXPO_PUBLIC_FIREBASE_PROJECT_ID}"

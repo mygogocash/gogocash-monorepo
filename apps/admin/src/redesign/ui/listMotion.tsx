@@ -3,7 +3,7 @@
 import { useState, type AnimationEvent } from "react";
 
 import { useKitMotion } from "./MotionRoot";
-import { DURATION_MS, KIT_SPRING } from "./motionTokens";
+import { DURATION_MS, EASING, cubicBezier } from "./motionTokens";
 
 /**
  * List and loading motion (#5709 M4). The sheen, the slide and the fades are
@@ -25,7 +25,7 @@ export const CONTENT_IN = "ggc-content-in";
 export const FADE_OUT = "ggc-fade-out";
 
 /** How far a new row rises, in pixels. Opacity and transform only. */
-export const ROW_ENTER_Y = 8;
+export const ROW_ENTER_Y = 10;
 /** Seconds between one row and the next. Capped so a long page does not wait. */
 export const ROW_CASCADE_STEP_S = 0.04;
 export const ROW_CASCADE_CAP = 4;
@@ -36,8 +36,9 @@ export type RowMotion =
   { contentIn: true; initial: false } | (EnterMotion & { contentIn: false });
 
 /**
- * A new row. Full motion rises on the kit spring, with a short capped
- * cascade. Reduced motion fades opacity only: no rise, no delay, so a
+ * A new row. Full motion rises and settles in a soft wave, the customer
+ * app's feel (owner's pick, 14 Nov 2026): duration-glide on ease-glide, with
+ * a short capped cascade. Reduced motion fades opacity only: no rise, no delay, so a
  * frozen transform cannot park the row off its slot.
  */
 export function rowEnterProps(reduced: boolean, index: number) {
@@ -55,7 +56,8 @@ export function rowEnterProps(reduced: boolean, index: number) {
     initial: { opacity: 0, y: ROW_ENTER_Y },
     animate: { opacity: 1, y: 0 },
     transition: {
-      ...KIT_SPRING,
+      duration: DURATION_MS.glide / 1000,
+      ease: cubicBezier(EASING.glide),
       delay: Math.min(index, ROW_CASCADE_CAP) * ROW_CASCADE_STEP_S,
     },
   };

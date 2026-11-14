@@ -1038,7 +1038,7 @@ describe("ToastStack: where and how it is drawn", () => {
     ).toEqual(["bottom-[var(--admin-dock-height,0px)]"]);
   });
 
-  it("a toast never enters with motion; a button may take the press recipe", () => {
+  it("a toast drops in on the kit's own class, never a raw animation; a button may take the press recipe", () => {
     render(
       <ToastStack
         toasts={[
@@ -1062,13 +1062,15 @@ describe("ToastStack: where and how it is drawn", () => {
           /transition-(?:all|transform|discrete|width|height)/,
         );
         if (token.startsWith("duration-")) {
-          expect(token).toBe("duration-ggc-micro");
+          expect(["duration-ggc-micro", "duration-ggc-release"]).toContain(
+            token,
+          );
         }
         if (token.startsWith("transition")) {
           expect(token).toBe("transition-ggc");
         }
         if (token.includes("scale-")) {
-          expect(token).toBe("motion-safe:not-disabled:active:scale-[0.98]");
+          expect(token).toBe("motion-safe:not-disabled:active:scale-[0.97]");
         }
       }
     }

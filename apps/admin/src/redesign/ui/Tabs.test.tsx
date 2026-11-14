@@ -113,7 +113,7 @@ describe("kit Tabs", () => {
     expect(link.textContent).not.toContain("brand");
   });
 
-  it("draws every tab in one look: current is ink and bold on an ink underline", () => {
+  it("draws every tab in one look: current is ink and bold on an ink underline that glides", () => {
     render(
       <Tabs
         label="Views"
@@ -129,14 +129,21 @@ describe("kit Tabs", () => {
       expect(one).toContain(token);
       expect(two).toContain(token);
     }
-    expect(one).toContain("border-ggc-ink");
+    // The current tab's underline is its own gliding line (owner's pick,
+    // 14 Nov 2026), so the border itself stays clear on every tab.
+    expect(one).toContain("border-transparent");
+    expect(
+      screen
+        .getByRole("link", { name: "One" })
+        .querySelector("[data-ggc-glide]")?.className,
+    ).toContain("bg-ggc-ink");
     expect(one).toContain("font-bold");
     expect(two).toContain("border-transparent");
     // A link and a button share the press. `not-disabled` matches the link;
     // `motion-safe` drops the scale under reduced motion (#5709 M3).
     for (const look of [one, two]) {
-      expect(look).toContain("transition-ggc duration-ggc-micro");
-      expect(look).toContain("motion-safe:not-disabled:active:scale-[0.98]");
+      expect(look).toContain("transition-ggc duration-ggc-release");
+      expect(look).toContain("motion-safe:not-disabled:active:scale-[0.97]");
       expect(look).not.toContain("enabled:active:scale");
     }
   });
