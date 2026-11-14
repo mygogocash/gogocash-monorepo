@@ -5,7 +5,7 @@
 it in `apps/app/src/legal/currentPrivacyNoticeMarkdown.ts`. That text is not
 edited here: a published baseline is never changed in place (see
 [`README.md`](./README.md)).
-**Effective date:** ‹‹FOUNDER CONFIRM: set at publication››
+**Effective date:** ‹‹P-5: set at publication››
 
 ## Why this draft exists
 
@@ -35,6 +35,8 @@ in this file must find nothing before 3.4 is published.
 | P-3 | The R2 location wording | The founder's reading of the bucket settings (with S0.1) |
 | P-4 | Whether Section 20's 30 days apply to this change | The founder's decision, recorded before Gate A |
 | P-5 | The effective date | Publication |
+| P-6 | The region of Depot's runners | The founder's reading of the Depot settings |
+| P-7 | The sentence in N-05 that an erasure is applied again after a restore | The founder's confirmation. It is a new promise to members, so it is his to make. |
 
 ---
 
@@ -67,7 +69,7 @@ R2" row covers export packages only.
 
 | Processor | Function | Data involved |
 |---|---|---|
-| Cloudflare R2 | Encrypted nightly database backups, kept for 30 days | 4.1, 4.2 |
+| Cloudflare R2 | Encrypted nightly database backups, kept for 30 days, in two Cloudflare accounts | 4.1, 4.2 |
 | Cloudflare (Workers and Queues) | Holding partner and payment notifications for a short time during the database move, then delivering them | Transaction references and the content of the notification |
 | Depot | Build and test runners. During a restore test a runner holds a restored copy of the database for the length of the test, then deletes it. | 4.1, 4.2 |
 
@@ -75,7 +77,7 @@ R2" row covers export packages only.
 
 | ผู้ประมวลผล | หน้าที่ | ข้อมูลที่เกี่ยวข้อง |
 |---|---|---|
-| Cloudflare R2 | การสำรองฐานข้อมูลรายคืนแบบเข้ารหัส เก็บไว้ 30 วัน | 4.1, 4.2 |
+| Cloudflare R2 | การสำรองฐานข้อมูลรายคืนแบบเข้ารหัส เก็บไว้ 30 วัน ในบัญชี Cloudflare สองบัญชี | 4.1, 4.2 |
 | Cloudflare (Workers และ Queues) | การพักการแจ้งเตือนจากพันธมิตรและผู้ให้บริการชำระเงินไว้ชั่วคราวระหว่างการย้ายฐานข้อมูล แล้วจึงส่งต่อ | เลขอ้างอิงธุรกรรมและเนื้อหาของการแจ้งเตือน |
 | Depot | เครื่องสำหรับสร้างและทดสอบระบบ ระหว่างการทดสอบการกู้คืนข้อมูล เครื่องจะเก็บสำเนาฐานข้อมูลที่กู้คืนไว้ตลอดช่วงการทดสอบ แล้วจึงลบ | 4.1, 4.2 |
 
@@ -89,20 +91,20 @@ Singapore (checked in the Neon console on 14 Nov 2026).
 | Processor | Destination country / region |
 |---|---|
 | Neon (Databricks, Inc.) | Singapore (AWS `ap-southeast-1`). ‹‹P-2: where history and backups are kept, and the countries of its sub-processors›› |
-| Railway MongoDB | ‹‹P-1: the Railway region›› until the date of the database move |
+| Railway MongoDB | ‹‹P-1: the Railway region››, until it is deleted, up to 30 days after the database move |
 | Cloudflare R2 (database backups) | ‹‹P-3: the location Cloudflare states for the bucket. R2 places data on a best-effort basis, so this is not a guaranteed location.›› |
 | Cloudflare (Workers and Queues) | Processed on Cloudflare's network, which may be outside Thailand |
-| Depot | ‹‹P-2 or the founder's reading: the region of the runners›› |
+| Depot | ‹‹P-6: the region of the runners›› |
 
 **TH: แทนที่แถว "Railway MongoDB" และเพิ่มสามแถว**
 
 | ผู้ประมวลผล | ประเทศ / ภูมิภาคปลายทาง |
 |---|---|
 | Neon (Databricks, Inc.) | สิงคโปร์ (AWS `ap-southeast-1`) ‹‹P-2: สถานที่เก็บประวัติข้อมูลและข้อมูลสำรอง และประเทศของผู้ประมวลผลช่วง›› |
-| Railway MongoDB | ‹‹P-1: ภูมิภาคของ Railway›› จนถึงวันที่ย้ายฐานข้อมูล |
+| Railway MongoDB | ‹‹P-1: ภูมิภาคของ Railway›› จนกว่าจะถูกลบ ซึ่งไม่เกิน 30 วันหลังวันที่ย้ายฐานข้อมูล |
 | Cloudflare R2 (ข้อมูลสำรองฐานข้อมูล) | ‹‹P-3: สถานที่ที่ Cloudflare ระบุสำหรับ bucket ทั้งนี้ R2 จัดวางข้อมูลตามความพยายามอย่างดีที่สุด จึงไม่ใช่สถานที่ที่รับประกัน›› |
 | Cloudflare (Workers และ Queues) | ประมวลผลบนเครือข่ายของ Cloudflare ซึ่งอาจอยู่นอกประเทศไทย |
-| Depot | ‹‹P-2 หรือการตรวจสอบของผู้ก่อตั้ง: ภูมิภาคของเครื่องที่ใช้›› |
+| Depot | ‹‹P-6: ภูมิภาคของเครื่องที่ใช้›› |
 
 ## N-04: Section 11, two rows of 3.3 to confirm
 
@@ -132,6 +134,8 @@ no R2 jurisdiction, so these statements are not confirmed by anything in it.
 > เพื่อใช้กู้คืนฐานข้อมูลเมื่อเกิดข้อขัดข้องเท่านั้น
 > เมื่อท่านขอให้เราลบข้อมูลของท่าน เราจะดำเนินการลบซ้ำอีกครั้งหลังการกู้คืนจากข้อมูลสำรองทุกครั้ง
 
+The last sentence is a new promise to members: it is open point P-7, and it stays out of 3.4 unless the founder confirms it.
+
 Both periods are the plan's defaults (D1 and the nightly dump rule in the Plan
 on #2137). If the founder chooses other values, this text follows them.
 
@@ -146,7 +150,7 @@ the founder records his decision before Gate A. This draft takes no position.
 
 ## Publish path
 
-1. The founder settles P-1 to P-5 and the wording. A native reader checks the
+1. The founder settles P-1 to P-7 and the wording. A native reader checks the
    Thai.
 2. A second PR fills the placeholders in this file.
 3. Fold N-01 to N-05 into complete English and Thai 3.4 drafts in Legal
