@@ -35,7 +35,8 @@
       ],
       "localCommands": [],
       "ciJobs": [],
-      "fanOutLocal": ["api", "app", "admin", "knowledge"],
+      "fanOutLocal": ["knowledge"],
+      "fanOutLocalChecksOnly": ["api", "app", "admin"],
       "shellKey": null
     },
     {
@@ -66,10 +67,12 @@
         },
         {
           "label": "app  · tests",
-          "command": "npm run test:coverage -w @gogocash/mobile"
+          "command": "npm run test:coverage -w @gogocash/mobile",
+          "kind": "test"
         }
       ],
       "ciJobs": ["app"],
+      "ciTestJobs": ["app"],
       "shellKey": "APP"
     },
     {
@@ -87,10 +90,12 @@
         },
         {
           "label": "admin · tests",
-          "command": "npm run test:coverage -w gogocash-admin"
+          "command": "npm run test:coverage -w gogocash-admin",
+          "kind": "test"
         }
       ],
       "ciJobs": ["admin-typecheck", "admin-lint", "admin-test"],
+      "ciTestJobs": ["admin-test"],
       "shellKey": "ADMIN"
     },
     {
