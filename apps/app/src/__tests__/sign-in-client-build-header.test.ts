@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { Platform } from "react-native";
@@ -10,6 +10,7 @@ import {
 } from "@mobile/api/clientBuildHeader";
 import { exchangeFirebaseIdToken } from "@mobile/auth/firebaseLogin";
 import { exchangeLineAuth } from "@mobile/auth/lineLogin";
+import { exchangeMiniPaySiweAuth } from "@mobile/auth/minipaySiwe";
 import { exchangeTelegramAuth } from "@mobile/auth/telegramLogin";
 import { exchangeTelegramMiniAppAuth } from "@mobile/auth/telegramMiniApp";
 import { PDPA_CONSENT_ID_HEADER } from "@mobile/pdpa/consentHeaders";
@@ -27,8 +28,8 @@ import { PDPA_CONSENT_ID_HEADER } from "@mobile/pdpa/consentHeaders";
  * API does not know makes readClientBuildHeader() return null: the "send
  * nothing" case.
  *
- * MiniPay's POST /auth/minipay-siwe is left out on purpose: MiniPay is out of
- * focus (founder, 1 Nov 2026), so this card covers the other five requests.
+ * The table runs all six requests the API logs a sign-in row for. MiniPay's
+ * POST /auth/minipay-siwe was the last one without the header (finding L1).
  */
 
 const API_URL = "https://api-staging.gogocash.co";
@@ -97,6 +98,19 @@ const SIGN_IN_CASES: SignInCase[] = [
         fetchImpl,
         getConsentId,
         initData: "auth_date=1&hash=h&user=%7B%22id%22%3A5364%7D",
+      }),
+  },
+  {
+    name: "MiniPay SIWE",
+    path: "/auth/minipay-siwe",
+    run: (fetchImpl) =>
+      exchangeMiniPaySiweAuth({
+        address: `0x${"a".repeat(40)}`,
+        apiUrl: API_URL,
+        fetchImpl,
+        getConsentId,
+        message: "siwe-message",
+        signature: `0x${"1".repeat(130)}`,
       }),
   },
 ];
@@ -183,6 +197,38 @@ describe("sign-in requests send X-GoGoCash-Client (#5364)", () => {
         if (descriptor) Object.defineProperty(Platform, "OS", descriptor);
       }
     });
+  });
+});
+
+/*
+ * The table runs the requests it names; this pins the set. A plain fetch to
+ * /auth/ that carries the install's PDPA consent id is a sign-in request, so
+ * one added without the build header fails here. Each check reads that call's
+ * own text (opening paren to the end of its statement), not the whole file.
+ */
+describe("every sign-in fetch in the source sends the build header (#5364)", () => {
+  const SRC = resolve(__dirname, "..");
+  const signIns = (readdirSync(SRC, { recursive: true }) as string[])
+    .filter((file) => /\.tsx?$/.test(file) && !/__tests__|\.test\./.test(file))
+    .flatMap((file) =>
+      readFileSync(join(SRC, file), "utf8")
+        .split(/\bfetch(?:Impl)?\(/)
+        .slice(1)
+        .map((call) => ({ call: call.split("});")[0], file }))
+        .filter(({ call }) => call.slice(0, 100).includes("/auth/"))
+        .filter(({ call }) => call.includes("consentHeaders")),
+    );
+
+  it("finds the five fetches behind the table's six requests", () => {
+    // Firebase's one fetch serves both log-in and register.
+    expect(signIns.map(({ file }) => file)).toHaveLength(5);
+  });
+
+  it("spreads readClientBuildHeaders() inside each of them", () => {
+    const without = signIns.filter(
+      ({ call }) => !call.includes("...readClientBuildHeaders()"),
+    );
+    expect(without.map(({ file }) => file)).toEqual([]);
   });
 });
 
