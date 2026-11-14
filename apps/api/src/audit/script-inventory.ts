@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -15,9 +16,9 @@ import path from 'node:path';
  *
  * The verdict is a proposal made by rule, so that a command can rebuild it:
  *
- * - `keep-and-port`: something in the repo calls the script (a package script,
- *   a workflow, a runbook, a skill, a knowledge page, a Dockerfile or another
- *   script).
+ * - `keep-and-port`: something in the repo names the script: a package script,
+ *   a workflow, a document, a skill, a knowledge page, a Dockerfile, a list,
+ *   API source or a test, or another script.
  * - `retire`: nothing calls it and its name says it is a one-off (a migration,
  *   a backfill, a seed, a repair).
  * - `ask`: nothing calls it and its name does not say. A person decides.
@@ -66,17 +67,25 @@ const SCRIPT_DIRS = ['apps/api/scripts', 'scripts'] as const;
 const CODE_FILE = /\.(ts|mjs|cjs|js|sh|py)$|(^|\/)Dockerfile$/;
 const TEST_FILE = /\.(test|spec)\.(ts|mjs|cjs|js)$/;
 
-/** A script talks to MongoDB when its text names the driver or its tools. */
+/**
+ * A script talks to MongoDB when its code, comments left out, uses the driver
+ * or its tools. A bare `MONGO_URI` is not enough: a deploy script names it as
+ * a secret to set, and a test names it as text to redact.
+ */
 const NAMES_MONGO =
-  /mongoose|mongodb|MONGO_URI|MongoClient|mongodump|mongorestore|mongosh/i;
+  /mongoose|MongoClient|['"]mongodb['"]|mongodb(\+srv)?:\/\/|process\.env\.MONGO_URI|mongodump|mongorestore|mongosh\b/;
 
+/** A script that boots the API reaches the database through it. */
+const BOOTS_API = /NestFactory|createApplicationContext/;
+
+/** The file itself calls a database write method. File output does not count. */
 const WRITES =
-  /\.(insertOne|insertMany|updateOne|updateMany|deleteOne|deleteMany|replaceOne|bulkWrite|findOneAndUpdate|findOneAndDelete|findOneAndReplace|findByIdAndUpdate|findByIdAndDelete|createIndex|createIndexes|dropIndex|dropCollection|drop|save)\(|--apply\b|mongorestore/;
+  /\.(insertOne|insertMany|updateOne|updateMany|deleteOne|deleteMany|replaceOne|bulkWrite|findOneAndUpdate|findOneAndDelete|findOneAndReplace|findByIdAndUpdate|findByIdAndDelete|createIndex|createIndexes|dropIndex|dropCollection|save)\(|mongorestore/;
 
 /** Names that mark a one-off: it ran once, or was written to run once. */
 const ONE_OFF_NAME = /^(migrate|backfill|seed|repair|fix|resolve)[-_.]/;
 
-/** The source with its comments blanked, so "refuses --apply" in a comment is not a write. */
+/** The source with its comments blanked, so a word in a comment is not code. */
 function withoutComments(source: string): string {
   return source
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
@@ -84,52 +93,73 @@ function withoutComments(source: string): string {
     .replace(/^\s*#[^\n]*/gm, '');
 }
 
-function filesUnder(dir: string): string[] {
-  let entries: string[];
-  try {
-    entries = readdirSync(dir).sort();
-  } catch {
-    return [];
-  }
-  return entries.flatMap((entry) => {
-    if (entry === 'node_modules' || entry.startsWith('.')) return [];
-    const full = path.join(dir, entry);
-    return statSync(full).isDirectory() ? filesUnder(full) : [full];
+/**
+ * The files git tracks under the given paths. Tracked files only: a build
+ * folder or a local scratch script must not change the list between a
+ * developer's machine and CI.
+ */
+function trackedFiles(repoRoot: string, paths: readonly string[]): string[] {
+  const out = execFileSync('git', ['ls-files', '-z', '--', ...paths], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
   });
+  return out.split('\0').filter(Boolean).sort();
 }
 
-const toRepoPath = (full: string) =>
-  path.relative(REPO_ROOT, full).split(path.sep).join('/');
+/** This scan's own files name scripts as examples: they are not callers. */
+const OWN_FILE_PREFIXES = [
+  'docs/migration/script-inventory.',
+  'apps/api/src/audit/script-inventory.',
+  'apps/api/scripts/generate-script-inventory.',
+];
 
-type CallerSource = { kind: string; text: string; file: string };
+type CallerSource = { kind: string; file: string; text: string };
+
+/** Where a script can be named, and what kind of caller that is. */
+const CALLER_ROOTS: readonly { path: string; kind: string; match: RegExp }[] = [
+  { path: 'package.json', kind: 'package script', match: /package\.json$/ },
+  {
+    path: 'apps',
+    kind: 'package script',
+    match: /^apps\/[^/]+\/package\.json$/,
+  },
+  { path: '.depot/workflows', kind: 'workflow', match: /\.ya?ml$/ },
+  { path: 'docs', kind: 'document', match: /\.md$/ },
+  { path: '.claude/skills', kind: 'skill', match: /\.(md|sh|mjs)$/ },
+  { path: '.cursor', kind: 'skill', match: /\.(md|mdc|sh|mjs)$/ },
+  { path: 'knowledge', kind: 'knowledge page', match: /\.md$/ },
+  { path: 'apps', kind: 'Dockerfile', match: /(^|\/)Dockerfile[^/]*$/ },
+  { path: 'scripts', kind: 'Dockerfile', match: /(^|\/)Dockerfile[^/]*$/ },
+  { path: 'scripts', kind: 'list', match: /\.json$/ },
+  { path: 'apps/api/src', kind: 'API source or test', match: /\.ts$/ },
+  { path: 'apps/api/test', kind: 'API source or test', match: /\.ts$/ },
+];
 
 /** Everything in the repo that can name a script, read once. */
 function callerSources(repoRoot: string, scripts: string[]): CallerSource[] {
   const read = (file: string, kind: string): CallerSource[] => {
     try {
-      return [{ kind, file, text: readFileSync(file, 'utf8') }];
+      return [
+        { kind, file, text: readFileSync(path.join(repoRoot, file), 'utf8') },
+      ];
     } catch {
       return [];
     }
   };
-  const under = (dir: string, kind: string, match: RegExp) =>
-    filesUnder(path.join(repoRoot, dir))
-      .filter((f) => match.test(f))
-      .flatMap((f) => read(f, kind));
-
   return [
-    ...read(path.join(repoRoot, 'package.json'), 'package script'),
-    ...filesUnder(path.join(repoRoot, 'apps'))
-      .filter((f) => /apps\/[^/]+\/package\.json$/.test(toRepoPath(f)))
-      .flatMap((f) => read(f, 'package script')),
-    ...under('.depot/workflows', 'workflow', /\.ya?ml$/),
-    ...under('docs/runbooks', 'runbook', /\.md$/),
-    ...under('.claude/skills', 'skill', /\.(md|sh|mjs)$/),
-    ...under('knowledge', 'knowledge page', /\.md$/),
-    ...filesUnder(repoRoot)
-      .filter((f) => /(^|\/)Dockerfile[^/]*$/.test(toRepoPath(f)))
-      .flatMap((f) => read(f, 'Dockerfile')),
-    ...scripts.flatMap((f) => read(f, 'another script')),
+    ...CALLER_ROOTS.flatMap(({ path: root, kind, match }) =>
+      trackedFiles(repoRoot, [root])
+        // This list names every script: it must not count as a caller.
+        .filter(
+          (f) =>
+            match.test(f) && !OWN_FILE_PREFIXES.some((p) => f.startsWith(p)),
+        )
+        .flatMap((f) => read(f, kind)),
+    ),
+    ...scripts
+      .filter((f) => !OWN_FILE_PREFIXES.some((p) => f.startsWith(p)))
+      .flatMap((f) => read(f, 'another script')),
   ];
 }
 
@@ -138,38 +168,75 @@ function subjectOf(file: string): string | null {
   return TEST_FILE.test(file) ? file.replace(/\.(test|spec)\./, '.') : null;
 }
 
-function describeCallers(full: string, sources: CallerSource[]): string[] {
-  const name = path.basename(full);
+const escapeRegExp = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * What names a script. Two spellings count: the file name itself, as a whole
+ * word, and `scripts/<name without extension>`, which is how TypeScript
+ * imports it. A longer name that merely ends in this one does not count.
+ */
+function describeCallers(file: string, sources: CallerSource[]): string[] {
+  const name = path.basename(file);
+  const stem = name.replace(/\.[a-z]+$/, '');
+  const named = new RegExp(
+    `(?<![\\w.-])${escapeRegExp(name)}(?![\\w-])|scripts/${escapeRegExp(stem)}(?![\\w.-])`,
+  );
   const ownTests = new Set(
-    ['test', 'spec'].map((t) => full.replace(/\.([a-z]+)$/, `.${t}.$1`)),
+    ['test', 'spec'].map((t) => file.replace(/\.([a-z]+)$/, `.${t}.$1`)),
   );
   const kinds = new Set<string>();
   for (const source of sources) {
     // A script does not call itself, and its own test is not a user of it.
-    if (source.file === full || ownTests.has(source.file)) continue;
-    if (source.text.includes(name)) kinds.add(source.kind);
+    if (source.file === file || ownTests.has(source.file)) continue;
+    if (named.test(source.text)) kinds.add(source.kind);
   }
   return [...kinds].sort();
+}
+
+/**
+ * True when a script reaches MongoDB: it uses the driver itself, it boots the
+ * API, or it imports a file from the API source that uses the driver. One
+ * import deep only: that is how the scripts in this repo are written.
+ */
+function reachesMongo(repoRoot: string, file: string, code: string): boolean {
+  if (NAMES_MONGO.test(code) || BOOTS_API.test(code)) return true;
+  const imports = code.matchAll(/from\s+['"](\.\.?\/[^'"]+)['"]/g);
+  for (const [, target] of imports) {
+    const base = path.join(repoRoot, path.dirname(file), target);
+    for (const candidate of [`${base}.ts`, path.join(base, 'index.ts')]) {
+      if (!candidate.includes(`${path.sep}src${path.sep}`)) continue;
+      try {
+        if (NAMES_MONGO.test(withoutComments(readFileSync(candidate, 'utf8'))))
+          return true;
+      } catch {
+        // Not a file at this spelling: try the next one.
+      }
+    }
+  }
+  return false;
 }
 
 /** Scan the script folders and build the list. */
 export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
   const perDir = SCRIPT_DIRS.map((dir) =>
-    filesUnder(path.join(repoRoot, dir)).filter((f) =>
-      CODE_FILE.test(toRepoPath(f)),
-    ),
+    trackedFiles(repoRoot, [dir]).filter((f) => CODE_FILE.test(f)),
   );
   const all = perDir.flat();
   const sources = callerSources(repoRoot, all);
 
-  const texts = new Map(all.map((f) => [f, readFileSync(f, 'utf8')]));
-  const mongo = all.filter((f) => NAMES_MONGO.test(texts.get(f) ?? ''));
+  const code = new Map(
+    all.map((f) => [
+      f,
+      withoutComments(readFileSync(path.join(repoRoot, f), 'utf8')),
+    ]),
+  );
+  const mongo = all.filter((f) => reachesMongo(repoRoot, f, code.get(f) ?? ''));
 
   const rows = new Map<string, ScriptRow>();
-  // Scripts first, then tests, so a test can follow its subject.
-  for (const full of mongo.filter((f) => !subjectOf(f))) {
-    const callers = describeCallers(full, sources);
-    const name = path.basename(full);
+  for (const file of mongo.filter((f) => !subjectOf(f))) {
+    const callers = describeCallers(file, sources);
+    const name = path.basename(file);
     let verdict: ScriptVerdict;
     let reason: string;
     if (callers.length > 0) {
@@ -182,24 +249,24 @@ export function scanScripts(repoRoot: string = REPO_ROOT): ScriptInventory {
       verdict = 'ask';
       reason = 'Nothing in the repo names it, and its name does not say.';
     }
-    rows.set(full, {
-      file: toRepoPath(full),
-      writes: WRITES.test(withoutComments(texts.get(full) ?? '')),
+    rows.set(file, {
+      file,
+      writes: WRITES.test(code.get(file) ?? ''),
       callers,
       verdict,
       reason,
     });
   }
-  for (const full of mongo.filter((f) => subjectOf(f))) {
-    const subject = rows.get(subjectOf(full) ?? '');
-    rows.set(full, {
-      file: toRepoPath(full),
+  // A test is listed only with the script it tests, and follows its verdict.
+  for (const file of all.filter((f) => subjectOf(f))) {
+    const subject = rows.get(subjectOf(file) ?? '');
+    if (!subject) continue;
+    rows.set(file, {
+      file,
       writes: false,
       callers: [],
-      verdict: subject?.verdict ?? 'ask',
-      reason: subject
-        ? `A test: it follows ${path.basename(subject.file)}.`
-        : 'A test whose script is not in this list.',
+      verdict: subject.verdict,
+      reason: `A test: it follows ${path.basename(subject.file)}.`,
     });
   }
 
@@ -275,13 +342,17 @@ export function renderScriptInventoryMarkdown(
     '## The rules behind the verdict',
     '',
     '- **Keep and port:** something in the repo names the script: a package',
-    '  script, a workflow, a runbook, a skill, a knowledge page, a Dockerfile or',
-    '  another script.',
+    '  script, a workflow, a document, a skill, a knowledge page, a Dockerfile,',
+    '  a list, API source or a test, or another script.',
     '- **Retire:** nothing names it, and its name says it is a one-off',
     '  (`migrate-`, `backfill-`, `seed-`, `repair-`, `fix-`, `resolve-`).',
     '- **Ask:** nothing names it, and its name does not say.',
     '- A test follows the script it tests.',
-    '- "Writes" means the file calls a write method or takes `--apply`.',
+    '- "Writes" means the file itself calls a database write method. A script',
+    '  that writes only through code it imports is not marked.',
+    '- A script is listed when its code, comments left out, uses the driver or',
+    '  its tools, boots the API, or imports a file of the API source that uses',
+    '  the driver. Only files that git tracks are read.',
     '',
     '## Scripts',
     '',

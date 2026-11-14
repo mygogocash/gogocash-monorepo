@@ -63,6 +63,40 @@ describe('script inventory', () => {
     ).toMatchObject({ verdict: 'keep-and-port', writes: true });
   });
 
+  // Review round 1: a spec imports a script without its extension
+  // (`../../scripts/migrate-brands`), and the first scan did not see that.
+  it('counts an import from API source or a test as a caller', () => {
+    const row = inventory.rows.find(
+      (r) => r.file === 'apps/api/scripts/migrate-brands.ts',
+    );
+    expect(row?.verdict).toBe('keep-and-port');
+    expect(row?.callers).toContain('API source or test');
+  });
+
+  it('lists a script that reaches MongoDB through code it imports', () => {
+    const files = inventory.rows.map((r) => r.file);
+    expect(files).toContain(
+      'apps/api/scripts/backfill-membership-tier-assignment.ts',
+    );
+    expect(files).toContain('apps/api/scripts/reconcile-quest-task-events.ts');
+  });
+
+  // `MONGO_URI` as the name of a secret to set, or as text to redact, is not
+  // a use of the database.
+  it('does not list a file that only names the connection variable', () => {
+    const files = inventory.rows.map((r) => r.file);
+    expect(files).not.toContain('scripts/railway-apply-secrets.sh');
+    expect(files).not.toContain('scripts/ci-workflows.test.mjs');
+  });
+
+  it('a counter that only refuses --apply is read only', () => {
+    expect(
+      inventory.rows.find(
+        (r) => r.file === 'apps/api/scripts/count-mixed-object-id-strings.ts',
+      ),
+    ).toMatchObject({ writes: false });
+  });
+
   it('the counts add up', () => {
     const { counts, rows } = inventory;
     expect(counts.rows).toBe(rows.length);
