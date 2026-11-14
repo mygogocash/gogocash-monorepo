@@ -20,7 +20,7 @@ load-bearing — see [deploy-lanes](../delivery/deploy-lanes.md).
 | Where | What runs | Gate? |
 | --- | --- | --- |
 | Your machine, `npm run e2e` | The containerised harness: API, admin and the customer-app `backend-*` and WebKit checkout Playwright projects against a seeded local stack (not design-parity, not the screenshot checks below). See [e2e-harness](./e2e-harness.md). | No |
-| Depot, `.depot/workflows/e2e-preview.yml` | The customer-app specs reviewed as safe against shared data (`public-routes`, `auth-routes`, `nonfunctional`, `visual-screens`) on Chromium and WebKit, against `https://preview.gogocash.co` after each preview push, daily, and on demand. | **Advisory only** — nothing reads it |
+| Depot, `.depot/workflows/e2e-preview.yml` | The customer-app specs reviewed as safe against shared data (`public-routes`, `auth-routes`, `nonfunctional`, `visual-screens`) on Chromium and WebKit, against `https://preview.gogocash.co` nightly (03:30 UTC) and on demand; a preview push no longer starts it (#6122). | **Advisory only**: nothing reads it |
 
 The preview lane waits for the app's `env-manifest.json` release marker when a
 push rebuilds the app image, and refuses to start unless that manifest names the
@@ -48,10 +48,10 @@ Playwright projects, `visual-desktop` and `visual-mobile`; the `backend-*`
 projects skip it, so the local harness never runs it (its dev server has no
 `env-manifest.json`). It runs in the preview lane above and through
 `visual-screens.sh` below; the pull request checks never build the app for it.
-The lane runs it only when preview serves the run's own commit (a preview
-push that rebuilt the app): the baselines are that commit's, so the daily run
-on `main` and pushes that redeploy nothing skip it and say so in the run
-summary.
+The lane runs it only when preview serves the run's own commit: the baselines
+are that commit's, so a nightly run on `main` skips it, and says so in the run
+summary, whenever preview still serves an older commit (preview moves only on
+a promote).
 Do not run the `visual-*` projects straight on a Mac: the renders differ from
 the Linux baselines, and Playwright writes `-darwin.png` files next to them.
 
@@ -93,14 +93,23 @@ refuses any network call from the spec other than the `env-manifest.json` read.
 
 **Architecture.** The committed baselines are linux/arm64 renders (Docker on an
 Apple-silicon Mac runs the image native to the host); the preview lane renders
-on x86_64 Depot runners. Playwright keys baselines by platform, not CPU, and
-the two have not been compared yet: the first lane run that compares
-screenshots is that check. The local renders use preview's page policy, so a
-difference there is not a blocked image. If it fails every page with small
-scattered differences and nothing visible in the diff images, that is the
-architecture, not a design change. Then record the architecture in the
-snapshot names (`snapshotPathTemplate` on the `visual-*` projects) and commit
-the lane's `-actual.png` files as the x86_64 baselines.
+on x86_64 Depot runners. Playwright keys baselines by platform, not CPU. The
+lane compared the two for the first time on 12 and 13 Nov 2026 (33 passed, 1
+failed, 18 skipped each night): all four desktop pictures and three of the four
+phone ones matched on x86_64, so the architecture is not the difference. The
+local renders use preview's page policy, so a difference there is not a blocked
+image. If it fails every page with small scattered differences and nothing
+visible in the diff images, that is the architecture, not a design change.
+Then record the architecture in the snapshot names (`snapshotPathTemplate` on
+the `visual-*` projects) and commit the lane's `-actual.png` files as the
+x86_64 baselines.
+
+**Lane result, 12 and 13 Nov 2026.** The one failure, `VIS-01 home` on the phone
+(946 pixels, byte-identical `-actual.png` on all six tries), was neither a late
+image nor the architecture: the baseline was stale. It shows the Thai heading
+"ร้านโปรดของฉัน", which #6023 renamed to "แบรนด์โปรดของฉัน" on 10 Nov, a day
+before the baseline was committed (#5667). Read the diff image before choosing
+a cause, and render baselines from a tree that contains current `main`.
 
 **After an intended design change**, refresh them in the same PR:
 
@@ -112,7 +121,8 @@ apps/app/scripts/visual-screens.sh check    # compare
 apps/app/scripts/visual-screens.sh update   # rewrite the pictures that changed
 ```
 
-Review the new pictures before committing them. When the preview lane goes red
+Merge `origin/main` first, so the pictures show main's copy, then review the
+new pictures before committing them. When the preview lane goes red
 on this spec, its `e2e-preview-report-<sha>` artifact holds the expected,
 actual and diff images. An `-actual.png` from there is also a valid baseline,
 because the lane compares only when preview serves that run's commit.

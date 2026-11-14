@@ -2220,6 +2220,29 @@ test('E2E preview compares screenshots against committed Linux baselines and nev
   assert.match(spec, /reducedMotion: "reduce"/);
 });
 
+test('the screenshot spec waits for images, not only for text and fonts, before every capture', () => {
+  // #3358 review round 3 (Medium): a logo that arrives after the text changes the
+  // picture from run to run, and the report then reads as a design change.
+  const spec = read(VISUAL_SPEC);
+  const open = /^async function openStill\([^)]*\): Promise<void> \{\n([\s\S]*?)\n\}$/m.exec(spec)?.[1];
+  assert.ok(open, `${VISUAL_SPEC} must define openStill`);
+  const waits = [/\.waitFor\(\{ state: "visible"/, /await document\.fonts\.ready;/, /Array\.from\(document\.images\b/];
+  const at = waits.map((wait) => open.search(wait));
+  assert.ok(at.every((index) => index >= 0), 'openStill waits for the ready text, for fonts and for every image');
+  assert.deepEqual([...at].sort((a, b) => a - b), at, 'openStill waits for the text, then fonts, then images');
+  // A failed image stays visible in the picture, so it ends the wait rather than
+  // failing it; a pending one holds the capture until it loads or fails.
+  assert.match(open, /await Promise\.allSettled\(\s*Array\.from\(document\.images\b/, 'every image settles before the capture');
+  assert.match(open, /\bimage\.decode\(\)/, 'a loaded image is decoded before the capture');
+  assert.match(open, /addEventListener\("load"[\s\S]*addEventListener\("error"/, 'a pending image holds the capture until it loads or fails');
+  assert.equal([...spec.matchAll(/\bpage\.goto\(/g)].length, 1, 'only openStill opens a page');
+  assert.equal(
+    [...spec.matchAll(/^ {4}await openStill\(/gm)].length,
+    [...spec.matchAll(/toHaveScreenshot\(/g)].length,
+    'every capture follows an openStill call',
+  );
+});
+
 test('the screenshot fixtures load under the Content-Security-Policy preview enforces', () => {
   // #3358 review round 2, H1: the browser refuses an image from a host that
   // img-src does not list before any request is made, so page.route never sees

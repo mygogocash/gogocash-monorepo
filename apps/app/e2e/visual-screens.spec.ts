@@ -298,8 +298,21 @@ async function openStill(page: Page, baseURL: string, routePath: string, ready: 
   const response = await page.goto(routePath, { waitUntil: "domcontentloaded" });
   expect(response?.ok()).toBeTruthy();
   await page.getByText(ready).locator("visible=true").first().waitFor({ state: "visible", timeout: 45_000 });
+  // Fonts and images arrive after the text. Every image settles (decoded, or
+  // failed) before the capture, so a logo that lands late cannot be the
+  // difference. A broken image ends its wait and shows in the picture.
   await page.evaluate(async () => {
     await document.fonts.ready;
+    await Promise.allSettled(
+      Array.from(document.images, (image) =>
+        image.complete
+          ? image.decode()
+          : new Promise<void>((settle) => {
+              image.addEventListener("load", () => settle(), { once: true });
+              image.addEventListener("error", () => settle(), { once: true });
+            }),
+      ),
+    );
   });
 }
 
