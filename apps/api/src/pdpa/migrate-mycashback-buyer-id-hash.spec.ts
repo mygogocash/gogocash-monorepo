@@ -36,6 +36,9 @@ const OLD = daysAgo(400);
 const hex = (n: number) => (0xa1b2c3 * 4096 + n).toString(16).padStart(24, '0');
 const phoneId = (n: number) => `tmn.0812345${String(n).padStart(3, '0')}`;
 const MEMBER = 'user_id:65a1b2c3d4e5f60718293a4b';
+// Written as a code point, never as an escape or the character itself: an editor
+// may turn either into an invisible character nobody can review.
+const NBSP = String.fromCharCode(0x00a0);
 
 describe('migrate-mycashback-buyer-id-hash: options', () => {
   it('given no flags > then it is a dry run with the defaults, and a 35 day quiet window', () => {
@@ -204,6 +207,7 @@ function makeWorld(
           hashed: rowsOf('hashed'),
           other_prefix: rowsOf('other_prefix'),
           look_alike: rowsOf('look_alike'),
+          tmn_other: rowsOf('tmn_other'),
           other: rowsOf('other'),
         },
         conversions: {
@@ -214,6 +218,9 @@ function makeWorld(
           ).length,
           look_alike_rows: state.convs.filter(
             (conv) => kind(conv.aff_sub1) === 'look_alike',
+          ).length,
+          tmn_other_rows: state.convs.filter(
+            (conv) => kind(conv.aff_sub1) === 'tmn_other',
           ).length,
           plain_rows_recent: plain.filter((conv) =>
             activity(conv).some((date) => date.getTime() >= since.getTime()),
@@ -388,6 +395,7 @@ describe('migrate-mycashback-buyer-id-hash: a dry run', () => {
           hashed: 1,
           other_prefix: 1,
           look_alike: 0,
+          tmn_other: 0,
           other: 1,
         },
         conversions: {
@@ -395,6 +403,7 @@ describe('migrate-mycashback-buyer-id-hash: a dry run', () => {
           plain_values: 3,
           hashed_rows: 1,
           look_alike_rows: 0,
+          tmn_other_rows: 0,
           plain_rows_recent: 0,
           raw_aff_sub1_plain_rows: 0,
           raw_aff_sub_plain_rows: 0,
@@ -740,6 +749,80 @@ describe('migrate-mycashback-buyer-id-hash: what stops an apply before it writes
     }
     expect(message).toContain('1 row(s) in usermycashbacks');
     expect(message).not.toMatch(/0812345/);
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: ids that begin like a phone id and are none', () => {
+  // `tmn.` and then something that is not a plain run of digits: a space, a
+  // dash, a plus sign, a trailing letter. The repository's own personal-data rule
+  // (`MYCASHBACK_PHONE_SUB`, `^\s*tmn\.`) treats each as phone-bearing, so the
+  // report counts them, in both collections, and nothing rewrites them: a person
+  // decides. They never block a run.
+  const ODD_ROWS = ['tmn.081-234-5678', 'tmn.+66812345678'];
+  const ODD_CONVERSIONS = [
+    'tmn.0812345678x',
+    'tmn.',
+    ` TMN.0812345002x${NBSP}`,
+  ];
+  const oddWorld = () =>
+    makeWorld(
+      [
+        { id: hex(1), buyerId: phoneId(1) },
+        { id: hex(2), buyerId: ODD_ROWS[0] },
+        { id: hex(3), buyerId: ODD_ROWS[1] },
+      ],
+      [
+        { id: 'c1', aff_sub1: phoneId(1), createdAt: OLD },
+        ...ODD_CONVERSIONS.map((aff_sub1, n) => ({
+          id: `odd${n}`,
+          aff_sub1,
+          createdAt: OLD,
+        })),
+      ],
+    );
+
+  it('given such ids in both collections > then a dry run counts them under tmn_other, is still ok, and writes nothing', async () => {
+    const world = oddWorld();
+    const before = JSON.stringify(world.state);
+    const { report } = await run(world, DRY);
+    expect(JSON.stringify(world.state)).toBe(before);
+    expect(report.before.usermycashbacks).toMatchObject({
+      plain: 1,
+      tmn_other: 2,
+      look_alike: 0,
+      other: 0,
+    });
+    expect(report.before.conversions).toMatchObject({
+      plain_rows: 1,
+      tmn_other_rows: 3,
+      look_alike_rows: 0,
+    });
+    expect(report.problems).toEqual([]);
+    expect(report.ok).toBe(true);
+  });
+
+  it('given such ids > then an apply leaves every one exactly as it was, reports them again after, and is ok', async () => {
+    const world = oddWorld();
+    const { report } = await run(world, APPLY);
+    expect(world.state.rows.slice(1).map((row) => row.buyerId)).toEqual(
+      ODD_ROWS,
+    );
+    expect(world.state.convs.slice(1).map((conv) => conv.aff_sub1)).toEqual(
+      ODD_CONVERSIONS,
+    );
+    expect(report.after?.usermycashbacks.tmn_other).toBe(2);
+    expect(report.after?.conversions.tmn_other_rows).toBe(3);
+    expect(report.ok).toBe(true);
+    // The one plain id did move.
+    expect(world.state.rows[0].buyerId).toBe(hashBuyerId(KEY, phoneId(1)));
+  });
+
+  it('given such ids > then the report names counts only, never one of the ids', async () => {
+    const { report, logs } = await run(oddWorld(), DRY);
+    const text = JSON.stringify({ report, logs });
+    for (const value of [...ODD_ROWS, ...ODD_CONVERSIONS]) {
+      expect(text).not.toContain(value);
+    }
   });
 });
 

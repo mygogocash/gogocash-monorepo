@@ -54,6 +54,7 @@ import {
   LOOK_ALIKE_BUYER_ID_REGEX,
   OTHER_PREFIX_BUYER_ID_REGEX,
   PLAIN_BUYER_ID_REGEX,
+  TMN_PREFIXED_BUYER_ID_REGEX,
   classifyBuyerId,
   hashBuyerId,
   parseHashKey,
@@ -111,6 +112,13 @@ export type Census = {
     hashed: number;
     other_prefix: number;
     look_alike: number;
+    /**
+     * Begins like a phone id and is none of the above (`tmn.081 2345678`,
+     * `tmn.081-234-5678`, `tmn.+66812345678`, a trailing letter, digits of another
+     * script). Reported, never rewritten and never a stop: a person decides. What
+     * is left here after a run still carries something that looks like a phone.
+     */
+    tmn_other: number;
     other: number;
   };
   conversions: {
@@ -118,6 +126,8 @@ export type Census = {
     plain_values: number;
     hashed_rows: number;
     look_alike_rows: number;
+    /** As `usermycashbacks.tmn_other`, for `aff_sub1`: reported, never rewritten. */
+    tmn_other_rows: number;
     /** Plain rows created, updated or converted inside the quiet window. */
     plain_rows_recent: number;
     /**
@@ -430,6 +440,8 @@ const PLAIN = { $regex: PLAIN_BUYER_ID_REGEX };
 const HASHED = { $regex: HASHED_BUYER_ID_REGEX };
 /** Every spelling of a phone id: plain, hashed and the look-alikes. */
 const PHONE_SHAPE = { $regex: LOOK_ALIKE_BUYER_ID_REGEX, $options: 'i' };
+/** Everything that begins like a phone id. Every phone-shaped value is one of these. */
+const TMN_PREFIXED = { $regex: TMN_PREFIXED_BUYER_ID_REGEX, $options: 'i' };
 
 /** Exactly one key, `buyerId`, unique and not partial: the index that catches a clash. */
 function isBuyerIdUniqueIndex(index: unknown): boolean {
@@ -500,6 +512,11 @@ export function mongoHashReads(
         options,
       );
       const lookAlike = Math.max(0, phoneShaped - plain - hashed);
+      const tmnPrefixed = await rows().countDocuments(
+        { buyerId: TMN_PREFIXED },
+        options,
+      );
+      const tmnOther = Math.max(0, tmnPrefixed - phoneShaped);
 
       const plainRows = await conversions().countDocuments(
         { aff_sub1: PLAIN },
@@ -511,6 +528,10 @@ export function mongoHashReads(
       );
       const phoneShapedRows = await conversions().countDocuments(
         { aff_sub1: PHONE_SHAPE },
+        options,
+      );
+      const tmnPrefixedRows = await conversions().countDocuments(
+        { aff_sub1: TMN_PREFIXED },
         options,
       );
       const plainValues = onlyText(
@@ -562,9 +583,10 @@ export function mongoHashReads(
           hashed,
           other_prefix: otherPrefix,
           look_alike: lookAlike,
+          tmn_other: tmnOther,
           other: Math.max(
             0,
-            scanned - plain - hashed - otherPrefix - lookAlike,
+            scanned - plain - hashed - otherPrefix - lookAlike - tmnOther,
           ),
         },
         conversions: {
@@ -575,6 +597,7 @@ export function mongoHashReads(
             0,
             phoneShapedRows - plainRows - hashedRows,
           ),
+          tmn_other_rows: Math.max(0, tmnPrefixedRows - phoneShapedRows),
           plain_rows_recent: recent,
           raw_aff_sub1_plain_rows: rawAffSub1,
           raw_aff_sub_plain_rows: rawAffSub,

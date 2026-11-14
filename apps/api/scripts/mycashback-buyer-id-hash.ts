@@ -43,6 +43,14 @@ export type BuyerIdClass =
   | 'other_prefix'
   /** Padded or upper case: a reader somewhere treats it as a phone id, so a person decides. */
   | 'look_alike'
+  /**
+   * Begins like a phone id, after any padding and in any case, and is none: a space
+   * or a dash inside the number, a sign, a trailing letter, digits of another
+   * script, nothing after the dot. The repository's own personal-data rule
+   * (`MYCASHBACK_PHONE_SUB`) treats every one as phone-bearing, so it is counted in
+   * the report and never rewritten: a person decides.
+   */
+  | 'tmn_other'
   /** Anything else: a member id, free text, a number. */
   | 'other';
 
@@ -60,19 +68,47 @@ export class HashInputError extends Error {
 const END = '(?![\\s\\S])';
 const PREFIXES = BUYER_ID_PREFIXES.join('|');
 
+// WHITE SPACE, SPELLED OUT. JavaScript's `\s` and `trim()` know 25 characters in
+// the BMP: the six ASCII ones and 19 more (the no-break space, the byte order
+// mark, the line and paragraph separators, the ideographic space, the en and em
+// spaces, and so on). MongoDB's regex engine (PCRE2, without UCP) reads `\s` as the
+// six ASCII ones only. The reward reconciler and Transactions `trim()` an id before
+// they join on it, so a value padded with one of the 19 joined a phone id there and
+// was invisible to a server filter that said `\s`: the census counted nothing, an
+// apply was not refused, and a join that works today was lost (#2229 reviews).
+//
+// So the class holds the characters themselves: `\s` for the ASCII ones and the
+// other 19 as real characters, and one source string means the same on both
+// engines. They are built from code points because an escape typed into a source
+// file can be turned into an invisible character by an editor, and nobody can
+// review that. A spec lists the same code points by hand and proves the list
+// against the engine over the whole BMP.
+const NON_ASCII_WHITE_SPACE = [
+  0x00a0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006,
+  0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+  0xfeff,
+];
+const WHITE_SPACE = `[\\s${String.fromCharCode(...NON_ASCII_WHITE_SPACE)}]`;
+
 /** Plain: `tmn.` and digits, not exactly 32 of them. Case and spaces are exact. */
 export const PLAIN_BUYER_ID_REGEX = `^(?:${PREFIXES})\\.(?!\\d{${HASHED_DIGITS}}${END})\\d+${END}`;
 /** Hashed: `tmn.` and exactly 32 digits. */
 export const HASHED_BUYER_ID_REGEX = `^(?:${PREFIXES})\\.\\d{${HASHED_DIGITS}}${END}`;
 /** Every spelling of a phone id, case-insensitive (use with the `i` option): plain, hashed and the look-alikes. */
-export const LOOK_ALIKE_BUYER_ID_REGEX = `^\\s*(?:${PREFIXES})\\.\\d+\\s*${END}`;
+export const LOOK_ALIKE_BUYER_ID_REGEX = `^${WHITE_SPACE}*(?:${PREFIXES})\\.\\d+${WHITE_SPACE}*${END}`;
+/**
+ * Begins like a phone id (use with the `i` option): any padding, the prefix and
+ * the dot, whatever follows. Every phone-shaped value matches it, so the census
+ * reports `tmn_other` as this count minus the phone-shaped ones.
+ */
+export const TMN_PREFIXED_BUYER_ID_REGEX = `^${WHITE_SPACE}*(?:${PREFIXES})\\.`;
 
 /**
  * Still carries a phone (use with the `i` option): any phone-shaped spelling
  * except an id with exactly 32 digits, which only a hash has. The Minimise
  * script counts these in the rows it strips.
  */
-export const PHONE_BEARING_BUYER_ID_REGEX = `^\\s*(?:${PREFIXES})\\.(?!\\d{${HASHED_DIGITS}}\\s*${END})\\d+\\s*${END}`;
+export const PHONE_BEARING_BUYER_ID_REGEX = `^${WHITE_SPACE}*(?:${PREFIXES})\\.(?!\\d{${HASHED_DIGITS}}${WHITE_SPACE}*${END})\\d+${WHITE_SPACE}*${END}`;
 /** The right shape with a prefix that is not one of ours: letters, a dot, digits. */
 export const OTHER_PREFIX_BUYER_ID_REGEX = `^(?!(?:${PREFIXES})\\.)[a-z]+\\.\\d+${END}`;
 
@@ -80,6 +116,7 @@ const PLAIN = new RegExp(PLAIN_BUYER_ID_REGEX);
 const HASHED = new RegExp(HASHED_BUYER_ID_REGEX);
 const LOOK_ALIKE = new RegExp(LOOK_ALIKE_BUYER_ID_REGEX, 'i');
 const OTHER_PREFIX = new RegExp(OTHER_PREFIX_BUYER_ID_REGEX);
+const TMN_PREFIXED = new RegExp(TMN_PREFIXED_BUYER_ID_REGEX, 'i');
 
 export function classifyBuyerId(value: unknown): BuyerIdClass {
   if (typeof value !== 'string') return 'other';
@@ -87,6 +124,7 @@ export function classifyBuyerId(value: unknown): BuyerIdClass {
   if (PLAIN.test(value)) return 'plain';
   if (LOOK_ALIKE.test(value)) return 'look_alike';
   if (OTHER_PREFIX.test(value)) return 'other_prefix';
+  if (TMN_PREFIXED.test(value)) return 'tmn_other';
   return 'other';
 }
 

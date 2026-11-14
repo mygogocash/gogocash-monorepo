@@ -15,6 +15,7 @@ import {
   LOOK_ALIKE_BUYER_ID_REGEX,
   OTHER_PREFIX_BUYER_ID_REGEX,
   PLAIN_BUYER_ID_REGEX,
+  TMN_PREFIXED_BUYER_ID_REGEX,
 } from '../../scripts/mycashback-buyer-id-hash';
 
 /**
@@ -122,6 +123,7 @@ const HEX1 = '65a1b2c3d4e5f60718293a4b';
 const PLAIN = { $regex: PLAIN_BUYER_ID_REGEX };
 const HASHED = { $regex: HASHED_BUYER_ID_REGEX };
 const PHONE_SHAPE = { $regex: LOOK_ALIKE_BUYER_ID_REGEX, $options: 'i' };
+const TMN_PREFIXED = { $regex: TMN_PREFIXED_BUYER_ID_REGEX, $options: 'i' };
 
 describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
   it('given the preflight > then it asks the server who it is and reads the index list of usermycashbacks, nothing else', async () => {
@@ -268,12 +270,13 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
     expect(counts[0].args[1]).toEqual({ maxTimeMS: 99 });
   });
 
-  it('given the census > then every count is one query, in this order, and the other spellings are the phone-shaped ones that are neither plain nor hashed', async () => {
+  it('given the census > then every count is one query, in this order, the other spellings are the phone-shaped ones that are neither plain nor hashed, and tmn_other is what begins like a phone id and is none of those', async () => {
     const since = new Date('2026-10-16T00:00:00.000Z');
     const { db, calls } = recordingDb({
-      // rows: scanned, plain, hashed, other prefix, phone-shaped;
-      // conversions: plain, hashed, phone-shaped, recent, raw.aff_sub1, raw.aff_sub
-      counts: [100, 60, 30, 4, 93, 50, 5, 57, 7, 3, 1],
+      // rows: scanned, plain, hashed, other prefix, phone-shaped, tmn-prefixed;
+      // conversions: plain, hashed, phone-shaped, tmn-prefixed, recent,
+      // raw.aff_sub1, raw.aff_sub
+      counts: [100, 60, 30, 4, 93, 95, 50, 5, 57, 60, 7, 3, 1],
       distinct: { conversions: ['tmn.1', 'tmn.2'] },
       aggregate: [{ _id: null, newest: new Date('2026-11-01T10:00:00.000Z') }],
     });
@@ -285,13 +288,15 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
         hashed: 30,
         other_prefix: 4,
         look_alike: 3,
-        other: 3,
+        tmn_other: 2,
+        other: 1,
       },
       conversions: {
         plain_rows: 50,
         plain_values: 2,
         hashed_rows: 5,
         look_alike_rows: 2,
+        tmn_other_rows: 3,
         plain_rows_recent: 7,
         raw_aff_sub1_plain_rows: 3,
         raw_aff_sub_plain_rows: 1,
@@ -322,6 +327,11 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
         args: [{ buyerId: PHONE_SHAPE }, t],
       },
       {
+        collection: 'usermycashbacks',
+        op: 'countDocuments',
+        args: [{ buyerId: TMN_PREFIXED }, t],
+      },
+      {
         collection: 'conversions',
         op: 'countDocuments',
         args: [{ aff_sub1: PLAIN }, t],
@@ -335,6 +345,11 @@ describe('migrate-mycashback-buyer-id-hash: the Mongo reads', () => {
         collection: 'conversions',
         op: 'countDocuments',
         args: [{ aff_sub1: PHONE_SHAPE }, t],
+      },
+      {
+        collection: 'conversions',
+        op: 'countDocuments',
+        args: [{ aff_sub1: TMN_PREFIXED }, t],
       },
       {
         collection: 'conversions',

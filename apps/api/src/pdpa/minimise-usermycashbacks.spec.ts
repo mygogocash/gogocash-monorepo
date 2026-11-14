@@ -1982,9 +1982,34 @@ describe('minimise-usermycashbacks: the Mongo adapters', () => {
     expect(calls[0].op).toBe('countDocuments');
     expect(Object.keys(filter).sort()).toEqual(['_id', 'buyerId']);
     expect(filter._id.$in.map((id) => id.toHexString())).toEqual([HEX1, HEX2]);
-    // Written out, not read from the helper: a hashed id (32 digits) is left out.
+    // Written out, not read from the helper: a hashed id (32 digits) is left out,
+    // and the padding is `\s` plus every other character JavaScript's `trim()`
+    // strips, because MongoDB's `\s` knows only the six ASCII ones. The code
+    // points are listed by hand, not as escapes (an editor can turn those into
+    // invisible characters).
+    const padding = `[\\s${String.fromCharCode(
+      0x00a0,
+      0x1680,
+      0x2000,
+      0x2001,
+      0x2002,
+      0x2003,
+      0x2004,
+      0x2005,
+      0x2006,
+      0x2007,
+      0x2008,
+      0x2009,
+      0x200a,
+      0x2028,
+      0x2029,
+      0x202f,
+      0x205f,
+      0x3000,
+      0xfeff,
+    )}]`;
     expect(filter.buyerId).toEqual({
-      $regex: '^\\s*(?:tmn)\\.(?!\\d{32}\\s*(?![\\s\\S]))\\d+\\s*(?![\\s\\S])',
+      $regex: `^${padding}*(?:tmn)\\.(?!\\d{32}${padding}*(?![\\s\\S]))\\d+${padding}*(?![\\s\\S])`,
       $options: 'i',
     });
     expect(options).toEqual({ maxTimeMS: 5 });

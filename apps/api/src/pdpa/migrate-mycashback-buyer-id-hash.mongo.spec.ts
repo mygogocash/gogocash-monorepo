@@ -19,6 +19,7 @@ import {
   LOOK_ALIKE_BUYER_ID_REGEX,
   OTHER_PREFIX_BUYER_ID_REGEX,
   PLAIN_BUYER_ID_REGEX,
+  TMN_PREFIXED_BUYER_ID_REGEX,
   classifyBuyerId,
   hashBuyerId,
 } from '../../scripts/mycashback-buyer-id-hash';
@@ -38,8 +39,16 @@ import { UserMyCashbackSchema } from '../user/schemas/user-my-cashback.schema';
  * reconciler's own reader finds the same buyers and users after the migration as
  * before.
  *
- * Every expectation below comes from how a fixture was BUILT, not from running
- * the code under test. Skipped unless QA_LOCAL_MONGO_URI is a loopback replica
+ * Most expectations below come from how a fixture was BUILT: the counts, which
+ * ids end as hashes, which documents stay byte for byte as they were. Two do
+ * not, and say so. The engine-agreement test below derives its expectation for
+ * each sample from `classifyBuyerId`, and `expectedAfter` calls `hashBuyerId`.
+ * Neither is circular: the helper spec pins `classifyBuyerId` sample by sample
+ * and `hashBuyerId` by known answers from a second implementation, both without
+ * a server. What only a server can say is whether its regex engine and its
+ * transactions agree with them, and that is what this file adds.
+ *
+ * Skipped unless QA_LOCAL_MONGO_URI is a loopback replica
  * set, like the other *.mongo.spec.ts suites (CI sets none). Run it with
  * `npm run test:mongo -w gogocash-api -- src/pdpa/migrate-mycashback-buyer-id-hash.mongo.spec.ts`.
  * It runs in its own database, dropped in afterAll, and touches nothing else.
@@ -56,6 +65,17 @@ const hex = (n: number) => (0xa1b2c3 * 4096 + n).toString(16).padStart(24, '0');
 const phoneId = (n: number) => `tmn.0812345${String(n).padStart(3, '0')}`;
 const H = (n: number) => hashBuyerId(KEY, phoneId(n));
 const MEMBER_SUB = 'user_id:65a1b2c3d4e5f60718293a4b';
+// Code points, never escapes or the characters themselves: an editor can turn
+// either into an invisible character that no reviewer can see.
+const ch = (code: number) => String.fromCharCode(code);
+const NBSP = ch(0x00a0);
+const BOM = ch(0xfeff);
+const THAI_DIGITS = Array.from({ length: 10 }, (_, n) => ch(0x0e50 + n)).join(
+  '',
+);
+const FULL_WIDTH_DIGITS = Array.from({ length: 10 }, (_, n) =>
+  ch(0xff10 + n),
+).join('');
 
 type Doc = Record<string, unknown>;
 
@@ -140,10 +160,31 @@ const SAMPLES: string[] = [
   'tmn.0812345678 ',
   '\ttmn.0812345678\n',
   'tmn.0812345678\n',
+  // White space only JavaScript's `\s` knows. The reconciler trims these, so each
+  // joins a phone id there; the server must count each as a look-alike too.
+  `${NBSP}tmn.0812345678`,
+  `tmn.0812345678${NBSP}`,
+  `${BOM}tmn.0812345678`,
+  `tmn.0812345678${ch(0x2028)}`,
+  `${ch(0x3000)}tmn.0812345678`,
+  `${ch(0x0b)}tmn.0812345678${ch(0x0c)}`,
+  `${NBSP}TMN.0812345678${ch(0x2029)}`,
+  `${NBSP}tmn.${'7'.repeat(32)}${NBSP}`,
+  // Not white space to JavaScript, so not padding: no reader trims them.
+  `${ch(0x200b)}tmn.0812345678`,
+  `${ch(0x180e)}tmn.0812345678`,
+  `${ch(0x0085)}tmn.0812345678`,
+  // Begin like a phone id and are none.
+  'tmnx.0812345678',
   'tmn.',
   'tmn.abc',
   'tmn.0812345678x',
   'tmn.081 2345678',
+  'tmn.081-234-5678',
+  'tmn.+66812345678',
+  `tmn.${THAI_DIGITS}`,
+  `tmn.${FULL_WIDTH_DIGITS}`,
+  ` TMN.0812345678x ${NBSP}`,
   'tmn-0812345678',
   'user_id:65a1b2c3d4e5f60718293a4b',
   '65a1b2c3d4e5f60718293a4b',
@@ -258,6 +299,7 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
           hashed: 1,
           other_prefix: 1,
           look_alike: 0,
+          tmn_other: 0,
           other: 1,
         },
         conversions: {
@@ -266,6 +308,7 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
           plain_values: 3,
           hashed_rows: 1,
           look_alike_rows: 0,
+          tmn_other_rows: 0,
           plain_rows_recent: 0,
           newest_plain_activity: '2025-01-01',
         },
@@ -633,6 +676,96 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
       expect(report.ok).toBe(false);
       await expect(apply()).rejects.toThrow(UnsafeStateError);
     });
+
+    it('given a conversion padded with white space only JavaScript knows, and a plain row for the same buyer > then the server counts it as a look-alike and an apply refuses, so the reconciler keeps its join', async () => {
+      // The reward reconciler trims with JavaScript, so a conversion whose
+      // aff_sub1 is a no-break space and a phone id joins the buyer's plain row
+      // there. MongoDB's `\s` alone does not see the padding: the census used to
+      // count nothing, the apply was not refused, the row was hashed under a
+      // conversion that kept the phone, and the join was lost with the report ok
+      // (#2229 privacy High 2, integrity Medium 2).
+      await reset(
+        [
+          rowOf(80, `${NBSP}tmn.0812345080`),
+          rowOf(81, `${BOM}tmn.0812345081`),
+          rowOf(82, `tmn.0812345082${ch(0x2028)}`),
+          rowOf(83, `${ch(0x3000)}tmn.0812345083`),
+        ],
+        [conversionOf(80, `${NBSP}${phoneId(2)}`)],
+      );
+      const report = await dry();
+      expect(report.before.usermycashbacks.look_alike).toBe(4);
+      expect(report.before.conversions.look_alike_rows).toBe(1);
+      // Counted as look-alikes, so not as plain or as anything else.
+      expect(report.before.usermycashbacks.plain).toBe(28);
+      expect(report.before.usermycashbacks.other).toBe(1);
+      expect(report.ok).toBe(false);
+      const before = await snapshotOf();
+      await expect(apply()).rejects.toThrow(UnsafeStateError);
+      expect(await snapshotOf()).toEqual(before);
+    });
+
+    it('given a look-alike in conversions only, padded with white space only JavaScript knows > then the server counts it and an apply refuses, with no look-alike row at all', async () => {
+      await reset([], [conversionOf(81, `${phoneId(1)}${NBSP}`)]);
+      const report = await dry();
+      expect(report.before.usermycashbacks.look_alike).toBe(0);
+      expect(report.before.conversions.look_alike_rows).toBe(1);
+      expect(report.ok).toBe(false);
+      const before = await snapshotOf();
+      await expect(apply()).rejects.toThrow(UnsafeStateError);
+      expect(await snapshotOf()).toEqual(before);
+    });
+  });
+
+  describe('ids that begin like a phone id and are none', () => {
+    const ODD_ROWS = [
+      'tmn.081-234-5678',
+      'tmn.+66812345678',
+      `tmn.${THAI_DIGITS}`,
+    ];
+    const ODD_CONVERSIONS = [
+      'tmn.0812345678x',
+      'tmn.',
+      ` TMN.0812345002x${NBSP}`,
+    ];
+
+    it('given such ids in both collections > then the server counts each under tmn_other, the run stays ok, and an apply leaves every one byte for byte as it was', async () => {
+      await reset(
+        ODD_ROWS.map((id, n) => rowOf(90 + n, id)),
+        ODD_CONVERSIONS.map((id, n) => conversionOf(90 + n, id)),
+      );
+      const report = await dry();
+      expect(report.before.usermycashbacks).toMatchObject({
+        tmn_other: 3,
+        look_alike: 0,
+        plain: 28,
+        other: 1,
+      });
+      expect(report.before.conversions).toMatchObject({
+        tmn_other_rows: 3,
+        look_alike_rows: 0,
+        plain_rows: 4,
+      });
+      expect(report.problems).toEqual([]);
+      expect(report.ok).toBe(true);
+
+      const before = await snapshotOf();
+      const applied = await apply();
+      const after = await snapshotOf();
+      const odd = new Set([
+        ...ODD_ROWS.map((_, n) => String(new ObjectId(hex(90 + n)))),
+        ...ODD_CONVERSIONS.map((_, n) => String(new ObjectId(hex(1090 + n)))),
+      ]);
+      const only = (docs: Doc[]) =>
+        docs.filter((doc) => odd.has(String(doc._id)));
+      expect(only(after.rows)).toEqual(only(before.rows));
+      expect(only(after.conversions)).toEqual(only(before.conversions));
+      expect(only(after.rows)).toHaveLength(3);
+      expect(only(after.conversions)).toHaveLength(3);
+      expect(applied.after?.usermycashbacks.tmn_other).toBe(3);
+      expect(applied.after?.conversions.tmn_other_rows).toBe(3);
+      expect(applied.ok).toBe(true);
+    });
   });
 
   it('given every spelling in the helper spec > then the server counts each one under exactly the filters the JavaScript classifier gives it', async () => {
@@ -654,7 +787,13 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
     const phoneShaped = SAMPLES.filter((v) =>
       ['plain', 'hashed', 'look_alike'].includes(classifyBuyerId(v)),
     ).length;
+    const tmnPrefixed = SAMPLES.filter((v) =>
+      ['plain', 'hashed', 'look_alike', 'tmn_other'].includes(
+        classifyBuyerId(v),
+      ),
+    ).length;
     expect(plain).toBeGreaterThan(0);
+    expect(tmnPrefixed).toBeGreaterThan(phoneShaped);
     expect(await count({ buyerId: { $regex: PLAIN_BUYER_ID_REGEX } })).toBe(
       plain,
     );
@@ -669,6 +808,11 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
         buyerId: { $regex: LOOK_ALIKE_BUYER_ID_REGEX, $options: 'i' },
       }),
     ).toBe(phoneShaped);
+    expect(
+      await count({
+        buyerId: { $regex: TMN_PREFIXED_BUYER_ID_REGEX, $options: 'i' },
+      }),
+    ).toBe(tmnPrefixed);
     // Value by value, so a pair that cancels out cannot hide.
     for (const value of SAMPLES) {
       const [doc] = await rows()
@@ -686,12 +830,21 @@ suite('migrate-mycashback-buyer-id-hash on a real Mongo (#2229)', () => {
           $regex: LOOK_ALIKE_BUYER_ID_REGEX,
           $options: 'i',
         }),
+        tmnPrefixed: await only({
+          $regex: TMN_PREFIXED_BUYER_ID_REGEX,
+          $options: 'i',
+        }),
       }).toEqual({
         value,
         plain: kind === 'plain' ? 1 : 0,
         hashed: kind === 'hashed' ? 1 : 0,
         otherPrefix: kind === 'other_prefix' ? 1 : 0,
         phoneShaped: ['plain', 'hashed', 'look_alike'].includes(kind) ? 1 : 0,
+        tmnPrefixed: ['plain', 'hashed', 'look_alike', 'tmn_other'].includes(
+          kind,
+        )
+          ? 1
+          : 0,
       });
     }
   });

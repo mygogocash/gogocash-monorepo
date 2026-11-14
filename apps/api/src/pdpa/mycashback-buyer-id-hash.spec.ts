@@ -14,6 +14,7 @@ import {
   OTHER_PREFIX_BUYER_ID_REGEX,
   PHONE_BEARING_BUYER_ID_REGEX,
   PLAIN_BUYER_ID_REGEX,
+  TMN_PREFIXED_BUYER_ID_REGEX,
   classifyBuyerId,
   hashBuyerId,
   parseHashKey,
@@ -38,6 +39,30 @@ const KEY_HEX = '0123456789abcdef'.repeat(4);
 const KEY = Buffer.from(KEY_HEX, 'hex');
 const OTHER_KEY = Buffer.from('fedcba9876543210'.repeat(4), 'hex');
 
+// Every character JavaScript's `\s` and `trim()` treat as white space, as code
+// points. This is a second, hand-written copy: a test below proves it against the
+// engine itself over the whole BMP, and the regex sources are compared with this
+// list, never with what they were built from. Code points, not escapes, so no
+// editor can turn them into invisible characters in this file.
+const ASCII_WHITE_SPACE = [0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20];
+const UNICODE_WHITE_SPACE = [
+  0x00a0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006,
+  0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+  0xfeff,
+];
+const ch = (code: number) => String.fromCharCode(code);
+const NBSP = ch(0x00a0);
+const BOM = ch(0xfeff);
+const LINE_SEPARATOR = ch(0x2028);
+const IDEOGRAPHIC_SPACE = ch(0x3000);
+// A phone written in another script is still a phone.
+const THAI_DIGITS = Array.from({ length: 10 }, (_, n) => ch(0x0e50 + n)).join(
+  '',
+);
+const FULL_WIDTH_DIGITS = Array.from({ length: 10 }, (_, n) =>
+  ch(0xff10 + n),
+).join('');
+
 const SAMPLES: Array<[string, BuyerIdClass]> = [
   ['tmn.0812345678', 'plain'],
   ['tmn.66812345678', 'plain'],
@@ -46,16 +71,37 @@ const SAMPLES: Array<[string, BuyerIdClass]> = [
   [`tmn.${'7'.repeat(32)}`, 'hashed'],
   [`tmn.${'7'.repeat(33)}`, 'plain'],
   ['abc.0812345678', 'other_prefix'],
+  ['tmnx.0812345678', 'other_prefix'],
   ['TMN.0812345678', 'look_alike'],
   ['Tmn.0812345678', 'look_alike'],
   [' tmn.0812345678', 'look_alike'],
   ['tmn.0812345678 ', 'look_alike'],
   ['\ttmn.0812345678\n', 'look_alike'],
   ['tmn.0812345678\n', 'look_alike'],
-  ['tmn.', 'other'],
-  ['tmn.abc', 'other'],
-  ['tmn.0812345678x', 'other'],
-  ['tmn.081 2345678', 'other'],
+  // White space that only JavaScript's `\s` knows: the reward reconciler's and
+  // Transactions' `trim()` strip it, so each of these joins a phone id there.
+  [`${NBSP}tmn.0812345678`, 'look_alike'],
+  [`tmn.0812345678${NBSP}`, 'look_alike'],
+  [`${BOM}tmn.0812345678`, 'look_alike'],
+  [`tmn.0812345678${LINE_SEPARATOR}`, 'look_alike'],
+  [`${IDEOGRAPHIC_SPACE}tmn.0812345678`, 'look_alike'],
+  [`${ch(0x0b)}tmn.0812345678${ch(0x0c)}`, 'look_alike'],
+  [`${NBSP}TMN.0812345678${ch(0x2029)}`, 'look_alike'],
+  [`${NBSP}tmn.${'7'.repeat(32)}${NBSP}`, 'look_alike'],
+  // Not white space to JavaScript, so not padding: no reader trims them.
+  [`${ch(0x200b)}tmn.0812345678`, 'other'],
+  [`${ch(0x180e)}tmn.0812345678`, 'other'],
+  [`${ch(0x0085)}tmn.0812345678`, 'other'],
+  // Begins like a phone id and is none: reported, never rewritten.
+  ['tmn.', 'tmn_other'],
+  ['tmn.abc', 'tmn_other'],
+  ['tmn.0812345678x', 'tmn_other'],
+  ['tmn.081 2345678', 'tmn_other'],
+  ['tmn.081-234-5678', 'tmn_other'],
+  ['tmn.+66812345678', 'tmn_other'],
+  [`tmn.${THAI_DIGITS}`, 'tmn_other'],
+  [`tmn.${FULL_WIDTH_DIGITS}`, 'tmn_other'],
+  [` TMN.0812345678x ${NBSP}`, 'tmn_other'],
   ['tmn-0812345678', 'other'],
   ['user_id:65a1b2c3d4e5f60718293a4b', 'other'],
   ['65a1b2c3d4e5f60718293a4b', 'other'],
@@ -96,12 +142,25 @@ describe('mycashback-buyer-id-hash: which values are ids', () => {
     expect([...BUYER_ID_PREFIXES]).toEqual(['tmn']);
   });
 
-  it('given the filters Mongo runs > then each agrees with the classification on every sample, trailing newline included', () => {
+  // JavaScript's reading only: these are the same source strings the Mongo
+  // queries carry, but run here by V8. What the server's own engine makes of
+  // them is proved in migrate-mycashback-buyer-id-hash.mongo.spec.ts, and what
+  // it would make of `\s` is emulated in the describe block after this one.
+  it('given the regex sources, run in JavaScript > then each agrees with the classification on every sample, trailing newline included', () => {
     const plain = new RegExp(PLAIN_BUYER_ID_REGEX);
     const hashed = new RegExp(HASHED_BUYER_ID_REGEX);
     const lookAlike = new RegExp(LOOK_ALIKE_BUYER_ID_REGEX, 'i');
     const otherPrefix = new RegExp(OTHER_PREFIX_BUYER_ID_REGEX);
+    const tmnPrefixed = new RegExp(TMN_PREFIXED_BUYER_ID_REGEX, 'i');
     for (const [value, expected] of SAMPLES) {
+      // Every value that begins like a phone id, after any padding, whatever
+      // follows: the census subtracts the phone-shaped ones to report the rest.
+      expect({ value, tmnPrefixed: tmnPrefixed.test(value) }).toEqual({
+        value,
+        tmnPrefixed: ['plain', 'hashed', 'look_alike', 'tmn_other'].includes(
+          expected,
+        ),
+      });
       expect({ value, otherPrefix: otherPrefix.test(value) }).toEqual({
         value,
         otherPrefix: expected === 'other_prefix',
@@ -124,6 +183,141 @@ describe('mycashback-buyer-id-hash: which values are ids', () => {
   });
 });
 
+describe('mycashback-buyer-id-hash: white space on both engines', () => {
+  // JavaScript's `\s` and `trim()` know 25 white-space characters in the BMP.
+  // MongoDB's regex engine (PCRE2 without UCP) reads `\s` as the six ASCII ones.
+  // The reward reconciler and Transactions `trim()` an id, so a value padded with
+  // a no-break space, a byte order mark, U+2028 or U+3000 joins a phone id there
+  // and stays invisible to a server filter that only says `\s`. These tests read
+  // each source the way the server does: `\s` becomes the six ASCII characters,
+  // and `[\s\S]` (any character) is left alone.
+  const toMongoReading = (source: string): string => {
+    const ascii = '\\t\\n\\x0B\\f\\r ';
+    const anyCharacter = '[\\s\\S]';
+    return source
+      .split(anyCharacter)
+      .map((part) => {
+        let out = '';
+        let inClass = false;
+        for (let i = 0; i < part.length; i += 1) {
+          const c = part[i];
+          if (c === '\\') {
+            const next = part[i + 1] ?? '';
+            i += 1;
+            out +=
+              next === 's' ? (inClass ? ascii : `[${ascii}]`) : `\\${next}`;
+          } else {
+            if (c === '[') inClass = true;
+            if (c === ']') inClass = false;
+            out += c;
+          }
+        }
+        return out;
+      })
+      .join(anyCharacter);
+  };
+  const whiteSpace = [...ASCII_WHITE_SPACE, ...UNICODE_WHITE_SPACE];
+  const label = (code: number) => `U+${code.toString(16).padStart(4, '0')}`;
+  const isWhiteSpace = new Set(whiteSpace);
+  const PHONE = 'tmn.0812345678';
+  const HASH = `tmn.${'7'.repeat(32)}`;
+
+  it("given the hand-written list > then it is exactly what JavaScript's \\s and trim() treat as white space over the whole BMP", () => {
+    const bySlashS: number[] = [];
+    const byTrim: number[] = [];
+    for (let code = 0; code < 0x10000; code += 1) {
+      const c = ch(code);
+      if (/\s/.test(c)) bySlashS.push(code);
+      if (`x${c}`.trim() !== `x${c}` && `${c}x`.trim() !== `${c}x`) {
+        byTrim.push(code);
+      }
+    }
+    const listed = [...whiteSpace].sort((a, b) => a - b);
+    expect(bySlashS).toEqual(listed);
+    expect(byTrim).toEqual(listed);
+  });
+
+  it('given a phone id padded with any character JavaScript trims > then it is a look-alike, the reading the reconciler has of it', () => {
+    const wrong: string[] = [];
+    for (const code of whiteSpace) {
+      for (const value of [
+        `${ch(code)}${PHONE}`,
+        `${PHONE}${ch(code)}`,
+        `${ch(code)}${PHONE}${ch(code)}`,
+      ]) {
+        if (classifyBuyerId(value) !== 'look_alike') wrong.push(label(code));
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('given Mongo reads \\s as ASCII only > then the look-alike source still matches a phone id padded with any character JavaScript trims', () => {
+    const lookAlike = new RegExp(
+      toMongoReading(LOOK_ALIKE_BUYER_ID_REGEX),
+      'i',
+    );
+    const missed = new Set<string>();
+    for (const code of whiteSpace) {
+      for (const value of [
+        `${ch(code)}${PHONE}`,
+        `${PHONE}${ch(code)}`,
+        `${ch(code)}${HASH}${ch(code)}`,
+      ]) {
+        if (!lookAlike.test(value)) missed.add(label(code));
+      }
+    }
+    expect([...missed]).toEqual([]);
+  });
+
+  it('given Mongo reads \\s as ASCII only > then the phone-bearing source counts a padded phone and never a padded hash', () => {
+    const bearing = new RegExp(
+      toMongoReading(PHONE_BEARING_BUYER_ID_REGEX),
+      'i',
+    );
+    const wrong = new Set<string>();
+    for (const code of whiteSpace) {
+      const c = ch(code);
+      if (!bearing.test(`${c}${PHONE}${c}`)) wrong.add(`${label(code)} phone`);
+      if (bearing.test(`${c}${HASH}${c}`)) wrong.add(`${label(code)} hash`);
+    }
+    expect([...wrong]).toEqual([]);
+  });
+
+  it('given Mongo reads \\s as ASCII only > then the prefix source finds a padded id that is no phone, whatever the padding', () => {
+    const prefixed = new RegExp(
+      toMongoReading(TMN_PREFIXED_BUYER_ID_REGEX),
+      'i',
+    );
+    const missed = new Set<string>();
+    for (const code of whiteSpace) {
+      if (!prefixed.test(`${ch(code)}TMN.081 2345678`)) missed.add(label(code));
+    }
+    expect([...missed]).toEqual([]);
+  });
+
+  it('given any other character in the BMP > then no source reads it as padding, so the server never counts what no reader trims', () => {
+    const sources = [
+      new RegExp(toMongoReading(LOOK_ALIKE_BUYER_ID_REGEX), 'i'),
+      new RegExp(toMongoReading(PHONE_BEARING_BUYER_ID_REGEX), 'i'),
+      new RegExp(toMongoReading(TMN_PREFIXED_BUYER_ID_REGEX), 'i'),
+    ];
+    const over = new Set<string>();
+    for (let code = 0; code < 0x10000; code += 1) {
+      if (isWhiteSpace.has(code)) continue;
+      const c = ch(code);
+      for (const regex of sources) {
+        if (regex.test(`${c}${PHONE}`)) over.add(label(code));
+      }
+      // A digit after the id is part of the id, not padding.
+      if (code >= 0x30 && code <= 0x39) continue;
+      for (const regex of sources.slice(0, 2)) {
+        if (regex.test(`${PHONE}${c}`)) over.add(label(code));
+      }
+    }
+    expect([...over]).toEqual([]);
+  });
+});
+
 describe('mycashback-buyer-id-hash: which ids still carry a phone', () => {
   // The Minimise script counts, in the rows it strips, the buyer ids that still
   // carry the member's phone. After the migration a hashed id must not be counted:
@@ -142,6 +336,15 @@ describe('mycashback-buyer-id-hash: which ids still carry a phone', () => {
     [' tmn.0812345678', true],
     ['tmn.0812345678 ', true],
     ['tmn.0812345678\n', true],
+    // Padded with white space only JavaScript's `\s` knows: still a phone.
+    [`${NBSP}tmn.0812345678`, true],
+    [`tmn.0812345678${NBSP}`, true],
+    [`${BOM}tmn.0812345678`, true],
+    [`tmn.0812345678${LINE_SEPARATOR}`, true],
+    [`${IDEOGRAPHIC_SPACE}TMN.66812345678`, true],
+    [`${NBSP}tmn.${'7'.repeat(32)}${NBSP}`, false],
+    [`${BOM}tmn.${'7'.repeat(32)}`, false],
+    [`${ch(0x200b)}tmn.0812345678`, false],
     [`TMN.${'7'.repeat(32)}`, false],
     [` tmn.${'7'.repeat(32)} `, false],
     ['abc.0812345678', false],
