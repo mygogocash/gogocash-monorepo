@@ -1,0 +1,77 @@
+---
+type: Runbook
+title: Check map
+description: Every push-gate check, when it runs locally, and the CI job that runs it before merge. A root-file change runs typecheck and lint locally and leaves the app and admin tests to CI.
+tags: [audience:internal, delivery, testing]
+timestamp: 2026-11-15T00:00:00Z
+---
+
+# Check map
+
+The local push gate (`.githooks/pre-push`) is an early warning. The merge gate
+is `CI / CI gate` in `.depot/workflows/ci.yml`, which runs on every pull request
+to `main`. Which local steps run is chosen from the changed paths by
+`scripts/ci/touched-areas.mjs`, with the areas in `scripts/ci/areas.json` (the
+same path lists as the CI filters).
+
+## A root-file change (#6456)
+
+A change to a root file (`package.json`, `package-lock.json`, `turbo.json`,
+`knip.json`, `tsconfig*.json`, `depot.json`, `docker-bake.hcl`, `cloudbuild/**`)
+used to run every workspace's full suite locally, coverage runs included. It
+took up to 17 minutes and locked the checkout. Now:
+
+- It runs the typecheck and lint of `api`, `app` and `admin` locally, and the
+  knowledge checks in full.
+- It leaves the `app` and `admin` test runs to CI. CI runs them for every root
+  change: the `app` and `admin-test` jobs list `root` in their `if`, and both are
+  needs of `CI / CI gate`. The parity test in
+  `scripts/ci/touched-areas.test.mjs` reads `ci.yml` and fails if that stops
+  being true.
+- A direct change under `apps/app/**` or `apps/admin/**`, or a `packages/**`
+  change, still runs that workspace's tests locally.
+- `PRE_PUSH_FULL=1 git push` runs every test locally, as before.
+
+A step is a test step when its entry in `areas.json` says `"kind": "test"`;
+only those are left to CI, and only when the area is reached through the
+root's `fanOutLocalChecksOnly` list.
+
+## Where each check runs
+
+| Check (local label)                                          | Runs locally when                                                        | CI job (needs of `CI / CI gate` unless noted)                                                                       |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| repo · hidden code                                           | every push                                                               | `repo-wide` (`npm run test:hidden-code` covers the scanner's tests; the scan itself runs first in every local push) |
+| repo · agent doctor                                          | every push                                                               | none: local only (it checks this machine's `node_modules` against the lockfile)                                     |
+| api · typecheck                                              | `apps/api/**`, `packages/**`, a root file                                | `api-typecheck`                                                                                                     |
+| api · lint                                                   | same                                                                     | `api-lint`                                                                                                          |
+| (api tests)                                                  | never locally                                                            | `api-test`                                                                                                          |
+| app · typecheck                                              | `apps/app/**`, `packages/**`, a root file                                | `app`                                                                                                               |
+| app · tests                                                  | `apps/app/**`, `packages/**`; not a root file alone                      | `app` (3 shards and the coverage merge)                                                                             |
+| admin · typecheck                                            | `apps/admin/**`, `packages/**`, a root file                              | `admin-typecheck`                                                                                                   |
+| admin · lint                                                 | same                                                                     | `admin-lint`                                                                                                        |
+| admin · tests                                                | `apps/admin/**`, `packages/**`; not a root file alone                    | `admin-test`                                                                                                        |
+| mcp · gototrack, mcp · admin                                 | the two MCP packages                                                     | `mcp`                                                                                                               |
+| pkg · analytics-schema, pkg · brand-shell (typecheck, tests) | `packages/**`                                                            | `packages`                                                                                                          |
+| repo · delivery guards, repo · hidden-code tests             | `scripts/**` and the delivery list                                       | `delivery`; `repo-wide` also runs `test:hidden-code`                                                                |
+| know · tests, validate, drift                                | `knowledge/**`, a root file                                              | `knowledge`                                                                                                         |
+| ci · workflow contract                                       | `.depot/**`, `.githooks/pre-push`, `package.json` and the workflows list | `workflows` runs `scripts/ci-workflows.test.mjs` only                                                               |
+| sec · rotation contract                                      | the security paths                                                       | DevSecOps runs two of its four files (not a need of `CI / CI gate`)                                                 |
+| repo · dependency hygiene                                    | every push                                                               | `repo-wide`                                                                                                         |
+| repo · DoS acceptance                                        | every push                                                               | none: local only                                                                                                    |
+| repo · dead code (knip)                                      | every push                                                               | `repo-wide`                                                                                                         |
+| repo · md links                                              | every push                                                               | `repo-wide`                                                                                                         |
+| (gototrack suites)                                           | never locally                                                            | `gototrack`                                                                                                         |
+| (secret scan, risk tier)                                     | pre-commit runs gitleaks on staged files                                 | `secrets`; `risk-tier` is advisory                                                                                  |
+
+## Checks that run only locally today
+
+These were local only before #6456 and still are. Adding them to CI is a
+`.depot/` change, which is Fronk's merge:
+
+- `scripts/ci/touched-areas.test.mjs` (in `npm run test:ci-workflows`; CI's
+  `workflows` job runs only `scripts/ci-workflows.test.mjs`).
+- `npm run test:security` in full (DevSecOps runs `gitleaks-baseline` and
+  `security-issue-1058`, not `image-size-reachability` or
+  `dependabot-dos-sep2026`).
+- `npm run test:dos-acceptance`.
+- The agent doctor.
