@@ -529,6 +529,12 @@ describe('mycashback-buyer-id-hash: the key', () => {
       PARSE_KEY_HEX.slice(0, 32).repeat(2),
     ],
     ['a block of 16 repeated eight times', '0123456789abcdef'.repeat(8)],
+    // The same bytes, so the same key: spelling a block in another case the second
+    // time does not make it a different one.
+    [
+      'a block that repeats once the case is ignored',
+      'abcdef0123456789ABCDEF0123456789' + 'ABCDEF0123456789abcdef0123456789',
+    ],
   ])(
     'given %s, which repeats a shorter block > then it is refused',
     (_name, raw) => {
@@ -591,16 +597,18 @@ describe('mycashback-buyer-id-hash: the key check value', () => {
   // key, the first 8 hex digits. Computed with Python's `hmac`, a second
   // implementation. It is printed by every run that has the key, and an apply must
   // be given it back (`--confirm-key-check`), so two steps cannot use two keys.
+  // The value comes before the key in each row, so the test title names the
+  // answer and not the bytes of the key.
   it.each([
-    ['the first spec key', KEY, '215469ee'],
-    ['the second spec key', OTHER_KEY, 'c259a202'],
-    ['a valid test key', Buffer.from(PARSE_KEY_HEX, 'hex'), '08493309'],
+    ['the first spec key', '215469ee', KEY],
+    ['the second spec key', 'c259a202', OTHER_KEY],
+    ['a valid test key', '08493309', Buffer.from(PARSE_KEY_HEX, 'hex')],
     [
       'another valid test key',
-      Buffer.from(OTHER_PARSE_KEY_HEX, 'hex'),
       'ffe88f85',
+      Buffer.from(OTHER_PARSE_KEY_HEX, 'hex'),
     ],
-  ])('given %s > then the known answer is %s', (_name, key, expected) => {
+  ])('given %s > then the known answer is %s', (_name, expected, key) => {
     expect(keyCheckValue(key)).toBe(expected);
   });
 

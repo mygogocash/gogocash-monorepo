@@ -20,6 +20,7 @@ import {
   OTHER_PREFIX_BUYER_ID_REGEX,
   PLAIN_BUYER_ID_REGEX,
   TMN_PREFIXED_BUYER_ID_REGEX,
+  hashBuyerId,
 } from '../../scripts/mycashback-buyer-id-hash';
 
 /**
@@ -47,6 +48,8 @@ function recordingDb(
     updateMany?: { modifiedCount: number };
     bulk?: { matchedCount: number; modifiedCount: number };
     failUpdateMany?: boolean;
+    /** The server fails the very first command, after the connection was opened. */
+    failCommand?: boolean;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -70,6 +73,11 @@ function recordingDb(
   const db = {
     command: async (...args: unknown[]) => {
       calls.push({ collection: '(db)', op: 'command', args });
+      if (seed.failCommand) {
+        throw Object.assign(new Error('lost the server at tmn.0812345001'), {
+          name: 'MongoNetworkError',
+        });
+      }
       return seed.hello ?? { setName: 'rs0' };
     },
     client: {
@@ -1082,6 +1090,17 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
     expect(text).toContain('MongoServerSelectionError');
     expect(text).not.toContain('0812345001');
     expect(text).not.toContain('10.0.0.1');
+    // It tried to connect once and had nothing to close.
+    expect(run.stats).toEqual({ connects: 1, closes: 0 });
+  });
+
+  it('given a failure after the connection was opened > then the connection is closed exactly once, and only the error name is printed', async () => {
+    const run = cli([], { seed: { failCommand: true } });
+    expect(await run.code()).toBe(1);
+    expect(run.stats).toEqual({ connects: 1, closes: 1 });
+    const text = [...run.out, ...run.err].join('\n');
+    expect(text).toContain('MongoNetworkError');
+    expect(text).not.toContain('0812345001');
   });
 
   it('given any run > then no line holds the key, the password or the URI', async () => {
@@ -1096,6 +1115,84 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
       expect(text).not.toContain('s3cr3t');
       expect(text).not.toContain('mongodb://');
     }
+  });
+
+  describe('an apply that really runs a phase', () => {
+    // The run on an empty target writes no log line of either phase. These seed a
+    // buyer, a row, or both. The rows line is written only at step 1 and every
+    // 20th, so with a buyers phase before it the line never runs: it is checked on
+    // a target that has rows only.
+    const key = Buffer.from(KEY, 'hex');
+    const buyer = 'tmn.0812345001';
+    const row = 'tmn.0812345002';
+    const seedOf = (withBuyer: boolean, withRow: boolean) => ({
+      distinct: { conversions: withBuyer ? [buyer] : [] },
+      find: {
+        usermycashbacks: withRow
+          ? [{ _id: new Types.ObjectId(HEX1), buyerId: row }]
+          : [],
+        conversions: [],
+      },
+      bulk: { matchedCount: 1, modifiedCount: 1 },
+    });
+    const noSecrets = (text: string) => {
+      for (const secret of [
+        KEY,
+        KEY.slice(0, 16),
+        buyer,
+        row,
+        hashBuyerId(key, buyer),
+        hashBuyerId(key, row),
+        '0812345',
+        's3cr3t',
+        'mongodb://',
+      ]) {
+        expect(text).not.toContain(secret);
+      }
+    };
+    const applyWith = (withBuyer: boolean, withRow: boolean) =>
+      cli(APPLY, {
+        env: { ...ENV, [HASH_KEY_ENV]: KEY },
+        seed: seedOf(withBuyer, withRow),
+      });
+
+    it('given a row and no buyer > then the rows phase is step 1, its log line is written with a count, and no line holds a secret', async () => {
+      const run = applyWith(false, true);
+      expect(await run.code()).toBe(0);
+      expect(run.writes().map((call) => call.op)).toEqual(['bulkWrite']);
+      const lines = run.out.filter((line) => !line.startsWith('{'));
+      expect(lines.filter((line) => line.includes(' rows: '))).toEqual([
+        '[migrate-mycashback-buyer-id-hash] rows: 1 rewritten so far',
+      ]);
+      noSecrets([...run.out, ...run.err].join('\n'));
+    });
+
+    it('given a buyer and no row > then the buyers log line is written with counts, and no line holds a secret', async () => {
+      const run = applyWith(true, false);
+      expect(await run.code()).toBe(0);
+      expect(run.writes().map((call) => call.op)).toEqual([
+        'updateOne',
+        'updateMany',
+      ]);
+      const lines = run.out.filter((line) => !line.startsWith('{'));
+      expect(
+        lines.filter((line) => line.includes('buyers with conversions')),
+      ).toEqual([
+        '[migrate-mycashback-buyer-id-hash] buyers with conversions: 1 of 1 done',
+      ]);
+      noSecrets([...run.out, ...run.err].join('\n'));
+    });
+
+    it('given a buyer and a row > then both phases write, in that order, and no line holds a secret', async () => {
+      const run = applyWith(true, true);
+      expect(await run.code()).toBe(0);
+      expect(run.writes().map((call) => call.op)).toEqual([
+        'updateOne',
+        'updateMany',
+        'bulkWrite',
+      ]);
+      noSecrets([...run.out, ...run.err].join('\n'));
+    });
   });
 });
 

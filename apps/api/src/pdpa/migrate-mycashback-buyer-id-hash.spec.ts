@@ -701,6 +701,32 @@ describe('migrate-mycashback-buyer-id-hash: an apply', () => {
     expect(report.after?.usermycashbacks.plain).toBe(0);
   });
 
+  it('given rows that are read and then not written > then each is attempted once, in _id order, and the run ends: the cursor moves to the last id of a page, not the first', async () => {
+    // Rows that were hashed leave the plain filter, so a cursor that stayed on the
+    // first id of a page would still make progress in a test that hashes them. A
+    // writer that matches nothing (every row changed under it) leaves them all in
+    // the filter, so only the cursor stops a row being read again.
+    const rows = [1, 2, 3, 4, 5].map((n) => ({
+      id: hex(n),
+      buyerId: phoneId(n),
+    }));
+    const world = makeWorld(rows);
+    world.writes.hashRows = async (batch) => {
+      world.calls.order.push('B');
+      world.calls.hashRows.push(batch.map((entry) => entry.id));
+      return { matched: 0, modified: 0 };
+    };
+    const { report } = await run(world, APPLY);
+    expect(world.calls.hashRows).toEqual([
+      [hex(1), hex(2)],
+      [hex(3), hex(4)],
+      [hex(5)],
+    ]);
+    expect(report.steps).toBe(3);
+    expect(report.skipped_changed_rows).toBe(5);
+    expect(report.ok).toBe(false);
+  });
+
   it('given --max-batches > then the run stops there, says it is incomplete, and a second run finishes without hashing anything twice', async () => {
     const full = mixedWorld();
     await run(full, APPLY);
@@ -798,6 +824,25 @@ describe('migrate-mycashback-buyer-id-hash: what stops an apply before it writes
       ],
       [{ id: 'c1', aff_sub1: phoneId(1), createdAt: OLD }],
     );
+    await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
+    neverWrites(world);
+  });
+
+  it('given a look-alike in conversions only, with every row plain > then apply is refused and writes nothing, and a dry run is not ok', async () => {
+    // The row of this buyer is plain and will be hashed, while the conversion
+    // keeps a spelling the reconciler still trims into the same buyer: the row
+    // would move and the conversion would keep its phone and lose its join.
+    const world = makeWorld(
+      [{ id: hex(1), buyerId: phoneId(1) }],
+      [
+        { id: 'c1', aff_sub1: phoneId(1), createdAt: OLD },
+        { id: 'c2', aff_sub1: `${phoneId(2)}${NBSP}`, createdAt: OLD },
+      ],
+    );
+    const dry = await run(world, DRY);
+    expect(dry.report.before.usermycashbacks.look_alike).toBe(0);
+    expect(dry.report.before.conversions.look_alike_rows).toBe(1);
+    expect(dry.report.ok).toBe(false);
     await expect(run(world, APPLY)).rejects.toThrow(UnsafeStateError);
     neverWrites(world);
   });
@@ -1121,6 +1166,26 @@ describe('migrate-mycashback-buyer-id-hash: when something goes wrong during an 
     });
     expect(report.problems).toEqual([]);
     expect(report.ok).toBe(true);
+  });
+
+  it('given a conversion that disappears mid-run and takes a match with it > then the join is reported as worse although no id was left without a row: a lost match is its own clause', async () => {
+    // Buyer 2's only conversion is deleted by somebody else just before the
+    // buyer's step. The ids with no row stay what they were (the one conversion
+    // whose buyer has no row at all), so only the clause on matches can see that
+    // a buyer who was joined is not any more.
+    const world = mixedWorld();
+    world.hooks.beforeHashBuyer = (plain) => {
+      if (plain !== phoneId(2)) return;
+      const index = world.state.convs.findIndex((conv) => conv.id === 'c3');
+      if (index >= 0) world.state.convs.splice(index, 1);
+    };
+    const { report } = await run(world, APPLY);
+    const { before, after } = report.join;
+    expect(before).toEqual({ values: 4, matched: 3 });
+    expect(after).toEqual({ values: 3, matched: 2 });
+    expect(after!.values - after!.matched).toBe(before.values - before.matched);
+    expect(report.ok).toBe(false);
+    expect(report.problems.join(' ')).toMatch(/join/);
   });
 
   it('given a conversion that arrives mid-run already hashed, for a buyer whose row exists under that hash > then the join is whole and the run is ok: the rule counts ids with no row, not ids', async () => {
@@ -1476,12 +1541,38 @@ describe('migrate-mycashback-buyer-id-hash: what a report and a log may hold', (
     const dryRun = await run(dry, DRY);
     const appliedRun = await run(applied, APPLY);
     const hashes = idsIn(applied);
+    const keyHex = KEY.toString('hex');
     for (const text of [JSON.stringify(dryRun), JSON.stringify(appliedRun)]) {
       for (const value of [...plains, ...hashes]) {
         expect(text).not.toContain(value);
       }
       expect(text).not.toMatch(/0812345/);
       expect(text).not.toMatch(/\d{16,}/);
+      // The key itself, whole and in pieces: the test key's hex never has 16
+      // digits in a row, so the pattern above cannot see it.
+      for (const piece of [keyHex, keyHex.slice(0, 32), keyHex.slice(0, 12)]) {
+        expect(text).not.toContain(piece);
+      }
     }
+  });
+
+  it('given a world whose rows phase is the first step > then the rows log line is written, and it holds a count and nothing else', async () => {
+    // With buyers that have conversions the rows phase is not step 1, and that
+    // line is only written at step 1 and every 20th: a test on such a world never
+    // runs it. Here there are no conversions, so it does.
+    const world = makeWorld(
+      [1, 2, 3].map((n) => ({ id: hex(n), buyerId: phoneId(n) })),
+    );
+    const ids = idsIn(world);
+    const { report, logs } = await run(world, APPLY);
+    const hashes = idsIn(world);
+    expect(report.steps).toBe(2);
+    expect(logs.filter((line) => line.startsWith('rows:'))).toEqual([
+      'rows: 2 rewritten so far',
+    ]);
+    const text = JSON.stringify({ report, logs });
+    for (const value of [...ids, ...hashes]) expect(text).not.toContain(value);
+    expect(text).not.toMatch(/0812345/);
+    expect(text).not.toContain(KEY.toString('hex').slice(0, 12));
   });
 });
