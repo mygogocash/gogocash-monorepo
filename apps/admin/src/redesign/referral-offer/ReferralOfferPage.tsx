@@ -129,8 +129,16 @@ export default function ReferralOfferPage() {
   const draft = edits ?? saved;
 
   const saveMutation = useMutation({
-    mutationFn: async (body: ReferralSaveBody) =>
-      parseReferralOffer(await apiClient.saveReferralProgramme<unknown>(body)),
+    mutationFn: async (body: ReferralSaveBody) => {
+      // #5263: the version this page read, so a save made after another admin's is refused (409).
+      const version =
+        queryClient.getQueryData<ReferralOfferRead>(QUERY_KEY)?.updatedAt;
+      return parseReferralOffer(
+        await apiClient.saveReferralProgramme<unknown>(
+          version ? { ...body, expected_updated_at: version } : body,
+        ),
+      );
+    },
     onSuccess: (next) => {
       queryClient.setQueryData(QUERY_KEY, next);
       setEdits(null);

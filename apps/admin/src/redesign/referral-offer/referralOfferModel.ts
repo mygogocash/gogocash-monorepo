@@ -39,6 +39,12 @@ export type ReferralOfferRead = {
   copy: ReferralCopyDraft;
   /** Stored sentences the app refuses to serve, and why. */
   errors: ReferralLineError[];
+  /**
+   * The version this read is of, sent back with a save as `expected_updated_at`
+   * so a save made after another admin's is refused, not written over it
+   * (#5263). null: the server sent none, and the save is then not checked.
+   */
+  updatedAt: string | null;
 };
 
 /** What every box holds: all eight, always text. */
@@ -93,6 +99,11 @@ export function parseReferralOffer(raw: unknown): ReferralOfferRead {
         : null,
     copy,
     errors: lineErrors(body.errors),
+    updatedAt:
+      typeof body.updated_at === "string" &&
+      !Number.isNaN(Date.parse(body.updated_at))
+        ? body.updated_at
+        : null,
   };
 }
 

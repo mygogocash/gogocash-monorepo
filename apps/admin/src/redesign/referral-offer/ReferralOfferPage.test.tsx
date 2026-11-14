@@ -1406,3 +1406,44 @@ describe("ReferralOfferPage permissions", () => {
     expect(screen.getByText("Loading the referral offer")).toBeTruthy();
   });
 });
+
+describe("a save carries the version the page read (#5263)", () => {
+  const READ_AT = "2026-11-10T12:00:00.000Z";
+  const CHANGED = "This was changed since you opened it. Reload and try again.";
+
+  it("sends the updated_at it read beside the changed line", async () => {
+    api.get.mockResolvedValue({ ...serverRead(), updated_at: READ_AT });
+    renderPage();
+    await loaded();
+
+    changeKeySentence();
+    fireEvent.click(pageSave());
+
+    await waitFor(() =>
+      expect(api.saveReferralProgramme).toHaveBeenCalledTimes(1),
+    );
+    expect(api.saveReferralProgramme.mock.calls[0][0]).toEqual({
+      cash_lead_en: "of what your friend earns back",
+      cash_lead_th: "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ",
+      expected_updated_at: READ_AT,
+    });
+  });
+
+  it("a save answered 409 shows the server's words and keeps the typed lines", async () => {
+    api.get.mockResolvedValue({ ...serverRead(), updated_at: READ_AT });
+    api.saveReferralProgramme.mockRejectedValue(
+      Object.assign(new Error(CHANGED), { status: 409 }),
+    );
+    renderPage();
+    await loaded();
+
+    changeKeySentence();
+    fireEvent.click(pageSave());
+
+    expect(await screen.findByText(CHANGED)).toBeTruthy();
+    expect(box("The key sentence", "English")).toHaveValue(
+      "of what your friend earns back",
+    );
+    expect(screen.queryByText("Wording saved")).toBeNull();
+  });
+});

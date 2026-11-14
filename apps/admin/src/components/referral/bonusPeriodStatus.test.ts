@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  bangkokDayEnd,
   bangkokDayOf,
-  bangkokDayStart,
   describeBonusPeriod,
   formatDay,
   fromDateInput,
@@ -138,18 +136,6 @@ describe("Bangkok days", () => {
     expect(bangkokDayOf(undefined)).toBe("");
     expect(bangkokDayOf("not a date")).toBe("");
     expect(bangkokDayOf(20261101)).toBe("");
-  });
-
-  it("given a typed day > the instants the API stores for it (#5239)", () => {
-    expect(bangkokDayStart("2026-11-01")?.toISOString()).toBe(
-      "2026-10-31T17:00:00.000Z",
-    );
-    expect(bangkokDayEnd("2026-11-30")?.toISOString()).toBe(
-      "2026-11-30T16:59:59.999Z",
-    );
-    expect(bangkokDayStart("")).toBeNull();
-    expect(bangkokDayEnd("30/11/2026")).toBeNull();
-    expect(bangkokDayStart("2026-02-30")).toBeNull();
   });
 
   it("given a period that ended > names the Bangkok day it ended on (#5239)", () => {

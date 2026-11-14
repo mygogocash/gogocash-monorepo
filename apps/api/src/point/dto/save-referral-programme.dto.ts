@@ -5,11 +5,13 @@ import {
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
+  IsISO8601,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
   Max,
+  Matches,
   MaxLength,
   Min,
   ValidateBy,
@@ -304,4 +306,27 @@ export class SaveReferralProgrammeDto {
     message: `bonus_period_max_cap cannot be more than ${MAX_ADMIN_MONEY_AMOUNT}`,
   })
   bonus_period_max_cap?: number | null;
+
+  /*
+   * #5263: the version this save was made against, not a setting. It is the
+   * `updated_at` the admin read, in the form the read sends (an instant in
+   * UTC with milliseconds). When sent, the save lands only while the
+   * programme is still at that version; otherwise nothing is written and the
+   * answer is 409 REFERRAL_PROGRAMME_CHANGED. Pause and Resume may carry it.
+   * Left out, or null, the save is last-write-wins, as it was, so an admin
+   * build that does not send it keeps working.
+   */
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '2026-11-10T12:00:00.000Z',
+    description:
+      'The updated_at the admin read. The save is refused (409 REFERRAL_PROGRAMME_CHANGED) and nothing is written if the programme has changed since. Left out or null, the save is not checked.',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, {
+    message: 'expected_updated_at must be a valid ISO 8601 date string',
+  })
+  expected_updated_at?: string | null;
 }

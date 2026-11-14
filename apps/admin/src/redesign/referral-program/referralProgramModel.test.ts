@@ -99,6 +99,7 @@ describe("referralProgramModel (#4233)", () => {
         maxCap: null,
       },
       wordingRefused: false,
+      updatedAt: null,
     });
     expect(
       toProgramme({ reward: { inviter_bonus_started_at: null } }).startedAt,
@@ -116,6 +117,16 @@ describe("referralProgramModel (#4233)", () => {
       paused: null,
       period: { startsAt: null },
     });
+  });
+
+  it("updatedAt > the server's version as sent, and null for anything that is not a date (#5263)", () => {
+    expect(
+      toProgramme({ updated_at: "2026-11-10T12:00:00.000Z" }).updatedAt,
+    ).toBe("2026-11-10T12:00:00.000Z");
+    expect(toProgramme({ updated_at: null }).updatedAt).toBeNull();
+    expect(toProgramme({ updated_at: "not a date" }).updatedAt).toBeNull();
+    expect(toProgramme({ updated_at: 1_794_000_000_000 }).updatedAt).toBeNull();
+    expect(toProgramme({}).updatedAt).toBeNull();
   });
 
   it("wordingRefused > only when the server reports stored card wording that fails today's rules (#5241 review M1)", () => {

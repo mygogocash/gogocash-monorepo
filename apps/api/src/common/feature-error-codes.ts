@@ -59,6 +59,9 @@ export const FEATURE_ERROR_CODES = [
   'ADMIN_SCOPE_CHANGED',
   // Stale stock save on page 69 (adminV2SettingsInboxStoreApi.ts, #4369).
   'CATALOG_PRODUCT_CHANGED',
+  // Stale referral programme save (#5263, point/referral-programme.service.ts):
+  // the admin keeps the form and says to reload. Only the code and message pass.
+  'REFERRAL_PROGRAMME_CHANGED',
   // Withdrawal whose own MyCashback void stamp is set (#810), refused on the
   // ask, the member's correction, approve and paid (withdraw-dual-payout.ts, #4809).
   'WITHDRAW_MCB_ROW_VOIDED',
