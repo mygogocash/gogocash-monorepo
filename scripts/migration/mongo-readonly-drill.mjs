@@ -441,7 +441,7 @@ async function observeWay(way, connect) {
 }
 
 /** Starts the set, observes every way, stops the set. Returns the observations. */
-export async function runDrill({ report = () => {} } = {}) {
+async function runDrill({ report = () => {} } = {}) {
   const buildPath = buildPathFor({
     platform: process.platform,
     arch: process.arch,
