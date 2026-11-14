@@ -74,13 +74,6 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     collection: 'gogopass_enrollment_permits',
   },
   {
-    file: 'daily-checkin/schemas/daily-checkin.schema.ts',
-    declaredAt: 'DailyCheckin.user_id',
-    schema: 'DailyCheckinSchema',
-    path: 'user_id',
-    collection: 'daily_checkins',
-  },
-  {
     file: 'involve/schemas/deeplink.schema.ts',
     declaredAt: 'Deeplink.user_id',
     schema: 'DeeplinkSchema',
