@@ -1,5 +1,5 @@
 {
-  "about": "Test vectors for the money rule of the database move (docs/migration/money-rule.md, #6350). Each input is the decimal a stored number prints as. `minor` is what the rule gives at the group's scale. `pureCut` appears only where a cut of the printed digits, with no guard, gives another answer. `differs` lists helpers that give another answer than the rule, each with the reason.",
+  "about": "Test vectors for the money rule of the database move (docs/migration/money-rule.md, #6350). Each input is the decimal a stored number prints as. `minor` is what the rule gives at the group's scale. `pureCut` appears only where a cut of the printed digits, with no guard, gives another answer. `differs` lists helpers that give another answer than the rule, each with the reason. A rounding helper differs by design. A cut helper that differs is a defect in today's code.",
   "groups": [
     {
       "name": "plain amounts",
@@ -405,6 +405,61 @@
           "input": "5000000000.123456",
           "from": "a large amount stays exact",
           "minor": 5000000000123456
+        }
+      ]
+    },
+    {
+      "name": "6 decimals from 8.4 million: today's cut is wrong",
+      "scale": 6,
+      "what": "These amounts are exact at 6 decimals, so nothing should be cut. Today's code is one millionth off on four of them. The last one shows that it is not every amount.",
+      "vectors": [
+        {
+          "input": "8388678.376786",
+          "minor": 8388678376786,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "8388678376785",
+              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
+            }
+          ]
+        },
+        {
+          "input": "8392961.280419",
+          "minor": 8392961280419,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "8392961280418",
+              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
+            }
+          ]
+        },
+        {
+          "input": "70032890.595123",
+          "minor": 70032890595123,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "70032890595122",
+              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
+            }
+          ]
+        },
+        {
+          "input": "8389270.50349",
+          "minor": 8389270503490,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "8389270503489",
+              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
+            }
+          ]
+        },
+        {
+          "input": "8388608.000001",
+          "minor": 8388608000001
         }
       ]
     },

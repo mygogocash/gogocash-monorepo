@@ -17,6 +17,10 @@ import { toMinorUnits, toSatang } from "./money.ts";
  * A vector that a helper answers differently stays in the file, under
  * `differs`, with the reason. The test fails when a helper starts to differ
  * without an entry, and when an entry no longer matches what the helper does.
+ *
+ * Limit: an input must print the way JavaScript prints it, and the pure cut
+ * here reads plain digits, so an amount that prints in exponent form (1e+21)
+ * cannot be a vector.
  */
 
 type Differs = { helper: string; got: string; reason: string };
@@ -61,6 +65,7 @@ const REQUIRED_GROUPS = [
   "above 68 million",
   "the largest exact amounts",
   "USD and dollar tokens, 6 decimals",
+  "6 decimals from 8.4 million: today's cut is wrong",
   "points",
 ];
 
@@ -95,12 +100,6 @@ describe("money rule vectors", () => {
             assert.ok(Object.is(amount, vector.minor));
             return;
           }
-          const cut = group.scale === 2 ? cutMoneyToMinor : cutMoneyToMicro;
-          // Object.is, so a negative zero is caught.
-          assert.ok(
-            Object.is(cut(amount), vector.minor),
-            `the cut helper gives ${cut(amount)}`,
-          );
           // Where the guard decides, the vector must say what a pure cut gives.
           const pure = pureCut(vector.input, group.scale);
           assert.equal(vector.pureCut ?? vector.minor, pure, "pure cut");
@@ -110,15 +109,21 @@ describe("money rule vectors", () => {
             "pureCut is listed exactly when it differs from the rule",
           );
 
-          // The rounding helpers: listed where they differ, and only there.
-          const others: [string, () => number][] =
+          // Every helper is run. One that answers differently from the rule
+          // must be listed on the vector, and only there. `answer` compares as
+          // text, so a negative zero ("-0") is caught.
+          const helpers: [string, () => number][] =
             group.scale === 2
               ? [
+                  ["cutMoneyToMinor", () => cutMoneyToMinor(amount)],
                   ["toSatang", () => toSatang(amount)],
                   ["toMinorUnits", () => toMinorUnits(amount, "THB")],
                 ]
-              : [["toMinorUnits", () => toMinorUnits(amount, "USD", 6)]];
-          const differing = others
+              : [
+                  ["cutMoneyToMicro", () => cutMoneyToMicro(amount)],
+                  ["toMinorUnits", () => toMinorUnits(amount, "USD", 6)],
+                ];
+          const differing = helpers
             .map(([helper, run]) => ({ helper, got: answer(run) }))
             .filter(({ got }) => got !== String(vector.minor));
           assert.deepEqual(
@@ -132,6 +137,22 @@ describe("money rule vectors", () => {
       }
     });
   }
+
+  // A rounding helper differs by design. A cut helper that differs is a
+  // defect in today's code. This list is the whole of it: a new one fails
+  // here, and so does a fix that is not followed by removing the entry.
+  it("the cut helpers break the rule on exactly these inputs", () => {
+    const broken = file.groups
+      .flatMap((g) => g.vectors)
+      .filter((v) => (v.differs ?? []).some((d) => d.helper.startsWith("cut")))
+      .map((v) => v.input);
+    assert.deepEqual(broken, [
+      "8388678.376786",
+      "8392961.280419",
+      "70032890.595123",
+      "8389270.50349",
+    ]);
+  });
 
   it("the guard cases are listed, so the rule cannot hide them", () => {
     const guarded = file.groups
