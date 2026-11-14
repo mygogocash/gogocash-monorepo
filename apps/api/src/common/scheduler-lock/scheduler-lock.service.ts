@@ -285,8 +285,10 @@ export class SchedulerLockService
       } else {
         await this.renew();
       }
-      // stop() gave up on this beat and it took or renewed the lock anyway.
-      if (this.stopped && this.counter !== null) await this.release();
+      // stop() gave up on this beat, which may have taken the lock or renewed
+      // it after stop()'s own release. Release again, even when `counter` is
+      // already null: it matches only this owner's token, so repeating is safe.
+      if (this.stopped) await this.release();
     } catch (error) {
       this.logger.warn(`Scheduler lock beat failed: ${errorName(error)}`);
     }

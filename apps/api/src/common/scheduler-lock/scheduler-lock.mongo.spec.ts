@@ -60,7 +60,7 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
    * answer late (the write lands, the answer is held back). The service gets
    * this; the other owner gets the real model.
    */
-  type Fault = { mode: 'ok' | 'slow' | 'fail' | 'hang' };
+  type Fault = { mode: 'ok' | 'slow' | 'fail' | 'hang' | 'late-once' };
   const WRITES = ['findOneAndUpdate', 'updateOne', 'exists', 'create'];
   function faultyModel(fault: Fault, slowMs = 150) {
     return new Proxy(lockModel, {
@@ -71,6 +71,11 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
         return (...args: unknown[]) => {
           const run = async (): Promise<unknown> => {
             if (fault.mode === 'fail') throw new Error('network down');
+            // The next call is held back BEFORE it is sent, then calls are normal.
+            if (fault.mode === 'late-once') {
+              fault.mode = 'ok';
+              await new Promise((resolve) => setTimeout(resolve, slowMs));
+            }
             // A connected but unresponsive socket: the call never answers.
             if (fault.mode === 'hang') return new Promise<never>(() => {});
             const pending = value.apply(target, args) as {
@@ -480,9 +485,41 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
     const b = instance();
     void a.start();
     await a.stop();
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    // The beat lands and holds the lock for a moment; the gate must not follow.
+    let gateTrue = false;
+    for (let i = 0; i < 150; i++) {
+      gateTrue ||= isLegacyCronEnabled();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(gateTrue).toBe(false);
     expect(a.isHeld()).toBe(false);
     expect(await b.tryAcquire()).toBe(true);
+  });
+
+  it('a renew sent after stop() stopped waiting does not bring the released lock back (L2)', async () => {
+    const fault: Fault = { mode: 'ok' };
+    const a = faultyInstance(
+      fault,
+      { ttlMs: 60_000, heartbeatMs: 100, stopWaitMs: 50 },
+      300,
+    );
+    const b = instance();
+    await a.start();
+    // The next beat is a renew that reaches the server 300 ms after it starts.
+    fault.mode = 'late-once';
+    await waitFor(() => fault.mode === 'ok', 2_000);
+    await a.stop();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(await b.tryAcquire()).toBe(true);
+    expect(b.fencingToken).toBe(2);
+  });
+
+  it('with the switch on, the boot hook starts the lock and the gate follows it (M7)', async () => {
+    const a = instance({ heartbeatMs: 50 });
+    expect(isLegacyCronEnabled()).toBe(false);
+    a.onApplicationBootstrap();
+    await waitFor(() => isLegacyCronEnabled(), 2_000);
+    expect(a.isHeld()).toBe(true);
   });
 
   it('puts a server time limit on every database call the lock makes (L8)', async () => {
