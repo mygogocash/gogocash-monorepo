@@ -51,6 +51,10 @@ function privateBackendResponseHeaders(upstream?: Headers): Headers {
   headers.set("CDN-Cache-Control", "no-store");
   headers.set("Cloudflare-CDN-Cache-Control", "no-store");
   headers.set("Surrogate-Control", "no-store");
+  // next.config sets no CSP on /api/backend/*, so every response built here
+  // forbids framing itself (#3632). A proxied file is given its sandbox CSP
+  // after this, in hardenProxiedResponseHeaders.
+  headers.set("Content-Security-Policy", "frame-ancestors 'none'");
   return headers;
 }
 
