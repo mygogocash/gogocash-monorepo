@@ -1207,6 +1207,168 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
       );
     });
 
+    // #6346: the process dies around the on-chain record
+    // (`recordConversionId`), on real MongoDB and through the real claim. The
+    // "send" is that record, not a payment. `createRecordOnChain` is the only
+    // thing replaced, with a stand-in that fails where a crash would; the two
+    // chain reads the retry makes are answered by hand.
+    describe('a crash around the on-chain record (#6346)', () => {
+      const BROADCAST_HASH = `0x${'c'.repeat(64)}`;
+      let receiptRead: jest.SpiedFunction<
+        WithdrawService['getChainRecordReceiptState']
+      >;
+      let recordedIdsRead: jest.SpiedFunction<
+        WithdrawService['getConversionIdsWithdrawedByUserId']
+      >;
+
+      beforeEach(() => {
+        receiptRead = jest
+          .spyOn(service, 'getChainRecordReceiptState')
+          .mockResolvedValue('pending');
+        recordedIdsRead = jest
+          .spyOn(service, 'getConversionIdsWithdrawedByUserId')
+          .mockResolvedValue([]);
+      });
+
+      afterEach(() => {
+        receiptRead.mockRestore();
+        recordedIdsRead.mockRestore();
+        // The cases after this block expect the stand-in the cases before it
+        // left in place.
+        jest
+          .spyOn(service, 'createRecordOnChain')
+          .mockReset()
+          .mockResolvedValue('0xonchainhash');
+      });
+
+      const rowOf = async (userId: string) => {
+        const row = await withdrawModel
+          .findOne({ user_id: new Types.ObjectId(userId) })
+          .lean();
+        expect(row).not.toBeNull();
+        return row!;
+      };
+
+      rsOnly(
+        'crash after the send > the retry never sends again, and the receipt finishes the record',
+        async () => {
+          const send = jest
+            .spyOn(service, 'createRecordOnChain')
+            .mockReset()
+            .mockImplementation(async (_user, _chain, _ids, onBroadcast) => {
+              await onBroadcast?.(BROADCAST_HASH);
+              throw new Error('the process died after the send');
+            });
+          const { userId, conversionId } = await openMember(
+            'int-fb-6346-after-send',
+          );
+          const key = keyFor('6346-after-send');
+
+          const crashed = await refusalOf(
+            service.create(onChainDto(conversionId) as never, userId, key),
+          );
+
+          expect(crashed.status).toBe(503);
+          expect(await rowOf(userId)).toMatchObject({
+            status: 'pending',
+            chain_record_state: 'broadcast',
+            chain_record_broadcast_hash: BROADCAST_HASH,
+          });
+          expect(send).toHaveBeenCalledTimes(1);
+
+          // The chain does not know yet: no receipt, nothing recorded.
+          const waiting = await service.create(
+            onChainDto(conversionId) as never,
+            userId,
+            key,
+          );
+
+          expect(waiting).toMatchObject({ status: 'processing', reused: true });
+          expect(send).toHaveBeenCalledTimes(1);
+          expect(receiptRead).toHaveBeenCalledWith(137, BROADCAST_HASH);
+          expect(await rowOf(userId)).toMatchObject({
+            chain_record_state: 'broadcast',
+            flagged: true,
+            flag_reason: 'chain_record_receipt_pending',
+          });
+
+          // The receipt arrives: the same request finishes, with no send.
+          receiptRead.mockResolvedValue('recorded');
+          const finished = await service.create(
+            onChainDto(conversionId) as never,
+            userId,
+            key,
+          );
+
+          expect(finished).toMatchObject({ status: 'success', reused: true });
+          expect(send).toHaveBeenCalledTimes(1);
+          expect(await rowOf(userId)).toMatchObject({
+            chain_record_state: 'recorded',
+            tx_hash_record: BROADCAST_HASH,
+          });
+          expect(await withdrawalsOf(userId)).toBe(1);
+        },
+      );
+
+      rsOnly(
+        'crash before the send > an expired claim is never sent again, and the row is marked unknown',
+        async () => {
+          const send = jest
+            .spyOn(service, 'createRecordOnChain')
+            .mockReset()
+            .mockImplementation(async () => {
+              throw new Error('the process died before the send');
+            });
+          const { userId, conversionId } = await openMember(
+            'int-fb-6346-before-send',
+          );
+          const key = keyFor('6346-before-send');
+
+          const crashed = await refusalOf(
+            service.create(onChainDto(conversionId) as never, userId, key),
+          );
+
+          expect(crashed.status).toBe(503);
+          const claimed = await rowOf(userId);
+          expect(claimed).toMatchObject({
+            status: 'pending',
+            chain_record_state: 'processing',
+            chain_record_attempts: 1,
+          });
+          expect(claimed.chain_record_broadcast_hash).toBeFalsy();
+          expect(send).toHaveBeenCalledTimes(1);
+
+          // The claim's time runs out. Nobody knows whether a send went out.
+          await withdrawModel.updateOne(
+            { _id: claimed._id },
+            {
+              $set: { chain_record_lease_until: new Date(Date.now() - 60_000) },
+            },
+          );
+
+          const retry = await service.create(
+            onChainDto(conversionId) as never,
+            userId,
+            key,
+          );
+
+          expect(retry).toMatchObject({ status: 'processing', reused: true });
+          expect(send).toHaveBeenCalledTimes(1);
+          expect(receiptRead).not.toHaveBeenCalled();
+          expect(recordedIdsRead).toHaveBeenCalled();
+          const after = await rowOf(userId);
+          expect(after).toMatchObject({
+            chain_record_state: 'processing',
+            chain_record_attempts: 1,
+            flagged: true,
+            flag_reason: 'chain_record_broadcast_unknown',
+          });
+          expect(after.tx_hash_record ?? '').toBe('');
+          expect(await withdrawalsOf(userId)).toBe(1);
+        },
+      );
+    });
+
     // The early read answers every retry sent after its first request
     // finished, so these cases reach the read inside the lock, which still
     // decides every write.

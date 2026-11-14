@@ -32,6 +32,7 @@ export const expectedProductionLane = Object.freeze({
     "gogocash-admin",
     "gogocash-api",
     "mongo-backup",
+    "gogocash-worker",
   ]),
 });
 
@@ -386,6 +387,7 @@ export function railwayServiceContracts(lane) {
       "gogocash-admin": "gogocash-admin",
       "gogocash-app": "@gogocash/mobile",
       "mongo-backup": "mongo-backup",
+      "gogocash-worker": "gogocash-worker",
     });
   }
   if (lane === "preview") {
