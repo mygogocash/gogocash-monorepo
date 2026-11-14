@@ -31,6 +31,7 @@
     "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage",
     "test:watch": "vitest --config vitest.config.ts",
     "measure:bundle": "node scripts/measure-web-bundle.mjs",
+    "check:static-routes": "node scripts/check-static-routes.mjs",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
     "test:maestro": "maestro test .maestro/flows/",
