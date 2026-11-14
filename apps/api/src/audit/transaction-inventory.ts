@@ -112,11 +112,11 @@ const TRANSACTION_SITE_DEFINITIONS: TransactionInventory['definitions'] = {
   opening:
     'A call that opens a transaction itself, outside a wrapper: `.withTransaction(`, `.transaction(` on a store, or `runInTransaction(`.',
   wrapper:
-    'A call inside a function that runs the work of its callers in a transaction: the function contains an opening call, or a call to another wrapper, and either calls one of its own parameters or hands one to that call.',
+    "A call inside a function that runs the work of its callers in a transaction. The function contains an opening call, or a call to another wrapper, and inside it the caller's work is run: one of its own parameters is called, a member of a parameter is called with the session (a hook such as `input.beforeWrite(session)`), or a parameter is handed on (a function, or the object that carries the hooks). The function can be a method, a function, a `const` arrow, an arrow on an object property, or an arrow that a method returns.",
   'wrapper-caller':
-    'A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper; a plain function by its name in its own file or in a file that imports it.',
+    'A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper, or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee.',
   unresolved:
-    'A site where no model and no raw collection is visible in its own file. `sessionPassedTo` says where the session goes.',
+    "A site where no model and no raw collection is visible in the transaction's callback, nor, one step on, in a method or function of the same file that the callback hands the session to. `sessionPassedTo` says where the session goes.",
 };
 
 /** Names that open a transaction when called. */
@@ -202,10 +202,20 @@ function isOpeningCall(scan: Scan, node: TsNode): string | null {
 function enclosingName(scan: Scan, node: TsNode): string {
   const k = scan.kinds;
   let name = '';
+  let inner = '';
   let className = '';
   for (let cur = node.parent; cur; cur = cur.parent) {
     if (!name) {
       if (
+        !inner &&
+        (cur.kind === k.ArrowFunction || cur.kind === k.FunctionExpression) &&
+        cur.parent &&
+        cur.parent.kind === k.PropertyAssignment
+      ) {
+        // An arrow on an object property (`enforced: async () => ...`) is not
+        // where a reader looks: keep the method around it, then the property.
+        inner = textOf(cur.parent.name);
+      } else if (
         cur.kind === k.MethodDeclaration ||
         cur.kind === k.FunctionDeclaration ||
         cur.kind === k.GetAccessor ||
@@ -218,7 +228,6 @@ function enclosingName(scan: Scan, node: TsNode): string {
         (cur.kind === k.ArrowFunction || cur.kind === k.FunctionExpression) &&
         cur.parent &&
         (cur.parent.kind === k.VariableDeclaration ||
-          cur.parent.kind === k.PropertyAssignment ||
           cur.parent.kind === k.PropertyDeclaration)
       ) {
         name = textOf(cur.parent.name);
@@ -229,20 +238,54 @@ function enclosingName(scan: Scan, node: TsNode): string {
       break;
     }
   }
-  if (!name) return '(module)';
-  return className ? `${className}.${name}` : name;
+  if (!name && !inner) return '(module)';
+  const full = !name ? inner : inner ? `${name} > ${inner}` : name;
+  return className ? `${className}.${full}` : full;
 }
 
-/** The nearest function declaration or method around a node, if any. */
-function enclosingDeclaration(scan: Scan, node: TsNode): TsNode | null {
+/**
+ * The functions around a node that could be a wrapper, nearest first: an
+ * arrow on an object property (`transaction: async (fn) => ...`), an arrow a
+ * method returns (`return (commit) => ...`), then the method, function or
+ * `const` arrow itself, where the list stops.
+ */
+function enclosingDeclarations(scan: Scan, node: TsNode): TsNode[] {
   const k = scan.kinds;
+  const found: TsNode[] = [];
   for (let cur = node.parent; cur; cur = cur.parent) {
-    if (cur.kind === k.MethodDeclaration || cur.kind === k.FunctionDeclaration)
-      return cur;
+    if (
+      cur.kind === k.MethodDeclaration ||
+      cur.kind === k.FunctionDeclaration
+    ) {
+      found.push(cur);
+      return found;
+    }
     if (
       (cur.kind === k.ArrowFunction || cur.kind === k.FunctionExpression) &&
-      cur.parent &&
-      cur.parent.kind === k.VariableDeclaration
+      cur.parent
+    ) {
+      if (cur.parent.kind === k.VariableDeclaration) {
+        found.push(cur);
+        return found;
+      }
+      if (
+        cur.parent.kind === k.PropertyAssignment ||
+        cur.parent.kind === k.ReturnStatement
+      ) {
+        found.push(cur);
+      }
+    }
+  }
+  return found;
+}
+
+/** The method or function a returned arrow belongs to. */
+function owningDeclaration(scan: Scan, node: TsNode): TsNode | null {
+  const k = scan.kinds;
+  for (let cur = node.parent; cur; cur = cur.parent) {
+    if (
+      cur.kind === k.MethodDeclaration ||
+      cur.kind === k.FunctionDeclaration
     ) {
       return cur;
     }
@@ -262,6 +305,11 @@ function declarationName(scan: Scan, declaration: TsNode): string {
     declaration.kind === k.FunctionDeclaration
   ) {
     return textOf(declaration.name);
+  }
+  if (declaration.parent?.kind === k.ReturnStatement) {
+    // `return (commit) => ...`: callers know it by the method that returns it.
+    const owner = owningDeclaration(scan, declaration);
+    return owner ? textOf(owner.name) : '';
   }
   return declaration.parent ? textOf(declaration.parent.name) : '';
 }
@@ -298,22 +346,39 @@ function callsOwnParameterWithin(
   scan: Scan,
   fn: TsNode,
   call: TsNode,
-): boolean {
+): false | 'direct' | Set<string> {
   const names = new Set(parameterNames(fn));
   if (names.size === 0) return false;
-  let found = false;
+  let found: false | 'direct' | Set<string> = false;
   const args = Array.isArray(call.arguments) ? call.arguments : [];
   for (const arg of args) {
     if (!isNode(arg)) continue;
     walk(scan, arg, (n) => {
-      if (found || n.kind !== scan.kinds.CallExpression) return;
+      if (found === 'direct' || n.kind !== scan.kinds.CallExpression) return;
       const callee = n.expression;
       if (
         isNode(callee) &&
         callee.kind === scan.kinds.Identifier &&
         names.has(textOf(callee))
       ) {
-        found = true;
+        found = 'direct';
+        return;
+      }
+      // A hook on a parameter object, handed the session:
+      // `input.beforeWrite?.(session)`, `options.afterApply(session, outcome)`.
+      // The session is what tells a hook from an ordinary method call.
+      if (
+        isNode(callee) &&
+        callee.kind === scan.kinds.PropertyAccessExpression &&
+        isNode(callee.expression) &&
+        callee.expression.kind === scan.kinds.Identifier &&
+        names.has(textOf(callee.expression)) &&
+        (Array.isArray(n.arguments) ? n.arguments : []).some(
+          (a) => isNode(a) && mentionsSession(scan, a, new Set(['session'])),
+        )
+      ) {
+        if (found === false) found = new Set<string>();
+        found.add(textOf(callee.expression));
       }
     });
   }
@@ -360,16 +425,65 @@ function mentionsSession(
   return found;
 }
 
-/** What the work inside a transaction touches, as far as this file shows. */
-function describeWork(scan: Scan, call: TsNode): Work {
+/** The models and raw collections named anywhere inside a function. */
+function storesIn(
+  scan: Scan,
+  fn: TsNode,
+  models: Set<string>,
+  collections: Set<string>,
+): void {
+  const k = scan.kinds;
+  walk(scan, fn, (n) => {
+    if (n.kind === k.Identifier || n.kind === k.PropertyAccessExpression) {
+      const name = n.kind === k.Identifier ? textOf(n) : textOf(n.name);
+      if (name.endsWith('Model')) models.add(name);
+    }
+    if (n.kind !== k.CallExpression || calleeName(scan, n) !== 'collection') {
+      return;
+    }
+    const first = (Array.isArray(n.arguments) ? n.arguments : []).find(isNode);
+    const literal =
+      first &&
+      (first.kind === k.StringLiteral ||
+        first.kind === k.NoSubstitutionTemplateLiteral);
+    collections.add(literal ? textOf(first) : '(dynamic)');
+  });
+}
+
+/**
+ * What the work inside a transaction touches, as far as this file shows: the
+ * callback itself, and one step on, a method or function of the same file
+ * that the callback hands the session to.
+ */
+function describeWork(
+  scan: Scan,
+  call: TsNode,
+  localFunctions: Map<string, TsNode[]>,
+): Work {
   const k = scan.kinds;
   const models = new Set<string>();
   const collections = new Set<string>();
   const passedTo = new Set<string>();
-  const args = Array.isArray(call.arguments) ? call.arguments : [];
+  const direct = (Array.isArray(call.arguments) ? call.arguments : []).filter(
+    isNode,
+  );
+  // Hooks arrive as the function-valued members of an object argument:
+  // `{ beforeWrite: async (session) => ... }`. They are the work too.
+  const hooks = direct
+    .filter((arg) => arg.kind === k.ObjectLiteralExpression)
+    .flatMap((arg) => (Array.isArray(arg.properties) ? arg.properties : []))
+    .filter(isNode)
+    .map((property) =>
+      property.kind === k.MethodDeclaration
+        ? property
+        : isNode(property.initializer)
+          ? property.initializer
+          : null,
+    )
+    .filter((fn): fn is TsNode => fn !== null && isFunctionLike(scan, fn));
+  const args = [...direct, ...hooks];
 
   for (const arg of args) {
-    if (!isNode(arg)) continue;
     if (arg.kind === k.Identifier) {
       // The work is a function passed by name: its body is somewhere else.
       passedTo.add(textOf(arg));
@@ -404,6 +518,17 @@ function describeWork(scan: Scan, call: TsNode): Work {
       passedTo.add(callee.replace(/\s+/g, ' ').slice(0, 80));
     });
   }
+  for (const callee of passedTo) {
+    const local = /^(?:this\.)?([A-Za-z_$][\w$]*)$/.exec(callee)?.[1];
+    for (const fn of (local && localFunctions.get(local)) || []) {
+      storesIn(scan, fn, models, collections);
+    }
+  }
+  if (models.size === 0 && collections.size === 0 && passedTo.size === 0) {
+    // Nothing the call passes touches a store or hands the session on: what
+    // runs in the transaction is the wrapper's own work, in its file.
+    passedTo.add("(the wrapper's own work)");
+  }
   return {
     models: [...models].sort(),
     collections: [...collections].sort(),
@@ -414,22 +539,64 @@ function describeWork(scan: Scan, call: TsNode): Work {
 type ParsedFile = {
   relative: string;
   source: TsSourceFile;
-  imports: Set<string>;
+  /** Imported names: the local name, and the name it has where it is declared. */
+  imports: Map<string, string>;
+  /** `import * as name` names. */
+  namespaces: Set<string>;
+  /** The methods, functions and `const` arrows declared in the file, by name. */
+  localFunctions: Map<string, TsNode[]>;
   /** Every `name: Type` written in the file, by name. */
   declaredTypes: Map<string, string>;
 };
 
-type WrapperFound = TransactionWrapper & { node: TsNode; className: string };
+type WrapperFound = TransactionWrapper & {
+  node: TsNode;
+  className: string;
+  /**
+   * The positions of the parameters that carry the caller's work as a member
+   * (`input.beforeWrite`). Empty for a wrapper that takes the work itself.
+   */
+  hookAt: number[];
+};
 
-function importedNames(scan: Scan, source: TsSourceFile): Set<string> {
-  const names = new Set<string>();
+function importedNames(
+  scan: Scan,
+  source: TsSourceFile,
+): { names: Map<string, string>; namespaces: Set<string> } {
+  const names = new Map<string, string>();
+  const namespaces = new Set<string>();
   scan.ts.forEachChild(source, (statement) => {
     if (statement.kind !== scan.kinds.ImportDeclaration) return;
     walk(scan, statement, (n) => {
-      if (n.kind === scan.kinds.ImportSpecifier) names.add(textOf(n.name));
+      if (n.kind === scan.kinds.ImportSpecifier) {
+        // `import { a as b }`: `name` is b, `propertyName` is a.
+        names.set(textOf(n.name), textOf(n.propertyName) || textOf(n.name));
+      }
+      if (n.kind === scan.kinds.NamespaceImport) namespaces.add(textOf(n.name));
     });
   });
-  return names;
+  return { names, namespaces };
+}
+
+function localFunctionsOf(
+  scan: Scan,
+  source: TsSourceFile,
+): Map<string, TsNode[]> {
+  const k = scan.kinds;
+  const found = new Map<string, TsNode[]>();
+  walk(scan, source, (n) => {
+    let name = '';
+    if (n.kind === k.MethodDeclaration || n.kind === k.FunctionDeclaration) {
+      name = textOf(n.name);
+    } else if (
+      (n.kind === k.ArrowFunction || n.kind === k.FunctionExpression) &&
+      n.parent?.kind === k.VariableDeclaration
+    ) {
+      name = textOf(n.parent.name);
+    }
+    if (name) found.set(name, [...(found.get(name) ?? []), n]);
+  });
+  return found;
 }
 
 /**
@@ -522,10 +689,13 @@ export function scanTransactionSites(
       ts.ScriptTarget.Latest,
       true,
     );
+    const imported = importedNames(scan, source);
     return {
       relative: path.relative(apiSrc, full).split(path.sep).join('/'),
       source,
-      imports: importedNames(scan, source),
+      imports: imported.names,
+      namespaces: imported.namespaces,
+      localFunctions: localFunctionsOf(scan, source),
       declaredTypes: declaredTypes(scan, source),
     };
   });
@@ -533,12 +703,19 @@ export function scanTransactionSites(
   const wrappers = new Map<TsNode, WrapperFound>();
 
   /** The wrapper this call reaches, by the rules in the definitions, or null. */
-  const wrapperCalled = (file: ParsedFile, call: TsNode): string | null => {
-    const name = calleeName(scan, call);
-    if (!name) return null;
+  const wrapperFor = (file: ParsedFile, call: TsNode): WrapperFound | null => {
+    const written = calleeName(scan, call);
+    if (!written) return null;
     const callee = call.expression;
     if (!isNode(callee)) return null;
     const viaProperty = callee.kind === scan.kinds.PropertyAccessExpression;
+    // `import { runInOneUnit as oneUnit }`: the wrapper is `runInOneUnit`.
+    const name = viaProperty ? written : (file.imports.get(written) ?? written);
+    const viaNamespace =
+      viaProperty &&
+      isNode(callee.expression) &&
+      callee.expression.kind === scan.kinds.Identifier &&
+      file.namespaces.has(textOf(callee.expression));
     const viaThis =
       viaProperty &&
       isNode(callee.expression) &&
@@ -546,10 +723,11 @@ export function scanTransactionSites(
     for (const w of wrappers.values()) {
       if (w.name !== name) continue;
       if (w.reach === 'function') {
+        if (viaNamespace) return w;
         if (viaProperty) continue;
-        if (w.file === file.relative || file.imports.has(name)) return name;
+        if (w.file === file.relative || file.imports.has(written)) return w;
       } else if (viaThis) {
-        if (w.file === file.relative) return name;
+        if (w.file === file.relative) return w;
       } else if (viaProperty && w.reach === 'public') {
         // Another object. Its declared type in this file must name the
         // wrapper's class, or an interface the class name starts with
@@ -566,7 +744,7 @@ export function scanTransactionSites(
             : textOf(receiver);
         const type = file.declaredTypes.get(receiverName);
         if (type === undefined) {
-          if (passesSessionWork(scan, call)) return name;
+          if (passesSessionWork(scan, call)) return w;
           continue;
         }
         const typeNames = type.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
@@ -577,11 +755,42 @@ export function scanTransactionSites(
               n === w.className || (n.length >= 8 && w.className.startsWith(n)),
           )
         ) {
-          return name;
+          return w;
         }
+        // A type that names neither (an interface such as `MutationFence`):
+        // the work passed in still tells. It takes a `session`.
+        if (passesSessionWork(scan, call)) return w;
       }
     }
     return null;
+  };
+  const wrapperCalled = (file: ParsedFile, call: TsNode): string | null =>
+    wrapperFor(file, call)?.name ?? null;
+
+  /**
+   * The positions of a function's own parameters that it passes on to a hook
+   * wrapper in the place where that wrapper expects the hooks.
+   */
+  const handsParameterToHook = (
+    file: ParsedFile,
+    fn: TsNode,
+    call: TsNode,
+  ): number[] => {
+    const hookAt = wrapperFor(file, call)?.hookAt ?? [];
+    if (hookAt.length === 0) return [];
+    const names = parameterNames(fn);
+    const args = Array.isArray(call.arguments) ? call.arguments : [];
+    return hookAt
+      .map((position) => args[position])
+      .filter((a): a is TsNode => isNode(a) && a.kind === scan.kinds.Identifier)
+      .map((a) => names.indexOf(textOf(a)))
+      .filter((position) => position >= 0);
+  };
+  const insideWrapper = (node: TsNode): boolean => {
+    for (let cur = node.parent; cur; cur = cur.parent) {
+      if (wrappers.has(cur)) return true;
+    }
+    return false;
   };
 
   // Find the wrappers. A wrapper can hand its work to another wrapper, so
@@ -592,27 +801,44 @@ export function scanTransactionSites(
       walk(scan, file.source, (node) => {
         if (node.kind !== scan.kinds.CallExpression) return;
         if (!isOpeningCall(scan, node) && !wrapperCalled(file, node)) return;
-        const declaration = enclosingDeclaration(scan, node);
-        if (!declaration || wrappers.has(declaration)) return;
-        if (
-          !callsOwnParameterWithin(scan, declaration, node) &&
-          !handsOwnWork(scan, declaration, node)
-        ) {
+        for (const declaration of enclosingDeclarations(scan, node)) {
+          if (wrappers.has(declaration)) return;
+          const calls = callsOwnParameterWithin(scan, declaration, node);
+          const handsOn = handsParameterToHook(file, declaration, node);
+          if (
+            !calls &&
+            !handsOwnWork(scan, declaration, node) &&
+            handsOn.length === 0
+          ) {
+            continue;
+          }
+          const names = parameterNames(declaration);
+          // An arrow a method returns is reached through that method.
+          const reached =
+            declaration.parent?.kind === scan.kinds.ReturnStatement
+              ? (owningDeclaration(scan, declaration) ?? declaration)
+              : declaration;
+          const isMethod = reached.kind === scan.kinds.MethodDeclaration;
+          wrappers.set(declaration, {
+            name: declarationName(scan, declaration),
+            className: classNameOf(scan, declaration),
+            file: file.relative,
+            reach: !isMethod
+              ? 'function'
+              : isPrivateMethod(scan, reached)
+                ? 'private'
+                : 'public',
+            node: declaration,
+            hookAt:
+              calls instanceof Set
+                ? [...calls].map((name) => names.indexOf(name))
+                : calls === 'direct'
+                  ? []
+                  : handsOn,
+          });
+          added = true;
           return;
         }
-        const isMethod = declaration.kind === scan.kinds.MethodDeclaration;
-        wrappers.set(declaration, {
-          name: declarationName(scan, declaration),
-          className: classNameOf(scan, declaration),
-          file: file.relative,
-          reach: !isMethod
-            ? 'function'
-            : isPrivateMethod(scan, declaration)
-              ? 'private'
-              : 'public',
-          node: declaration,
-        });
-        added = true;
       });
     }
   }
@@ -625,20 +851,25 @@ export function scanTransactionSites(
       if (node.kind !== scan.kinds.CallExpression) return;
       const opener = isOpeningCall(scan, node);
       const wrapper = opener ? null : wrapperCalled(file, node);
-      const via = opener ?? wrapper;
+      // Work that takes a `session`, handed to something this scan cannot
+      // name as a wrapper (a fence passed in as `input.commitFence`): the
+      // work still runs in a transaction, so the call is listed.
+      const handedOn =
+        !opener && !wrapper && passesSessionWork(scan, node)
+          ? `(session work) ${(isNode(node.expression) ? node.expression.getText() : '').replace(/\s+/g, ' ').slice(0, 60)}`
+          : null;
+      const via = opener ?? wrapper ?? handedOn;
       if (!via) return;
-      const declaration = enclosingDeclaration(scan, node);
-      const kind: TransactionSiteKind =
-        declaration && wrappers.has(declaration)
-          ? 'wrapper'
-          : opener
-            ? 'opening'
-            : 'wrapper-caller';
+      const kind: TransactionSiteKind = insideWrapper(node)
+        ? 'wrapper'
+        : opener
+          ? 'opening'
+          : 'wrapper-caller';
       const enclosing = enclosingName(scan, node);
       const key = `${file.relative}\0${enclosing}\0${via}`;
       const ordinal = (seen.get(key) ?? 0) + 1;
       seen.set(key, ordinal);
-      const work = describeWork(scan, node);
+      const work = describeWork(scan, node, file.localFunctions);
       sites.push({
         kind,
         file: file.relative,

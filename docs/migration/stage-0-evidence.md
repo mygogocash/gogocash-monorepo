@@ -8,7 +8,7 @@ Not run yet. This section is filled by a second PR after the production run (p50
 
 - **What:** every place the API opens a database transaction, read from the
   syntax tree of the production files under `apps/api/src`.
-- **When:** 14 Nov 2026, at main `7655d268a`.
+- **When:** 14 Nov 2026, at main `04333aebf`.
 - **Repeat:** `npm run audit:transaction-inventory -w gogocash-api`. It rewrites
   [`tx-sites.json`](./tx-sites.json) and [`tx-sites.md`](./tx-sites.md). The
   spec `apps/api/src/audit/transaction-inventory.spec.ts` fails when either
@@ -17,28 +17,43 @@ Not run yet. This section is filled by a second PR after the production run (p50
 
   | Kind | Count | Definition |
   | --- | --- | --- |
-  | Opening sites | 58 | A call that opens a transaction itself, outside a wrapper |
-  | Wrapper sites | 24 | A call inside one of the 23 wrappers: functions that run their callers' work in a transaction |
-  | Wrapper callers | 78 | A call to a wrapper from outside a wrapper |
-  | Total sites | 160 | |
-  | Unresolved | 55 | No model and no raw collection is visible in the site's own file; each names where the session goes |
+  | Opening sites | 54 | A call that opens a transaction itself, outside a wrapper |
+  | Wrapper sites | 39 | A call inside one of the 35 wrappers: functions that run their callers' work in a transaction |
+  | Wrapper callers | 93 | A call to a wrapper from outside a wrapper |
+  | Total sites | 186 | |
+  | Unresolved | 45 | No model and no raw collection is visible in the callback, nor one step on in the same file; each names where the session goes |
 
 - **How it compares with the first count:** a text search found 72
   `withTransaction(` calls in 45 files. The scan finds the same 72, plus two
   `store.transaction(` calls and one `runInTransaction(` call that the search
-  missed: 75 opening calls, 58 outside a wrapper and 17 inside one. The 78
-  wrapper callers were in no earlier count; 37 of them call
+  missed: 75 opening calls, 54 outside a wrapper and 21 inside one. The 93
+  wrapper callers were in no earlier count; 35 of them call
   `withIntegrityMutation` from nine files.
+- **What a cross-review changed (14 Nov 2026):** the first version of the scan
+  found 23 wrappers and 78 callers. It missed wrappers that take their
+  callers' work as a hook on an input object (`input.beforeWrite(session)`),
+  as an arrow on an object property, or as an arrow a method returns. Those
+  are now found, with their callers, four of which are money paths: paying a
+  reward row, settling a scheduled reward, an admin wallet adjustment, and
+  granting a reward record on withdrawal.
 - **Limits:**
-  - The scan does not follow a session into another file, so the 55
-    unresolved sites name the callee and not its collections.
-  - A wrapper is found by its shape, not from a hand-kept list: it contains an
-    opening call, or a call to another wrapper, and it either calls one of its
-    own parameters inside that call or hands on a parameter typed as a
-    function.
+  - The scan follows a session one step, into a method or function of the
+    same file. It does not follow it into another file, so the 45 unresolved
+    sites name the callee and not its collections.
+  - A wrapper is found by its shape, not from a hand-kept list. The hook rule
+    (a member of a parameter called with the session) also matches a function
+    that is given a port object and calls it with the session; one function,
+    `applyBrandLinkageRollout`, is listed as a wrapper for that reason.
+  - A fence that is stored in a variable and called later is listed where it
+    is made, or where work is handed to it (`(session work)`), not at every
+    later call.
   - A public wrapper called on another object is matched through the type
-    written for that object in the same file. A receiver whose type is not
-    written in that file is matched only when the call passes work that takes
+    written for that object in the same file, or by the work passed in taking
     a `session`.
   - Sites carry no line number, so an edit that only moves code does not make
-    the list stale.
+    the list stale. A site inside an arrow on an object property is named by
+    the method around it, then the property (`BrandPagesService.writeInfo > enforced`).
+  - Scope: production files under `apps/api/src`. The operator scripts that
+    open a transaction themselves, or implement a port's `withTransaction`
+    (about 13 in `apps/api/scripts`, counted by the cross-review), are not in this list; #6361 lists the
+    scripts.

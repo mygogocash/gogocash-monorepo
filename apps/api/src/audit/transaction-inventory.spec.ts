@@ -1,4 +1,12 @@
-import { readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   TRANSACTION_INVENTORY_JSON_PATH,
@@ -125,6 +133,157 @@ describe('transaction inventory', () => {
       (s) => s.kind === 'wrapper-caller' && s.via === 'create',
     );
     expect(viaCreate.map((s) => s.file)).toEqual(['admin/admin.controller.ts']);
+  });
+
+  // The caller's work arrives as a hook on an input object
+  // (`input.beforeWrite(session)`), not as a parameter that is called. These
+  // are money paths: each must be listed as inside a transaction.
+  it('finds a wrapper that takes its work as a hook, and its callers', () => {
+    const wrappers = inventory.wrappers.map((w) => w.name);
+    expect(wrappers).toEqual(
+      expect.arrayContaining([
+        'commitWalletAdjustmentWithOutcome',
+        'commitWalletAdjustment',
+      ]),
+    );
+    const callers = inventory.sites
+      .filter(
+        (s) =>
+          s.kind === 'wrapper-caller' &&
+          s.via.startsWith('commitWalletAdjustment'),
+      )
+      .map((s) => s.enclosing);
+    expect(callers).toEqual(
+      expect.arrayContaining([
+        'RewardListService.payRow',
+        'ScheduledRewardPayoutService.settle',
+        'WalletsService.adjust',
+        'WithdrawService.grantRewardRecord',
+      ]),
+    );
+  });
+
+  it('finds a wrapper that passes the hook object on to another wrapper', () => {
+    const wrappers = inventory.wrappers.filter(
+      (w) => w.file === 'policy/policy-media-write.service.ts',
+    );
+    expect(wrappers.map((w) => w.name).sort()).toEqual(['commit', 'execute']);
+    expect(
+      inventory.sites
+        .filter((s) => s.kind === 'wrapper-caller' && s.via === 'execute')
+        .map((s) => s.file),
+    ).toEqual(expect.arrayContaining(['brand/brand.service.ts']));
+  });
+
+  it('finds a wrapper that is an arrow a method returns, by the method name', () => {
+    expect(
+      inventory.wrappers.some((w) => w.name === 'taskV2EconomicCommitFence'),
+    ).toBe(true);
+    expect(
+      inventory.sites.filter(
+        (s) =>
+          s.kind === 'wrapper-caller' && s.via === 'taskV2EconomicCommitFence',
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it('counts a store transaction property once as a wrapper, not as another opening site', () => {
+    const inFile = inventory.sites.filter(
+      (s) =>
+        s.file === 'admin/referrals/referral-attribution-repair.service.ts',
+    );
+    expect(inFile.map((s) => s.kind)).toEqual(['wrapper']);
+  });
+
+  it('lists work handed to a fence that was passed in', () => {
+    expect(
+      inventory.sites.some(
+        (s) =>
+          s.file === 'point/quest-media-write.service.ts' &&
+          s.via === '(session work) input.commitFence',
+      ),
+    ).toBe(true);
+  });
+
+  it('follows the session one step into a method of the same file', () => {
+    const claim = inventory.sites.find(
+      (s) => s.enclosing === 'DailyCheckinService.claim',
+    );
+    expect(claim).toMatchObject({
+      unresolved: false,
+      models: ['checkinModel'],
+      sessionPassedTo: ['this.claimInSession'],
+    });
+  });
+
+  it('names the method around an arrow on an object property', () => {
+    const enforced = inventory.sites.filter((s) =>
+      s.enclosing.endsWith('> enforced'),
+    );
+    expect(enforced.length).toBeGreaterThan(0);
+    for (const site of enforced) {
+      expect(site.enclosing).toMatch(/^[A-Za-z]+(\.[A-Za-z]+)? > enforced$/);
+    }
+  });
+
+  describe('call forms the layer will add', () => {
+    let dir: string;
+    const write = (name: string, text: string) => {
+      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      writeFileSync(path.join(dir, name), text);
+    };
+    const scanCallers = () =>
+      scanTransactionSites(dir)
+        .sites.filter((s) => s.kind === 'wrapper-caller')
+        .map((s) => `${s.file} ${s.via}`);
+
+    beforeEach(() => {
+      dir = mkdtempSync(path.join(os.tmpdir(), 'tx-inventory-'));
+      write(
+        'unit/unit.ts',
+        `export async function runInUnit(conn, work) {
+          const session = await conn.startSession();
+          return session.withTransaction(() => work(session));
+        }
+        export class Fence {
+          async withFence(work) {
+            const session = await this.conn.startSession();
+            return session.withTransaction(() => work(session));
+          }
+        }`,
+      );
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it('finds a function wrapper imported under another name', () => {
+      write(
+        'a/alias.ts',
+        `import { runInUnit as oneUnit } from '../unit/unit';
+         export const go = (conn) => oneUnit(conn, async (session) => session);`,
+      );
+      expect(scanCallers()).toEqual(['a/alias.ts runInUnit']);
+    });
+
+    it('finds a function wrapper called through a namespace import', () => {
+      write(
+        'a/namespace.ts',
+        `import * as unit from '../unit/unit';
+         export const go = (conn) => unit.runInUnit(conn, async (session) => session);`,
+      );
+      expect(scanCallers()).toEqual(['a/namespace.ts runInUnit']);
+    });
+
+    it('finds a public wrapper called on a receiver typed as an interface', () => {
+      write(
+        'a/interface.ts',
+        `interface MutationFence { withFence(work: unknown): Promise<unknown> }
+         export class Uses {
+           constructor(private readonly fence: MutationFence) {}
+           go() { return this.fence.withFence(async (session) => session); }
+         }`,
+      );
+      expect(scanCallers()).toEqual(['a/interface.ts withFence']);
+    });
   });
 
   it('carries no line number, so moved code does not make the list stale', () => {

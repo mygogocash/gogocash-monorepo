@@ -27,7 +27,7 @@ function main(): void {
   );
   const { counts } = inventory;
   process.stdout.write(
-    `transaction inventory: ${counts.opening} opening, ${counts.wrapper} wrappers, ${counts['wrapper-caller']} wrapper callers, ${counts.unresolved} unresolved\n`,
+    `transaction inventory: ${counts.opening} opening, ${counts.wrapper} wrapper sites in ${inventory.wrappers.length} wrappers, ${counts['wrapper-caller']} wrapper callers, ${counts.unresolved} unresolved\n`,
   );
 }
 
