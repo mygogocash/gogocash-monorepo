@@ -289,6 +289,16 @@ const BUYER_ID: Record<number, { id: string; phone: boolean }> = {
   4: { id: ' tmn.0812345004 ', phone: true },
   5: { id: 'tmn.', phone: false },
   6: { id: 'tmn.abc', phone: false },
+  // The shape of a phone id with a hash inside (32 digits): no phone survives
+  // in it, so it is not counted (#2229 decision 1, the keyed-hash migration).
+  7: { id: `tmn.${'7'.repeat(32)}`, phone: false },
+  // Padded with white space that only JavaScript's `\s` knows (a no-break space,
+  // a byte order mark). The phone is still in the id, and a server filter that
+  // says only `\s` would not count it, so the founder's "phones left" number would
+  // read 0 with the phone still there (#2229, privacy review). Built from code
+  // points: an escape can be turned into an invisible character by an editor.
+  28: { id: `${String.fromCharCode(0x00a0)}tmn.0812345028`, phone: true },
+  29: { id: `tmn.0812345029${String.fromCharCode(0xfeff)}`, phone: true },
 };
 const buyerIdOf = (n: number) =>
   BUYER_ID[n]?.id ?? `tmn.0812345${String(n).padStart(3, '0')}`;

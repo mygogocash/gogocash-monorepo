@@ -11,8 +11,8 @@
  * founder's go, after a backup.
  */
 
-import 'dotenv/config';
 import mongoose from 'mongoose';
+import { PHONE_BEARING_BUYER_ID_REGEX } from './mycashback-buyer-id-hash';
 import { describeMongoTarget, redactSecrets } from './read-only-audit-cli';
 
 /**
@@ -985,9 +985,12 @@ const unsetOf = (fields: readonly string[]) =>
 
 const objectIds = (ids: readonly string[]) => ids.map((id) => new ObjectId(id));
 
-// A MyCashBack buyer id: "tmn." and the member's phone digits, in any case,
-// with stray spaces ignored (transactions.service.ts reads it the same way).
-const PHONE_BUYER_ID = '^\\s*tmn\\.\\d+\\s*$';
+// A MyCashBack buyer id that still carries the member's phone: "tmn." and the
+// phone digits, in any case, with stray spaces ignored (transactions.service.ts
+// reads it the same way). An id with exactly 32 digits is not counted: it is a
+// hash (the keyed-hash migration, #2229 decision 1), with the shape of a phone id
+// and no phone in it.
+const PHONE_BUYER_ID = PHONE_BEARING_BUYER_ID_REGEX;
 
 function chunksOf<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -1402,6 +1405,12 @@ export async function runMinimiseCli(
 }
 
 async function main(): Promise<void> {
+  // The environment file is read here, when this script is run, and not when it is
+  // imported: the keyed-hash migration imports this module for its flag parser and
+  // its types, and an import must not read a `.env` (which could supply that
+  // script's key, which is never to come from a file, or its database). Run on its
+  // own, this script loads a `.env` from the working directory as it always did.
+  await import('dotenv/config');
   process.exitCode = await runMinimiseCli(process.argv.slice(2), process.env, {
     connect: async (uri, database) => {
       const connection = await mongoose
