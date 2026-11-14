@@ -45,6 +45,8 @@ const FIXTURE = [
   "wallet/history.html",
   "category/index.html", // directory pages, no category.html or legal.html
   "legal/index.html",
+  "category/Beauty.html", // a category and a legal document the build rendered
+  "legal/terms-of-service.html",
   "(tabs)/shops.html", // route-group copy
   "dev/dual-pane-preview.html",
   "shop/known.html", // a shop id the build rendered
@@ -87,6 +89,39 @@ const CASES = [
   { path: `/shop/${ID}`, status: 200, file: "_shell.html" },
   { path: `/quest/${ID}`, status: 200, file: "_shell.html" },
   { path: `/gototrack/merchant/${ID}`, status: 200, file: "_shell.html" },
+  // Ids made at run time (the Plan's amendment of 14 Nov): the shell, never a 404. A page the build rendered keeps its own.
+  { path: "/go/Ab3_x-9Zq1Qw", status: 200, file: "_shell.html" },
+  { path: "/catalog/product/any-slug", status: 200, file: "_shell.html" },
+  { path: "/compare/any", status: 200, file: "_shell.html" },
+  { path: "/category/Beauty", status: 200, file: "category/Beauty.html" },
+  { path: "/legal/terms-of-service", status: 200, file: "legal/terms-of-service.html" },
+  { path: "/category/Gadgets", status: 200, file: "_shell.html" },
+  { path: "/legal/some-doc", status: 200, file: "_shell.html" },
+  // A name a person typed can hold a space, an ampersand or a dot. A name ending in .map, in any case, stays the guard's 404.
+  { path: "/category/Health%20%26%20Beauty", status: 200, file: "_shell.html" },
+  { path: "/category/v1.5", status: 200, file: "_shell.html" },
+  { path: "/legal/v1.5", status: 200, file: "_shell.html" },
+  { path: "/catalog/product/a.b", status: 200, file: "_shell.html" },
+  ...["/go/x.map", "/category/x.map", "/category/x.MAP", "/legal/x.map", "/catalog/product/x.map"].map((path) => ({
+    path,
+    status: 404,
+    plain: true,
+  })),
+  // The rule is no broader than its prefixes: a made-up code holds no dot, an id is one segment, and the prefix is
+  // matched whole and in its own case. nginx resolves a traversal before it picks a rule, so none reaches the shell.
+  ...[
+    "/go/a.b",
+    "/go/a/b",
+    "/category/a/b",
+    "/goal/x",
+    "/shopping/x",
+    `/Shop/${ID}`,
+    "/Category/Beauty",
+    "/shop/a%2Fb",
+    "/shop/..%2Fdev%2Fdual-pane-preview",
+    "/shop/%2e%2e/dev/dual-pane-preview",
+    "/category/..%2Fdev%2Fdual-pane-preview",
+  ].map((path) => ({ path, status: 404, file: "+not-found.html" })),
   { path: `/shop/${ID}/`, status: 301, location: `/shop/${ID}` },
   { path: "/shop/1.map", status: 404, plain: true }, // the source-map guard still answers first
   { path: "/ads.txt", status: 404, plain: true }, // error_page stays out of the exact-match blocks
