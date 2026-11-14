@@ -256,7 +256,7 @@ const SELECTION_TABLE = [
   },
   {
     row: 'a script change',
-    files: ['scripts/migration/prod-facts.cjs'],
+    files: ['scripts/agent-doctor.mjs'],
     steps: ['repo · delivery guards', 'repo · hidden-code tests'],
   },
   {
