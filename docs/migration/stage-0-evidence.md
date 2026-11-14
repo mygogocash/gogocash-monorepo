@@ -2,7 +2,40 @@
 
 ## S0.2a Network round trip from the API to Neon (#6339)
 
-Not run yet. This section is filled by a second PR after the production run (p50, p95 and maximum per host and per container, the date, the region from S0.1 and the verdict).
+Run once per service on 14 Nov 2026, 16:24 to 16:26 UTC (23:24 to 23:26 Bangkok
+time), by the Mac Studio session on Fronk's go ("Go for both (Recommended)"; record:
+#6306 comment 6880124060 and #6339). The probe was
+`scripts/migration/neon-tcp-probe.mjs` exactly as on main at `ccde095e72c`
+(SHA-256 `a8794f4acd67ccc7218f404021ef01e598ddabae97bf4ed83823a698d5064204`), sent into each
+container through `railway ssh`, run with Node, and deleted after the run (each
+run printed `removed`). It opens TCP connections only: no login, no query, no
+credential.
+
+Targets: the pooled and the direct host of the `preview` branch of the Neon
+project (AWS `ap-southeast-1`), port 5432; the host names are on #6339. Each target: 300 connections 50 ms apart, the first
+20 not counted, so 280 samples. A TCP connect is one round trip, so p50 is the
+network round trip.
+
+| Container (Railway service, environment) | Host | Samples | Failures | p50 ms | p95 ms | Max ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `gogocash-api-preview`, preview | pooled | 280 | 0 | 3.499 | 4.199 | 12.098 |
+| `gogocash-api-preview`, preview | direct | 280 | 0 | 3.562 | 4.393 | 39.641 |
+| `gogocash-api`, production | pooled | 280 | 0 | 3.662 | 4.309 | 4.837 |
+| `gogocash-api`, production | direct | 280 | 0 | 3.646 | 4.185 | 7.564 |
+| `gogocash-worker`, production | pooled | 280 | 0 | 3.673 | 4.359 | 4.669 |
+| `gogocash-worker`, production | direct | 280 | 0 | 3.697 | 4.283 | 4.609 |
+
+Both names resolved to IPv4. Port 5432 is open from inside the Railway
+containers with no further setting (a "Not verified" item of the Plan).
+
+Railway region (S0.1): not recorded in this file yet. S0.1 is Fronk's step; the
+numbers above stand without it, because they are measured from where the
+containers run.
+
+**Verdict: no region move (D7).** The p50 is 3.5 to 3.7 ms from every container,
+under the Plan's 5 ms line, and the p95 is under 4.4 ms. One connect is one
+round trip, so a query on an open pooled connection pays about 3.7 ms of network
+per round trip from production.
 
 ## S0.21 Scripts that talk to MongoDB (#6361)
 
