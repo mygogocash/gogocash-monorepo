@@ -792,7 +792,8 @@ describe('migrate-mycashback-buyer-id-hash: the key check value in the report', 
     const applied = await run(mixedWorld(), APPLY);
     expect(applied.report.key_check).toBe('215469ee');
     const dry = await runHashMigration({
-      ...{ reads: mixedWorld().reads, writes: null },
+      reads: mixedWorld().reads,
+      writes: null,
       options: { ...parseHashOptions([]), sleepMs: 0, batchSize: 2 },
       key: KEY,
       now: NOW,
