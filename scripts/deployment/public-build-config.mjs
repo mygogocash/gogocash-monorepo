@@ -39,9 +39,12 @@ const OPTIONAL_KEYS = [
   "EXPO_PUBLIC_SENTRY_DSN",
   "EXPO_PUBLIC_TELEGRAM_BOT_USERNAME",
   "EXPO_PUBLIC_TELEGRAM_BOT_ID",
+  "EXPO_PUBLIC_LIFF_PROOF_ID",
 ];
 
 const ALLOWED_KEYS = new Set([...REQUIRED_KEYS, ...OPTIONAL_KEYS]);
+
+const LIFF_ID_SHAPE = /^[0-9]{6,12}-[A-Za-z0-9_-]{4,64}$/;
 
 function scalar(value, key) {
   // `@` is required by standard Sentry DSNs. Newlines and shell metacharacters
@@ -114,8 +117,14 @@ export function validatePublicBuildConfig(environment, rawConfig) {
     config[key] = optionalScalar(input[key], key);
   }
 
-  if (!/^[0-9]{6,12}-[A-Za-z0-9_-]{4,64}$/.test(config.EXPO_PUBLIC_LIFF_ID)) {
+  if (!LIFF_ID_SHAPE.test(config.EXPO_PUBLIC_LIFF_ID)) {
     throw new Error("EXPO_PUBLIC_LIFF_ID has an invalid LIFF id shape.");
+  }
+  if (
+    config.EXPO_PUBLIC_LIFF_PROOF_ID &&
+    !LIFF_ID_SHAPE.test(config.EXPO_PUBLIC_LIFF_PROOF_ID)
+  ) {
+    throw new Error("EXPO_PUBLIC_LIFF_PROOF_ID has an invalid LIFF id shape.");
   }
   if (
     !/^[A-Za-z0-9.-]+\.firebaseapp\.com$/.test(

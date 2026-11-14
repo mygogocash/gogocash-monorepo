@@ -1083,8 +1083,12 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
         expect(token).not.toMatch(
           /transition-(?:all|transform|discrete|width|height)/,
         );
+        // The press token's release time falls to micro under reduced
+        // motion too (globals.css), so a card still never moves.
         if (token.startsWith("duration-")) {
-          expect(token).toBe("duration-ggc-micro");
+          expect(["duration-ggc-micro", "duration-ggc-release"]).toContain(
+            token,
+          );
         }
         if (token.startsWith("transition")) {
           expect(token).toBe("transition-ggc");

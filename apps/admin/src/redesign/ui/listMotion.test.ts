@@ -17,7 +17,8 @@ import {
   SLIDE_IN,
   rowEnterProps,
 } from "./listMotion";
-import { DURATION_MS, KIT_SPRING } from "./motionTokens";
+import { DROP_IN } from "./interactiveMotion";
+import { DURATION_MS, EASING, cubicBezier } from "./motionTokens";
 
 const ui = (name: string) => readFileSync(resolve(__dirname, name), "utf8");
 
@@ -91,7 +92,7 @@ describe("list motion classes (#5709 M4)", () => {
     const frames = [
       ...LIST_MOTION_CSS.matchAll(/@keyframes\s+[\w-]+\s*\{([\s\S]*?)\n\}/g),
     ].map((match) => match[1] ?? "");
-    expect(frames.length).toBe(4);
+    expect(frames.length).toBe(6);
     for (const frame of frames) {
       expect(frame).not.toMatch(
         /\b(?:height|width|top|left|right|bottom|margin|padding)\s*:/,
@@ -128,12 +129,18 @@ describe("list motion classes (#5709 M4)", () => {
 });
 
 describe("row enter (#5709 M4)", () => {
-  it("rises 8px on the kit spring, and the cascade stops at the fifth row", () => {
+  // Owner's pick of 14 Nov 2026, "Like the app": rows rise 10px and settle in
+  // a soft wave on duration-glide and ease-glide.
+  it("rises 10px on duration-glide and ease-glide, and the cascade stops at the fifth row", () => {
     const first = rowEnterProps(false, 0);
     expect(first.initial).toEqual({ opacity: 0, y: ROW_ENTER_Y });
-    expect(ROW_ENTER_Y).toBe(8);
+    expect(ROW_ENTER_Y).toBe(10);
     expect(first.animate).toEqual({ opacity: 1, y: 0 });
-    expect(first.transition).toEqual({ ...KIT_SPRING, delay: 0 });
+    expect(first.transition).toEqual({
+      duration: DURATION_MS.glide / 1000,
+      ease: cubicBezier(EASING.glide),
+      delay: 0,
+    });
     expect(rowEnterProps(false, 4).transition).toHaveProperty(
       "delay",
       ROW_CASCADE_CAP * ROW_CASCADE_STEP_S,
@@ -171,18 +178,29 @@ describe("list motion wiring (#5709 M4)", () => {
     expect(source).not.toMatch(/<m\.(?:tr|li)[^>]*\blayout=/);
   });
 
-  it("a toast and the waiting line slide in", () => {
+  it("a toast drops in from above on the app's settle curve, and the waiting line slides in", () => {
     const source = ui("ToastStack.tsx");
     const box = source.slice(
       source.indexOf("const BOX"),
       source.indexOf("function useHeldTimer"),
     );
-    expect(box).toContain("SLIDE_IN");
+    expect(box).toContain("DROP_IN");
     const waiting = source.slice(
       source.indexOf("waiting > 0"),
       source.indexOf('role="status"'),
     );
     expect(waiting).toContain("SLIDE_IN");
+    expect(ui("Toast.tsx")).toContain("DROP_IN");
+  });
+
+  it("drops a toast 14px on duration-drop and ease-settle, and reduced motion only fades it", () => {
+    expect(DROP_IN).toBe("ggc-drop-in");
+    const drop = rule(LIST_MOTION_CSS, "@keyframes ggc-drop-in");
+    expect(drop).toContain("translateY(-14px)");
+    const use = rule(LIST_MOTION_CSS, ".ggc-drop-in");
+    expect(use).toContain("var(--duration-ggc-drop)");
+    expect(use).toContain("var(--easing-ggc-settle)");
+    expect(rule(reduced, ".ggc-drop-in")).toContain("ggc-fade-in");
   });
 
   it("lives in the app stylesheet, never in a style tag a page would read as text", () => {

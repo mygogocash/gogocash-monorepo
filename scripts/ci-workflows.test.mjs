@@ -3190,11 +3190,16 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * to 2026-10-31: Expo's packages, including noxcturnal (a single-maintainer
  * package published from GitHub Actions without a provenance attestation), and
  * Meta's React Native and Hermes compiler.
+ *
+ * 2026-11-14: CVE-2026-101916 (@grpc/grpc-js 1.9.16) and CVE-2026-93687 (braces
+ * 3.0.3) were retired one day before their 2026-11-15 expiry, because neither
+ * matched a finding. #3579 (2026-10-18) mapped every @grpc/grpc-js 1.9.x request
+ * onto 1.14.5 through the root overrides, so the 1.9.16 purl is not in the tree,
+ * and the "no copy below 1.13.6" floor in dependency-hygiene.test.mjs keeps it
+ * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
+ * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [
-  { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
-  { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
-];
+const ACCEPTED_TRIVY_EXCEPTIONS = [];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');

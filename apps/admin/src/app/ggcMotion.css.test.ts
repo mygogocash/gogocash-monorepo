@@ -133,8 +133,8 @@ const byName = (tokens: Named[]) =>
   Object.fromEntries(tokens.map((t) => [t.name, t.value]));
 
 describe("the motion tokens in tokens.json", () => {
-  it("given the motion standard > then four durations: micro 120, small 200, medium 280 and page 360 ms at most", () => {
-    expect(byName(durations)).toEqual({
+  it("given the motion standard > then four durations: micro 120, small 200, medium 280 and page 360 ms", () => {
+    expect(byName(durations)).toMatchObject({
       "duration-micro": "120ms",
       "duration-small": "200ms",
       "duration-medium": "280ms",
@@ -142,14 +142,37 @@ describe("the motion tokens in tokens.json", () => {
     });
   });
 
-  it("given the curves > then enter, exit and spring, each a CSS cubic-bezier, and nothing else is a motion token", () => {
+  /**
+   * The owner's pick of 14 Nov 2026, "Like the app": the customer app's own
+   * timings (apps/app/src/theme/motion.ts), from a 90 ms press to a 460 ms
+   * toast settle, the longest motion in the admin.
+   */
+  it("given the owner's 14 Nov pick > then the app's timings: press 90, glide 220, release 290, fold 300 and drop 460 ms, and nothing else", () => {
+    expect(byName(durations)).toEqual({
+      "duration-micro": "120ms",
+      "duration-small": "200ms",
+      "duration-medium": "280ms",
+      "duration-page": "360ms",
+      "duration-press": "90ms",
+      "duration-glide": "220ms",
+      "duration-release": "290ms",
+      "duration-fold": "300ms",
+      "duration-drop": "460ms",
+    });
+  });
+
+  it("given the curves > then enter, exit, spring and glide, each a CSS cubic-bezier, settle a CSS linear(), and nothing else is a motion token", () => {
     expect(curves.map((t) => t.name).sort()).toEqual([
       "ease-enter",
       "ease-exit",
+      "ease-glide",
+      "ease-settle",
       "ease-spring",
     ]);
     expect(motion).toHaveLength(durations.length + curves.length);
-    for (const t of curves) expect(() => bezier(t.value), t.name).not.toThrow();
+    for (const t of curves.filter((c) => c.name !== "ease-settle")) {
+      expect(() => bezier(t.value), t.name).not.toThrow();
+    }
     for (const t of motion) expect(t.usage, `${t.name} usage`).toMatch(/\S/);
   });
 
@@ -172,6 +195,20 @@ describe("the motion tokens in tokens.json", () => {
     expect(spring.peak).toBeGreaterThan(1.01);
     expect(spring.peak).toBeLessThan(1.05);
     expect(spring.progressAt(1)).toBeCloseTo(1, 5);
+  });
+
+  it("given the settle curve > then it is the app's critically damped spring: it starts at 0, only rises, and lands on 1 without passing it", () => {
+    const stops = /^linear\((.*)\)$/
+      .exec(norm(byName(curves)["ease-settle"]))?.[1]
+      ?.split(/\s*,\s*/)
+      .map(Number);
+    expect(stops, "ease-settle stops").toBeDefined();
+    expect(stops?.[0]).toBe(0);
+    expect(stops?.at(-1)).toBe(1);
+    for (const [i, stop] of (stops ?? []).entries()) {
+      expect(stop).toBeLessThanOrEqual(1);
+      if (i > 0) expect(stop).toBeGreaterThan(stops?.[i - 1] ?? 0);
+    }
   });
 
   it("given the guide's copy of tokens.json > then it carries the same motion tokens", () => {
@@ -260,7 +297,7 @@ describe("the motion utilities, as compiled CSS", () => {
       ...css.matchAll(/@utility\s+((?:duration|ease|transition)-ggc[\w-]*)/g),
     ].map((m) => m[1]);
     expect(declared.sort()).toEqual([...UTILITIES].sort());
-    expect(UTILITIES).toHaveLength(8);
+    expect(UTILITIES).toHaveLength(15);
   });
 
   it.each(DURATION_UTILITIES)(
