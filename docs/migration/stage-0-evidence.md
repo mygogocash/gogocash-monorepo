@@ -16,14 +16,14 @@ project (AWS `ap-southeast-1`), port 5432; the host names are on #6339. Each tar
 20 not counted, so 280 samples. A TCP connect is one round trip, so p50 is the
 network round trip.
 
-| Container (Railway service, environment) | Host | Samples | Failures | p50 ms | p95 ms | Max ms |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `gogocash-api-preview`, preview | pooled | 280 | 0 | 3.499 | 4.199 | 12.098 |
-| `gogocash-api-preview`, preview | direct | 280 | 0 | 3.562 | 4.393 | 39.641 |
-| `gogocash-api`, production | pooled | 280 | 0 | 3.662 | 4.309 | 4.837 |
-| `gogocash-api`, production | direct | 280 | 0 | 3.646 | 4.185 | 7.564 |
-| `gogocash-worker`, production | pooled | 280 | 0 | 3.673 | 4.359 | 4.669 |
-| `gogocash-worker`, production | direct | 280 | 0 | 3.697 | 4.283 | 4.609 |
+| Container (Railway service, environment) | Host   | Samples | Failures | p50 ms | p95 ms | Max ms |
+| ---------------------------------------- | ------ | ------: | -------: | -----: | -----: | -----: |
+| `gogocash-api-preview`, preview          | pooled |     280 |        0 |  3.499 |  4.199 | 12.098 |
+| `gogocash-api-preview`, preview          | direct |     280 |        0 |  3.562 |  4.393 | 39.641 |
+| `gogocash-api`, production               | pooled |     280 |        0 |  3.662 |  4.309 |  4.837 |
+| `gogocash-api`, production               | direct |     280 |        0 |  3.646 |  4.185 |  7.564 |
+| `gogocash-worker`, production            | pooled |     280 |        0 |  3.673 |  4.359 |  4.669 |
+| `gogocash-worker`, production            | direct |     280 |        0 |  3.697 |  4.283 |  4.609 |
 
 Both names resolved to IPv4. Port 5432 is open from inside the Railway
 containers with no further setting (a "Not verified" item of the Plan).
