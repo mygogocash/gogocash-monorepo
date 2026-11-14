@@ -60,3 +60,24 @@ payout dispute. The cashback anchor is the only framing they cannot mis-apply.
   this 15% cash bonus, not the GoGoQuest +50 points as well. This retires the +50-points
   referral mission (which also paid the inviter); the friend's own cashback is unaffected.
 - **Open** — which of B's conversions pay A: first order, a time window, or all future orders.
+
+## Bonus period dates are one write
+
+`PATCH /point/admin-referral-programme` writes `bonus_period_starts_at` and
+`bonus_period_ends_at` together. A save that carries or clears either date
+writes both from the pair it validated. Two racing saves cannot leave half a
+period, or a start of 25 Nov stored with an end of 10 Nov. The stored pair is
+always one save's validated pair.
+
+The other date is the value that save read. A date that was neither stored nor
+sent is unset along with the one that was, so a lone clear (`null`) on a record
+that held no period still writes both dates as absent. Without that, it could
+race a save that wrote the whole pair and leave an end date with no start. A
+slow save can put back a date a later save already changed or cleared, and its
+audit row is built from that same read, so the revert is not listed on the row. A save that sends
+`expected_updated_at` is refused with 409 `REFERRAL_PROGRAMME_CHANGED` when the
+programme changed since the admin read it, which stops that slow save (#5263).
+The compare is part of the write, so two saves holding the same version cannot
+both land. Both admin pages send the version they read. An omitted or null
+version is not a check and the later write of the pair wins, so an older admin
+build keeps saving.
