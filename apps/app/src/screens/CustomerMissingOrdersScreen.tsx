@@ -126,6 +126,9 @@ const MISSING_GUIDE_REQUIRED_MESSAGE =
 // array element would shift every index after it); the screen simply no longer
 // renders it.
 const [purchaseSection, , extraSection] = webMissingOrdersPage.sections;
+// Owner, 13 Nov 2026: while the receipt box is hidden, the section note drops
+// its "screenshots are required" line.
+const extraSectionNoPhotos = { ...extraSection, help: "Add a note if you like." };
 
 /*
  * The help topics this page shows as shortcut cards, with the owner's rendered artwork
@@ -462,6 +465,7 @@ function MissingOrdersFormPanel({
   // "unavailable" notice.
   const evidenceUploadEnabled =
     liveBackend && isMissingOrderEvidenceUploadEnabled();
+  const receiptBoxHidden = liveBackend && !evidenceUploadEnabled;
   const browseResource = useClaimBrandOptions(liveBackend);
   const profileResource = useCustomerAccountResource({
     fixtureData: { _id: MISSING_ORDERS_USER_ID, provider: "fixture" },
@@ -986,7 +990,9 @@ function MissingOrdersFormPanel({
               member to verify our own bookkeeping mid-form. `profileUserId` is
               still required to submit (see handleSubmit) — only the display is
               removed. */}
-          <MissingOrdersFormSection section={extraSection}>
+          <MissingOrdersFormSection
+            section={receiptBoxHidden ? extraSectionNoPhotos : extraSection}
+          >
             <MissingOrdersTextField
               helper={extraSection.fields[0].helper}
               label={extraSection.fields[0].label}
@@ -994,8 +1000,7 @@ function MissingOrdersFormPanel({
               onChangeText={setNote}
               value={note}
             />
-            {env.accountDataSource === "backend" &&
-            !evidenceUploadEnabled ? null : (
+            {receiptBoxHidden ? null : (
               // Owner pick A, 13 Nov 2026: backend mode without the evidence
               // flag (or on native, where the flag resolves off) hides the
               // receipt box — the resource still 503s any file that slips past.
@@ -1277,7 +1282,7 @@ function MissingOrdersFormSection({
    * rather than floating above the whole form.
    */
   headerAction?: ReactNode;
-  section: MissingOrdersSection;
+  section: Pick<MissingOrdersSection, "title"> & { readonly help: string };
 }) {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const tc = useCopy();

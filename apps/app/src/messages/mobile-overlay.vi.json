@@ -906,6 +906,7 @@
   "missingOrderSubmitStoreViaTeam": "Yêu cầu cho cửa hàng này được gửi qua đội ngũ của chúng tôi. Nhắn cho chúng tôi qua LINE.",
   "missingOrderSubmitTooManyTries": "Bạn đã gửi nhiều lần liên tiếp. Đợi 1 phút rồi thử lại.",
   "missingOrderSubmitFallback": "Hãy thử gửi lại, hoặc nhắn cho đội ngũ của chúng tôi qua LINE.",
+  "missingOrderExtraNoteNoPhotos": "Thêm ghi chú nếu bạn muốn.",
   "favoriteBrandsNoMatch": "Không có thương hiệu nào khớp",
   "favoriteBrandsNoMatchBody": "Hãy thử tên thương hiệu khác.",
   "favoriteBrandsEmptyTitle": "Chưa có thương hiệu nào được lưu",

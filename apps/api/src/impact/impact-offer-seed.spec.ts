@@ -32,26 +32,73 @@ const ACTIVE = {
 
 describe('impact-offer-seed', () => {
   describe('parseImpactIngestCliOptions', () => {
-    it('defaults to dry-run (no apply)', () => {
-      expect(parseImpactIngestCliOptions([])).toEqual({
+    it('defaults to dry-run (no apply) and takes the export path', () => {
+      expect(parseImpactIngestCliOptions(['/tmp/export.csv'])).toEqual({
         apply: false,
         confirm: false,
         writeSeed: false,
+        file: '/tmp/export.csv',
       });
     });
 
     it('refuses apply when --dry-run is also present', () => {
       expect(
-        parseImpactIngestCliOptions(['--apply', '--confirm', '--dry-run']),
+        parseImpactIngestCliOptions([
+          '--apply',
+          '--confirm',
+          '--dry-run',
+          '/tmp/export.csv',
+        ]),
       ).toMatchObject({ apply: false, confirm: true });
     });
 
     it('apply is true only with --apply and without --dry-run', () => {
-      expect(parseImpactIngestCliOptions(['--apply', '--confirm'])).toEqual({
+      expect(
+        parseImpactIngestCliOptions([
+          '--apply',
+          '--confirm',
+          '/tmp/export.csv',
+        ]),
+      ).toEqual({
         apply: true,
         confirm: true,
         writeSeed: false,
+        file: '/tmp/export.csv',
       });
+    });
+
+    it('takes the path before or after the flags', () => {
+      expect(
+        parseImpactIngestCliOptions(['/tmp/a.csv', '--write-seed']),
+      ).toMatchObject({ file: '/tmp/a.csv', writeSeed: true });
+      expect(
+        parseImpactIngestCliOptions(['--write-seed', '/tmp/a.csv']),
+      ).toMatchObject({ file: '/tmp/a.csv', writeSeed: true });
+    });
+
+    it('requires an export path, so no run can silently read a stale default file', () => {
+      for (const argv of [[], ['--apply', '--confirm'], ['--dry-run']]) {
+        expect(() => parseImpactIngestCliOptions(argv)).toThrow(
+          'A My Brands export path is required',
+        );
+      }
+    });
+
+    it('refuses a second path and an option it does not know, naming each', () => {
+      expect(() =>
+        parseImpactIngestCliOptions(['/tmp/a.csv', '/tmp/b.csv']),
+      ).toThrow(
+        new Error(
+          'Expected one export path, got 2: "/tmp/a.csv", "/tmp/b.csv".',
+        ),
+      );
+      expect(() =>
+        parseImpactIngestCliOptions(['--aply', '/tmp/a.csv']),
+      ).toThrow(
+        new Error(
+          'Unknown option "--aply". Options: --apply, --confirm, --dry-run, --write-seed.',
+        ),
+      );
     });
   });
 

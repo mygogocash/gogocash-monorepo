@@ -203,12 +203,10 @@ the first 1.0.13 release build:
     The first 1.0.13 store builds come from `release/1.0.13` at `d8215fd7c`.
 - Build the first 1.0.13 release binaries from that proven commit, or from a
   descendant whose lockfile diff touches no native package.
-- Before the first staging OTA (`scripts/ota-update-staging.sh`) from a tree
-  with the 7 Nov alignment, run `eas build:list --runtime-version 1.0.13
-  --platform all` and retire from testers any 1.0.13 binary built from a commit
-  before the alignment: the preview profile uses the `staging` channel, and its
-  JS would run on the older native code. On 7 Nov 2026 that list was empty
-  (the newest build of any profile was 1.0.12).
+- Staging OTAs are retired (13 Nov 2026, see
+  [ota-rollout.md](./ota-rollout.md#staging-otas-are-retired)): testers get a
+  new 1.0.13 build instead of an update, so no staging update can put new JS on
+  an older native build.
 - On the first 1.0.13 iOS build, check the status-bar style on a device: React
   Native 0.88.1 moved status-bar ownership to the root view controller.
 

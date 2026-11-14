@@ -1,0 +1,5 @@
+# Gate a mocked read before it starts, not inside it
+
+- Lesson: a test that holds a read open with `release = () => resolve(...)` bound inside the mock races the read. The render that shows the loading state commits first, and TanStack Query calls the query function only from a passive effect after it, so a test that releases on the loading text can still hold the initial no-op: the read never settles and the next `findBy` times out. Create the gate first (`const gate = new Promise<void>((resolve) => { release = resolve; })`) and `await gate` inside the mock, so a release before or after the read starts both work. Releasing from a MutationObserver the moment "Loading chats" appears fails the old pattern 3 of 3 and passes the gate 3 of 3.
+- Why: Node runs Testing Library's `setTimeout(0)` and React's passive effects (`setImmediate`) in an order that depends on load, so the race only shows on a cold or busy machine, which is why it passed locally and failed in CI.
+- Source: CustomerInboxPage "while the list reads" flake on main b8233e2 (Depot admin-test attempt 3sm0218s83), 13 Nov 2026.

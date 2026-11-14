@@ -135,11 +135,7 @@ export default function FrameDock({
                       : INDICATOR_OFF
                   }`}
                 >
-                  <FrameIcon
-                    name={entry.icon}
-                    size={22}
-                    strokeWidth={entry.key === "more" ? 3 : 1.75}
-                  />
+                  <FrameIcon name={entry.icon} size={22} />
                 </span>
                 <span
                   className={`${LABEL} ${entry.current ? LABEL_ON : LABEL_OFF}`}

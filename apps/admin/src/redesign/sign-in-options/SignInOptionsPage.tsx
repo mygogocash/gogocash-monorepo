@@ -16,6 +16,7 @@ import {
 } from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import { FrameIcon } from "../frame/frameIcons";
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import CountryPicker from "../ui/CountryPicker";
@@ -222,7 +223,16 @@ export default function SignInOptionsPage() {
                     scope="row"
                     className="text-ggc-ink px-4 py-3.5 text-left font-medium"
                   >
-                    {PROVIDER_LABEL[provider]}
+                    <span className="inline-flex items-center gap-2">
+                      {/* Each way to sign in has its own icon, named after it
+                          (owner, 13 Nov 2026). */}
+                      <FrameIcon
+                        name={provider}
+                        size={18}
+                        className="text-ggc-ink-muted shrink-0"
+                      />
+                      {PROVIDER_LABEL[provider]}
+                    </span>
                   </th>
                   {SIGN_IN_PLATFORMS.map((platform) => {
                     const supported = isProviderSupportedOnPlatform(
@@ -292,7 +302,7 @@ export default function SignInOptionsPage() {
     <PageContainer width="reading">
       <PageHeader
         title="Sign-in options"
-        icon="key"
+        icon="signIn"
         subtitle="Choose which social sign-ins members see on iPhone, Android, the website and the LINE mini app, country by country."
         actions={
           <CountryPicker

@@ -95,12 +95,7 @@ function ChangeCell({ row }: { row: ChangeRow }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <StatusPill label={from.label} tone={from.tone} />
-      <FrameIcon
-        name="chevronRight"
-        size={14}
-        strokeWidth={2}
-        className="text-ggc-ink-faint"
-      />
+      <FrameIcon name="chevronRight" size={14} className="text-ggc-ink-faint" />
       <span className="sr-only"> to </span>
       <StatusPill label={to.label} tone={to.tone} sub={row.toNote} />
     </span>

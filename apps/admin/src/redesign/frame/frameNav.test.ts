@@ -3,7 +3,6 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { boardHeaderPath } from "../testing/boardIcons";
 import { isNavSubItemVisible, navItems } from "@/layout/AppSidebarContent";
 import type { Permission } from "@/lib/rbac";
 
@@ -146,7 +145,7 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
       "megaphone",
       "trophy",
       "cart",
-      "sliders",
+      "settings",
     ]);
   });
 
@@ -959,11 +958,42 @@ describe("menu icons (#5739 I2, founder decisions of 7 Nov 2026)", () => {
     expect(iconOf("Fee structure")).toBe("receipt");
   });
 
-  it("given the Platform dashboard line > then it draws the board's centred-bar chart", () => {
+  it("given the Platform dashboard line > then it draws the chart, as its page header does", () => {
     expect(iconOf("Platform dashboard")).toBe("chart");
-    expect(FRAME_ICON_PATHS.chart).toBe(
-      boardHeaderPath("Dashboard.dc.html", "Platform dashboard"),
-    );
+  });
+
+  it.each([
+    // Owner's icon picks of 13 Nov 2026: lines that shared a picture got
+    // their own, and the rest keep their name.
+    ["Customer inbox", "chat"],
+    ["Campaigns and email", "email"],
+    ["Transactional emails", "email"],
+    ["Invite claims", "tray"],
+    ["Cash flow", "cashFlow"],
+    ["Flash sale", "flashSale"],
+    ["Tracking liveness", "trackingLiveness"],
+    ["Platform activity", "pulse"],
+    ["Untagged orders", "untagged"],
+    ["Referral offer", "referral"],
+    ["GoGoPass", "gogopass"],
+    ["Sign-in options", "signIn"],
+    ["Top brands", "star"],
+    ["Floating widget", "star"],
+    ["Membership", "membership"],
+    ["Winners", "crown"],
+    ["Landing rails", "layers"],
+    ["Bulk attach Impact links", "layers"],
+    ["Modal pop-ups", "popups"],
+    ["Inventory", "inventory"],
+    ["Brands", "store"],
+    ["Shops", "shop"],
+    ["Marketplace shops", "shop"],
+    ["Products", "box"],
+    ["Discover", "globe"],
+    ["Markets", "globe"],
+    ["Alert routing", "bellAlert"],
+  ])("given the %s line > then it draws %s", (label, icon) => {
+    expect(iconOf(label)).toBe(icon);
   });
 
   it("given the icon set > then no Cashback rate icon exists until a board draws one", () => {

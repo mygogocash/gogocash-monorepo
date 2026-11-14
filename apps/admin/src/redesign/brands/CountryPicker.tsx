@@ -117,7 +117,6 @@ export default function CountryPicker({
               <FrameIcon
                 name="chevronDown"
                 size={16}
-                strokeWidth={2}
                 className={open ? "rotate-180" : undefined}
               />
             </button>
@@ -133,7 +132,6 @@ export default function CountryPicker({
                   <FrameIcon
                     name="search"
                     size={16}
-                    strokeWidth={2}
                     className="text-ggc-ink-faint shrink-0"
                   />
                   <input

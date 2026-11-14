@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -56,12 +56,17 @@ describe("production must not serve mock data", () => {
     expect(block?.[0]).not.toContain('accountDataSource: "fixtures"');
   });
 
-  it("staging OTA helper > always loads the preview EAS environment", () => {
-    const source = readFileSync(
-      resolve(__dirname, "../../../../scripts/ota-update-staging.sh"),
-      "utf8",
-    );
-    expect(source).toContain("--environment preview");
+  it("staging OTA helper > stays retired while no update can match a staging build", () => {
+    // Retired 13 Nov 2026 (docs/ota-rollout.md, "Staging OTAs are retired"):
+    // the EAS preview environment lacks most public values the preview build
+    // pins, Google and LINE sign-in among them, and the staging channel serves
+    // profiles whose pinned values differ. Bringing the helper back needs both
+    // fixed first.
+    expect(
+      existsSync(
+        resolve(__dirname, "../../../../scripts/ota-update-staging.sh"),
+      ),
+    ).toBe(false);
   });
 
   it("rejects fixtures when appEnv is production", () => {

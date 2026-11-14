@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 
 import { FRAME_ICON_PATHS, type FrameIconName } from "./frame/frameIcons";
 import { FRAME_SECTIONS } from "./frame/frameNav";
-import { boardHeaderPath } from "./testing/boardIcons";
 
 /**
  * #5739 I1: a sweep of every redesign source file for the icon rules a render
@@ -45,20 +44,15 @@ const RAW_SVG_FILES = new Set([
 
 type BoardHeader = {
   icon: FrameIconName;
-  /** The board file whose page head draws it; the test reads the tile there. */
+  /** The board file whose page head names it. */
   board: string;
-  /**
-   * The board draws a variant of the icon, not its exact path, and the header
-   * keeps the icon until an open founder question decides.
-   */
-  variant?: string;
 };
 
 /**
  * Headers an approved board in docs/design/admin-redesign/canvas/project draws,
- * by H1: the board's header icon wins over the menu line. The test reads each
- * board's own tile, so a line here cannot claim a picture its board does not
- * draw.
+ * by H1: the board's header icon name wins over the menu line. Since the
+ * owner's Phosphor picks of 13 Nov 2026 the drawings come from frameIcons.tsx,
+ * not from the boards; the boards still name which icon a header shows.
  */
 const BOARD_HEADER_ICONS: Readonly<Record<string, BoardHeader>> = {
   // Missing.dc.html (tab 5): the magnifier with a minus on a warning tile.
@@ -104,7 +98,7 @@ const HEADERS_OUTSIDE_THE_MENU: Readonly<Record<string, FrameIconName>> = {
   // One person, as on GoGoCash users and Admin users.
   Profile: "user",
   // The Settings section's picture on the rail.
-  "Account settings": "sliders",
+  "Account settings": "settings",
 };
 
 /**
@@ -465,35 +459,6 @@ describe("icon sweep of src/redesign (#5739 I1)", () => {
       expect(titles, title).toContain(title);
       expect(MENU_ICONS.has(title), `${title} has a menu line`).toBe(false);
     }
-  });
-
-  it("given a header the rule says its board draws > then that board's own tile draws that picture", () => {
-    for (const [title, { icon, board, variant }] of Object.entries(
-      BOARD_HEADER_ICONS,
-    )) {
-      const drawn = boardHeaderPath(board, title);
-      if (variant) {
-        // A recorded variant must still be what the board draws, and still
-        // differ from the icon: either changing ends the open question.
-        expect(drawn, `${board} "${title}"`).toBe(variant);
-        expect(drawn, `${board} "${title}"`).not.toBe(FRAME_ICON_PATHS[icon]);
-      } else {
-        expect(drawn, `${board} "${title}"`).toBe(FRAME_ICON_PATHS[icon]);
-      }
-    }
-  });
-
-  it("given the board reader > then it reads a written-out tile and a tile from a header object", () => {
-    // Written out before the H1, and from data (`icon: I.store … title`).
-    expect(boardHeaderPath("Missing.dc.html", "Missing conversions")).toBe(
-      FRAME_ICON_PATHS.searchMinus,
-    );
-    expect(boardHeaderPath("Brands.dc.html", "Brands")).toBe(
-      FRAME_ICON_PATHS.store,
-    );
-    expect(() => boardHeaderPath("Brands.dc.html", "No such page")).toThrow(
-      /no page head/,
-    );
   });
 
   it("given the board and menu icons the header rule reads > then each is a real icon name", () => {

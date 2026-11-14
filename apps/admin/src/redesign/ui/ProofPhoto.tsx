@@ -69,7 +69,7 @@ function SaveIcon({
         onClick={() => onSave(photo)}
         className={`${ICON_LINK} border-0 bg-transparent p-0`}
       >
-        <FrameIcon name="download" size={14} strokeWidth={2} />
+        <FrameIcon name="download" size={14} />
       </button>
     );
   }
@@ -81,7 +81,7 @@ function SaveIcon({
       title={label}
       className={ICON_LINK}
     >
-      <FrameIcon name="download" size={14} strokeWidth={2} />
+      <FrameIcon name="download" size={14} />
     </a>
   );
 }
@@ -177,7 +177,7 @@ export default function ProofPhoto({ photos, brand, onSave }: Props) {
                     download={open.fileName ?? true}
                     className={buttonClasses("primary", "md")}
                   >
-                    <FrameIcon name="download" size={16} strokeWidth={2} />
+                    <FrameIcon name="download" size={16} />
                     Save photo
                   </a>
                 )}

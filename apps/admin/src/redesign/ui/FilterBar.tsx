@@ -127,7 +127,6 @@ export default function FilterBar({
           <FrameIcon
             name="search"
             size={16}
-            strokeWidth={2}
             className="text-ggc-ink-faint shrink-0"
           />
           <input

@@ -186,6 +186,7 @@ jobs:
       EXPO_PUBLIC_ENABLE_SUPPORT_CHAT: "0"
       EXPO_PUBLIC_VAPID_PUBLIC_KEY: ""
       EXPO_PUBLIC_LIFF_ID: "perf-budget-placeholder"
+      EXPO_PUBLIC_LIFF_PROOF_ID: "perf-budget-placeholder"
       EXPO_PUBLIC_FIREBASE_API_KEY: "perf-budget-placeholder-000000000000000"
       EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "perf-budget-placeholder.firebaseapp.com"
       EXPO_PUBLIC_FIREBASE_PROJECT_ID: "perf-budget-placeholder"

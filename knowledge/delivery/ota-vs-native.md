@@ -42,9 +42,9 @@ round 2). The release-side check is in
 
 `EXPO_PUBLIC_*` values read by JavaScript can ship in a compatible OTA because
 Metro inlines them while creating the update bundle. Always pass the reviewed
-EAS environment explicitly (`--environment preview` or `--environment
-production`). This does not make native plugin or manifest configuration
-OTA-capable; those consumers still need a new binary.
+EAS environment explicitly (`--environment production`; staging OTAs are
+retired, see `docs/ota-rollout.md`). This does not make native plugin or
+manifest configuration OTA-capable; those consumers still need a new binary.
 
 A preview build only accepts OTA if it was built **with**
 `EXPO_PUBLIC_EAS_PROJECT_ID` and `updates.url` wired. Otherwise logcat reports:

@@ -14,8 +14,9 @@ Play Closed Alpha cut: `gogocash-eas-release`. iOS simulator: `gogocash-ios-buil
 ## OTA can ship
 
 JavaScript/TypeScript in `apps/app` when `expo-updates` is enabled on that
-binary. Pass the reviewed EAS environment (`--environment preview` or
-`production`) so Metro inlines the right `EXPO_PUBLIC_*` **JS** values.
+binary. Pass the reviewed EAS environment (`--environment production`) so
+Metro inlines the right `EXPO_PUBLIC_*` **JS** values. Staging OTAs are retired
+(`docs/ota-rollout.md`); a tester build gets a new build instead.
 
 ## OTA cannot ship
 

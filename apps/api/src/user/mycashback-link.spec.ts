@@ -58,6 +58,59 @@ describe('resolveLinkedMyCashbackIds (#810)', () => {
     expect(ids.map(String)).toEqual([String(a)]);
   });
 
+  // ObjectId.isValid accepts a 24-hex string in any letter case, and every
+  // case variant constructs an equal ObjectId. Fixed hex constants that
+  // contain the letters a-f make letter case matter in every run, so these
+  // tests cannot pass by chance on an all-digit random id.
+  describe('canonical de-duplication (#3180)', () => {
+    const c = new Types.ObjectId('65f0c0ffee0123456789abcd');
+    const d = new Types.ObjectId('65f0deadbeef0123456789ab');
+    const upper = (id: Types.ObjectId) => id.toHexString().toUpperCase();
+
+    it('resolves letter-case variants of one id to ONE id (#3180)', () => {
+      const ids = resolveLinkedMyCashbackIds({
+        mycashback_linked_ids: [upper(c), c.toHexString()],
+      });
+      expect(ids.map((id) => id.toHexString())).toEqual([c.toHexString()]);
+    });
+
+    it('resolves an ObjectId and its upper-case string to ONE id (#3180)', () => {
+      const objectFirst = resolveLinkedMyCashbackIds({
+        mycashback_linked_ids: [c, upper(c)],
+      });
+      expect(objectFirst.map((id) => id.toHexString())).toEqual([
+        c.toHexString(),
+      ]);
+      const stringFirst = resolveLinkedMyCashbackIds({
+        mycashback_linked_ids: [upper(c), c],
+      });
+      expect(stringFirst.map((id) => id.toHexString())).toEqual([
+        c.toHexString(),
+      ]);
+    });
+
+    it('keeps first-appearance order across canonical duplicates (#3180)', () => {
+      const ids = resolveLinkedMyCashbackIds({
+        mycashback_linked_ids: [upper(d), c, d, upper(c), String(c)],
+      });
+      expect(ids.map((id) => id.toHexString())).toEqual([
+        d.toHexString(),
+        c.toHexString(),
+      ]);
+    });
+
+    it('still honours an upper-case-only string link, never drops a real link (#3180)', () => {
+      // Dropping a string element would hide a real link and strand the
+      // account's balance, so the canonical form must still be accepted.
+      const user = { mycashback_linked_ids: [upper(c)] };
+      const ids = resolveLinkedMyCashbackIds(user);
+      expect(ids).toHaveLength(1);
+      expect(ids[0]).toBeInstanceOf(Types.ObjectId);
+      expect(ids[0].toHexString()).toBe(c.toHexString());
+      expect(hasLinkedMyCashback(user)).toBe(true);
+    });
+  });
+
   // The inverse direction, used by the admin surfaces that are keyed on a
   // MyCashback account id rather than a user id.
   describe('buildMyCashbackLinkOwnerFilter', () => {

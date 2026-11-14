@@ -165,6 +165,14 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", async (importOriginal) => {
   };
 });
 
+// Review of #6300, M1: Go back on the 428 screen asks the legal gate for the
+// Terms prompt. Spy on the channel and keep the rest of the module real.
+const legalPrompt = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("@mobile/legal/legalAcceptanceRecheck", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/legal/legalAcceptanceRecheck")>()),
+  requestLegalAcceptancePrompt: legalPrompt.request,
+}));
+
 import { mapMerchantOfferToShopDetail } from "@mobile/api/merchantMapper";
 import { ToastProvider } from "@mobile/components/Toast";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
@@ -532,6 +540,59 @@ describe("CustomerGoLinkScreen > the result shows the shop page's member rate (#
       expect(text).not.toContain("up to");
       expect(text).not.toContain("%");
     }
+  });
+});
+
+// Review of #6300, M1: Go back on the 428 screen asks the gate for the Terms.
+// Any other failure shows a toast and raises no screen, so no Go back, no prompt.
+describe("CustomerGoLinkScreen > Go back on a Terms-blocked failed link (#3115)", () => {
+  const OFFER: GoLinkOfferLike = { _id: "offer-agoda", offer_name: "Agoda", commission_store: 2.947 };
+  const GO_BACK = { name: "Go back" };
+
+  async function shopNowWith(outcome: { attributed: false; reason: string }) {
+    liveMember.offer = OFFER;
+    liveMember.openGoLinkTracked.mockResolvedValue(outcome);
+    renderScreen("v2");
+    await pasteAndGo(SHOPEE_LINK);
+    fireEvent.click(await screen.findByTestId("golink-v2-result-shop-now"));
+  }
+
+  beforeEach(() => {
+    legalPrompt.request.mockReset().mockReturnValue(1);
+    liveMember.openGoLinkTracked.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    liveMember.offer = null;
+  });
+
+  it("given a 428 > when Go back is tapped > then the gate is asked for the Terms once and the wall closes", async () => {
+    await shopNowWith({ attributed: false, reason: "terms_required" });
+    const goBack = await screen.findByRole("button", GO_BACK);
+    expect(legalPrompt.request).not.toHaveBeenCalled(); // the wall never asks by itself
+    fireEvent.click(goBack);
+
+    expect(legalPrompt.request).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("button", GO_BACK)).toBeNull());
+  });
+
+  it("given a 428 and no gate to answer > when Go back is tapped > then the wall still closes and the existing line says why", async () => {
+    legalPrompt.request.mockReturnValue(0);
+    await shopNowWith({ attributed: false, reason: "terms_required" });
+    fireEvent.click(await screen.findByRole("button", GO_BACK));
+
+    expect(legalPrompt.request).toHaveBeenCalledTimes(1);
+    await screen.findByText("We could not open the Terms right now. Please try again in a moment.");
+    expect(screen.queryByRole("button", GO_BACK)).toBeNull();
+  });
+
+  it("given a 500 > then the existing toast shows, there is no Go back and the gate is never asked", async () => {
+    await shopNowWith({ attributed: false, reason: "server_error" });
+
+    await screen.findByText("Cashback tracking could not be activated. Please try again.");
+    expect(screen.queryByRole("button", GO_BACK)).toBeNull();
+    expect(legalPrompt.request).not.toHaveBeenCalled();
   });
 });
 

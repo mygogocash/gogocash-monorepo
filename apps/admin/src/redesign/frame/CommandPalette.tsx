@@ -394,7 +394,7 @@ export default function CommandPalette({
     >
       <div className="relative shrink-0">
         <span className={BOX_ICON}>
-          <FrameIcon name="search" size={16} strokeWidth={2} />
+          <FrameIcon name="search" size={16} />
         </span>
         <input
           ref={inputRef}

@@ -93,7 +93,7 @@ npm --prefix apps/app run start:dev-client   # Metro against dev-client install
 
 **EAS Workflows** (manual): `apps/app/.eas/workflows/build-preview-android.yml` — trigger from Expo dashboard or `eas workflow:run`.
 
-**OTA:** `eas update --channel staging` after `expo-updates` is configured — see [docs/ota-smoke.md](../../docs/ota-smoke.md).
+**OTA:** production updates only, through `npm run mobile:ota:production` (see [docs/ota-rollout.md](../../docs/ota-rollout.md)). Staging OTAs are retired; testers get a new build. To smoke-test delivery on a development build, see [docs/ota-smoke.md](../../docs/ota-smoke.md).
 
 Set Sentry, PostHog, Firebase, and EAS values through EAS secrets or local env files. Do not commit secrets.
 

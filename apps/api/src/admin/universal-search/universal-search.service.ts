@@ -23,7 +23,7 @@ import {
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import {
   looksLikeMerchantOrderId,
-  resolveMerchantOrderIdentity,
+  readMerchantOrder,
 } from 'src/quest-task-engine/merchant-order-claim';
 import {
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
@@ -53,7 +53,10 @@ export const UNIVERSAL_SEARCH_MAX_LIMIT = 20;
 const EXPAND_LIMIT = 20;
 /** Rows of one kind shown on one linked chain. */
 const PER_CHAIN_LIMIT = 10;
-/** Claims whose own order number is traced to the claimant's records. */
+/**
+ * Claims whose own order number is traced to the claimant's records, when the
+ * order-key read did not show the claimant a record of it.
+ */
 const CLAIM_ORDER_TRACE_LIMIT = 5;
 /** Every read is bounded: a slow plan fails instead of holding the pool. */
 const READ_MAX_TIME_MS = 3_000;
@@ -112,7 +115,10 @@ export type UniversalSearchConversion = {
   conversion_id: string;
   offer_name?: string;
   status?: string;
-  /** The shop's order number, read the way the merchant-order fence reads it (#3093). */
+  /**
+   * The shop's order number, read per network as the merchant-order reader
+   * reads it (#3093), whatever the record's merchant id, as its order key is.
+   */
   order_number?: string;
   market?: string;
   datetime_conversion?: string;
@@ -209,6 +215,8 @@ type Seeded<T> = {
   /** A claim's partner record ids (#3115): followed, never returned. */
   recordIds?: string[];
 };
+/** The order-key read; `cut` when rows past its cap may be missing. */
+type OrderKeyRead = { rows: Seeded<UniversalSearchConversion>[]; cut: boolean };
 
 /**
  * #3132 — one admin search box. A member, a partner record, a claim, a tap or
@@ -227,12 +235,16 @@ type Seeded<T> = {
  * The exception is the claims collection (`missionorders`), which has no index
  * on `order_id` or `user_id`: claims are matched by exact order number and by
  * member there, the same fields the Missing Conversions list already searches.
- * An order number is looked up on partner records only through their stored
- * order-number keys (`order_number_keys`, #3132), pinned to
+ * An order number is looked up across partner records only through their
+ * stored order-number keys (`order_number_keys`, #3132), pinned to
  * `conversion_order_number_keys_v1` with a hint, so a missing index fails
- * closed instead of scanning. It is also traced through a matching claim (the
- * claimant's own records, `user_id` first, as #3094 does). Compensations are
- * never searched by order number.
+ * closed instead of scanning; a record counts only when the merchant-order
+ * reader names the number as its order. A claim is shown as a claim, and the
+ * records it links by id are followed (#3115). Its own order number is traced
+ * to the claimant's records (#3094, `user_id` first) only when the key read did
+ * not show the claimant a record of it: a stored key can go stale when two
+ * writes of one record overlap, and a claim found by its id has no key read.
+ * Compensations are never searched by order number.
  *
  * Country scope: users, partner records and payouts carry `market` and are
  * filtered by it; claims, taps and compensations are kept only when their
@@ -272,6 +284,9 @@ export class UniversalSearchService {
       return { query, searched_as, chains: [], truncated: false };
     }
     const hq = isHqCountrySet(access.countrySet);
+    const orderKey = kinds.has('order_number')
+      ? normalizeClaimOrderNumber(query)
+      : null;
 
     // 1. Seeds: rows the query itself names.
     const [
@@ -288,9 +303,9 @@ export class UniversalSearchService {
       this.findTaps(query, kinds, limit),
       this.findPayoutsById(query, kinds, limit, access),
       // Last, so the conversion-id read stays the first partner-record read.
-      this.findConversionsByOrderKey(query, kinds, limit, access),
+      this.findConversionsByOrderKey(orderKey, limit, access),
     ]);
-    const seedOrderKeyConversions = seedOrderKeyRead ?? [];
+    const seedOrderKeyConversions = seedOrderKeyRead?.rows ?? [];
     const seedClaims = seedClaimRead ?? [];
 
     // 2. The members those rows belong to, inside this admin's scope.
@@ -317,8 +332,22 @@ export class UniversalSearchService {
       .slice(0, limit);
 
     // 3. Follow the links from those members (indexed by member id).
+    // An in-scope claim's own order number is traced to the claimant's records
+    // only when the key read did not show the claimant a record of it: a stored
+    // key can go stale when two writes of one record overlap (#6299 review
+    // M2), and a claim found by its id has no key read.
+    const keyShownClaimants = new Set(
+      uniqueIds(seedOrderKeyConversions.map((row) => row.userId)),
+    );
     const tracedClaims = seedClaims
-      .filter((row) => row.userId && members.has(row.userId))
+      .filter((row) => {
+        if (!row.userId || !members.has(row.userId)) return false;
+        const keyShown =
+          orderKey !== null &&
+          normalizeClaimOrderNumber(row.hit.order_id) === orderKey &&
+          keyShownClaimants.has(row.userId);
+        return !keyShown;
+      })
       .slice(0, CLAIM_ORDER_TRACE_LIMIT);
     // A claim outside this admin's scope never leads to its partner records.
     // A record with no member of its own (an untagged order) joins the
@@ -347,6 +376,11 @@ export class UniversalSearchService {
       this.conversionsByIds([...claimantByRecordId.keys()], access),
       this.conversionsForClaimOrders(tracedClaims, access),
     ]);
+    this.reportOrderKeyMisses(
+      orderKey,
+      seedOrderKeyRead,
+      claimOrderConversions,
+    );
     const linkedClaims = linkedClaimRead ?? [];
     const linkedCompensations = linkedCompensationRead ?? [];
     const recordConversions = recordRead.map((row) => ({
@@ -364,7 +398,8 @@ export class UniversalSearchService {
         memberTaps ?? [],
         linkedPayouts,
         linkedCompensations,
-      ].some((rows) => rows.length >= EXPAND_LIMIT)
+      ].some((rows) => rows.length >= EXPAND_LIMIT) ||
+      seedOrderKeyRead?.cut
     ) {
       builder.markCut();
     }
@@ -481,23 +516,29 @@ export class UniversalSearchService {
   }
 
   /**
-   * #3132: partner records whose stored order-number keys hold the query
+   * #3132: partner records whose stored order-number keys hold the query's key
    * (`order_number_keys`, written by the ingest and the backfill). Pinned to
    * its index with a hint: until `migrate:conversion-order-number-keys-index`
    * has run here the hint fails, nothing is scanned, and this answers null,
-   * which the result reports as `order_key_unavailable`. A row stored before
-   * the backfill has no key; it is still found through a claim on its number,
-   * its partner record id or its member.
+   * which the result reports as `order_key_unavailable`.
+   *
+   * The keys are the compensation hold's list: every `|` part of every adv_sub
+   * field, so a Shopee checkout id, a Shopee TH shop id or a product code is a
+   * key as well. A record counts only when the merchant-order reader names the
+   * number as its order (#3093), read merchant-blind as the key is. Up to
+   * EXPAND_LIMIT candidates are read for that check; `cut` says the read came
+   * back full or kept more than `limit`, so rows may be missing.
+   *
+   * On a database where the backfill has not run, a row stored before the
+   * ingest keyed it has no key; only a claim's trace or link, its partner
+   * record id or its member reaches it.
    */
   private async findConversionsByOrderKey(
-    query: string,
-    kinds: ReadonlySet<UniversalSearchQueryKind>,
+    key: string | null,
     limit: number,
     access: AdminGeoAccess,
-  ): Promise<Seeded<UniversalSearchConversion>[] | null> {
-    if (!kinds.has('order_number')) return [];
-    const key = normalizeClaimOrderNumber(query);
-    if (!key) return [];
+  ): Promise<OrderKeyRead | null> {
+    if (key === null) return { rows: [], cut: false };
     try {
       const rows = (await this.conversionModel
         .find(
@@ -508,15 +549,19 @@ export class UniversalSearchService {
         )
         .select(CONVERSION_PROJECTION)
         .sort({ datetime_conversion: -1 })
-        .limit(limit)
+        .limit(EXPAND_LIMIT)
         .maxTimeMS(READ_MAX_TIME_MS)
         .hint(CONVERSION_ORDER_NUMBER_KEYS_INDEX)
         .lean()
         .exec()) as unknown as Row[];
-      return rows.map((row) => ({
-        ...toConversion(row),
-        seed: 'order_key' as const,
-      }));
+      const named = rows.filter((row) => recordOrderNumber(row) === key);
+      return {
+        rows: named.slice(0, limit).map((row) => ({
+          ...toConversion(row),
+          seed: 'order_key' as const,
+        })),
+        cut: rows.length >= EXPAND_LIMIT || named.length > limit,
+      };
     } catch (error) {
       this.logger.warn(
         `universal search: order key read failed (${
@@ -560,6 +605,7 @@ export class UniversalSearchService {
    * #3094 — the claimant's own records that are the claim's order. `user_id`
    * leads, so Mongo seeks on `user_id_1` and the order pattern only filters
    * that member's rows; the merchant-order reader then decides row by row.
+   * Only sent for a claim whose order the key read did not show (see search).
    */
   private async conversionsForClaimOrders(
     claims: Seeded<UniversalSearchClaim>[],
@@ -589,6 +635,34 @@ export class UniversalSearchService {
         .map(toConversion);
     });
     return (await Promise.all(reads)).flat();
+  }
+
+  /**
+   * A record the trace found for the query's own order number that a complete
+   * key read did not return has a stale or missing key (#6299 review M2). The
+   * backfill only keys a record with no list at all, so the record ids are
+   * logged for a re-key; the order number is not.
+   */
+  private reportOrderKeyMisses(
+    orderKey: string | null,
+    keyRead: OrderKeyRead | null,
+    traced: Seeded<UniversalSearchConversion>[],
+  ): void {
+    if (orderKey === null || keyRead === null || keyRead.cut) return;
+    const shown = new Set(keyRead.rows.map((row) => row.hit.conversion_id));
+    const missed = uniqueStrings(
+      traced
+        .filter(
+          (row) =>
+            row.hit.order_number?.toUpperCase() === orderKey &&
+            !shown.has(row.hit.conversion_id),
+        )
+        .map((row) => row.hit.conversion_id),
+    );
+    if (missed.length === 0) return;
+    this.logger.warn(
+      `universal search: the order key missed ${missed.length} claimed partner record(s), stale or missing order_number_keys (conversion_id=${missed.slice(0, CLAIM_ORDER_TRACE_LIMIT).join(',')})`,
+    );
   }
 
   private async readConversions(
@@ -1016,6 +1090,15 @@ export function maskSearchUsername(
   return revealing ? `${name.slice(0, 1)}***` : name;
 }
 
+/**
+ * The order number a partner record names, upper case as its key holds it:
+ * the merchant-order reader's (#3093), merchant-blind like the stored keys.
+ */
+function recordOrderNumber(row: Row): string | null {
+  const reading = readMerchantOrder(row);
+  return reading ? reading.normalizedOrderId.toUpperCase() : null;
+}
+
 function toConversion(row: Row): Seeded<UniversalSearchConversion> {
   const status = canonicalConversionStatus(row.conversion_status);
   return {
@@ -1024,7 +1107,7 @@ function toConversion(row: Row): Seeded<UniversalSearchConversion> {
       conversion_id: String(row.conversion_id ?? ''),
       offer_name: text(row.offer_name),
       status: status || undefined,
-      order_number: resolveMerchantOrderIdentity(row)?.normalizedOrderId,
+      order_number: readMerchantOrder(row)?.normalizedOrderId,
       market: text(row.market),
       datetime_conversion: isoDate(row.datetime_conversion),
       tap_id: hexId(row.tap_id),

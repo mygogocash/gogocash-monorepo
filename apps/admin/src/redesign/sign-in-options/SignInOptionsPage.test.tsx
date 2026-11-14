@@ -15,6 +15,8 @@ import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
+
 const api = vi.hoisted(() => ({
   getAuthProviderAvailability: vi.fn(),
   patchAuthProviderAvailability: vi.fn(),
@@ -86,6 +88,25 @@ afterEach(() => {
 });
 
 describe("SignInOptionsPage boards", () => {
+  it("given each way to sign in > then its row shows its own icon beside the name (owner's picks, 13 Nov 2026)", async () => {
+    renderPage();
+    await screen.findByLabelText("Google on iPhone");
+    for (const [provider, icon] of [
+      ["Apple", "apple"],
+      ["Google", "google"],
+      ["Facebook", "facebook"],
+      ["LINE", "line"],
+      ["Telegram", "telegram"],
+    ] as const) {
+      const row = screen.getByRole("rowheader", { name: provider });
+      const svg = row.querySelector("svg");
+      expect(svg?.getAttribute("aria-hidden"), provider).toBe("true");
+      expect(svg?.querySelector("path")?.getAttribute("d"), provider).toBe(
+        FRAME_ICON_PATHS[icon],
+      );
+    }
+  });
+
   it("1A Sign-in options > country picker, provider grid with LINE mini app, Apple rule quiet", async () => {
     renderPage();
 

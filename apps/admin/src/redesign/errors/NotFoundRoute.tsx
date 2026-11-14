@@ -1,10 +1,18 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { Suspense } from "react";
 
-import AdminLayout from "@/app/(admin)/layout";
-
-import NotFoundPage from "./NotFoundPage";
+/**
+ * The root `app/not-found.tsx` imports this file, so it loads with every
+ * route, and whatever it imports statically goes with it. The admin layout
+ * (the whole classic shell) and the page (which draws icons) therefore come in
+ * on demand, as `(admin)/layout.tsx` loads AdminFrame. A `dynamic()` in the
+ * server file `not-found.tsx` would not do it; it has to sit in this client
+ * file. Pinned by `app/rootFirstLoad.bundle.source.test.ts` (#6316, review M1).
+ */
+const AdminLayout = dynamic(() => import("@/app/(admin)/layout"));
+const NotFoundPage = dynamic(() => import("./NotFoundPage"));
 
 /** The admin layout reads its route params with use(); this page has none. */
 const NO_PARAMS: Promise<Record<string, never>> = Promise.resolve({});

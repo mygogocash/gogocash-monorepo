@@ -246,7 +246,7 @@ export default function StoreShopsPage() {
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
         title="Shops"
-        icon="store"
+        icon="shop"
         tile="accent"
         subtitle="Choose which brands have a shop in the GoGoCash store and whether members can see it. GoGoCash sends every order."
         sample

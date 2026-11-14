@@ -4,21 +4,40 @@
  * them names a layout property, so a press cannot move the neighbours.
  *
  * `motion-safe` drops the scale when the system asks for reduced motion, so
- * the control never jumps to 98% and stays there. `not-disabled` matches an
+ * the control never jumps to 97% and stays there. `not-disabled` matches an
  * enabled button and a link (a link has no disabled state); a disabled
  * control does not scale.
  */
 
-/** A press or a hover: micro, and a 98% scale that leaves the layout put. */
+/**
+ * A press or a hover, in the customer app's feel (owner's pick, 14 Nov 2026,
+ * "Like the app"): it shrinks to 97% the instant it is touched (press, on the
+ * app's ease-out) and springs back on the app's press spring (release, on
+ * ease-settle). Hover colour fades on the release timing too.
+ */
 export const PRESS =
-  "transition-ggc duration-ggc-micro motion-safe:not-disabled:active:scale-[0.98]";
+  "transition-ggc duration-ggc-release ease-ggc-settle motion-safe:not-disabled:active:scale-[0.97] active:duration-ggc-press active:ease-ggc-glide";
+
+/** A fold's arrow: it turns on the app's accordion-arrow time (280ms, medium). */
+export const TURN = "transition-ggc duration-ggc-medium ease-ggc-glide";
 
 /**
- * A segmented toggle: the small spring, plus the same press. The selected
- * shadow snaps, because `transition-ggc` never lists a shadow.
+ * A tab's highlight moving to the newly picked tab, like the app's bottom
+ * menu: duration-glide on ease-glide, growing or shrinking from its left
+ * edge. `Glide` sets where it starts; this carries it into place.
  */
-export const TOGGLE =
-  "transition-ggc duration-ggc-small ease-ggc-spring motion-safe:not-disabled:active:scale-[0.98]";
+export const GLIDE =
+  "transition-ggc duration-ggc-glide ease-ggc-glide origin-left";
+
+/**
+ * A toast dropping in from above and settling, like the app's toast
+ * (owner, 14 Nov 2026): the `ggc-drop-in` keyframes in globals.css. A plain
+ * class, so a toast never loads the motion library.
+ */
+export const DROP_IN = "ggc-drop-in";
+
+/** A box unfolding from its top edge (the `ggc-fold-in` keyframes). */
+export const FOLD_IN = "ggc-fold-in";
 
 /** A row's fill: colour only, on the micro duration. A row does not scale. */
 export const ROW_COLOR = "transition-ggc duration-ggc-micro";
