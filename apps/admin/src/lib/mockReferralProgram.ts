@@ -118,6 +118,9 @@ const DTO_KEYS = new Set([
   "referral_bonus_enabled",
   "referral_bonus_paused",
   "hold_reason",
+  // A precondition, not a setting (#5263). The mock keeps no version, so it
+  // never sends one and never answers 409.
+  "expected_updated_at",
   "bonus_period_starts_at",
   "bonus_period_ends_at",
   "bonus_period_max_conversions",
@@ -386,6 +389,7 @@ function saveProgramme(body: unknown): MockApiResult {
       (key) =>
         key !== "referral_bonus_paused" &&
         key !== "hold_reason" &&
+        key !== "expected_updated_at" &&
         sent[key] !== undefined,
     )
   ) {

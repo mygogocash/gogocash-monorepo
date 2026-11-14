@@ -21,6 +21,7 @@ import {
   SaveNotConfirmedError,
   saveRefused,
   toProgramme,
+  type Programme,
   type ProgrammeResponse,
   type SavePayload,
 } from "./referralProgramModel";
@@ -164,9 +165,15 @@ export function useSaveProgramme(
     mutationFn: async (payload: SavePayload) => {
       lastSave += 1;
       const save = lastSave;
+      // #5263: the version the page shows, so a save made after another admin's is refused (409).
+      // None known (no read yet, or the server sent none): the save goes unchecked, as before.
+      const version =
+        queryClient.getQueryData<Programme>(PROGRAMME_KEY)?.updatedAt;
       const request = apiClient.saveReferralProgramme<ProgrammeResponse>(
         // The client types the body as copy strings; the DTO takes these numbers, switches, days and nulls.
-        payload as unknown as Record<string, string>,
+        (version
+          ? { ...payload, expected_updated_at: version }
+          : payload) as unknown as Record<string, string>,
       );
       const answer = await withDeadline(request, save, () => {
         readAgain(queryClient);
