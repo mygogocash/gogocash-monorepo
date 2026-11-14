@@ -34,7 +34,7 @@ const OUTBOUND_PRIMITIVES: Readonly<Record<string, RegExp>> = {
   // A file that imports a client for another system can call it, whatever
   // the call looks like. This is the net under the patterns above.
   sdkImport:
-    /(?:from\s+|import\(\s*|require\(\s*)'(?:axios|ethers|resend|telegraf|posthog-node|stripe|googleapis|google-auth-library|web-push|expo-server-sdk|firebase-admin(?:\/[a-z-]+)?|@aws-sdk\/[a-z0-9-]+|@opentelemetry\/exporter-[a-z0-9-]+|(?:node:)?https?|(?:node:)?dns(?:\/promises)?)'/g,
+    /(?:from\s+|import\(\s*|require\(\s*)'(?:axios|ethers|resend|telegraf|posthog-node|stripe|googleapis|google-auth-library|web-push|expo-server-sdk|jwks-rsa|tesseract\.js|firebase-admin(?:\/[a-z-]+)?|@aws-sdk\/[a-z0-9-]+|@opentelemetry\/exporter-[a-z0-9-]+|(?:node:)?https?|(?:node:)?dns(?:\/promises)?)'/g,
   firebaseAdmin:
     /\b(?:getAuth|getMessaging|getAppCheck)\(\)|\.messaging\(\)|\.verifyIdToken\(|\.sendEachForMulticast\(/g,
 };
@@ -67,7 +67,7 @@ function withoutComments(source: string): string {
 
 /** Calls that run their argument inside a database transaction. */
 const TRANSACTION_OPENERS =
-  /\b(?:withTransaction|runInTransaction|inTransaction|inCouponTransaction|runSerializedWithdraw|withIntegrityMutation|withPolicyContentMutation|withPolicyCategoryAssignment|withTaskConfigEditFence|transactionWithRetry)\(|\bstore\.transaction\(/g;
+  /\b(?:withTransaction|runInTransaction|inTransaction|inCouponTransaction|runSerializedWithdraw|withIntegrityMutation|withPolicyContentMutation|withPolicyCategoryAssignment|withInvolveCategoryAssignment|withTaskConfigEditFence|transactionWithRetry|withAdminRosterLock|writeWithActivity|clearRows|runInOneUnit|inOneUnit|executeLifecycle)\(|\bstore\.transaction\(/g;
 
 /** The text between the bracket at `open` and the bracket that closes it. */
 function bracketed(source: string, open: number): string {
@@ -189,6 +189,13 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     calls: 'Accesstrade: creates a tracking link; reads reports',
     repeatGuard:
       'dedup on our side: the link row is looked up before the create, which guards one repeat after another; two calls at the same moment can both create a link at the partner',
+    inTransaction: false,
+  },
+  'admin/session/access-jwt.ts': {
+    hits: { sdkImport: 1 },
+    kind: 'sign-in provider',
+    calls: 'Cloudflare Access: reads the signing keys for admin sessions',
+    repeatGuard: 'read only: a repeat changes nothing',
     inTransaction: false,
   },
   'ads/rewarded-ads-ssv-verifier.ts': {
@@ -398,7 +405,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     kind: 'notification',
     calls: 'Expo push service: sends push notifications to phones',
     repeatGuard:
-      'claimed first: the dispatcher claims a delivery row with a unique key (event, channel, occurrence) before the send',
+      'claimed first: a member event claims a delivery row with a unique key; a campaign claims a recipient row; a retry is leased in the push outbox',
     inTransaction: false,
   },
   'notification/web-push.adapter.ts': {
@@ -406,7 +413,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     kind: 'notification',
     calls: 'Web push services: sends push notifications to browsers',
     repeatGuard:
-      'claimed first: the dispatcher claims a delivery row with a unique key (event, channel, occurrence) before the send',
+      'claimed first: a member event claims a delivery row with a unique key; a campaign claims a recipient row; a retry is leased in the push outbox',
     inTransaction: false,
   },
   'ops-alert/external-heartbeat.service.ts': {
@@ -456,6 +463,14 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     hits: { fetch: 1 },
     kind: 'partner read',
     calls: 'An allowlisted host: reads a shop logo',
+    repeatGuard: 'read only: a repeat changes nothing',
+    inTransaction: false,
+  },
+  'spend/mappers/parse-spend-file.ts': {
+    hits: { sdkImport: 1 },
+    kind: 'tooling',
+    calls:
+      'The text reader for payment slips: may download its language data on first use (not verified)',
     repeatGuard: 'read only: a repeat changes nothing',
     inTransaction: false,
   },
