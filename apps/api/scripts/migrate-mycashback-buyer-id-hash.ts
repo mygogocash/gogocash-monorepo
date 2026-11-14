@@ -67,12 +67,18 @@ import {
   TMN_PREFIXED_BUYER_ID_REGEX,
   classifyBuyerId,
   hashBuyerId,
+  keyCheckValue,
   parseHashKey,
 } from './mycashback-buyer-id-hash';
 
 export type HashOptions = MinimiseOptions & {
   /** A plain conversion touched this recently blocks an apply. 0 to 365. */
   quietDays: number;
+  /**
+   * The key check value an apply must be given back (8 hex digits, lower case):
+   * the one an earlier run printed for the key it was given. Null when not given.
+   */
+  confirmKeyCheck: string | null;
 };
 
 const DAY_MS = 86_400_000;
@@ -80,39 +86,64 @@ const DEFAULT_QUIET_DAYS = 35;
 const MAX_QUIET_DAYS = 365;
 
 /**
- * The Minimise script's flags, plus `--quiet-days`. The rest of the line is
- * parsed by the Minimise parser, so every refusal there (unknown flag, repeated
- * flag, a value out of range, `--dry-run` beating `--apply`) is the same here.
+ * The Minimise script's flags, plus `--quiet-days` and `--confirm-key-check`. The
+ * rest of the line is parsed by the Minimise parser, so every refusal there
+ * (unknown flag, repeated flag, a value out of range, `--dry-run` beating
+ * `--apply`) is the same here. No refusal repeats what was typed after a flag.
  */
 export function parseHashOptions(argv: readonly string[]): HashOptions {
   let quietDays = DEFAULT_QUIET_DAYS;
-  let seen = false;
+  let seenQuietDays = false;
+  let confirmKeyCheck: string | null = null;
+  let seenKeyCheck = false;
   const rest: string[] = [];
   for (const arg of argv) {
-    const match = /^--quiet-days(?:=(.*))?$/.exec(arg);
-    if (!match) {
-      rest.push(arg);
+    const quiet = /^--quiet-days(?:=(.*))?$/.exec(arg);
+    if (quiet) {
+      if (seenQuietDays) {
+        throw new MinimiseUsageError('--quiet-days was given more than once');
+      }
+      seenQuietDays = true;
+      const value = quiet[1];
+      if (value === undefined || value === '') {
+        throw new MinimiseUsageError(
+          `--quiet-days needs a value: --quiet-days=<0-${MAX_QUIET_DAYS}>`,
+        );
+      }
+      const parsed = /^\d+$/.test(value) ? Number(value) : NaN;
+      if (!Number.isSafeInteger(parsed) || parsed > MAX_QUIET_DAYS) {
+        throw new MinimiseUsageError(
+          `--quiet-days must be a whole number from 0 to ${MAX_QUIET_DAYS}`,
+        );
+      }
+      quietDays = parsed;
       continue;
     }
-    if (seen) {
-      throw new MinimiseUsageError('--quiet-days was given more than once');
+    const keyCheck = /^--confirm-key-check(?:=(.*))?$/.exec(arg);
+    if (keyCheck) {
+      if (seenKeyCheck) {
+        throw new MinimiseUsageError(
+          '--confirm-key-check was given more than once',
+        );
+      }
+      seenKeyCheck = true;
+      const value = keyCheck[1];
+      if (value === undefined || value === '') {
+        throw new MinimiseUsageError(
+          '--confirm-key-check needs a value: --confirm-key-check=<8 hex digits>',
+        );
+      }
+      if (!/^[0-9a-fA-F]{8}$/.test(value)) {
+        throw new MinimiseUsageError(
+          '--confirm-key-check must be the 8 hexadecimal digits a run printed as the key check value',
+        );
+      }
+      confirmKeyCheck = value.toLowerCase();
+      continue;
     }
-    seen = true;
-    const value = match[1];
-    if (value === undefined || value === '') {
-      throw new MinimiseUsageError(
-        `--quiet-days needs a value: --quiet-days=<0-${MAX_QUIET_DAYS}>`,
-      );
-    }
-    const parsed = /^\d+$/.test(value) ? Number(value) : NaN;
-    if (!Number.isSafeInteger(parsed) || parsed > MAX_QUIET_DAYS) {
-      throw new MinimiseUsageError(
-        `--quiet-days must be a whole number from 0 to ${MAX_QUIET_DAYS}`,
-      );
-    }
-    quietDays = parsed;
+    rest.push(arg);
   }
-  return { ...parseMinimiseOptions(rest), quietDays };
+  return { ...parseMinimiseOptions(rest), quietDays, confirmKeyCheck };
 }
 
 export type Census = {
@@ -213,6 +244,11 @@ export type HashReport = {
   /** Finished batches: groups of buyers with conversions, then batches of rows. */
   steps: number;
   quiet_days: number;
+  /**
+   * The key check value of the key this run was given, or null when it had none:
+   * 8 hex digits, never the key. An apply is given it back by `--confirm-key-check`.
+   */
+  key_check: string | null;
   preflight: Preflight;
   before: Census;
   after: Census | null;
@@ -311,6 +347,7 @@ export async function runHashMigration(args: {
     complete: true,
     steps: 0,
     quiet_days: options.quietDays,
+    key_check: key === null ? null : keyCheckValue(key),
     preflight,
     before,
     after: null,
@@ -892,6 +929,9 @@ is the default: it needs no key, prints counts only and changes nothing.
   --confirm-environment=<name>   the Railway environment you are in (production,
                                  preview): it must equal RAILWAY_ENVIRONMENT_NAME
   --confirm-backup=<reference>   your reference for the backup taken for this run
+  --confirm-key-check=<8 hex>    the key check value an earlier run printed for the key
+                                 (a dry run given the key prints it): an apply needs it,
+                                 so two steps cannot use two keys
   --quiet-days=<0-365>           refuse while a plain conversion was created or
                                  updated this many days ago or less (default 35)
   --batch-size=<1-5000>          buyers per group, then rows per batch (default 1000)
@@ -978,9 +1018,31 @@ export async function runHashMigrationCli(
   let key: Buffer | null = null;
   try {
     database = effectiveDatabase(target, options);
-    if (options.apply) {
-      assertApplyAllowed(options, uri, env);
-      key = parseHashKey(env[HASH_KEY_ENV]);
+    if (options.apply) assertApplyAllowed(options, uri, env);
+    // An apply needs the key. A dry run reads it only when one is given, so that it
+    // can print the check value: that is how the value is learned before an apply.
+    // A key that is given must be a good one.
+    const given = env[HASH_KEY_ENV];
+    if (options.apply || (given !== undefined && given !== '')) {
+      key = parseHashKey(given);
+    }
+    if (key !== null) {
+      const check = keyCheckValue(key);
+      if (options.apply && options.confirmKeyCheck === null) {
+        throw new MinimiseUsageError(
+          'Apply requires --confirm-key-check=<8 hex digits>: the key check value that the dry run, or an earlier step, printed for this key. Neither this message nor any refusal prints it.',
+        );
+      }
+      // Never the expected value: pasting what a refusal said would confirm
+      // whatever key happened to be in the environment.
+      if (
+        options.confirmKeyCheck !== null &&
+        options.confirmKeyCheck !== check
+      ) {
+        throw new MinimiseUsageError(
+          `--confirm-key-check does not match the key in ${HASH_KEY_ENV}. Use the key that the earlier run printed that value for.`,
+        );
+      }
     }
   } catch (error) {
     // A usage error and a key error say what is wrong and never the value.
@@ -997,6 +1059,11 @@ export async function runHashMigrationCli(
   if (!database) {
     deps.out(
       `${TAG} MONGO_URI names no database, so the driver's default is used. To apply, name the database with --database=<name>.`,
+    );
+  }
+  if (key !== null) {
+    deps.out(
+      `${TAG} key check value ${keyCheckValue(key)} (8 digits of a keyed hash of a public label, not the key: an apply is given it back with --confirm-key-check)`,
     );
   }
 

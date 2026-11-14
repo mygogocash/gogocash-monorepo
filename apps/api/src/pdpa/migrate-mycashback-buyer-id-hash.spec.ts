@@ -53,6 +53,7 @@ describe('migrate-mycashback-buyer-id-hash: options', () => {
       confirmEnvironment: null,
       confirmBackup: null,
       quietDays: 35,
+      confirmKeyCheck: null,
     });
   });
 
@@ -119,6 +120,56 @@ describe('migrate-mycashback-buyer-id-hash: options', () => {
     ['--quiet-days=1', '--quiet-days=2'],
   ])('given %s > then it is refused', (...argv) => {
     expect(() => parseHashOptions(argv)).toThrow(MinimiseUsageError);
+  });
+
+  // The check value of the key (8 hex digits), printed by every run that has the
+  // key. An apply must be given it back, so a second step cannot use another key.
+  it.each(['08493309', 'FFE88F85', 'aBcDeF01'])(
+    'given --confirm-key-check=%s > then it is kept, in lower case',
+    (value) => {
+      expect(
+        parseHashOptions([`--confirm-key-check=${value}`]).confirmKeyCheck,
+      ).toBe(value.toLowerCase());
+    },
+  );
+
+  it.each([
+    '',
+    '0849330',
+    '084933090',
+    'zzzzzzzz',
+    '0849 330',
+    '0x849330',
+    ' 8493309',
+    '08493309\n',
+  ])('given --confirm-key-check=%j > then it is refused', (value) => {
+    expect(() => parseHashOptions([`--confirm-key-check=${value}`])).toThrow(
+      MinimiseUsageError,
+    );
+  });
+
+  it('given --confirm-key-check with no value or twice > then it is refused', () => {
+    expect(() => parseHashOptions(['--confirm-key-check'])).toThrow(
+      MinimiseUsageError,
+    );
+    expect(() =>
+      parseHashOptions([
+        '--confirm-key-check=08493309',
+        '--confirm-key-check=ffe88f85',
+      ]),
+    ).toThrow(MinimiseUsageError);
+  });
+
+  it('given a refused --confirm-key-check > then the message never repeats what was typed', () => {
+    let message = '';
+    try {
+      parseHashOptions(['--confirm-key-check=not-a-check-value-9']);
+    } catch (error) {
+      expect(error).toBeInstanceOf(MinimiseUsageError);
+      message = (error as Error).message;
+    }
+    expect(message).not.toBe('');
+    expect(message).not.toContain('not-a-check-value');
   });
 
   it('given a refusal > then the message never repeats what was typed after the flag', () => {
@@ -705,6 +756,34 @@ describe('migrate-mycashback-buyer-id-hash: an apply', () => {
       MinimiseUsageError,
     );
     expect(world.calls.order).toEqual([]);
+  });
+});
+
+describe('migrate-mycashback-buyer-id-hash: the key check value in the report', () => {
+  // Known answers from Python's hmac (see the helper spec): the periodic KEY
+  // above gives 215469ee. A report never holds the key itself.
+  it('given a key > then the report names its check value, for an apply and for a dry run that was given the key', async () => {
+    const applied = await run(mixedWorld(), APPLY);
+    expect(applied.report.key_check).toBe('215469ee');
+    const dry = await runHashMigration({
+      ...{ reads: mixedWorld().reads, writes: null },
+      options: { ...parseHashOptions([]), sleepMs: 0, batchSize: 2 },
+      key: KEY,
+      now: NOW,
+    });
+    expect(dry.mode).toBe('dry-run');
+    expect(dry.key_check).toBe('215469ee');
+  });
+
+  it('given no key > then there is no check value to print', async () => {
+    const { report } = await run(mixedWorld(), DRY);
+    expect(report.key_check).toBeNull();
+  });
+
+  it('given another key > then another check value, so a second step with the wrong key is told apart', async () => {
+    const other = Buffer.from('fedcba9876543210'.repeat(4), 'hex');
+    const { report } = await run(mixedWorld(), APPLY, {}, other);
+    expect(report.key_check).toBe('c259a202');
   });
 });
 

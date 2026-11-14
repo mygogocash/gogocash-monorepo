@@ -717,13 +717,20 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
     'mongodb://app:s3cr3t%2Fpw@mongodb.railway.internal:27017/gogocash';
   const LABEL = 'mongodb.railway.internal:27017/gogocash';
   const BACKUP = 'snapshot-2026-11-16T0300Z';
-  const KEY = '0123456789abcdef'.repeat(4);
+  // A TEST key, public in this repository. It is valid (it repeats no block, which
+  // the parser refuses), and its check value is the known answer computed with
+  // Python's hmac, not read off the code under test.
+  const KEY =
+    '00112233445566778899aabbccddeeff' + 'ffeeddccbbaa99887766554433221100';
+  const KEY_CHECK = '08493309';
+  const OTHER_KEY_CHECK = 'ffe88f85';
   const ENV = { MONGO_URI: URI, RAILWAY_ENVIRONMENT_NAME: 'production' };
   const APPLY = [
     '--apply',
     `--confirm-target=${LABEL}`,
     '--confirm-environment=production',
     `--confirm-backup=${BACKUP}`,
+    `--confirm-key-check=${KEY_CHECK}`,
   ];
 
   function cli(
@@ -773,6 +780,7 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
       '--confirm-target',
       '--confirm-environment',
       '--confirm-backup',
+      '--confirm-key-check',
       '--max-batches',
       HASH_KEY_ENV,
       'dry run',
@@ -949,6 +957,11 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
     ['text', 'not-a-hex-key-at-all'],
     ['too short', 'ab12'.repeat(8)],
     ['one repeated digit', 'a'.repeat(64)],
+    // The key this repository's spec used before the parser refused repeats.
+    [
+      'a block repeated, as an older spec key did',
+      '0123456789abcdef'.repeat(4),
+    ],
   ])(
     'given an apply with a key that is %s > then it exits 2 before it connects and never repeats the key',
     async (_name, key) => {
@@ -958,6 +971,95 @@ describe('migrate-mycashback-buyer-id-hash: the command line', () => {
       expect([...run.out, ...run.err].join('\n')).not.toContain(key);
     },
   );
+
+  const WITHOUT_KEY_CHECK = APPLY.filter(
+    (arg) => !arg.startsWith('--confirm-key-check'),
+  );
+
+  it('given an apply with a good key and no --confirm-key-check > then it exits 2 before it connects, asks for the flag, and does not print the value it is waiting for', async () => {
+    const run = cli(WITHOUT_KEY_CHECK, {
+      env: { ...ENV, [HASH_KEY_ENV]: KEY },
+    });
+    expect(await run.code()).toBe(2);
+    expect(run.stats.connects).toBe(0);
+    const text = [...run.out, ...run.err].join('\n');
+    expect(text).toContain('--confirm-key-check');
+    // Printing it here would let a wrong key be confirmed by pasting what this says.
+    expect(text).not.toContain(KEY_CHECK);
+    expect(text).not.toContain(KEY);
+  });
+
+  it("given an apply whose --confirm-key-check is another key's value > then it exits 2 before it connects, says they do not match, and prints neither value", async () => {
+    const argv = [
+      ...WITHOUT_KEY_CHECK,
+      `--confirm-key-check=${OTHER_KEY_CHECK}`,
+    ];
+    const run = cli(argv, { env: { ...ENV, [HASH_KEY_ENV]: KEY } });
+    expect(await run.code()).toBe(2);
+    expect(run.stats.connects).toBe(0);
+    const text = [...run.out, ...run.err].join('\n');
+    expect(text).toMatch(/does not match/);
+    expect(text).not.toContain(KEY_CHECK);
+    expect(text).not.toContain(OTHER_KEY_CHECK);
+    expect(run.writes()).toEqual([]);
+  });
+
+  it('given an apply whose --confirm-key-check matches the key > then it connects, prints the check value before the report, and the report names it', async () => {
+    const run = cli(APPLY, { env: { ...ENV, [HASH_KEY_ENV]: KEY } });
+    expect(await run.code()).toBe(0);
+    expect(run.stats).toEqual({ connects: 1, closes: 1 });
+    const lines = run.out;
+    const printed = lines.findIndex((line) =>
+      line.includes(`key check value ${KEY_CHECK}`),
+    );
+    const report = lines.findIndex((line) => line.startsWith('{'));
+    expect(printed).toBeGreaterThanOrEqual(0);
+    expect(printed).toBeLessThan(report);
+    expect(JSON.parse(lines[report]).key_check).toBe(KEY_CHECK);
+  });
+
+  it('given a dry run that is given the key > then it prints the check value, writes nothing, and the report names it: this is how the value is learned before an apply', async () => {
+    const run = cli([], { env: { ...ENV, [HASH_KEY_ENV]: KEY } });
+    expect(await run.code()).toBe(0);
+    expect(run.writes()).toEqual([]);
+    expect(run.out.join('\n')).toContain(`key check value ${KEY_CHECK}`);
+    const report = JSON.parse(
+      run.out.find((line) => line.startsWith('{')) ?? '{}',
+    );
+    expect(report).toMatchObject({ mode: 'dry-run', key_check: KEY_CHECK });
+    expect([...run.out, ...run.err].join('\n')).not.toContain(KEY);
+  });
+
+  it('given a dry run with no key > then it prints no check value and the report has none', async () => {
+    const run = cli([]);
+    expect(await run.code()).toBe(0);
+    expect(run.out.join('\n')).not.toContain('key check value');
+    const report = JSON.parse(
+      run.out.find((line) => line.startsWith('{')) ?? '{}',
+    );
+    expect(report.key_check).toBeNull();
+  });
+
+  it('given a dry run with a key that is not valid > then it exits 2 before it connects and never repeats the key: a key that is given must be a good one', async () => {
+    const run = cli([], {
+      env: { ...ENV, [HASH_KEY_ENV]: 'a-key-that-is-not-hex-42' },
+    });
+    expect(await run.code()).toBe(2);
+    expect(run.stats.connects).toBe(0);
+    expect([...run.out, ...run.err].join('\n')).not.toContain('not-hex-42');
+  });
+
+  it('given a dry run with the key and a --confirm-key-check that does not match > then it exits 2 before it connects: the same flags can be tried as a dry run first', async () => {
+    const run = cli([`--confirm-key-check=${OTHER_KEY_CHECK}`], {
+      env: { ...ENV, [HASH_KEY_ENV]: KEY },
+    });
+    expect(await run.code()).toBe(2);
+    expect(run.stats.connects).toBe(0);
+    const matching = cli([`--confirm-key-check=${KEY_CHECK}`], {
+      env: { ...ENV, [HASH_KEY_ENV]: KEY },
+    });
+    expect(await matching.code()).toBe(0);
+  });
 
   it('given an apply with everything > then it connects, runs and exits 0 on an empty target', async () => {
     const run = cli(APPLY, { env: { ...ENV, [HASH_KEY_ENV]: KEY } });

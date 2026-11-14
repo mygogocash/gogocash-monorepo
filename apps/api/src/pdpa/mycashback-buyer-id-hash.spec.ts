@@ -17,6 +17,7 @@ import {
   TMN_PREFIXED_BUYER_ID_REGEX,
   classifyBuyerId,
   hashBuyerId,
+  keyCheckValue,
   parseHashKey,
   type BuyerIdClass,
 } from '../../scripts/mycashback-buyer-id-hash';
@@ -34,10 +35,18 @@ import {
  * `hmac`, not with this code.
  */
 
-// A TEST key: 32 bytes, as hex. Never a real one.
+// TEST keys: 32 bytes, as hex. Never real ones, and public in this repository.
+// The first two repeat a block, so `parseHashKey` refuses them (a key copied from
+// an example is public); they feed the hash with raw bytes, which the hash
+// function accepts. The next two are what a parser test needs: valid keys.
 const KEY_HEX = '0123456789abcdef'.repeat(4);
 const KEY = Buffer.from(KEY_HEX, 'hex');
-const OTHER_KEY = Buffer.from('fedcba9876543210'.repeat(4), 'hex');
+const OTHER_KEY_HEX = 'fedcba9876543210'.repeat(4);
+const OTHER_KEY = Buffer.from(OTHER_KEY_HEX, 'hex');
+const PARSE_KEY_HEX =
+  '00112233445566778899aabbccddeeff' + 'ffeeddccbbaa99887766554433221100';
+const OTHER_PARSE_KEY_HEX =
+  'a1b2c3d4e5f60718293a4b5c6d7e8f90' + '0918f7e6d5c4b3a2918273645546372a';
 
 // Every character JavaScript's `\s` and `trim()` treat as white space, as code
 // points. This is a second, hand-written copy: a test below proves it against the
@@ -479,31 +488,91 @@ describe('mycashback-buyer-id-hash: the hash', () => {
 
 describe('mycashback-buyer-id-hash: the key', () => {
   it('given 64 hex digits > then it is the 32 bytes they spell', () => {
-    const key = parseHashKey(KEY_HEX);
+    const key = parseHashKey(PARSE_KEY_HEX);
     expect(key.length).toBe(32);
-    expect(key.equals(KEY)).toBe(true);
+    expect(key.equals(Buffer.from(PARSE_KEY_HEX, 'hex'))).toBe(true);
   });
 
-  it('given a longer hex key, in either case > then it is accepted', () => {
-    expect(parseHashKey(`${KEY_HEX}${KEY_HEX}`.toUpperCase()).length).toBe(64);
+  it('given a longer hex key, in either case > then it is accepted, and upper case decodes to the same bytes', () => {
+    const long = `${PARSE_KEY_HEX}${OTHER_PARSE_KEY_HEX}`;
+    expect(parseHashKey(long.toUpperCase()).length).toBe(64);
+    expect(
+      parseHashKey(PARSE_KEY_HEX.toUpperCase()).equals(
+        parseHashKey(PARSE_KEY_HEX),
+      ),
+    ).toBe(true);
   });
 
   it.each([
     ['nothing', undefined],
     ['an empty string', ''],
-    ['31 bytes', '0123456789abcdef'.repeat(3) + '0123456789abcd'],
+    ['31 bytes', PARSE_KEY_HEX.slice(0, 62)],
     ['text that is not hex', 'zz'.repeat(32)],
-    ['an odd number of digits', `${KEY_HEX}a`],
+    ['an odd number of digits', `${PARSE_KEY_HEX}a`],
     ['one repeated digit', 'a'.repeat(64)],
     ['zeros', '0'.repeat(64)],
     ['two repeated digits', 'ab'.repeat(32)],
-    ['spaces around a good key', ` ${KEY_HEX} `],
+    ['spaces around a good key', ` ${PARSE_KEY_HEX} `],
   ])('given %s > then it is refused', (_name, raw) => {
     expect(() => parseHashKey(raw)).toThrow(HashKeyError);
   });
 
+  // The two keys this repository's own specs used before this check: public, and
+  // anyone holding the database could enumerate every Thai mobile number with one.
+  it.each([
+    ['the first spec key', KEY_HEX],
+    ['the second spec key', OTHER_KEY_HEX],
+    ['a short block repeated', '01234567'.repeat(8)],
+    ['a longer key made of one block twice', PARSE_KEY_HEX.repeat(2)],
+    [
+      'one half of a good key written twice',
+      PARSE_KEY_HEX.slice(0, 32).repeat(2),
+    ],
+    ['a block of 16 repeated eight times', '0123456789abcdef'.repeat(8)],
+  ])(
+    'given %s, which repeats a shorter block > then it is refused',
+    (_name, raw) => {
+      let thrown: unknown;
+      try {
+        parseHashKey(raw);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(HashKeyError);
+      expect((thrown as Error).message).toMatch(/repeats/);
+      expect((thrown as Error).message).not.toContain(raw);
+    },
+  );
+
+  // The digit-diversity threshold is exactly 8 different digits, pinned from both
+  // sides, and it is measured after lower-casing. Each key below is 64 digits and
+  // repeats no shorter block, so only the threshold can decide.
+  it('given 7 different digits > then it is refused; given 8 > then it is accepted', () => {
+    const seven = `${'0123456'.repeat(9)}0`;
+    const eight = `${'0123456'.repeat(9)}7`;
+    expect(seven).toHaveLength(64);
+    expect(eight).toHaveLength(64);
+    expect(new Set(seven).size).toBe(7);
+    expect(new Set(eight).size).toBe(8);
+    expect(() => parseHashKey(seven)).toThrow(HashKeyError);
+    expect(() => parseHashKey(eight)).not.toThrow();
+  });
+
+  it('given digits that are 8 different characters only by their case > then it is refused: the count is taken in lower case', () => {
+    const mixed = `${'aAbBcCdD'.repeat(7)}aAbBcCdA`;
+    expect(mixed).toHaveLength(64);
+    expect(new Set(mixed).size).toBe(8);
+    expect(new Set(mixed.toLowerCase()).size).toBe(4);
+    expect(() => parseHashKey(mixed)).toThrow(HashKeyError);
+  });
+
   it('given a refused key > then the message never carries what was typed', () => {
-    for (const raw of ['zz'.repeat(32), 'a'.repeat(64), 'short-secret-value']) {
+    for (const raw of [
+      'zz'.repeat(32),
+      'a'.repeat(64),
+      KEY_HEX,
+      'short-secret-value',
+    ]) {
       let thrown: unknown;
       try {
         parseHashKey(raw);
@@ -514,6 +583,39 @@ describe('mycashback-buyer-id-hash: the key', () => {
       expect((thrown as Error).message).not.toBe('');
       expect((thrown as Error).message).not.toContain(raw);
     }
+  });
+});
+
+describe('mycashback-buyer-id-hash: the key check value', () => {
+  // HMAC-SHA256 of the label "gogocash:mycashback-buyer-id:key-check:v1" under the
+  // key, the first 8 hex digits. Computed with Python's `hmac`, a second
+  // implementation. It is printed by every run that has the key, and an apply must
+  // be given it back (`--confirm-key-check`), so two steps cannot use two keys.
+  it.each([
+    ['the first spec key', KEY, '215469ee'],
+    ['the second spec key', OTHER_KEY, 'c259a202'],
+    ['a valid test key', Buffer.from(PARSE_KEY_HEX, 'hex'), '08493309'],
+    [
+      'another valid test key',
+      Buffer.from(OTHER_PARSE_KEY_HEX, 'hex'),
+      'ffe88f85',
+    ],
+  ])('given %s > then the known answer is %s', (_name, key, expected) => {
+    expect(keyCheckValue(key)).toBe(expected);
+  });
+
+  it('given any key > then it is 8 lower-case hex digits, and the same key always gives the same value', () => {
+    for (const key of [KEY, OTHER_KEY]) {
+      expect(keyCheckValue(key)).toMatch(/^[0-9a-f]{8}$/);
+      expect(keyCheckValue(key)).toBe(keyCheckValue(Buffer.from(key)));
+    }
+  });
+
+  it('given two keys > then the values differ, which is what lets a second step tell a wrong key', () => {
+    expect(keyCheckValue(KEY)).not.toBe(keyCheckValue(OTHER_KEY));
+    expect(keyCheckValue(parseHashKey(PARSE_KEY_HEX))).not.toBe(
+      keyCheckValue(parseHashKey(OTHER_PARSE_KEY_HEX)),
+    );
   });
 });
 

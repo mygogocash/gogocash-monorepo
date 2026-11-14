@@ -129,9 +129,28 @@ export function classifyBuyerId(value: unknown): BuyerIdClass {
 }
 
 /**
+ * A key that is only a shorter block written again and again: `ab12ab12...`, the
+ * 16-digit blocks of an example, one half of a good key doubled. Such a key has far
+ * less in it than its length says, and the keys that this repository's own specs
+ * once used are of this kind, so a key copied from them (or from an example) is
+ * public. A random key is never one: the chance for 64 digits is about 16^-32.
+ */
+function repeatsAShorterBlock(digits: string): boolean {
+  for (let size = 1; size <= digits.length / 2; size += 1) {
+    if (
+      digits.length % size === 0 &&
+      digits.slice(0, size).repeat(digits.length / size) === digits
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * At least 32 bytes, written as hex digits and nothing else (no spaces, no
- * quotes), with enough different digits to be random. No message carries the
- * text it was given.
+ * quotes), with enough different digits to be random (8, counted in lower case)
+ * and not a shorter block repeated. No message carries the text it was given.
  */
 export function parseHashKey(raw: string | undefined): Buffer {
   if (raw === undefined || raw === '') {
@@ -147,13 +166,36 @@ export function parseHashKey(raw: string | undefined): Buffer {
       `${HASH_KEY_ENV} has too few different digits to be random. Make a new one with a secure random generator.`,
     );
   }
+  if (repeatsAShorterBlock(raw.toLowerCase())) {
+    throw new HashKeyError(
+      `${HASH_KEY_ENV} repeats a shorter block of digits, so it is not random, and a key copied from an example is public. Make a new one with a secure random generator.`,
+    );
+  }
   return Buffer.from(raw, 'hex');
 }
 
 // Names what the key signs, and its version, so the same key can never produce
 // the same value for some other purpose. Changing it re-keys every id.
 const LABEL = 'gogocash:mycashback-buyer-id:v1\n';
+// The same, for the key check value: another label, so the check value and an id's
+// hash are two different things made from one key.
+const KEY_CHECK_LABEL = 'gogocash:mycashback-buyer-id:key-check:v1';
 const MODULUS = BigInt(`1${'0'.repeat(HASHED_DIGITS)}`);
+
+/**
+ * The first 8 hex digits of HMAC-SHA256 of a fixed public label under the key. A
+ * run prints it whenever it has the key, and an apply must be given it back
+ * (`--confirm-key-check`), so a second step cannot use another key without the
+ * operator seeing it. It tells nothing about a phone or about the key: 32 bits of a
+ * keyed hash of a public string (any hashed id already lets someone test a
+ * candidate key, so this adds nothing to that).
+ */
+export function keyCheckValue(key: Buffer): string {
+  return createHmac('sha256', key)
+    .update(KEY_CHECK_LABEL)
+    .digest('hex')
+    .slice(0, 8);
+}
 
 /**
  * HMAC-SHA256 over the label and the id exactly as stored, the first 16 bytes
