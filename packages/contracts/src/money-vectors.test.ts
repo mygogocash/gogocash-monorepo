@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+
+import { cutMoneyToMicro, cutMoneyToMinor } from "./money-cut.ts";
+import { toMinorUnits, toSatang } from "./money.ts";
+
+/**
+ * The money rule of the database move, as vectors (#6350, plan on #2137).
+ *
+ * `docs/migration/money-rule.md` states the rule in words. This file holds
+ * what it means in numbers, so that the calculation on MongoDB and the one on
+ * Postgres can both be run against the same list. The rule is not signed
+ * until the founder signs it (D11); until then these vectors record what
+ * today's helpers do.
+ *
+ * A vector that a helper answers differently stays in the file, under
+ * `differs`, with the reason. The test fails when a helper starts to differ
+ * without an entry, and when an entry no longer matches what the helper does.
+ */
+
+type Differs = { helper: string; got: string; reason: string };
+type Vector = {
+  input: string;
+  from?: string;
+  minor: number;
+  pureCut?: number;
+  differs?: Differs[];
+};
+type Group = { name: string; scale: 0 | 2 | 6; what: string; vectors: Vector[] };
+
+const file = JSON.parse(
+  readFileSync(new URL("./money-vectors.json", import.meta.url), "utf8"),
+) as { groups: Group[] };
+
+/** A cut of the printed digits at a scale, with exact integers and no guard. */
+function pureCut(input: string, scale: number): number {
+  const negative = input.startsWith("-");
+  const [whole, fraction = ""] = input.replace("-", "").split(".");
+  const digits = Number(BigInt(whole + fraction.padEnd(scale, "0").slice(0, scale)));
+  return negative && digits !== 0 ? -digits : digits;
+}
+
+/** What a helper answers, as text: its number, "-0", or "throws". */
+function answer(run: () => number): string {
+  try {
+    const value = run();
+    return Object.is(value, -0) ? "-0" : String(value);
+  } catch {
+    return "throws";
+  }
+}
+
+const REQUIRED_GROUPS = [
+  "plain amounts",
+  "cut toward zero, positive",
+  "cut toward zero, negative",
+  "binary dust below a satang",
+  "binary dust just under a satang (the guard)",
+  "negative zero",
+  "above 68 million",
+  "the largest exact amounts",
+  "USD and dollar tokens, 6 decimals",
+  "points",
+];
+
+describe("money rule vectors", () => {
+  it("has every group of the rule, each with at least three vectors", () => {
+    const names = file.groups.map((g) => g.name);
+    for (const name of REQUIRED_GROUPS) assert.ok(names.includes(name), name);
+    for (const group of file.groups) {
+      assert.ok(group.vectors.length >= 3, `${group.name}: fewer than three`);
+      assert.match(group.what, /\S/);
+    }
+  });
+
+  it("every input is the decimal its number prints as", () => {
+    // The move copies each stored number as the decimal it prints as. A
+    // vector written any other way would test a number nobody stores.
+    for (const group of file.groups) {
+      for (const vector of group.vectors) {
+        assert.equal(String(Number(vector.input)), vector.input, vector.input);
+      }
+    }
+  });
+
+  for (const group of file.groups) {
+    describe(group.name, () => {
+      for (const vector of group.vectors) {
+        it(`${vector.input} is ${vector.minor}`, () => {
+          const amount = Number(vector.input);
+          if (group.scale === 0) {
+            // Points are whole. No helper cuts them.
+            assert.ok(Number.isInteger(amount));
+            assert.ok(Object.is(amount, vector.minor));
+            return;
+          }
+          const cut = group.scale === 2 ? cutMoneyToMinor : cutMoneyToMicro;
+          // Object.is, so a negative zero is caught.
+          assert.ok(
+            Object.is(cut(amount), vector.minor),
+            `the cut helper gives ${cut(amount)}`,
+          );
+          // Where the guard decides, the vector must say what a pure cut gives.
+          const pure = pureCut(vector.input, group.scale);
+          assert.equal(vector.pureCut ?? vector.minor, pure, "pure cut");
+          assert.equal(
+            vector.pureCut !== undefined,
+            pure !== vector.minor,
+            "pureCut is listed exactly when it differs from the rule",
+          );
+
+          // The rounding helpers: listed where they differ, and only there.
+          const others: [string, () => number][] =
+            group.scale === 2
+              ? [
+                  ["toSatang", () => toSatang(amount)],
+                  ["toMinorUnits", () => toMinorUnits(amount, "THB")],
+                ]
+              : [["toMinorUnits", () => toMinorUnits(amount, "USD", 6)]];
+          const differing = others
+            .map(([helper, run]) => ({ helper, got: answer(run) }))
+            .filter(({ got }) => got !== String(vector.minor));
+          assert.deepEqual(
+            (vector.differs ?? []).map(({ helper, got }) => ({ helper, got })),
+            differing,
+          );
+          for (const entry of vector.differs ?? []) {
+            assert.match(entry.reason, /\S/, `${entry.helper} needs a reason`);
+          }
+        });
+      }
+    });
+  }
+
+  it("the guard cases are listed, so the rule cannot hide them", () => {
+    const guarded = file.groups
+      .flatMap((g) => g.vectors)
+      .filter((v) => v.pureCut !== undefined)
+      .map((v) => v.input);
+    assert.deepEqual(guarded, [
+      "6.369999999999999",
+      "0.07999999999999999",
+      "0.33499999999999996",
+    ]);
+  });
+});
