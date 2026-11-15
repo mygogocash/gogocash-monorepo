@@ -242,6 +242,18 @@ const TABLE = [
   { cmd: "env | sed -e 's/=.*//'", rule: null },
   { cmd: "env | sed 's|=.*||'", rule: null },
 
+  // Part 2 review
+  { cmd: 'X=$(env | tee /dev/stderr)', rule: 'no-secret-print' },
+  { cmd: 'X=$(env | grep MONGO >&2)', rule: 'no-secret-print' },
+  { cmd: 'X=$(grep MONGO apps/api/.env | tee /dev/stderr)', rule: 'no-secret-print' },
+  { cmd: 'X=$(env | grep -c X)', rule: null },
+  { cmd: 'env | grep -c FOO >&2', rule: null },
+  { cmd: 'cat apps/api/.env | cut -d= -f1 >&2', rule: null },
+  { cmd: 'env | wc -l > /dev/stderr', rule: null },
+  { cmd: 'env >& /dev/stderr', rule: 'no-secret-print' },
+  { cmd: 'printenv >&/dev/stdout', rule: 'no-secret-print' },
+  { cmd: 'env | cat > /dev/fd/2 | wc -l', rule: 'no-secret-print' },
+
   // Ordinary work
   { cmd: 'git status', rule: null },
   { cmd: 'npm test', rule: null },

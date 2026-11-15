@@ -61,7 +61,7 @@ function splitCommands(text, depth = 0) {
       if (dropNext) {
         dropNext = false;
         // Output sent to a terminal or a standard stream is still printed.
-        if (/\/dev\/(stderr|stdout|tty)/.test(word)) words.copiesOut = true;
+        if (/\/dev\/(stderr|stdout|tty|fd\/[12])/.test(word)) words.copiesOut = true;
       }
       else words.push(word);
     }
@@ -176,7 +176,7 @@ function splitCommands(text, depth = 0) {
       pushWord();
       let j = ch === '&' ? i + 1 : i;
       while (src[j + 1] === '>' || src[j + 1] === '|') j += 1;
-      if (src[j + 1] === '&') {
+      if (src[j + 1] === '&' && /\d/.test(src[j + 2] ?? '')) {
         // `2>&1`: the target is a descriptor.
         j += 1;
         if (src[j + 1] === '2') words.copiesOut = true;
@@ -551,7 +551,21 @@ function dropsValues(words) {
 function leaksCopy(words) {
   const [cmd] = unwrap(words);
   if (cmd === 'tee') return true;
-  return Boolean(words.copiesOut) || words.some((w) => /\/dev\/(stderr|stdout|tty)/.test(w));
+  return Boolean(words.copiesOut) || words.some((w) => /\/dev\/(stderr|stdout|tty|fd\/[12])/.test(w));
+}
+
+/** A later stage of command i's pipeline, before any value-dropping stage, copies its input out. */
+function pipelineCopiesOut(commands, i) {
+  let at = i;
+  while (commands[at] && commands[at].pipeNext) {
+    let next = at + 1;
+    while (commands[next] && commands[next].depth > commands[at].depth) next += 1;
+    if (!commands[next] || commands[next].depth !== commands[at].depth) return false;
+    if (dropsValues(commands[next])) return false;
+    if (leaksCopy(commands[next])) return true;
+    at = next;
+  }
+  return false;
 }
 
 /** Command i's output reaches, later in its pipeline, a stage that drops values. */
@@ -562,8 +576,10 @@ function pipesIntoValueDrop(commands, i) {
     while (commands[next] && commands[next].depth > commands[at].depth) next += 1;
     if (!commands[next] || commands[next].depth !== commands[at].depth) return false;
     // A tee before the value-dropping stage has already copied the values out.
-    if (leaksCopy(commands[next])) return false;
+    if (unwrap(commands[next])[0] === 'tee') return false;
+    // A stage that drops the values may send what is left anywhere.
     if (dropsValues(commands[next])) return true;
+    if (leaksCopy(commands[next])) return false;
     at = next;
   }
   return false;
@@ -665,7 +681,7 @@ export function checkCommand(text, { branch = null } = {}) {
     if (
       rule === 'no-secret-print' &&
       !commands[i].copiesOut &&
-      (commands[i].captured || pipesIntoValueDrop(commands, i))
+      ((commands[i].captured && !pipelineCopiesOut(commands, i)) || pipesIntoValueDrop(commands, i))
     ) {
       rule = null;
     }
