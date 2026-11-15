@@ -628,3 +628,60 @@ Not verified:
 - Anything on Neon: the pooled endpoint (PgBouncer in transaction mode), the direct endpoint, and whether Neon offers the channel binding mechanism to `pg`.
 - Speed. That is #6340.
 - Drizzle's typed columns and prepared queries. The suite uses raw SQL through every library, so it compares the transaction and error behaviour, not the query builders.
+
+## S0.5 Model calls and the sample (#6344), first slice
+
+Scanned on 15 Nov 2026 at main `44a6a5aaa`: `npm run audit:call-sites -w gogocash-api`. The list is [call-sites.md](call-sites.md) (the same data in `call-sites.json`). A test fails when the list no longer matches the code. This section is the first slice of #6344: the settled count (step 1), the choice of the sample (step 2) and the restated estimate on the old assumption. **The lines per site (steps 3 to 6) are not measured yet.** They need the ports on a throwaway branch.
+
+**The settled count.** The scan reads the syntax tree, so a call split over lines is one call. A model call is a call to one of 21 Mongoose model methods on a receiver the file shows to be a model: a member of `this` injected with `@InjectModel(`, or a parameter or variable typed `Model<...>`.
+
+| Measure                          |      Count | Note                                                                                                                                 |
+| -------------------------------- | ---------: | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Model calls                      |      2,513 | The three searches of 14 Nov gave 2,397, 2,702 and 3,779; the Plan on #2137 assumed about 2,960                                      |
+| Of them passing a session        |        420 | A proxy for "inside a transaction" (see below)                                                                                       |
+| `@InjectModel(` uses, in files   | 769 in 246 | The ticket said 768 in 245 at `956fb74fe`; main has moved                                                                            |
+| Raw driver rows (scan of #6362)  |        244 | 47 of them are in index-migration files                                                                                              |
+| Aggregation rows (scan of #6362) |        119 | 96 of the 119 are `aggregate` calls on a model, counted in the model calls above; the rest are on a collection or through a function |
+| Populate calls (scan of #6362)   |         30 |                                                                                                                                      |
+
+By method: `findOne` 537, `find` 532, `findById` 271, `updateOne` 269, `findOneAndUpdate` 251, `create` 159, `countDocuments` 132, `aggregate` 96, then 12 methods with 51 or fewer each. `find` and `findOne` are 43 percent of the calls, the Plan's "about half" by the widest search. The calls are in 100 folders; the largest are `withdraw` (169), `point` (155), `admin` (144), `policy` (128) and `involve` (114).
+
+A cross-check with a separate pass (a regular expression over each file's injected names, with no typed locals and no comment removal) found 2,443 calls on `this.<injected name>`. The scan's 70 more are mostly calls on a parameter or variable typed `Model<...>`. This is a reading of the source, not a proof.
+
+**What "passing a session" means.** 420 calls name a session in their arguments or in a `.session(...)` on their query chain. The scan does not follow a callback, so a call inside a transaction that forgets its session is not found, and a session passed to a call outside any transaction is. The 420 is therefore a floor for the transaction share (17 percent of calls). Of the 54 opening sites in S0.9, the count that decides the Part estimate is the work inside them, which S0.9 reports as unresolved for 41.
+
+**The sample.** The list gives 20 model calls by the Plan's quota (5 `find`, 5 `findOne`, 2 each of `findById`, `findOneAndUpdate` and `updateOne`, one each of `aggregate`, `countDocuments`, `create` and `bulkWrite`) and the 6 sites of #6362 (a plain aggregation, one with `$lookup`, one with `$facet`, two raw driver calls, one populate). 6 of the 20 pass a session: five were picked first on purpose (one per method), and one more came out of the later picks. The 20 come from 20 different folders. Each pick takes a folder no earlier pick used and alternates between a small and a large folder. The 6 extras are the middle row of their candidates in file order. No site is on a path the founder has locked (`withdraw`, `point`, `catalog`, referral, hold, multi-link and `brand.service.ts` are counted but never sampled), so the sample leaves the largest transaction code out. If the measurement is meant to cover money paths, Fronk or the planner must name one or two sites there. Line numbers at this commit are in the table below; the committed list names a site by file, function, method and place, because a line would go stale.
+
+| #   | File and line                                                              | Function                                                  | Method             | Session |
+| --- | -------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------ | ------- |
+| 1   | `admin/admin-invite.service.ts:501`                                        | `AdminInviteService.resetPassword`                        | `findOneAndUpdate` | yes     |
+| 2   | `admin/member-lookup/member-lookup.service.ts:95`                          | `MemberLookupService.lookup`                              | `find`             | no      |
+| 3   | `admin/partner-lists/partner-lists.service.ts:346`                         | `PartnerListsService.readBaseline`                        | `findOne`          | yes     |
+| 4   | `admin/rejection-reasons/rejection-reasons-admin.controller.ts:175`        | `RejectionReasonsAdminController.adminLabels`             | `find`             | no      |
+| 5   | `admin/scope/admin-scope.service.ts:108`                                   | `AdminScopeService.resolveFromRequest`                    | `findById`         | no      |
+| 6   | `admin/tracking-links/tracking-links.service.ts:113`                       | `TrackingLinksService.list`                               | `countDocuments`   | no      |
+| 7   | `brand/brand-countries.service.ts:280`                                     | `BrandCountriesService.checkShopSlug`                     | `findOne`          | no      |
+| 8   | `common/scheduler-lock/scheduler-fence.ts:109`                             | `assertInSession`                                         | `updateOne`        | yes     |
+| 9   | `daily-checkin/daily-checkin.service.ts:498`                               | `DailyCheckinService.loadState`                           | `find`             | yes     |
+| 10  | `involve/conversion-ingest.service.ts:1564`                                | `ConversionIngestService.issuedMintIds`                   | `find`             | no      |
+| 11  | `media/media-original-archive.service.ts:61`                               | `MediaOriginalArchiveService.archiveOriginal`             | `updateOne`        | no      |
+| 12  | `notification-campaign/campaign-updates.service.ts:165`                    | `CampaignUpdatesService.deliver`                          | `bulkWrite`        | no      |
+| 13  | `offer/coupon-insights.service.ts:187`                                     | `CouponInsightsService.getInsights`                       | `findById`         | no      |
+| 14  | `policy/category-integrity.service.ts:340`                                 | `CategoryIntegrityService.createCategoryWithIntegrity`    | `create`           | yes     |
+| 15  | `quest-provisional-score/quest-provisional-score.operator-runtime.ts:2422` | `QuestProvisionalScoreOperatorRuntime.projectionEvidence` | `aggregate`        | no      |
+| 16  | `quest-task-engine/account-registration.service.ts:623`                    | `AccountRegistrationService.registerLegacyCompatible`     | `findOne`          | yes     |
+| 17  | `share/share.service.ts:92`                                                | `ShareService.questCard`                                  | `findOne`          | no      |
+| 18  | `support-inbox/support-chat.service.ts:449`                                | `SupportChatService.listMessages`                         | `find`             | no      |
+| 19  | `telegram-bot/telegram-bot.service.ts:418`                                 | `TelegramBotService.loginUser`                            | `findOne`          | no      |
+| 20  | `user/mycashback-claim.service.ts:230`                                     | `MyCashbackClaimService.requestEmailClaim`                | `findOneAndUpdate` | no      |
+
+The six sites of #6362, in the same order as the list: `involve/involve-tracking-liveness.service.ts` `listHealth` (aggregation, no join), `involve/involve.service.ts` `getConversationAllPage` (with `$lookup`), `admin/gogopass/admin-gogopass.service.ts` `members` (with `$facet`), `involve/involve.service.ts` `mintReservationCollection` and `quest-provisional-score/quest-provisional-score.operator-runtime.ts` `applyPreparedWithJournal` (raw driver), `offer/coupon-insights.service.ts` `requireCouponForAccess` (populate).
+
+**The Part estimate, restated on the settled count (assumption, not measurement).** With the Plan's 6 to 12 changed lines per call and 2,513 model calls: 15,078 to 30,156 lines, so 38 to 75 Parts at about 400 lines each. The Plan on #2137 assumed about 2,960 calls (17,760 to 35,520 lines). The settled count is 15 percent lower, so the model-call part of the first estimate falls by about 6 to 12 Parts. The Parts for aggregations, raw driver calls and expiry indexes stay as in S0.22, and are not added to this line: 96 of the 119 aggregations are inside the 2,513. The split by stage is not restated. The check "more than 150 Parts in one stage" cannot run until the measured lines and the stage split exist, and nothing here is near it: the whole layer, on the assumed rate, is below 150 Parts.
+
+**Not verified, and not done in this slice**
+
+- The lines changed per site, in the service, in its tests and in the new interface, implementation and fake (steps 3 and 4), and so the median, the range and the split by transaction (step 5). The ports need a throwaway branch and each touched module's tests. The scan does not replace that.
+- The six extra sites were taken from the #6362 scan, not from a list agreed with the planner.
+- Whether the 20 sites represent the large transaction code: the locked paths hold the largest, and the sample skips them.
+- The count depends on the receiver rule above. A model reached as `this.connection.model(...)`, or held in a local variable with no `Model<...>` type, is missed. The cross-check regular expression found 2,443 on `this.<injected name>` only.
