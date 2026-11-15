@@ -67,15 +67,15 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
   },
   'withdraw/tasksService.ts#handleCron': {
     what: 'Writes the amount and status of cashback conversions pulled from Involve (last 30 days). The same ingest can also write the take-back debit and restore credit lines to walletadjustments, and lock the cashback of a Confirmed order (locked_cashback).',
-    gate: 'CRON_ENABLED (the pull has no switch of its own); PARTNER_REVERSAL_LINE_ENABLED=1 turns on the take-back and restore lines; CASHBACK_LOCK_ENABLED=1 turns on the cashback lock',
-    tx: 'partly: the status write is one transaction only once the task-v2 fence exists (conversion-lifecycle.service.ts), else plain updates on the legacy path the code calls production; the take-back and restore lines and the cashback lock run outside the lifecycle transaction (conversion-ingest.service.ts storeConversion: the lines and the lock before it, the lock again after it), so a check made inside that transaction does not cover them; the stamps after the write are separate',
-    stop: 'unique key on insert; nothing on update: conversions uniq_conversion_provider_identity {source, provider_account, provider_conversion_id} stops a second insert only; an update of a stored row is not conditional on the status it read (a backwards move is refused from that earlier read), so two runners can interleave. Lines: walletadjustments key partner-reversal:{conversion _id}:{episode}:take_back or restore (uniq_wallet_adjustment_user_command) plus marker compare-and-sets {partner_reversal_open_at, partner_reversal_count}. Lock: conditional update {_id, locked_cashback absent, payout and status as read}',
+    gate: 'CRON_ENABLED (the pull has no switch of its own); PARTNER_REVERSAL_LINE_ENABLED=1 turns on the take-back and restore lines; CASHBACK_LOCK_ENABLED=1 turns on the cashback lock; SCHEDULER_LOCK_ENABLED=1 also needs the scheduler lock held, and fences each write on it; CONVERSION_UPDATE_GUARD_ENABLED=1 guards the legacy update without it',
+    tx: 'partly: with SCHEDULER_LOCK_ENABLED=1, on the task-v2 path the write fence check, the first cashback lock, the take-back or restore line with its marker, and the status write are one transaction, and the last lock is its own short transaction that opens with the write fence check; on the legacy path the code calls production, the status write is plain updates, each after a read of the lock record, and the last lock has its own short transaction; with the switch unset, the lines and both locks run outside the lifecycle transaction (conversion-ingest.service.ts storeConversion), as before; the stamps after the write are separate',
+    stop: 'unique key + conditional update + lease: conversions uniq_conversion_provider_identity {source, provider_account, provider_conversion_id} stops a second insert; the update is conditional on the row as read: on task-v2 a compare-and-set on lifecycle_transition_version, on the legacy path the update guard {updatedAt, conversion_status, payout as read}, with CONVERSION_UPDATE_GUARD_ENABLED=1 and for every write under the write fence. The lease only with SCHEDULER_LOCK_ENABLED=1: the write fence, a compare-and-set on scheduler_locks {_id, owner_token, counter, incarnation} as held when the run started, is the first write of each transaction (a read before each write on the legacy path), so a run that lost the lock writes nothing more and ends. With both switches unset the legacy update is last write wins, as before. Lines: walletadjustments key partner-reversal:{conversion _id}:{episode}:take_back or restore (uniq_wallet_adjustment_user_command) plus marker compare-and-sets {partner_reversal_open_at, partner_reversal_count}. Lock: conditional update {_id, locked_cashback absent, payout and status as read}. An admin Refresh from partner carries no fence',
   },
   'withdraw/tasksService.ts#handleHistoricalReconciliation': {
     what: 'Re-reads past months of partner conversions and rewrites their amount and status, through the same ingest as handleCron: the same take-back and restore lines and cashback lock.',
-    gate: 'CRON_ENABLED; INVOLVE_RECONCILIATION_ENABLED (only false stops it); PARTNER_REREAD_BY_STATUS_ENABLED=1 and PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1 widen it; PARTNER_REVERSAL_LINE_ENABLED=1 and CASHBACK_LOCK_ENABLED=1 as handleCron',
-    tx: 'partly: as handleCron, the same ingest; the take-back and restore lines and the cashback lock are outside the lifecycle transaction too',
-    stop: 'unique key on insert; nothing on update: as handleCron (a re-read is mostly an update of a stored row, which is last write wins); the lines and the lock have the same guards',
+    gate: 'CRON_ENABLED; INVOLVE_RECONCILIATION_ENABLED (only false stops it); PARTNER_REREAD_BY_STATUS_ENABLED=1 and PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1 widen it; PARTNER_REVERSAL_LINE_ENABLED=1 and CASHBACK_LOCK_ENABLED=1 as handleCron; SCHEDULER_LOCK_ENABLED=1 also needs the scheduler lock held, and fences each write on it; CONVERSION_UPDATE_GUARD_ENABLED=1 as handleCron',
+    tx: 'partly: as handleCron, the same ingest: with SCHEDULER_LOCK_ENABLED=1 the write fence check, the first lock, the line with its marker and the status write are one transaction on task-v2, the last lock its own short one; with the switch unset the take-back and restore lines and both locks are outside the lifecycle transaction, as before',
+    stop: 'unique key + conditional update + lease: as handleCron (a re-read is mostly an update of a stored row): the key on insert, the compare-and-set on task-v2, the legacy update guard with CONVERSION_UPDATE_GUARD_ENABLED=1 or under the write fence. The lease only with SCHEDULER_LOCK_ENABLED=1: the write fence, scheduler_locks {_id, owner_token, counter, incarnation} as held when the run started, checked at each write, so after a takeover the run writes nothing more and ends, every partner included, and no month counts as failed. With both switches unset the legacy update is last write wins, as before; the lines and the lock have the same guards',
   },
   'withdraw/tasksService.ts#addConversionReward': {
     what: 'Pays closed quest rank prizes as approved reward conversions, once per quest, rank and user.',
@@ -116,9 +116,9 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
   'withdraw/quest-provisional-score-reconciliation.service.ts#scheduledReconciliation':
     {
       what: 'Re-pulls conversions of the current quest window one at a time through the same ingest as handleCron: the same take-back and restore lines and cashback lock.',
-      gate: 'QUEST_PROVISIONAL_SCORE_MODE (shadow or live); QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=true; QUEST_PROVISIONAL_SCORE_QUEST_IDS; INVOLVE_RECONCILIATION_ENABLED (only false stops it); PARTNER_REVERSAL_LINE_ENABLED=1 and CASHBACK_LOCK_ENABLED=1 as handleCron; not CRON_ENABLED',
-      tx: 'partly: as handleCron, with the take-back and restore lines and the cashback lock outside the lifecycle transaction; the lease updates are single-document writes',
-      stop: 'unique key on insert; nothing on update: as handleCron; the lease {lease_key, owner_token} (5 min) is renewed before each call, but no write checks it',
+      gate: 'QUEST_PROVISIONAL_SCORE_MODE (shadow or live); QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=true; QUEST_PROVISIONAL_SCORE_QUEST_IDS; INVOLVE_RECONCILIATION_ENABLED (only false stops it); PARTNER_REVERSAL_LINE_ENABLED=1 and CASHBACK_LOCK_ENABLED=1 as handleCron; SCHEDULER_LOCK_ENABLED=1 makes its own lease the write fence; CONVERSION_UPDATE_GUARD_ENABLED=1 as handleCron; not CRON_ENABLED and not the scheduler lock',
+      tx: 'partly: as handleCron, with its own lease as the write fence: with SCHEDULER_LOCK_ENABLED=1 the lease check, the first lock, the line with its marker and the status write are one transaction on task-v2, the last lock its own short one, and the legacy writes each follow a read of the lease; with the switch unset the take-back and restore lines and both locks are outside the lifecycle transaction, as before; the other lease updates are single-document writes',
+      stop: 'unique key + conditional update + lease: as handleCron for the key and the update guard; the lease {lease_key, owner_token} (5 min) is renewed before each call, and only with SCHEDULER_LOCK_ENABLED=1 is it the write fence: a compare-and-set on quest_provisional_score_leases {lease_key, owner_token} that renews expires_at and raises fenced_writes, the first write of each transaction (a read before each write on the legacy path), so a run whose lease another runner took writes nothing more and stops. With both switches unset the legacy update is last write wins, as before',
     },
   'user/user.service.ts#purgeDueAccountDeletionsCron': {
     what: 'Rejects unsent account-closure withdrawals of cancelled deletions (releases the reserved balance), then anonymizes due accounts.',
@@ -201,6 +201,13 @@ const PARTNER_PULLS = [
   'withdraw/quest-provisional-score-reconciliation.service.ts#scheduledReconciliation',
 ];
 
+/**
+ * Row 12 (#6358 Part 2 A4): the partner pull that does not run under the
+ * scheduler lock. Its write fence is its own lease.
+ */
+const QUEST_RE_PULL =
+  'withdraw/quest-provisional-score-reconciliation.service.ts#scheduledReconciliation';
+
 /** Row 2 (#6358 Part 2 B): the job that runs under the scheduler write fence. */
 const PAYOUT_DETAILS_EXPIRY =
   'admin/payout-details-expiry/payout-details-expiry.cron.ts#run';
@@ -216,6 +223,8 @@ const FENCED = [
   PAYOUT_DETAILS_EXPIRY,
   'admin/stuck-reservations/stuck-reservation-autoclear.cron.ts#run',
   'user/user.service.ts#purgeDueAccountDeletionsCron',
+  'withdraw/tasksService.ts#handleCron',
+  'withdraw/tasksService.ts#handleHistoricalReconciliation',
 ];
 
 /** What a decorator is called when the scan finds it but cannot read its method. */
@@ -476,21 +485,86 @@ describe('scheduled job inventory (#6358)', () => {
     expect(PLAN_CONFIRMED.filter((key) => !(key in MONEY))).toEqual([]);
   });
 
-  it('counts the partner pulls among the rows that say nothing: they go to Fronk', () => {
+  it('has no row that says nothing: every partner pull guards the update and checks the lock owner, each behind its switch (#6358 Part 2 A4)', () => {
     expect(
       Object.keys(MONEY).filter((key) => saysNothing(MONEY[key].stop)),
-    ).toEqual(PARTNER_PULLS);
+    ).toEqual([]);
+    for (const key of PARTNER_PULLS) {
+      const { gate, stop } = MONEY[key];
+      expect([
+        key,
+        stop.startsWith('unique key + conditional update + lease: '),
+        /SCHEDULER_LOCK_ENABLED=1\b/.test(gate),
+        /CONVERSION_UPDATE_GUARD_ENABLED=1\b/.test(gate),
+        /only with SCHEDULER_LOCK_ENABLED=1\b/.test(stop),
+        // Honest about the switches: with both unset the legacy update is
+        // still last write wins.
+        /With both switches unset the legacy update is last write wins/.test(
+          stop,
+        ),
+      ]).toEqual([key, true, true, true, true, true]);
+    }
+    expect(MONEY[PARTNER_PULLS[0]].stop).toMatch(
+      /on task-v2 a compare-and-set on lifecycle_transition_version, on the legacy path the update guard \{updatedAt, conversion_status, payout as read\}, with CONVERSION_UPDATE_GUARD_ENABLED=1 and for every write under the write fence/,
+    );
   });
 
-  it('names the take-back lines and the cashback lock, outside the lifecycle transaction, on every partner pull', () => {
+  it('names the take-back lines and the cashback lock on every partner pull: in one transaction with the write fence, outside the lifecycle transaction with the switch unset', () => {
     for (const key of PARTNER_PULLS) {
       const { gate, tx } = MONEY[key];
       expect([
         key,
         /PARTNER_REVERSAL_LINE_ENABLED=1.*CASHBACK_LOCK_ENABLED=1/.test(gate),
-        /outside the lifecycle transaction/.test(tx),
-      ]).toEqual([key, true, true]);
+        /with SCHEDULER_LOCK_ENABLED=1,? .*one transaction/.test(tx),
+        /with the switch unset,? the (?:take-back and restore )?lines and both locks (?:run|are) outside the lifecycle transaction/.test(
+          tx,
+        ),
+      ]).toEqual([key, true, true, true]);
     }
+  });
+
+  it('row 12: the quest score re-pull fences each call on its own lease, only with SCHEDULER_LOCK_ENABLED=1, and the code says the same (#6358 Part 2 A4)', () => {
+    const { gate, tx, stop } = MONEY[QUEST_RE_PULL];
+    expect([
+      // Not the scheduler lock's fence: it never captures that one.
+      FENCED.includes(QUEST_RE_PULL),
+      /SCHEDULER_LOCK_ENABLED=1 makes its own lease the write fence/.test(gate),
+      /not CRON_ENABLED and not the scheduler lock/.test(gate),
+      /own lease as the write fence/.test(tx),
+      /only with SCHEDULER_LOCK_ENABLED=1 is it the write fence: a compare-and-set on quest_provisional_score_leases \{lease_key, owner_token\} that renews expires_at and raises fenced_writes, the first write of each transaction/.test(
+        stop,
+      ),
+      saysNothing(stop),
+    ]).toEqual([false, true, true, true, true, false]);
+    const service = codeOnly(
+      readFileSync(
+        path.join(
+          API_SRC,
+          'withdraw/quest-provisional-score-reconciliation.service.ts',
+        ),
+        'utf8',
+      ),
+    );
+    expect([
+      // Built once per run, from the lease it took, behind the switch.
+      /const fence = isSchedulerLockEnabled\(\)\s*\?\s*this\.leaseFence\(ownerToken, clock\)\s*:\s*null;/.test(
+        service,
+      ),
+      // Each call to the ingest runs under it.
+      /runWithWriteFence\(fence, \(\) =>\s*this\.jobService\.syncConversionByConversionId\(/.test(
+        service,
+      ),
+      // The check: the lease filter, the renewal and the counter, in the session.
+      /lease_key: RECONCILIATION_LEASE_KEY,\s*owner_token: ownerToken,/.test(
+        service,
+      ),
+      /\$set: \{\s*expires_at: new Date\(\s*clock\(\)\.getTime\(\) \+ RECONCILIATION_LEASE_MS,?\s*\),?\s*\},\s*\$inc: \{ fenced_writes: 1 \},\s*\},\s*\{ session \},/.test(
+        service,
+      ),
+      /if \(fenced\.matchedCount !== 1\) throw new WriteFenceLostError\(\);/.test(
+        service,
+      ),
+    ]).toEqual([true, true, true, true, true]);
   });
 
   it('names the write fence on every fenced job, and its cron method runs under one fence', () => {

@@ -46,6 +46,16 @@ export class QuestProvisionalScoreLease {
 
   @Prop({ type: String, required: false, maxlength: 160 })
   last_error_code?: string;
+
+  /**
+   * How many fenced transactions checked this lease (#6358 Part 2 A4, the
+   * quest score re-pull's write fence). The check raises it so that it
+   * always changes the lease, a write a takeover conflicts with; the number
+   * itself decides nothing. Absent until the first check, and only ever
+   * written with SCHEDULER_LOCK_ENABLED=1.
+   */
+  @Prop({ type: Number, required: false, min: 0 })
+  fenced_writes?: number;
 }
 
 export const QuestProvisionalScoreLeaseSchema = SchemaFactory.createForClass(

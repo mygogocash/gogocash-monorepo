@@ -53,7 +53,8 @@ describe('MongoRewardedAdPermitAdapter on the fake store (CI)', () => {
         ),
       ),
     store: async (...rows) => {
-      for (const row of rows) store.permits.insert(row);
+      // As the driver's insertOne: no timestamps (the MongoDB run adds none).
+      for (const row of rows) store.permits.insertRaw(row);
     },
     brokenPort: () => new MongoRewardedAdPermitAdapter(brokenModel() as never),
   }));

@@ -15,7 +15,8 @@ timestamp: 2026-11-14T00:00:00Z
 On 14 Nov 2026 the founder decided that the database moves to Neon Postgres in
 Singapore, in one rehearsed switch behind a data-access layer, with the API
 unchanged. The plan of record is the Plan on #2137. Stage 0 (measure and
-decide) is epic #6338.
+decide) is epic #6338. How a module moves behind that layer, and the files to
+copy: [data-access-pattern](../practice/data-access-pattern.md).
 
 ## State of the Neon project (set up 14 Nov 2026)
 
