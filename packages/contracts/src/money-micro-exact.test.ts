@@ -8,8 +8,9 @@ import { cutMoneyToMicro } from "./money-cut.ts";
  *
  * An amount that prints with six decimals or fewer needs no cut: it counts
  * as itself, at every size. The cut used to multiply such an amount in
- * binary and was one millionth off on some of them from 8,388,608. Every
- * other amount keeps the answer it had: the founder kept today's guard
+ * binary and was one millionth off on some of them from 8,388,608, and
+ * further off once the count passes 2 to the power 53 (about nine billion).
+ * Every other amount keeps the answer it had: the founder kept today's guard
  * ("#6350: A", 15 Nov 2026), so nothing below that size may move.
  */
 
@@ -119,6 +120,30 @@ describe("the 6-decimal cut on exact amounts", () => {
     }
     assert.equal(cutMoneyToMicro(Number.NaN), 0);
     assert.equal(cutMoneyToMicro(Number.POSITIVE_INFINITY), 0);
+  });
+
+  it("never hands back negative zero, also for a tiny negative amount", () => {
+    for (const amount of [-1e-7, -9.995e-7, -1.5e-7, -0.0000004, -0]) {
+      assert.equal(
+        Object.is(cutMoneyToMicro(amount), -0),
+        false,
+        String(amount),
+      );
+      assert.equal(cutMoneyToMicro(amount), 0, String(amount));
+    }
+  });
+
+  it("past the largest safe count the answer is the nearest double to the exact one", () => {
+    // From about nine billion the micro-units pass 2 to the power 53, so no
+    // double holds every count. The digits path gives the double nearest to
+    // the exact count. The product was up to a few units away from it.
+    assert.equal(cutMoneyToMicro(453045164851.892), 453045164851892000);
+    assert.equal(cutMoneyToMicro(18944331426202130), 1.894433142620213e22);
+    assert.equal(cutMoneyToMicro(-18944331426202130), -1.894433142620213e22);
+    assert.equal(
+      cutMoneyToMicro(18014791689747850),
+      Number("18014791689747850000000"),
+    );
   });
 
   it("always hands back a whole number", () => {

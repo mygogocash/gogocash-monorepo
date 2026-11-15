@@ -173,7 +173,9 @@ of the layer counts all three before the switch.
   from 33.6 million that carries dust it loses a satang. Three such amounts
   are in the vector file as listed values, with today's answer and the exact
   one.
-- **At 6 decimals** the cut code agrees with the rule on every exact amount.
+- **At 6 decimals** the cut code agrees with the rule on every exact amount
+  up to about nine billion; above that no double holds every count of
+  millionths, and the cut gives the nearest one.
   Until #6377 it could be one millionth off from 8,388,608 (2 to the power
   23): 8388678.376786 came out as 8388678.376785. The fix reads an amount
   that prints with six decimals or fewer from its digits. A test compares
