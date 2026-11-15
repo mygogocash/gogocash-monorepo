@@ -44,10 +44,48 @@ export type ModuleRow = {
   lockedRemainingPassingSession: number;
   models: ModelRow[];
 };
+/** One scope of remaining calls for the Options block: counts and Parts only. */
+export type OptionRow = {
+  option: string;
+  scope: string;
+  calls: number;
+  passingSession: number;
+  /** Calls of this scope that are in locked files. */
+  lockedCalls: number;
+  /** lockedCalls over calls, one decimal. */
+  lockedPercent: string;
+  /** Parts at the three rates, in the order of RATES. */
+  parts: string[];
+};
+/** A per-unit alternative: units to port, and a range of Parts from the measured band. */
+export type UnitRow = {
+  unit: string;
+  units: number;
+  /** Parts, lowest and highest of the band, without contract suites. */
+  partsWithout: [string, string];
+  /** The same, with contract suites. */
+  partsWith: [string, string];
+  evidence: string;
+};
+/** Remaining calls over remaining models in one folder. */
+export type CallsPerModelRow = {
+  folder: string;
+  calls: number;
+  models: number;
+  /** calls over models, one decimal */
+  ratio: string;
+};
+export type Stage1Options = {
+  rows: OptionRow[];
+  units: UnitRow[];
+  /** The ten folders with the most remaining calls. */
+  callsPerModel: CallsPerModelRow[];
+};
 export type Stage1Modules = {
   definitions: Record<string, string>;
   counts: Record<string, number>;
   modules: ModuleRow[];
+  options: Stage1Options;
 };
 
 /** What the page needs from outside the scan: the locked globs and the lint list. */
@@ -135,6 +173,21 @@ export function buildStage1Modules(
       }
     }
   }
+  const remainingPairs = new Set<string>();
+  const remainingModels = new Set<string>();
+  const perFolder = new Map<string, { calls: number; models: Set<string> }>();
+  for (const site of sites) {
+    if (ADAPTER_FILE.test(site.file)) continue;
+    const f = perFolder.get(site.module) ?? {
+      calls: 0,
+      models: new Set<string>(),
+    };
+    f.calls += 1;
+    f.models.add(site.model);
+    perFolder.set(site.module, f);
+    remainingPairs.add(JSON.stringify([site.module, site.model]));
+    remainingModels.add(site.model);
+  }
   const modules = [...folders.values()]
     .map(({ files, models, row }) => ({
       ...row,
@@ -154,6 +207,20 @@ export function buildStage1Modules(
       'files with a model call': new Set(sites.map((s) => s.file)).size,
     },
     modules,
+    options: buildOptions(
+      modules,
+      remainingPairs.size,
+      remainingModels.size,
+      [...perFolder.entries()]
+        .map(([folder, f]) => ({
+          folder,
+          calls: f.calls,
+          models: f.models.size,
+          ratio: (f.calls / f.models.size).toFixed(1),
+        }))
+        .sort(byCallsThenName((r) => r.folder))
+        .slice(0, 10),
+    ),
   };
 }
 
@@ -273,6 +340,164 @@ function partsFor(calls: number, session: number, plain: number): number {
 const parts = (calls: number, session: number) =>
   RATES.map((r) => partsFor(calls, session, r.plain).toFixed(1));
 
+/**
+ * Lines per unit (one model, which on the measured points is also one port
+ * and one (folder, model) pair), the lowest and highest of the four points of
+ * the first measured section of `docs/migration/stage-1-replan.md`: `countries`,
+ * `app-chrome`, `home-layout` and `admin/search`. The page states the same
+ * values in "Cost tracks models" ("143 to 243, and 335 to 550"); a test
+ * compares the two. The fifth point, `daily-checkin`, sits outside the band
+ * (450 and 892 lines per model) and is not in it. Measured, D.
+ */
+export const PER_UNIT_BAND = {
+  without: [143, 243],
+  with: [335, 550],
+} as const;
+
+/**
+ * The same, with the money module in the band: its 450 and 892 lines per
+ * model without and with contract suites (`daily-checkin`, without its money
+ * tests) are the new high ends. The page states them in the five-point table
+ * of "Reading the two measurements together"; a test compares the two. The
+ * low ends are the same as in `PER_UNIT_BAND`. Measured, D.
+ */
+export const PER_UNIT_BAND_WITH_MONEY = {
+  without: [143, 450],
+  with: [335, 892],
+} as const;
+
+const WEAK_EVIDENCE =
+  'weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate';
+
+const percent = (part: number, whole: number) =>
+  whole === 0 ? '0.0' : ((part / whole) * 100).toFixed(1);
+
+/**
+ * The Options block (#6529 Part 2): the same remaining calls and the same
+ * rates, cut four ways. Counts and derived Parts only, a fixed row order.
+ * `pairs` and `models` are the distinct (folder, model) pairs and model
+ * names that still hold a call outside an adapter file.
+ */
+function buildOptions(
+  modules: ModuleRow[],
+  pairs: number,
+  models: number,
+  callsPerModel: CallsPerModelRow[],
+): Stage1Options {
+  const lockedOf = (m: ModuleRow): Split => ({
+    calls: m.lockedRemainingCalls,
+    session: m.lockedRemainingPassingSession,
+  });
+  const notLockedOf = (m: ModuleRow): Split => ({
+    calls: remainingOf(m).calls - m.lockedRemainingCalls,
+    session: remainingOf(m).session - m.lockedRemainingPassingSession,
+  });
+  /** `in` picks the calls of the scope from a folder; `locked` says how many of them are in locked files. */
+  const row = (
+    option: string,
+    scope: string,
+    rows: ModuleRow[],
+    pick: (m: ModuleRow) => Split,
+    lockedPick: (m: ModuleRow) => Split,
+  ): OptionRow => {
+    const s = sumOf(rows, pick);
+    const lockedCalls = sumOf(rows, lockedPick).calls;
+    return {
+      option,
+      scope,
+      calls: s.calls,
+      passingSession: s.session,
+      lockedCalls,
+      lockedPercent: percent(lockedCalls, s.calls),
+      parts: parts(s.calls, s.session),
+    };
+  };
+  const none = (): Split => ({ calls: 0, session: 0 });
+  const noSession = modules.filter((m) => m.passingSession === 0);
+  const withSession = modules.filter((m) => m.passingSession > 0);
+  const range = (n: number, band: readonly [number, number]) =>
+    band.map((lines) => ((n * lines) / LINES_PER_PART).toFixed(1)) as [
+      string,
+      string,
+    ];
+  const unit = (
+    name: string,
+    units: number,
+    band: {
+      without: readonly [number, number];
+      with: readonly [number, number];
+    },
+  ): UnitRow => ({
+    unit: name,
+    units,
+    partsWithout: range(units, band.without),
+    partsWith: range(units, band.with),
+    evidence: WEAK_EVIDENCE,
+  });
+  return {
+    rows: [
+      row(
+        'a. All remaining calls',
+        'Every call not yet in an adapter file',
+        modules,
+        remainingOf,
+        lockedOf,
+      ),
+      row(
+        'b1. Remaining, not in locked files',
+        'Calls in files that no founderLocked glob matches',
+        modules,
+        notLockedOf,
+        none,
+      ),
+      row(
+        'b2. Remaining, in locked files',
+        'Calls in files that a founderLocked glob matches',
+        modules,
+        lockedOf,
+        lockedOf,
+      ),
+      row(
+        'c1. Remaining, in folders with no session call',
+        'Folders whose calls (moved ones too) pass no session',
+        noSession,
+        remainingOf,
+        lockedOf,
+      ),
+      row(
+        'c2. Remaining, in folders with a session call',
+        'Folders with at least one call that passes a session',
+        withSession,
+        remainingOf,
+        lockedOf,
+      ),
+    ],
+    units: [
+      unit(
+        'd1. One port per (folder, model) pair still to move, four plain modules',
+        pairs,
+        PER_UNIT_BAND,
+      ),
+      unit(
+        'd2. One port per model name across the API, four plain modules',
+        models,
+        PER_UNIT_BAND,
+      ),
+      unit(
+        'd3. One port per (folder, model) pair, money module in the band',
+        pairs,
+        PER_UNIT_BAND_WITH_MONEY,
+      ),
+      unit(
+        'd4. One port per model name across the API, money module in the band',
+        models,
+        PER_UNIT_BAND_WITH_MONEY,
+      ),
+    ],
+    callsPerModel,
+  };
+}
+
 type Split = { calls: number; session: number };
 const sumOf = (rows: ModuleRow[], pick: (m: ModuleRow) => Split): Split =>
   rows.reduce(
@@ -336,6 +561,82 @@ function stage1TotalsLine(table: Stage1Modules, inputs: Stage1Inputs): string {
   const t = totalRows(table, inputs);
   const [a, b, c] = parts(t.remaining.calls, t.remaining.session);
   return `Totals: ${t.all.calls} model calls in ${table.modules.length} folders, ${t.moved.calls} moved (in adapter files), ${t.remaining.calls} remaining, ${t.remaining.session} of them passing a session, ${t.locked.calls} remaining in locked files, ${t.onList.calls} remaining in folders on the lint list; Parts of ${LINES_PER_PART} lines on the remaining calls at the three rates: ${a}, ${b}, ${c}.`;
+}
+
+/** The "Options" section of the generated page: counts and derived Parts, in a fixed order. */
+function renderOptions(options: Stage1Options): string[] {
+  const cell = (text: string) => text.replace(/\|/g, '\\|');
+  const grid = (head: string[], rows: string[][]) => [
+    `| ${head.join(' | ')} |`,
+    `| ${head.map(() => '---').join(' | ')} |`,
+    ...rows.map((row) => `| ${row.join(' | ')} |`),
+  ];
+  const rateHead = RATES.map((r) => r.lines.toFixed(1));
+  return [
+    '## Options',
+    '',
+    'The same remaining calls and the same three rates as above, cut the ways the options of [stage-1-replan.md](stage-1-replan.md) cut them. Counts and derived Parts only: this section is regenerated with the rest and the hand-written page copies none of it. Parts are derived by the formula above (measured rates, 400 lines to a Part assumed).',
+    '',
+    '- **Scope.** "In locked files" is decided per file, as in the totals. "Folders with no session call" is decided by the folder: none of its calls, moved ones included, passes a session. The two halves of each cut add up to row a.',
+    '- **Locked share.** Calls of the row in locked files, over calls of the row, in percent.',
+    '',
+    ...grid(
+      [
+        'Option',
+        'Scope',
+        'Calls',
+        'Passing a session',
+        'In locked files',
+        'Locked share (percent)',
+        ...rateHead.map((r) => `Parts at ${r}`),
+      ],
+      options.rows.map((r) => [
+        cell(r.option),
+        cell(r.scope),
+        String(r.calls),
+        String(r.passingSession),
+        String(r.lockedCalls),
+        r.lockedPercent,
+        ...r.parts,
+      ]),
+    ),
+    '',
+    'Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.',
+    '',
+    `- **Rows d1 and d2** use the lowest and highest of the four plain modules measured (${PER_UNIT_BAND.without[0]} to ${PER_UNIT_BAND.without[1]} lines per model without contract suites, ${PER_UNIT_BAND.with[0]} to ${PER_UNIT_BAND.with[1]} with them). That band excludes the one money module measured, \`daily-checkin\`, which cost ${PER_UNIT_BAND_WITH_MONEY.without[1]} and ${PER_UNIT_BAND_WITH_MONEY.with[1]} lines per model without its money tests, well above the top of the band.`,
+    `- **Rows d3 and d4** put that money module in the band (${PER_UNIT_BAND_WITH_MONEY.without[0]} to ${PER_UNIT_BAND_WITH_MONEY.without[1]}, and ${PER_UNIT_BAND_WITH_MONEY.with[0]} to ${PER_UNIT_BAND_WITH_MONEY.with[1]}).`,
+    '- **The large folders are outside the band.** The four plain modules have 2 to 8 calls per model. The table below shows the calls per model of the largest folders; a figure above 8 means more calls per model than any of the four points. A port with more methods costs more, so for those folders the per-model reading is likely low.',
+    '- **A port per model across the whole API was never built.** Rows d2 and d4 assume it can be, and that it costs what a port inside one module costs. Neither is known.',
+    '- **So the lowest figures in these rows are not a credible size for the layer.** They are shown so that the saving of option 4 can be read, not as an estimate.',
+    `- ${WEAK_EVIDENCE}.`,
+    '',
+    ...grid(
+      [
+        'Unit',
+        'Units still to move',
+        'Parts without contract suites (low to high)',
+        'Parts with contract suites (low to high)',
+      ],
+      options.units.map((u) => [
+        cell(u.unit),
+        String(u.units),
+        `${u.partsWithout[0]} to ${u.partsWithout[1]}`,
+        `${u.partsWith[0]} to ${u.partsWith[1]}`,
+      ]),
+    ),
+    '',
+    'Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):',
+    '',
+    ...grid(
+      ['Folder', 'Remaining calls', 'Remaining models', 'Calls per model'],
+      options.callsPerModel.map((r) => [
+        cell(r.folder),
+        String(r.calls),
+        String(r.models),
+        r.ratio,
+      ]),
+    ),
+  ];
 }
 
 export function renderStage1ModulesMarkdown(
@@ -417,6 +718,8 @@ export function renderStage1ModulesMarkdown(
     stage1TotalsLine(table, inputs),
     '',
     `Also: ${table.counts['distinct models']} distinct model names in ${table.counts['files with a model call']} files.`,
+    '',
+    ...renderOptions(table.options),
     '',
     '## By module folder',
     '',

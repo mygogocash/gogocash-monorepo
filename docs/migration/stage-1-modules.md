@@ -41,6 +41,52 @@ Totals: 2695 model calls in 100 folders, 29 moved (in adapter files), 2666 remai
 
 Also: 211 distinct model names in 294 files.
 
+## Options
+
+The same remaining calls and the same three rates as above, cut the ways the options of [stage-1-replan.md](stage-1-replan.md) cut them. Counts and derived Parts only: this section is regenerated with the rest and the hand-written page copies none of it. Parts are derived by the formula above (measured rates, 400 lines to a Part assumed).
+
+- **Scope.** "In locked files" is decided per file, as in the totals. "Folders with no session call" is decided by the folder: none of its calls, moved ones included, passes a session. The two halves of each cut add up to row a.
+- **Locked share.** Calls of the row in locked files, over calls of the row, in percent.
+
+| Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a. All remaining calls | Every call not yet in an adapter file | 2666 | 464 | 718 | 26.9 | 446.4 | 460.1 | 992.5 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1948 | 311 | 0 | 0.0 | 323.3 | 333.2 | 718.8 |
+| b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 153 | 718 | 100.0 | 123.1 | 126.9 | 273.7 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 806 | 0 | 13 | 1.6 | 120.6 | 124.3 | 268.2 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1860 | 464 | 705 | 37.9 | 325.8 | 335.8 | 724.3 |
+
+Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
+
+- **Rows d1 and d2** use the lowest and highest of the four plain modules measured (143 to 243 lines per model without contract suites, 335 to 550 with them). That band excludes the one money module measured, `daily-checkin`, which cost 450 and 892 lines per model without its money tests, well above the top of the band.
+- **Rows d3 and d4** put that money module in the band (143 to 450, and 335 to 892).
+- **The large folders are outside the band.** The four plain modules have 2 to 8 calls per model. The table below shows the calls per model of the largest folders; a figure above 8 means more calls per model than any of the four points. A port with more methods costs more, so for those folders the per-model reading is likely low.
+- **A port per model across the whole API was never built.** Rows d2 and d4 assume it can be, and that it costs what a port inside one module costs. Neither is known.
+- **So the lowest figures in these rows are not a credible size for the layer.** They are shown so that the saving of option 4 can be read, not as an estimate.
+- weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate.
+
+| Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
+| --- | --- | --- | --- |
+| d1. One port per (folder, model) pair still to move, four plain modules | 509 | 182.0 to 309.2 | 426.3 to 699.9 |
+| d2. One port per model name across the API, four plain modules | 205 | 73.3 to 124.5 | 171.7 to 281.9 |
+| d3. One port per (folder, model) pair, money module in the band | 509 | 182.0 to 572.6 | 426.3 to 1135.1 |
+| d4. One port per model name across the API, money module in the band | 205 | 73.3 to 230.6 | 171.7 to 457.1 |
+
+Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
+
+| Folder | Remaining calls | Remaining models | Calls per model |
+| --- | --- | --- | --- |
+| withdraw | 199 | 20 | 9.9 |
+| point | 186 | 16 | 11.6 |
+| admin | 149 | 23 | 6.5 |
+| policy | 128 | 10 | 12.8 |
+| involve | 126 | 14 | 9.0 |
+| user | 123 | 25 | 4.9 |
+| quest-task-engine | 107 | 18 | 5.9 |
+| offer | 106 | 25 | 4.2 |
+| support-inbox | 106 | 9 | 11.8 |
+| brand | 100 | 11 | 9.1 |
+
 ## By module folder
 
 | Folder | Calls | Moved | Remaining | Remaining passing a session | Models | Files | Locked | Behind the layer | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 | Ticket |
