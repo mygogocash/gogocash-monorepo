@@ -33,25 +33,30 @@ import {
  *   on its write is not made: the read-audit row goes to the structured log,
  *   and the rate limiter does not count reads. The diversion lands in its own
  *   branch of #6406; this table is what it must cover.
- * - `writes through the FX store (#6406, undecided)`: stays open for now. The
- *   handler reads a balance or an amount in another currency, and the exchange
- *   rate read can save an `fx_rate_snapshot` row, record the health of the rate
- *   sources and raise an ops alert, through hooks registered at start-up. The
- *   founder has not decided what the freeze does with these.
+ * - `saves the exchange-rate cache (#6406)`: stays open, and nothing is
+ *   done to it. The handler reads a balance or an amount in another currency,
+ *   and the exchange rate read can save an `fx_rate_snapshot` row, record the
+ *   health of the rate sources and raise an ops alert, through hooks registered
+ *   at start-up. The save is fire and forget and a failed save is swallowed
+ *   (`fx_rate_snapshot_save_failed` is logged), so the read answers from memory
+ *   whether or not the database accepts writes. A row saved after the final
+ *   copy is a cache row and is not needed on the new database. Recorded on
+ *   #6406 (15 Nov 2026); not verified by a run against a database that refuses
+ *   writes.
  * - `allowed, because <reason>`: nothing is done to it.
  */
 type GetWriterClass =
   | 'refused'
   | 'held elsewhere (#6428)'
   | 'diverted while frozen (#6406 3A)'
-  | 'writes through the FX store (#6406, undecided)'
+  | 'saves the exchange-rate cache (#6406)'
   | `allowed, because ${string}`;
 
 const REFUSED: GetWriterClass = 'refused';
 const HELD: GetWriterClass = 'held elsewhere (#6428)';
 const DIVERTED: GetWriterClass = 'diverted while frozen (#6406 3A)';
 const FX_STORE: GetWriterClass =
-  'writes through the FX store (#6406, undecided)';
+  'saves the exchange-rate cache (#6406)';
 
 /**
  * GET handlers whose only writes are the FX seam, and for admin routes the
@@ -319,7 +324,7 @@ describe('GET handlers that can write', () => {
       READ_AUDIT_ROUTES.length,
     );
     expect(READ_AUDIT_ROUTES.length).toBe(42);
-    expect(count('writes through the FX store (#6406, undecided)')).toBe(5);
+    expect(count('saves the exchange-rate cache (#6406)')).toBe(5);
     expect(
       Object.values(CLASSIFICATION).filter((c) => c.startsWith('allowed'))
         .length,
@@ -356,7 +361,7 @@ describe('GET handlers that can write', () => {
             ![
               'refused',
               'held elsewhere (#6428)',
-              'writes through the FX store (#6406, undecided)',
+              'saves the exchange-rate cache (#6406)',
             ].includes(CLASSIFICATION[key]),
         );
       expect(wrong).toEqual([]);
