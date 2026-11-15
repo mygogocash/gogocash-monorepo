@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/app-chrome",
+    "body": {
+      "market": "TH"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "250",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fa-l08rOtrVpumOvNl4RZuOLWT/K3o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Name at least one of bottom_nav_4, features, feature_badges, or mobile_density. An empty edit would record an audit row for a change that did not happen.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/app-chrome"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/ads/rewarded/permit",
+    "body": {
+      "placementId": "banner"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-UiX51eIrrRIVnCyc5JIEUFWuWpY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "placementId must be one of the following values: daily_bonus, double_reward, daily_checkin_boost",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/ads/rewarded/permit"
+    }
+  }
+}

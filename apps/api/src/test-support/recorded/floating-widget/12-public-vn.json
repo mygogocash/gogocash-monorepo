@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/floating-widget?country=vn"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "232",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e8-tWTTwHXaS3P/G64nLAYVqoKEm+Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "widget": {
+        "id": "fw-vn",
+        "label": "Switched off",
+        "imageUrl": "https://media.gogocash.co/floating-widget/off.webp",
+        "animatedImageUrl": null,
+        "motion": "none",
+        "link": {
+          "kind": "app",
+          "destination": "quest"
+        },
+        "endsAt": "2026-12-01T00:00:00.000Z"
+      }
+    }
+  }
+}

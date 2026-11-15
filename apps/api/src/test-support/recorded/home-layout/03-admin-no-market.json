@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/home-layout"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-VBDRyJIi3ejAFYpZ1PyKvNUekwM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Name a market. An unscoped read would hide which country this layout belongs to.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/home-layout"
+    }
+  }
+}

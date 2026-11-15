@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/countries-with-regions"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "409",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"199-v7bvyjbfaahiWVd8OZJvwBg95SI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "regions": [
+        {
+          "slug": "sea",
+          "label": "Southeast Asia",
+          "countries": [
+            {
+              "iso2": "TH",
+              "name": "Thailand"
+            },
+            {
+              "iso2": "VN",
+              "name": "Vietnam"
+            },
+            {
+              "iso2": "PH",
+              "name": "Philippines"
+            },
+            {
+              "iso2": "LA",
+              "name": "Laos"
+            },
+            {
+              "iso2": "BN",
+              "name": "Brunei"
+            }
+          ]
+        },
+        {
+          "slug": "other",
+          "label": "Other countries",
+          "countries": [
+            {
+              "iso2": "ID",
+              "name": "Indonesia"
+            },
+            {
+              "iso2": "MY",
+              "name": "Malaysia"
+            },
+            {
+              "iso2": "MM",
+              "name": "Myanmar"
+            },
+            {
+              "iso2": "SG",
+              "name": "Singapore"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,123 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/countries"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1043",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"413-M2xbRAEyydpUqFfcXYAM7kMikKo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "countries": [
+        {
+          "iso2": "ID",
+          "name": "Indonesia",
+          "timezone": "Asia/Jakarta",
+          "locale_ids": [
+            "en",
+            "id"
+          ],
+          "payout_rails": [
+            "crypto"
+          ],
+          "fee_lane": "USD"
+        },
+        {
+          "iso2": "LA",
+          "name": "Laos",
+          "timezone": "Asia/Vientiane",
+          "locale_ids": [
+            "en",
+            "lo"
+          ],
+          "payout_rails": [
+            "crypto"
+          ],
+          "fee_lane": "USD"
+        },
+        {
+          "iso2": "MM",
+          "name": "Myanmar",
+          "timezone": "Asia/Yangon",
+          "locale_ids": [
+            "en"
+          ],
+          "payout_rails": [
+            "crypto"
+          ],
+          "fee_lane": "USD"
+        },
+        {
+          "iso2": "MY",
+          "name": "Malaysia",
+          "timezone": "Asia/Kuala_Lumpur",
+          "locale_ids": [
+            "en",
+            "ms"
+          ],
+          "payout_rails": [
+            "crypto"
+          ],
+          "fee_lane": "USD"
+        },
+        {
+          "iso2": "PH",
+          "name": "Philippines",
+          "timezone": "Asia/Manila",
+          "locale_ids": [
+            "en",
+            "fil"
+          ],
+          "payout_rails": [
+            "crypto"
+          ],
+          "fee_lane": "USD"
+        },
+        {
+          "iso2": "SG",
+          "name": "Singapore",
+          "timezone": "Asia/Singapore",
+          "locale_ids": [
+            "en"
+          ],
+          "payout_rails": [
+            "crypto"
+          ],
+          "fee_lane": "USD"
+        },
+        {
+          "iso2": "TH",
+          "name": "Thailand",
+          "timezone": "Asia/Bangkok",
+          "locale_ids": [
+            "en",
+            "th"
+          ],
+          "payout_rails": [
+            "bank",
+            "promptpay",
+            "crypto"
+          ],
+          "fee_lane": "THB"
+        },
+        {
+          "iso2": "VN",
+          "name": "Vietnam",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "locale_ids": [
+            "en",
+            "vi"
+          ],
+          "payout_rails": [
+            "crypto"
+          ],
+          "fee_lane": "USD"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/app-open-popups?country=VN",
+    "headers": {
+      "user-agent": "GoGoCash/50 CFNetwork/1568 Darwin/25.0.0"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "13",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d-A3gwadtodHRJEM1akmNvIlKcYyg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "popups": []
+    }
+  }
+}

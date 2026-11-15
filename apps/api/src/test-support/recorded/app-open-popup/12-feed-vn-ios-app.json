@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/app-open-popups?country=vn",
+    "headers": {
+      "user-agent": "GoGoCash/50 CFNetwork/1568 Darwin/25.0.0"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "341",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"155-yOaEZHHF1MHQbmW/jASMufgrEAg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "popups": [
+        {
+          "id": "pop-vn-ios",
+          "order": 1,
+          "imageDesktop": "https://cdn.gogocash.co/app-open-popups/vn-desktop.webp",
+          "imageMobile": "https://cdn.gogocash.co/app-open-popups/vn-mobile.webp",
+          "link": "https://app.gogocash.co/shop",
+          "duration": "3",
+          "startDate": "2026-11-15",
+          "endForever": false,
+          "endDate": "2026-11-15",
+          "enabled": true,
+          "platforms": [
+            "ios"
+          ]
+        }
+      ]
+    }
+  }
+}

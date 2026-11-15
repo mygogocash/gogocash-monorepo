@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/home-layout",
+    "body": {
+      "market": "TH",
+      "modules": [
+        {
+          "id": "hero_banners",
+          "state": "live"
+        },
+        {
+          "id": "categories",
+          "state": "hidden"
+        },
+        {
+          "id": "top_brands",
+          "state": "live"
+        },
+        {
+          "id": "landing_rails",
+          "state": "live"
+        },
+        {
+          "id": "top_brands",
+          "state": "hidden"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "203",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cb-0AP4cuiv+NL6oEh7qOEeeSMrqmc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Home layout must name every catalog module once. Admin can hide a module, not delete it from the catalog.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/home-layout"
+    }
+  }
+}

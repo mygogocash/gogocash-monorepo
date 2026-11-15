@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/ads/rewarded/permit",
+    "body": {
+      "placementId": "daily_bonus"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-kDhwAf6jzzAapVWCdFeAY+AAQ2I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Daily rewarded-ad cap reached.",
+      "code": "REWARDED_ADS_DAILY_CAP",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/ads/rewarded/permit"
+    }
+  }
+}

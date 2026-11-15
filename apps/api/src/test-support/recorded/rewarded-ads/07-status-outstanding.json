@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/ads/rewarded/status"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "183",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b7-IFnpRSHhNvFnoOL5N/XjqbBswew\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "remainingToday": 0,
+      "lastGrantAt": "2026-11-15T03:30:00.000Z",
+      "dailyCap": 2,
+      "pointsPerAd": 3,
+      "earnedPoints": 7,
+      "double": {
+        "maxPoints": 50,
+        "offers": [
+          {
+            "source": "daily_checkin",
+            "points": 10
+          }
+        ]
+      }
+    }
+  }
+}

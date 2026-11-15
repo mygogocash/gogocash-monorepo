@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/app-chrome",
+    "body": {
+      "market": "TH",
+      "bottom_nav_4": "wallet"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-HQ+lsl5LGjk0IiXwBgx2CakwEkw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "bottom_nav_4 must be one of the following values: quest, favorites, hidden",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/app-chrome"
+    }
+  }
+}

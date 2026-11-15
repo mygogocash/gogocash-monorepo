@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/floating-widget/VN",
+    "body": {
+      "widgets": [
+        {
+          "widgetId": "fw-vn",
+          "enabled": true,
+          "priority": 99,
+          "label": "Switched off",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/off.webp",
+          "imageAnimatedUrl": null,
+          "motion": "none",
+          "link": {
+            "kind": "app",
+            "destination": "quest"
+          },
+          "startsAt": "2026-11-01T00:00:00Z",
+          "endsAt": "2026-12-01T00:00:00Z"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "328",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"148-Ob9iv5KQ977TTzI04kRjwXKXBds\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "market": "VN",
+      "widgets": [
+        {
+          "widgetId": "fw-vn",
+          "enabled": true,
+          "priority": 99,
+          "label": "Switched off",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/off.webp",
+          "imageAnimatedUrl": null,
+          "motion": "none",
+          "link": {
+            "kind": "app",
+            "destination": "quest"
+          },
+          "startsAt": "2026-11-01T00:00:00.000Z",
+          "endsAt": "2026-12-01T00:00:00.000Z"
+        }
+      ]
+    }
+  }
+}

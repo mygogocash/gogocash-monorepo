@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/ads/rewarded/permit",
+    "body": {
+      "placementId": "daily_checkin_boost"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "127",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7f-CC2EE4MFsK3L8f0bVWMVLRbBij0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "permitId": "00000000-0000-4000-8000-000000000002",
+      "remainingToday": 0,
+      "expiresAt": "2026-11-15T05:15:00.000Z",
+      "rewardPoints": 10
+    }
+  }
+}

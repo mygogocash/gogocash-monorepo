@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/floating-widget?country=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "293",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"125-xlWdaVWzRBObfY1IM0AVYsVMTdc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "widget": {
+        "id": "fw-quest",
+        "label": "Daily quest",
+        "imageUrl": "https://media.gogocash.co/floating-widget/quest.webp",
+        "animatedImageUrl": "https://media.gogocash.co/floating-widget-animated/quest.gif",
+        "motion": "bob",
+        "link": {
+          "kind": "app",
+          "destination": "quest"
+        },
+        "endsAt": "2026-11-15T17:00:00.000Z"
+      }
+    }
+  }
+}

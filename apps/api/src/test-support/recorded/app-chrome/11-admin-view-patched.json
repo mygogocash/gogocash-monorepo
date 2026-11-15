@@ -1,0 +1,375 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/app-chrome"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "5729",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1661-wGoZTRSNRu1CVnrPE6m1477I7No\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "chrome": {
+        "ID": {
+          "bottom_nav_4": "quest",
+          "features": {
+            "golink": "live",
+            "quest": "live",
+            "gogopass": "live",
+            "gototrack": "live",
+            "referral": "live",
+            "credit_score": "live",
+            "missing_order": "live",
+            "spend": "hidden",
+            "compare": "hidden",
+            "onboarding": "hidden",
+            "chat": "hidden",
+            "support_chat": "hidden"
+          },
+          "feature_badges": {
+            "golink": "none",
+            "quest": "none",
+            "gogopass": "none",
+            "gototrack": "none",
+            "referral": "none",
+            "credit_score": "none",
+            "missing_order": "none",
+            "spend": "none",
+            "compare": "none",
+            "onboarding": "none",
+            "chat": "none",
+            "support_chat": "none"
+          },
+          "desktop": {
+            "quest_pill": true
+          },
+          "profile_quest_history": true,
+          "mobile": {
+            "density": 5
+          }
+        },
+        "LA": {
+          "bottom_nav_4": "quest",
+          "features": {
+            "golink": "live",
+            "quest": "live",
+            "gogopass": "live",
+            "gototrack": "live",
+            "referral": "live",
+            "credit_score": "live",
+            "missing_order": "live",
+            "spend": "hidden",
+            "compare": "hidden",
+            "onboarding": "hidden",
+            "chat": "hidden",
+            "support_chat": "hidden"
+          },
+          "feature_badges": {
+            "golink": "none",
+            "quest": "none",
+            "gogopass": "none",
+            "gototrack": "none",
+            "referral": "none",
+            "credit_score": "none",
+            "missing_order": "none",
+            "spend": "none",
+            "compare": "none",
+            "onboarding": "none",
+            "chat": "none",
+            "support_chat": "none"
+          },
+          "desktop": {
+            "quest_pill": true
+          },
+          "profile_quest_history": true,
+          "mobile": {
+            "density": 5
+          }
+        },
+        "MM": {
+          "bottom_nav_4": "quest",
+          "features": {
+            "golink": "live",
+            "quest": "live",
+            "gogopass": "live",
+            "gototrack": "live",
+            "referral": "live",
+            "credit_score": "live",
+            "missing_order": "live",
+            "spend": "hidden",
+            "compare": "hidden",
+            "onboarding": "hidden",
+            "chat": "hidden",
+            "support_chat": "hidden"
+          },
+          "feature_badges": {
+            "golink": "none",
+            "quest": "none",
+            "gogopass": "none",
+            "gototrack": "none",
+            "referral": "none",
+            "credit_score": "none",
+            "missing_order": "none",
+            "spend": "none",
+            "compare": "none",
+            "onboarding": "none",
+            "chat": "none",
+            "support_chat": "none"
+          },
+          "desktop": {
+            "quest_pill": true
+          },
+          "profile_quest_history": true,
+          "mobile": {
+            "density": 5
+          }
+        },
+        "MY": {
+          "bottom_nav_4": "quest",
+          "features": {
+            "golink": "live",
+            "quest": "live",
+            "gogopass": "live",
+            "gototrack": "live",
+            "referral": "live",
+            "credit_score": "live",
+            "missing_order": "live",
+            "spend": "hidden",
+            "compare": "hidden",
+            "onboarding": "hidden",
+            "chat": "hidden",
+            "support_chat": "hidden"
+          },
+          "feature_badges": {
+            "golink": "none",
+            "quest": "none",
+            "gogopass": "none",
+            "gototrack": "none",
+            "referral": "none",
+            "credit_score": "none",
+            "missing_order": "none",
+            "spend": "none",
+            "compare": "none",
+            "onboarding": "none",
+            "chat": "none",
+            "support_chat": "none"
+          },
+          "desktop": {
+            "quest_pill": true
+          },
+          "profile_quest_history": true,
+          "mobile": {
+            "density": 5
+          }
+        },
+        "PH": {
+          "bottom_nav_4": "favorites",
+          "features": {
+            "golink": "live",
+            "quest": "live",
+            "gogopass": "live",
+            "gototrack": "live",
+            "referral": "live",
+            "credit_score": "live",
+            "missing_order": "live",
+            "spend": "hidden",
+            "compare": "hidden",
+            "onboarding": "hidden",
+            "chat": "hidden",
+            "support_chat": "hidden"
+          },
+          "feature_badges": {
+            "golink": "none",
+            "quest": "none",
+            "gogopass": "none",
+            "gototrack": "none",
+            "referral": "none",
+            "credit_score": "none",
+            "missing_order": "none",
+            "spend": "none",
+            "compare": "none",
+            "onboarding": "none",
+            "chat": "none",
+            "support_chat": "none"
+          },
+          "desktop": {
+            "quest_pill": true
+          },
+          "profile_quest_history": true,
+          "mobile": {
+            "density": 5
+          }
+        },
+        "SG": {
+          "bottom_nav_4": "quest",
+          "features": {
+            "golink": "live",
+            "quest": "live",
+            "gogopass": "live",
+            "gototrack": "live",
+            "referral": "live",
+            "credit_score": "live",
+            "missing_order": "live",
+            "spend": "hidden",
+            "compare": "hidden",
+            "onboarding": "hidden",
+            "chat": "hidden",
+            "support_chat": "hidden"
+          },
+          "feature_badges": {
+            "golink": "none",
+            "quest": "none",
+            "gogopass": "none",
+            "gototrack": "none",
+            "referral": "none",
+            "credit_score": "none",
+            "missing_order": "none",
+            "spend": "none",
+            "compare": "none",
+            "onboarding": "none",
+            "chat": "none",
+            "support_chat": "none"
+          },
+          "desktop": {
+            "quest_pill": true
+          },
+          "profile_quest_history": true,
+          "mobile": {
+            "density": 5
+          }
+        },
+        "TH": {
+          "bottom_nav_4": "favorites",
+          "features": {
+            "golink": "coming_soon",
+            "quest": "hidden",
+            "gogopass": "live",
+            "gototrack": "live",
+            "referral": "live",
+            "credit_score": "live",
+            "missing_order": "live",
+            "spend": "live",
+            "compare": "hidden",
+            "onboarding": "hidden",
+            "chat": "hidden",
+            "support_chat": "hidden"
+          },
+          "feature_badges": {
+            "golink": "none",
+            "quest": "none",
+            "gogopass": "none",
+            "gototrack": "none",
+            "referral": "none",
+            "credit_score": "none",
+            "missing_order": "none",
+            "spend": "beta",
+            "compare": "none",
+            "onboarding": "none",
+            "chat": "none",
+            "support_chat": "none"
+          },
+          "desktop": {
+            "quest_pill": false
+          },
+          "profile_quest_history": false,
+          "mobile": {
+            "density": 5
+          }
+        },
+        "VN": {
+          "bottom_nav_4": "favorites",
+          "features": {
+            "golink": "live",
+            "quest": "live",
+            "gogopass": "live",
+            "gototrack": "live",
+            "referral": "live",
+            "credit_score": "live",
+            "missing_order": "live",
+            "spend": "hidden",
+            "compare": "hidden",
+            "onboarding": "hidden",
+            "chat": "hidden",
+            "support_chat": "hidden"
+          },
+          "feature_badges": {
+            "golink": "none",
+            "quest": "none",
+            "gogopass": "none",
+            "gototrack": "none",
+            "referral": "none",
+            "credit_score": "none",
+            "missing_order": "none",
+            "spend": "none",
+            "compare": "none",
+            "onboarding": "none",
+            "chat": "none",
+            "support_chat": "none"
+          },
+          "desktop": {
+            "quest_pill": true
+          },
+          "profile_quest_history": true,
+          "mobile": {
+            "density": 5
+          }
+        }
+      },
+      "recorded": [
+        {
+          "market": "VN",
+          "slot": "bottom_nav_4",
+          "destination": "favorites",
+          "updated_at": "2026-11-15T05:00:00.000Z",
+          "updated_by": "seed:app-chrome"
+        },
+        {
+          "market": "PH",
+          "slot": "bottom_nav_4",
+          "destination": "favorites",
+          "updated_at": "2026-11-15T05:00:00.000Z",
+          "updated_by": "seed:app-chrome"
+        },
+        {
+          "market": "TH",
+          "slot": "bottom_nav_4",
+          "destination": "favorites",
+          "updated_at": "2026-11-15T05:00:00.000Z",
+          "updated_by": "recorder-admin"
+        },
+        {
+          "market": "TH",
+          "slot": "feature.golink",
+          "destination": "coming_soon",
+          "updated_at": "2026-11-15T05:00:00.000Z",
+          "updated_by": "recorder-admin"
+        },
+        {
+          "market": "TH",
+          "slot": "feature.quest",
+          "destination": "hidden",
+          "updated_at": "2026-11-15T05:00:00.000Z",
+          "updated_by": "recorder-admin"
+        },
+        {
+          "market": "TH",
+          "slot": "feature.spend",
+          "destination": "live",
+          "badge": "beta",
+          "updated_at": "2026-11-15T05:00:00.000Z",
+          "updated_by": "recorder-admin"
+        },
+        {
+          "market": "TH",
+          "slot": "mobile.density",
+          "destination": "5",
+          "updated_at": "2026-11-15T05:00:00.000Z",
+          "updated_by": "recorder-admin"
+        }
+      ]
+    }
+  }
+}

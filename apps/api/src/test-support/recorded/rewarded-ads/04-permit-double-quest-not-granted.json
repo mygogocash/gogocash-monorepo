@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/ads/rewarded/permit",
+    "body": {
+      "placementId": "double_reward",
+      "grant": {
+        "source": "quest_task",
+        "questId": "6550bb000000000000000001",
+        "taskKey": "task-1"
+      }
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-oUOIASDYF3n7di6wNwoPKIyOAX0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This reward cannot be doubled.",
+      "code": "REWARDED_ADS_DOUBLE_UNAVAILABLE",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/ads/rewarded/permit"
+    }
+  }
+}

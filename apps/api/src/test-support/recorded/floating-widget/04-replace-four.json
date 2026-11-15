@@ -1,0 +1,84 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/floating-widget/TH",
+    "body": {
+      "widgets": [
+        {
+          "widgetId": "fw-quest",
+          "enabled": true,
+          "priority": 10,
+          "label": "Daily quest",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/quest.webp",
+          "imageAnimatedUrl": "https://media.gogocash.co/floating-widget-animated/quest.gif",
+          "motion": "bob",
+          "link": {
+            "kind": "app",
+            "destination": "quest"
+          },
+          "startsAt": "2026-11-15T00:00:00+07:00",
+          "endsAt": "2026-11-16T00:00:00+07:00"
+        },
+        {
+          "enabled": true,
+          "priority": 90,
+          "label": "Next week",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/later.png",
+          "imageAnimatedUrl": "",
+          "motion": "pulse",
+          "link": {
+            "kind": "external",
+            "url": "https://gogocash.co/promo"
+          },
+          "startsAt": "2026-11-22T00:00:00Z",
+          "endsAt": "2026-11-29T00:00:00Z"
+        },
+        {
+          "widgetId": "fw-off",
+          "enabled": false,
+          "priority": 99,
+          "label": "Switched off",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/off.webp",
+          "imageAnimatedUrl": null,
+          "motion": "none",
+          "link": {
+            "kind": "app",
+            "destination": "quest"
+          },
+          "startsAt": "2026-11-01T00:00:00Z",
+          "endsAt": "2026-12-01T00:00:00Z"
+        },
+        {
+          "widgetId": "fw-off",
+          "enabled": false,
+          "priority": 99,
+          "label": "Switched off",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/off.webp",
+          "imageAnimatedUrl": null,
+          "motion": "none",
+          "link": {
+            "kind": "app",
+            "destination": "quest"
+          },
+          "startsAt": "2026-11-01T00:00:00Z",
+          "endsAt": "2026-12-01T00:00:00Z"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-4+hmIcSYg8/RNglL7QHUnQwJonU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "widgets must contain at most 3 entries",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/floating-widget/TH"
+    }
+  }
+}

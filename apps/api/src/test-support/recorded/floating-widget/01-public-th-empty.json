@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/floating-widget?country=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "15",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f-g2OZNUe0dZ+x4iTRyFbf4clTbmA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "widget": null
+    }
+  }
+}

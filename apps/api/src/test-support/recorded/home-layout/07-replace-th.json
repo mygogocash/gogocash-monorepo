@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/home-layout",
+    "body": {
+      "market": "TH",
+      "modules": [
+        {
+          "id": "quest_promo",
+          "state": "live"
+        },
+        {
+          "id": "hero_banners",
+          "state": "live"
+        },
+        {
+          "id": "categories",
+          "state": "hidden"
+        },
+        {
+          "id": "top_brands",
+          "state": "live"
+        },
+        {
+          "id": "landing_rails",
+          "state": "live"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "300",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12c-JtrU1sD7t8gJUD6b5ov5OpGEFLo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "market": "TH",
+      "modules": [
+        {
+          "id": "quest_promo",
+          "state": "live"
+        },
+        {
+          "id": "hero_banners",
+          "state": "live"
+        },
+        {
+          "id": "categories",
+          "state": "hidden"
+        },
+        {
+          "id": "top_brands",
+          "state": "live"
+        },
+        {
+          "id": "landing_rails",
+          "state": "live"
+        }
+      ],
+      "source": "recorded",
+      "updated_at": "2026-11-15T05:00:00.000Z",
+      "updated_by": "recorder-admin"
+    }
+  }
+}

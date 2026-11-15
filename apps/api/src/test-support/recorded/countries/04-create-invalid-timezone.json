@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/countries",
+    "body": {
+      "iso2": "bn",
+      "name": " Brunei ",
+      "timezone": "Brunei",
+      "locale_ids": [
+        "en"
+      ],
+      "payout_rails": [
+        "crypto"
+      ],
+      "fee_lane": "USD"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-tAE9Hd5uzTAR3zJbMwPrHs8Dn1U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "timezone must be an IANA name such as Asia/Bangkok",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/countries"
+    }
+  }
+}

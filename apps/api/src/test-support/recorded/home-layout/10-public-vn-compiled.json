@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/home-layout?market=VN"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "228",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e4-uzOg2mQfAov7pKgNnEDzRayD07o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "market": "VN",
+      "modules": [
+        {
+          "id": "hero_banners",
+          "state": "live"
+        },
+        {
+          "id": "top_brands",
+          "state": "live"
+        },
+        {
+          "id": "categories",
+          "state": "live"
+        },
+        {
+          "id": "landing_rails",
+          "state": "live"
+        },
+        {
+          "id": "quest_promo",
+          "state": "live"
+        }
+      ],
+      "source": "compiled"
+    }
+  }
+}
