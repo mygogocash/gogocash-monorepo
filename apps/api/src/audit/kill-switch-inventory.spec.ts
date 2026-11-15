@@ -389,6 +389,31 @@ describe('kill-switch inventory', () => {
     expect(row).toContain('fenced writes keep the guard');
   });
 
+  it('documents founder decision Q3 in the scheduler lock and cashback lock rows: a fenced write whose first lock fails is delayed on both lifecycle paths (#6358 Q3 legacy)', () => {
+    // Founder decisions Q3 ("Yes, delay it") and "Q3 legacy: A" (15 Nov
+    // 2026). An operator switching the lock on must see that a failed first
+    // cashback lock now holds that order's notice until the next pull, on
+    // both paths, which log line says so, that only database errors do it,
+    // and that postbacks and admin writes still fail open.
+    const rowOf = (flag: string) =>
+      runbook.split('\n').find((line) => line.startsWith(`| \`${flag}\``));
+    const scheduler = rowOf('SCHEDULER_LOCK_ENABLED');
+    expect(scheduler).toBeDefined();
+    expect(scheduler).toContain('founder decision Q3');
+    expect(scheduler).toContain('on both lifecycle paths');
+    expect(scheduler).toContain('`notice=delayed`');
+    const cashback = rowOf('CASHBACK_LOCK_ENABLED');
+    expect(cashback).toBeDefined();
+    expect(cashback).toContain('founder decision Q3');
+    expect(cashback).toContain('on both lifecycle paths');
+    expect(cashback).toContain(
+      '`cashback_lock_failed ... stage=before_write ... notice=delayed`',
+    );
+    expect(cashback).toContain('Only a database error delays');
+    expect(cashback).toContain('`involve_pull_row_failed`');
+    expect(cashback).toContain('postbacks and admin writes still fail open');
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

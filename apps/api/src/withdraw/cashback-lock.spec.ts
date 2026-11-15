@@ -3,6 +3,7 @@ import {
   CASHBACK_LOCK_FIELDS,
   isCashbackLockEnabled,
   lockConfirmedCashback,
+  lockConfirmedCashbackAndLog,
   lockedCashbackOf,
 } from './cashback-lock';
 
@@ -419,4 +420,68 @@ describe('the lock fields (#3106)', () => {
       ConversionSchema.path('locked_at')?.instance,
     ]).toEqual(['Number', 'Number', 'Date']);
   });
+});
+
+describe('lockConfirmedCashbackAndLog failClosed (#6358 Q3 legacy)', () => {
+  const failing = () => {
+    const model = store(confirmed());
+    model.updateOne.mockRejectedValue(
+      Object.assign(new Error('the lock write timed out'), {
+        name: 'MongoServerError',
+      }),
+    );
+    return model;
+  };
+  const logger = () => ({ log: jest.fn(), warn: jest.fn() });
+  const run = (
+    conversionModel: ReturnType<typeof store>,
+    log: ReturnType<typeof logger>,
+    options?: { failClosed?: boolean },
+  ) =>
+    lockConfirmedCashbackAndLog(
+      { conversionModel, feeRateModel: null, env: ON, now: () => NOW },
+      { conversion_id: 555 },
+      'before_write',
+      log,
+      options,
+    );
+
+  it('with no session, a store error escapes unlogged, for the caller to delay the notice', async () => {
+    const log = logger();
+
+    await expect(
+      run(failing(), log, { failClosed: true }),
+    ).rejects.toMatchObject({ name: 'MongoServerError' });
+
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(log.log).not.toHaveBeenCalled();
+  });
+
+  it('a business outcome still returns quietly: raced is warned, never thrown', async () => {
+    const log = logger();
+
+    await expect(
+      run(store(confirmed(), 0), log, { failClosed: true }),
+    ).resolves.toBeUndefined();
+
+    expect(log.warn).toHaveBeenCalledWith(
+      'cashback_not_locked conversion_id=555 stage=before_write reason=raced',
+    );
+  });
+
+  it.each([
+    ['left out', undefined],
+    ['false', { failClosed: false }],
+  ])(
+    'with it %s and no session, the error is warned and swallowed, as before',
+    async (_label, options) => {
+      const log = logger();
+
+      await expect(run(failing(), log, options)).resolves.toBeUndefined();
+
+      expect(log.warn).toHaveBeenCalledWith(
+        'cashback_lock_failed conversion_id=555 stage=before_write reason=MongoServerError',
+      );
+    },
+  );
 });

@@ -128,11 +128,14 @@ jobs:
             # labeled-event run reports itself against the PR (it would wait
             # on itself forever), and a previous failed run — e.g. before the
             # PAT existed — would otherwise poison the PR permanently.
+            # The advisory mutation report (ci.yml `mutation`, #6454) is
+            # excluded by its exact name too: it gates nothing, and it can run
+            # past this poll window. Other advisory checks still count.
             head_sha="$(gh pr view "$pr" --repo "$REPO" --json headRefOid --jq .headRefOid)"
             merged=0
             for attempt in $(seq 1 80); do
               checks="$(gh api "repos/$REPO/commits/$head_sha/check-runs?filter=latest&per_page=100" \
-                --jq '[.check_runs[] | select(.name | contains("Automerge") | not) | {name, status, conclusion}]')"
+                --jq '[.check_runs[] | select((.name | contains("Automerge") | not) and .name != "CI / mutation · advisory report") | {name, status, conclusion}]')"
               pending="$(printf '%s' "$checks" | jq '[.[] | select(.status != "completed")] | length')"
               # Allowlist, not denylist: any completed conclusion outside
               # success/skipped/neutral (action_required, startup_failure,

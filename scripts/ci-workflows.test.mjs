@@ -1035,6 +1035,153 @@ test('ci.yml risk-tier job is advisory: warns, suggests labels, never feeds ci-g
   assert.ok(!gateResultReferences(gate).includes('risk-tier'), 'ci-gate must not inspect risk-tier');
 });
 
+/** The steps of a job block, one string each (the block from jobBlock). */
+const jobSteps = (block) => block.split(/^(?= {6}- )/m).slice(1);
+
+// #6454 Part 2: StrykerJS on the money-path and scanner files a pull request
+// changed. It reports to the job summary and an artifact and never blocks:
+// Fronk sets a threshold after two weeks of reports, in a later change.
+test('ci.yml mutation job is advisory: in-scope pull requests only, reports, never feeds ci-gate (#6454)', () => {
+  const ci = read(CI);
+  const job = jobBlock(ci, 'mutation');
+
+  // Started only by a pull request that changes a file in the mutation scope.
+  // A push to main diffs origin/main against itself, so it would only pay for
+  // an install.
+  assert.match(job, /^\s{4}needs:\s*changes\s*$/m, 'mutation must need changes for the path filter');
+  const condition = /^\s{4}if:\s*(.+)$/m.exec(job)?.[1];
+  assert.ok(condition, 'mutation must have an if');
+  assert.equal(
+    condition.trim(),
+    "github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true' && vars.MUTATION_REPORT != 'off'",
+    'mutation runs on pull requests that light the mutation filter, unless the MUTATION_REPORT variable turns it off',
+  );
+  assert.match(
+    jobBlock(ci, 'changes'),
+    /^\s{6}mutation:\s*\$\{\{\s*steps\.filter\.outputs\.mutation\s*\}\}\s*$/m,
+    'changes must expose the mutation filter output',
+  );
+
+  // CPU-bound like api-test, on the same runner class. No secrets: it runs PR
+  // code and reads nothing private.
+  assert.match(job, /^\s{4}runs-on:\s*depot-ubuntu-24\.04-8\s*$/m, 'mutation must run on depot-ubuntu-24.04-8');
+  assert.doesNotMatch(job, /secrets\./, 'mutation needs no secret');
+
+  // The wrapper diffs origin/main...HEAD, which needs the merge base: a full
+  // fetch (knowledge/testing/mutation.md, "In CI").
+  const steps = jobSteps(job);
+  assert.match(steps[0], /uses:\s*actions\/checkout@[0-9a-f]{40}\b/, 'the first step checks out');
+  assert.match(steps[0], /fetch-depth:\s*0\s*$/m, 'checkout must fetch full history for origin/main...HEAD');
+  assert.match(steps[1], /uses:\s*\.\/\.depot\/actions\/setup-node-monorepo\s*$/m, 'install with the monorepo composite');
+
+  // The wrapper runs with every core of the runner, a budget inside the job
+  // timeout, and writes its score table to the job summary.
+  const runs = steps.filter((step) => /npm run mutation:changed\b/.test(step));
+  assert.equal(runs.length, 1, 'exactly one step runs the wrapper');
+  const run = runs[0];
+  const args = /npm run mutation:changed -- (.+)$/m.exec(run)?.[1] ?? '';
+  assert.match(args, /--concurrency 100%(\s|$)/, 'a dedicated runner gives Stryker every core');
+  assert.match(args, /--summary "\$GITHUB_STEP_SUMMARY"/, 'the score table goes to the job summary');
+  const budget = Number(/--budget-minutes (\d+)/.exec(args)?.[1]);
+  const timeout = Number(/^\s{4}timeout-minutes:\s*(\d+)\s*$/m.exec(job)?.[1]);
+  assert.ok(budget > 0, 'the wrapper must get an explicit --budget-minutes');
+  assert.ok(
+    timeout - budget >= 8,
+    `the job timeout (${timeout}) must leave room past the budget (${budget}) for the install, Stryker's stop and the upload`,
+  );
+
+  // Advisory: a low score, a Stryker failure or a run over budget is reported,
+  // and the job stays green.
+  assert.match(run, /^\s{8}continue-on-error:\s*true\s*$/m, 'the wrapper step must be continue-on-error');
+  assert.match(run, /^\s{8}id:\s*mutation\s*$/m, 'the wrapper step needs an id for the warning step');
+  assert.ok(
+    steps.some(
+      (step) =>
+        /steps\.mutation\.outcome\s*==\s*'failure'/.test(step) && /::warning::/.test(step),
+    ),
+    'a run that did not finish is raised as a warning, since the job stays green',
+  );
+
+  // The HTML and JSON reports as an artifact, whatever happened; a run that
+  // had nothing to mutate wrote none, and that is not an error.
+  const upload = steps.find((step) => /actions\/upload-artifact@/.test(step));
+  assert.ok(upload, 'mutation must upload the report');
+  assert.match(upload, /uses:\s*actions\/upload-artifact@[0-9a-f]{40}\b/, 'upload-artifact must be SHA-pinned');
+  assert.match(upload, /if:\s*\$\{\{\s*always\(\)\s*\}\}/, 'the report is uploaded whatever the outcome');
+  assert.match(upload, /\.stryker-reports\/mutation\.html/);
+  assert.match(upload, /\.stryker-reports\/mutation\.json/);
+  assert.match(upload, /if-no-files-found:\s*ignore/);
+  assert.match(upload, /retention-days:\s*\d+/);
+
+  // Never part of the merge gate (#6454: Fronk decides the threshold).
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(!gateDependencies(gate).includes('mutation'), 'ci-gate must not need mutation');
+  assert.ok(!gateResultReferences(gate).includes('mutation'), 'ci-gate must not inspect mutation');
+
+  // The filter comes from the shared manifest, as a CI-only area.
+  const area = loadAreasManifest().areas.find((entry) => entry.id === 'mutation');
+  assert.ok(area, 'scripts/ci/areas.json must declare the mutation area');
+  assert.equal(area.ci, true);
+  assert.deepEqual(area.ciJobs, ['mutation']);
+  assert.deepEqual(area.localCommands, [], 'the push gate does not run mutants');
+});
+
+// #6454 Part 2 review (F1): the job runs on every push to an in-scope pull
+// request, so its ceiling is a recurring cost Fronk signs off.
+test('ci.yml mutation job: a 30-minute ceiling, and each pull request keeps its incremental results (#6454)', () => {
+  const job = jobBlock(read(CI), 'mutation');
+  const steps = jobSteps(job);
+  const runAt = steps.findIndex((step) => /npm run mutation:changed\b/.test(step));
+  const budget = Number(/--budget-minutes (\d+)/.exec(steps[runAt])?.[1]);
+  const timeout = Number(/^\s{4}timeout-minutes:\s*(\d+)\s*$/m.exec(job)?.[1]);
+  assert.ok(budget <= 30, `the budget (${budget} min) is the per-run cost ceiling; raising it is Fronk's call`);
+  assert.ok(timeout <= 40, `the job timeout (${timeout} min) bounds the worst run at 8 vCPU`);
+
+  // A rebase or a push that leaves the changed lines alone reuses every
+  // result: Stryker's incremental files, cached per pull request branch only.
+  const cacheAt = steps.findIndex((step) => /uses:\s*actions\/cache@/.test(step));
+  assert.ok(cacheAt !== -1 && cacheAt < runAt, 'the incremental files are restored before the run');
+  const cache = steps[cacheAt];
+  const pinned = /uses:\s*actions\/cache@([0-9a-f]{40})\b/.exec(cache)?.[1];
+  assert.ok(pinned, 'actions/cache must be SHA-pinned');
+  assert.match(read(SETUP), new RegExp(`actions/cache@${pinned}\\b`), 'the same actions/cache pin as the install');
+  assert.match(cache, /path:\s*\.stryker-reports\/incremental-\*\.json\s*$/m);
+  // Keyed on the pull request number, not the branch: a branch name can be
+  // another's prefix (fix/agent-guard-lows-6503 and fix/agent-guard-lows-6503-r2).
+  const key = /^\s*key:\s*(.+?)\s*$/m.exec(cache)?.[1];
+  assert.equal(key, 'mutation-incremental-pr${{ github.event.pull_request.number }}-${{ github.sha }}');
+  const restore = /restore-keys:\s*\|\n((?:\s{12}.+\n?)+)/.exec(cache)?.[1] ?? '';
+  const restoreKeys = restore.split('\n').map((line) => line.trim()).filter(Boolean);
+  assert.deepEqual(restoreKeys, ['mutation-incremental-pr${{ github.event.pull_request.number }}-']);
+  // actions/cache matches a restore key as a prefix of a saved key. Saved
+  // keys of PR 12, 1234 and 12345 never answer PR 123's restore key.
+  const forPr = (template, pr) =>
+    template.replace('${{ github.event.pull_request.number }}', String(pr)).replace('${{ github.sha }}', 'f00d');
+  assert.ok(forPr(key, 123).startsWith(forPr(restoreKeys[0], 123)), 'a PR restores its own results');
+  for (const other of [12, 1234, 12345]) {
+    assert.ok(!forPr(key, other).startsWith(forPr(restoreKeys[0], 123)), `PR 123 must not restore PR ${other}'s results`);
+  }
+  assert.doesNotMatch(cache, /head_ref/, 'no branch name in the cache key');
+});
+
+// #6454 Part 2 review (F3): automerge waits for every check and treats any
+// non-success as blocking, for less time than the mutation budget. The
+// advisory mutation report must neither hold nor block a merge.
+test('automerge neither waits on nor blocks on the advisory mutation report, and only that check (#6454)', () => {
+  const ci = read(CI);
+  const workflowName = /^name:\s*(.+)$/m.exec(ci)?.[1].trim();
+  const jobName = /^\s{4}name:\s*(.+)$/m.exec(jobBlock(ci, 'mutation'))?.[1].trim();
+  const checkName = `${workflowName} / ${jobName}`;
+  assert.equal(checkName, 'CI / mutation · advisory report');
+
+  const automerge = read(AUTOMERGE);
+  const filter = /--jq '\[\.check_runs\[\] \| select\((.+)\) \| \{name, status, conclusion\}\]'/.exec(automerge)?.[1];
+  assert.ok(filter, 'automerge must filter the check runs in one select');
+  assert.match(filter, /\.name \| contains\("Automerge"\) \| not/, "automerge still skips its own checks");
+  assert.ok(filter.includes(`.name != "${checkName}"`), `automerge must skip exactly "${checkName}"`);
+  assert.doesNotMatch(filter, /advisory"\)/, 'no substring match: risk-tier and any later advisory check still count');
+});
+
 test('ci-gate waits on both app jobs and all three admin jobs, with no serial admin job', () => {
   const gate = jobBlock(read(CI), 'ci-gate');
   const needs = gateDependencies(gate);

@@ -8,7 +8,7 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 
 | File | Trigger | What it does | Secrets |
 | --- | --- | --- | --- |
-| `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA and are never cancelled (concurrency keys on the SHA); a newer PR push cancels its older run. | none |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA and are never cancelled (concurrency keys on the SHA); a newer PR push cancels its older run. Advisory jobs outside `CI gate`: `risk-tier`, and `mutation` (#6454: StrykerJS on the lines a pull request adds to `apps/api/src/{audit,withdraw,point}`; score table in the job summary, reports as an artifact). | none |
 | `devsecops.yml` | PR → `main`, push → `main` / `preview` / `production`, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, Trivy vulnerability + misconfiguration scan, and blocking `Release readiness · DevSecOps`. Lane pushes reuse the main scan of the same SHA (scanners only; hidden-code and provenance always run). | none |
 | `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` cache warm into Depot Registry. | OIDC → Depot |
 | `images.yml` | push → `preview` / `production` | Build immutable candidates, inject/upload private PostHog web maps, publish map-free GHCR images only after exact-digest Trivy scans. | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*`; lane-scoped `*_PUBLIC_BUILD_CONFIG_JSON` |
@@ -33,7 +33,7 @@ release-age window.
 
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
-| Heavy (api-test / app typecheck + test shards / admin-test) | `depot-ubuntu-24.04-8` |
+| Heavy (api-test / app typecheck + test shards / admin-test / mutation, advisory) | `depot-ubuntu-24.04-8` |
 | Medium (api and admin typecheck + lint / mcp / delivery / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift) | `depot-ubuntu-24.04`   |
 

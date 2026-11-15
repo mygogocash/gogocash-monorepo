@@ -55,7 +55,7 @@ workaround is already shipped.
 
 | Job class | Label | Why |
 | --- | --- | --- |
-| Heavy (api-test / app typecheck + test shards / admin-test) | `depot-ubuntu-24.04-8` | CPU-bound Jest, Vitest and tsc |
+| Heavy (api-test / app typecheck + test shards / admin-test / mutation, advisory) | `depot-ubuntu-24.04-8` | CPU-bound Jest, Vitest, tsc and Stryker |
 | Medium (api and admin typecheck + lint / mcp / packages / delivery / repo-wide / gototrack / bake / scans) | `depot-ubuntu-24.04-4` | Cached install plus a short scan or lint |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift) | `depot-ubuntu-24.04` | Install-free or poll-bound |
 
