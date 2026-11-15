@@ -1,6 +1,6 @@
 /** Drizzle on a `pg` pool. Statements go in as raw SQL with parameters. */
-import { sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 
 /** `SELECT $1, $2` with its values, as Drizzle's own SQL object. */
 function toSql(text, params) {
@@ -20,10 +20,12 @@ function toSql(text, params) {
 
 export function create(pool) {
   const db = drizzle({ client: pool });
-  const runOn = (executor) => async (text, params = []) =>
-    (await executor.execute(toSql(text, params))).rows;
+  const runOn =
+    (executor) =>
+    async (text, params = []) =>
+      (await executor.execute(toSql(text, params))).rows;
   return {
-    name: 'drizzle',
+    name: "drizzle",
     run: runOn(db),
     tx: (level, work) =>
       db.transaction((trx) => work({ run: runOn(trx) }), {
@@ -32,6 +34,10 @@ export function create(pool) {
     // Drizzle wraps the driver's error: the SQLSTATE is on `cause`.
     errorCode: (error) => error?.code ?? error?.cause?.code,
     codePath: (error) =>
-      error?.code ? 'error.code' : error?.cause?.code ? 'error.cause.code' : 'none',
+      error?.code
+        ? "error.code"
+        : error?.cause?.code
+          ? "error.cause.code"
+          : "none",
   };
 }

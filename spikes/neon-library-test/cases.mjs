@@ -18,11 +18,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** SQLSTATE of a serialization failure. */
 const SERIALIZATION_FAILURE = "40001";
 
-/**
- * Runs the whole function again when it fails with a serialization failure,
- * as the money rules ask. NEON_LIBRARY_TEST_NO_RETRY=1 switches the retry
- * off, to show that the conflict case then fails.
- */
 /** Fails a step that never ends, so a broken barrier cannot hang the run. */
 function within(ms, promise, what) {
   let timer;
@@ -32,6 +27,11 @@ function within(ms, promise, what) {
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * Runs the whole function again when it fails with a serialization failure,
+ * as the money rules ask. NEON_LIBRARY_TEST_NO_RETRY=1 switches the retry
+ * off, to show that the conflict case then fails.
+ */
 async function retrying(adapter, level, work, seen) {
   const attempts = process.env.NEON_LIBRARY_TEST_NO_RETRY === "1" ? 1 : 4;
   for (let attempt = 1; ; attempt += 1) {
@@ -150,6 +150,11 @@ export const CASES = [
     // connection the failed transaction used.
     singleConnection: true,
     async run(adapter, { table }) {
+      const sessionSettings = () =>
+        adapter.run(
+          "SELECT name, setting FROM pg_settings WHERE source = 'session' ORDER BY name",
+        );
+      const settingsBefore = await sessionSettings();
       // 1. The work throws its own error after a write.
       const mine = new Error("the work failed");
       let thrown;
@@ -204,11 +209,20 @@ export const CASES = [
         [{ k: 51 }],
       );
 
-      // 3. The connection is not left inside a transaction.
+      // 3. The connection is not left inside a transaction, and its session
+      // settings are what they were. Inside a transaction `now()` is the
+      // moment it began, so it differs from the statement's own time; outside
+      // one they are equal. (An id is only assigned to a transaction that
+      // wrote, so asking for the id would miss an empty open transaction.)
       const state = await adapter.run(
-        "SELECT pg_current_xact_id_if_assigned() IS NULL AS idle",
+        "SELECT now() = statement_timestamp() AS idle",
       );
-      assert.equal(state[0].idle, true);
+      assert.equal(
+        state[0].idle,
+        true,
+        "the connection is still inside a transaction",
+      );
+      assert.deepEqual(await sessionSettings(), settingsBefore);
       return {
         "the error handed back is": sameError
           ? "the error the work threw"

@@ -207,11 +207,21 @@ async function main() {
       }
     }
 
-    suite = spawn(process.execPath, ["--test", "run.test.mjs"], {
-      cwd: import.meta.dirname,
-      env: { ...process.env, NEON_LIBRARY_TEST_URL: url.href },
-      stdio: "inherit",
-    });
+    // `--test-isolation=none` runs the test file in this one child, so a
+    // kill of the child ends the suite itself and not only a runner.
+    suite = spawn(
+      process.execPath,
+      ["--test", "--test-isolation=none", "run.test.mjs"],
+      {
+        cwd: import.meta.dirname,
+        env: {
+          ...process.env,
+          NEON_LIBRARY_TEST_URL: url.href,
+          NEON_LIBRARY_TEST_CONFIRM_HOST: url.hostname,
+        },
+        stdio: "inherit",
+      },
+    );
     const code = await Promise.race([
       new Promise((resolve) => suite.once("exit", resolve)),
       failed(suite, "the suite"),

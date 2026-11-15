@@ -1,13 +1,13 @@
 /** `pg` on its own: the driver the other two candidates sit on. */
 const BEGIN = {
-  'read committed': 'BEGIN ISOLATION LEVEL READ COMMITTED',
-  'repeatable read': 'BEGIN ISOLATION LEVEL REPEATABLE READ',
-  serializable: 'BEGIN ISOLATION LEVEL SERIALIZABLE',
+  "read committed": "BEGIN ISOLATION LEVEL READ COMMITTED",
+  "repeatable read": "BEGIN ISOLATION LEVEL REPEATABLE READ",
+  serializable: "BEGIN ISOLATION LEVEL SERIALIZABLE",
 };
 
 export function create(pool) {
   return {
-    name: 'pg',
+    name: "pg",
     async run(text, params = []) {
       return (await pool.query(text, params)).rows;
     },
@@ -25,11 +25,11 @@ export function create(pool) {
           run: async (text, params = []) =>
             (await client.query(text, params)).rows,
         });
-        await client.query('COMMIT');
+        await client.query("COMMIT");
       } catch (error) {
         // A client whose ROLLBACK failed is not safe to reuse: destroy it.
         let broken = false;
-        await client.query('ROLLBACK').catch(() => {
+        await client.query("ROLLBACK").catch(() => {
           broken = true;
         });
         client.release(broken);
@@ -39,6 +39,6 @@ export function create(pool) {
       return result;
     },
     errorCode: (error) => error?.code,
-    codePath: (error) => (error?.code ? 'error.code' : 'none'),
+    codePath: (error) => (error?.code ? "error.code" : "none"),
   };
 }

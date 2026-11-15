@@ -22,11 +22,18 @@ To show that the conflict case depends on the retry: `NEON_LIBRARY_TEST_NO_RETRY
 
 ## Run it on another server
 
-The suite reads one variable, `NEON_LIBRARY_TEST_URL`, and prints no part of it. Put the connection string there through a secret channel, never on a command line or in a file in this repo, then run `npm test`.
+The suite reads two variables:
 
-For the Neon project `gogocash` the rules in `knowledge/platform/neon.md` apply: the `preview` branch only, and no connection string before the #3663 reset is posted as done. Run it once on the pooled endpoint and once on the direct endpoint, and add both columns to RESULTS.md.
+- `NEON_LIBRARY_TEST_URL`: the connection string.
+- `NEON_LIBRARY_TEST_CONFIRM_HOST`: the host name in that string, typed again. The suite refuses to start when the two do not match, so a string pasted by mistake (another project, another endpoint) is stopped before any statement runs.
 
-The suite creates and drops three tables named `spike_pg`, `spike_kysely` and `spike_drizzle`. It writes nothing else.
+Put the connection string in the variable through a secret channel, never on a command line, in the shell history or in a file in this repo. In a shell, read it without an echo and export it: `read -rs NEON_LIBRARY_TEST_URL && export NEON_LIBRARY_TEST_URL`, then set the host the same way or by typing it, then run `npm test`.
+
+What the suite prints: never the user or the password. A failure is reported as the error's class and its SQLSTATE only, so a driver error that names the host does not reach the output. The host check compares the host and does not print it.
+
+What the suite writes: one schema of its own, named `neon_library_test_` plus twelve random characters, with one table per library inside it. It drops that schema at the end. It never drops or changes anything it did not create. If a run is killed, the schema is left behind: look for schemas whose name starts with `neon_library_test_` and drop them.
+
+For the Neon project `gogocash` the rules in `knowledge/platform/neon.md` apply: the `preview` branch only, never `production`, synthetic data only, and the connection string comes from Fronk through the secret channel. The suite cannot tell which branch an endpoint belongs to: the host check is what stands between a wrong string and a write, so type the `preview` endpoint's host from the Neon console, not from the string you were given. Run it once on the pooled endpoint and once on the direct endpoint, and add both columns to RESULTS.md.
 
 ## Files
 
