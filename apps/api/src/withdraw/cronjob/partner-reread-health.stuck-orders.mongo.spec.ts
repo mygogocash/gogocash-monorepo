@@ -237,5 +237,42 @@ describeLocalMongo(
         ['partner-reread-stuck-orders:optimise:2026-11-15', 'O-1'],
       ]);
     });
+
+    it('(e) an order that a later run saved is no longer named, and its stored failure is cleared (review of #6559, probe S4)', async () => {
+      const { health, asked } = build();
+      /** A run in which `failedIds` failed and `savedIds` were saved. */
+      const mixed = (failedIds: string[], savedIds: string[], iso: string) =>
+        health.recordRun(
+          'involve',
+          {
+            kind: 'ok',
+            ingested: 10 + failedIds.length,
+            failedOrders: failedIds,
+            savedOrders: savedIds,
+          },
+          at(iso),
+        );
+      // The server runs on UTC. X and Y each fail twice; the 16 Nov email
+      // names both.
+      await mixed(['X', 'Y'], [], '2026-11-15T12:00:00Z'); // pull, 15 Nov 19:00
+      await mixed(['X', 'Y'], [], '2026-11-15T20:30:00Z'); // re-read, 16 Nov 03:30
+      // X is saved by the next three runs; Y keeps failing.
+      await mixed(['Y'], ['X'], '2026-11-16T00:00:00Z'); // pull, 16 Nov 07:00
+      await mixed(['Y'], ['X'], '2026-11-16T12:00:00Z'); // pull, 16 Nov 19:00
+      await mixed(['Y'], ['X'], '2026-11-16T20:30:00Z'); // re-read, 17 Nov 03:30
+
+      expect(sent(asked)).toEqual([
+        ['partner-reread-stuck-orders:involve:2026-11-16', 'X, Y'],
+        // X was saved: it is not reported as an order that could not be saved.
+        ['partner-reread-stuck-orders:involve:2026-11-17', 'Y'],
+      ]);
+      const row = await healthModel.collection.findOne({
+        _id: 'involve',
+      } as never);
+      const kept = (row?.failed_orders ?? []) as Array<{
+        conversion_id: string;
+      }>;
+      expect(kept.map((order) => order.conversion_id)).toEqual(['Y']);
+    });
   },
 );

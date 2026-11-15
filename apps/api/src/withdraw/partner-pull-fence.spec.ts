@@ -251,6 +251,9 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
 
       expect(ingest.upsertFromAuthoritativePull).toHaveBeenCalledTimes(3);
       expect(run.failedConversionIds).toEqual(['9001']);
+      // Review of #6559: the rows it saved are named too, so the partner
+      // health can clear an order that recovered.
+      expect(run.savedConversionIds).toEqual(['9000', '9002']);
       expect(run.cohorts[0]).toMatchObject({ ingested: 2, failedRows: 1 });
       const lines = error.mock.calls
         .map(([line]) => String(line))
@@ -318,11 +321,13 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         totalIngested: 2,
         failedCohorts: [],
         failedConversionIds: ['9001'],
+        savedConversionIds: ['9000', '9002'],
       }).handleHistoricalReconciliation();
       expect(recordRun).toHaveBeenLastCalledWith('involve', {
         kind: 'ok',
         ingested: 3,
         failedOrders: ['9001'],
+        savedOrders: ['9000', '9002'],
       });
 
       await expect(
@@ -399,6 +404,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
           ingested: 1,
           failedRows: 1,
           failedConversionIds: ['o-1'],
+          savedConversionIds: ['o-2'],
         });
         const lines = error.mock.calls
           .map(([line]) => String(line))
@@ -433,6 +439,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
       const network = (
         name: 'optimise' | 'accesstrade',
         failedConversionIds?: string[],
+        savedConversionIds?: string[],
       ) => ({
         network: name,
         ran: true,
@@ -443,6 +450,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         deferredMonths: [],
         droppedNoCurrency: 0,
         ...(failedConversionIds ? { failedConversionIds } : {}),
+        ...(savedConversionIds ? { savedConversionIds } : {}),
       });
       const tasks = new TasksService(
         {
@@ -452,7 +460,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
             failedCohorts: [],
           })),
           reconcileOtherNetworkCohorts: jest.fn(async () => [
-            network('optimise', ['o-1', 'o-2']),
+            network('optimise', ['o-1', 'o-2'], ['o-3', 'o-4']),
             network('accesstrade'),
           ]),
         } as never,
@@ -467,6 +475,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         kind: 'ok',
         ingested: 4,
         failedOrders: ['o-1', 'o-2'],
+        savedOrders: ['o-3', 'o-4'],
       });
       expect(recordRun).toHaveBeenCalledWith('accesstrade', {
         kind: 'ok',
@@ -673,6 +682,8 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         await expect(run(service)).resolves.toEqual({
           ingested: 2,
           failedConversionIds: ['7001'],
+          // Review of #6559: the rows saved, for the partner health.
+          savedConversionIds: ['7000', '7002'],
         });
 
         expect(ingest.upsertFromAuthoritativePull).toHaveBeenCalledTimes(3);
@@ -724,6 +735,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
             ...Array.from({ length: 19 }, (_, i) => String(7_000 + i)),
             ...Array.from({ length: 19 }, (_, i) => String(7_020 + i)),
           ],
+          savedConversionIds: ['7019'],
         });
       },
     );
@@ -765,6 +777,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
           syncConversion: jest.fn(async () => ({
             ingested: 2,
             failedConversionIds: ['7001'],
+            savedConversionIds: ['7000', '7002'],
           })),
         } as never,
         {} as never,
@@ -776,6 +789,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         kind: 'ok',
         ingested: 3,
         failedOrders: ['7001'],
+        savedOrders: ['7000', '7002'],
       });
 
       const clean = new TasksService(
@@ -891,6 +905,23 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
       // Past the window, B is no longer listed.
       const fourth = foldFailedOrders(third.streaks, ['A'], at(12 + 36));
       expect(fourth.stuck).toEqual(['A']);
+    });
+
+    it('drops an order a run saved: it leaves the stored list, and is in neither stuck nor alertFor, even if it also failed in that run (review of #6559)', () => {
+      const first = foldFailedOrders([], ['X', 'Y'], t0);
+      const second = foldFailedOrders(first.streaks, ['X', 'Y'], at(12));
+      expect(second.stuck).toEqual(['X', 'Y']);
+      // X is read again and saved; Y fails again.
+      const third = foldFailedOrders(second.streaks, ['Y'], at(24), ['X']);
+      expect(third.alertFor).toEqual(['Y']);
+      expect(third.stuck).toEqual(['Y']);
+      expect(third.streaks.map((streak) => streak.conversionId)).toEqual(['Y']);
+      // A run that saved X once and also failed it (two months of one
+      // re-read): the save wins, so X is not named as stuck.
+      const both = foldFailedOrders(second.streaks, ['X', 'Y'], at(24), ['X']);
+      expect(both.alertFor).toEqual(['Y']);
+      expect(both.stuck).toEqual(['Y']);
+      expect(both.streaks.map((streak) => streak.conversionId)).toEqual(['Y']);
     });
 
     it('forgets an order not seen failing for more than two pulls, so a later failure starts again at 1', () => {

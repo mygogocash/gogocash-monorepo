@@ -32,6 +32,8 @@ export type PartnerRereadRunOutcome =
       ingested: number;
       droppedNoCurrency?: number;
       failedOrders?: readonly string[];
+      /** Review of #6559: the orders this run saved, partner ids only. */
+      savedOrders?: readonly string[];
     }
   | {
       kind: 'failed';
@@ -39,6 +41,7 @@ export type PartnerRereadRunOutcome =
       reason?: string;
       droppedNoCurrency?: number;
       failedOrders?: readonly string[];
+      savedOrders?: readonly string[];
     }
   | { kind: 'skipped'; reason: string };
 
@@ -205,11 +208,18 @@ export type FailedOrderStreak = Readonly<{
  * when it is not empty, the run asks for the email. `stuck` lists every kept
  * order that has reached the threshold, failing now first: the orders the
  * email names. Every kept order failed within the forget window.
+ *
+ * Review of #6559: an order this run saved (`savedNow`) has recovered. It is
+ * dropped from the kept orders before either list is built, so it is never
+ * named as an order that could not be saved, and its stored failure is
+ * cleared. An order a run both saved and failed (one re-read that reads it
+ * in two months) counts as saved.
  */
 export function foldFailedOrders(
   previous: readonly FailedOrderStreak[],
   failedNow: readonly string[],
   now: Date,
+  savedNow: readonly string[] = [],
 ): { streaks: FailedOrderStreak[]; alertFor: string[]; stuck: string[] } {
   const known = new Map<string, FailedOrderStreak>();
   for (const streak of previous) {
@@ -225,6 +235,7 @@ export function foldFailedOrders(
     const runs = (known.get(conversionId)?.runs ?? 0) + 1;
     known.set(conversionId, { conversionId, runs, lastFailedAt: now });
   }
+  for (const conversionId of savedNow) known.delete(conversionId);
   // A stable sort: among the orders failing now, those already counted
   // (inserted first) stay ahead of new ones.
   const streaks = [...known.values()]

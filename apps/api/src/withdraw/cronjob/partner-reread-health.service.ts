@@ -119,6 +119,8 @@ export class PartnerRereadHealthService {
               previous.failedOrders,
               outcome.failedOrders ?? [],
               now,
+              // Review of #6559: an order this run saved has recovered.
+              outcome.savedOrders ?? [],
             );
       await this.save(
         partner,

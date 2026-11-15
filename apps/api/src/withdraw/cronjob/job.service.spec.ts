@@ -71,7 +71,8 @@ describe('JobService conversion source writes', () => {
       end_date: '2026-10-16 12:00:00',
     });
 
-    expect(res).toEqual({ ingested: 1 });
+    // #6358 review of #6559: the saved row is named for the partner health.
+    expect(res).toEqual({ ingested: 1, savedConversionIds: ['801'] });
     expect(involveService.getConversionDataRange).toHaveBeenCalledWith(
       { page: 1, limit: 100 },
       {

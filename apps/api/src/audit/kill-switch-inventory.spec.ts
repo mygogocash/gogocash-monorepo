@@ -432,6 +432,10 @@ describe('kill-switch inventory', () => {
       'names every order of that partner that is stuck and failed within 36 hours',
     );
     expect(cashback).toContain('whichever job sends it first');
+    // Review of #6559: an order a later read saved is no longer named.
+    expect(cashback).toContain(
+      'An order a later read saves leaves the list at once',
+    );
     expect(cashback).toContain('`partner_reread_row_failed`');
     expect(cashback).toContain("that partner's own stuck-orders email");
     expect(cashback).toContain('only a lock read that keeps failing');
