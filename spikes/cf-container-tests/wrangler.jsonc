@@ -1,0 +1,57 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Neon move, Stage 0, S0.20 (#6354). A throwaway Worker and container for a
+  // 72-hour test; deleted afterwards. Every key is checked against Cloudflare's
+  // docs in README.md.
+  "name": "cf-container-tests-s0-20",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
+  "triggers": {
+    "crons": ["* * * * *", "0 */6 * * *"]
+  },
+  "containers": [
+    {
+      "class_name": "ProbeContainer",
+      // The `default` policy is deprecated, but it is the only one that takes
+      // placement constraints; `durable_object` rejects them (README.md).
+      "scheduling_policy": "default",
+      "image": "./container/Dockerfile",
+      "instance_type": "basic",
+      "max_instances": 1,
+      "constraints": {
+        "regions": ["APAC"]
+      }
+    }
+  ],
+  // The public /results paths: at most 30 calls a minute per Cloudflare
+  // location before the Durable Object is reached (README.md).
+  "ratelimits": [
+    {
+      "name": "RESULTS_LIMITER",
+      "namespace_id": "6354",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PROBE_CONTAINER",
+        "class_name": "ProbeContainer"
+      }
+    ]
+  },
+  "exports": {
+    "ProbeContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
+}

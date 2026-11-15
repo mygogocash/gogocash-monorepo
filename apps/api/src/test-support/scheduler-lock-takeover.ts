@@ -29,8 +29,9 @@ export function schedulerLockTakeover(
   const owners: SchedulerLockService[] = [];
 
   /** An owner that has not taken anything yet. */
-  function owner(): SchedulerLockService {
+  function owner(options: { ttlMs?: number } = {}): SchedulerLockService {
     const made = new SchedulerLockService(lockModel, {
+      ...options,
       lockKey,
       heartbeatMs: NO_HEARTBEAT_MS,
     });
@@ -38,8 +39,10 @@ export function schedulerLockTakeover(
     return made;
   }
 
-  async function hold(): Promise<SchedulerLockService> {
-    const holder = owner();
+  async function hold(
+    options: { ttlMs?: number } = {},
+  ): Promise<SchedulerLockService> {
+    const holder = owner(options);
     await holder.start();
     if (!holder.isHeld()) {
       throw new Error(
