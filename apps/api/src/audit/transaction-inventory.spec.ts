@@ -517,7 +517,8 @@ describe('transaction inventory', () => {
       );
       write(
         'row/row.mongo.adapter.ts',
-        `export class MongoRowAdapter extends RowPort {
+        `import { RowPort } from './row.port';
+         export class MongoRowAdapter extends RowPort {
            constructor(@InjectModel(Row.name) private readonly rowModel: Model<Row>) { super(); }
            async save(id, tx) {
              await this.rowModel.updateOne({ id }, {}, { session: mongoSessionOf(tx) });
@@ -535,7 +536,8 @@ describe('transaction inventory', () => {
     it('opens a site where an injected TransactionPort runs a callback, and reads the models of the adapter method it calls', () => {
       write(
         'row/row.service.ts',
-        `export class RowService {
+        `import { RowPort } from './row.port';
+         export class RowService {
            constructor(private readonly rows: RowPort, private readonly transactions: TransactionPort) {}
            go(id) {
              return this.transactions.run(async (tx) => {
@@ -570,7 +572,8 @@ describe('transaction inventory', () => {
       );
       write(
         'row/row.service.ts',
-        `export class RowService {
+        `import { RowPort } from './row.port';
+         export class RowService {
            constructor(private readonly rows: RowPort, private readonly transactions: TransactionPort) {}
            go(id) { return this.transactions.run(async (tx) => this.rows.save(id, tx)); }
          }`,
@@ -587,7 +590,8 @@ describe('transaction inventory', () => {
     it('reads direct model calls, a deps member, a parameter and a helper that gets the token', () => {
       write(
         'row/forms.ts',
-        `type Deps = { transactions: TransactionPort; rowModel: Model<Row> };
+        `import { RowPort } from './row.port';
+         type Deps = { transactions: TransactionPort; rowModel: Model<Row> };
          export async function viaDeps(deps: Deps, id) {
            return deps.transactions.run(async (tx) =>
              deps.rowModel.updateOne({ id }, {}, { session: mongoSessionOf(tx) }));
@@ -614,7 +618,8 @@ describe('transaction inventory', () => {
     it('keeps a site unresolved, and says why, when the port has no adapter in the repo', () => {
       write(
         'ghost/ghost.service.ts',
-        `export class GhostService {
+        `import { GhostPort } from './ghost.port';
+         export class GhostService {
            constructor(private readonly ghosts: GhostPort, private readonly transactions: TransactionPort) {}
            go() { return this.transactions.run(async (tx) => this.ghosts.save(tx)); }
          }`,
@@ -629,7 +634,8 @@ describe('transaction inventory', () => {
     it('keeps a site unresolved when the adapter method calls no model, and when the callback calls nothing', () => {
       write(
         'row/empty.service.ts',
-        `export class Empty {
+        `import { RowPort } from './row.port';
+         export class Empty {
            constructor(private readonly rows: RowPort, private readonly transactions: TransactionPort) {}
            a() { return this.transactions.run(async (tx) => this.rows.orphan(tx)); }
            b() { return this.transactions.run(async () => 1); }
@@ -654,10 +660,122 @@ describe('transaction inventory', () => {
       expect(sitesIn('row/other.service.ts')).toEqual([]);
     });
 
+    // Review of #6562, High: a name set from a call that only contains
+    // `mongoSessionOf(...)` is not a session.
+    it('does not take a name set from a call that contains mongoSessionOf for the session', () => {
+      write(
+        'row/saved.service.ts',
+        `export class Saved {
+           constructor(private readonly transactions: TransactionPort) {}
+           go() {
+             return this.transactions.run(async (tx) => {
+               const saved = await this.activity.appendRequired({}, mongoSessionOf(tx));
+               return this.other.read(saved);
+             });
+           }
+         }`,
+      );
+      const [site] = sitesIn('row/saved.service.ts');
+      expect(site.sessionPassedTo).toEqual(['this.activity.appendRequired']);
+    });
+
+    // Review of #6562, Medium: the receiver's type is the one declared in its
+    // own class or function, not any type the file gives the same name.
+    it('reads the receiver type in its own class and function, not by name across the file', () => {
+      write(
+        'row/two.service.ts',
+        `export class A {
+           constructor(private readonly runner: TransactionPort) {}
+           go() { return this.runner.run(async (tx) => tx); }
+         }
+         export class B {
+           constructor(private readonly runner: JobRunner) {}
+           go() { return this.runner.run(async (tx) => tx); }
+         }
+         export function f(runner: TransactionPort) { return runner.run(async (tx) => tx); }
+         export function g(runner: JobRunner) { return runner.run(async (tx) => tx); }
+         export function h(deps: { runner: JobRunner }) { return deps.runner.run(async (tx) => tx); }`,
+      );
+      expect(sitesIn('row/two.service.ts').map((s) => s.enclosing)).toEqual([
+        'A.go',
+        'f',
+      ]);
+    });
+
+    // Review of #6562, Medium: the adapter is the one that extends the port
+    // the service imports, and two of them are not guessed between.
+    it('resolves the adapter by the port the service imports, and says so when two adapters match', () => {
+      write(
+        'row/second.mongo.adapter.ts',
+        `import { RowPort } from './row.port';
+         export class SecondRowAdapter extends RowPort {
+           constructor(@InjectModel(Other.name) private readonly otherModel: Model<Other>) { super(); }
+           async save(id, tx) { await this.otherModel.updateOne({ id }, {}, { session: mongoSessionOf(tx) }); }
+         }`,
+      );
+      write(
+        'row/row.service.ts',
+        `import { RowPort } from './row.port';
+         export class RowService {
+           constructor(private readonly rows: RowPort, private readonly transactions: TransactionPort) {}
+           go(id) { return this.transactions.run(async (tx) => this.rows.save(id, tx)); }
+         }`,
+      );
+      const [site] = sitesIn('row/row.service.ts');
+      expect(site.models).toEqual([]);
+      expect(site.unresolved).toBe(true);
+      expect(site.sessionPassedTo).toEqual([
+        'RowPort.save (more than one adapter)',
+      ]);
+    });
+
+    it('never takes the models of a port with the same name in another folder', () => {
+      for (const [folder, model] of [
+        ['alpha', 'alphaModel'],
+        ['beta', 'betaModel'],
+      ]) {
+        write(
+          `${folder}/thing.port.ts`,
+          `export abstract class ThingPort { abstract save(tx: unknown): Promise<void>; }`,
+        );
+        write(
+          `${folder}/thing.mongo.adapter.ts`,
+          `import { ThingPort } from './thing.port';
+           export class MongoThingAdapter extends ThingPort {
+             async save(tx) { await this.${model}.updateOne({}, {}, { session: mongoSessionOf(tx) }); }
+           }`,
+        );
+        write(
+          `${folder}/thing.service.ts`,
+          `import { ThingPort } from './thing.port';
+           export class ThingService {
+             constructor(private readonly things: ThingPort, private readonly transactions: TransactionPort) {}
+             go() { return this.transactions.run(async (tx) => this.things.save(tx)); }
+           }`,
+        );
+      }
+      write(
+        'gamma/thing.service.ts',
+        `import { ThingPort } from '../alpha/thing.port';
+         export class GammaService {
+           constructor(private readonly things: ThingPort, private readonly transactions: TransactionPort) {}
+           go() { return this.transactions.run(async (tx) => this.things.save(tx)); }
+         }`,
+      );
+      expect(sitesIn('alpha/thing.service.ts')[0].models).toEqual([
+        'alphaModel',
+      ]);
+      expect(sitesIn('beta/thing.service.ts')[0].models).toEqual(['betaModel']);
+      expect(sitesIn('gamma/thing.service.ts')[0].models).toEqual([
+        'alphaModel',
+      ]);
+    });
+
     it('lists a port run once, as an opening site, not also as a caller of the adapter wrapper', () => {
       write(
         'row/row.service.ts',
-        `export class RowService {
+        `import { RowPort } from './row.port';
+         export class RowService {
            constructor(private readonly rows: RowPort, private readonly transactions: TransactionPort) {}
            go(id) { return this.transactions.run(async (tx) => this.rows.save(id, tx)); }
          }`,

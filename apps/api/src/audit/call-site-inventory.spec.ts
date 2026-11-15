@@ -339,10 +339,65 @@ describe('call site inventory (#6344)', () => {
       ).toEqual([true]);
       expect(
         inTx(
-          'await this.xModel.find({}, null, opts);',
-          'const opts = { session: mongoSessionOf(tx) };',
+          'await this.xModel.find({}, null, { session });',
+          'const session = await mongoSessionOf(tx) as ClientSession;',
         ),
       ).toEqual([true]);
+      expect(
+        inTx(
+          'await this.xModel.find({}, null, { session: s });',
+          'const s = (mongoSessionOf(tx))!;',
+        ),
+      ).toEqual([true]);
+    });
+
+    // Review of #6562, High: a name is a session only when its initializer IS
+    // the call, and only inside the block that declares it.
+    it('does not take a name set from a call that merely contains mongoSessionOf for a session', () => {
+      const calls = scanText(`
+        class A {
+          constructor(
+            @InjectModel(X.name) private readonly model: Model<X>,
+            private readonly tx: TransactionPort,
+          ) {}
+          async f(id) {
+            await this.tx.run(async (tx) => {
+              const saved = await this.activity.appendRequired({}, mongoSessionOf(tx));
+            });
+            await this.model.findOne({ id: saved });
+          }
+          async g(saved) { return this.model.find({ saved }); }
+          async h(id) {
+            const opts = { session: mongoSessionOf(id) };
+            return this.model.find({}, null, opts);
+          }
+        }`).sites.map((c) => [c.enclosing, c.inTransaction]);
+      expect(calls).toEqual([
+        ['A.f', false],
+        ['A.g', false],
+        ['A.h', false],
+      ]);
+    });
+
+    it('limits a name set from mongoSessionOf to the block that declares it', () => {
+      const calls = scanText(`
+        class A {
+          constructor(@InjectModel(X.name) private readonly model: Model<X>) {}
+          async f(tx: TransactionToken) {
+            const s = mongoSessionOf(tx);
+            return this.model.find({}, null, { session: s });
+          }
+          async g(s) { return this.model.find({}, null, { s }); }
+          async h(tx: TransactionToken) {
+            { const s = mongoSessionOf(tx); void s; }
+            return this.model.findOne({ id: s });
+          }
+        }`).sites.map((c) => [c.enclosing, c.inTransaction]);
+      expect(calls).toEqual([
+        ['A.f', true],
+        ['A.g', false],
+        ['A.h', false],
+      ]);
     });
 
     it('is true when the query is kept in a variable and the session is set on it', () => {

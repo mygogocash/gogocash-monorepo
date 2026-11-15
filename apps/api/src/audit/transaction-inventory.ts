@@ -117,7 +117,7 @@ const TRANSACTION_SITE_DEFINITIONS: TransactionInventory['definitions'] = {
   'wrapper-caller':
     'A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper or the class it extends (a data-access port such as `TransactionPort`), or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee.',
   unresolved:
-    "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (a `*.mongo.adapter.ts` class that extends the port); `Port.method (no adapter found)` and `Port.method (no adapter method found)` say why one is not.",
+    "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (the one `*.mongo.adapter.ts` class that extends the port and imports it from the same file as the service); `Port.method (no adapter found)`, `Port.method (more than one adapter)` and `Port.method (no adapter method found)` say why one is not, and list no models. A receiver is read from its own class or function; one with no declaration there (a call result, an alias, a subclass type) is not followed.",
 };
 
 /** Names that open a transaction when called. */
@@ -211,26 +211,148 @@ function calleeReceiver(scan: Scan, call: TsNode): string {
   return isNode(callee.expression) ? callee.expression.getText() : '';
 }
 
-/** The last name of a receiver: `this.transactions` gives `transactions`. */
-function receiverName(scan: Scan, call: TsNode): string {
-  const callee = call.expression;
-  if (!isNode(callee) || callee.kind !== scan.kinds.PropertyAccessExpression) {
-    return '';
-  }
-  const receiver = isNode(callee.expression)
-    ? unwrap(scan, callee.expression)
-    : null;
-  if (receiver?.kind === scan.kinds.PropertyAccessExpression) {
-    return textOf(receiver.name);
-  }
-  return receiver?.kind === scan.kinds.Identifier ? textOf(receiver) : '';
+/** The type text of member `member` in a written type: a literal, or an interface or alias of the file. */
+function memberType(
+  scan: Scan,
+  file: ParsedFile,
+  type: TsNode | undefined,
+  member: string,
+): string {
+  const k = scan.kinds;
+  if (!isNode(type)) return '';
+  const members = (node: TsNode): TsNode[] =>
+    (Array.isArray(node.members) ? node.members : []).filter(isNode);
+  const fromMembers = (list: TsNode[]): string => {
+    const found = list.find(
+      (m) => m.kind === k.PropertySignature && textOf(m.name) === member,
+    );
+    return found && isNode(found.type) ? found.type.getText() : '';
+  };
+  if (type.kind === k.TypeLiteral) return fromMembers(members(type));
+  if (type.kind !== k.TypeReference) return '';
+  const name = textOf((type.typeName as TsNode | undefined) ?? type);
+  let found = '';
+  walk(scan, file.source, (n) => {
+    if (found || textOf(n.name) !== name) return;
+    if (n.kind === k.InterfaceDeclaration) found = fromMembers(members(n));
+    if (n.kind === k.TypeAliasDeclaration && isNode(n.type)) {
+      found = n.type.kind === k.TypeLiteral ? fromMembers(members(n.type)) : '';
+    }
+  });
+  return found;
 }
 
 /**
- * Whether a call is `<port>.run(...)` on a receiver the file types as
- * `TransactionPort` (#6551): a constructor parameter, a property, a
- * parameter, or a member of a deps object. A receiver the file gives no such
- * type (a call result, `h.port()`) is not followed.
+ * The declared type of a call's receiver, read where the receiver is
+ * declared and not by name across the file: `this.x` in the enclosing class
+ * (a constructor parameter property or a property declaration); `x` in the
+ * parameters and typed locals of the enclosing functions and blocks, or a
+ * member of a destructured parameter; `deps.x` through the type of `deps`.
+ * Empty when no declaration is found (a call result, an alias).
+ */
+function receiverType(scan: Scan, call: TsNode, file: ParsedFile): string {
+  const k = scan.kinds;
+  const callee = call.expression;
+  if (!isNode(callee) || callee.kind !== k.PropertyAccessExpression) return '';
+  const receiver = isNode(callee.expression)
+    ? unwrap(scan, callee.expression)
+    : null;
+  if (!receiver) return '';
+  /** The type of a plain name, from its nearest declaration around `from`. */
+  const nameType = (from: TsNode, name: string): TsNode | undefined => {
+    for (let cur = from.parent; cur; cur = cur.parent) {
+      if (isFunctionLike(scan, cur)) {
+        for (const p of (Array.isArray(cur.parameters)
+          ? cur.parameters
+          : []
+        ).filter(isNode)) {
+          if (textOf(p.name) === name) return isNode(p.type) ? p.type : cur;
+          const elements =
+            isNode(p.name) && Array.isArray(p.name.elements)
+              ? p.name.elements.filter(isNode)
+              : [];
+          if (elements.some((e) => textOf(e.name) === name)) {
+            return { destructured: p.type, member: name } as unknown as TsNode;
+          }
+        }
+      }
+      const statements = Array.isArray(cur.statements)
+        ? cur.statements.filter(isNode)
+        : [];
+      for (const st of statements) {
+        const list = isNode(st.declarationList) ? st.declarationList : null;
+        for (const d of (Array.isArray(list?.declarations)
+          ? list.declarations
+          : []
+        ).filter(isNode)) {
+          if (textOf(d.name) === name && isNode(d.type)) return d.type;
+        }
+      }
+    }
+    return undefined;
+  };
+  const resolve = (from: TsNode, name: string): string => {
+    const found = nameType(from, name);
+    if (!found) return '';
+    const destructured = found as unknown as {
+      destructured?: TsNode;
+      member?: string;
+    };
+    if ('member' in destructured && destructured.member) {
+      return memberType(scan, file, destructured.destructured, name);
+    }
+    return found.kind === k.Parameter || !isNode(found) ? '' : found.getText();
+  };
+  if (receiver.kind === k.Identifier) return resolve(call, textOf(receiver));
+  if (receiver.kind !== k.PropertyAccessExpression) return '';
+  const base = isNode(receiver.expression)
+    ? unwrap(scan, receiver.expression)
+    : null;
+  const member = textOf(receiver.name);
+  if (base?.kind === k.ThisKeyword) {
+    for (let cur = call.parent; cur; cur = cur.parent) {
+      if (cur.kind !== k.ClassDeclaration && cur.kind !== k.ClassExpression) {
+        continue;
+      }
+      for (const m of (Array.isArray(cur.members) ? cur.members : []).filter(
+        isNode,
+      )) {
+        if (m.kind === k.PropertyDeclaration && textOf(m.name) === member) {
+          return isNode(m.type) ? m.type.getText() : '';
+        }
+        if (m.kind !== k.Constructor) continue;
+        for (const p of (Array.isArray(m.parameters)
+          ? m.parameters
+          : []
+        ).filter(isNode)) {
+          if (
+            textOf(p.name) === member &&
+            Array.isArray(p.modifiers) &&
+            p.modifiers.length > 0
+          ) {
+            return isNode(p.type) ? p.type.getText() : '';
+          }
+        }
+      }
+      return '';
+    }
+    return '';
+  }
+  if (base?.kind === k.Identifier) {
+    const holder = nameType(call, textOf(base));
+    return holder && isNode(holder) && holder.kind !== k.Parameter
+      ? memberType(scan, file, holder, member)
+      : '';
+  }
+  return '';
+}
+
+/**
+ * Whether a call is `<port>.run(...)` on a receiver declared as
+ * `TransactionPort` (#6551): a constructor parameter, a property, a parameter,
+ * or a member of a deps object, read in the receiver's own class or function.
+ * A receiver with no such declaration (a call result, `h.port()`, an alias, a
+ * subclass type) is not followed.
  */
 function isTransactionPortRun(
   scan: Scan,
@@ -240,9 +362,7 @@ function isTransactionPortRun(
   return (
     !!file &&
     calleeName(scan, node) === 'run' &&
-    /\bTransactionPort\b/.test(
-      file.declaredTypes.get(receiverName(scan, node)) ?? '',
-    )
+    /\bTransactionPort\b/.test(receiverType(scan, node, file))
   );
 }
 
@@ -535,9 +655,11 @@ function callsOwnParameterWithin(
  * that extend each port in a `*.mongo.adapter.ts` file, to read the models of
  * the method a port call reaches.
  */
+type AdapterClass = { cls: TsNode; portPath: string };
+
 type PortContext = {
   file: ParsedFile;
-  adapters: Map<string, TsNode[]>;
+  adapters: Map<string, AdapterClass[]>;
 };
 
 type Work = {
@@ -652,14 +774,38 @@ function storesIn(
   });
 }
 
-/** Names in a function that are set from `mongoSessionOf(...)`: sessions under another name. */
+/** The expression inside parentheses, `await`, `as` and `!`. */
+function unwrapValue(scan: Scan, node: TsNode): TsNode {
+  const k = scan.kinds;
+  let cur = node;
+  while (
+    (cur.kind === k.NonNullExpression ||
+      cur.kind === k.AsExpression ||
+      cur.kind === k.ParenthesizedExpression ||
+      cur.kind === k.AwaitExpression) &&
+    isNode(cur.expression)
+  ) {
+    cur = cur.expression;
+  }
+  return cur;
+}
+
+/**
+ * Names in a callback that are set from `mongoSessionOf(...)` itself (after
+ * parentheses, `await`, `as` and `!`): sessions under another name. A name set
+ * from a call that only contains one (`appendRequired(row, mongoSessionOf(tx))`)
+ * is not a session. The scope is the callback.
+ */
 function sessionVariablesIn(scan: Scan, fn: TsNode): string[] {
   const names: string[] = [];
   walk(scan, fn, (n) => {
+    if (n.kind !== scan.kinds.VariableDeclaration || !isNode(n.initializer)) {
+      return;
+    }
+    const value = unwrapValue(scan, n.initializer);
     if (
-      n.kind === scan.kinds.VariableDeclaration &&
-      isNode(n.initializer) &&
-      /\bmongoSessionOf\(/.test(n.initializer.getText())
+      value.kind === scan.kinds.CallExpression &&
+      calleeName(scan, value) === 'mongoSessionOf'
     ) {
       names.push(textOf(n.name));
     }
@@ -681,7 +827,7 @@ function portMethodCalled(
   tokenNames: Set<string> | null,
 ): { port: string; method: string } | null {
   if (call.kind !== scan.kinds.CallExpression) return null;
-  const type = file.declaredTypes.get(receiverName(scan, call)) ?? '';
+  const type = receiverType(scan, call, file);
   const port = (type.match(/[A-Za-z_]\w*/g) ?? []).find(
     (name) => name.endsWith('Port') && name !== 'TransactionPort',
   );
@@ -709,24 +855,34 @@ function followPortMethod(
   collections: Set<string>,
   passedTo: Set<string>,
 ): void {
-  const label = `${reached.port}.${reached.method}`;
-  const classes = context.adapters.get(reached.port) ?? [];
-  const methods = classes.flatMap((cls) => {
-    const found: TsNode[] = [];
-    walk(scan, cls, (n) => {
-      if (
-        n.kind === scan.kinds.MethodDeclaration &&
-        textOf(n.name) === reached.method
-      ) {
-        found.push(n);
-      }
-    });
-    return found;
+  const name = context.file.imports.get(reached.port) ?? reached.port;
+  const label = `${name}.${reached.method}`;
+  // The adapter must extend the port that this file imports: the same name
+  // from the same file. A same-named port elsewhere is another port.
+  const servicePath = context.file.importPaths.get(reached.port) ?? '';
+  const classes = (context.adapters.get(name) ?? []).filter(
+    (a) => servicePath !== '' && a.portPath === servicePath,
+  );
+  if (classes.length === 0) {
+    passedTo.add(`${label} (no adapter found)`);
+    return;
+  }
+  if (classes.length > 1) {
+    passedTo.add(`${label} (more than one adapter)`);
+    return;
+  }
+  const methods: TsNode[] = [];
+  walk(scan, classes[0].cls, (n) => {
+    if (
+      n.kind === scan.kinds.MethodDeclaration &&
+      textOf(n.name) === reached.method
+    ) {
+      methods.push(n);
+    }
   });
-  if (classes.length === 0) passedTo.add(`${label} (no adapter found)`);
-  else if (methods.length === 0)
-    passedTo.add(`${label} (no adapter method found)`);
-  else passedTo.add(label);
+  passedTo.add(
+    methods.length === 0 ? `${label} (no adapter method found)` : label,
+  );
   for (const method of methods) storesIn(scan, method, models, collections);
 }
 
@@ -1007,6 +1163,8 @@ type ParsedFile = {
   imports: Map<string, string>;
   /** `import * as name` names. */
   namespaces: Set<string>;
+  /** Imported name to the repo path (under `apps/api/src`, no extension) it comes from; empty for a package. */
+  importPaths: Map<string, string>;
   /** The methods, functions and `const` arrows declared in the file, by name. */
   localFunctions: Map<string, TsNode[]>;
   /** Every `name: Type` written in the file, by name. */
@@ -1046,6 +1204,30 @@ function importedNames(
     });
   });
   return { names, namespaces };
+}
+
+/** Each imported name and the file it is imported from, as a path under `apps/api/src` without extension. */
+function importPathsOf(
+  scan: Scan,
+  source: TsSourceFile,
+  relative: string,
+): Map<string, string> {
+  const paths = new Map<string, string>();
+  scan.ts.forEachChild(source, (statement) => {
+    if (statement.kind !== scan.kinds.ImportDeclaration) return;
+    const spec = textOf(statement.moduleSpecifier);
+    const target = spec.startsWith('.')
+      ? path.posix.join(path.posix.dirname(relative), spec)
+      : spec.startsWith('src/')
+        ? spec.slice(4)
+        : '';
+    walk(scan, statement, (n) => {
+      if (n.kind === scan.kinds.ImportSpecifier) {
+        paths.set(textOf(n.name), target.replace(/\.ts$/, ''));
+      }
+    });
+  });
+  return paths;
 }
 
 function localFunctionsOf(
@@ -1165,14 +1347,20 @@ export function scanTransactionSites(
       source,
       imports: imported.names,
       namespaces: imported.namespaces,
+      importPaths: importPathsOf(
+        scan,
+        source,
+        path.relative(apiSrc, full).split(path.sep).join('/'),
+      ),
       localFunctions: localFunctionsOf(scan, source),
       declaredTypes: declaredTypes(scan, source),
     };
   });
 
-  // The MongoDB adapter classes by the port they extend (#6551), found by the
-  // naming convention: a class that extends `<Name>Port` in `*.mongo.adapter.ts`.
-  const adapters = new Map<string, TsNode[]>();
+  // The MongoDB adapter classes by the port they extend (#6551): a class that
+  // extends `<Name>Port` in a `*.mongo.adapter.ts` file, with the file the
+  // port is imported from (or the adapter's own file when it declares it).
+  const adapters = new Map<string, AdapterClass[]>();
   for (const file of files) {
     if (!file.relative.endsWith('.mongo.adapter.ts')) continue;
     walk(scan, file.source, (n) => {
@@ -1181,8 +1369,14 @@ export function scanTransactionSites(
       for (const clause of clauses.filter(isNode)) {
         if (clause.token !== scan.kinds.ExtendsKeyword) continue;
         for (const type of Array.isArray(clause.types) ? clause.types : []) {
-          const base = isNode(type) ? textOf(type.expression) : '';
-          if (base) adapters.set(base, [...(adapters.get(base) ?? []), n]);
+          const local = isNode(type) ? textOf(type.expression) : '';
+          if (!local) continue;
+          const name = file.imports.get(local) ?? local;
+          const portPath = file.importPaths.get(local) ?? '';
+          adapters.set(name, [
+            ...(adapters.get(name) ?? []),
+            { cls: n, portPath },
+          ]);
         }
       }
     });
@@ -1238,7 +1432,9 @@ export function scanTransactionSites(
           : receiver.kind === scan.kinds.PropertyAccessExpression
             ? textOf(receiver.name)
             : textOf(receiver);
-        const type = file.declaredTypes.get(receiverName);
+        const type =
+          receiverType(scan, call, file) ||
+          file.declaredTypes.get(receiverName);
         if (type === undefined) {
           if (passesSessionWork(scan, call)) return w;
           continue;

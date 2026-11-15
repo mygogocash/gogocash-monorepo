@@ -173,7 +173,7 @@ const DEFINITIONS: CallSiteInventory['definitions'] = {
   'model calls':
     'A call expression to a Mongoose model method (find, findOne, create and the rest of the list in `call-site-inventory.ts`) on a receiver that the file shows to be a model: `this.<name>` injected with `@InjectModel(`; a name (a parameter, variable, class property, or member of an interface or object type, so `deps.offerModel` too) typed `Model<...>` or a wrapper that holds one such as `Pick<Model<...>, ...>`; a variable set from such a name; or, when the file gives the name no type, a final name that ends in `Model`. A call split over lines is one call. A chained `.lean()` or `.sort()` is not a second call.',
   'model calls that pass a session':
-    'A model call whose arguments, or whose query chain (`.session(...)`), name a session: an identifier called `session` or ending in `Session`, a call to `mongoSessionOf(...)` (the session of a transaction token, #6551), or a local name set from one. A query kept in a variable counts when `<variable>.session(mongoSessionOf(...))` is called on it in the same function; `<variable>.session(session)` on a kept query is not counted, as before. A transaction token that is only in scope or passed to a port method is not a session: the model call of a port method is in its adapter file, where it is counted. This is the best proxy for "inside a transaction" that a scan without types can give. A call made inside a transaction that forgets to pass the session is not found, and a session passed to a call outside any transaction is.',
+    'A model call whose arguments, or whose query chain (`.session(...)`), name a session: an identifier called `session` or ending in `Session`, a call to `mongoSessionOf(...)` (the session of a transaction token, #6551), or a local name whose initializer is that call itself (after parentheses, `await`, `as` and `!`), inside the block that declares it; a name set from a call that only contains one, or an object that holds one, is not a session. A query kept in a variable counts when `<variable>.session(mongoSessionOf(...))` is called on it in the same function; `<variable>.session(session)` on a kept query is not counted, as before: it under-counts by 35 calls at the head of #6551 (501 would pass a session instead of 466, of 2695 model calls). Not followed either: `mongoSessionOf` under an import alias, a wrapper function that returns it, a session handed to another function under a name that does not end in `Session`. A transaction token that is only in scope or passed to a port method is not a session: the model call of a port method is in its adapter file, where it is counted. This is the best proxy for "inside a transaction" that a scan without types can give. A call made inside a transaction that forgets to pass the session is not found, and a session passed to a call outside any transaction is.',
   'injected models': 'Count of `@InjectModel(` uses in production files.',
   'files that inject models': 'Files with at least one `@InjectModel(`.',
   'raw driver rows':
@@ -272,16 +272,45 @@ export function scanCallSites(
         : nameText(callee && nodeProp(callee, 'name'))) === 'mongoSessionOf'
     );
   };
-  /** Whether any call inside a subtree is a call to `mongoSessionOf(...)`. */
-  const holdsMongoSessionOf = (node: TsNode): boolean => {
-    let found = false;
-    const visit = (at: TsNode): void => {
-      if (found) return;
-      if (at.kind === K.CallExpression && callsMongoSessionOf(at)) found = true;
-      else ts.forEachChild(at, visit);
-    };
-    visit(node);
-    return found;
+  /**
+   * Whether an expression IS a call to `mongoSessionOf(...)`, after
+   * parentheses, `await`, `as` casts and `!`. A call that only contains one
+   * (`appendRequired(row, mongoSessionOf(tx))`) is not.
+   */
+  const isMongoSessionOf = (node: TsNode | undefined): boolean => {
+    let at = node;
+    while (
+      at &&
+      (at.kind === K.ParenthesizedExpression ||
+        at.kind === K.NonNullExpression ||
+        at.kind === K.AsExpression ||
+        at.kind === K.AwaitExpression)
+    ) {
+      at = nodeProp(at, 'expression');
+    }
+    return at?.kind === K.CallExpression && callsMongoSessionOf(at);
+  };
+  /** The block, function body or file a declaration is visible in. */
+  const scopeOf = (declaration: TsNode): TsNode => {
+    let at: TsNode | undefined = declaration.parent;
+    while (
+      at?.parent &&
+      at.kind !== K.Block &&
+      at.kind !== K.SourceFile &&
+      at.kind !== K.ModuleBlock &&
+      at.kind !== K.CaseClause &&
+      at.kind !== K.DefaultClause
+    ) {
+      at = at.parent;
+    }
+    return at ?? declaration;
+  };
+  const within = (inner: TsNode, outer: TsNode): boolean => {
+    const range = (n: TsNode) => n as unknown as { pos: number; end: number };
+    return (
+      range(outer).pos <= range(inner).pos &&
+      range(inner).end <= range(outer).end
+    );
   };
 
   /** The variable a query chain is kept in, and the function around it. */
@@ -362,11 +391,16 @@ export function scanCallSites(
     const calls: TsNode[] = [];
     let injectedHere = 0;
     /**
-     * Local names set from `mongoSessionOf(...)` (#6551): the session of a
-     * transaction token, so a variable that holds it passes a session whatever
-     * it is called. By name, in the whole file, like the model names.
+     * Local names set from `mongoSessionOf(...)` (#6551), each with the block
+     * that declares it. A name is a session only when its initializer is that
+     * call itself, and only inside that block: the same name as a parameter or
+     * variable elsewhere is not. A name handed on as a parameter of another
+     * function is not followed.
      */
-    const tokenSessions = new Set<string>();
+    const tokenSessions: { name: string; scope: TsNode }[] = [];
+    const isTokenSessionName = (at: TsNode): boolean =>
+      at.kind === K.Identifier &&
+      tokenSessions.some((t) => t.name === at.getText() && within(at, t.scope));
 
     /**
      * Whether a subtree names a session: an identifier called `session` or
@@ -381,7 +415,7 @@ export function scanCallSites(
         if (
           at.kind === K.Identifier &&
           (/^(session|\w*Session)$/.test(at.getText()) ||
-            tokenSessions.has(at.getText()))
+            isTokenSessionName(at))
         ) {
           found = true;
           return;
@@ -403,7 +437,7 @@ export function scanCallSites(
       const visit = (at: TsNode): void => {
         if (found) return;
         if (
-          (at.kind === K.Identifier && tokenSessions.has(at.getText())) ||
+          isTokenSessionName(at) ||
           (at.kind === K.CallExpression && callsMongoSessionOf(at))
         ) {
           found = true;
@@ -473,7 +507,9 @@ export function scanCallSites(
         const init = nodeProp(node, 'initializer');
         if (node.kind === K.VariableDeclaration && !type && init && id) {
           derivedFrom.push({ name: id.getText(), init });
-          if (holdsMongoSessionOf(init)) tokenSessions.add(id.getText());
+          if (isMongoSessionOf(init)) {
+            tokenSessions.push({ name: id.getText(), scope: scopeOf(node) });
+          }
         }
         if (
           id?.kind === K.Identifier &&
