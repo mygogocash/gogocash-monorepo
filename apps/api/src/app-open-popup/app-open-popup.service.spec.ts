@@ -9,6 +9,7 @@ import { StoredMediaService } from 'src/media/stored-media.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 
 import { AppOpenPopupController } from './app-open-popup.controller';
+import { APP_OPEN_POPUP_PORT_PROVIDER } from './app-open-popup.mongo.adapter';
 import { AppOpenPopupService } from './app-open-popup.service';
 import {
   APP_OPEN_POPUP_SET_KEY,
@@ -79,6 +80,7 @@ describe('AppOpenPopupService', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         AppOpenPopupService,
+        APP_OPEN_POPUP_PORT_PROVIDER,
         {
           provide: getModelToken(AppOpenPopupSet.name),
           useValue: { findOne, findOneAndUpdate },

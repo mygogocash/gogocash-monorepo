@@ -12,11 +12,13 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { CountriesService } from 'src/countries/countries.service';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { R2ObjectStorageService } from 'src/media/r2-object-storage.service';
 import { StoredMediaService } from 'src/media/stored-media.service';
 
 import type { ReplaceFloatingWidgetSetDto } from './dto/floating-widget.dto';
+import { FLOATING_WIDGET_PORT_PROVIDER } from './floating-widget.mongo.adapter';
 import { FloatingWidgetService } from './floating-widget.service';
 import { FloatingWidgetSet } from './schemas/floating-widget-set.schema';
 
@@ -199,6 +201,8 @@ describe('FloatingWidgetService', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         FloatingWidgetService,
+        FLOATING_WIDGET_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         {
           provide: getModelToken(FloatingWidgetSet.name),
           useValue: { findOne, findOneAndUpdate },

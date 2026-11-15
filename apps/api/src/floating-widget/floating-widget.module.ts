@@ -9,10 +9,12 @@ import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { CountriesModule } from 'src/countries/countries.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { MediaModule } from 'src/media/media.module';
 
 import { FloatingWidgetAdminController } from './floating-widget-admin.controller';
 import { FloatingWidgetController } from './floating-widget.controller';
+import { FLOATING_WIDGET_PORT_PROVIDER } from './floating-widget.mongo.adapter';
 import { FloatingWidgetService } from './floating-widget.service';
 import {
   FloatingWidgetSet,
@@ -43,6 +45,8 @@ import {
   controllers: [FloatingWidgetController, FloatingWidgetAdminController],
   providers: [
     FloatingWidgetService,
+    FLOATING_WIDGET_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AuthAdminGuard,
     RolesGuard,
     RateLimitGuard,

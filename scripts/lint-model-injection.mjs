@@ -4,15 +4,16 @@
  * moved behind the layer, only its MongoDB adapter files may reach MongoDB.
  *
  * A file of a listed module may not use `@InjectModel(`, `@InjectConnection(`,
- * `getModelToken(` or `getConnectionToken(` unless its name ends in
- * `.mongo.adapter.ts` (the adapter) or it is a test file. A named exception
- * lets one file keep one call (matched on its text, such as
+ * `getModelToken(`, `getConnectionToken(` or `mongoSessionOf(` (the MongoDB
+ * session inside a transaction token, `apps/api/src/data-access`) unless its
+ * name ends in `.mongo.adapter.ts` (the adapter) or it is a test file. A
+ * named exception lets one file keep one call (matched on its text, such as
  * `@InjectModel(Point.name)`) until the ticket that moves it; each exception
  * names that ticket, and an exception that no longer matches is a finding.
  * Files are parsed with the TypeScript compiler (the root `typescript`
  * package, as apps/api/src/audit/transaction-inventory.ts does), so comments,
  * strings, template literals and regular expressions cannot hide or fake a
- * call. A call is any call expression whose callee is one of the four names,
+ * call. A call is any call expression whose callee is one of the five names,
  * a namespace member of that name (`nm.InjectModel(`), a local alias from an
  * import (`InjectModel as IM`) or a `const` (`const IM = InjectModel`), also
  * when wrapped as `(0, IM)(`, `(IM)(` or `IM.call(` / `IM.apply(`. A file
@@ -43,6 +44,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'countries',
   'app-chrome',
   'home-layout',
+  // #6395 Part 4
+  'app-open-popup',
+  'floating-widget',
 ]);
 
 /**
@@ -57,9 +61,15 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: 'A new country joins the Southeast Asia admin region. AdminRegion belongs to the admin scope module, which moves behind the layer in #6402.',
   },
+  {
+    file: 'floating-widget/floating-widget.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: 'The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.',
+  },
 ]);
 
-const NAMES = ['InjectModel', 'InjectConnection', 'getModelToken', 'getConnectionToken'];
+const NAMES = ['InjectModel', 'InjectConnection', 'getModelToken', 'getConnectionToken', 'mongoSessionOf'];
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const ADAPTER = /\.mongo\.adapter\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const TEST_FILE = /\.(spec|test|e2e-spec)\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
@@ -82,7 +92,7 @@ function scriptKind(file) {
 }
 
 /**
- * Every call of one of the four names in a source file:
+ * Every call of one of the five names in a source file:
  * { line, token, call } where token is `@InjectModel(` for a decorator and
  * `getModelToken(` for a plain call, and call is the call's text without
  * whitespace (what an exception names).

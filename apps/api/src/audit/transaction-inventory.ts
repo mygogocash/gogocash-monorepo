@@ -114,7 +114,7 @@ const TRANSACTION_SITE_DEFINITIONS: TransactionInventory['definitions'] = {
   wrapper:
     "A call inside a function that runs the work of its callers in a transaction. The function contains an opening call, or a call to another wrapper, and inside it the caller's work is run: one of its own parameters is called, a member of a parameter is called with the session (a hook such as `input.beforeWrite(session)`), or a parameter is handed on (a function, or the object that carries the hooks). The function can be a method, a function, a `const` arrow, an arrow on an object property, or an arrow that a method returns.",
   'wrapper-caller':
-    'A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper, or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee.',
+    'A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper or a class it extends or implements (a data-access port such as `TransactionPort`), or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee.',
   unresolved:
     "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself.",
 };
@@ -351,6 +351,30 @@ function classNameOf(scan: Scan, node: TsNode): string {
     }
   }
   return '';
+}
+
+/**
+ * The names a node's class extends or implements (`extends TransactionPort`
+ * gives `TransactionPort`): the port a service holds instead of the adapter.
+ */
+function baseClassNamesOf(scan: Scan, node: TsNode): string[] {
+  const k = scan.kinds;
+  for (let cur = node.parent; cur; cur = cur.parent) {
+    if (cur.kind !== k.ClassDeclaration && cur.kind !== k.ClassExpression) {
+      continue;
+    }
+    const clauses = Array.isArray(cur.heritageClauses)
+      ? cur.heritageClauses
+      : [];
+    return clauses.flatMap((clause) =>
+      isNode(clause) && Array.isArray(clause.types)
+        ? clause.types
+            .map((type) => (isNode(type) ? textOf(type.expression) : ''))
+            .filter(Boolean)
+        : [],
+    );
+  }
+  return [];
 }
 
 /**
@@ -830,6 +854,8 @@ type ParsedFile = {
 type WrapperFound = TransactionWrapper & {
   node: TsNode;
   className: string;
+  /** What that class extends or implements: the port it stands behind. */
+  baseClassNames: string[];
   /**
    * The positions of the parameters that carry the caller's work as a member
    * (`input.beforeWrite`). Empty for a wrapper that takes the work itself.
@@ -1018,8 +1044,10 @@ export function scanTransactionSites(
         if (w.file === file.relative) return w;
       } else if (viaProperty && w.reach === 'public') {
         // Another object. Its declared type in this file must name the
-        // wrapper's class, or an interface the class name starts with
-        // (`QuestTaskStateInspector` for `QuestTaskStateInspectorService`).
+        // wrapper's class, a class it extends or implements (the port, such
+        // as `TransactionPort` for `MongoTransactionAdapter`), or an
+        // interface the class name starts with (`QuestTaskStateInspector`
+        // for `QuestTaskStateInspectorService`).
         // With no declared type at all (a local taken from a call), the
         // argument shape decides: the work passed in takes a `session`.
         const receiver = isNode(callee.expression)
@@ -1040,7 +1068,9 @@ export function scanTransactionSites(
           w.className &&
           typeNames.some(
             (n) =>
-              n === w.className || (n.length >= 8 && w.className.startsWith(n)),
+              n === w.className ||
+              w.baseClassNames.includes(n) ||
+              (n.length >= 8 && w.className.startsWith(n)),
           )
         ) {
           return w;
@@ -1180,6 +1210,7 @@ export function scanTransactionSites(
           wrappers.set(declaration, {
             name: declarationName(scan, declaration),
             className: classNameOf(scan, declaration),
+            baseClassNames: baseClassNamesOf(scan, declaration),
             file: file.relative,
             reach: !isMethod
               ? 'function'

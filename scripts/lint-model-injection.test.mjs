@@ -57,6 +57,40 @@ test('every way to reach MongoDB is caught: connection and model tokens too', ()
   }
 });
 
+test('a token turned back into a MongoDB session outside an adapter is refused; inside the adapter it is allowed (#6395 Part 4)', () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';",
+      'export class WidgetService {',
+      '  go(tx) {',
+      '    return this.audit.appendRequired({}, mongoSessionOf(tx));',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+    'widget/widget.mongo.adapter.ts': [
+      "import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';",
+      'export const read = (model, tx) => model.findOne({}).session(mongoSessionOf(tx));',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 4, token: 'mongoSessionOf(' },
+    ]);
+    assert.deepEqual(
+      findViolations({
+        srcRoot: root,
+        modules: ['widget'],
+        exceptions: [{ file: 'widget/widget.service.ts', call: 'mongoSessionOf(tx)', ticket: '#6402', why: 'test' }],
+      }),
+      [],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('an adapter, a test file and a comment are allowed', () => {
   const root = fixture({
     'widget/widget.mongo.adapter.ts': SERVICE_WITH_MODEL,
