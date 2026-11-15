@@ -349,7 +349,40 @@ describe('TasksController', () => {
           },
         ],
         totalIngested: 5,
+        // #6358 review of #6559: a count of the saved orders, never the list.
+        savedCount: 0,
       });
+    });
+
+    it('reconcileConversions > given a run that saved orders > then it answers their count, never every saved id (#6358 review of #6559)', async () => {
+      jobService.reconcileInvolveHistoricalCohorts.mockResolvedValue({
+        cohorts: [],
+        totalIngested: 2,
+        failedConversionIds: ['9001'],
+        savedConversionIds: ['9000', '9002'],
+      });
+
+      const result = await controller.reconcileConversions(VALID_KEY, '3');
+
+      expect(result).toEqual({
+        cohorts: [],
+        totalIngested: 2,
+        failedConversionIds: ['9001'],
+        savedCount: 2,
+      });
+      expect(result).not.toHaveProperty('savedConversionIds');
+    });
+
+    it('reconcileConversions > given the switch off > then it answers the skip unchanged', async () => {
+      jobService.reconcileInvolveHistoricalCohorts.mockResolvedValue({
+        cohorts: [],
+        totalIngested: 0,
+        skipped: true,
+      });
+
+      await expect(
+        controller.reconcileConversions(VALID_KEY, '3'),
+      ).resolves.toEqual({ cohorts: [], totalIngested: 0, skipped: true });
     });
 
     it('reconcileConversions > given a wrong api key > then the reconciliation job never runs', async () => {

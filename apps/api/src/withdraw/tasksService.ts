@@ -74,6 +74,11 @@ type RereadRunSummary = {
    * write failed this run (the 12-hour pull); absent when none did.
    */
   failedOrders?: string[];
+  /**
+   * Review of #6559: the partner ids of the orders this run saved, so an
+   * order that recovered leaves the partner health's stuck list.
+   */
+  savedOrders?: string[];
 };
 
 @Injectable()
@@ -122,6 +127,9 @@ export class TasksService {
         : {}),
       ...(summary.failedOrders?.length
         ? { failedOrders: summary.failedOrders }
+        : {}),
+      ...(summary.savedOrders?.length
+        ? { savedOrders: summary.savedOrders }
         : {}),
     };
     await this.partnerHealth?.recordRun(
@@ -222,6 +230,7 @@ export class TasksService {
                 (run?.ingested ?? 0) + (run?.failedConversionIds?.length ?? 0),
               failedMonths: [],
               failedOrders: run?.failedConversionIds,
+              savedOrders: run?.savedConversionIds,
             }),
           );
           return result;
@@ -288,6 +297,7 @@ export class TasksService {
         // some months may be missing from this run.
         failed: run?.discoveryFailed === true,
         failedOrders: run?.failedConversionIds,
+        savedOrders: run?.savedConversionIds,
       }),
     );
     if (involve.failed) {
@@ -306,10 +316,16 @@ export class TasksService {
           continue;
         }
         const failed = await this.recordReread(network.network, {
-          ingested: network.ingested,
+          // #6358 review of #6550: as for Involve, a row that failed to save
+          // was still sent back, and is named in this partner's own record
+          // and stuck-orders email.
+          ingested:
+            network.ingested + (network.failedConversionIds?.length ?? 0),
           failedMonths: network.failedMonths,
           ...(network.failureReason ? { reason: network.failureReason } : {}),
           droppedNoCurrency: network.droppedNoCurrency,
+          failedOrders: network.failedConversionIds,
+          savedOrders: network.savedConversionIds,
         });
         if (failed) {
           failures.push(
