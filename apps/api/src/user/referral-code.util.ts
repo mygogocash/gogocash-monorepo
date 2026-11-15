@@ -43,11 +43,15 @@ function isDuplicateKeyError(error: unknown): boolean {
  * Returns the allocated code, or '' when the user already had one or
  * allocation failed. Never throws: a missing code is backfillable, a failed
  * registration is not.
+ *
+ * Never takes a session (#6564). Inside a transaction a duplicate candidate
+ * aborts the whole transaction, the retry in the same session fails with
+ * NoSuchTransaction, and the caller would get '' and a dead transaction with
+ * no error. Call it after the transaction commits, as registration does.
  */
 export async function ensureUserReferralCode(
   userModel: Pick<Model<User>, 'updateOne'>,
   userId: Types.ObjectId,
-  session?: ClientSession,
 ): Promise<string> {
   for (let attempt = 0; attempt < ALLOCATION_ATTEMPTS; attempt += 1) {
     const candidate = generateReferralCode();
@@ -55,7 +59,6 @@ export async function ensureUserReferralCode(
       const result = await userModel.updateOne(
         { _id: userId, ...NO_CODE_FILTER },
         { $set: { referral_code: candidate } },
-        { session },
       );
       return (result?.modifiedCount ?? 0) > 0 ? candidate : '';
     } catch (error) {

@@ -9,7 +9,7 @@
   },
   "counts": {
     "model calls": 2695,
-    "model calls that pass a session": 466,
+    "model calls that pass a session": 465,
     "module folders": 100,
     "distinct models": 211,
     "files with a model call": 294
@@ -508,20 +508,20 @@
     {
       "module": "user",
       "calls": 123,
-      "passingSession": 7,
+      "passingSession": 6,
       "movedCalls": 0,
       "movedPassingSession": 0,
       "lockedCalls": 33,
-      "lockedPassingSession": 2,
+      "lockedPassingSession": 1,
       "lockedRemainingCalls": 33,
-      "lockedRemainingPassingSession": 2,
+      "lockedRemainingPassingSession": 1,
       "distinctModels": 25,
       "files": 20,
       "models": [
         {
           "model": "User",
           "calls": 62,
-          "passingSession": 7
+          "passingSession": 6
         },
         {
           "model": "visitModel",
@@ -4097,13 +4097,13 @@
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
         "calls": 2666,
-        "passingSession": 464,
+        "passingSession": 463,
         "lockedCalls": 718,
         "lockedPercent": "26.9",
         "parts": [
-          "446.4",
-          "460.1",
-          "992.5"
+          "446.3",
+          "460.0",
+          "992.3"
         ]
       },
       {
@@ -4123,13 +4123,13 @@
         "option": "b2. Remaining, in locked files",
         "scope": "Calls in files that a founderLocked glob matches",
         "calls": 718,
-        "passingSession": 153,
+        "passingSession": 152,
         "lockedCalls": 718,
         "lockedPercent": "100.0",
         "parts": [
-          "123.1",
-          "126.9",
-          "273.7"
+          "123.0",
+          "126.8",
+          "273.4"
         ]
       },
       {
@@ -4149,13 +4149,13 @@
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
         "calls": 1860,
-        "passingSession": 464,
+        "passingSession": 463,
         "lockedCalls": 705,
         "lockedPercent": "37.9",
         "parts": [
-          "325.8",
-          "335.8",
-          "724.3"
+          "325.7",
+          "335.7",
+          "724.1"
         ]
       }
     ],

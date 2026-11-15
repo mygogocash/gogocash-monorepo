@@ -10,7 +10,7 @@
   },
   "counts": {
     "model calls": 2695,
-    "model calls that pass a session": 466,
+    "model calls that pass a session": 465,
     "injected models": 768,
     "files that inject models": 247,
     "raw driver rows": 244,
@@ -31,7 +31,7 @@
     {
       "method": "updateOne",
       "calls": 324,
-      "inTransaction": 50
+      "inTransaction": 49
     },
     {
       "method": "findById",
@@ -143,7 +143,7 @@
     {
       "module": "user",
       "calls": 123,
-      "inTransaction": 7
+      "inTransaction": 6
     },
     {
       "module": "quest-task-engine",
