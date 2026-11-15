@@ -7,6 +7,7 @@ import { Model } from 'mongoose';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AppendActivityInput } from 'src/admin/activity/admin-activity.service';
 import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
+import { currentWriteFence } from 'src/common/scheduler-lock/scheduler-fence';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
@@ -278,6 +279,10 @@ export class StuckReservationAdminService {
     let adopted = false;
     try {
       await session.withTransaction(async () => {
+        // The first write (#6358 Part 2): inside the cron's run, refuses with
+        // WriteFenceLostError when the scheduler lock changed hands since the
+        // run started, so this row commits nothing. Null outside a fenced run.
+        await currentWriteFence()?.assertInSession(session);
         const cutoff = new Date(Date.now() - STUCK_RESERVATION_GRACE_MS);
         const row = await this.reservations().findOne(
           {
@@ -367,6 +372,9 @@ export class StuckReservationAdminService {
    * Automatic recovery now has one outcome only: adopt one exact trustworthy cache
    * row. Missing, non-exact, ambiguous, or malformed evidence stays fenced for an
    * authenticated operator. The manual clear path remains available after review.
+   *
+   * A refused write fence (`WriteFenceLostError`, only inside the cron's run) is
+   * not caught here: it ends the loop, and the cron logs it.
    */
   async autoClear(): Promise<{
     adopted: number;
@@ -404,9 +412,9 @@ export class StuckReservationAdminService {
   }
 
   /**
-   * The guard set, owned once. Both the operator path and the automated path route
-   * through here so the checks that decide where real money attributes cannot drift
-   * apart — only the audit entry differs.
+   * The guard set of the admin's manual clear. The automated path no longer routes
+   * here (it only adopts, above). It carries no write fence (#6358 Part 2): an
+   * operator's clear does not depend on which process holds the scheduler lock.
    */
   private async clearRows(
     ids: string[],
