@@ -1,6 +1,4 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   HOME_LAYOUT_MUST_NAME_EVERY_MODULE_MESSAGE,
@@ -19,10 +17,7 @@ import {
 } from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
 import { ReplaceHomeLayoutDto } from './dto/replace-home-layout.dto';
-import {
-  HomeLayoutEntry,
-  type HomeLayoutDocument,
-} from './schemas/home-layout.schema';
+import { HomeLayoutPort } from './home-layout.port';
 
 export type HomeLayoutView = {
   market: string | null;
@@ -42,18 +37,10 @@ export type PublicHomeLayoutView = Pick<
   'market' | 'modules' | 'source'
 >;
 
-type StoredLayout = {
-  market?: unknown;
-  modules?: unknown;
-  updated_at?: unknown;
-  updated_by?: unknown;
-};
-
 @Injectable()
 export class HomeLayoutService {
   constructor(
-    @InjectModel(HomeLayoutEntry.name)
-    private readonly entryModel: Model<HomeLayoutDocument>,
+    private readonly layouts: HomeLayoutPort,
     private readonly activity: AdminActivityService,
     private readonly countries: CountriesService,
   ) {}
@@ -125,18 +112,12 @@ export class HomeLayoutService {
     }));
     const updatedAt = new Date();
 
-    await this.entryModel.updateOne(
-      { market: dto.market },
-      {
-        $set: {
-          market: dto.market,
-          modules,
-          updated_at: updatedAt,
-          updated_by: actor.id,
-        },
-      },
-      { upsert: true },
-    );
+    await this.layouts.replace({
+      market: dto.market,
+      modules,
+      updated_at: updatedAt,
+      updated_by: actor.id,
+    });
 
     await this.activity.append({
       actor_type: 'admin',
@@ -158,10 +139,7 @@ export class HomeLayoutService {
   }
 
   private async readMarket(market: string): Promise<HomeLayoutView> {
-    const doc = (await this.entryModel
-      .findOne({ market })
-      .lean()
-      .exec()) as StoredLayout | null;
+    const doc = await this.layouts.findByMarket(market);
     const stored = Array.isArray(doc?.modules)
       ? (doc.modules as HomeLayoutModuleLike[])
       : [];

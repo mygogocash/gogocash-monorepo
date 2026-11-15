@@ -29,14 +29,11 @@ The checksum of a table is the sum, over its rows, of the first 8 bytes of md5 o
 ## Safety
 
 - The scripts read one variable, `NEON_DIRECT_URL`, and print no part of it. Every output line is a label and numbers, and an error is its code only.
-- `model.mjs` refuses any target that is not localhost or the direct endpoint of the throwaway project `gogocash-spike` (endpoint `ep-broad-frost-a1bjfgbw`, #6343 comment 6886755666). It refuses, before connecting:
-
-- the pooled endpoint;
-- any other Neon endpoint;
-- any URL that names the `gogocash` project (`quiet-wind-76450848`);
-- any `host` or `hostaddr` query parameter, which `pg-connection-string` would let replace the URL's host.
-
-It checks the host that `pg-connection-string` returns, which is the host `pg` connects to.
+- `model.mjs` refuses, before connecting, any target that is not localhost or the direct endpoint of the throwaway project `gogocash-spike` (endpoint `ep-broad-frost-a1bjfgbw`, #6343 comment 6886755666). It checks the host that `pg-connection-string` returns, which is the host `pg` connects to. Among what it refuses:
+  - the pooled endpoint;
+  - any other Neon endpoint;
+  - any URL that names the `gogocash` project (`quiet-wind-76450848`);
+  - any `host` or `hostaddr` query parameter, which `pg-connection-string` would let replace the URL's host.
 - `load.mjs` drops and recreates only the schema `timed_copy`. The tables stay after the run; the throwaway project is deleted at teardown (#6343).
 
 ## Run it

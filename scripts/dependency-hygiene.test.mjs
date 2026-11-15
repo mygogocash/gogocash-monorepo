@@ -637,17 +637,22 @@ function resolveLockDependency(fromPath, dependency) {
   }
 }
 
-// Only the caret shape that every minimatch and glob consumer declares today.
-// Any other shape fails loudly, so the audit below is re-read, not passed.
+// Only the shapes the minimatch and glob consumers declare today: a caret, and
+// (since @stryker-mutator/core 10.1.1, #6454) a tilde, which admits patch
+// releases only. Any other shape fails loudly, so the audit below is re-read,
+// not passed.
 function caretRangeAdmits(version, range) {
-  const match = /^\^([1-9]\d*)\.(\d+)\.(\d+)$/.exec(range);
+  const match = /^([\^~])([1-9]\d*)\.(\d+)\.(\d+)$/.exec(range);
   assert.ok(
     match,
     `unsupported range ${JSON.stringify(range)}: widen caretRangeAdmits deliberately`,
   );
+  const [, operator, major, minor] = match;
+  const [installedMajor, installedMinor] = parseVersion(version);
   return (
-    parseVersion(version)[0] === Number(match[1]) &&
-    compareVersions(version, match.slice(1).join(".")) >= 0
+    installedMajor === Number(major) &&
+    (operator === "^" || installedMinor === Number(minor)) &&
+    compareVersions(version, match.slice(2).join(".")) >= 0
   );
 }
 
@@ -657,7 +662,13 @@ test("caretRangeAdmits > given each supported shape > then it follows npm semver
   assert.equal(caretRangeAdmits("11.0.3", "^10.2.2"), false);
   assert.equal(caretRangeAdmits("10.2.6", "^10.2.2"), true);
   assert.equal(caretRangeAdmits("3.1.5", "^3.1.1"), true);
-  for (const unsupported of ["~10.2.2", ">=10 <12", "10.2.6", "^0.2.7", "*"]) {
+  // A tilde admits patch releases only (@stryker-mutator/core declares ~10.2.4).
+  assert.equal(caretRangeAdmits("10.2.6", "~10.2.4"), true);
+  assert.equal(caretRangeAdmits("10.2.4", "~10.2.4"), true);
+  assert.equal(caretRangeAdmits("10.2.3", "~10.2.4"), false);
+  assert.equal(caretRangeAdmits("10.3.0", "~10.2.4"), false);
+  assert.equal(caretRangeAdmits("11.0.3", "~10.2.4"), false);
+  for (const unsupported of ["~0.2.7", ">=10 <12", "10.2.6", "^0.2.7", "*"]) {
     assert.throws(
       () => caretRangeAdmits("10.2.6", unsupported),
       /unsupported range/,
@@ -764,6 +775,8 @@ const MINIMATCH_GLOB_FORCED_AUDITED = {
       "minimatch(path, pattern, { dot: true }) in shouldInstrument().",
     "@swc/cli":
       "minimatch(filename, pattern) for --only and --ignore, which the api build does not pass.",
+    "@stryker-mutator/core":
+      "Declares ~10.2.4. new Minimatch(pattern).hasMagic() for --mutate (config/options-validator.js), minimatch(file, pattern, { dot }) (config/file-matcher.js), and new Minimatch(rule, { dot, flipNegate, nocase }) with match(path, partial) and negate for the ignore rules (fs/project-reader.js). Root dev tool for npm run mutation:changed (#6454).",
   },
   glob: {
     "@expo/cli":
@@ -1145,6 +1158,13 @@ const OVERRIDE_EXPLAINED = [
     reason:
       "@nestjs/platform-express 12.1.3 pins multer to exactly 2.4.0. The root override moves the hoisted copy to 2.5.0, the fix for CVE-2026-113872 (its waiver is retired with the body-parser 2.4.0 and multer 2.5.0 exception). Nest's FileInterceptor loads the hoisted copy, so the override must apply to it. Deleting the override lets the exact pin pull that copy back to 2.4.0.",
   },
+  {
+    requiredBy: "node_modules/typed-rest-client",
+    dependency: "qs",
+    wants: "6.15.1",
+    reason:
+      "typed-rest-client 2.3.1 (from @stryker-mutator/core, dev only, #6454) pins qs to exactly 6.15.1, below the 6.16.0 floor above (CVE-2026-82562, CVE-2026-82417). The root qs override moves it to the hoisted 6.16.1, same major, and it calls only qs.stringify (Util.js). Stryker reaches it only from the dashboard reporter and `stryker init`, which mutation:changed does not use.",
+  },
 ];
 
 test("lockfile > exact dependency pins agree with the tree, or are explained (#1568)", () => {
@@ -1432,4 +1452,131 @@ test("lockfile > typescript > the hoisted copy satisfies every root @typescript-
     [],
     `@typescript-eslint now peer-accepts the native TypeScript ${nativeVersion} (see typescript-eslint#10940). That is the signal to re-check whether its parser still throws on TS major >= 7 — once it does not, the root alias pair can finally be collapsed back to a plain \`typescript\` entry and these tests deleted`,
   );
+});
+
+// THE API IMAGE MUST NOT CARRY STRYKER, AND MUST NOT LOSE A PRODUCTION PACKAGE
+// (#6454). apps/api/Dockerfile installs with --include=dev and copies the whole
+// node_modules into the runtime image, which Trivy scans before every promote.
+// Its build stage therefore deletes the folders that only the Stryker
+// devDependencies need. That list is checked here, against this lockfile, on
+// every pull request and every push (the repo-wide job and the pre-push gate run
+// this file with no path filter). Both directions matter:
+//   - a Stryker bump that adds a package and leaves it out of the list ships it;
+//   - a production dependency that comes to need one of the listed folders
+//     (an API package that requires `tunnel`, `underscore` or `tree-kill`, say)
+//     would be deleted from the image, and gogocash-api would die on boot with
+//     MODULE_NOT_FOUND. That change touches only apps/api/package.json and the
+//     lockfile, so the check has to live in a file that always runs.
+// After either kind of change, set the Dockerfile's `RUN rm -rf` list to what
+// the first test expects.
+
+const STRYKER_DEV_ROOTS = ["@stryker-mutator/core", "@stryker-mutator/jest-runner"];
+
+// Every lockfile path reachable from the starting paths through dependencies,
+// optionalDependencies and peerDependencies (and devDependencies of the root
+// and of each workspace).
+function reachableLockPaths(starts, { skipRootDeps = new Set() } = {}) {
+  const packages = lock.packages ?? {};
+  const seen = new Set();
+  const queue = [...starts];
+  while (queue.length > 0) {
+    let current = queue.shift();
+    if (seen.has(current)) continue;
+    seen.add(current);
+    let meta = packages[current];
+    if (meta?.link) {
+      current = meta.resolved;
+      meta = packages[current];
+      seen.add(current);
+    }
+    if (!meta) continue;
+    const isProject = !current.startsWith("node_modules/") && !current.includes("/node_modules/");
+    const names = new Set([
+      ...Object.keys(meta.dependencies ?? {}),
+      ...Object.keys(meta.optionalDependencies ?? {}),
+      ...Object.keys(meta.peerDependencies ?? {}),
+      ...(isProject ? Object.keys(meta.devDependencies ?? {}) : []),
+    ]);
+    for (const name of names) {
+      if (current === "" && skipRootDeps.has(name)) continue;
+      const resolved = resolveLockDependency(current, name);
+      if (resolved && !seen.has(resolved.path)) queue.push(resolved.path);
+    }
+  }
+  return seen;
+}
+
+// The node_modules folders that hold only what Stryker needs, as the Dockerfile
+// names them: a scope whose every top-level package is Stryker's is one folder.
+function strykerOnlyFolders() {
+  const packages = lock.packages ?? {};
+  const projects = Object.keys(packages).filter(
+    (key) => !key.startsWith("node_modules/") && !key.includes("/node_modules/"),
+  );
+  const everythingElse = reachableLockPaths(projects, {
+    skipRootDeps: new Set(STRYKER_DEV_ROOTS),
+  });
+  const stryker = reachableLockPaths(STRYKER_DEV_ROOTS.map((name) => `node_modules/${name}`));
+  const only = [...stryker].filter((key) => !everythingElse.has(key));
+  assert.deepEqual(
+    only.filter((key) => !key.startsWith("node_modules/")),
+    [],
+    "a Stryker-only package outside the root node_modules: the Dockerfile prune only covers /app/node_modules",
+  );
+  const folderOf = (key) => /^node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(key)[1];
+  const folders = new Set(only.map(folderOf));
+  // A nested package goes with its folder, so a folder that also holds something
+  // the rest of the tree needs must not be deleted.
+  for (const key of stryker) {
+    if (everythingElse.has(key)) {
+      assert.ok(!folders.has(folderOf(key)), `${key} is needed outside Stryker but sits in a folder the prune deletes`);
+    }
+  }
+  const scopes = new Map();
+  for (const key of Object.keys(packages)) {
+    const match = /^node_modules\/(@[^/]+)\/[^/]+$/.exec(key);
+    if (!match) continue;
+    scopes.set(match[1], [...(scopes.get(match[1]) ?? []), folderOf(key)]);
+  }
+  const result = new Set();
+  for (const folder of folders) {
+    const scope = folder.startsWith("@") ? folder.split("/")[0] : null;
+    if (scope && scopes.get(scope).every((name) => folders.has(name))) result.add(scope);
+    else result.add(folder);
+  }
+  return [...result].sort();
+}
+
+function apiDockerfile() {
+  return readFileSync(resolve(repoRoot, "apps/api/Dockerfile"), "utf8");
+}
+
+// The folders the Dockerfile's Stryker prune deletes.
+function strykerPruneInDockerfile() {
+  const run = apiDockerfile()
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .find((line) => /^RUN rm -rf /.test(line) && line.includes("/app/node_modules/@stryker-mutator"));
+  assert.ok(run, "apps/api/Dockerfile has no RUN rm -rf line for @stryker-mutator");
+  return [...run.matchAll(/\/app\/node_modules\/(\S+)/g)].map((match) => match[1]).sort();
+}
+
+test("Dockerfile > api > the build stage deletes exactly the folders only Stryker needs (#6454)", () => {
+  const expected = strykerOnlyFolders();
+  assert.ok(expected.includes("@stryker-mutator"), "the walk must reach the Stryker packages");
+  assert.ok(expected.length > 10, "the walk must find the Stryker subtree");
+  assert.deepEqual(
+    strykerPruneInDockerfile(),
+    expected,
+    "apps/api/Dockerfile deletes a folder that something other than Stryker needs (production would lose it), or misses one that only Stryker needs (the image would ship it). Set the RUN rm -rf list to the expected value",
+  );
+});
+
+test("Dockerfile > api > the Stryker prune runs in the build stage, after the build (#6454)", () => {
+  // A runtime-stage delete is a whiteout, which Railway drops (#3872); the build
+  // stage is pruned before `COPY --from=build /app/node_modules`.
+  const dockerfile = apiDockerfile();
+  const prune = dockerfile.indexOf("/app/node_modules/@stryker-mutator");
+  assert.ok(prune > dockerfile.indexOf("RUN npm run build -w gogocash-api"), "after the build");
+  assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
 });

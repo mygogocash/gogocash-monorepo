@@ -13,6 +13,7 @@ import {
   SEEDED_COUNTRIES,
 } from '@gogocash/contracts';
 
+import { WriteFenceLostError } from 'src/common/scheduler-lock/scheduler-fence';
 import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import { User } from 'src/user/schemas/user.schema';
@@ -125,6 +126,11 @@ export class AccountClosurePayoutService implements OnModuleInit {
    * rejected payout leaves the set, and a second run finds nothing. One
    * member's error is logged with the error class and `userRef` and never
    * stops the next. Not gated on the switch, as the cancel is not.
+   *
+   * #6358 Part 2 D: the one exception is `WriteFenceLostError`, a reject
+   * refused by the scheduler write fence (the cron's run lost the lock). It
+   * wrote nothing, so the sweep ends there with one
+   * `scheduler_fence_refused` warning and the counts so far.
    */
   async sweepCancelledDeletions(): Promise<AccountClosurePayoutSweepCounts> {
     const memberIds = await findClosurePayoutsOfCancelledDeletions({
@@ -137,6 +143,7 @@ export class AccountClosurePayoutService implements OnModuleInit {
       kept: 0,
       failed: 0,
     };
+    let fenceRefused = false;
     for (const userId of memberIds) {
       try {
         const outcome =
@@ -153,6 +160,13 @@ export class AccountClosurePayoutService implements OnModuleInit {
           counts.kept += 1;
         }
       } catch (error) {
+        // #6358 Part 2 D: the scheduler lock changed hands since the run
+        // started. That reject wrote nothing, and every later one would be
+        // refused too: the process holding the lock now runs the sweep.
+        if (error instanceof WriteFenceLostError) {
+          fenceRefused = true;
+          break;
+        }
         counts.failed += 1;
         this.logger.error(
           `account_closure_payout sweep_failed ${
@@ -161,7 +175,11 @@ export class AccountClosurePayoutService implements OnModuleInit {
         );
       }
     }
-    if (counts.found > 0) {
+    if (fenceRefused) {
+      this.logger.warn(
+        `account_closure_payout sweep scheduler_fence_refused found=${counts.found} rejected=${counts.rejected} kept=${counts.kept} failed=${counts.failed}`,
+      );
+    } else if (counts.found > 0) {
       this.logger.log(
         `account_closure_payout sweep found=${counts.found} rejected=${counts.rejected} kept=${counts.kept} failed=${counts.failed}`,
       );

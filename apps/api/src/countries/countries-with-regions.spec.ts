@@ -10,6 +10,7 @@ import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { ROLES_KEY } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
 import { AdminCountriesWithRegionsController } from './admin-countries-with-regions.controller';
+import { MongoCountriesAdapter } from './countries.mongo.adapter';
 import { CountriesService } from './countries.service';
 
 /*
@@ -40,7 +41,7 @@ function serviceWith(rows: Array<ReturnType<typeof row>>) {
   };
   const entryModel = { find: jest.fn().mockReturnValue(query) };
   return new CountriesService(
-    entryModel as never,
+    new MongoCountriesAdapter(entryModel as never),
     {} as never, // AdminRegion
     {} as never, // AdminActivityService
   );

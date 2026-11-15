@@ -1,6 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import {
+  WriteFenceLostError,
+  runWithWriteFence,
+} from 'src/common/scheduler-lock/scheduler-fence';
+
 import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout';
 import {
   ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID,
@@ -353,6 +358,54 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
       expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
     },
   );
+
+  // #6358 Part 2 D: the daily sweep's rejects run inside the scheduler write
+  // fence (real-Mongo proof: account-closure-sweep-takeover.mongo.spec.ts).
+  it('#6358 Part 2 D: inside a write fence > the fence check is the first write, before the member lock', async () => {
+    const w = world([closurePayout('pending')]);
+    const fence = {
+      assertInSession: jest.fn(async () => undefined),
+      assertHeld: jest.fn(async () => undefined),
+    };
+
+    await expect(
+      runWithWriteFence(fence, () => w.cancel('daily_sweep')),
+    ).resolves.toMatchObject({ kind: 'rejected' });
+
+    expect(fence.assertInSession).toHaveBeenCalledTimes(1);
+    expect(fence.assertInSession).toHaveBeenCalledWith(
+      expect.objectContaining({ withTransaction: expect.any(Function) }),
+    );
+    const [checked] = fence.assertInSession.mock.invocationCallOrder;
+    expect(checked).toBeLessThan(
+      w.userModel.findOneAndUpdate.mock.invocationCallOrder[0],
+    );
+    expect(checked).toBeLessThan(
+      w.withdrawModel.findOneAndUpdate.mock.invocationCallOrder[0],
+    );
+    expect(fence.assertHeld).not.toHaveBeenCalled();
+  });
+
+  it('#6358 Part 2 D: the write fence refuses > WriteFenceLostError, no member lock, nothing written', async () => {
+    const w = world([closurePayout('pending')]);
+    const fence = {
+      assertInSession: jest.fn(async () => {
+        throw new WriteFenceLostError();
+      }),
+      assertHeld: jest.fn(async () => undefined),
+    };
+
+    await expect(
+      runWithWriteFence(fence, () => w.cancel('daily_sweep')),
+    ).rejects.toThrow(WriteFenceLostError);
+
+    expect(w.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(w.userModel.members[0].withdraw_lock_seq).toBe(0);
+    expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(w.withdrawModel.rows[0].status).toBe('pending');
+    expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(w.endSession).toHaveBeenCalledTimes(1);
+  });
 });
 
 /**

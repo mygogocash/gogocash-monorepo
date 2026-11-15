@@ -224,3 +224,4 @@ Money-path concepts. Getting these wrong costs real money.
 - **CodeQL** — Dormant since the Actions retirement. Semgrep covers SAST on Depot CI. `knowledge/testing/codeql.md`
 - **E2E harness** — Containerised Playwright suite across api, admin, and the customer app. `knowledge/testing/e2e-harness.md`
 - **Local stack** — Running the apps by hand, and pointing local UI at a remote API. `knowledge/testing/local-stack.md`
+- **Mutation testing** — npm run mutation:changed runs StrykerJS on the API files a branch changed in audit, withdraw and point, before review. How to read a surviving mutant. `knowledge/testing/mutation.md`

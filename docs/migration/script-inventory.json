@@ -1,14 +1,14 @@
 {
   "counts": {
-    "rows": 180,
-    "apiScripts": 152,
+    "rows": 174,
+    "apiScripts": 146,
     "rootScripts": 28,
-    "keepAndPort": 171,
-    "keepAndPortReadOnly": 46,
+    "keepAndPort": 174,
+    "keepAndPortReadOnly": 49,
     "keepAndPortWriting": 125,
     "keepAndPortWritingOnlyThroughImports": 55,
-    "retire": 6,
-    "ask": 3
+    "retire": 0,
+    "ask": 0
   },
   "rows": [
     {
@@ -696,9 +696,11 @@
       "writes": false,
       "writesBecause": [],
       "writesOnlyThroughImports": false,
-      "callers": [],
-      "verdict": "ask",
-      "reason": "Nothing in the repo names it, and its name does not say."
+      "callers": [
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: document."
     },
     {
       "file": "apps/api/scripts/check-post-release-partner-syncs.ts",
@@ -1227,21 +1229,11 @@
       ],
       "writesOnlyThroughImports": true,
       "callers": [
+        "document",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script."
-    },
-    {
-      "file": "apps/api/scripts/migrate-missing-orders.ts",
-      "writes": true,
-      "writesBecause": [
-        "write method"
-      ],
-      "writesOnlyThroughImports": true,
-      "callers": [],
-      "verdict": "retire",
-      "reason": "A one-off by its name, and nothing in the repo names it."
+      "reason": "Named by: document, package script."
     },
     {
       "file": "apps/api/scripts/migrate-money-collection-indexes.ts",
@@ -1792,17 +1784,6 @@
       "reason": "Named by: API source or test, package script."
     },
     {
-      "file": "apps/api/scripts/seed-app-review-demo.ts",
-      "writes": true,
-      "writesBecause": [
-        "write method"
-      ],
-      "writesOnlyThroughImports": false,
-      "callers": [],
-      "verdict": "retire",
-      "reason": "A one-off by its name, and nothing in the repo names it."
-    },
-    {
       "file": "apps/api/scripts/seed-e2e-fixtures.ts",
       "writes": true,
       "writesBecause": [
@@ -1915,17 +1896,6 @@
       "reason": "Named by: API source or test, package script."
     },
     {
-      "file": "apps/api/scripts/seed-missing-orders.ts",
-      "writes": true,
-      "writesBecause": [
-        "write method"
-      ],
-      "writesOnlyThroughImports": true,
-      "callers": [],
-      "verdict": "retire",
-      "reason": "A one-off by its name, and nothing in the repo names it."
-    },
-    {
       "file": "apps/api/scripts/seed-mock-profile.ts",
       "writes": true,
       "writesBecause": [
@@ -1976,39 +1946,6 @@
       ],
       "verdict": "keep-and-port",
       "reason": "Named by: package script."
-    },
-    {
-      "file": "apps/api/scripts/seed-staging-feerate.cjs",
-      "writes": true,
-      "writesBecause": [
-        "write method"
-      ],
-      "writesOnlyThroughImports": false,
-      "callers": [],
-      "verdict": "retire",
-      "reason": "A one-off by its name, and nothing in the repo names it."
-    },
-    {
-      "file": "apps/api/scripts/seed-staging-feerate.mjs",
-      "writes": true,
-      "writesBecause": [
-        "write method"
-      ],
-      "writesOnlyThroughImports": false,
-      "callers": [],
-      "verdict": "retire",
-      "reason": "A one-off by its name, and nothing in the repo names it."
-    },
-    {
-      "file": "apps/api/scripts/seed-staging-feerate.ts",
-      "writes": true,
-      "writesBecause": [
-        "write method"
-      ],
-      "writesOnlyThroughImports": false,
-      "callers": [],
-      "verdict": "retire",
-      "reason": "A one-off by its name, and nothing in the repo names it."
     },
     {
       "file": "apps/api/scripts/seed-top-brands.ts",
@@ -2240,9 +2177,11 @@
       "writes": false,
       "writesBecause": [],
       "writesOnlyThroughImports": false,
-      "callers": [],
-      "verdict": "ask",
-      "reason": "Nothing in the repo names it, and its name does not say."
+      "callers": [
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: document."
     },
     {
       "file": "scripts/mongo-compare.test.mjs",
@@ -2250,7 +2189,7 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
-      "verdict": "ask",
+      "verdict": "keep-and-port",
       "reason": "A test: it follows mongo-compare.mjs."
     },
     {

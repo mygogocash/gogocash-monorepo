@@ -8,6 +8,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-11-15**: added [mutation](./testing/mutation.md) (#6454 Part 1):
+  `npm run mutation:changed` runs StrykerJS (Jest runner, incremental) on the
+  API files a branch changed under `audit`, `withdraw` and `point`, with each
+  file's own specs only, and stops at a time budget. The page says how to read
+  a surviving mutant and lists the known limits. It reports and does not block.
 - **2026-11-14**: added [neon](./platform/neon.md) (#6353): the founder's
   decision of 14 Nov 2026 to move the database to Neon Postgres in Singapore,
   the state of the Neon project and the rules for touching it. Nothing has

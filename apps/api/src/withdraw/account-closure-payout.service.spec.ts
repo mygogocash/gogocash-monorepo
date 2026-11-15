@@ -8,6 +8,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
+import { WriteFenceLostError } from 'src/common/scheduler-lock/scheduler-fence';
 import { UserModule } from 'src/user/user.module';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
 import { WithdrawModule } from './withdraw.module';
@@ -636,6 +637,43 @@ describe('AccountClosurePayoutService (#3113 decision 17)', () => {
       expect(
         withdrawService.rejectAccountClosurePayoutOnCancel,
       ).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it('#6358 Part 2 D: a reject refused by the write fence > the sweep ends there, not counted as failed, with one scheduler_fence_refused warning', async () => {
+      const { service, withdrawService } = arrange({
+        cancelled: [
+          { _id: new Types.ObjectId(USER_ID) },
+          { _id: new Types.ObjectId(OTHER_ID) },
+        ],
+      });
+      withdrawService.rejectAccountClosurePayoutOnCancel.mockRejectedValueOnce(
+        new WriteFenceLostError(),
+      );
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+
+      await expect(service.sweepCancelledDeletions()).resolves.toEqual({
+        found: 2,
+        rejected: 0,
+        kept: 0,
+        failed: 0,
+      });
+
+      expect(
+        withdrawService.rejectAccountClosurePayoutOnCancel.mock.calls,
+      ).toEqual([[USER_ID, 'daily_sweep']]);
+      expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+        'account_closure_payout sweep scheduler_fence_refused found=2 rejected=0 kept=0 failed=0',
+      ]);
+      expect(errors).not.toHaveBeenCalled();
       expect(log).not.toHaveBeenCalled();
     });
   });

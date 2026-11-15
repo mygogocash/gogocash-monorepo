@@ -1,0 +1,723 @@
+{
+  "about": "Test vectors for the money rule of the database move (docs/migration/money-rule.md, #6350). Each input is the decimal a stored number prints as. `minor` is what the rule gives at the group's scale. `pureCut` appears only where a cut of the printed digits, with no guard, gives another answer. `differs` lists helpers that give another answer than the rule, each with the reason. A rounding helper differs by design. A cut helper that differs is a defect in today's code. A vector with `listed` is outside what the rule computes (the founder's option A of 15 Nov 2026): it is at or above its ceiling and not exact at its scale, or it sits exactly on the 6-decimal guard's boundary. Such a value is listed for a person and never adjusted. It carries `today`, what today's cut answers, so a change in that answer is still seen, and `exact` where the value came from a sum whose exact answer is known. Where today's answer cannot be read from the digits it carries `digits`, what a reading of the printed digits gives.",
+  "groups": [
+    {
+      "name": "plain amounts",
+      "scale": 2,
+      "what": "An amount already at 2 decimals is its own minor units.",
+      "vectors": [
+        {
+          "input": "0",
+          "minor": 0
+        },
+        {
+          "input": "1",
+          "minor": 100
+        },
+        {
+          "input": "0.03",
+          "minor": 3
+        },
+        {
+          "input": "97.87",
+          "minor": 9787
+        },
+        {
+          "input": "100",
+          "minor": 10000
+        }
+      ]
+    },
+    {
+      "name": "cut toward zero, positive",
+      "scale": 2,
+      "what": "Digits below the satang are dropped, never rounded up.",
+      "vectors": [
+        {
+          "input": "24.958",
+          "minor": 2495,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "2496",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "2496",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "24.951",
+          "minor": 2495
+        },
+        {
+          "input": "0.019",
+          "minor": 1,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "2",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "2",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "99.999",
+          "minor": 9999,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "10000",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "10000",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "2.675",
+          "minor": 267,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "268",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "268",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cut toward zero, negative",
+      "scale": 2,
+      "what": "A reversal is cut toward zero too, so it cancels its line exactly.",
+      "vectors": [
+        {
+          "input": "-24.958",
+          "minor": -2495,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "throws",
+              "reason": "It refuses a negative amount."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "-2496",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "-0.019",
+          "minor": -1,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "throws",
+              "reason": "It refuses a negative amount."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "-2",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "-99.999",
+          "minor": -9999,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "throws",
+              "reason": "It refuses a negative amount."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "-10000",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "binary dust below a satang",
+      "scale": 2,
+      "what": "A sum or product that lands a hair above a whole satang is that satang.",
+      "vectors": [
+        {
+          "input": "0.30000000000000004",
+          "from": "0.1 + 0.2",
+          "minor": 30
+        },
+        {
+          "input": "97.87000000000012",
+          "from": "a payout after a fee",
+          "minor": 9787
+        },
+        {
+          "input": "0.10000000000000002",
+          "from": "0.1 with dust above",
+          "minor": 10
+        }
+      ]
+    },
+    {
+      "name": "binary dust just under a satang (the guard)",
+      "scale": 2,
+      "what": "A value whose seven digits below the satang are 9999995 or more counts as the next satang. A pure cut of the printed digits gives one satang less. The last two are the boundary of that guard.",
+      "vectors": [
+        {
+          "input": "6.369999999999999",
+          "from": "9.1 x 0.7",
+          "minor": 637,
+          "pureCut": 636
+        },
+        {
+          "input": "0.07999999999999999",
+          "from": "0.08 with dust below",
+          "minor": 8,
+          "pureCut": 7
+        },
+        {
+          "input": "0.5700000000000001",
+          "from": "0.57 with dust above: no guard needed",
+          "minor": 57
+        },
+        {
+          "input": "0.009999995",
+          "from": "the lowest value the guard carries",
+          "minor": 1,
+          "pureCut": 0
+        },
+        {
+          "input": "0.009999994",
+          "from": "one digit lower: no carry",
+          "minor": 0,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "1",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "1",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "-6.369999999999999",
+          "from": "the same dust on a reversal: cut toward zero, the guard is symmetric",
+          "minor": -637,
+          "pureCut": -636,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "throws",
+              "reason": "It refuses a negative amount."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "negative zero",
+      "scale": 2,
+      "what": "The result is never a negative zero.",
+      "vectors": [
+        {
+          "input": "-0.001",
+          "minor": 0,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "throws",
+              "reason": "It refuses a negative amount."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "-0",
+              "reason": "It returns a negative zero."
+            }
+          ]
+        },
+        {
+          "input": "-0.004",
+          "minor": 0,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "throws",
+              "reason": "It refuses a negative amount."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "-0",
+              "reason": "It returns a negative zero."
+            }
+          ]
+        },
+        {
+          "input": "-0.009",
+          "minor": 0,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "throws",
+              "reason": "It refuses a negative amount."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "-1",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "above 68 million",
+      "scale": 2,
+      "what": "A binary multiply by 100 loses a satang here. The digits do not.",
+      "vectors": [
+        {
+          "input": "74835839.85",
+          "minor": 7483583985
+        },
+        {
+          "input": "68000000.01",
+          "minor": 6800000001
+        },
+        {
+          "input": "123456789.99",
+          "minor": 12345678999
+        },
+        {
+          "input": "999999999.99",
+          "minor": 99999999999
+        }
+      ]
+    },
+    {
+      "name": "2 decimals, at or above the ceiling: dust that today's cut loses",
+      "scale": 2,
+      "what": "At or above 10,000,000 the rule does not compute an amount that is not exact at 2 decimals: it is listed. These three show why. Each is a sum or difference of two amounts that are exact at 2 decimals; a double prints fewer than seven digits below the satang at this size, the seven-digit guard cannot see the dust, and today's cut answers one satang below the exact sum. Measured, two-amount sums start to lose at 33,554,432 (2 to the power 25); the ceiling is set below that.",
+      "vectors": [
+        {
+          "input": "93644648.33999999",
+          "from": "93645602.46 - 954.12",
+          "listed": "At or above the 2-decimal ceiling of 10,000,000 and not exact at 2 decimals.",
+          "today": 9364464833,
+          "exact": 9364464834
+        },
+        {
+          "input": "217478857.10999998",
+          "from": "217478179.98 + 677.13",
+          "listed": "At or above the 2-decimal ceiling of 10,000,000 and not exact at 2 decimals.",
+          "today": 21747885710,
+          "exact": 21747885711
+        },
+        {
+          "input": "46152707219.149994",
+          "from": "46152706763.31 + 455.84",
+          "listed": "At or above the 2-decimal ceiling of 10,000,000 and not exact at 2 decimals.",
+          "today": 4615270721914,
+          "exact": 4615270721915
+        }
+      ]
+    },
+    {
+      "name": "the largest exact amounts",
+      "scale": 2,
+      "what": "Up to 2 to the power 53 satang, every satang is exact.",
+      "vectors": [
+        {
+          "input": "70368744177663.99",
+          "minor": 7036874417766399
+        },
+        {
+          "input": "45035996273704.95",
+          "minor": 4503599627370495,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "4503599627370496",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "4503599627370496",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "90071992547409.9",
+          "minor": 9007199254740990,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "9007199254740991",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "9007199254740991",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "USD and dollar tokens, 6 decimals",
+      "scale": 6,
+      "what": "Whole millionths, cut toward zero.",
+      "vectors": [
+        {
+          "input": "1",
+          "minor": 1000000
+        },
+        {
+          "input": "0.000001",
+          "minor": 1
+        },
+        {
+          "input": "12.345678",
+          "minor": 12345678
+        },
+        {
+          "input": "0.1234567",
+          "minor": 123456,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "123457",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "0.9999999",
+          "minor": 999999,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "1000000",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "-0.1234567",
+          "minor": -123456,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "-123457",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "10000.123456",
+          "minor": 10000123456
+        },
+        {
+          "input": "9999999.999999",
+          "minor": 9999999999999
+        }
+      ]
+    },
+    {
+      "name": "6 decimals: binary dust just under a millionth (the guard)",
+      "scale": 6,
+      "what": "0.5 - 0.165 is 0.335, not 0.334999. The same holds for dust on a larger amount, where fewer digits are printed below the millionth: a guard that reads seven digits there misses these.",
+      "vectors": [
+        {
+          "input": "0.33499999999999996",
+          "from": "0.5 - 0.165",
+          "minor": 335000,
+          "pureCut": 334999
+        },
+        {
+          "input": "0.335",
+          "from": "the same amount, written exactly",
+          "minor": 335000
+        },
+        {
+          "input": "7922.128823999999",
+          "from": "8396.133396 - 474.004572",
+          "minor": 7922128824,
+          "pureCut": 7922128823
+        },
+        {
+          "input": "4096.014507999999",
+          "from": "4096.014509 - 0.000001",
+          "minor": 4096014508,
+          "pureCut": 4096014507
+        },
+        {
+          "input": "562449.1727839999",
+          "from": "562694.800068 - 245.627284",
+          "minor": 562449172784,
+          "pureCut": 562449172783
+        },
+        {
+          "input": "5000000000.123456",
+          "from": "a large amount stays exact",
+          "minor": 5000000000123456
+        },
+        {
+          "input": "-0.33499999999999996",
+          "from": "the same dust on a reversal: cut toward zero, the guard is symmetric",
+          "minor": -335000,
+          "pureCut": -334999
+        }
+      ]
+    },
+    {
+      "name": "6 decimals from 8.4 million: today's cut is wrong",
+      "scale": 6,
+      "what": "These amounts are exact at 6 decimals, so nothing should be cut. Today's code is one millionth off on four of them. The last one shows that it is not every amount.",
+      "vectors": [
+        {
+          "input": "8388678.376786",
+          "minor": 8388678376786,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "8388678376785",
+              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
+            }
+          ]
+        },
+        {
+          "input": "8392961.280419",
+          "minor": 8392961280419,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "8392961280418",
+              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
+            }
+          ]
+        },
+        {
+          "input": "70032890.595123",
+          "minor": 70032890595123,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "70032890595122",
+              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
+            }
+          ]
+        },
+        {
+          "input": "8389270.50349",
+          "minor": 8389270503490,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "8389270503489",
+              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
+            }
+          ]
+        },
+        {
+          "input": "8388608.000001",
+          "minor": 8388608000001
+        }
+      ]
+    },
+    {
+      "name": "6 decimals, at or above the ceiling: dust that today's cut loses",
+      "scale": 6,
+      "what": "At or above 1,000,000 the rule does not compute an amount that is not exact at 6 decimals: it is listed. The first two show one reason: each is a sum or difference of two exact amounts, and today's cut answers one millionth below the exact sum. Measured, two-amount sums start to lose at 4,194,304 (2 to the power 22). The ceiling is lower than that because of the next group. The third is exact, so it counts as itself.",
+      "vectors": [
+        {
+          "input": "47313052.824279994",
+          "from": "47312099.476955 + 953.347325",
+          "listed": "At or above the 6-decimal ceiling of 1,000,000 and not exact at 6 decimals.",
+          "today": 47313052824279,
+          "exact": 47313052824280
+        },
+        {
+          "input": "185015381.86667398",
+          "from": "185016059.915076 - 678.048402",
+          "listed": "At or above the 6-decimal ceiling of 1,000,000 and not exact at 6 decimals.",
+          "today": 185015381866673,
+          "exact": 185015381866674
+        },
+        {
+          "input": "5000123.100001",
+          "from": "5000123.000001 + 0.1, which lands exactly: an exact amount above the ceiling counts as itself",
+          "minor": 5000123100001
+        }
+      ]
+    },
+    {
+      "name": "6 decimals, from 1.1 million: today's carry depends on the binary product",
+      "scale": 6,
+      "what": "Today's 6-decimal cut multiplies in binary and then looks at a thousandth of a millionth. From 1,099,512 (2 to the power 40, divided by a million) one binary step of that product is wide enough to move a value across the carry point: these values print with digits just under 0.9995 of a millionth, and today's code still carries them. Postgres reads the digits and would not. So such a value cannot be reproduced from its digits; it is at or above the ceiling of 1,000,000 and is listed. `digits` is what a reading of the printed digits gives. Below 1,099,512 no such value was found in about 5.6 million placed within 0.002 of the carry point.",
+      "vectors": [
+        {
+          "input": "1161126.4655229994",
+          "from": "a stored value with binary dust; its digits below the millionth are under 0.9995",
+          "listed": "At or above the 6-decimal ceiling of 1,000,000 and not exact at 6 decimals.",
+          "today": 1161126465523,
+          "digits": 1161126465522
+        },
+        {
+          "input": "1970052.7872279994",
+          "from": "a stored value with binary dust; its digits below the millionth are under 0.9995",
+          "listed": "At or above the 6-decimal ceiling of 1,000,000 and not exact at 6 decimals.",
+          "today": 1970052787228,
+          "digits": 1970052787227
+        },
+        {
+          "input": "3598499.3837469993",
+          "from": "a stored value with binary dust; its digits below the millionth are under 0.9995",
+          "listed": "At or above the 6-decimal ceiling of 1,000,000 and not exact at 6 decimals.",
+          "today": 3598499383747,
+          "digits": 3598499383746
+        }
+      ]
+    },
+    {
+      "name": "6 decimals: a real fraction that today's guard carries",
+      "scale": 6,
+      "what": "Today's 6-decimal guard counts more than 0.9995 of a millionth as the next millionth. These values are not binary dust: they are written with their own digits. The founder kept today's guards inside their ceilings (15 Nov 2026), so today's answer is the rule's answer. Exactly 0.9995 is the boundary: there the answer depends on the binary product, not on the digits, so such a value is listed.",
+      "vectors": [
+        {
+          "input": "0.0000019996",
+          "from": "1.9996 millionths: above the boundary, carried",
+          "minor": 2,
+          "pureCut": 1
+        },
+        {
+          "input": "0.0000019994",
+          "from": "1.9994 millionths: below the boundary, not carried",
+          "minor": 1,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "2",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "0.000002",
+          "from": "two millionths, written exactly",
+          "minor": 2
+        },
+        {
+          "input": "0.0000019995",
+          "from": "exactly on the boundary: today's code carries this one",
+          "listed": "On the boundary of the 6-decimal guard: the carry depends on the binary product.",
+          "today": 2
+        },
+        {
+          "input": "296.8368449995",
+          "from": "exactly on the boundary: today's code does not carry this one",
+          "listed": "On the boundary of the 6-decimal guard: the carry depends on the binary product.",
+          "today": 296836844
+        },
+        {
+          "input": "1.0000009995",
+          "from": "exactly on the boundary: today's code carries this one",
+          "listed": "On the boundary of the 6-decimal guard: the carry depends on the binary product.",
+          "today": 1000001
+        }
+      ]
+    },
+    {
+      "name": "below the ceiling: a sum of several amounts that was already a unit short",
+      "scale": 6,
+      "what": "The rule copies what is stored. A long sum made in binary can be one unit short of the exact total below the ceiling, with dust too large for any guard: each of these is a sum of fifty exact amounts. Today's cut gives the lower answer, and so does the rule: nothing is repaired after the fact. This is why rule 3 makes sums in whole minor units. Measured: sums of three or of ten amounts lost nothing below 1,000,000; sums of fifty lost about 2 in 10,000 between 500,000 and 1,000,000.",
+      "vectors": [
+        {
+          "input": "986015.6954159994",
+          "from": "fifty amounts whose exact total is 986015.695416",
+          "minor": 986015695415,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "986015695416",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "824204.6500129994",
+          "from": "fifty amounts whose exact total is 824204.650013",
+          "minor": 824204650012,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "824204650013",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "858840.5577469994",
+          "from": "fifty amounts whose exact total is 858840.557747",
+          "minor": 858840557746,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "858840557747",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "points",
+      "scale": 0,
+      "what": "Points are whole numbers. Nothing is cut.",
+      "vectors": [
+        {
+          "input": "0",
+          "minor": 0
+        },
+        {
+          "input": "1",
+          "minor": 1
+        },
+        {
+          "input": "250",
+          "minor": 250
+        },
+        {
+          "input": "1000000",
+          "minor": 1000000
+        }
+      ]
+    }
+  ]
+}

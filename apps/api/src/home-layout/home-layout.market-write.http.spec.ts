@@ -26,6 +26,7 @@ import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
 import { CountriesService } from '../countries/countries.service';
 import { AdminHomeLayoutController } from './admin-home-layout.controller';
+import { HOME_LAYOUT_PORT_PROVIDER } from './home-layout.mongo.adapter';
 import { HomeLayoutService } from './home-layout.service';
 import { HomeLayoutEntry } from './schemas/home-layout.schema';
 
@@ -160,6 +161,7 @@ async function buildApp(
             },
           ]
         : []),
+      HOME_LAYOUT_PORT_PROVIDER,
       { provide: getModelToken(HomeLayoutEntry.name), useValue: db.entries },
       { provide: AdminActivityService, useValue: db.activity },
       { provide: CountriesService, useValue: db.countries },

@@ -3950,8 +3950,8 @@
     },
     {
       "kind": "bulk-write",
-      "file": "apps/api/src/countries/countries.service.ts",
-      "enclosing": "CountriesService.seedCompiledCountries",
+      "file": "apps/api/src/countries/countries.mongo.adapter.ts",
+      "enclosing": "MongoCountriesAdapter.insertMissing",
       "count": 1
     },
     {
@@ -7292,15 +7292,15 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/app-chrome/app-chrome.service.ts",
-      "enclosing": "AppChromeService.applyPatch",
-      "count": 1
+      "file": "apps/api/src/app-chrome/app-chrome.mongo.adapter.ts",
+      "enclosing": "MongoAppChromeAdapter.insertCellIfAbsent",
+      "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/app-chrome/app-chrome.service.ts",
-      "enclosing": "AppChromeService.seedLaunchFavorites",
-      "count": 2
+      "file": "apps/api/src/app-chrome/app-chrome.mongo.adapter.ts",
+      "enclosing": "MongoAppChromeAdapter.upsertCell",
+      "count": 1
     },
     {
       "kind": "upsert",
@@ -7370,8 +7370,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/countries/countries.service.ts",
-      "enclosing": "CountriesService.seedCompiledCountries",
+      "file": "apps/api/src/countries/countries.mongo.adapter.ts",
+      "enclosing": "MongoCountriesAdapter.insertMissing",
       "count": 2
     },
     {
@@ -7430,8 +7430,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/home-layout/home-layout.service.ts",
-      "enclosing": "HomeLayoutService.replace",
+      "file": "apps/api/src/home-layout/home-layout.mongo.adapter.ts",
+      "enclosing": "MongoHomeLayoutAdapter.replace",
       "count": 1
     },
     {

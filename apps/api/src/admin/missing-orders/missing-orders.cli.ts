@@ -943,7 +943,7 @@ export async function executeMissingOrdersCli(
   }
 }
 
-export async function runMissingOrdersCliProcess(
+async function runMissingOrdersCliProcess(
   argv = process.argv.slice(2),
   env = process.env,
 ) {

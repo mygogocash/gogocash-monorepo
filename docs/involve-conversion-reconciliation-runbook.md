@@ -95,6 +95,8 @@ In a month older than the 4-month window, apply re-reads only rows that are stil
 
 **Never-stored floor (#4157):** in every month, a partner row GoGoCash has never stored is applied only from 2026-01 on. The partner's history before then belongs to the legacy programmes, and none of it names a member. The apply result counts these rows as `skippedNeverStoredBeforeFloor`. The dry run audits GoGoCash's own rows only, so it cannot show how many partner rows the floor will skip. To import one specific older row, use `PATCH /admin/update-conversion/:id`, where `:id` is the Involve `conversion_id` (it answers 403 while `INVOLVE_RECONCILIATION_ENABLED=false` on `gogocash-api`, #5211). It needs an approver or higher, or a custom role that holds `conversion:manage`. It looks the row up at Involve by that id with no date window, so the month does not matter, and the row still goes through every ingest guard.
 
+**Count of legacy rows held as `activation_receipt_unresolved` (#4157):** `apps/api/scripts/census-legacy-quarantine.ts` is the runner. It is read only and prints counts, never rows. Run it away from the 03:30 ICT re-read, with a read-only `MONGO_URI` and `--confirm-target=<hosts>/<database>` (the usage is in the script header). This line ends when #4157 closes: the script is then retired, or ported to Postgres with the other read-only scripts if #4157 is still open at the switch.
+
 ---
 
 ### 3.3. Automated Daily Cron (`TasksService.handleHistoricalReconciliation`)

@@ -14,6 +14,7 @@ import {
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
+import { APP_CHROME_PORT_PROVIDER } from './app-chrome.mongo.adapter';
 import { APP_CHROME_SEED_ACTOR, AppChromeService } from './app-chrome.service';
 import { AppChromeEntry } from './schemas/app-chrome.schema';
 
@@ -61,6 +62,7 @@ describe('AppChromeService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         AppChromeService,
+        APP_CHROME_PORT_PROVIDER,
         {
           provide: getModelToken(AppChromeEntry.name),
           useValue: entryModel,

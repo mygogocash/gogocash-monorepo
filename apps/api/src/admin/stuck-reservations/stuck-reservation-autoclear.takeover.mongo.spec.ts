@@ -9,6 +9,7 @@ import {
 } from 'src/admin/activity/schemas/admin-activity-event.schema';
 import { registerSchedulerLockHolder } from 'src/common/legacy-cron-gate';
 import {
+  type WriteFence,
   WriteFenceLostError,
   captureSchedulerFence,
   registerSchedulerFenceSource,
@@ -130,16 +131,27 @@ suite(
       ),
     ];
 
-    /** The first write of each transaction, as `command collection`. */
-    function firstWriteOfEachTransaction(): string[] {
-      const first = new Map<string, string>();
-      for (const command of sent) {
-        if (command.txn === null || first.has(command.txn)) continue;
-        if (!WRITES.has(command.name)) continue;
-        first.set(command.txn, `${command.name} ${String(command.collection)}`);
+    /**
+     * The writes of each transaction in `commands`, as `command collection`,
+     * in the order the transactions began. A transaction that wrote nothing
+     * is an empty list.
+     */
+    function transactionWrites(commands: readonly Sent[] = sent): string[][] {
+      const byTxn = new Map<string, string[]>();
+      for (const command of commands) {
+        if (command.txn === null) continue;
+        const writes = byTxn.get(command.txn) ?? [];
+        if (WRITES.has(command.name)) {
+          writes.push(`${command.name} ${String(command.collection)}`);
+        }
+        byTxn.set(command.txn, writes);
       }
-      return [...first.values()];
+      return [...byTxn.values()];
     }
+
+    /** The first write of each transaction that wrote, as `command collection`. */
+    const firstWriteOfEachTransaction = () =>
+      transactionWrites().flatMap((writes) => writes.slice(0, 1));
 
     const messages = (spy: jest.SpyInstance) =>
       spy.mock.calls.map(([message]) => String(message));
@@ -250,8 +262,11 @@ suite(
         sent.push({
           name: event.commandName,
           collection: command[event.commandName],
+          // A retryable write outside a transaction (a takeover's) carries a
+          // txnNumber too; only a command inside a transaction says
+          // `autocommit: false`.
           txn:
-            command.txnNumber !== undefined && lsid
+            command.autocommit === false && lsid
               ? `${lsid.toString('hex')}:${String(command.txnNumber)}`
               : null,
           id: command.filter?._id,
@@ -354,6 +369,88 @@ suite(
         counter: 2,
         fenced_writes: 1,
       });
+    });
+
+    it('a takeover that commits after the transaction took its snapshot: write conflict, a retry that checks the fence again and is refused, nothing of that row commits', async () => {
+      await takeover.hold();
+      const real = captureSchedulerFence()!;
+      expect(real).not.toBeNull();
+      for (const id of IDS) await seedAdoptable(id);
+      // One session per row, so the call count is the row the loop is on.
+      const sessions = jest.spyOn(connection, 'startSession');
+      let b: Awaited<ReturnType<typeof takeover.takeOver>> | undefined;
+      /** Where row 2's commands begin in `sent`. */
+      let rowTwoFrom = -1;
+      // The run's fence, with a takeover slipped into row 2's first attempt:
+      // the attempt reads the lock record in its session (its snapshot is now
+      // taken), B takes the lock over and commits, then the real check runs
+      // against a record that changed after the snapshot.
+      const checks: string[] = [];
+      const run: WriteFence = {
+        async assertInSession(session) {
+          const row = sessions.mock.calls.length;
+          if (row === 2 && b === undefined) {
+            rowTwoFrom = sent.length;
+            await lockModel
+              .findById(SCHEDULER_LOCK_KEY)
+              .session(session)
+              .lean();
+            b = await takeover.takeOver();
+          }
+          try {
+            await real.assertInSession(session);
+            checks.push(`row ${row}: passed`);
+          } catch (caught) {
+            const failure = caught as Error & {
+              code?: number;
+              hasErrorLabel?: (label: string) => boolean;
+            };
+            checks.push(
+              `row ${row}: ${failure.name} ${String(failure.code ?? '')} ${String(
+                failure.hasErrorLabel?.('TransientTransactionError') ?? false,
+              )}`,
+            );
+            throw caught;
+          }
+        },
+        assertHeld: () => real.assertHeld(),
+      };
+      registerSchedulerFenceSource(() => run);
+      sent.length = 0;
+
+      await expect(cron.run()).resolves.toBeUndefined();
+
+      // Row 2's attempt 1 conflicts (WriteConflict 112, transient),
+      // withTransaction runs the work again, and attempt 2 checks the fence
+      // again and is refused. A check made only on the first attempt would let
+      // attempt 2 adopt row 2.
+      expect(checks).toEqual([
+        'row 1: passed',
+        'row 2: MongoServerError 112 true',
+        'row 2: WriteFenceLostError  false',
+      ]);
+      const result = await outcome(IDS);
+      expect(result.adopted).toHaveLength(1);
+      expect(result.audited).toEqual(result.adopted);
+      expect(result.untouched).toBe(2);
+      // The loop ended at row 2: the third row never started, and row 2 read
+      // no reservation in either attempt.
+      expect(sessions).toHaveBeenCalledTimes(2);
+      expect(reachedInTransaction()).toEqual(result.adopted);
+      expect(refusalsLogged()).toEqual([
+        'scheduler_fence_refused job=stuck_reservation_autoclear',
+      ]);
+      expect(messages(error)).toEqual([]);
+      expect(await lockRecord()).toMatchObject({
+        owner_token: b!.ownerToken,
+        counter: 2,
+        fenced_writes: 1,
+      });
+      // Row 2 ran two attempts, and neither sent a write but its fence check.
+      expect(transactionWrites(sent.slice(rowTwoFrom))).toEqual([
+        ['update scheduler_locks'],
+        ['update scheduler_locks'],
+      ]);
     });
 
     it('a takeover before the first write: nothing commits at all', async () => {

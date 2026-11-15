@@ -15,6 +15,7 @@ import { UserAdmin } from '../admin/user-admin/schemas/user-admin.schema';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
 import { AdminCountriesController } from './admin-countries.controller';
+import { COUNTRIES_PORT_PROVIDER } from './countries.mongo.adapter';
 import { CountriesService } from './countries.service';
 import { CountryEntry } from './schemas/country.schema';
 
@@ -146,6 +147,7 @@ async function buildApp(
             },
           ]
         : []),
+      COUNTRIES_PORT_PROVIDER,
       { provide: getModelToken(CountryEntry.name), useValue: db.entries },
       { provide: AdminActivityService, useValue: db.activity },
     ],

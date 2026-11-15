@@ -805,6 +805,7 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "currentWriteFence()?.assertInSession",
         "releaseWithdrawReservation",
         "this.adminActivity.appendRequired"
       ],
@@ -2912,6 +2913,7 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "currentWriteFence()?.assertInSession",
         "rejectInSession"
       ],
       "unresolved": false

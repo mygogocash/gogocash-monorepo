@@ -184,8 +184,9 @@ describe("FormOffer upsize (#467 #468)", () => {
         <Harness
           loadedForm={baseForm({
             upsize_all_product_types: false,
+            // A period that has not ended: an ended one shows only its end (#6498).
             upsize_start_date: "2026-07-01",
-            upsize_end_date: "2026-07-31",
+            upsize_end_date: "2099-07-31",
             upsize_product_types: [
               {
                 name: "OPPO Find X9",
@@ -511,5 +512,135 @@ describe("FormOffer upsize cash line (#3129)", () => {
       amount: 6.37,
       currency: "THB",
     });
+  });
+});
+
+describe("FormOffer upsize schedule (#6498)", () => {
+  let queryClient: QueryClient;
+  const ENDED_1_TO_14_NOV = {
+    upsize_all_product_types: false,
+    upsize_start_date: "2026-11-01",
+    upsize_end_date: "2026-11-14",
+    upsize_product_types: [
+      {
+        name: "Hotel (only for China)",
+        pay_in: "cashback" as const,
+        commission_info: "4.9",
+      },
+    ],
+  };
+
+  function renderForm(overrides: Partial<OfferRequestForm>) {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Harness loadedForm={baseForm(overrides)} />
+      </QueryClientProvider>,
+    );
+    return document.getElementById("offer-section-upsize")!;
+  }
+
+  beforeEach(() => {
+    // Only the clock is faked: "today" is 15 Nov 2026, the owner's report day.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 15, 10, 0));
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    mocks.fetcher.mockResolvedValue([]);
+    mocks.patch.mockResolvedValue({ data: {} });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it("S1: given an upsize that ended on 14 Nov > then on 15 Nov it shows as ended and its old lines are hidden", () => {
+    const section = renderForm(ENDED_1_TO_14_NOV);
+    expect(within(section).getByText(/Ended on 14\/11\/2026/)).toBeTruthy();
+    expect(within(section).queryByText("Hotel (only for China)")).toBeNull();
+  });
+
+  it("S2: given an ended upsize > then Remove upsize clears every upsize field", async () => {
+    const user = userEvent.setup();
+    const section = renderForm(ENDED_1_TO_14_NOV);
+    await user.click(
+      within(section).getByRole("button", { name: "Remove upsize" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const body = mocks.patch.mock.calls[0][1] as FormData;
+    expect(body.get("upsize_start_date")).toBe("");
+    expect(body.get("upsize_end_date")).toBe("");
+    expect(body.get("upsize_special_commission")).toBe("");
+    expect(body.get("upsize_max_cap")).toBe("");
+    expect(body.get("upsize_product_types")).toBe("[]");
+    await waitFor(() =>
+      expect(within(section).queryByText(/Ended on/)).toBeNull(),
+    );
+  });
+
+  it("S7: given the server refuses Remove upsize > then the error shows and the upsize stays as ended", async () => {
+    mocks.patch.mockRejectedValueOnce({ response: { status: 500, data: {} } });
+    const user = userEvent.setup();
+    const section = renderForm(ENDED_1_TO_14_NOV);
+    await user.click(
+      within(section).getByRole("button", { name: "Remove upsize" }),
+    );
+    expect(
+      await within(section).findByText(
+        "Could not remove the upsize. Please try again.",
+      ),
+    ).toBeTruthy();
+    expect(within(section).getByText(/Ended on 14\/11\/2026/)).toBeTruthy();
+  });
+
+  it("S3: given an upsize still running > then it shows no ended note and no Remove button", () => {
+    const section = renderForm({
+      ...ENDED_1_TO_14_NOV,
+      upsize_end_date: "2026-11-30",
+    });
+    expect(within(section).queryByText(/Ended on/)).toBeNull();
+    expect(
+      within(section).queryByRole("button", { name: "Remove upsize" }),
+    ).toBeNull();
+    expect(within(section).getByText("Hotel (only for China)")).toBeTruthy();
+  });
+
+  it("S5: given Edit on an ended upsize > then its old dates are cleared to pick a new period", async () => {
+    const user = userEvent.setup();
+    const section = renderForm(ENDED_1_TO_14_NOV);
+    await user.click(within(section).getByRole("button", { name: "Edit" }));
+    expect(within(section).getByLabelText("Start Date")).toHaveValue("");
+    expect(within(section).getByLabelText("End Date")).toHaveValue("");
+  });
+
+  it("S6: given Edit then Cancel on an ended upsize > then nothing is saved and it shows as ended again", async () => {
+    const user = userEvent.setup();
+    const section = renderForm(ENDED_1_TO_14_NOV);
+    await user.click(within(section).getByRole("button", { name: "Edit" }));
+    // The section's own Cancel is the first one (the line editor has another).
+    await user.click(
+      within(section).getAllByRole("button", { name: "Cancel" })[0],
+    );
+    expect(within(section).getByText(/Ended on 14\/11\/2026/)).toBeTruthy();
+    expect(mocks.patch).not.toHaveBeenCalled();
+  });
+
+  it("S4: given an ended 1–14 Nov upsize > then the start can move to 20 Nov and the old end is cleared", async () => {
+    const user = userEvent.setup();
+    const section = renderForm(ENDED_1_TO_14_NOV);
+    await user.click(within(section).getByRole("button", { name: "Edit" }));
+    const start = within(section).getByLabelText("Start Date");
+    await user.clear(start);
+    await user.type(start, "2026-11-20");
+    await user.tab();
+    await user.click(
+      within(section).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const body = mocks.patch.mock.calls[0][1] as FormData;
+    expect(body.get("upsize_start_date")).toBe("2026-11-20");
+    expect(body.get("upsize_end_date")).toBe("");
   });
 });
