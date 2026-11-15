@@ -14,9 +14,10 @@ import { cutMoneyToMicro, cutMoneyToMinor } from "./money-cut.ts";
  * answers one unit below the exact sum.
  *
  * It measures today's two cuts and one candidate: the seven-digit guard of
- * the 2-decimal cut, applied at 6 decimals. It is not a proof: other ways to
- * make dust exist (a product, a difference of two large amounts), and the
- * page says so.
+ * the 2-decimal cut, applied at 6 decimals. It is a measurement of sums of
+ * TWO amounts, not a proof. A sum of three or more amounts made in binary can
+ * be a unit short well below the ceilings (the vector file has three), and no
+ * guard that looks at the stored value can repair that. The page says so.
  */
 
 const PRINTED = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/;
@@ -74,17 +75,22 @@ function lost(
 }
 
 describe("the dust guards, measured on sums of exact amounts", () => {
-  it("2 decimals: today's cut loses nothing below 10 million, and loses from there", () => {
+  it("2 decimals: today's cut loses nothing below the ceiling of 10 million; losses start at 2 to the power 24", () => {
     assert.equal(lost(cutMoneyToMinor, 2, 0.01, 100_000), 0);
     assert.equal(lost(cutMoneyToMinor, 2, 100_000, 10_000_000), 0);
+    // The ceiling is set below the measured start of the losses.
+    assert.equal(lost(cutMoneyToMinor, 2, 10_000_000, 2 ** 24), 0);
+    assert.ok(lost(cutMoneyToMinor, 2, 2 ** 24, 34_000_000, 200_000) > 50);
     assert.ok(lost(cutMoneyToMinor, 2, 10_000_000, 100_000_000) > 500);
     assert.ok(lost(cutMoneyToMinor, 2, 100_000_000, 1_000_000_000) > 1_500);
   });
 
-  it("6 decimals: today's cut loses nothing below 4 million, and loses from there", () => {
+  it("6 decimals: today's cut loses nothing below the ceiling of 4 million; losses start at 2 to the power 22", () => {
     assert.equal(lost(cutMoneyToMicro, 6, 0.01, 1_000), 0);
     assert.equal(lost(cutMoneyToMicro, 6, 1_000, 100_000), 0);
     assert.equal(lost(cutMoneyToMicro, 6, 100_000, 4_000_000), 0);
+    assert.equal(lost(cutMoneyToMicro, 6, 4_000_000, 2 ** 22), 0);
+    assert.ok(lost(cutMoneyToMicro, 6, 2 ** 22, 8_000_000) > 1_500);
     assert.ok(lost(cutMoneyToMicro, 6, 4_200_000, 100_000_000) > 1_500);
   });
 

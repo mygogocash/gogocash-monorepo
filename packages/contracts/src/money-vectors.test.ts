@@ -27,9 +27,16 @@ type Differs = { helper: string; got: string; reason: string };
 type Vector = {
   input: string;
   from?: string;
-  minor: number;
+  /** What the rule gives, in whole minor units. Absent on a listed vector. */
+  minor?: number;
   pureCut?: number;
   differs?: Differs[];
+  /** Why the rule does not compute this value: it is listed for a person. */
+  listed?: string;
+  /** On a listed vector: what today's cut answers. */
+  today?: number;
+  /** On a listed vector that came from a sum: the exact answer of that sum. */
+  exact?: number;
 };
 type Group = { name: string; scale: 0 | 2 | 6; what: string; vectors: Vector[] };
 
@@ -55,6 +62,9 @@ function answer(run: () => number): string {
   }
 }
 
+/** The ceilings of the founder's option A (15 Nov 2026, recorded on #6350). */
+const CEILING: Record<number, number> = { 2: 10_000_000, 6: 4_000_000 };
+
 const REQUIRED_GROUPS = [
   "plain amounts",
   "cut toward zero, positive",
@@ -63,13 +73,14 @@ const REQUIRED_GROUPS = [
   "binary dust just under a satang (the guard)",
   "negative zero",
   "above 68 million",
-  "2 decimals: dust on an amount from 10 million (today's cut loses a satang)",
+  "2 decimals, at or above the ceiling: dust that today's cut loses",
   "the largest exact amounts",
   "USD and dollar tokens, 6 decimals",
   "6 decimals: binary dust just under a millionth (the guard)",
   "6 decimals from 8.4 million: today's cut is wrong",
-  "6 decimals: dust on an amount from 4 million (today's cut loses a millionth)",
+  "6 decimals, at or above the ceiling: dust that today's cut loses",
   "6 decimals: a real fraction that today's guard carries",
+  "below the ceiling: a sum of several amounts that was already a unit short",
   "points",
 ];
 
@@ -96,8 +107,31 @@ describe("money rule vectors", () => {
   for (const group of file.groups) {
     describe(group.name, () => {
       for (const vector of group.vectors) {
-        it(`${vector.input} is ${vector.minor}`, () => {
+        it(`${vector.input} is ${vector.listed ? "listed" : vector.minor}`, () => {
           const amount = Number(vector.input);
+          if (vector.listed) {
+            // Outside what the rule computes. The vector records today's
+            // answer, so a change in the helper is still seen, and why the
+            // value is listed.
+            assert.equal(vector.minor, undefined, "a listed vector has no minor");
+            assert.match(vector.listed, /\S/);
+            const cut = group.scale === 2 ? cutMoneyToMinor : cutMoneyToMicro;
+            assert.equal(cut(amount), vector.today, "today's answer");
+            const decimals = (vector.input.split(".")[1] ?? "").length;
+            const exactAtScale = decimals <= group.scale;
+            assert.equal(exactAtScale, false, "an exact amount is never listed");
+            if (vector.exact !== undefined) {
+              // Above a ceiling, with dust: today's cut is a unit off.
+              assert.ok(Math.abs(amount) >= CEILING[group.scale]);
+              assert.notEqual(vector.today, vector.exact);
+            } else {
+              // On the 6-decimal guard's boundary: exactly 0.9995 below.
+              assert.equal(group.scale, 6);
+              assert.match(vector.input, /\.\d{6}9995$/);
+            }
+            return;
+          }
+          assert.ok(vector.minor !== undefined, "a vector needs minor or listed");
           if (group.scale === 0) {
             // Points are whole. No helper cuts them.
             assert.ok(Number.isInteger(amount));
@@ -142,26 +176,20 @@ describe("money rule vectors", () => {
     });
   }
 
-  // A rounding helper differs by design. A cut helper that differs is a
-  // defect in today's code, or (the last one) the open 6-decimal guard. This
-  // list is the whole of it: a new one fails here, and so does a fix that is
-  // not followed by removing the entry.
+  // A rounding helper differs by design. A cut helper that differs from the
+  // rule is a defect in today's code. This list is the whole of it: a new one
+  // fails here, and so does a fix that is not followed by removing the entry.
+  // (Listed vectors are not here: the rule gives no answer for them.)
   it("the cut helpers differ from the vectors on exactly these inputs", () => {
     const broken = file.groups
       .flatMap((g) => g.vectors)
       .filter((v) => (v.differs ?? []).some((d) => d.helper.startsWith("cut")))
       .map((v) => v.input);
     assert.deepEqual(broken, [
-      "93644648.33999999",
-      "217478857.10999998",
-      "46152707219.149994",
       "8388678.376786",
       "8392961.280419",
       "70032890.595123",
       "8389270.50349",
-      "47313052.824279994",
-      "185015381.86667398",
-      "0.0000019996",
     ]);
   });
 
@@ -174,15 +202,30 @@ describe("money rule vectors", () => {
       "6.369999999999999",
       "0.07999999999999999",
       "0.009999995",
-      "93644648.33999999",
-      "217478857.10999998",
-      "46152707219.149994",
+      "-6.369999999999999",
       "0.33499999999999996",
       "7922.128823999999",
       "4096.014507999999",
       "2702972.3413339998",
+      "-0.33499999999999996",
+      "0.0000019996",
+    ]);
+  });
+
+  it("the listed values are these, each with today's answer", () => {
+    const listed = file.groups
+      .flatMap((g) => g.vectors)
+      .filter((v) => v.listed)
+      .map((v) => v.input);
+    assert.deepEqual(listed, [
+      "93644648.33999999",
+      "217478857.10999998",
+      "46152707219.149994",
       "47313052.824279994",
       "185015381.86667398",
+      "0.0000019995",
+      "296.8368449995",
+      "1.0000009995",
     ]);
   });
 });

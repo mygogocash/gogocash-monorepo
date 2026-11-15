@@ -1,5 +1,5 @@
 {
-  "about": "Test vectors for the money rule of the database move (docs/migration/money-rule.md, #6350). Each input is the decimal a stored number prints as. `minor` is what the rule gives at the group's scale. `pureCut` appears only where a cut of the printed digits, with no guard, gives another answer. `differs` lists helpers that give another answer than the rule, each with the reason. A rounding helper differs by design. A cut helper that differs is a defect in today's code.",
+  "about": "Test vectors for the money rule of the database move (docs/migration/money-rule.md, #6350). Each input is the decimal a stored number prints as. `minor` is what the rule gives at the group's scale. `pureCut` appears only where a cut of the printed digits, with no guard, gives another answer. `differs` lists helpers that give another answer than the rule, each with the reason. A rounding helper differs by design. A cut helper that differs is a defect in today's code. A vector with `listed` is outside what the rule computes (the founder's option A of 15 Nov 2026): it is at or above its ceiling and not exact at its scale, or it sits exactly on the 6-decimal guard's boundary. Such a value is listed for a person and never adjusted. It carries `today`, what today's cut answers, so a change in that answer is still seen, and `exact` where the value came from a sum whose exact answer is known.",
   "groups": [
     {
       "name": "plain amounts",
@@ -224,6 +224,19 @@
               "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
             }
           ]
+        },
+        {
+          "input": "-6.369999999999999",
+          "from": "the same dust on a reversal: cut toward zero, the guard is symmetric",
+          "minor": -637,
+          "pureCut": -636,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "throws",
+              "reason": "It refuses a negative amount."
+            }
+          ]
         }
       ]
     },
@@ -306,48 +319,30 @@
       ]
     },
     {
-      "name": "2 decimals: dust on an amount from 10 million (today's cut loses a satang)",
+      "name": "2 decimals, at or above the ceiling: dust that today's cut loses",
       "scale": 2,
-      "what": "From 10 million, a double prints fewer than seven digits below the satang, so the seven-digit guard cannot see the dust and the cut drops a satang. Each of these is a sum or difference of two amounts that are exact at 2 decimals.",
+      "what": "At or above 10,000,000 the rule does not compute an amount that is not exact at 2 decimals: it is listed. These three show why. Each is a sum or difference of two amounts that are exact at 2 decimals; a double prints fewer than seven digits below the satang at this size, the seven-digit guard cannot see the dust, and today's cut answers one satang below the exact sum. Measured, two-amount sums start to lose at 16,777,216 (2 to the power 24); the ceiling is set below that.",
       "vectors": [
         {
           "input": "93644648.33999999",
           "from": "93645602.46 - 954.12",
-          "minor": 9364464834,
-          "pureCut": 9364464833,
-          "differs": [
-            {
-              "helper": "cutMoneyToMinor",
-              "got": "9364464833",
-              "reason": "A defect of today's code: only six digits are printed below the satang, the guard reads seven, and the satang is lost."
-            }
-          ]
+          "listed": "At or above the 2-decimal ceiling of 10,000,000 and not exact at 2 decimals.",
+          "today": 9364464833,
+          "exact": 9364464834
         },
         {
           "input": "217478857.10999998",
           "from": "217478179.98 + 677.13",
-          "minor": 21747885711,
-          "pureCut": 21747885710,
-          "differs": [
-            {
-              "helper": "cutMoneyToMinor",
-              "got": "21747885710",
-              "reason": "A defect of today's code: only six digits are printed below the satang, the guard reads seven, and the satang is lost."
-            }
-          ]
+          "listed": "At or above the 2-decimal ceiling of 10,000,000 and not exact at 2 decimals.",
+          "today": 21747885710,
+          "exact": 21747885711
         },
         {
           "input": "46152707219.149994",
           "from": "46152706763.31 + 455.84",
-          "minor": 4615270721915,
-          "pureCut": 4615270721914,
-          "differs": [
-            {
-              "helper": "cutMoneyToMinor",
-              "got": "4615270721914",
-              "reason": "A defect of today's code: only four digits are printed below the satang, the guard reads seven, and the satang is lost."
-            }
-          ]
+          "listed": "At or above the 2-decimal ceiling of 10,000,000 and not exact at 2 decimals.",
+          "today": 4615270721914,
+          "exact": 4615270721915
         }
       ]
     },
@@ -492,6 +487,12 @@
           "input": "5000000000.123456",
           "from": "a large amount stays exact",
           "minor": 5000000000123456
+        },
+        {
+          "input": "-0.33499999999999996",
+          "from": "the same dust on a reversal: cut toward zero, the guard is symmetric",
+          "minor": -335000,
+          "pureCut": -334999
         }
       ]
     },
@@ -551,39 +552,27 @@
       ]
     },
     {
-      "name": "6 decimals: dust on an amount from 4 million (today's cut loses a millionth)",
+      "name": "6 decimals, at or above the ceiling: dust that today's cut loses",
       "scale": 6,
-      "what": "From about 4 million (2 to the power 22), the binary multiply in today's 6-decimal cut lands under the whole millionth by more than its guard allows. Each of these is a sum or difference of two amounts that are exact at 6 decimals.",
+      "what": "At or above 4,000,000 the rule does not compute an amount that is not exact at 6 decimals: it is listed. The first two show why: each is a sum or difference of two exact amounts, and today's cut answers one millionth below the exact sum. Measured, two-amount sums start to lose at 4,194,304 (2 to the power 22); the ceiling is set below that. The third is exact, so it counts as itself.",
       "vectors": [
         {
           "input": "47313052.824279994",
           "from": "47312099.476955 + 953.347325",
-          "minor": 47313052824280,
-          "pureCut": 47313052824279,
-          "differs": [
-            {
-              "helper": "cutMoneyToMicro",
-              "got": "47313052824279",
-              "reason": "A defect of today's code: the multiply by a million in binary loses the millionth here (#6377)."
-            }
-          ]
+          "listed": "At or above the 6-decimal ceiling of 4,000,000 and not exact at 6 decimals.",
+          "today": 47313052824279,
+          "exact": 47313052824280
         },
         {
           "input": "185015381.86667398",
           "from": "185016059.915076 - 678.048402",
-          "minor": 185015381866674,
-          "pureCut": 185015381866673,
-          "differs": [
-            {
-              "helper": "cutMoneyToMicro",
-              "got": "185015381866673",
-              "reason": "A defect of today's code: the multiply by a million in binary loses the millionth here (#6377)."
-            }
-          ]
+          "listed": "At or above the 6-decimal ceiling of 4,000,000 and not exact at 6 decimals.",
+          "today": 185015381866673,
+          "exact": 185015381866674
         },
         {
           "input": "5000123.100001",
-          "from": "5000123.000001 + 0.1, which lands exactly: not every sum has dust",
+          "from": "5000123.000001 + 0.1, which lands exactly: an exact amount above the ceiling counts as itself",
           "minor": 5000123100001
         }
       ]
@@ -591,28 +580,17 @@
     {
       "name": "6 decimals: a real fraction that today's guard carries",
       "scale": 6,
-      "what": "Today's 6-decimal guard counts 0.9995 of a millionth or more as the next millionth. These values are not binary dust: they are written with their own digits. The founder chose to keep today's guards inside their ceilings (15 Nov 2026), so today's answer on the first one is the rule's answer; the vector holds the cut and lists the helper's answer beside it, so the difference stays visible.",
+      "what": "Today's 6-decimal guard counts more than 0.9995 of a millionth as the next millionth. These values are not binary dust: they are written with their own digits. The founder kept today's guards inside their ceilings (15 Nov 2026), so today's answer is the rule's answer. Exactly 0.9995 is the boundary: there the answer depends on the binary product, not on the digits, so such a value is listed.",
       "vectors": [
         {
           "input": "0.0000019996",
-          "from": "1.9996 millionths",
-          "minor": 1,
-          "differs": [
-            {
-              "helper": "cutMoneyToMicro",
-              "got": "2",
-              "reason": "Today's guard settles at a thousandth of a millionth, so 0.9996 of a millionth is carried. Kept by the founder's decision of 15 Nov 2026 (today's guards inside their ceilings)."
-            },
-            {
-              "helper": "toMinorUnits",
-              "got": "2",
-              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
-            }
-          ]
+          "from": "1.9996 millionths: above the boundary, carried",
+          "minor": 2,
+          "pureCut": 1
         },
         {
           "input": "0.0000019994",
-          "from": "1.9994 millionths: below the guard",
+          "from": "1.9994 millionths: below the boundary, not carried",
           "minor": 1,
           "differs": [
             {
@@ -626,6 +604,67 @@
           "input": "0.000002",
           "from": "two millionths, written exactly",
           "minor": 2
+        },
+        {
+          "input": "0.0000019995",
+          "from": "exactly on the boundary: today's code carries this one",
+          "listed": "On the boundary of the 6-decimal guard: the carry depends on the binary product.",
+          "today": 2
+        },
+        {
+          "input": "296.8368449995",
+          "from": "exactly on the boundary: today's code does not carry this one",
+          "listed": "On the boundary of the 6-decimal guard: the carry depends on the binary product.",
+          "today": 296836844
+        },
+        {
+          "input": "1.0000009995",
+          "from": "exactly on the boundary: today's code carries this one",
+          "listed": "On the boundary of the 6-decimal guard: the carry depends on the binary product.",
+          "today": 1000001
+        }
+      ]
+    },
+    {
+      "name": "below the ceiling: a sum of several amounts that was already a unit short",
+      "scale": 6,
+      "what": "The rule copies what is stored. A sum of three or more amounts made in binary can be one unit short of the exact total well below the ceiling, with dust too large for any guard. Today's cut gives the lower answer, and so does the rule: nothing is repaired after the fact. This is why rule 3 makes sums in whole minor units.",
+      "vectors": [
+        {
+          "input": "2188892.4290399994",
+          "from": "three amounts whose exact total is 2188892.429040",
+          "minor": 2188892429039,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "2188892429040",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "2102214.3785859994",
+          "from": "three amounts whose exact total is 2102214.378586",
+          "minor": 2102214378585,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "2102214378586",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "2111641.9931919994",
+          "from": "three amounts whose exact total is 2111641.993192",
+          "minor": 2111641993191,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "2111641993192",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
         }
       ]
     },
