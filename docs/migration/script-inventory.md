@@ -147,7 +147,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/migrate-landing-rail-market-index.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/migrate-legal-document-singleton-market-index.ts` | keep-and-port | yes (write method) | Named by: API source or test. |
 | `apps/api/scripts/migrate-merchant-order-claims.ts` | keep-and-port | yes (write method) | Named by: package script. |
-| `apps/api/scripts/migrate-missing-orders-unsent-to-new.ts` | keep-and-port | yes (write method) | Named by: package script. |
+| `apps/api/scripts/migrate-missing-orders-unsent-to-new.ts` | keep-and-port | yes (write method) | Named by: document, package script. |
 | `apps/api/scripts/migrate-money-collection-indexes.ts` | keep-and-port | yes (write method) | Named by: API source or test, knowledge page, package script. |
 | `apps/api/scripts/migrate-mycashback-buyer-id-hash.ts` | keep-and-port | yes (write method) | Named by: API source or test, another script, document, package script. |
 | `apps/api/scripts/migrate-mycashback-link-index.ts` | keep-and-port | yes (write method) | Named by: API source or test, another script, package script. |

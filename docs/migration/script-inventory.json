@@ -1229,10 +1229,11 @@
       ],
       "writesOnlyThroughImports": true,
       "callers": [
+        "document",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script."
+      "reason": "Named by: document, package script."
     },
     {
       "file": "apps/api/scripts/migrate-money-collection-indexes.ts",
