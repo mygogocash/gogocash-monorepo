@@ -22,7 +22,7 @@
   },
   "counts": {
     "aggregation": 119,
-    "aggregation with $lookup": 43,
+    "aggregation with $lookup": 44,
     "aggregation with $facet": 13,
     "aggregation with $unionWith": 5,
     "aggregation built outside the call": 27,
@@ -259,6 +259,7 @@
       "nestedStages": [
         "$group",
         "$limit",
+        "$lookup",
         "$sort"
       ],
       "pipeline": "in call"

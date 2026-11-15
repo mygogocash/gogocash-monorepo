@@ -491,16 +491,79 @@ export function scanMongoFeatures(
           const subPipeline =
             name === 'pipeline' &&
             (holderName === '$lookup' || holderName === '$unionWith');
-          if (name === '$facet' || subPipeline || insideFacet) {
-            const value =
-              child.kind === K.ShorthandPropertyAssignment
-                ? nodeProp(child, 'name')
-                : nodeProp(child, 'initializer');
-            if (value) stagesBehind(value, found, depth);
+          const value =
+            child.kind === K.ShorthandPropertyAssignment
+              ? nodeProp(child, 'name')
+              : nodeProp(child, 'initializer');
+          if (value && (subPipeline || insideFacet)) {
+            // A pipeline in its own right: read it the way the top-level
+            // one is read, with its spreads, its pushes and its changes.
+            readNested(value, found, depth);
+          } else if (
+            value &&
+            (name === '$facet' || name === '$lookup' || name === '$unionWith')
+          ) {
+            // The whole value of the stage held elsewhere: `$facet: facet`,
+            // `$lookup: spec`. (`$unionWith: 'name'` is a collection name.)
+            const held = unwrap(value);
+            if (
+              held.kind !== K.StringLiteral &&
+              held.kind !== K.NoSubstitutionTemplateLiteral
+            ) {
+              stagesBehind(value, found, depth);
+            }
+          }
+        } else if (child.kind === K.SpreadAssignment) {
+          // `$facet: { ...base, rows: [...] }`: what `base` holds is part of
+          // the stage. Written in place it is read as the walk goes on.
+          const holder = child.parent?.parent;
+          const holderName =
+            holder?.kind === K.PropertyAssignment
+              ? nameText(nodeProp(holder, 'name'))
+              : '';
+          const spread = nodeProp(child, 'expression');
+          if (
+            spread &&
+            ['$facet', '$lookup', '$unionWith'].includes(holderName) &&
+            !writtenInPlace(spread)
+          ) {
+            found.add(NESTED_UNREAD);
           }
         }
         stagesInside(child, found, depth);
       });
+    };
+
+    /** True for a literal, or a conditional whose arms are literals. */
+    const writtenInPlace = (value: TsNode): boolean => {
+      const node = unwrap(value);
+      if (
+        node.kind === K.ObjectLiteralExpression ||
+        node.kind === K.ArrayLiteralExpression
+      ) {
+        return true;
+      }
+      if (node.kind === K.ConditionalExpression) {
+        return [nodeProp(node, 'whenTrue'), nodeProp(node, 'whenFalse')]
+          .filter(isNode)
+          .every(writtenInPlace);
+      }
+      return false;
+    };
+
+    /** A pipeline inside a stage, read like the top-level one. */
+    const readNested = (value: TsNode, found: Set<string>, depth: number) => {
+      if (depth > MAX_FOLLOW_DEPTH) {
+        found.add(NESTED_UNREAD);
+        return;
+      }
+      const read = readPipeline(value, depth + 1);
+      for (const stage of [...read.stages, ...read.nested]) {
+        if (PIPELINE_STAGES.has(stage) || stage === NESTED_UNREAD) {
+          found.add(stage);
+        }
+      }
+      if (!read.complete || read.parameter) found.add(NESTED_UNREAD);
     };
 
     /**
@@ -583,7 +646,33 @@ export function scanMongoFeatures(
               if (right) stagesInside(right, found, depth + 1);
             }
           }
+          if (
+            at.kind === K.PrefixUnaryExpression ||
+            at.kind === K.PostfixUnaryExpression ||
+            at.kind === K.DeleteExpression
+          ) {
+            // `delete facet.rows`, `facet.rows.length--`.
+            const operand =
+              nodeProp(at, 'operand') ?? nodeProp(at, 'expression');
+            if (operand && ownMention(operand, name, own)) {
+              found.add(NESTED_UNREAD);
+            }
+          }
           if (at.kind === K.CallExpression) {
+            // A method called on it or on one of its members can change it:
+            // `facet.rows.push(stage)`. Reading methods are flagged too; the
+            // scan does not tell them apart.
+            const callee = nodeProp(at, 'expression');
+            const receiver =
+              callee?.kind === K.PropertyAccessExpression
+                ? nodeProp(callee, 'expression')
+                : undefined;
+            if (receiver && ownMention(receiver, name, own)) {
+              found.add(NESTED_UNREAD);
+              for (const argument of nodeList(at, 'arguments')) {
+                stagesInside(argument, found, depth + 1);
+              }
+            }
             // Handed to other code, which may fill it: `fill(facet)`,
             // `Object.assign(facet, more)`.
             for (const argument of nodeList(at, 'arguments')) {
@@ -811,6 +900,11 @@ export function scanMongoFeatures(
           }
         } else {
           out.stages.push(readStage(element, depth) || '(computed)');
+          // A stage held in a variable or returned by a helper can hold a
+          // pipeline of its own: `const join = { $lookup: { pipeline } }`.
+          if (!writtenInPlace(element)) {
+            stagesBehind(element, out.nested, depth);
+          }
         }
       }
       return out;
@@ -918,6 +1012,18 @@ export function scanMongoFeatures(
         // variable that is assigned again, or changed in a way this scan
         // does not read, is not followed to the end.
         const walkPushes = (at: TsNode) => {
+          if (
+            at.kind === K.PrefixUnaryExpression ||
+            at.kind === K.PostfixUnaryExpression ||
+            at.kind === K.DeleteExpression
+          ) {
+            // `p.length--`, `delete p[0]`.
+            const operand =
+              nodeProp(at, 'operand') ?? nodeProp(at, 'expression');
+            if (operand && ownMention(operand, name, sameVariable)) {
+              built.complete = false;
+            }
+          }
           if (at.kind === K.BinaryExpression) {
             const left = nodeProp(at, 'left');
             const operator = nodeProp(at, 'operatorToken')?.kind ?? -1;

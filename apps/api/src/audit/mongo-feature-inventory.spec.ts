@@ -382,6 +382,87 @@ describe('mongo feature inventory (#6362)', () => {
       ]);
     });
 
+    // Fresh review, round 5: a pipeline inside a stage is read like the
+    // top-level one, and what is not written in place is flagged.
+    it('reads pushes and spreads into a nested pipeline, and a stage helper inside a facet', () => {
+      const { aggregations } = scanText(`
+        const logoJoin = () => ({ $lookup: { from: 'offers' } });
+        const tail = [{ $limit: 8 }];
+        async function a(model) {
+          const sub = [{ $match: {} }];
+          sub.push({ $group: { _id: 1 } });
+          return model.aggregate([{ $lookup: { from: 'x', pipeline: sub } }]);
+        }
+        async function b(model) {
+          return model.aggregate([
+            { $facet: { top: [{ $sort: { n: -1 } }, ...tail, logoJoin()] } },
+          ]);
+        }`);
+      expect(
+        aggregations.map((site) => [site.pipeline, site.nestedStages]),
+      ).toEqual([
+        ['in call', ['$group', '$match']],
+        ['in call', ['$limit', '$lookup', '$sort']],
+      ]);
+    });
+
+    it('says not followed when a nested pipeline or a stage is not written in place and cannot be read', () => {
+      const cases: Record<string, string> = {
+        memberPush: `async function f(model) {
+          const facet = { a: [] };
+          facet.a.push({ $group: { _id: 1 } });
+          return model.aggregate([{ $facet: facet }]);
+        }`,
+        subSplice: `async function f(model) {
+          const sub = [{ $match: {} }, { $group: { _id: 1 } }];
+          sub.splice(0, 1);
+          return model.aggregate([{ $lookup: { from: 'x', pipeline: sub } }]);
+        }`,
+        facetSpread: `async function f(model, base) {
+          return model.aggregate([{ $facet: { ...base, b: [{ $count: 'n' }] } }]);
+        }`,
+        lookupSpread: `class S { run() {
+          return this.model.aggregate([{ $lookup: { ...this.opts, as: 'x' } }]);
+        } }`,
+        wholeLookup: `async function f(model, spec) {
+          return model.aggregate([{ $lookup: spec }]);
+        }`,
+        wholeUnion: `async function f(model, u) {
+          return model.aggregate([{ $unionWith: u }]);
+        }`,
+        lengthDown: `async function f(model) {
+          const p = [{ $match: {} }, { $lookup: { from: 'x' } }];
+          p.length--;
+          return model.aggregate(p);
+        }`,
+        deleted: `async function f(model) {
+          const p = [{ $match: {} }, { $lookup: { from: 'x' } }];
+          delete p[0];
+          return model.aggregate(p);
+        }`,
+      };
+      for (const [name, text] of Object.entries(cases)) {
+        const [site] = scanText(text).aggregations;
+        expect({ name, pipeline: site.pipeline }).toEqual({
+          name,
+          pipeline: 'not followed',
+        });
+      }
+    });
+
+    it('reads a stage kept in a variable with the pipeline it holds, and a union by collection name', () => {
+      const { aggregations } = scanText(`
+        async function a(model) {
+          const join = { $lookup: { from: 'x', pipeline: [{ $group: { _id: 1 } }] } };
+          return model.aggregate([join, { $unionWith: 'gifts' }]);
+        }`);
+      expect(aggregations[0]).toMatchObject({
+        pipeline: 'in call',
+        stages: ['$lookup', '$unionWith'],
+        nestedStages: ['$group'],
+      });
+    });
+
     it('says not followed, and keeps what it read, when part of a pipeline is out of reach', () => {
       const { aggregations, counts } = scanText(`
         async function run(model, input) {
@@ -646,6 +727,8 @@ describe('mongo feature inventory (#6362)', () => {
         ['DashboardService.readCurrencyShare', ['$lookup']],
         ['MemberActivityService.fetchRows', ['$lookup']],
         ['AdminGoGoPassService.members', ['$facet']],
+        // The logo join is a helper call inside a facet member.
+        ['DashboardService.getInsights', ['$facet', '$lookup', '$group']],
         [
           'SupportInboxService.summarizeThreadSearch',
           ['$lookup', '$facet', '$group', '$count'],
@@ -656,6 +739,14 @@ describe('mongo feature inventory (#6362)', () => {
           has: expect.arrayContaining([...stages]),
         });
       }
+      expect(
+        fresh.aggregations
+          .filter((site) => site.enclosing === 'DashboardService.getInsights')
+          .filter((site) =>
+            [...site.stages, ...site.nestedStages].includes('$lookup'),
+          )
+          .map((site) => site.ordinal),
+      ).toEqual([2, 4, 6]);
       expect(fresh.counts['aggregation the scan could not follow']).toBe(0);
       // No stage of a production pipeline is left unread.
       expect(
