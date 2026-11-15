@@ -69,6 +69,8 @@ export function canonicalHosts(list) {
   for (const entry of list) {
     const m = /^(\[[^\]]+\]|[^:[\]]+)(?::(\d{1,5}))?$/.exec(entry.trim());
     if (!m) return null;
+    if (m[2] !== undefined && (Number(m[2]) < 1 || Number(m[2]) > 65535))
+      return null;
     const host = m[1].toLowerCase().replace(/\.$/, "");
     if (!host) return null;
     out.add(`${host}:${m[2] ?? "27017"}`);

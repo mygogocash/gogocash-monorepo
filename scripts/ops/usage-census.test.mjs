@@ -89,6 +89,20 @@ test("--confirm-target is compared by those rules, and a different host or datab
     assert.throws(() => requireConfirmedTarget(uri, bad), UsageError);
 });
 
+test("a port outside 1 to 65535 is refused, in the string and in the flag", () => {
+  assert.throws(() => describeTarget("mongodb://h:70000/p"), UsageError);
+  assert.throws(() => describeTarget("mongodb://h:0/p"), UsageError);
+  for (const bad of ["h:70000/p", "h:0/p"])
+    assert.throws(
+      () => requireConfirmedTarget("mongodb://h:1/p", bad),
+      UsageError,
+    );
+  assert.equal(
+    requireConfirmedTarget("mongodb://h:65535/p", "h:65535/p").database,
+    "p",
+  );
+});
+
 test("mongodb+srv:// is refused even when the typed target matches its name", () => {
   const uri = "mongodb+srv://u:p@cluster.example.net/prod";
   assert.throws(
@@ -261,38 +275,35 @@ test("every driver call carries maxTimeMS, and every ranged read or sort a hint 
       { name: "updatedAt_-1", key: { updatedAt: -1 } },
     ],
   });
-  assert.deepEqual(
-    indexed.map((c) => c.method),
-    [
-      "listCollections",
-      "estimatedDocumentCount",
-      "indexes",
-      "countDocuments",
-      "countDocuments",
-      "find",
-      "find",
-    ],
-  );
+  // The exact hint and sort of every call, not only that a hint exists.
+  const shape = (calls) =>
+    calls.slice(1).map((c) => [c.method, c.options.hint, c.options.sort]);
   assertBounded(indexed);
+  assert.deepEqual(shape(indexed), [
+    ["estimatedDocumentCount", undefined, undefined],
+    ["indexes", undefined, undefined],
+    ["countDocuments", "createdAt_1", undefined],
+    ["countDocuments", "createdAt_1", undefined],
+    ["find", "createdAt_1", { createdAt: -1 }],
+    ["find", "updatedAt_-1", { updatedAt: -1 }],
+  ]);
   assert.deepEqual(
-    indexed.filter((c) => c.method === "find").map((c) => c.options.hint),
-    ["createdAt_1", "updatedAt_-1"],
+    indexed.filter((c) => c.method === "countDocuments").map((c) => c.filter),
+    [
+      { createdAt: { $gte: daysAgo(30) } },
+      { createdAt: { $gte: daysAgo(90) } },
+    ],
   );
 
   const byId = await recordedCalls({ count: 5, indexes: [] });
-  assert.deepEqual(
-    byId.map((c) => c.method),
-    [
-      "listCollections",
-      "estimatedDocumentCount",
-      "indexes",
-      "find",
-      "countDocuments",
-      "countDocuments",
-    ],
-  );
   assertBounded(byId);
-  assert.deepEqual(byId.at(-1).options.hint, { _id: 1 });
+  assert.deepEqual(shape(byId), [
+    ["estimatedDocumentCount", undefined, undefined],
+    ["indexes", undefined, undefined],
+    ["find", { _id: 1 }, { _id: -1 }],
+    ["countDocuments", { _id: 1 }, undefined],
+    ["countDocuments", { _id: 1 }, undefined],
+  ]);
 
   const empty = await recordedCalls({ count: 0, indexes: [] });
   assert.deepEqual(
@@ -355,6 +366,48 @@ const WRAPPER_COLL_CALLS = new Set([
   "indexes",
   "find",
   "countDocuments",
+]);
+const ALLOWED_IMPORTS = new Set([
+  "node:fs",
+  "node:module",
+  "node:path",
+  "node:url",
+  "mongodb",
+]);
+const REQUIRED_MODULES = new Set(["mongodb-connection-string-url", "mongoose"]);
+const WRITE_NAMES = new Set([
+  "insertOne",
+  "insertMany",
+  "updateOne",
+  "updateMany",
+  "replaceOne",
+  "deleteOne",
+  "deleteMany",
+  "bulkWrite",
+  "drop",
+  "dropDatabase",
+  "dropCollection",
+  "dropIndex",
+  "dropIndexes",
+  "rename",
+  "renameCollection",
+  "createIndex",
+  "createIndexes",
+  "createCollection",
+  "findOneAndUpdate",
+  "findOneAndReplace",
+  "findOneAndDelete",
+  "findAndModify",
+  "aggregate",
+  "command",
+  "runCommand",
+  "watch",
+  "startSession",
+  "withTransaction",
+  "save",
+  "remove",
+  "initializeOrderedBulkOp",
+  "initializeUnorderedBulkOp",
 ]);
 const WRAPPER_MEMBER_CALLS = new Set([
   ...WRAPPER_DB_CALLS,
@@ -469,24 +522,71 @@ function guardViolations(source) {
       !WRAPPER_MEMBER_CALLS.has(node.expression.name.text)
     )
       found.push(`call .${node.expression.name.text} in the wrapper ${here}`);
-    // The client.db(...) handle goes straight into readOnlyDb.
+    // .db() is called only on `client` in main, with the parsed database name,
+    // and its handle goes straight into readOnlyDb.
     if (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === "db" &&
-      ts.isIdentifier(node.expression.expression) &&
-      node.expression.expression.text === "client"
+      node.expression.name.text === "db"
     ) {
+      const recv = node.expression.expression;
+      const arg = node.arguments[0];
       const p = node.parent;
       if (!(
+        ts.isIdentifier(recv) &&
+        recv.text === "client" &&
+        inside(node, mainFn)
+      ))
+        found.push(`.db() on something other than client in main ${here}`);
+      else if (!(
+        node.arguments.length === 1 &&
+        ts.isPropertyAccessExpression(arg) &&
+        arg.getText() === "target.database"
+      ))
+        found.push(
+          `client.db() with a name not from the parsed string ${here}`,
+        );
+      else if (!(
         ts.isCallExpression(p) &&
         ts.isIdentifier(p.expression) &&
         p.expression.text === "readOnlyDb"
       ))
         found.push(`client.db() result not passed to readOnlyDb ${here}`);
     }
+    // MongoClient: the import, and one `new` inside main.
+    if (ts.isIdentifier(node) && node.text === "MongoClient") {
+      const okImport = ts.isImportSpecifier(node.parent);
+      const okNew =
+        ts.isNewExpression(node.parent) &&
+        node.parent.expression === node &&
+        inside(node, mainFn);
+      if (!okImport && !okNew) found.push(`MongoClient used ${here}`);
+    }
+    // No write method name as a member anywhere, called or not.
+    if (ts.isPropertyAccessExpression(node) && WRITE_NAMES.has(node.name.text))
+      found.push(`member .${node.name.text} ${here}`);
+    // createRequire may load only the two modules the script needs.
+    if (
+      ts.isCallExpression(node) &&
+      ts.isCallExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === "createRequire"
+    ) {
+      const a0 = node.arguments[0];
+      if (!(a0 && ts.isStringLiteral(a0) && REQUIRED_MODULES.has(a0.text)))
+        found.push(`createRequire loads an unpinned module ${here}`);
+    }
+    if (ts.isIdentifier(node) && node.text === "require")
+      found.push(`require ${here}`);
     ts.forEachChild(node, visit);
   };
+  for (const st of sf.statements) {
+    if (
+      ts.isImportDeclaration(st) &&
+      !ALLOWED_IMPORTS.has(st.moduleSpecifier.text)
+    )
+      found.push(`import of ${st.moduleSpecifier.text}`);
+  }
   visit(sf);
   return found;
 }
@@ -500,6 +600,22 @@ test("the script touches the database only through readOnlyDb, with only read me
 test("the structural guard catches an evasion", () => {
   const source = readFileSync(SCRIPT, "utf8");
   const mutants = [
+    // The four evasions of the second review, and a second database name.
+    [
+      /$/,
+      '\nexport function leak(conn) { return conn.db("x").dropDatabase(); }\n',
+    ],
+    [/$/, '\nfunction helper() { return new MongoClient("mongodb://x/y"); }\n'],
+    [/$/, '\nconst c2 = MongoClient.connect("mongodb://x/y");\n'],
+    [
+      /^import path/m,
+      'import { execSync } from "node:child_process";\nimport path',
+    ],
+    [/client\.db\(target\.database\)/, 'client.db("other")'],
+    [
+      /createRequire\(import\.meta\.url\)\(\s*"mongodb-connection-string-url"/,
+      'createRequire(import.meta.url)("child_process"',
+    ],
     [/rawColl\.countDocuments\(/, "rawColl.deleteMany("],
     [/rawColl\.indexes\(/, 'rawColl["dropIndexes"]('],
     [

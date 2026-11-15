@@ -33,14 +33,23 @@ script will not look them up before the check. The run refuses to start unless
 the target is typed back from your own records:
 
 ```bash
-MONGO_URI='<read-only mongodb:// uri naming its database>' \
-  node scripts/ops/usage-census.mjs --confirm-target=<hosts>/<database>
+read -rs MONGO_URI && export MONGO_URI   # paste the string, press Enter; nothing is echoed
+node scripts/ops/usage-census.mjs --confirm-target=<hosts>/<database>
+unset MONGO_URI
 ```
+
+Read the string without echo, into the variable, for this one command (bash or
+zsh). Never type it on a command line (`MONGO_URI='...' node ...` lands the
+production credential in the shell history and the process list), never put it
+in a file in the repo, and never paste it into chat or an issue. The
+`--confirm-target` flag holds only hosts and a database name, no credential.
 
 How the target is compared: hosts lower-cased, a trailing dot removed, the
 default port 27017 made explicit, and the host list compared as a set (order and
-repeats do not matter); the database is compared exactly. A `directConnection`
-or `replicaSet` parameter does not change the hosts. The check covers the seed
+repeats do not matter); the database is compared exactly. A `directConnection`,
+`replicaSet` or `authSource` parameter is ignored by the check and does not
+change the hosts. A port outside 1 to 65535 is refused, in the string and in the
+flag. The check covers the seed
 hosts named in the string, not what a replica set reports later.
 
 A refusal never repeats anything taken from the connection string: not the user,
