@@ -1,0 +1,103 @@
+import { Types } from 'mongoose';
+
+import { MongoRewardedAdPermitAdapter } from '../rewarded-ad-permit.mongo.adapter';
+import { createFakeAdsStore } from './fake-ads-store';
+
+/*
+ * The fake store must compare values the way MongoDB does, or a unit test can
+ * pass where production fails (#6395 Part 5 review, L3). MongoDB never casts a
+ * query value, and the permit's `user_id` is a Mixed path
+ * (`audit/mixed-object-id-paths.ts`), so Mongoose does not cast it either: an
+ * ObjectId matches only an equal ObjectId, a string only an equal string, a
+ * Date only an equal Date.
+ */
+
+const MEMBER = new Types.ObjectId('6550ee000000000000000001');
+const NOW = new Date('2026-11-15T05:00:00.000Z');
+const DAY = '2026-11-15';
+
+function permit(overrides: Record<string, unknown> = {}) {
+  return {
+    permit_id: 'permit-a',
+    user_id: MEMBER,
+    placement_id: 'daily_bonus',
+    status: 'consumed',
+    day_key: DAY,
+    expires_at: new Date(NOW.getTime() + 15 * 60_000),
+    ...overrides,
+  };
+}
+
+describe('fake ads store: compares values as MongoDB does (no cast)', () => {
+  it('finds a member id stored as an ObjectId by an equal ObjectId only, never by its hex string', () => {
+    const store = createFakeAdsStore(() => NOW);
+    store.permits.insert(permit());
+    expect(store.permits.find({ user_id: MEMBER })).toHaveLength(1);
+    expect(
+      store.permits.find({ user_id: new Types.ObjectId(MEMBER.toHexString()) }),
+    ).toHaveLength(1);
+    expect(store.permits.find({ user_id: MEMBER.toHexString() })).toHaveLength(
+      0,
+    );
+    expect(
+      store.permits.find({ user_id: { $in: [MEMBER.toHexString()] } }),
+    ).toHaveLength(0);
+    expect(
+      store.permits.find({ user_id: { $ne: MEMBER.toHexString() } }),
+    ).toHaveLength(1);
+  });
+
+  it('finds a member id stored as a string by that string only, never by an ObjectId', () => {
+    const store = createFakeAdsStore(() => NOW);
+    store.permits.insert(permit({ user_id: MEMBER.toHexString() }));
+    expect(store.permits.find({ user_id: MEMBER.toHexString() })).toHaveLength(
+      1,
+    );
+    expect(store.permits.find({ user_id: MEMBER })).toHaveLength(0);
+    expect(store.permits.find({ user_id: { $in: [MEMBER] } })).toHaveLength(0);
+  });
+
+  it('matches a date by an equal date only, never by its epoch milliseconds', () => {
+    const store = createFakeAdsStore(() => NOW);
+    store.permits.insert(permit({ status: 'issued' }));
+    const before = NOW;
+    expect(store.permits.find({ expires_at: { $gt: before } })).toHaveLength(1);
+    expect(
+      store.permits.find({ expires_at: { $gt: before.getTime() } }),
+    ).toHaveLength(0);
+    expect(
+      store.permits.find({
+        expires_at: new Date(NOW.getTime() + 15 * 60_000).getTime(),
+      }),
+    ).toHaveLength(0);
+  });
+
+  it('keeps an ObjectId member and its hex string apart in a unique fence, as MongoDB does', () => {
+    const store = createFakeAdsStore(() => NOW);
+    store.permits.insert(permit({ permit_id: 'a', status: 'issued' }));
+    // One issued permit per member: a string id is another member to MongoDB.
+    expect(() =>
+      store.permits.insert(
+        permit({
+          permit_id: 'b',
+          status: 'issued',
+          user_id: MEMBER.toHexString(),
+        }),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      store.permits.insert(permit({ permit_id: 'c', status: 'issued' })),
+    ).toThrow(expect.objectContaining({ code: 11000 }));
+  });
+
+  it('the day_key count, through the adapter, finds none of an ObjectId member rows for a string id, so a cap counted that way would never hold', async () => {
+    const store = createFakeAdsStore(() => NOW);
+    store.permits.insert(permit({ permit_id: 'paid-1' }));
+    store.permits.insert(permit({ permit_id: 'paid-2' }));
+    const port = new MongoRewardedAdPermitAdapter(store.permitModel as never);
+    await expect(port.countConsumedOnDay(MEMBER, DAY)).resolves.toBe(2);
+    await expect(
+      port.countConsumedOnDay(MEMBER.toHexString() as never, DAY),
+    ).resolves.toBe(0);
+  });
+});
