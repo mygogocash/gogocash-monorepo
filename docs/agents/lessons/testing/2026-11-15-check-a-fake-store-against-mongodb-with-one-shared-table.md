@@ -1,0 +1,5 @@
+# Check a fake store against MongoDB with one shared table
+
+- Lesson: Give an in-memory fake one table of (rows, filter or update, options, MongoDB's answer). Run it from a plain unit spec over the fake, and from a `*.mongo.spec.ts` over a real replica set with the schema's indexes built. The fake's answers are then checked against MongoDB's every time `npm run test:mongo` runs, not only against themselves. Also make the fake throw on an option it does not model, instead of ignoring it.
+- Why: Even after the ads fake stopped casting, three fake mutants survived the whole unit suite, including "`findOneAndUpdate` ignores `returnDocument`" combined with the adapter asking for the document before the write. The fake's own tests agreed with the fake. The reviewer's probe found 12 answers where the fake and MongoDB disagreed: a missing field against null, the sort order across types and in UTF-8, a `$set` of `undefined`, and timestamps on a raw insert. With the table, the unit suite kills every one of the reviewer's 10 fake mutants, and F4 with K11.
+- Source: #6395 Part 5 review 2 (`apps/api/src/ads/testing/fake-ads-store.fidelity.ts`)

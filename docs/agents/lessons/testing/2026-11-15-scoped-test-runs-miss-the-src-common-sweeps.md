@@ -1,0 +1,5 @@
+# Scoped test runs miss the src/common sweeps
+
+- Lesson: Before pushing any API change, run the full `npm run test:ci -w gogocash-api`. At the very least add `src/common` to a scoped run (`npm test -w gogocash-api -- src/<module> src/common`). Several sweep specs in `apps/api/src/common/` scan all of `apps/api/src` (and `scripts`), so a change in any module can fail one of them. Example: `mongoose-return-document.sweep.spec.ts` refuses the deprecated `new` option on `findOneAnd*` anywhere, even in a test that only checks a fake refuses it. Spell such a test's key as computed (`{ ['new']: true }`) and say why in a comment.
+- Why: On 15 Nov 2026 two PRs (#6534 and #6536) went red in `CI / CI gate` after every scoped run passed locally. #6536 failed on one sweep line, `src/ads/testing/fake-ads-store.spec.ts:114: ['new', { new: true }]`. The scoped `npm test src/ads src/daily-checkin src/quest-task-engine` never loads `src/common`.
+- Source: #6536, #6534 (`apps/api/src/common/mongoose-return-document.sweep.spec.ts`)

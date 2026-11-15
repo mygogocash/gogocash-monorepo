@@ -6,6 +6,13 @@ import { isSchedulerLockEnabled } from '../legacy-cron-gate';
 import type { SchedulerLock } from './scheduler-lock.schema';
 
 /**
+ * The fence's switch, for a job that builds a fence of its own and must not
+ * import the legacy cron gate (the quest score re-pull, #6358 Part 2 A4;
+ * `legacy-cron-gate.sweep.spec.ts` keeps independently owned schedules off it).
+ */
+export { isSchedulerLockEnabled };
+
+/**
  * The write fence for scheduled money jobs (#6358 Part 2). It stops a lock
  * holder that paused (a GC pause, a blocked event loop, a slow job) from
  * finishing a write after another process took the scheduler lock over:

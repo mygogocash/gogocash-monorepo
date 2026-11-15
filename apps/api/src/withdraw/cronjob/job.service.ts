@@ -17,6 +17,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { WriteFenceLostError } from 'src/common/scheduler-lock/scheduler-fence';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
   isInvolveReconciliationEnabled,
@@ -229,6 +230,29 @@ function storedRowKey(conversionId: unknown): string {
   return text === '' ? '' : String(Number(text));
 }
 
+/**
+ * #6358 Part 2 A4: why a pulled row failed, for the log: the error's closed
+ * code or type, and for a database error its code and code name
+ * (`MongoServerError code=121 codeName=DocumentValidationFailure`). Never
+ * the message, which can carry a stored value (a duplicate key names it).
+ */
+function rowFailureReason(err: unknown): string {
+  const kind =
+    closedFailureCode(err) ??
+    (err instanceof Error ? err.name : 'UnknownError');
+  const { code, codeName } = (err ?? {}) as {
+    code?: unknown;
+    codeName?: unknown;
+  };
+  return [
+    kind,
+    ...(Number.isSafeInteger(code) ? [`code=${String(code)}`] : []),
+    ...(typeof codeName === 'string' && /^[A-Za-z]+$/.test(codeName)
+      ? [`codeName=${codeName}`]
+      : []),
+  ].join(' ');
+}
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -358,14 +382,55 @@ export class JobService {
     );
 
     if (allConversions?.length === 0) return { ingested: 0 };
-    for (const conversion of allConversions) {
-      await this.conversionIngestService.upsertFromAuthoritativePull(
-        conversion,
-        'involve',
-      );
-    }
+    const run = await this.ingestPulledRows(allConversions);
     this.logger.log(`done: ${allConversions?.length}`);
-    return { ingested: allConversions.length };
+    return run;
+  }
+
+  /**
+   * #6358 Part 2 A4 (A3 review M1): the pulled Involve rows, passed to the
+   * ingest one at a time, as the nightly re-read does. A row whose write
+   * fails no longer stops every row after it, on every run: a notice held
+   * because its cashback lock could not be written (founder decision Q3,
+   * `cashback_lock_failed ... notice=delayed`) or any other persistent
+   * error is logged by id and error name, named in the result for the
+   * partner health (which emails ops once when the same order fails again,
+   * `PartnerRereadHealthService`), and tried again on the next run. Only a
+   * refused write fence ends the run, since every later write would be
+   * refused too, and, as in the re-read, a run of failures in a row, which
+   * is an outage rather than one bad order. `ingested` counts the rows
+   * written; the ids are present only when a row failed.
+   */
+  private async ingestPulledRows(
+    rows: ReadonlyArray<Record<string, unknown>>,
+  ): Promise<{ ingested: number; failedConversionIds?: string[] }> {
+    let ingested = 0;
+    let inARow = 0;
+    const failed: string[] = [];
+    for (const row of rows) {
+      try {
+        await this.conversionIngestService.upsertFromAuthoritativePull(
+          row,
+          'involve',
+        );
+        ingested += 1;
+        inARow = 0;
+      } catch (err) {
+        if (err instanceof WriteFenceLostError) throw err;
+        inARow += 1;
+        const id = String(row.conversion_id ?? '').trim() || '(no id)';
+        failed.push(id);
+        this.logger.error(
+          `involve_pull_row_failed conversion_id=${id} reason=${rowFailureReason(err)}`,
+        );
+        if (inARow >= INVOLVE_RECONCILIATION_BOUNDS.maxConsecutiveRowFailures) {
+          throw new Error(`INVOLVE_PULL_ROW_FAILURES: ${inARow} in a row`);
+        }
+      }
+    }
+    return failed.length > 0
+      ? { ingested, failedConversionIds: failed }
+      : { ingested };
   }
 
   /**
@@ -420,13 +485,7 @@ export class JobService {
     if (!allConversions || allConversions.length === 0) {
       return { ingested: 0 };
     }
-    for (const conversion of allConversions) {
-      await this.conversionIngestService.upsertFromAuthoritativePull(
-        conversion,
-        'involve',
-      );
-    }
-    return { ingested: allConversions.length };
+    return this.ingestPulledRows(allConversions);
   }
 
   /**
@@ -796,6 +855,9 @@ export class JobService {
         totalIngested += result.ingested;
         if (result.truncated === 'budget') deferred.push(cohort);
       } catch (err) {
+        // #6358 Part 2 A4: the run's write fence was refused (another process
+        // holds the scheduler lock now). Not a failed month: the run ends.
+        if (err instanceof WriteFenceLostError) throw err;
         failedCohorts.push(cohort);
         this.logger.error(
           `Failed to reconcile cohort ${cohort}: ${errorMessage(err)}`,
@@ -1037,6 +1099,8 @@ export class JobService {
             result.ingested += 1;
             consecutiveRowFailures = 0;
           } catch (err) {
+            // #6358 Part 2 A4: a refused write fence is not a failed row.
+            if (err instanceof WriteFenceLostError) throw err;
             result.failedRows += 1;
             consecutiveRowFailures += 1;
             this.logger.error(
@@ -1364,6 +1428,8 @@ export class JobService {
             result,
           );
         } catch (err) {
+          // #6358 Part 2 A4: a refused write fence ends the run.
+          if (err instanceof WriteFenceLostError) throw err;
           result.failedMonths.push(month);
           const cause = closedFailureCode(err);
           if (cause) causes.add(cause);
@@ -1414,6 +1480,8 @@ export class JobService {
         result.ingested += 1;
         consecutiveRowFailures = 0;
       } catch (err) {
+        // #6358 Part 2 A4: a refused write fence is not a failed row.
+        if (err instanceof WriteFenceLostError) throw err;
         result.failedRows += 1;
         consecutiveRowFailures += 1;
         this.logger.error(
