@@ -10,3 +10,17 @@ export async function patchOffer(
     body,
   );
 }
+
+/**
+ * #6498: PATCH /admin/offer/:id/upsize, the upsize-only save. Any admin who
+ * manages brands may call it; it takes upsize fields only.
+ */
+export async function patchOfferUpsize(
+  offerId: string,
+  body: FormData,
+): Promise<void> {
+  await client.patch(
+    `/admin/offer/${encodeURIComponent(offerId)}/upsize`,
+    body,
+  );
+}
