@@ -184,6 +184,14 @@ export type ConversionLifecycleOutcome = {
    * treats it as a lost race (the reviewed release does).
    */
   stale_reason?: typeof CONVERSION_UPDATE_RACED_REASON;
+  /**
+   * #6358 Part 2 A3: the transaction that ran the caller's
+   * `beforeWriteInTransaction` aborted, so nothing the hook wrote committed,
+   * yet this outcome is still answered (a duplicate key read as another
+   * order's merchant-order claim, parked after the abort). The caller must
+   * not report the hook's writes as made.
+   */
+  before_write_rolled_back?: true;
 };
 
 /**
@@ -785,7 +793,7 @@ export class QuestConversionLifecycleService {
         ...(readState ? [readState] : []),
       ];
       // #6358 Part 2 A3: the run still holds the lock, just before it writes.
-      await options.writeFence?.assertHeld();
+      if (options.writeFence) await options.writeFence.assertHeld();
       const updated = await this.conversionModel.findOneAndUpdate(
         {
           ...legacyCompatibleFilter,
@@ -858,7 +866,7 @@ export class QuestConversionLifecycleService {
       // #6358 Part 2 A3: the run still holds the lock, just before it writes.
       // A fenced write always takes the guarded insert below, so the
       // lost-insert overwrite after it is never reached under a fence.
-      await options.writeFence?.assertHeld();
+      if (options.writeFence) await options.writeFence.assertHeld();
       try {
         if (guardUpdate) {
           // #6358 Part 2 (A1): insert only. A row that appeared after the
@@ -1055,7 +1063,11 @@ export class QuestConversionLifecycleService {
               conversion,
             );
             this.reportMerchantOrderConflict(conversion, address);
-            return parked;
+            // #6358 Part 2 A3: answered after the abort, so the hook's
+            // writes were rolled back with it.
+            return options.beforeWriteInTransaction
+              ? { ...parked, before_write_rolled_back: true }
+              : parked;
           }
           if (owner === 'same' && attempt === 0) continue;
         }

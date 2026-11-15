@@ -3724,6 +3724,12 @@ export class ConversionIngestService {
       }
       throw error;
     }
+    // The lifecycle can answer after an abort (a duplicate parked as another
+    // order's merchant-order claim): then nothing the hook wrote committed,
+    // so its lock and verdict are neither logged nor answered.
+    if (outcome.before_write_rolled_back) {
+      return { reversal: { refuseNotice: false, outcome: 'off' }, outcome };
+    }
     if (attempt.inTransaction) {
       lockLines.flushTo(this.logger);
       this.reportPartnerReversal(priced, attempt.reversal);
