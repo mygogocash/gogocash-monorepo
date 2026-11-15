@@ -41,22 +41,22 @@ per round trip from production.
 
 Run once on 15 Nov 2026, 00:52:44 to 00:53:01 UTC (07:52 to 07:53 Bangkok time),
 by the Mac Studio session, as step 6 of the Plan on #6340. Fronk approved the
-temporary service on 14 Nov 2026 and handed over the `preview` connection strings
-through the secret dialog on 15 Nov 2026 ("Yes, ask me now"; record on #6340).
-The tool was `spikes/neon-timing/` exactly as merged in #6480 (`d2bd3e4a928`),
-with `pg` 8.23.1.
+temporary service on 14 Nov 2026 (the Plan on #6340 cites the record on #2137) and
+handed over the `preview` connection strings through the secret dialog on 15 Nov
+2026 ("Yes, ask me now"; record on #6340). The tool was `spikes/neon-timing/`
+exactly as merged in #6480 (`d2bd3e4a928`), with `pg` 8.23.1.
 
 Where it ran: a temporary Railway service `neon-timing-tmp` in the `preview`
 environment, region `asia-southeast1-eqsg3a` (Singapore). Every API, worker and
 admin service runs in that region (read from `railway status` on 15 Nov 2026), so
 the Plan's step 7, a second run in Singapore, was not needed. The service never
-existed in `production`. It was deleted after the run, and the service and its two
-variables were checked gone.
+existed in `production`. It was deleted after the run, and the service, with its
+service-scoped variables, was checked gone.
 
 Target: the pooled and the direct endpoint of the `preview` branch of the Neon
-project (AWS `ap-southeast-1`). The branch had been idle for about 20 hours, so
-the first connect woke the compute: its uptime read 0.25 s right after that
-connect.
+project (AWS `ap-southeast-1`). The Neon console showed the project's compute last
+active about 20 hours earlier, and the first connect woke it: its uptime read 0.25
+s right after that connect.
 
 | Endpoint | Measure                                      | Count | p50 ms | p95 ms | Max ms |
 | -------- | -------------------------------------------- | ----: | -----: | -----: | -----: |
@@ -76,14 +76,17 @@ synthetic table is left on `preview`.
 **Verdict: pass on both endpoints.** Against the Plan's proposed lines: single
 statement p50 at most 5 ms (1.85 and 2.31) and p95 at most 20 ms (2.11 and 2.52);
 ten-statement transaction p95 at most 500 ms (27.82 and 37.36). No region move
-(D7) and no stop. A transaction costs about one network round trip per statement,
-which matches the 3.5 to 3.7 ms of S0.2a.
+(D7) and no stop. A transaction makes 12 round trips (`BEGIN`, ten statements,
+`COMMIT`), so at p50 it costs about 2.1 ms (pooled) and 2.5 ms (direct) per round
+trip: close to the single-statement p50, and below the 3.5 to 3.7 ms TCP connect
+of S0.2a, which includes connection setup. The S0.2a figure is therefore an upper
+bound for a query on an open connection.
 
-Two notes on the run. The service's restart policy read `ON_FAILURE`, not
-`NEVER`: Railway ignored `railway.json` on a new service, as the README warns. It
-did not matter, because the tool exited 0 and the container then idled; the log
-shows exactly one run. The log holds only the lines above, `timing-exit=0`, and is
-kept outside the repo on the Mac Studio.
+Two notes on the run. The service's restart policy read `ON_FAILURE`, not `NEVER`:
+Railway ignored `railway.json` on a new service, as the README warns. It did not
+matter, because the tool exited 0 and the container then idled; the log shows
+exactly one run. The log holds only labelled numbers, the verdict, cleanup and
+done lines, and `timing-exit=0`; it is kept outside the repo on the Mac Studio.
 
 ## S0.9 Transaction inventory (#6347)
 
