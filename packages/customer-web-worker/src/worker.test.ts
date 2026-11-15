@@ -1,0 +1,388 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { PAGE_CSP } from "./routes.ts";
+import { handle, rawTargetOf, type Env } from "./worker.ts";
+
+interface Calls {
+  assets: Request[];
+  upstream: Request[];
+}
+
+function setup(upstream?: (r: Request) => Promise<Response> | Response) {
+  const calls: Calls = { assets: [], upstream: [] };
+  const env: Env = {
+    FIREBASE_HELPER_HOST: "auth.example.test",
+    SHARE_API_HOST: "share.example.test",
+    ASSETS: {
+      async fetch(r) {
+        calls.assets.push(r);
+        return new Response("<asset>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      },
+    },
+  };
+  const fetchStub = async (r: Request): Promise<Response> => {
+    calls.upstream.push(r);
+    return upstream ? upstream(r) : new Response("upstream", { status: 200 });
+  };
+  return { calls, env, fetchStub };
+}
+
+// A request whose `url` is exactly this string. The runtime serialises a real
+// URL before the Worker sees it, so a request like this cannot arrive; it is
+// here to prove the handler refuses it anyway.
+function forced(url: string, init?: RequestInit): Request {
+  const r = new Request("https://app.example.test/", init);
+  Object.defineProperty(r, "url", { value: url });
+  return r;
+}
+
+const H = "https://app.example.test";
+
+async function run(request: Request, s = setup()) {
+  const res = await handle(request, s.env, s.fetchStub);
+  return { res, calls: s.calls };
+}
+
+// ------------------------------------------------------ condition 1: 400 ---
+
+test("a target nginx refuses answers 400 and never reaches assets or an upstream", async () => {
+  const bad = [
+    "/a%zz",
+    "/%",
+    "/a%0",
+    "/a%00b",
+    "/ingest/%zz",
+    "/q/%00",
+    "/__/auth/%G1",
+    "/terms%zz",
+  ];
+  for (const p of bad) {
+    const { res, calls } = await run(new Request(`${H}${p}`));
+    assert.equal(res.status, 400, p);
+    assert.equal(calls.assets.length, 0, p);
+    assert.equal(calls.upstream.length, 0, p);
+    assert.equal(res.headers.get("location"), null, p);
+  }
+});
+
+test("the 400 comes before every redirect, the beta host included", async () => {
+  for (const p of ["/a%zz", "/privacy-policy%zz", "/ingest%00", "/%"]) {
+    const res = (await run(new Request(`https://beta.gogocash.co${p}`))).res;
+    assert.equal(res.status, 400, p);
+    assert.equal(res.headers.get("location"), null, p);
+  }
+});
+
+test("a path the handler refuses is refused whatever the method", async () => {
+  for (const method of ["GET", "POST", "HEAD", "OPTIONS", "DELETE"]) {
+    const { res } = await run(new Request(`${H}/a%zz`, { method }));
+    assert.equal(res.status, 400, method);
+  }
+});
+
+// ------------------------------------------------- condition 2: raw path ---
+
+test("rawTargetOf takes the target from the serialised URL, path and query as they stand", () => {
+  assert.equal(rawTargetOf("https://h.test/a/b?c=1&d=%2F"), "/a/b?c=1&d=%2F");
+  assert.equal(rawTargetOf("https://h.test:8443/"), "/");
+  assert.equal(rawTargetOf("https://h.test"), "/");
+  assert.equal(rawTargetOf("https://h.test/a#frag"), "/a");
+  assert.equal(rawTargetOf("https://h.test//a//b"), "//a//b");
+  assert.equal(rawTargetOf("https://u:p@h.test/a"), "/a");
+  assert.equal(rawTargetOf("not a url"), undefined);
+});
+
+test("what a Worker can see: nginx inputs the URL parser has not changed are handled like nginx", async () => {
+  // A bad escape, a NUL, a doubled slash and a %2F survive the parser.
+  assert.equal(new Request(`${H}/a%zz`).url, `${H}/a%zz`);
+  assert.equal(new Request(`${H}/a%00`).url, `${H}/a%00`);
+  assert.equal(new Request(`${H}/ingest//x`).url, `${H}/ingest//x`);
+  assert.equal(new Request(`${H}/a%2Fb`).url, `${H}/a%2Fb`);
+  // A decoded slash can still end a prefix match, as in nginx: /q%2Fabc is /q/abc.
+  const s = setup();
+  await handle(new Request(`${H}/q%2Fabc`), s.env, s.fetchStub);
+  assert.equal(
+    s.calls.upstream[0]!.url,
+    "https://share.example.test/share/q/abc",
+  );
+});
+
+test("a literal or %2e dot segment is resolved before the Worker, and nginx resolves it too", async () => {
+  for (const p of [
+    "/x/../ingest/e/",
+    "/ingest/%2e%2e/ingest/e/",
+    "/ingest/%2E/e/",
+  ]) {
+    const s = setup();
+    await handle(new Request(`${H}${p}`), s.env, s.fetchStub);
+    assert.equal(s.calls.upstream.length, 1, p);
+    assert.match(
+      s.calls.upstream[0]!.url,
+      /^https:\/\/us\.i\.posthog\.com\//,
+      p,
+    );
+  }
+  // Pinned: the URL parser already turned these into /terms.
+  assert.equal(new Request(`${H}/x/%2e%2e/terms`).url, `${H}/terms`);
+});
+
+test("LIMIT, pinned: a backslash is a slash by the time the Worker sees it (nginx keeps it as a byte)", async () => {
+  assert.equal(new Request(`${H}/ingest\\e`).url, `${H}/ingest/e`);
+  const s = setup();
+  await handle(new Request(`${H}/ingest\\e`), s.env, s.fetchStub);
+  // nginx would serve the SPA shell for the path `/ingest\e`; the Worker proxies.
+  assert.equal(s.calls.upstream.length, 1);
+  assert.equal(s.calls.assets.length, 0);
+});
+
+test("LIMIT, pinned: `..` above the root is clamped before the Worker (nginx answers 400)", async () => {
+  assert.equal(new Request(`${H}/../terms`).url, `${H}/terms`);
+  const { res } = await run(new Request(`${H}/../terms`));
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("location"), "/terms-of-service");
+});
+
+test("LIMIT, pinned: a raw space, tab, CR or LF is encoded or dropped before the Worker", () => {
+  assert.equal(new Request(`${H}/a b`).url, `${H}/a%20b`);
+  assert.equal(new Request(`${H}/a\tb`).url, `${H}/ab`);
+  assert.equal(new Request(`${H}/a\nb`).url, `${H}/ab`);
+  assert.equal(new Request(`${H}/a?q=b c`).url, `${H}/a?q=b%20c`);
+});
+
+test("LIMIT, pinned: host case and a default port are normalised before the Worker; a fragment stays in Node's url and rawTargetOf drops it", () => {
+  assert.equal(new Request("https://APP.example.test:443/a").url, `${H}/a`);
+  assert.equal(rawTargetOf(new Request(`${H}/a#f`).url), "/a");
+});
+
+// ------------------------------------------- condition 3: above U+00FF ---
+
+test("a target with a character above U+00FF is refused with 400 before any header is built", async () => {
+  for (const host of ["app.example.test", "beta.gogocash.co"]) {
+    for (const target of ["/€", "/terms€", "/a?q=\u{1F600}", "/ingest/Ł"]) {
+      const { res, calls } = await run(forced(`https://${host}${target}`));
+      assert.equal(res.status, 400, `${host}${target}`);
+      assert.equal(res.headers.get("location"), null);
+      assert.equal(calls.assets.length + calls.upstream.length, 0);
+    }
+  }
+  assert.equal(rawTargetOf("https://h.test/€"), undefined);
+});
+
+test("a byte in U+0080 to U+00FF is refused too: it cannot arrive, and a header must stay ASCII", async () => {
+  const { res } = await run(forced("https://beta.gogocash.co/café"));
+  assert.equal(res.status, 400);
+});
+
+test("a real request with a non-ASCII path is percent-encoded by the runtime and served", async () => {
+  const request = new Request(`${H}/café/€`);
+  assert.equal(request.url, `${H}/caf%C3%A9/%E2%82%AC`);
+  const { res, calls } = await run(request);
+  assert.equal(res.status, 200);
+  assert.equal(calls.assets.length, 1);
+  const beta = await run(new Request("https://beta.gogocash.co/café"));
+  assert.equal(beta.res.status, 308);
+  assert.equal(
+    beta.res.headers.get("location"),
+    "https://app.gogocash.co/caf%C3%A9",
+  );
+});
+
+// ------------------------------------------------------ condition 4: order ---
+
+test("order: 400 first, then the beta host, then the location redirects", async () => {
+  const beta = await run(new Request("https://beta.gogocash.co/terms?a=1"));
+  assert.equal(beta.res.status, 308);
+  assert.equal(
+    beta.res.headers.get("location"),
+    "https://app.gogocash.co/terms?a=1",
+  );
+  // The beta redirect wins over a location redirect, as a server rewrite does.
+  const web = await run(new Request(`${H}/terms?a=1`));
+  assert.equal(web.res.status, 301);
+  assert.equal(web.res.headers.get("location"), "/terms-of-service");
+  // The host is taken without its port and case.
+  const port = await run(new Request("https://BETA.gogocash.co:8443/x"));
+  assert.equal(port.res.status, 308);
+  // The beta host does not proxy either.
+  const ingest = await run(new Request("https://beta.gogocash.co/ingest/e/"));
+  assert.equal(ingest.res.status, 308);
+  assert.equal(ingest.calls.upstream.length, 0);
+});
+
+test("the beta redirect keeps the raw target byte for byte", async () => {
+  const { res } = await run(
+    new Request("https://beta.gogocash.co/a%2Fb//c?x=%7B&y=1"),
+  );
+  assert.equal(
+    res.headers.get("location"),
+    "https://app.gogocash.co/a%2Fb//c?x=%7B&y=1",
+  );
+  // No header, and no body from our headers, on a plain redirect.
+  assert.equal(res.headers.get("content-security-policy"), null);
+});
+
+test("the missing-slash redirect is relative and keeps the query", async () => {
+  const { res, calls } = await run(new Request(`${H}/ingest?x=1`));
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("location"), "/ingest/?x=1");
+  assert.equal(calls.upstream.length, 0);
+  const q = await run(new Request(`${H}/q`));
+  assert.equal(q.res.headers.get("location"), "/q/");
+});
+
+test("the missing-slash redirect for /__/auth gets the headers nginx adds with `always`", async () => {
+  const { res } = await run(new Request(`${H}/__/auth`));
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("location"), "/__/auth/");
+  assert.equal(res.headers.get("cache-control"), "no-store");
+});
+
+// ------------------------------------------------------------- proxying ---
+
+test("/ingest/ goes through the injected fetch with the prefix, Cookie and Referer gone", async () => {
+  const s = setup();
+  const res = await handle(
+    new Request(`${H}/ingest/e/?v=1`, {
+      method: "POST",
+      body: "{}",
+      headers: { cookie: "a=b", referer: "https://r.test/?code=1" },
+    }),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), "upstream");
+  assert.equal(s.calls.upstream.length, 1);
+  const r = s.calls.upstream[0]!;
+  assert.equal(r.url, "https://us.i.posthog.com/e/?v=1");
+  assert.equal(r.headers.get("cookie"), null);
+  assert.equal(r.headers.get("referer"), null);
+  assert.equal(r.redirect, "manual");
+  assert.equal(s.calls.assets.length, 0);
+});
+
+test("an over-limit body is a 413 and nothing is sent upstream", async () => {
+  const s = setup();
+  const res = await handle(
+    new Request(`${H}/ingest/e/`, {
+      method: "POST",
+      body: new Uint8Array(1024 * 1024 + 1),
+    }),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(res.status, 413);
+  assert.equal(s.calls.upstream.length, 0);
+});
+
+test("/__/auth/ keeps its path and answers no-store", async () => {
+  const s = setup();
+  const res = await handle(
+    new Request(`${H}/__/auth/handler?a=1`),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(
+    s.calls.upstream[0]!.url,
+    "https://auth.example.test/__/auth/handler?a=1",
+  );
+  assert.equal(res.headers.get("cache-control"), "no-store");
+});
+
+test("an upstream redirect comes back as it is", async () => {
+  const s = setup(
+    () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: "/quest/1?ref=X" },
+      }),
+  );
+  const res = await handle(new Request(`${H}/q/abc?ref=X`), s.env, s.fetchStub);
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("location"), "/quest/1?ref=X");
+});
+
+test("an upstream that cannot be reached is a 502, not a leak of the error", async () => {
+  const s = setup(() => {
+    throw new Error("secret detail host=10.0.0.1");
+  });
+  const res = await handle(new Request(`${H}/q/abc`), s.env, s.fetchStub);
+  assert.equal(res.status, 502);
+  assert.doesNotMatch(await res.text(), /secret|10\.0\.0\.1/);
+});
+
+test("a missing upstream host in the env is a 502 and no request goes out", async () => {
+  const s = setup();
+  delete s.env.SHARE_API_HOST;
+  const res = await handle(new Request(`${H}/s/x`), s.env, s.fetchStub);
+  assert.equal(res.status, 502);
+  assert.equal(s.calls.upstream.length, 0);
+});
+
+// --------------------------------------------------------------- the rest ---
+
+test("source maps and the internal markdown tree answer 404 from the Worker, with no asset call", async () => {
+  for (const p of [
+    "/index.js.map",
+    "/_expo/static/js/a.js.map",
+    "/_md/index.md",
+  ]) {
+    const { res, calls } = await run(new Request(`${H}${p}`));
+    assert.equal(res.status, 404, p);
+    assert.equal(calls.assets.length, 0, p);
+  }
+});
+
+test("a page request goes to the assets binding and gets the headers of its location", async () => {
+  const { res, calls } = await run(new Request(`${H}/home`));
+  assert.equal(calls.assets.length, 1);
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), "<asset>");
+  assert.equal(res.headers.get("content-security-policy"), PAGE_CSP);
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(res.headers.get("vary"), "Accept");
+});
+
+test("an exact file gets its own headers, and the asset's own value is replaced, not doubled", async () => {
+  const s = setup();
+  s.env.ASSETS = {
+    async fetch() {
+      return new Response("x", {
+        headers: { "cache-control": "max-age=1", "content-type": "text/plain" },
+      });
+    },
+  };
+  const res = await handle(new Request(`${H}/ads.txt`), s.env, s.fetchStub);
+  assert.equal(res.headers.get("cache-control"), "no-cache");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("hashed assets get the immutable headers", async () => {
+  const { res } = await run(new Request(`${H}/_expo/static/css/a.css`));
+  assert.match(res.headers.get("cache-control")!, /immutable/);
+  assert.ok(res.headers.get("expires"));
+});
+
+test("the 404 of a status location carries only what its block adds (nothing for .map)", async () => {
+  const { res } = await run(new Request(`${H}/a.js.map`));
+  assert.equal(res.status, 404);
+  assert.equal(res.headers.get("content-security-policy"), null);
+});
+
+test("no secret and no account value is read from the env: only the two host names", async () => {
+  const s = setup();
+  (s.env as unknown as Record<string, string>).SECRET = "x";
+  const res = await handle(
+    new Request(`${H}/q/a`, { headers: { "x-secret": "1" } }),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(res.status, 200);
+  assert.equal(
+    JSON.stringify([...s.calls.upstream[0]!.headers]).includes("SECRET"),
+    false,
+  );
+});
