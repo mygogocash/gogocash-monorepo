@@ -9,7 +9,6 @@ import {
   STAGE_1_MODULES_JSON_PATH,
   STAGE_1_MODULES_MARKDOWN_PATH,
   STAGE_1_REPLAN_PATH,
-  stage1TotalsLine,
 } from './stage-1-modules';
 
 const FOLDER_A = `
@@ -158,10 +157,15 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       );
     });
 
-    it('are quoted by the replan page, which holds the totals line of the generated page', () => {
-      expect(readFileSync(STAGE_1_REPLAN_PATH, 'utf8')).toContain(
-        stage1TotalsLine(table, inputs),
-      );
+    it('are linked, not copied, by the hand-written page (so a new model call never edits it)', () => {
+      const page = readFileSync(STAGE_1_REPLAN_PATH, 'utf8');
+      expect(page).toContain('(stage-1-modules.md)');
+      const generated = renderStage1ModulesMarkdown(table, inputs);
+      const totalsLine = generated
+        .split('\n')
+        .find((l) => l.startsWith('Totals: '));
+      expect(totalsLine).toBeDefined();
+      expect(page).not.toContain(totalsLine);
     });
   });
 

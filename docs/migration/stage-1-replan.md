@@ -16,11 +16,13 @@ All three are from S0.5 of [stage-0-evidence.md](stage-0-evidence.md) and are co
 
 Calls that pass a session use a ratio: 175 / 104 = 1.68, the sample median with a session over without (S0.5, 7 and 11 sites).
 
-## Totals at the last regeneration
+## Where the moving numbers are
 
-Totals: 2693 model calls in 100 folders, 464 passing a session, 716 in locked files, 39 in folders already behind the layer; Parts of 400 lines at the three rates: 570.0, 464.3, 1001.5.
+This page holds no count that changes when a model call is added or removed. Every such number is in [stage-1-modules.md](stage-1-modules.md): the totals are in its "Totals" section, with the splits (locked or not, behind the layer or not) and the three Part totals; the per-folder table follows it. A test fails if this page copies the generated totals line.
 
-Locked calls are decided per file against the `founderLocked` globs of `scripts/risk-tier.config.json`. S0.5 gives 635 of 2,694. The 81 extra calls are in three globs that S0.5's list did not hold: `admin/payout*` (16 calls), `admin/rewards` (41) and `admin/wallets` (24). Main also has one call fewer than at S0.5. Both are checked: S0.5's own regex gives 635 on today's tree.
+## A correction to an earlier figure (dated)
+
+On 15 Nov 2026, at the commit this table was first built, matching each file that holds a model call against the `founderLocked` globs of `scripts/risk-tier.config.json` gave 716 locked calls. S0.5 said 635 on the same day. S0.5 used a pattern that left out `admin/payout*`, `admin/rewards` and `admin/wallets`, which are `founderLocked` in the config. The two readings are fixed to that day. The generated list carries the current figure.
 
 ## What the columns are
 

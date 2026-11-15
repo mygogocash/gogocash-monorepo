@@ -268,11 +268,8 @@ function totalRows(table: Stage1Modules, inputs: Stage1Inputs) {
   ] as [string, Split][];
 }
 
-/** The line the replan page quotes; a test keeps it equal to the generated page. */
-export function stage1TotalsLine(
-  table: Stage1Modules,
-  inputs: Stage1Inputs,
-): string {
+/** The totals sentence of the generated page. The hand-written page does not copy it. */
+function stage1TotalsLine(table: Stage1Modules, inputs: Stage1Inputs): string {
   const [all, locked, , moved] = totalRows(table, inputs);
   const [a, b, c] = parts(all[1].calls, all[1].session);
   return `Totals: ${all[1].calls} model calls in ${table.modules.length} folders, ${all[1].session} passing a session, ${locked[1].calls} in locked files, ${moved[1].calls} in folders already behind the layer; Parts of ${LINES_PER_PART} lines at the three rates: ${a}, ${b}, ${c}.`;
