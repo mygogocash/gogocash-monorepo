@@ -1,5 +1,5 @@
 {
-  "about": "Test vectors for the money rule of the database move (docs/migration/money-rule.md, #6350). Each input is the decimal a stored number prints as. `minor` is what the rule gives at the group's scale. `pureCut` appears only where a cut of the printed digits, with no guard, gives another answer. `differs` lists helpers that give another answer than the rule, each with the reason. A rounding helper differs by design. A cut helper that differs is a defect in today's code. A vector with `listed` is outside what the rule computes (the founder's option A of 15 Nov 2026): it is at or above its ceiling and not exact at its scale, or it sits exactly on the 6-decimal guard's boundary. Such a value is listed for a person and never adjusted. It carries `today`, what today's cut answers, so a change in that answer is still seen, and `exact` where the value came from a sum whose exact answer is known.",
+  "about": "Test vectors for the money rule of the database move (docs/migration/money-rule.md, #6350). Each input is the decimal a stored number prints as. `minor` is what the rule gives at the group's scale. `pureCut` appears only where a cut of the printed digits, with no guard, gives another answer. `differs` lists helpers that give another answer than the rule, each with the reason. A rounding helper differs by design. A cut helper that differs is a defect in today's code. A vector with `listed` is outside what the rule computes (the founder's option A of 15 Nov 2026): it is at or above its ceiling and not exact at its scale, or it sits exactly on the 6-decimal guard's boundary. Such a value is listed for a person and never adjusted. It carries `today`, what today's cut answers, so a change in that answer is still seen, and `exact` where the value came from a sum whose exact answer is known. Where today's answer cannot be read from the digits it carries `digits`, what a reading of the printed digits gives.",
   "groups": [
     {
       "name": "plain amounts",
@@ -321,7 +321,7 @@
     {
       "name": "2 decimals, at or above the ceiling: dust that today's cut loses",
       "scale": 2,
-      "what": "At or above 10,000,000 the rule does not compute an amount that is not exact at 2 decimals: it is listed. These three show why. Each is a sum or difference of two amounts that are exact at 2 decimals; a double prints fewer than seven digits below the satang at this size, the seven-digit guard cannot see the dust, and today's cut answers one satang below the exact sum. Measured, two-amount sums start to lose at 16,777,216 (2 to the power 24); the ceiling is set below that.",
+      "what": "At or above 10,000,000 the rule does not compute an amount that is not exact at 2 decimals: it is listed. These three show why. Each is a sum or difference of two amounts that are exact at 2 decimals; a double prints fewer than seven digits below the satang at this size, the seven-digit guard cannot see the dust, and today's cut answers one satang below the exact sum. Measured, two-amount sums start to lose at 33,554,432 (2 to the power 25); the ceiling is set below that.",
       "vectors": [
         {
           "input": "93644648.33999999",
@@ -478,10 +478,10 @@
           "pureCut": 4096014507
         },
         {
-          "input": "2702972.3413339998",
-          "from": "2703429.413787 - 457.072453",
-          "minor": 2702972341334,
-          "pureCut": 2702972341333
+          "input": "562449.1727839999",
+          "from": "562694.800068 - 245.627284",
+          "minor": 562449172784,
+          "pureCut": 562449172783
         },
         {
           "input": "5000000000.123456",
@@ -554,19 +554,19 @@
     {
       "name": "6 decimals, at or above the ceiling: dust that today's cut loses",
       "scale": 6,
-      "what": "At or above 4,000,000 the rule does not compute an amount that is not exact at 6 decimals: it is listed. The first two show why: each is a sum or difference of two exact amounts, and today's cut answers one millionth below the exact sum. Measured, two-amount sums start to lose at 4,194,304 (2 to the power 22); the ceiling is set below that. The third is exact, so it counts as itself.",
+      "what": "At or above 1,000,000 the rule does not compute an amount that is not exact at 6 decimals: it is listed. The first two show one reason: each is a sum or difference of two exact amounts, and today's cut answers one millionth below the exact sum. Measured, two-amount sums start to lose at 4,194,304 (2 to the power 22). The ceiling is lower than that because of the next group. The third is exact, so it counts as itself.",
       "vectors": [
         {
           "input": "47313052.824279994",
           "from": "47312099.476955 + 953.347325",
-          "listed": "At or above the 6-decimal ceiling of 4,000,000 and not exact at 6 decimals.",
+          "listed": "At or above the 6-decimal ceiling of 1,000,000 and not exact at 6 decimals.",
           "today": 47313052824279,
           "exact": 47313052824280
         },
         {
           "input": "185015381.86667398",
           "from": "185016059.915076 - 678.048402",
-          "listed": "At or above the 6-decimal ceiling of 4,000,000 and not exact at 6 decimals.",
+          "listed": "At or above the 6-decimal ceiling of 1,000,000 and not exact at 6 decimals.",
           "today": 185015381866673,
           "exact": 185015381866674
         },
@@ -574,6 +574,34 @@
           "input": "5000123.100001",
           "from": "5000123.000001 + 0.1, which lands exactly: an exact amount above the ceiling counts as itself",
           "minor": 5000123100001
+        }
+      ]
+    },
+    {
+      "name": "6 decimals, from 1.1 million: today's carry depends on the binary product",
+      "scale": 6,
+      "what": "Today's 6-decimal cut multiplies in binary and then looks at a thousandth of a millionth. From 1,099,512 (2 to the power 40, divided by a million) one binary step of that product is wide enough to move a value across the carry point: these values print with digits just under 0.9995 of a millionth, and today's code still carries them. Postgres reads the digits and would not. So such a value cannot be reproduced from its digits; it is at or above the ceiling of 1,000,000 and is listed. `digits` is what a reading of the printed digits gives. Below 1,099,512 no such value was found in about 5.6 million placed within 0.002 of the carry point.",
+      "vectors": [
+        {
+          "input": "1161126.4655229994",
+          "from": "a stored value with binary dust; its digits below the millionth are under 0.9995",
+          "listed": "At or above the 6-decimal ceiling of 1,000,000 and not exact at 6 decimals.",
+          "today": 1161126465523,
+          "digits": 1161126465522
+        },
+        {
+          "input": "1970052.7872279994",
+          "from": "a stored value with binary dust; its digits below the millionth are under 0.9995",
+          "listed": "At or above the 6-decimal ceiling of 1,000,000 and not exact at 6 decimals.",
+          "today": 1970052787228,
+          "digits": 1970052787227
+        },
+        {
+          "input": "3598499.3837469993",
+          "from": "a stored value with binary dust; its digits below the millionth are under 0.9995",
+          "listed": "At or above the 6-decimal ceiling of 1,000,000 and not exact at 6 decimals.",
+          "today": 3598499383747,
+          "digits": 3598499383746
         }
       ]
     },
@@ -628,40 +656,40 @@
     {
       "name": "below the ceiling: a sum of several amounts that was already a unit short",
       "scale": 6,
-      "what": "The rule copies what is stored. A sum of three or more amounts made in binary can be one unit short of the exact total well below the ceiling, with dust too large for any guard. Today's cut gives the lower answer, and so does the rule: nothing is repaired after the fact. This is why rule 3 makes sums in whole minor units.",
+      "what": "The rule copies what is stored. A long sum made in binary can be one unit short of the exact total below the ceiling, with dust too large for any guard: each of these is a sum of fifty exact amounts. Today's cut gives the lower answer, and so does the rule: nothing is repaired after the fact. This is why rule 3 makes sums in whole minor units. Measured: sums of three or of ten amounts lost nothing below 1,000,000; sums of fifty lost about 2 in 10,000 between 500,000 and 1,000,000.",
       "vectors": [
         {
-          "input": "2188892.4290399994",
-          "from": "three amounts whose exact total is 2188892.429040",
-          "minor": 2188892429039,
+          "input": "986015.6954159994",
+          "from": "fifty amounts whose exact total is 986015.695416",
+          "minor": 986015695415,
           "differs": [
             {
               "helper": "toMinorUnits",
-              "got": "2188892429040",
+              "got": "986015695416",
               "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
             }
           ]
         },
         {
-          "input": "2102214.3785859994",
-          "from": "three amounts whose exact total is 2102214.378586",
-          "minor": 2102214378585,
+          "input": "824204.6500129994",
+          "from": "fifty amounts whose exact total is 824204.650013",
+          "minor": 824204650012,
           "differs": [
             {
               "helper": "toMinorUnits",
-              "got": "2102214378586",
+              "got": "824204650013",
               "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
             }
           ]
         },
         {
-          "input": "2111641.9931919994",
-          "from": "three amounts whose exact total is 2111641.993192",
-          "minor": 2111641993191,
+          "input": "858840.5577469994",
+          "from": "fifty amounts whose exact total is 858840.557747",
+          "minor": 858840557746,
           "differs": [
             {
               "helper": "toMinorUnits",
-              "got": "2111641993192",
+              "got": "858840557747",
               "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
             }
           ]

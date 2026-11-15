@@ -37,8 +37,15 @@ type Vector = {
   today?: number;
   /** On a listed vector that came from a sum: the exact answer of that sum. */
   exact?: number;
+  /** On a listed vector whose carry is not in its digits: the digits' answer. */
+  digits?: number;
 };
-type Group = { name: string; scale: 0 | 2 | 6; what: string; vectors: Vector[] };
+type Group = {
+  name: string;
+  scale: 0 | 2 | 6;
+  what: string;
+  vectors: Vector[];
+};
 
 const file = JSON.parse(
   readFileSync(new URL("./money-vectors.json", import.meta.url), "utf8"),
@@ -48,7 +55,9 @@ const file = JSON.parse(
 function pureCut(input: string, scale: number): number {
   const negative = input.startsWith("-");
   const [whole, fraction = ""] = input.replace("-", "").split(".");
-  const digits = Number(BigInt(whole + fraction.padEnd(scale, "0").slice(0, scale)));
+  const digits = Number(
+    BigInt(whole + fraction.padEnd(scale, "0").slice(0, scale)),
+  );
   return negative && digits !== 0 ? -digits : digits;
 }
 
@@ -62,8 +71,13 @@ function answer(run: () => number): string {
   }
 }
 
-/** The ceilings of the founder's option A (15 Nov 2026, recorded on #6350). */
-const CEILING: Record<number, number> = { 2: 10_000_000, 6: 4_000_000 };
+/**
+ * The ceilings of the founder's option A (15 Nov 2026, recorded on #6350).
+ * He was given 4,000,000 at 6 decimals. A later review showed that today's
+ * answer cannot be read from the digits from 1,099,512, so 1,000,000 is
+ * proposed here and waits for his answer (the fifth correction on the page).
+ */
+const CEILING: Record<number, number> = { 2: 10_000_000, 6: 1_000_000 };
 
 const REQUIRED_GROUPS = [
   "plain amounts",
@@ -79,6 +93,7 @@ const REQUIRED_GROUPS = [
   "6 decimals: binary dust just under a millionth (the guard)",
   "6 decimals from 8.4 million: today's cut is wrong",
   "6 decimals, at or above the ceiling: dust that today's cut loses",
+  "6 decimals, from 1.1 million: today's carry depends on the binary product",
   "6 decimals: a real fraction that today's guard carries",
   "below the ceiling: a sum of several amounts that was already a unit short",
   "points",
@@ -113,17 +128,32 @@ describe("money rule vectors", () => {
             // Outside what the rule computes. The vector records today's
             // answer, so a change in the helper is still seen, and why the
             // value is listed.
-            assert.equal(vector.minor, undefined, "a listed vector has no minor");
+            assert.equal(
+              vector.minor,
+              undefined,
+              "a listed vector has no minor",
+            );
             assert.match(vector.listed, /\S/);
             const cut = group.scale === 2 ? cutMoneyToMinor : cutMoneyToMicro;
             assert.equal(cut(amount), vector.today, "today's answer");
             const decimals = (vector.input.split(".")[1] ?? "").length;
             const exactAtScale = decimals <= group.scale;
-            assert.equal(exactAtScale, false, "an exact amount is never listed");
+            assert.equal(
+              exactAtScale,
+              false,
+              "an exact amount is never listed",
+            );
             if (vector.exact !== undefined) {
               // Above a ceiling, with dust: today's cut is a unit off.
               assert.ok(Math.abs(amount) >= CEILING[group.scale]);
               assert.notEqual(vector.today, vector.exact);
+            } else if (vector.digits !== undefined) {
+              // Above the 6-decimal ceiling: today's carry cannot be read
+              // from the printed digits, which give one millionth less.
+              assert.equal(group.scale, 6);
+              assert.ok(Math.abs(amount) >= CEILING[6]);
+              assert.equal(vector.digits, pureCut(vector.input, 6));
+              assert.equal(vector.today, vector.digits + 1);
             } else {
               // On the 6-decimal guard's boundary: exactly 0.9995 below.
               assert.equal(group.scale, 6);
@@ -131,7 +161,20 @@ describe("money rule vectors", () => {
             }
             return;
           }
-          assert.ok(vector.minor !== undefined, "a vector needs minor or listed");
+          assert.ok(
+            vector.minor !== undefined,
+            "a vector needs minor or listed",
+          );
+          if (group.scale > 0) {
+            // The rule computes an amount that is not exact at its scale
+            // only below the ceiling.
+            const decimals = (vector.input.split(".")[1] ?? "").length;
+            assert.ok(
+              decimals <= group.scale ||
+                Math.abs(amount) < CEILING[group.scale],
+              "not exact at its scale, so it must be below the ceiling",
+            );
+          }
           if (group.scale === 0) {
             // Points are whole. No helper cuts them.
             assert.ok(Number.isInteger(amount));
@@ -206,7 +249,7 @@ describe("money rule vectors", () => {
       "0.33499999999999996",
       "7922.128823999999",
       "4096.014507999999",
-      "2702972.3413339998",
+      "562449.1727839999",
       "-0.33499999999999996",
       "0.0000019996",
     ]);
@@ -223,6 +266,9 @@ describe("money rule vectors", () => {
       "46152707219.149994",
       "47313052.824279994",
       "185015381.86667398",
+      "1161126.4655229994",
+      "1970052.7872279994",
+      "3598499.3837469993",
       "0.0000019995",
       "296.8368449995",
       "1.0000009995",
