@@ -503,6 +503,52 @@ describeLocalMongo(
       );
     });
 
+    describe('fields missing from the stored row (#6358 Part 2 A1b review, Low 3)', () => {
+      /**
+       * Each compared field missing on its own, and an old Involve row that
+       * also lacks the fields the schema fills with a default on read
+       * (`source: 'involve'`, `provider_account: 'default'`). Unset past the
+       * model.
+       */
+      const MISSING: ReadonlyArray<[string, Record<string, ''>]> = [
+        ['updatedAt missing', { updatedAt: '' }],
+        ['payout missing', { payout: '' }],
+        ['conversion_status missing', { conversion_status: '' }],
+        [
+          'updatedAt, source and provider_account missing (an old Involve row)',
+          { updatedAt: '', source: '', provider_account: '' },
+        ],
+      ];
+
+      it.each(MISSING)(
+        'switch on, %s: the row matches its own read, the write lands on the first try, and no schema default is written back',
+        async (_label, unset) => {
+          setSwitch('1');
+          const lifecycle = buildLifecycle(false);
+          const id = newOrder();
+          await lifecycle.ingest(notice(id, 'pending', 40), POSTBACK);
+          await connection
+            .collection('conversions')
+            .updateOne({ conversion_id: id }, { $unset: unset });
+          const before = await stored(id);
+          const write = jest.spyOn(conversionModel, 'findOneAndUpdate');
+          await expect(
+            lifecycle.ingest(notice(id, 'pending', 41), PULL),
+          ).resolves.toEqual({ outcome: 'duplicate' });
+          // One try: a missing field reads as null on both sides of the
+          // clause, so the write matched.
+          expect(write).toHaveBeenCalledTimes(1);
+          const row = await stored(id);
+          expect(row).toMatchObject({ payout: 41 });
+          // The judgement reads the row through the model, whose defaults
+          // count as present: nothing is backfilled where the row had none.
+          expect(row?.source).toEqual(before?.source);
+          expect(row?.provider_account).toEqual(before?.provider_account);
+          expect(racedLogs(warn)).toEqual([]);
+        },
+      );
+    });
+
     describe('the read state is the status as stored, not as the ingest normalises it', () => {
       it.each([
         ['"paid" (a legacy stored word for approved)', 'paid', 'approved'],

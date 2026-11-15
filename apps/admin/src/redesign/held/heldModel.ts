@@ -664,8 +664,11 @@ const DECIDE_REFUSAL_WORDS: Record<string, string> = {
     "Another admin kept it on hold after you opened it, so your reason was not saved. Their note is under Update note; pick it to change the note",
   lifecycle_quarantined:
     "Another check held the order again, and the release is recorded as refused",
+  // #6358 Part 2 A1b: also the answer to a lost race (the update guard's, or
+  // #5185's), which records nothing, so the words claim neither a recorded
+  // refusal nor a final one. A refusal that was recorded is no longer offered.
   lifecycle_rejected:
-    "The order's history refused the change, and the release is recorded as refused",
+    "The release did not go through. If Release is still offered, you can try again",
   lifecycle_unavailable:
     "The server could not run the release. The conversion did not change, and the refusal is saved in Platform activity",
   reviewer_required:
