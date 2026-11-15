@@ -23,8 +23,14 @@ import {
 import {
   CASHBACK_LOCK_FIELDS,
   type CashbackLockStage,
+  isCashbackLockEnabled,
   lockConfirmedCashbackAndLog,
 } from 'src/withdraw/cashback-lock';
+import {
+  type WriteFence,
+  WriteFenceLostError,
+  currentWriteFence,
+} from 'src/common/scheduler-lock/scheduler-fence';
 import { PARTNER_REVERSAL_ROW_FIELDS } from 'src/common/partner-reversal';
 import {
   SYSTEM_FLAG_SOURCE,
@@ -744,6 +750,33 @@ const PARTNER_WORD_WRITTEN_OUTCOMES: ReadonlySet<string> = new Set([
   'legacy_applied',
   'duplicate',
 ]);
+
+type LockLogger = Pick<Logger, 'log' | 'warn'>;
+
+/**
+ * #6358 Part 2 A3: log lines held until the transaction they describe has
+ * committed, so a retried attempt or an aborted one logs nothing.
+ */
+function heldLogLines(): LockLogger & {
+  clear(): void;
+  flushTo(logger: LockLogger): void;
+} {
+  const lines: Array<{ level: 'log' | 'warn'; message: unknown }> = [];
+  return {
+    log: (message: unknown) => {
+      lines.push({ level: 'log', message });
+    },
+    warn: (message: unknown) => {
+      lines.push({ level: 'warn', message });
+    },
+    clear: () => {
+      lines.length = 0;
+    },
+    flushTo: (logger: LockLogger) => {
+      for (const line of lines.splice(0)) logger[line.level](line.message);
+    },
+  };
+}
 
 /**
  * #3107 D3: true when this lifecycle write moved the row into approved. The
@@ -3300,17 +3333,36 @@ export class ConversionIngestService {
       lifecycleOptions.adapter === 'authoritative_pull';
     // #3106 — a row first stored from here on is a new purchase.
     const firstStoredFrom = new Date();
-    // #3106: an order already Confirmed is locked at its stored amount before
-    // this notice can change it.
-    await this.lockCashback(priced, 'before_write');
-    // #3107 D3-B: a partner reversal of a Confirmed order becomes a take-back
-    // line on the member's balance; the order keeps its status and amounts
-    // (statuses only move forward). Off unless PARTNER_REVERSAL_LINE_ENABLED=1.
-    const reversal = await this.applyPartnerReversalLine(
-      priced as Record<string, unknown>,
-      lifecycleOptions,
-      partner,
-    );
+    // #6358 Part 2 A3: a write made under the scheduler write fence (a pull
+    // job's run) hands the first lock and the take-back line to the
+    // lifecycle, to commit with the notice (`ingestUnderWriteFence`). With no
+    // fence (a postback, an admin write, SCHEDULER_LOCK_ENABLED off), these
+    // writes and the lifecycle call are exactly today's.
+    const fence = this.lifecycleService ? currentWriteFence() : null;
+    let reversal: PartnerReversalVerdict;
+    let fencedOutcome: ConversionLifecycleOutcome | undefined;
+    if (fence && this.lifecycleService) {
+      ({ reversal, outcome: fencedOutcome } = await this.ingestUnderWriteFence(
+        this.lifecycleService,
+        fence,
+        priced as Record<string, unknown>,
+        lifecycleOptions,
+        partner,
+      ));
+    } else {
+      // #3106: an order already Confirmed is locked at its stored amount
+      // before this notice can change it.
+      await this.lockCashback(priced, 'before_write');
+      // #3107 D3-B: a partner reversal of a Confirmed order becomes a
+      // take-back line on the member's balance; the order keeps its status
+      // and amounts (statuses only move forward). Off unless
+      // PARTNER_REVERSAL_LINE_ENABLED=1.
+      reversal = await this.applyPartnerReversalLine(
+        priced as Record<string, unknown>,
+        lifecycleOptions,
+        partner,
+      );
+    }
     if (reversal.refuseNotice) {
       // Refused like a backwards move: no status, amount, partner word or
       // stamp is written, no notice is sent and no quest score is queued.
@@ -3332,10 +3384,9 @@ export class ConversionIngestService {
     }
 
     if (this.lifecycleService) {
-      const outcome = await this.lifecycleService.ingest(
-        priced,
-        lifecycleOptions,
-      );
+      const outcome =
+        fencedOutcome ??
+        (await this.lifecycleService.ingest(priced, lifecycleOptions));
       // #3107: the verdict for the caller (see `ConversionWriteReceipt`).
       if (writeReceipt) writeReceipt.outcome = outcome.outcome;
       await this.stampUpsizeSnapshot(priced);
@@ -3413,7 +3464,12 @@ export class ConversionIngestService {
       }
       // #3106: last, after the partner word, so an order this write made
       // Confirmed (approved, or paid under the #3107 cut-over) is locked now.
-      await this.lockCashback(priced, 'after_write');
+      // #6358 Part 2 A3: under the fence, in its own short transaction.
+      if (fence) {
+        await this.lockCashbackUnderFence(priced, fence);
+      } else {
+        await this.lockCashback(priced, 'after_write');
+      }
       return sideEffectPayload;
     }
 
@@ -3469,31 +3525,73 @@ export class ConversionIngestService {
     lifecycleOptions: ConversionLifecycleOptions,
     partner: PartnerStatusReceipt | null,
   ): Promise<PartnerReversalVerdict> {
-    const tag = `source=${String(priced.source ?? 'involve')} conversion_id=${String(priced.conversion_id)}`;
     let verdict: PartnerReversalVerdict;
     try {
-      verdict = await applyPartnerReversal(
-        {
-          conversionModel: this.conversionModel as never,
-          offerModel: this.offerModel as never,
-          feeRateModel: (this.feeRateModel ?? null) as never,
-          walletAdjustmentModel: (this.walletAdjustmentModel ?? null) as never,
-          // #5862 X2: a line follows the order's owner through a merge.
-          userModel: this.userModel as never,
-        },
+      verdict = await this.judgePartnerReversal(
         priced,
-        {
-          adapter: lifecycleOptions.adapter,
-          authoritative: lifecycleOptions.authoritative === true,
-          partnerWord: partner?.word,
-        },
+        lifecycleOptions,
+        partner,
       );
     } catch (error) {
-      this.logger.error(
-        `partner_reversal_failed ${tag} error=${error instanceof Error ? error.name : 'UnknownError'}`,
-      );
+      this.logPartnerReversalFailed(priced, error);
       throw error;
     }
+    this.reportPartnerReversal(priced, verdict);
+    return verdict;
+  }
+
+  /**
+   * `applyPartnerReversal` with this service's stores, unlogged. With a
+   * session (#6358 Part 2 A3) every read and write runs in that transaction
+   * and no store error is caught, a duplicate line key included.
+   */
+  private async judgePartnerReversal(
+    priced: Record<string, unknown>,
+    lifecycleOptions: ConversionLifecycleOptions,
+    partner: PartnerStatusReceipt | null,
+    session?: ClientSession,
+  ): Promise<PartnerReversalVerdict> {
+    return applyPartnerReversal(
+      {
+        conversionModel: this.conversionModel as never,
+        offerModel: this.offerModel as never,
+        feeRateModel: (this.feeRateModel ?? null) as never,
+        walletAdjustmentModel: (this.walletAdjustmentModel ?? null) as never,
+        // #5862 X2: a line follows the order's owner through a merge.
+        userModel: this.userModel as never,
+        ...(session ? { session } : {}),
+      },
+      priced,
+      {
+        adapter: lifecycleOptions.adapter,
+        authoritative: lifecycleOptions.authoritative === true,
+        partnerWord: partner?.word,
+      },
+    );
+  }
+
+  private partnerReversalTag(priced: Record<string, unknown>): string {
+    return `source=${String(priced.source ?? 'involve')} conversion_id=${String(priced.conversion_id)}`;
+  }
+
+  private logPartnerReversalFailed(
+    priced: Record<string, unknown>,
+    error: unknown,
+  ): void {
+    this.logger.error(
+      `partner_reversal_failed ${this.partnerReversalTag(priced)} error=${error instanceof Error ? error.name : 'UnknownError'}`,
+    );
+  }
+
+  /**
+   * The verdict's log line, once the line it describes is written. An
+   * operator write refused for an open take-back throws its 409 here.
+   */
+  private reportPartnerReversal(
+    priced: Record<string, unknown>,
+    verdict: PartnerReversalVerdict,
+  ): void {
+    const tag = this.partnerReversalTag(priced);
     if (verdict.outcome === 'operator_refused') {
       // An expected refusal, not a failure: never `partner_reversal_failed`.
       this.logger.warn(
@@ -3525,7 +3623,111 @@ export class ConversionIngestService {
         `partner_reversal_restore_skipped ${tag} reason=${verdict.reason}`,
       );
     }
-    return verdict;
+  }
+
+  /**
+   * #6358 Part 2 A3: the write of a scheduled job's run, made under its
+   * write fence. The first cashback lock and the take-back line run in the
+   * lifecycle's `beforeWriteInTransaction` hook, in that order:
+   * - task-v2 path: inside the lifecycle transaction, on every attempt,
+   *   after the fence check, its first write. The lock, the line, its marker
+   *   and the status commit together or not at all, and a refused fence
+   *   writes none of them. Founder decision Q3 ("Yes, delay it"): a database
+   *   error on the lock aborts the notice, which waits for the next pull and
+   *   is never written without the lock.
+   * - legacy path (no transaction): the lifecycle checks `assertHeld()`
+   *   before the hook, the line is checked again right before it writes,
+   *   and the lock fails open as today: there is no transaction to abort.
+   * In a transaction, the lock's lines and the verdict are logged once,
+   * after the commit; a failure is logged once, when it ends the write.
+   */
+  private async ingestUnderWriteFence(
+    lifecycle: QuestConversionLifecycleService,
+    fence: WriteFence,
+    priced: Record<string, unknown>,
+    lifecycleOptions: ConversionLifecycleOptions,
+    partner: PartnerStatusReceipt | null,
+  ): Promise<{
+    reversal: PartnerReversalVerdict;
+    outcome: ConversionLifecycleOutcome;
+  }> {
+    const lockLines = heldLogLines();
+    // What the last attempt of the hook did; a holder, so the closure's
+    // writes are read back below.
+    const attempt: {
+      reversal: PartnerReversalVerdict;
+      inTransaction: boolean;
+      failure: {
+        step: 'cashback_lock' | 'partner_reversal';
+        error: unknown;
+      } | null;
+    } = {
+      reversal: { refuseNotice: false, outcome: 'off' },
+      inTransaction: false,
+      failure: null,
+    };
+    const beforeWriteInTransaction = async (
+      session: ClientSession | undefined,
+    ): Promise<{ refuseNotice: boolean }> => {
+      lockLines.clear();
+      attempt.reversal = { refuseNotice: false, outcome: 'off' };
+      attempt.failure = null;
+      attempt.inTransaction = session !== undefined;
+      if (session) await fence.assertInSession(session);
+      try {
+        await this.lockCashback(
+          priced,
+          'before_write',
+          session,
+          session ? lockLines : this.logger,
+        );
+      } catch (error) {
+        attempt.failure = { step: 'cashback_lock', error };
+        throw error;
+      }
+      if (!session) await fence.assertHeld();
+      try {
+        attempt.reversal = await this.judgePartnerReversal(
+          priced,
+          lifecycleOptions,
+          partner,
+          session,
+        );
+      } catch (error) {
+        attempt.failure = { step: 'partner_reversal', error };
+        throw error;
+      }
+      // Legacy: the line is written already, so it is answered as today.
+      if (!session) this.reportPartnerReversal(priced, attempt.reversal);
+      return { refuseNotice: attempt.reversal.refuseNotice };
+    };
+    let outcome: ConversionLifecycleOutcome;
+    try {
+      outcome = await lifecycle.ingest(priced, {
+        ...lifecycleOptions,
+        writeFence: fence,
+        beforeWriteInTransaction,
+      });
+    } catch (error) {
+      const failure = attempt.failure;
+      if (failure?.error === error) {
+        if (failure.step === 'cashback_lock') {
+          this.logger.warn(
+            `cashback_lock_failed conversion_id=${String(priced.conversion_id)} stage=before_write reason=${
+              error instanceof Error ? error.name : 'UnknownError'
+            } notice=delayed`,
+          );
+        } else {
+          this.logPartnerReversalFailed(priced, error);
+        }
+      }
+      throw error;
+    }
+    if (attempt.inTransaction) {
+      lockLines.flushTo(this.logger);
+      this.reportPartnerReversal(priced, attempt.reversal);
+    }
+    return { reversal: attempt.reversal, outcome };
   }
 
   /**
@@ -3716,16 +3918,58 @@ export class ConversionIngestService {
   private async lockCashback(
     conversion: Record<string, unknown>,
     stage: CashbackLockStage,
+    session?: ClientSession,
+    logger: LockLogger = this.logger,
   ): Promise<void> {
     await lockConfirmedCashbackAndLog(
       {
         conversionModel: this.conversionModel as never,
         feeRateModel: (this.feeRateModel ?? null) as never,
+        // #6358 Part 2 A3: in the caller's transaction, where a store error
+        // escapes instead of being swallowed (A2).
+        ...(session ? { session } : {}),
       },
       conversion,
       stage,
-      this.logger,
+      logger,
     );
+  }
+
+  /**
+   * #6358 Part 2 A3, founder decision Q2 ("B: own short tx"): the last lock
+   * of a write made under the write fence runs in its own short transaction
+   * whose first write is the fence check. The stamps before it (upsize,
+   * saved terms, approval time, partner word) stay outside any transaction
+   * and fail as they do today. A refused fence (`WriteFenceLostError`)
+   * reaches the caller: the lock changed hands, and the new holder's run
+   * locks the order. A store error is logged and the written notice stands,
+   * as the unfenced last lock fails open: the order's next ingest locks it
+   * before its write.
+   */
+  private async lockCashbackUnderFence(
+    conversion: Record<string, unknown>,
+    fence: WriteFence,
+  ): Promise<void> {
+    if (!isCashbackLockEnabled()) return;
+    const lockLines = heldLogLines();
+    const session = await this.conversionModel.db.startSession();
+    try {
+      await session.withTransaction(async () => {
+        lockLines.clear();
+        await fence.assertInSession(session);
+        await this.lockCashback(conversion, 'after_write', session, lockLines);
+      });
+      lockLines.flushTo(this.logger);
+    } catch (error) {
+      if (error instanceof WriteFenceLostError) throw error;
+      this.logger.warn(
+        `cashback_lock_failed conversion_id=${String(conversion.conversion_id)} stage=after_write reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    } finally {
+      await session.endSession();
+    }
   }
 
   /**
