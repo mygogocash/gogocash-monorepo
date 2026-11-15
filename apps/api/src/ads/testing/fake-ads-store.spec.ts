@@ -101,3 +101,43 @@ describe('fake ads store: compares values as MongoDB does (no cast)', () => {
     ).resolves.toBe(0);
   });
 });
+
+describe('fake ads store: refuses what it does not model (#6395 Part 5 review 2)', () => {
+  const issued = () => {
+    const store = createFakeAdsStore(() => NOW);
+    store.permits.insert(permit({ status: 'issued' }));
+    return store;
+  };
+  const consume = { $set: { status: 'consumed' } };
+
+  it.each([
+    ['new', { new: true }],
+    ['sort', { sort: { updatedAt: -1 }, returnDocument: 'after' }],
+    ['upsert', { upsert: true, returnDocument: 'after' }],
+  ])(
+    'findOneAndUpdate refuses the %s option instead of ignoring it',
+    async (option, options) => {
+      const store = issued();
+      await expect(
+        (async () =>
+          store.permitModel
+            .findOneAndUpdate({ permit_id: 'permit-a' }, consume, options)
+            .exec())(),
+      ).rejects.toThrow(`unsupported findOneAndUpdate option ${option}`);
+      expect(store.permits.docs[0].status).toBe('issued');
+    },
+  );
+
+  it('findOneAndUpdate refuses a returnDocument it does not know', async () => {
+    const store = issued();
+    await expect(
+      (async () =>
+        store.permitModel
+          .findOneAndUpdate({ permit_id: 'permit-a' }, consume, {
+            returnDocument: 'later',
+          } as never)
+          .exec())(),
+    ).rejects.toThrow('unsupported returnDocument later');
+    expect(store.permits.docs[0].status).toBe('issued');
+  });
+});
