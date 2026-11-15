@@ -55,9 +55,9 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
   },
   'admin/payout-details-expiry/payout-details-expiry.cron.ts#run': {
     what: 'Rejects bank-transfer withdrawals still waiting on payout details, which releases their reserved balance.',
-    gate: 'CRON_ENABLED; PAYOUT_DETAILS_EXPIRY_ENABLED (1 writes, dry-run only counts, else off); WITHDRAWALS_ENABLED=false pauses it',
+    gate: 'CRON_ENABLED; PAYOUT_DETAILS_EXPIRY_ENABLED (1 writes, dry-run only counts, else off); WITHDRAWALS_ENABLED=false pauses it; SCHEDULER_LOCK_ENABLED=1 also needs the scheduler lock held, and fences each ending on it',
     tx: 'partly: each ending (reject, companions, release, activity row) is one transaction; the stamp, notice and reminder passes are single-document updates',
-    stop: 'conditional update: withdraws {_id, status awaiting_payout_details, method, payout_correction_requested_at, payout_correction_expires_at} moved to rejected; a rerun matches nothing',
+    stop: 'conditional update + lease: withdraws {_id, status awaiting_payout_details, method, payout_correction_requested_at, payout_correction_expires_at} moved to rejected; a rerun matches nothing. The lease only with SCHEDULER_LOCK_ENABLED=1: the write fence, a compare-and-set on scheduler_locks {_id, owner_token, counter} as held when the run started, is the first write of each ending, so a run that lost the lock commits nothing and ends the sweep (no blocked count, no alert); the stamp, notice and reminder updates are not fenced',
   },
   'point/tasksService.ts#scheduledHandleCron': {
     what: 'Credits purchase points and the inviter cash bonus, then settles and claws back referral bonuses.',
@@ -200,6 +200,10 @@ const PARTNER_PULLS = [
   'withdraw/tasksService.ts#handleHistoricalReconciliation',
   'withdraw/quest-provisional-score-reconciliation.service.ts#scheduledReconciliation',
 ];
+
+/** Row 2 (#6358 Part 2 B): the job that runs under the scheduler write fence. */
+const PAYOUT_DETAILS_EXPIRY =
+  'admin/payout-details-expiry/payout-details-expiry.cron.ts#run';
 
 /** What a decorator is called when the scan finds it but cannot read its method. */
 const UNREADABLE = '<decorator the scan cannot read>';
@@ -367,6 +371,38 @@ describe('scheduled job inventory (#6358)', () => {
         /outside the lifecycle transaction/.test(tx),
       ]).toEqual([key, true, true]);
     }
+  });
+
+  it('row 2: the payout details expiry fences each ending on the scheduler lock, only with SCHEDULER_LOCK_ENABLED=1 (#6358 Part 2 B)', () => {
+    const { gate, stop } = MONEY[PAYOUT_DETAILS_EXPIRY];
+    expect([
+      /SCHEDULER_LOCK_ENABLED=1\b/.test(gate),
+      stop.startsWith('conditional update + lease: '),
+      /only with SCHEDULER_LOCK_ENABLED=1: the write fence/.test(stop),
+      /scheduler_locks \{_id, owner_token, counter\}/.test(stop),
+      /first write of each ending/.test(stop),
+      saysNothing(stop),
+    ]).toEqual([true, true, true, true, true, false]);
+    // The code says the same: the run captures its fence once, and the fence
+    // check opens each ending's transaction.
+    const dir = path.join(API_SRC, 'admin/payout-details-expiry');
+    const cron = readFileSync(
+      path.join(dir, 'payout-details-expiry.cron.ts'),
+      'utf8',
+    );
+    const service = readFileSync(
+      path.join(dir, 'payout-details-expiry.service.ts'),
+      'utf8',
+    );
+    expect([
+      /runWithWriteFence\(captureSchedulerFence\(\), \(\) =>\s+this\.expiry\.sweep\(/.test(
+        cron,
+      ),
+      /session\.withTransaction\(async \(\): Promise<ExpiryWrite> => \{(?:\s*\/\/[^\n]*)*\s*await currentWriteFence\(\)\?\.assertInSession\(session!\);/.test(
+        service,
+      ),
+      /if \(error instanceof WriteFenceLostError\) throw error;/.test(service),
+    ]).toEqual([true, true, true]);
   });
 
   it('is the only way jobs are scheduled: no form the scan cannot read', () => {

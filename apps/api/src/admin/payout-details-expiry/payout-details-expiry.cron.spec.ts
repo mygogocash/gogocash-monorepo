@@ -1,3 +1,13 @@
+import { Logger } from '@nestjs/common';
+
+import { registerSchedulerLockHolder } from 'src/common/legacy-cron-gate';
+import {
+  type WriteFence,
+  WriteFenceLostError,
+  currentWriteFence,
+  registerSchedulerFenceSource,
+} from 'src/common/scheduler-lock/scheduler-fence';
+
 import { PayoutDetailsExpiryCron } from './payout-details-expiry.cron';
 
 const NOTHING_DONE = {
@@ -103,5 +113,84 @@ describe('PayoutDetailsExpiryCron (#3473)', () => {
 
     await expect(cron.run()).resolves.toBeUndefined();
     expect(sweep).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the scheduler write fence (#6358 Part 2 B)', () => {
+    const fence: WriteFence = {
+      assertInSession: () => Promise.resolve(),
+      assertHeld: () => Promise.resolve(),
+    };
+
+    /** A sweep that records the fence it runs under. */
+    function fenceSeen() {
+      const seen: Array<WriteFence | null> = [];
+      const sweep = jest.fn(async () => {
+        seen.push(currentWriteFence());
+        await Promise.resolve();
+        seen.push(currentWriteFence());
+        return NOTHING_DONE;
+      });
+      return { seen, sweep };
+    }
+
+    afterEach(() => {
+      registerSchedulerFenceSource(null);
+      registerSchedulerLockHolder(null);
+      jest.restoreAllMocks();
+    });
+
+    it('given SCHEDULER_LOCK_ENABLED unset > then the sweep runs with no fence and no fence source is asked', async () => {
+      delete process.env.SCHEDULER_LOCK_ENABLED;
+      process.env.PAYOUT_DETAILS_EXPIRY_ENABLED = '1';
+      const source = jest.fn(() => fence);
+      registerSchedulerFenceSource(source);
+      const { seen, sweep } = fenceSeen();
+      const { cron } = makeCron(sweep);
+
+      await cron.run();
+
+      expect(sweep).toHaveBeenCalledWith({ apply: true });
+      expect(seen).toEqual([null, null]);
+      expect(source).not.toHaveBeenCalled();
+    });
+
+    it('given SCHEDULER_LOCK_ENABLED=1 and the lock held > then the sweep runs under the fence captured once, at the start of the run', async () => {
+      process.env.SCHEDULER_LOCK_ENABLED = '1';
+      process.env.PAYOUT_DETAILS_EXPIRY_ENABLED = '1';
+      registerSchedulerLockHolder(() => true);
+      const source = jest.fn(() => fence);
+      registerSchedulerFenceSource(source);
+      const { seen, sweep } = fenceSeen();
+      const { cron } = makeCron(sweep);
+
+      await cron.run();
+
+      expect(seen).toEqual([fence, fence]);
+      expect(source).toHaveBeenCalledTimes(1);
+      expect(currentWriteFence()).toBeNull();
+    });
+
+    it('given the fence refuses an ending > then the tick logs scheduler_fence_refused as a warning, not as a failed tick', async () => {
+      process.env.PAYOUT_DETAILS_EXPIRY_ENABLED = '1';
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => {});
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      const { cron, sweep } = makeCron(
+        jest.fn().mockRejectedValue(new WriteFenceLostError()),
+      );
+
+      await expect(cron.run()).resolves.toBeUndefined();
+
+      expect(sweep).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith({
+        event: 'scheduler_fence_refused',
+        job: 'payout_details_expiry',
+        mode: 'apply',
+      });
+      expect(error).not.toHaveBeenCalled();
+    });
   });
 });

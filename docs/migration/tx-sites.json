@@ -805,6 +805,7 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "currentWriteFence()?.assertInSession",
         "releaseWithdrawReservation",
         "this.adminActivity.appendRequired"
       ],

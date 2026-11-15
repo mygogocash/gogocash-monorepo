@@ -2,6 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import {
+  WriteFenceLostError,
+  captureSchedulerFence,
+  runWithWriteFence,
+} from 'src/common/scheduler-lock/scheduler-fence';
 import { isWithdrawalsEnabled } from 'src/withdraw/withdraw-gate';
 
 import {
@@ -22,6 +27,13 @@ import { PayoutDetailsExpiryService } from './payout-details-expiry.service';
  * withdrawals are switched off. The switch is read on every tick. Logs counts
  * only, never a member or a request. Never throws: a failed tick is retried by
  * the next one.
+ *
+ * Write fence (#6358 Part 2): the run captures the scheduler lock's fence once,
+ * at its start, and each ending's transaction checks it first. When another
+ * process took the lock over since the start, the ending is refused with
+ * nothing committed and the sweep ends; the tick logs `scheduler_fence_refused`
+ * and the next daily run picks the request up. With SCHEDULER_LOCK_ENABLED not
+ * exactly `1` there is no fence and the run is as before.
  */
 @Injectable()
 export class PayoutDetailsExpiryCron {
@@ -41,13 +53,23 @@ export class PayoutDetailsExpiryCron {
       return;
     }
     try {
-      const result = await this.expiry.sweep({ apply: mode === 'apply' });
+      const result = await runWithWriteFence(captureSchedulerFence(), () =>
+        this.expiry.sweep({ apply: mode === 'apply' }),
+      );
       this.logger.log({
         event: 'payout_details_expiry',
         mode,
         ...result,
       });
     } catch (error) {
+      if (error instanceof WriteFenceLostError) {
+        this.logger.warn({
+          event: 'scheduler_fence_refused',
+          job: 'payout_details_expiry',
+          mode,
+        });
+        return;
+      }
       this.logger.error(
         `Payout-details expiry tick failed (${PAYOUT_DETAILS_EXPIRY_ENV}=${mode}).`,
         error instanceof Error ? error.stack : String(error),

@@ -3,6 +3,10 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model, Types, type ClientSession } from 'mongoose';
 
 import {
+  WriteFenceLostError,
+  currentWriteFence,
+} from 'src/common/scheduler-lock/scheduler-fence';
+import {
   NotificationService,
   type NotificationDispatchStatus,
 } from 'src/notification/notification.service';
@@ -398,6 +402,12 @@ function noticeRecord(
  * MONEY. Every write is a compare-and-set on the state the row was read in,
  * and each ending is one transaction. The job never moves money itself: a
  * released row leaves the reserved statuses, and balances follow.
+ *
+ * Write fence (#6358 Part 2). When the daily run carries the scheduler lock's
+ * fence (the cron sets it; an admin route never does), each ending's first write
+ * is the fence check. A run that lost the lock since it started commits nothing
+ * for that request, and the sweep ends there with `WriteFenceLostError`: never
+ * a `blocked` count or alert, because nothing was attempted on the request.
  */
 @Injectable()
 export class PayoutDetailsExpiryService {
@@ -421,6 +431,8 @@ export class PayoutDetailsExpiryService {
   /**
    * One daily tick. `apply: false` reads and counts what a write would do, and
    * writes nothing. The caller has already checked the switch and the gates.
+   * Rejects with `WriteFenceLostError` when the run's write fence refuses an
+   * ending; the digests of what this tick already did are still sent.
    */
   async sweep({
     apply,
@@ -715,7 +727,8 @@ export class PayoutDetailsExpiryService {
 
   /**
    * Ends one request in one transaction. Returns what happened; never throws,
-   * so one request cannot stop the batch.
+   * so one request cannot stop the batch, except `WriteFenceLostError`: the run
+   * lost the scheduler lock, nothing was committed, and the sweep ends.
    */
   private async expireOne(
     row: PayoutRow,
@@ -732,6 +745,9 @@ export class PayoutDetailsExpiryService {
     try {
       session = await this.connection.startSession();
       write = await session.withTransaction(async (): Promise<ExpiryWrite> => {
+        // #6358 Part 2: the first write, so a run that lost the scheduler lock
+        // commits nothing. No fence outside the daily run, or with the switch off.
+        await currentWriteFence()?.assertInSession(session!);
         const ended = (await this.withdrawModel
           .findOneAndUpdate(
             {
@@ -846,6 +862,10 @@ export class PayoutDetailsExpiryService {
         return { kind: 'expired', ended, companionAmountTotal };
       });
     } catch (error) {
+      // The fence check is the first write of every attempt, so its refusal
+      // means nothing committed: end the sweep, never count or alert it as
+      // blocked (#6358 Part 2).
+      if (error instanceof WriteFenceLostError) throw error;
       // The commit may have landed though the driver raised. The primary says
       // which it was, before the ending is reported (#3473 L2, R2-L6).
       const check = await this.commitCheck(id, expiresAt);
