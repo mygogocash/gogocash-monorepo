@@ -1227,3 +1227,26 @@ export class UpdateCategoryBodyDto {
   @IsString()
   name?: string;
 }
+
+/**
+ * #6498: the fields of the upsize-only save (`PATCH /admin/offer/:id/upsize`).
+ * Any admin who manages brands sets up an upsize, so this save takes nothing
+ * else: the base commission, max cap, tracking link and fee mode stay on
+ * `update-offer`, which is superadmin only.
+ */
+export const OFFER_UPSIZE_FIELDS = [
+  'upsize_start_date',
+  'upsize_end_date',
+  'upsize_start_time',
+  'upsize_end_time',
+  'upsize_special_commission',
+  'upsize_max_cap',
+  'upsize_max_cap_currency',
+  'upsize_all_product_types',
+  'upsize_product_types',
+] as const;
+
+export class UpdateOfferUpsizeDto extends PickType(
+  UpdateOfferAdminDto,
+  OFFER_UPSIZE_FIELDS,
+) {}
