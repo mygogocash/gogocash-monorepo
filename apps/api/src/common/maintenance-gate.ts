@@ -2,8 +2,6 @@ import { Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 
-import { isCorsOriginAllowed } from './cors-origins';
-
 /**
  * The write freeze for the move to the new database (#6406, Part 1).
  *
@@ -99,12 +97,16 @@ function maintenanceWritesGate(
       next();
       return;
     }
-    const origin = req.headers.origin;
-    if (
-      typeof origin === 'string' &&
-      origin !== '' &&
-      isCorsOriginAllowed(allowedOrigins, origin)
-    ) {
+    // The header value is the allow-set's own entry, never the string the
+    // request sent, so no request input reaches a CORS header.
+    let origin: string | undefined;
+    for (const allowed of allowedOrigins) {
+      if (allowed === req.headers.origin) {
+        origin = allowed;
+        break;
+      }
+    }
+    if (origin !== undefined) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
