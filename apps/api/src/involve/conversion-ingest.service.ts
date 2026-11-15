@@ -3637,8 +3637,10 @@ export class ConversionIngestService {
    *   error on the lock aborts the notice, which waits for the next pull and
    *   is never written without the lock.
    * - legacy path (no transaction): the lifecycle checks `assertHeld()`
-   *   before the hook, the line is checked again right before it writes,
-   *   and the lock fails open as today: there is no transaction to abort.
+   *   before the hook, and the line is checked again right before it
+   *   writes. Founder decision "Q3 legacy: A": a database error on the lock
+   *   delays the notice here too. The hook runs before the lifecycle reads
+   *   or writes the order, so nothing of the notice is written.
    * In a transaction, the lock's lines and the verdict are logged once,
    * after the commit; a failure is logged once, when it ends the write.
    */
@@ -3676,11 +3678,14 @@ export class ConversionIngestService {
       attempt.inTransaction = session !== undefined;
       if (session) await fence.assertInSession(session);
       try {
+        // Q3 on both paths: a store error escapes, before any write of the
+        // notice, and is logged below as `notice=delayed`.
         await this.lockCashback(
           priced,
           'before_write',
           session,
           session ? lockLines : this.logger,
+          true,
         );
       } catch (error) {
         attempt.failure = { step: 'cashback_lock', error };
@@ -3915,7 +3920,10 @@ export class ConversionIngestService {
    * amount, not the stored one: `cashback_lock_failed ... stage=before_write`
    * followed by `cashback_locked ... stage=after_write` for the same
    * conversion_id marks such a lock. After any other failure the order keeps
-   * today's computation and its next ingest tries again.
+   * today's computation and its next ingest tries again. The one exception
+   * (#6358 Q3): the before_write lock of a write made under the scheduler
+   * write fence fails closed on both lifecycle paths, and the notice waits
+   * for the next pull (`ingestUnderWriteFence`).
    *
    * A stored payout of 0 (`payout_zero`) is expected, because the mappers store
    * 0 for a missing commission, and repeats on every re-read of an order that
@@ -3927,6 +3935,7 @@ export class ConversionIngestService {
     stage: CashbackLockStage,
     session?: ClientSession,
     logger: LockLogger = this.logger,
+    failClosed = false,
   ): Promise<void> {
     await lockConfirmedCashbackAndLog(
       {
@@ -3939,6 +3948,9 @@ export class ConversionIngestService {
       conversion,
       stage,
       logger,
+      // #6358 "Q3 legacy: A": the first lock of a fenced write lets a store
+      // error escape with no session too.
+      { failClosed },
     );
   }
 

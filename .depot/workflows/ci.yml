@@ -56,6 +56,7 @@ jobs:
       packages: ${{ steps.filter.outputs.packages }}
       mcp: ${{ steps.filter.outputs.mcp }}
       gototrack: ${{ steps.filter.outputs.gototrack }}
+      mutation: ${{ steps.filter.outputs.mutation }}
       knowledge: ${{ steps.filter.outputs.knowledge }}
       delivery: ${{ steps.filter.outputs.delivery }}
       workflows: ${{ steps.filter.outputs.workflows }}
@@ -125,6 +126,12 @@ jobs:
               - 'apps/app/modules/gototrack-detector/**'
               - 'apps/app/plugins/withGototrackUsageAccess.js'
               - 'packages/gototrack-mcp/**'
+            # The scope of scripts/mutation-changed.mjs (#6454); its tests pin
+            # this list to the script's IN_SCOPE_DIRS.
+            mutation:
+              - 'apps/api/src/audit/**'
+              - 'apps/api/src/withdraw/**'
+              - 'apps/api/src/point/**'
             knowledge:
               - 'knowledge/**'
               - 'scripts/knowledge/**'
@@ -521,6 +528,68 @@ jobs:
             node scripts/risk-tier.mjs --base "${BASE}" --head "${HEAD}" --warn
             echo '```'
           } | tee -a "${GITHUB_STEP_SUMMARY}"
+
+  # Advisory only (#6454 Part 2): StrykerJS on the money-path and scanner files
+  # (audit, withdraw, point) a pull request changed. It writes the score table
+  # to the job summary and the HTML and JSON reports to an artifact. NOT listed
+  # under ci-gate needs, and the run step is continue-on-error: a low score, a
+  # Stryker failure or a run over budget is reported, never a red gate. Fronk
+  # sets a blocking threshold after two weeks of reports, in a later change.
+  # How to read it: knowledge/testing/mutation.md.
+  mutation:
+    name: mutation · advisory report
+    needs: changes
+    # A push to main diffs origin/main against itself: nothing to mutate.
+    # Kill switch, no PR needed: `depot ci vars add MUTATION_REPORT --repo
+    # mygogocash/gogocash-monorepo --value off` stops it on the next run, and
+    # removing the variable turns it back on (knowledge/testing/mutation.md).
+    if: github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true' && vars.MUTATION_REPORT != 'off'
+    # CPU-bound like api-test: every core runs a Stryker test runner.
+    runs-on: depot-ubuntu-24.04-8
+    # The wrapper mutates only the lines the pull request added, and first counts
+    # the mutants (Stryker's instrumenter, under a second): a file that cannot
+    # fit 80% of the budget at the slowest rates measured here (4 mutants per
+    # runner-minute, 2 in withdraw/) is named and skipped, so a run
+    # does not spend the budget to end with no score. The budget is the per-run
+    # cost ceiling (#6454 review).
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The wrapper diffs origin/main...HEAD, which needs the merge base; a
+          # shallow clone makes it exit 2 with no report.
+          fetch-depth: 0
+      - uses: ./.depot/actions/setup-node-monorepo
+      # Stryker's incremental files, per pull request (by number: one branch
+      # name can be the prefix of another): a push that leaves the changed
+      # lines alone (a rebase, a doc fix) reuses those results. Each set of
+      # line ranges has its own file, because Stryker carries a report's
+      # mutants outside the current range into its score.
+      - name: Restore this pull request's incremental mutation results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .stryker-reports/incremental-*.json
+          key: mutation-incremental-pr${{ github.event.pull_request.number }}-${{ github.sha }}
+          restore-keys: |
+            mutation-incremental-pr${{ github.event.pull_request.number }}-
+      - name: Mutation run on the changed lines (advisory)
+        id: mutation
+        continue-on-error: true
+        run: npm run mutation:changed -- --concurrency 100% --budget-minutes 30 --summary "$GITHUB_STEP_SUMMARY"
+      - name: Flag a run that did not finish
+        if: ${{ always() && steps.mutation.outcome == 'failure' }}
+        run: echo "::warning::The mutation run did not finish (advisory, not part of CI gate). The job summary says why."
+      - name: Upload the mutation report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-report-${{ github.sha }}
+          path: |
+            .stryker-reports/mutation.html
+            .stryker-reports/mutation.json
+          # Nothing in scope, or a stopped run, writes no report.
+          if-no-files-found: ignore
+          retention-days: 14
 
   ci-gate:
     name: CI gate

@@ -173,6 +173,28 @@ test('localCommandsFor returns area commands then always-on gates', () => {
   );
 });
 
+test('mutation is CI-only: in-scope API folders light it, the push gate runs nothing for it (#6454)', () => {
+  for (const file of [
+    'apps/api/src/audit/script-inventory.ts',
+    'apps/api/src/withdraw/withdraw.service.spec.ts',
+    'apps/api/src/point/point.service.ts',
+  ]) {
+    const { direct, resolved } = resolveTouchedAreas([file]);
+    assert.ok(direct.includes('mutation'), `${file} must light mutation`);
+    assert.ok(direct.includes('api'), `${file} is still an api change`);
+    assert.doesNotMatch(toShellFlags(resolved), /MUTATION/);
+    assert.deepEqual(stepsFor([file]), ['api  · typecheck', 'api  · lint'], `${file}: no local mutation step`);
+  }
+  for (const file of [
+    'apps/api/src/user/user.service.ts',
+    'apps/api/src/auditlog/x.ts',
+    'packages/contracts/src/money.ts',
+    'scripts/mutation-changed.mjs',
+  ]) {
+    assert.ok(!resolveTouchedAreas([file]).direct.includes('mutation'), `${file} must not light mutation`);
+  }
+});
+
 test('gototrack is CI-only in the shell flags', () => {
   const { direct, resolved } = resolveTouchedAreas(['apps/api/src/gototrack/x.ts']);
   assert.ok(direct.includes('gototrack'));

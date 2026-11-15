@@ -64,7 +64,8 @@ import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
  *   read as a merchant-order conflict.
  * - legacy path (no transaction): `assertHeld()` before the hook and before
  *   each conversion write, and the update guard is on whatever
- *   CONVERSION_UPDATE_GUARD_ENABLED says.
+ *   CONVERSION_UPDATE_GUARD_ENABLED says. A database error on the first
+ *   lock delays the notice here too, before any write ("Q3 legacy: A").
  * - the second lock runs in its own short transaction whose first write is
  *   the fence check (founder decision Q2, "B: own short tx"); the stamps
  *   before it stay outside any transaction and fail as today.
@@ -1139,34 +1140,139 @@ describeLocalMongo(
         expect(writes(sent)).toEqual([]);
       });
 
-      it('fence held, a database error on the first lock: no transaction, so it still fails open, as today', async () => {
-        await takeover.hold();
-        await conversions.collection.insertOne(storedRow());
-        const { ingest } = buildIngest(false);
-        failConversionUpdates(
-          (update) => 'locked_cashback' in ((update.$set as Doc) ?? {}),
-          dbError('the lock write timed out'),
-        );
-        const logs = logSpies();
-        sent.length = 0;
+      // Founder decision "Q3 legacy: A" (15 Nov 2026): the legacy path has no
+      // transaction to abort, yet a database error on the first lock of a
+      // fenced write delays the notice there too, as on task-v2.
+      it.each([
+        [
+          'a partner rejection (it would write a take-back line and its marker)',
+          () => notice(),
+          { ...UNTOUCHED, locked: 50, marker: true, count: 1, lines: 1 },
+        ],
+        [
+          'a raised amount (it would write the status write)',
+          () => notice({ conversion_status: 'approved', payout: 200 }),
+          { ...UNTOUCHED, locked: 50, payout: 200 },
+        ],
+      ])(
+        'fence held, a database error on the first lock (Q3 legacy: A), %s: nothing of the notice is written, the error reaches the caller, and the next pull writes it',
+        async (_case, payload, written) => {
+          await takeover.hold();
+          await conversions.collection.insertOne(storedRow());
+          const { ingest } = buildIngest(false);
+          const injected = dbError('the lock write timed out');
+          const failing = failConversionUpdates(
+            (update) => 'locked_cashback' in ((update.$set as Doc) ?? {}),
+            injected,
+          );
+          const logs = logSpies();
+          sent.length = 0;
 
-        await underFence(() =>
-          send(ingest, notice({ conversion_status: 'approved', payout: 200 })),
-        );
+          await expect(underFence(() => send(ingest, payload()))).rejects.toBe(
+            injected,
+          );
 
-        expect(await stateOf()).toEqual({ ...UNTOUCHED, payout: 200 });
-        expect(logLines(logs.warn)).toEqual(
-          expect.arrayContaining([
-            `cashback_lock_failed conversion_id=${CONVERSION_ID} stage=before_write reason=MongoServerError`,
-          ]),
-        );
-        expect(ops(sent).slice(0, 4)).toEqual([
-          'held',
-          'held',
-          'held',
-          'status',
-        ]);
-      });
+          expect(await stateOf()).toEqual(UNTOUCHED);
+          expect(
+            await connection
+              .collection('conversion_merchant_order_claims')
+              .countDocuments(),
+          ).toBe(0);
+          // Only the held check before the hook was sent: the failed lock
+          // write never left, and nothing else was written, on any
+          // collection, in or out of a transaction.
+          expect(ops(sent)).toEqual(['held']);
+          expect(transactions()).toEqual([]);
+          // The task-v2 delay's line, once, and no fail-open line beside it.
+          expect(
+            logLines(logs.warn).filter((line) =>
+              line.startsWith('cashback_lock_failed'),
+            ),
+          ).toEqual([
+            `cashback_lock_failed conversion_id=${CONVERSION_ID} stage=before_write reason=MongoServerError notice=delayed`,
+          ]);
+
+          // The next pull, with the lock working: locked first, then the
+          // notice is written as today.
+          failing.mockRestore();
+          sent.length = 0;
+          await underFence(() => send(ingest, payload()));
+
+          expect(await stateOf()).toEqual(written);
+          expect(ops(sent).slice(0, 2)).toEqual(['held', 'lock']);
+        },
+      );
+
+      it.each([
+        ['raced', 'warn', () => storedRow(), { locked: null }],
+        [
+          'payout_zero',
+          'log',
+          () => storedRow({ payout: 0, base_payout: 0 }),
+          // The approval's amount is locked by the last lock.
+          { locked: 50 },
+        ],
+        [
+          'no_terms',
+          null,
+          () => {
+            const row = storedRow();
+            delete row.terms_fee_percent;
+            delete row.terms_max_cap;
+            return row;
+          },
+          { locked: null },
+        ],
+      ] as const)(
+        'fence held, Q3 is for database errors only: a first lock that answers %s lets the notice through, as today',
+        async (reason, level, row, after) => {
+          await takeover.hold();
+          await conversions.collection.insertOne(row());
+          const { ingest } = buildIngest(false);
+          if (reason === 'raced') {
+            const real = conversions.updateOne.bind(conversions);
+            jest.spyOn(conversions, 'updateOne').mockImplementation(((
+              filter: Doc,
+              update: Doc,
+              options?: Doc,
+            ) =>
+              'locked_cashback' in ((update?.$set as Doc) ?? {})
+                ? Promise.resolve({
+                    acknowledged: true,
+                    matchedCount: 0,
+                    modifiedCount: 0,
+                  })
+                : real(filter, update, options)) as never);
+          }
+          const logs = logSpies();
+
+          const receipt = await underFence(() =>
+            send(
+              ingest,
+              notice({ conversion_status: 'approved', payout: 200 }),
+            ),
+          );
+
+          // Approved to approved is `duplicate` on the legacy path, and the
+          // partner's new amount is still written.
+          expect(receipt.outcome).toBe('duplicate');
+          expect(await stateOf()).toMatchObject({
+            status: 'approved',
+            payout: 200,
+            ...after,
+          });
+          if (level) {
+            expect(logLines(logs[level])).toContain(
+              `cashback_not_locked conversion_id=${CONVERSION_ID} stage=before_write reason=${reason}`,
+            );
+          }
+          expect(
+            logLines(logs.warn).filter((line) =>
+              line.startsWith('cashback_lock_failed'),
+            ),
+          ).toEqual([]);
+        },
+      );
 
       it('a first insert: a takeover after the hook (during the legacy read) is refused before the insert, and no row is stored', async () => {
         await takeover.hold();
@@ -1431,38 +1537,59 @@ describeLocalMongo(
         });
       });
 
-      it('a postback whose lock write fails is written without the lock, as today (the delay is only for fenced writes)', async () => {
-        await takeover.hold();
-        await conversions.collection.insertOne(storedRow());
-        const { ingest } = buildIngest(durable);
-        failConversionUpdates(
-          (update) => 'locked_cashback' in ((update.$set as Doc) ?? {}),
-          dbError('the lock write timed out'),
-        );
-        const logs = logSpies();
-        sent.length = 0;
+      it.each([
+        ['a postback while the lock is held', 'postback'],
+        ['an admin write while the lock is held', 'admin'],
+        ['SCHEDULER_LOCK_ENABLED unset, inside the run', 'unset'],
+      ] as const)(
+        '%s, whose lock write fails, is written without the lock, as today (the delay is only for fenced writes)',
+        async (_case, mode) => {
+          if (mode === 'unset') delete process.env.SCHEDULER_LOCK_ENABLED;
+          else await takeover.hold();
+          await conversions.collection.insertOne(storedRow());
+          const { ingest } = buildIngest(durable);
+          failConversionUpdates(
+            (update) => 'locked_cashback' in ((update.$set as Doc) ?? {}),
+            dbError('the lock write timed out'),
+          );
+          const options: ConversionLifecycleOptions =
+            mode === 'postback'
+              ? { adapter: 'postback', authoritative: false }
+              : mode === 'admin'
+                ? { adapter: 'admin', authoritative: true }
+                : pull();
+          const logs = logSpies();
+          sent.length = 0;
 
-        await send(
-          ingest,
-          notice({ conversion_status: 'approved', payout: 200 }),
-          { adapter: 'postback', authoritative: false },
-        );
+          const write = () =>
+            send(
+              ingest,
+              notice({ conversion_status: 'approved', payout: 200 }),
+              options,
+            );
+          await (mode === 'unset'
+            ? runWithWriteFence(captureSchedulerFence(), write)
+            : write());
 
-        expect(await stateOf()).toMatchObject({
-          status: 'approved',
-          payout: 200,
-          locked: null,
-        });
-        expect(logLines(logs.warn)).toEqual(
-          expect.arrayContaining([
+          expect(await stateOf()).toMatchObject({
+            status: 'approved',
+            payout: 200,
+            locked: null,
+          });
+          // Both locks fail open, each logged once, and neither delays.
+          expect(
+            logLines(logs.warn).filter((line) =>
+              line.startsWith('cashback_lock_failed'),
+            ),
+          ).toEqual([
             `cashback_lock_failed conversion_id=${CONVERSION_ID} stage=before_write reason=MongoServerError`,
             `cashback_lock_failed conversion_id=${CONVERSION_ID} stage=after_write reason=MongoServerError`,
-          ]),
-        );
-        expect(
-          sent.filter((command) => command.collection === 'scheduler_locks'),
-        ).toEqual([]);
-      });
+          ]);
+          expect(
+            sent.filter((command) => command.collection === 'scheduler_locks'),
+          ).toEqual([]);
+        },
+      );
     });
   },
 );
