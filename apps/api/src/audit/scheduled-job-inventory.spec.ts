@@ -97,9 +97,9 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
   },
   'admin/stuck-reservations/stuck-reservation-autoclear.cron.ts#run': {
     what: 'Adopts a cached tracking link for a stuck mint reservation so the member can earn cashback again; no balance changes.',
-    gate: 'CRON_ENABLED; STUCK_RESERVATION_AUTOCLEAR_ENABLED (only false stops it)',
-    tx: 'yes: the read, the update and the activity row run in one transaction',
-    stop: 'conditional update: affiliate_mint_reservations {_id, status provider_started, lease expired, tracked_deeplink unset} moved to provider_succeeded',
+    gate: 'CRON_ENABLED; STUCK_RESERVATION_AUTOCLEAR_ENABLED (only false stops it); SCHEDULER_LOCK_ENABLED=1 adds the write fence',
+    tx: 'yes: the write fence check (with SCHEDULER_LOCK_ENABLED=1), the read, the update and the activity row run in one transaction',
+    stop: 'conditional update + lease: affiliate_mint_reservations {_id, status provider_started, lease expired, tracked_deeplink unset} moved to provider_succeeded; with SCHEDULER_LOCK_ENABLED=1 the first write of each transaction is the write fence, scheduler_locks {_id, owner_token, counter} as held when the run started, so a run that lost the lock commits nothing more',
   },
   'quest-task-engine/quest-outbox-consumer.service.ts#scheduledDrain': {
     what: 'Awards quest task points from outbox events.',
@@ -124,7 +124,7 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
     what: 'Rejects unsent account-closure withdrawals of cancelled deletions (releases the reserved balance), then anonymizes due accounts.',
     gate: 'CRON_ENABLED (the closure sweep is not gated on the closure payout switch); SCHEDULER_LOCK_ENABLED=1 adds the write fence to the closure rejects',
     tx: 'partly: each closure reject is one transaction, whose first write is the write fence check (with SCHEDULER_LOCK_ENABLED=1); the erasure steps are separate deletes and updates',
-    stop: "conditional update + lease: withdraws {_id, status as read} moved to rejected under the member lock (withdraw_lock_seq); a rejected payout leaves the set; with SCHEDULER_LOCK_ENABLED=1 the first write of each closure reject, before the member lock, is the write fence, scheduler_locks {_id, owner_token, counter} as held when the run started, so after a takeover the sweep writes nothing more and ends; the member's own cancel carries no fence",
+    stop: "conditional update + lease: withdraws {_id, status as read} moved to rejected under the member lock (withdraw_lock_seq); a rejected payout leaves the set; with SCHEDULER_LOCK_ENABLED=1 the first write of each closure reject, before the member lock, is the write fence, scheduler_locks {_id, owner_token, counter, incarnation} as held when the run started, so after a takeover the sweep writes nothing more and ends; the member's own cancel carries no fence",
   },
 };
 
@@ -206,7 +206,10 @@ const PARTNER_PULLS = [
  * 2): the run captures it once with `runWithWriteFence(captureSchedulerFence(),
  * ...)`, and each transaction's first write is the fence check.
  */
-const FENCED = ['user/user.service.ts#purgeDueAccountDeletionsCron'];
+const FENCED = [
+  'admin/stuck-reservations/stuck-reservation-autoclear.cron.ts#run',
+  'user/user.service.ts#purgeDueAccountDeletionsCron',
+];
 
 /** What a decorator is called when the scan finds it but cannot read its method. */
 const UNREADABLE = '<decorator the scan cannot read>';

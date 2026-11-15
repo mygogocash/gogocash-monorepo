@@ -1068,6 +1068,7 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "currentWriteFence()?.assertInSession",
         "this.adminActivity.appendRequired",
         "this.cachedDeeplinkEvidence",
         "this.reservations().findOne",
