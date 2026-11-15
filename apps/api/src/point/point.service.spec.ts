@@ -6327,6 +6327,88 @@ describe('PointService', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it('task-v2 quest > given the commit meets a duplicate in the fence > then the real fence lets the same error leave its operation (#6563 review)', async () => {
+      // Inside the fence's transaction a duplicate has already aborted it.
+      // Swallowing it here (answering null) would let withTransaction commit
+      // the aborted transaction and re-run the operation for up to 120 s.
+      const questId = new Types.ObjectId();
+      questModel.findById.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 7,
+        config_revision: 4,
+        reward_model: 'task_v2',
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        tasks: [
+          {
+            task_key: 'task_media_duplicate_old_1234',
+            task_type: 'friend_referral',
+            completion_rule: 'account_created',
+            points: 50,
+            sort_order: 0,
+            enabled: true,
+            wording: 'Invite',
+            wording_en: 'Invite',
+            wording_th: 'ชวนเพื่อน',
+            notes: '',
+          },
+        ],
+      });
+      questMediaWrite.execute.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 8,
+        config_revision: 5,
+      });
+      await service.createQuest(
+        dto({
+          _id: String(questId),
+          campaign_revision: 7,
+          expected_config_revision: 4,
+          start_date: new Date('2099-07-01'),
+          end_date: new Date('2099-07-31'),
+        }),
+        { banner_en: [image('banner_en')] },
+      );
+      const input = questMediaWrite.execute.mock.calls[0][0];
+      expect(input).toEqual(
+        expect.objectContaining({
+          taskV2EconomicChange: true,
+          commitFence: expect.any(Function),
+        }),
+      );
+      const session = { id: 'config-edit-session' };
+      const outcomes: unknown[] = [];
+      questTaskStateInspector.withTaskConfigEditFence.mockImplementationOnce(
+        async (_questId, operation) => {
+          try {
+            const answer = await operation(
+              { has_outbox: false, has_progress: false, has_award: false },
+              session as never,
+            );
+            outcomes.push({ answered: answer });
+            return answer;
+          } catch (error) {
+            outcomes.push({ left: error });
+            throw error;
+          }
+        },
+      );
+      const duplicate = Object.assign(
+        new Error('E11000 duplicate key error collection: quests index: _id_'),
+        { code: 11000 },
+      );
+      const commit = jest.fn().mockRejectedValue(duplicate);
+
+      await expect(input.commitFence(commit)).rejects.toBe(duplicate);
+
+      expect(outcomes).toEqual([{ left: duplicate }]);
+      expect(commit).toHaveBeenCalledTimes(1);
+      expect(commit).toHaveBeenCalledWith(
+        { has_outbox: false, has_progress: false, has_award: false },
+        session,
+      );
+    });
+
     it('binds guarded QA marker and cleanup nonce identity into the durable command', async () => {
       const previousEnabled = process.env.QUEST_MEDIA_QA_ENABLED;
       const previousNodeEnv = process.env.NODE_ENV;

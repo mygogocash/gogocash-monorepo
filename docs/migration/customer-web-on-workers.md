@@ -95,7 +95,9 @@ These points apply across the seven routes:
 ### 1.2 Exact files that must be a plain 404 when missing
 
 nginx answers these from the file or with its own 404, never with the app's
-page. Every block sends `X-Content-Type-Options: nosniff` and ends in
+page. The last three rows are not exact files: `/.well-known/agent-skills/`
+and the generic `/.well-known/` are `^~` prefixes, and the `*.md` row is a
+nested regular expression. Every block sends `X-Content-Type-Options: nosniff` and ends in
 `try_files $uri =404`. Where the table says "table cleared", the block has
 `types { }`, so the type given is the only one. Without it, nginx's own table
 of extensions applies first, and the `default_type` given is used only for an
@@ -114,7 +116,7 @@ extension that the table does not know.
 | `/.well-known/assetlinks.json` (`:181`)                          | `application/json`                                  | `no-cache`                  |
 | `/.well-known/apple-app-site-association` (`:188`)               | `application/json`                                  | `no-cache`                  |
 | `/.well-known/api-catalog` (`:197`)                              | `application/linkset+json`, table cleared           | `no-cache`                  |
-| `/.well-known/agent-skills/` (`:209`)                            | `application/json`                                  | `no-cache`                  |
+| `/.well-known/agent-skills/`, a prefix (`:209`)                  | `application/json`                                  | `no-cache`                  |
 | `*.md` under `/.well-known/agent-skills/` (`:215`)               | `text/markdown`, charset utf-8, table cleared       | `no-cache`                  |
 | any other path under `/.well-known/` (`:236`)                    | `application/json`                                  | `no-cache`                  |
 
@@ -124,12 +126,13 @@ base image would otherwise serve them as `application/octet-stream` (`:195`,
 `:234-235`). A Worker serving static assets must set each of these types
 itself or confirm that Cloudflare's own types match.
 
-Four rows do not clear the types table: `/site.webmanifest`, `/sw.js`,
-`/favicon.ico` and the generic `/.well-known/` block. In them a known
-extension overrides `default_type`. For example `/.well-known/x.txt` gets
-`text/plain`, not `application/json`. nginx's table also decides the type of
-`/ads.txt` and `/app-ads.txt`. The Worker's types for these rows are checked
-against a real file, not only against the table above.
+Nine blocks do not clear the types table: `/site.webmanifest`, `/ads.txt`,
+`/app-ads.txt`, `/sw.js`, `/favicon.ico`, the two app-link files
+(`assetlinks.json` and `apple-app-site-association`), the
+`/.well-known/agent-skills/` prefix and the generic `/.well-known/` prefix. In
+them a known extension overrides `default_type`. For example `/.well-known/x.txt`
+gets `text/plain`, not `application/json`. The Worker's types for these rows
+are checked against a real file, not only against the table above.
 
 The `Cache-Control` of every exact-file block has no `always` flag, so it is
 not sent on error statuses. The `nosniff` header has `always`. A Worker's
@@ -143,11 +146,11 @@ Apple and Android app-link files are served with no redirect.
 
 ### 1.3 Content negotiation
 
-| Behaviour                                                | Where                            | Pass condition on Workers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A markdown twin when the client asks for `text/markdown` | `:18-32`, `:460-469`, `:525-531` | The same page answers the `_md/` file for `Accept: text/markdown`, with `Vary: Accept`. The match on `Accept` is `~*text/markdown` (`:20`): a case-insensitive substring match that ignores q-values, so `text/markdown;q=0` still matches. `/faqs/` with a trailing slash also maps (`/?$`, `:26`). The twin response carries only `Cache-Control: no-cache`, `Vary: Accept` and `nosniff` (`:466-468`): no `Strict-Transport-Security`, no content security policy, no `Link` and no `Referrer-Policy`. Only `/` and one segment matching `[a-z0-9-]+` have a twin (`:23-27`); any other path, or a page without a twin, keeps the HTML. `/_md/` is `internal` (`:461`): the Worker must not serve `/_md/index.md` or any `/_md/` path as a public URL of its own. |
-| A Brotli twin of each JavaScript bundle                  | `:34-44`, `:421-437`             | `Accept-Encoding: br` gets the `.br` file with `Content-Encoding: br` and `Vary: Accept-Encoding`; other clients get the plain file.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| gzip for text types                                      | `:244-246`                       | `gzip on`, for the types listed at `:245` (`text/plain`, `text/css`, `text/markdown`, `application/javascript`, `application/json`, `application/manifest+json`, `application/xml`, `application/rss+xml`, `image/svg+xml`), and only for bodies of 1024 bytes or more (`:246`). Fonts are their own row in section 1.5.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Behaviour                                                | Where                            | Pass condition on Workers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A markdown twin when the client asks for `text/markdown` | `:18-32`, `:460-469`, `:525-531` | The same page answers the `_md/` file for `Accept: text/markdown`, with `Vary: Accept`. The match on `Accept` is `~*text/markdown` (`:20`): a case-insensitive substring match that ignores q-values, so `text/markdown;q=0` still matches. `/faqs/` with a trailing slash also maps (`/?$`, `:26`). The twin response has the type `text/markdown; charset=utf-8` and carries only `Cache-Control: no-cache`, `Vary: Accept` and `nosniff` (`:466-468`): no `Strict-Transport-Security`, no content security policy, no `Link` and no `Referrer-Policy`. Only `/` and one segment matching `[a-z0-9-]+` have a twin (`:23-27`); any other path, or a page without a twin, keeps the HTML. `/_md/` is `internal` (`:461`): the Worker must not serve `/_md/index.md` or any `/_md/` path as a public URL of its own. |
+| A Brotli twin of each JavaScript bundle                  | `:34-44`, `:421-437`             | `Accept-Encoding: br` gets the `.br` file with `Content-Encoding: br` and `Vary: Accept-Encoding`; other clients get the plain file.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| gzip for text types                                      | `:244-246`                       | `gzip on`, for the types listed at `:245` (`text/plain`, `text/css`, `text/markdown`, `application/javascript`, `application/json`, `application/manifest+json`, `application/xml`, `application/rss+xml`, `image/svg+xml`), and only for bodies of 1024 bytes or more (`:246`). Fonts are their own row in section 1.5.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ### 1.4 Redirects
 
@@ -155,10 +158,35 @@ Apple and Android app-link files are served with no redirect.
   `/terms-of-service`, each a 301 (`:397-408`).
 - The old host `beta.gogocash.co` answers 308 with the absolute `Location`
   `https://app.gogocash.co` followed by `$request_uri`, so the path and query
-  are kept (`:547`). It is a separate `server` block (`:542-548`).
+  are kept (`:547`). It is a separate `server` block (`:542-548`). It uses the
+  raw request target, exactly as the client sent it (`//a/./b%20c?x=1` stays
+  that text), not the cleaned-up path.
+- The Worker checks the request target before it builds any `Location`. The
+  target must start with a slash, hold no raw control character or space, and
+  have a path nginx accepts. Otherwise the answer is 400 and no redirect is
+  built. Without the check a target such as `@evil.example/x` would give a
+  `Location` that a browser reads as another site, and a line break would
+  start a new header. nginx never accepts such a request line. Whether nginx
+  refuses every control character in a query was not run against nginx; the
+  Worker refuses them all.
+- Seven more 301s that no `return` line writes. nginx's `location` docs say:
+  "If a location is defined by a prefix string that ends with the slash
+  character, and requests are processed by one of proxy_pass ... then the
+  special processing is performed. In response to a request with URI equal to
+  this string, but without the trailing slash, a permanent redirect with the
+  code 301 will be returned to the requested URI with the slash appended." The
+  prefixes that end in a slash and use `proxy_pass` are `/__/auth/`,
+  `/ingest/static/`, `/ingest/`, `/q/`, `/s/`, `/i/` and `/share/og/`. So `/q`
+  answers 301 to `/q/`, and `/ingest/static` answers 301 to `/ingest/static/`.
+  The query is kept: `/q?ref=A` goes to `/q/?ref=A`. The match is on the
+  cleaned-up path, so `//q` and `/a/../q` redirect too, and `/q/.` does not.
+  An exact `location = /q` would switch this off; the template has none. The
+  parity test reads the list from the template, so a new proxied prefix that
+  the Worker does not redirect fails the test.
 
 The main `server` block sets `absolute_redirect off` and `port_in_redirect off`
-(`:52-53`). So the three 301s above and the redirects of the routing fallback
+(`:52-53`). So the three 301s above, the seven slash redirects and the
+redirects of the routing fallback
 (section 1.6) have a relative `Location`, with no host and no port. A Worker
 builds each of these itself and must not produce an absolute `Location` or one
 with a port. The beta redirect is the one absolute case: the `Location` names
@@ -532,3 +560,25 @@ the first Part. None is answered here from memory.
   Dockerfiles use the floating tag `nginx:alpine` (`Dockerfile.web:14`,
   `Dockerfile.web.railway:231`, `Dockerfile.web.depot:290`).
 - That behind Railway's edge `$binary_remote_addr` is the edge's address.
+- The trailing-slash redirect: the quoted rule is from nginx's documentation.
+  That a regex location does not pre-empt it, that the `Location` is the
+  location's own name plus the raw query, and that `/ingest/static` redirects
+  to `/ingest/static/` (not only `/ingest`) come from nginx's source and were
+  not run against nginx.
+- That `expires` is inherited by a nested location. The `add_header` rule is in
+  nginx's documentation (a block with no `add_header` inherits all of its
+  parent's). The `expires` docs say nothing about inheritance; the test models
+  it from nginx's source. The same holds for `default_type`, `charset` and
+  `types`. `try_files` and the `proxy_*` directives are not modelled as
+  inherited: the template's nested block sets its own `try_files` and has no
+  proxy, and a change there fails the parity test instead.
+- Limits of the model in `packages/customer-web-worker`. It translates `$` and
+  `.` of the template's regular expressions the PCRE way (a final newline
+  matches `$`; a carriage return matches `.`), but nothing else: `\Z`,
+  possessive quantifiers and inline flags are not translated, and the template
+  uses none. It does not model the 414 nginx sends for a request line over its
+  buffer (8 KB by default). `gzip`, `gzip_types`, `gzip_vary`,
+  `gzip_min_length`, `charset_types` and `listen` are pinned, not modelled:
+  the test holds their exact current text, and an edit fails it until
+  someone reads the Worker's table again. The parser reads a `#` that starts a
+  token as a comment and keeps one inside quotes or inside a word, as nginx does.
