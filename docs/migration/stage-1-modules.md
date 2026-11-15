@@ -41,6 +41,28 @@ Totals: 2695 model calls in 100 folders, 29 moved (in adapter files), 2666 remai
 
 Also: 211 distinct model names in 294 files.
 
+## Options
+
+The same remaining calls and the same three rates as above, cut the ways the options of [stage-1-replan.md](stage-1-replan.md) cut them. Counts and derived Parts only: this section is regenerated with the rest and the hand-written page copies none of it. Parts are derived by the formula above (measured rates, 400 lines to a Part assumed).
+
+- **Scope.** "In locked files" is decided per file, as in the totals. "Folders with no session call" is decided by the folder: none of its calls, moved ones included, passes a session. The two halves of each cut add up to row a.
+- **Locked share.** Calls of the row in locked files, over calls of the row, in percent.
+
+| Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a. All remaining calls | Every call not yet in an adapter file | 2666 | 464 | 718 | 26.9 | 446.4 | 460.1 | 992.5 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1948 | 311 | 0 | 0.0 | 323.3 | 333.2 | 718.8 |
+| b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 153 | 718 | 100.0 | 123.1 | 126.9 | 273.7 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 806 | 0 | 13 | 1.6 | 120.6 | 124.3 | 268.2 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1860 | 464 | 705 | 37.9 | 325.8 | 335.8 | 724.3 |
+
+Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are the lowest and highest of the four measured points (143 to 243 without contract suites, 335 to 550 with them), not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth. Marked as weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate.
+
+| Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
+| --- | --- | --- | --- |
+| d1. One port per (folder, model) pair still to move | 509 | 182.0 to 309.2 | 426.3 to 699.9 |
+| d2. One port per model name across the API, still to move | 205 | 73.3 to 124.5 | 171.7 to 281.9 |
+
 ## By module folder
 
 | Folder | Calls | Moved | Remaining | Remaining passing a session | Models | Files | Locked | Behind the layer | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 | Ticket |

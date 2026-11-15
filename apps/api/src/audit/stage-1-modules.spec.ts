@@ -4,6 +4,7 @@ import { scanCallSites } from './call-site-inventory';
 import {
   buildStage1Modules,
   loadStage1Inputs,
+  PER_UNIT_BAND,
   renderStage1ModulesMarkdown,
   serializeStage1Modules,
   STAGE_1_MODULES_JSON_PATH,
@@ -166,6 +167,176 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
         .find((l) => l.startsWith('Totals: '));
       expect(totalsLine).toBeDefined();
       expect(page).not.toContain(totalsLine);
+    });
+  });
+
+  describe('the Options block (#6529 Part 2)', () => {
+    const ADAPTER_C = {
+      file: 'apps/api/src/c/c.mongo.adapter.ts',
+      text: FOLDER_B,
+    };
+    const SERVICE_C = { file: 'apps/api/src/c/c.service.ts', text: FOLDER_B };
+    const ADAPTER_D = {
+      file: 'apps/api/src/d/d.mongo.adapter.ts',
+      text: FOLDER_B,
+    };
+    const OPTION_FILES = [...FILES, ADAPTER_C, SERVICE_C, ADAPTER_D];
+    const locked = (f: string) => f.endsWith('a-load.ts');
+    const inputs = {
+      ...loadStage1Inputs(),
+      behindTheLayer: [],
+      isLocked: locked,
+    };
+    const build = (files: { file: string; text: string }[]) =>
+      buildStage1Modules(scanCallSites(files).sites, locked);
+    const table = build(OPTION_FILES);
+    const row = (key: string) => {
+      const found = table.options.rows.find((r) => r.option.startsWith(key));
+      if (!found) throw new Error(`no option row ${key}`);
+      return found;
+    };
+    // Independent arithmetic, as in the page test below.
+    const ratio = 175 / 104;
+    const plains = [204078 / 2694 / (1 + (7 / 18) * (ratio - 1)), 61.7, 133.1];
+    const parts = (calls: number, session: number) =>
+      plains.map((p) =>
+        (((calls - session) * p + session * p * ratio) / 400).toFixed(1),
+      );
+
+    it('gives the remaining calls, those passing a session and the locked ones, for the baseline', () => {
+      // a: 5 calls (1 with a session); b: 1; c: 2, one moved; d: 1, moved.
+      expect(row('a.')).toMatchObject({
+        calls: 7,
+        passingSession: 1,
+        lockedCalls: 1,
+        lockedPercent: '14.3',
+        parts: parts(7, 1),
+      });
+    });
+
+    it('splits the baseline by locked or not, and the two halves add up to it', () => {
+      expect(row('b1.')).toMatchObject({
+        calls: 6,
+        passingSession: 1,
+        lockedCalls: 0,
+        lockedPercent: '0.0',
+        parts: parts(6, 1),
+      });
+      expect(row('b2.')).toMatchObject({
+        calls: 1,
+        passingSession: 0,
+        lockedCalls: 1,
+        lockedPercent: '100.0',
+        parts: parts(1, 0),
+      });
+    });
+
+    it('splits the baseline by folders with no session call at all and folders with one, by the folder total', () => {
+      expect(row('c1.')).toMatchObject({
+        calls: 2,
+        passingSession: 0,
+        lockedCalls: 0,
+      });
+      expect(row('c2.')).toMatchObject({
+        calls: 5,
+        passingSession: 1,
+        lockedCalls: 1,
+      });
+    });
+
+    it('counts remaining (folder, model) pairs and remaining model names, not moved ones', () => {
+      // Remaining pairs: (a,Offer) (a,User) (a,conversionModel) (b,Offer) (c,Offer). (d,Offer) is only moved.
+      expect(
+        table.options.units.map((u) => [u.unit.slice(0, 3), u.units]),
+      ).toEqual([
+        ['d1.', 5],
+        ['d2.', 3],
+      ]);
+    });
+
+    it('turns units into a range of Parts with the measured per-model band, and marks it weak', () => {
+      const [lo, hi] = PER_UNIT_BAND.without;
+      const [loWith, hiWith] = PER_UNIT_BAND.with;
+      const p = (n: number, lines: number) => ((n * lines) / 400).toFixed(1);
+      expect(table.options.units[0]).toMatchObject({
+        units: 5,
+        partsWithout: [p(5, lo), p(5, hi)],
+        partsWith: [p(5, loWith), p(5, hiWith)],
+      });
+      expect(table.options.units[0].evidence).toMatch(/weak/);
+      expect(table.options.units[1].evidence).toMatch(/weak/);
+    });
+
+    it('does not change the existing rates, totals or per-folder rows', () => {
+      const plain = buildStage1Modules(
+        scanCallSites(OPTION_FILES).sites,
+        locked,
+      );
+      const page = renderStage1ModulesMarkdown(plain, inputs);
+      expect(page).toMatch(/^\| Remaining \| 7 \| 1 \| /m);
+      expect(page).toMatch(/^## Options/m);
+      expect(page.indexOf('## Options')).toBeGreaterThan(
+        page.indexOf('## Totals'),
+      );
+      expect(page.indexOf('## Options')).toBeLessThan(
+        page.indexOf('## By module folder'),
+      );
+    });
+
+    it('is the same in every order of the input', () => {
+      const reversed = buildStage1Modules(
+        [...scanCallSites(OPTION_FILES).sites].reverse(),
+        locked,
+      );
+      expect(serializeStage1Modules(reversed)).toBe(
+        serializeStage1Modules(table),
+      );
+    });
+
+    it('moves only counts when one model call is added', () => {
+      const more = FOLDER_A.replace(
+        'async other() {',
+        'async third() { return this.users.findOne({}); }\n    async other() {',
+      );
+      const after = build([
+        { file: 'apps/api/src/a/a.service.ts', text: more },
+        ...OPTION_FILES.slice(1),
+      ]);
+      expect(after.counts['model calls']).toBe(table.counts['model calls'] + 1);
+      expect(after.options.rows[0].calls).toBe(row('a.').calls + 1);
+      const mask = (text: string) => text.replace(/\d+/g, '#');
+      expect(mask(serializeStage1Modules(after))).toBe(
+        mask(serializeStage1Modules(table)),
+      );
+      const block = (t: typeof table) => {
+        const md = renderStage1ModulesMarkdown(t, inputs);
+        return md.slice(
+          md.indexOf('## Options'),
+          md.indexOf('## By module folder'),
+        );
+      };
+      expect(block(after)).not.toBe(block(table));
+      expect(mask(block(after))).toBe(mask(block(table)));
+    });
+
+    it('holds the same band as the hand-written page', () => {
+      const page = readFileSync(STAGE_1_REPLAN_PATH, 'utf8');
+      const [a, b] = PER_UNIT_BAND.without;
+      const [c, d] = PER_UNIT_BAND.with;
+      expect(page).toContain(`(${a} to ${b}, and ${c} to ${d})`);
+    });
+
+    it('is, in the committed files, the same totals as the Totals section', () => {
+      const real = buildStage1Modules(
+        scanCallSites().sites,
+        loadStage1Inputs().isLocked,
+      );
+      const sum = (a: string, b: string) =>
+        real.options.rows.find((r) => r.option.startsWith(a))!.calls +
+        real.options.rows.find((r) => r.option.startsWith(b))!.calls;
+      const all = real.options.rows[0].calls;
+      expect(sum('b1.', 'b2.')).toBe(all);
+      expect(sum('c1.', 'c2.')).toBe(all);
     });
   });
 

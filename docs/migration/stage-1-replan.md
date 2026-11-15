@@ -1,6 +1,6 @@
 # Stage 1 re-plan on the measured size of the layer (#6529)
 
-Status: a working page for a founder decision. Nothing here is decided. This is Part 1 of 2: the measured rates, the per-folder table and its limits. The options and the date ranges are Part 2.
+Status: a working page for a founder decision. Nothing here is decided. This is Part 1 and Part 2 of the page: the measured rates, the per-folder table and its limits, and, in the last section, the options for the founder. No date is given, and the last section says why.
 
 The per-folder table is generated, not written here. It is in [stage-1-modules.md](stage-1-modules.md) (data in `stage-1-modules.json`) and is rewritten by `npm run audit:call-sites -w gogocash-api`. A test compares it with a fresh scan, and a second test checks that the totals line below is the one in that page.
 
@@ -289,3 +289,54 @@ Five data points, all **D** (derived from the commits named above), per call mov
 **The range per call.** Across the five points, lines per call moved run from 25 (a plain folder with many calls on few models) to 90 (a money module, without its money tests) without contract suites, and from 53 (the same plain folder) to 183 (`app-chrome`, a small merged module) with them. The two ends with contract suites are not the money module: at 178 it sits just below the dearest plain module. The generated table's single rate is neither a floor nor a ceiling for a folder. On these five points the cost per call falls as more calls share a model and a port method, and rises when a contract suite or money tests are added; with five points that is a description of them, not a rule for the rest.
 
 **An uncertainty the re-plan has to resolve (arithmetic, not a forecast).** The per-call and per-model readings of a folder differ by its calls per model divided by the calls per model of the merged modules (about 3, pooled). A folder with 12 or more calls on one model is priced about four times higher by a per-call rate than by a per-model rate. For `admin/search`, 24 calls on 3 models, the factor is about 2.7 (24 x 67.0 over 3 x 201).
+
+## The options (for the founder)
+
+Status: the planner's draft for a decision. Nothing here is decided. This section holds no count that moves. Every number of every option is in the "Options" section of [stage-1-modules.md](stage-1-modules.md), which is regenerated with the scan. Below, "row a" to "row d2" mean the rows of that section with those letters: a is all remaining calls; b1 and b2 split them into calls outside and inside locked files; c1 and c2 split them into calls in folders with no session call and in folders with at least one; d1 and d2 give the units (a model in a folder, or a model name across the API) that remain to be ported, as a range of Parts.
+
+### What is known and what is not
+
+- Known (measured): the number of remaining model calls, and how many are in locked files and pass a session, are in the generated list. The three rates at the top of this page are measured on small, non-money code.
+- Known (measured, five points): lines per moved call run from 25 to 90 without contract suites and from 53 to 183 with them. A money module, like for like, cost 1.46 times (without) and 1.34 times (with) the page's rates, plus about 53 lines per moved call of money tests.
+- Known, with a limit: that module did not move the ledger write, because the ledger port belongs in the locked `apps/api/src/point/**`. "Cost tracks models better than calls" is weak evidence (spread 1.7 on four points, 3.1 on five).
+- Not known: production usage (the census script of #6539 is merged and waits for a person to run it; it counts per collection, not per route), the Postgres side (Stage 2), the money rate on locked code, and how fast Parts get merged.
+- Not known: whether other plain folders cost what `admin/search` did. One plain folder was measured, not three. Most folders with no session call raise a port-design question that has to be answered once for the project.
+- Also: the Stage 0 scans count transactions low once a module is on the transaction port (#6551), so the "passing a session" counts for moved folders drift low.
+
+### The options
+
+| Option                                                                 | What it means                                                                                               | What it would save or change                                                                                                      | What has to be found out first                                                                    | Risk                                                                                                                        |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 1. Carry on, whole API, money last                                     | The Plan as written: move every folder, the locked money folders at the end.                                | Nothing is saved. The size is row a, on the three rates.                                                                          | Nothing new, but the size is a wide range and the money rate is not measured.                     | The riskiest quarter (row b2) is met last, when the plan is hardest to change.                                              |
+| 2. Carry on, money and locked code first                               | The same work as 1, in another order: row b2 first (the founder merges it), row b1 after.                   | Saves no Parts. It moves the money measurement to the start, while row b1 can still be re-planned.                                | The ledger port in `point/` (the founder's merge), and one real money measurement on locked code. | The founder's review is the bottleneck for row b2. A bad money rate may arrive early, which is the point.                   |
+| 3. Retire before moving                                                | Delete what production does not use instead of moving it.                                                   | Removes calls from every row. How many is unknown: no usage figure exists.                                                        | The census run (#6539), and a way to count route usage, which the database cannot give.           | A rarely used route can be a needed one (a yearly job, a legacy client). Needs a person to decide each deletion.            |
+| 4. Fewer, wider ports                                                  | One port per model across the API (row d2) instead of one per module and model (row d1).                    | The unit count falls from row d1 to row d2. The saving in Parts is weak evidence: the band comes from four points and one folder. | The layer's owner says whether the lint and injection rules allow a port shared by modules.       | Couples modules through one port. A change for one module touches the others. A port for a model with many owners is large. |
+| 5. Settle the port questions once, then measure two more plain folders | Decide: hydrated document or plain row; the duplicate-key result; leases. Then move two more plain folders. | Turns the plain-read rate (row c1) from one point into a rate. May cut or raise it; it is not known which.                        | The three decisions, taken by the layer's owner and written on the pattern page.                  | Two more points are still few. The decisions bind every later module.                                                       |
+| 6. Stop the move and keep MongoDB                                      | Keep the API as it is. The Stage 0 findings stay useful.                                                    | Removes all of rows a to d2 and the whole of Stage 2.                                                                             | Nothing measured, but the reason for the Neon move has to be weighed against its size.            | The reason for the move is not met. Work done so far (five modules) is kept as is.                                          |
+
+### Which options combine
+
+- 2, 3, 4 and 5 do not exclude each other. 3 shrinks the scope of 1 and 2, 4 changes the unit, 5 measures the rate that 1, 2 and 4 use.
+- 1 and 2 are the same work in two orders: choose one.
+- 6 is against all the others. If 6 is chosen, 3 and 5 still have value on their own (a smaller API, settled rules), and the others stop.
+
+### Recommendation (planner's draft)
+
+The recommendation is an order of work, not a size or a date: run the census (#6539) and settle the port questions together with the ledger port and one money measurement on locked code (options 3, 5 and 2), keep #6395 moving on plain modules meanwhile, and decide between continuing and stopping when those two sets of numbers exist.
+
+In plain terms: two things decide the size, and neither is known. The first is how much of the API production uses (the census). The second is what a money module costs on locked code, and what a plain module costs once the port questions are answered. What each costs in elapsed time is known only in part:
+
+- The census script and its runbook are merged. A person has to run it, on the founder's go, with a read-only database user. How long that takes to arrange is not known. It gives counts per collection and module folder, not per route, so route usage still needs another source.
+- The two measured folders took a builder about 10 minutes of machine time (`admin/search`) and about 2.5 hours (`daily-checkin`), on throwaway branches and without review rounds. Today's reviewed pull requests on this machine needed one to four review rounds each. The three small modules of #6511 merged as one pull request.
+- The ledger port needs a merge by the founder in a locked folder. The time it takes to arrive is his.
+
+No date can be given today. There is no reliable rate of merged Parts: five modules have moved, all small, and the two measurements are not a throughput. A date becomes possible when three things exist: a rate for plain folders from more than one point, a money rate on locked code, and the census.
+
+What would change this recommendation: a census showing most of the API unused (then option 3 first, and the size falls); a money measurement on locked code far above the page's rates (then the decision between continuing and stopping is nearer, and option 6 deserves a real look); the layer's owner confirming that wider ports are allowed and cheap (then option 4 joins the first step); or the founder wanting a date before any measurement (then the answer is a range with these limits, not a point).
+
+### What this page cannot tell you
+
+- The Postgres side. Stage 2 is not measured at all, so every figure here is the cost of the layer only.
+- The throughput. There is no reliable rate of Parts merged per week, only the facts above.
+- The money rate on locked code. The one money module measured did not move the ledger write.
+- Route usage. The census counts per collection; the database cannot give per-route counts.
