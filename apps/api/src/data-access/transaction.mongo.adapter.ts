@@ -4,22 +4,34 @@ import type { ClientSession, Connection } from 'mongoose';
 
 import { TransactionPort, type TransactionToken } from './transaction.port';
 
-/** The MongoDB token: the session, hidden behind the port's opaque type. */
+/**
+ * The session of each token this adapter made. Module-private: a token holds
+ * no readable session (no property, key or serialised field), so
+ * `mongoSessionOf` is the only way to it, which the model-injection lint
+ * watches by name.
+ */
+const SESSIONS = new WeakMap<TransactionToken, ClientSession>();
+
+/** The MongoDB token: opaque, its session kept in `SESSIONS`. */
 class MongoTransactionToken implements TransactionToken {
   readonly kind = 'transaction-token' as const;
-  constructor(readonly session: ClientSession) {}
+  constructor(session: ClientSession) {
+    SESSIONS.set(this, session);
+  }
 }
 
 /**
  * The session inside a token, for MongoDB adapters only. Throws on a token
- * from another adapter, so a mixed-up wiring fails loud instead of writing
+ * this adapter did not make (another adapter's, or a lookalike that carries a
+ * session of its own), so a mixed-up wiring fails loud instead of writing
  * outside the transaction.
  */
 export function mongoSessionOf(tx: TransactionToken): ClientSession {
-  if (!(tx instanceof MongoTransactionToken)) {
+  const session = SESSIONS.get(tx);
+  if (!session) {
     throw new TypeError('not a MongoDB transaction token');
   }
-  return tx.session;
+  return session;
 }
 
 /**

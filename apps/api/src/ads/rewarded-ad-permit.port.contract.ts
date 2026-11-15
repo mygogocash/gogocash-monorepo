@@ -1,0 +1,549 @@
+import { Types } from 'mongoose';
+
+import type {
+  NewRewardedAdPermit,
+  RewardedAdPermitPort,
+} from './rewarded-ad-permit.port';
+
+/**
+ * The contract every `RewardedAdPermitPort` adapter keeps (#6395 Part 5).
+ * The MongoDB adapter runs it now; the Postgres adapter runs the same suite,
+ * so the two cannot drift. It pins what the rewarded-ad money path relies on
+ * and a recording cannot see: the expiry boundary, a retried callback that
+ * changes nothing, the per-day count and the fences as named results.
+ */
+export interface RewardedAdPermitContractHarness {
+  /** A port over the store the suite empties before each test. */
+  port(): RewardedAdPermitPort;
+  /** Empties the store. */
+  reset(): Promise<void>;
+  /**
+   * Every stored permit, read outside the port, without store-only fields
+   * (for MongoDB, `_id`, `__v` and the schema's timestamps), in insertion
+   * order.
+   */
+  stored(): Promise<Array<Record<string, unknown>>>;
+  /** Stores these permits as given, outside the port, timestamps included. */
+  store(...permits: Array<Record<string, unknown>>): Promise<void>;
+  /** A port whose database fails every read and refuses every write. */
+  brokenPort(): RewardedAdPermitPort;
+}
+
+const MEMBER = new Types.ObjectId('6550cc000000000000000001');
+const OTHER = new Types.ObjectId('6550cc000000000000000002');
+const NOW = new Date('2026-11-15T05:00:00.000Z');
+const DAY = '2026-11-15';
+const LATER = (ms: number) => new Date(NOW.getTime() + ms);
+const GRANT = `daily_checkin:${MEMBER.toHexString()}:${DAY}`;
+
+function issued(
+  overrides: Partial<NewRewardedAdPermit> = {},
+): NewRewardedAdPermit {
+  return {
+    permit_id: 'permit-a',
+    user_id: MEMBER,
+    placement_id: 'daily_bonus',
+    status: 'issued',
+    day_key: DAY,
+    expires_at: LATER(15 * 60_000),
+    ...overrides,
+  };
+}
+
+function doubleIssued(
+  overrides: Partial<NewRewardedAdPermit> = {},
+): NewRewardedAdPermit {
+  return issued({
+    placement_id: 'double_reward',
+    grant_source: 'daily_checkin',
+    grant_key: GRANT,
+    reward_points: 10,
+    ...overrides,
+  });
+}
+
+/** A permit stored outside the port, in any status. */
+function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    permit_id: 'permit-row',
+    user_id: MEMBER,
+    placement_id: 'daily_bonus',
+    status: 'consumed',
+    day_key: DAY,
+    expires_at: LATER(15 * 60_000),
+    ...overrides,
+  };
+}
+
+const statusOf = async (h: RewardedAdPermitContractHarness, permitId: string) =>
+  (await h.port().findByPermitId(permitId))?.status;
+
+export function describeRewardedAdPermitPortContract(
+  name: string,
+  harness: () => RewardedAdPermitContractHarness,
+): void {
+  describe(`RewardedAdPermitPort contract: ${name}`, () => {
+    let h: RewardedAdPermitContractHarness;
+    beforeEach(async () => {
+      h = harness();
+      await h.reset();
+    });
+
+    it('finds nothing in an empty store, and counts zero', async () => {
+      const port = h.port();
+      await expect(port.findOutstanding(MEMBER, NOW)).resolves.toBeNull();
+      await expect(port.findByPermitId('permit-a')).resolves.toBeNull();
+      await expect(port.findLastConsumed(MEMBER)).resolves.toBeNull();
+      await expect(port.countConsumedOnDay(MEMBER, DAY)).resolves.toBe(0);
+      await expect(port.isGrantConsumed(GRANT)).resolves.toBe(false);
+      await expect(port.consumedGrantKeys([GRANT])).resolves.toEqual([]);
+    });
+
+    it('issue stores the permit as given and finds it back as the member outstanding permit', async () => {
+      const port = h.port();
+      await expect(port.issue(doubleIssued())).resolves.toBe('issued');
+      expect(await h.stored()).toEqual([
+        {
+          permit_id: 'permit-a',
+          user_id: MEMBER,
+          placement_id: 'double_reward',
+          status: 'issued',
+          day_key: DAY,
+          expires_at: LATER(15 * 60_000),
+          grant_source: 'daily_checkin',
+          grant_key: GRANT,
+          reward_points: 10,
+        },
+      ]);
+      const outstanding = await port.findOutstanding(MEMBER, NOW);
+      expect(outstanding).toEqual(
+        expect.objectContaining({
+          permit_id: 'permit-a',
+          placement_id: 'double_reward',
+          status: 'issued',
+          day_key: DAY,
+          grant_key: GRANT,
+        }),
+      );
+      expect(outstanding?.expires_at).toBeInstanceOf(Date);
+      expect(outstanding?.expires_at.getTime()).toBe(
+        LATER(15 * 60_000).getTime(),
+      );
+      expect(String(outstanding?.user_id)).toBe(MEMBER.toHexString());
+    });
+
+    it('duplicate: a second issued permit for the same member is a named duplicate result that changes nothing', async () => {
+      const port = h.port();
+      await port.issue(issued());
+      await expect(
+        port.issue(
+          issued({ permit_id: 'permit-b', placement_id: 'double_reward' }),
+        ),
+      ).resolves.toBe('duplicate');
+      expect((await h.stored()).map((permit) => permit.permit_id)).toEqual([
+        'permit-a',
+      ]);
+    });
+
+    it('duplicate: a permit id already stored is a named duplicate result, whoever holds it', async () => {
+      const port = h.port();
+      await h.store(row({ permit_id: 'permit-a', user_id: OTHER }));
+      await expect(port.issue(issued())).resolves.toBe('duplicate');
+      expect(await h.stored()).toHaveLength(1);
+    });
+
+    it('issues beside another member issued permit, and beside the member own consumed or expired ones', async () => {
+      const port = h.port();
+      await h.store(
+        row({ permit_id: 'permit-other', user_id: OTHER, status: 'issued' }),
+        row({ permit_id: 'permit-used', status: 'consumed' }),
+        row({ permit_id: 'permit-old', status: 'expired' }),
+      );
+      await expect(port.issue(issued())).resolves.toBe('issued');
+      await expect(statusOf(h, 'permit-a')).resolves.toBe('issued');
+    });
+
+    it('expiry boundary: a permit whose expires_at equals now is not outstanding, and expireStale expires it', async () => {
+      const port = h.port();
+      await port.issue(issued({ expires_at: NOW }));
+      await expect(port.findOutstanding(MEMBER, NOW)).resolves.toBeNull();
+      await port.expireStale(MEMBER, NOW);
+      await expect(statusOf(h, 'permit-a')).resolves.toBe('expired');
+    });
+
+    it('expiry boundary: a permit one millisecond from expiry is outstanding, and expireStale leaves it issued', async () => {
+      const port = h.port();
+      await port.issue(issued({ expires_at: LATER(1) }));
+      expect((await port.findOutstanding(MEMBER, NOW))?.permit_id).toBe(
+        'permit-a',
+      );
+      await port.expireStale(MEMBER, NOW);
+      await expect(statusOf(h, 'permit-a')).resolves.toBe('issued');
+      // A millisecond later it is past: no longer outstanding.
+      await expect(port.findOutstanding(MEMBER, LATER(1))).resolves.toBeNull();
+    });
+
+    it('expireStale expires only this member issued permits, never consumed ones or another member', async () => {
+      await h.store(
+        row({
+          permit_id: 'mine-stale',
+          status: 'issued',
+          expires_at: LATER(-1),
+        }),
+        row({
+          permit_id: 'mine-used',
+          status: 'consumed',
+          expires_at: LATER(-1),
+        }),
+        row({
+          permit_id: 'other-stale',
+          user_id: OTHER,
+          status: 'issued',
+          expires_at: LATER(-1),
+        }),
+      );
+      await h.port().expireStale(MEMBER, NOW);
+      await expect(statusOf(h, 'mine-stale')).resolves.toBe('expired');
+      await expect(statusOf(h, 'mine-used')).resolves.toBe('consumed');
+      await expect(statusOf(h, 'other-stale')).resolves.toBe('issued');
+    });
+
+    it('findOutstanding reads only issued permits of this member', async () => {
+      await h.store(
+        row({ permit_id: 'mine-used', status: 'consumed' }),
+        row({ permit_id: 'mine-old', status: 'expired' }),
+        row({ permit_id: 'other-live', user_id: OTHER, status: 'issued' }),
+      );
+      await expect(h.port().findOutstanding(MEMBER, NOW)).resolves.toBeNull();
+    });
+
+    it('expire marks an issued permit expired and leaves a consumed one consumed', async () => {
+      await h.store(
+        row({ permit_id: 'live', status: 'issued' }),
+        row({ permit_id: 'used', user_id: OTHER, status: 'consumed' }),
+      );
+      const port = h.port();
+      await port.expire('live');
+      await port.expire('used');
+      await port.expire('missing');
+      await expect(statusOf(h, 'live')).resolves.toBe('expired');
+      await expect(statusOf(h, 'used')).resolves.toBe('consumed');
+      expect(await h.stored()).toHaveLength(2);
+    });
+
+    it('the day_key count: only this member consumed permits on that Bangkok day', async () => {
+      await h.store(
+        row({ permit_id: 'today-1' }),
+        row({ permit_id: 'today-2' }),
+        row({ permit_id: 'yesterday', day_key: '2026-11-14' }),
+        row({ permit_id: 'today-live', status: 'issued' }),
+        row({ permit_id: 'today-expired', status: 'expired' }),
+        row({ permit_id: 'today-other', user_id: OTHER }),
+      );
+      const port = h.port();
+      await expect(port.countConsumedOnDay(MEMBER, DAY)).resolves.toBe(2);
+      await expect(port.countConsumedOnDay(MEMBER, '2026-11-14')).resolves.toBe(
+        1,
+      );
+      await expect(port.countConsumedOnDay(OTHER, DAY)).resolves.toBe(1);
+      await expect(port.countConsumedOnDay(MEMBER, '2026-11-16')).resolves.toBe(
+        0,
+      );
+    });
+
+    it('consumeDailyBonus consumes a live issued permit, stores the transaction and ledger key, and returns it as stored after', async () => {
+      const port = h.port();
+      await port.issue(issued());
+      const consumed = await port.consumeDailyBonus('permit-a', NOW, {
+        ssvTransactionId: 'tx-1',
+        pointIdempotencyKey: 'ssv:tx-1',
+      });
+      expect(consumed).toEqual(
+        expect.objectContaining({
+          permit_id: 'permit-a',
+          status: 'consumed',
+          ssv_transaction_id: 'tx-1',
+          point_idempotency_key: 'ssv:tx-1',
+        }),
+      );
+      expect(consumed?.reward_points).toBeUndefined();
+      expect(await h.stored()).toEqual([
+        {
+          permit_id: 'permit-a',
+          user_id: MEMBER,
+          placement_id: 'daily_bonus',
+          status: 'consumed',
+          day_key: DAY,
+          expires_at: LATER(15 * 60_000),
+          ssv_transaction_id: 'tx-1',
+          point_idempotency_key: 'ssv:tx-1',
+        },
+      ]);
+    });
+
+    it('expiry boundary: a permit whose expires_at equals now is not consumed, by either callback', async () => {
+      const port = h.port();
+      await port.issue(doubleIssued({ expires_at: NOW }));
+      await expect(
+        port.consumeDailyBonus('permit-a', NOW, {
+          ssvTransactionId: 'tx-1',
+          pointIdempotencyKey: 'ssv:tx-1',
+        }),
+      ).resolves.toBeNull();
+      await expect(
+        port.consumeDouble('permit-a', NOW, {
+          ssvTransactionId: 'tx-1',
+          pointIdempotencyKey: `ad_double:${GRANT}`,
+          rewardPoints: 10,
+        }),
+      ).resolves.toEqual({ outcome: 'not_issued' });
+      await expect(statusOf(h, 'permit-a')).resolves.toBe('issued');
+      // A millisecond before expiry it still is.
+      await expect(
+        port.consumeDailyBonus('permit-a', LATER(-1), {
+          ssvTransactionId: 'tx-1',
+          pointIdempotencyKey: 'ssv:tx-1',
+        }),
+      ).resolves.toEqual(expect.objectContaining({ status: 'consumed' }));
+    });
+
+    it('consume is idempotent on a retried callback: the retry consumes nothing and the first receipt stays', async () => {
+      const port = h.port();
+      await port.issue(issued());
+      const receipt = {
+        ssvTransactionId: 'tx-1',
+        pointIdempotencyKey: 'ssv:tx-1',
+      };
+      await port.consumeDailyBonus('permit-a', NOW, receipt);
+      const first = await h.stored();
+      await expect(
+        port.consumeDailyBonus('permit-a', NOW, receipt),
+      ).resolves.toBeNull();
+      await expect(
+        port.consumeDailyBonus('permit-a', NOW, {
+          ssvTransactionId: 'tx-2',
+          pointIdempotencyKey: 'ssv:tx-2',
+        }),
+      ).resolves.toBeNull();
+      expect(await h.stored()).toEqual(first);
+      await expect(port.countConsumedOnDay(MEMBER, DAY)).resolves.toBe(1);
+    });
+
+    it('consume is idempotent on a retried callback: a double retried consumes nothing and keeps its first amount and key', async () => {
+      const port = h.port();
+      await port.issue(doubleIssued());
+      const receipt = {
+        ssvTransactionId: 'tx-1',
+        pointIdempotencyKey: `ad_double:${GRANT}`,
+        rewardPoints: 10,
+      };
+      await expect(
+        port.consumeDouble('permit-a', NOW, receipt),
+      ).resolves.toEqual(expect.objectContaining({ outcome: 'consumed' }));
+      const first = await h.stored();
+      await expect(
+        port.consumeDouble('permit-a', NOW, receipt),
+      ).resolves.toEqual({
+        outcome: 'not_issued',
+      });
+      await expect(
+        port.consumeDouble('permit-a', NOW, { ...receipt, rewardPoints: 99 }),
+      ).resolves.toEqual({ outcome: 'not_issued' });
+      expect(await h.stored()).toEqual(first);
+    });
+
+    it('consumeDouble stores the double point_idempotency_key and reward_points, and returns the permit as stored after', async () => {
+      const port = h.port();
+      await port.issue(doubleIssued({ reward_points: undefined }));
+      const result = await port.consumeDouble('permit-a', NOW, {
+        ssvTransactionId: 'tx-1',
+        pointIdempotencyKey: `ad_double:${GRANT}`,
+        rewardPoints: 12,
+      });
+      expect(result).toEqual({
+        outcome: 'consumed',
+        permit: expect.objectContaining({
+          permit_id: 'permit-a',
+          status: 'consumed',
+          ssv_transaction_id: 'tx-1',
+          point_idempotency_key: `ad_double:${GRANT}`,
+          reward_points: 12,
+          grant_source: 'daily_checkin',
+          grant_key: GRANT,
+        }),
+      });
+      const [stored] = await h.stored();
+      expect(stored).toEqual(
+        expect.objectContaining({
+          status: 'consumed',
+          ssv_transaction_id: 'tx-1',
+          point_idempotency_key: `ad_double:${GRANT}`,
+          reward_points: 12,
+        }),
+      );
+      const found = await port.findByPermitId('permit-a');
+      expect(found?.point_idempotency_key).toBe(`ad_double:${GRANT}`);
+      expect(found?.reward_points).toBe(12);
+      expect(found?.grant_source).toBe('daily_checkin');
+    });
+
+    it('duplicate: a double for a grant another permit already consumed is a named duplicate result, and the permit stays issued', async () => {
+      await h.store(
+        row({
+          permit_id: 'permit-first',
+          user_id: MEMBER,
+          placement_id: 'double_reward',
+          grant_source: 'daily_checkin',
+          grant_key: GRANT,
+          ssv_transaction_id: 'tx-first',
+        }),
+      );
+      const port = h.port();
+      await port.issue(doubleIssued());
+      await expect(
+        port.consumeDouble('permit-a', NOW, {
+          ssvTransactionId: 'tx-1',
+          pointIdempotencyKey: `ad_double:${GRANT}`,
+          rewardPoints: 10,
+        }),
+      ).resolves.toEqual({ outcome: 'duplicate' });
+      await expect(statusOf(h, 'permit-a')).resolves.toBe('issued');
+      expect((await port.findByPermitId('permit-a'))?.ssv_transaction_id).toBe(
+        undefined,
+      );
+    });
+
+    it('duplicate: a double whose SSV transaction another permit holds is a named duplicate result', async () => {
+      await h.store(
+        row({
+          permit_id: 'permit-first',
+          user_id: OTHER,
+          ssv_transaction_id: 'tx-1',
+        }),
+      );
+      const port = h.port();
+      await port.issue(doubleIssued());
+      await expect(
+        port.consumeDouble('permit-a', NOW, {
+          ssvTransactionId: 'tx-1',
+          pointIdempotencyKey: `ad_double:${GRANT}`,
+          rewardPoints: 10,
+        }),
+      ).resolves.toEqual({ outcome: 'duplicate' });
+      await expect(statusOf(h, 'permit-a')).resolves.toBe('issued');
+    });
+
+    it('consumeDailyBonus throws when another permit holds the SSV transaction, never a silent null, and the permit stays issued', async () => {
+      await h.store(
+        row({
+          permit_id: 'permit-first',
+          user_id: OTHER,
+          ssv_transaction_id: 'tx-1',
+        }),
+      );
+      const port = h.port();
+      await port.issue(issued());
+      await expect(
+        port.consumeDailyBonus('permit-a', NOW, {
+          ssvTransactionId: 'tx-1',
+          pointIdempotencyKey: 'ssv:tx-1',
+        }),
+      ).rejects.toThrow();
+      await expect(statusOf(h, 'permit-a')).resolves.toBe('issued');
+      // The refusal was the transaction id's: its own one consumes.
+      await expect(
+        port.consumeDailyBonus('permit-a', NOW, {
+          ssvTransactionId: 'tx-2',
+          pointIdempotencyKey: 'ssv:tx-2',
+        }),
+      ).resolves.toEqual(expect.objectContaining({ status: 'consumed' }));
+    });
+
+    it('findByPermitId reads the whole permit by its exact id, in any status', async () => {
+      await h.store(
+        row({
+          permit_id: 'used',
+          ssv_transaction_id: 'tx-9',
+          point_idempotency_key: 'ssv:tx-9',
+        }),
+        row({ permit_id: 'old', status: 'expired' }),
+      );
+      const port = h.port();
+      expect(await port.findByPermitId('used')).toEqual(
+        expect.objectContaining({
+          permit_id: 'used',
+          status: 'consumed',
+          ssv_transaction_id: 'tx-9',
+          point_idempotency_key: 'ssv:tx-9',
+          day_key: DAY,
+        }),
+      );
+      expect((await port.findByPermitId('old'))?.status).toBe('expired');
+      await expect(port.findByPermitId('USED')).resolves.toBeNull();
+    });
+
+    it('findLastConsumed is the member consumed permit updated last, with its updatedAt', async () => {
+      await h.store(
+        row({ permit_id: 'early', updatedAt: LATER(-3 * 60_000) }),
+        row({ permit_id: 'latest', updatedAt: LATER(-1 * 60_000) }),
+        row({ permit_id: 'middle', updatedAt: LATER(-2 * 60_000) }),
+        row({ permit_id: 'live', status: 'issued', updatedAt: NOW }),
+        row({ permit_id: 'other', user_id: OTHER, updatedAt: NOW }),
+      );
+      const last = await h.port().findLastConsumed(MEMBER);
+      expect(last?.permit_id).toBe('latest');
+      expect(last?.updatedAt?.toISOString()).toBe(
+        LATER(-1 * 60_000).toISOString(),
+      );
+    });
+
+    it('isGrantConsumed is true only for a consumed permit of that grant', async () => {
+      await h.store(
+        row({ permit_id: 'live', status: 'issued', grant_key: 'grant-live' }),
+        row({ permit_id: 'old', status: 'expired', grant_key: 'grant-old' }),
+        row({ permit_id: 'used', grant_key: 'grant-used' }),
+      );
+      const port = h.port();
+      await expect(port.isGrantConsumed('grant-used')).resolves.toBe(true);
+      await expect(port.isGrantConsumed('grant-live')).resolves.toBe(false);
+      await expect(port.isGrantConsumed('grant-old')).resolves.toBe(false);
+      await expect(port.isGrantConsumed('grant-none')).resolves.toBe(false);
+    });
+
+    it('consumedGrantKeys lists the given grants a consumed permit doubles', async () => {
+      await h.store(
+        row({ permit_id: 'live', status: 'issued', grant_key: 'grant-live' }),
+        row({ permit_id: 'used-a', grant_key: 'grant-a' }),
+        row({ permit_id: 'used-b', user_id: OTHER, grant_key: 'grant-b' }),
+        row({ permit_id: 'used-c', grant_key: 'grant-c' }),
+      );
+      const keys = await h
+        .port()
+        .consumedGrantKeys(['grant-a', 'grant-b', 'grant-live', 'grant-none']);
+      expect([...keys].sort()).toEqual(['grant-a', 'grant-b']);
+    });
+
+    it('throws from every method when the database fails, never an empty answer, a zero, a false or a duplicate', async () => {
+      const port = h.brokenPort();
+      const receipt = {
+        ssvTransactionId: 'tx-1',
+        pointIdempotencyKey: 'ssv:tx-1',
+      };
+      await expect(port.issue(issued())).rejects.toThrow();
+      await expect(port.findOutstanding(MEMBER, NOW)).rejects.toThrow();
+      await expect(port.findByPermitId('permit-a')).rejects.toThrow();
+      await expect(port.findLastConsumed(MEMBER)).rejects.toThrow();
+      await expect(port.countConsumedOnDay(MEMBER, DAY)).rejects.toThrow();
+      await expect(port.expire('permit-a')).rejects.toThrow();
+      await expect(port.expireStale(MEMBER, NOW)).rejects.toThrow();
+      await expect(
+        port.consumeDailyBonus('permit-a', NOW, receipt),
+      ).rejects.toThrow();
+      await expect(
+        port.consumeDouble('permit-a', NOW, { ...receipt, rewardPoints: 10 }),
+      ).rejects.toThrow();
+      await expect(port.isGrantConsumed(GRANT)).rejects.toThrow();
+      await expect(port.consumedGrantKeys([GRANT])).rejects.toThrow();
+    });
+  });
+}
