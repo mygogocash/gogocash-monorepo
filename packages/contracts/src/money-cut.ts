@@ -91,6 +91,21 @@ export function cutMoney2(value: number): number {
   return Number.isSafeInteger(minor) ? minor / 100 : value;
 }
 
+/** A number that prints plainly: a sign, digits, and at most six decimals. */
+const PRINTED_AT_SIX_DECIMALS = /^(-?)(\d+)(?:\.(\d{1,6}))?$/;
+
+/**
+ * The micro-units of an amount that prints with six decimals or fewer, read
+ * from its digits. `undefined` when it prints with more decimals or with an
+ * exponent: such an amount is not exact at this scale.
+ */
+function microOfExactPrintedDigits(value: number): number | undefined {
+  const printed = PRINTED_AT_SIX_DECIMALS.exec(String(value));
+  if (!printed) return undefined;
+  const micro = Number(`${printed[2]}${(printed[3] ?? "").padEnd(6, "0")}`);
+  return printed[1] === "-" ? -micro : micro;
+}
+
 /**
  * Whole micro-units (millionths) in an amount, cut toward zero, never
  * rounded. For the six-decimal lanes: USD and the $-pegged tokens (USDT,
@@ -100,10 +115,17 @@ export function cutMoney2(value: number): number {
  * one binary step is already about 2e-6, so the six-digit satang guard would
  * be finer than the doubles. 0.5 - 0.165 is 0.335 (335000), not 334999.
  * Non-finite is 0.
+ *
+ * An amount that prints with six decimals or fewer is exact at this scale
+ * and needs no cut: its micro-units are read from the printed digits. The
+ * binary product is one micro-unit off on some such amounts from 8,388,608
+ * (#6377). Every other amount goes through the product and the guard
+ * unchanged, so no answer below that size moves.
  */
 export function cutMoneyToMicro(value: number): number {
   if (!Number.isFinite(value)) return 0;
-  const micro = Math.trunc(Number((value * 1_000_000).toFixed(3)));
+  const exact = microOfExactPrintedDigits(value);
+  const micro = exact ?? Math.trunc(Number((value * 1_000_000).toFixed(3)));
   // Never hand back -0: it would print as "-0.00".
   return micro === 0 ? 0 : micro;
 }
