@@ -12,8 +12,8 @@ import { arg, parseConf, type Node } from "./parseNginxConf.ts";
 import {
   locationRules,
   PAGE_CSP,
-  resolveForClient,
-  resolveLocation,
+  resolveRequest,
+  resolveNormalizedLocation,
   type LocationRule,
 } from "./routes.ts";
 
@@ -150,7 +150,7 @@ test("a brotli twin sends Content-Encoding, the plain bundle sends none (lows 7)
 });
 
 test("the page carries its policy and six other headers on every status", () => {
-  const page = resolveLocation("/home")!;
+  const page = resolveNormalizedLocation("/home")!;
   const want: Array<[string, string]> = [
     ["Cache-Control", "no-cache"],
     ["Content-Security-Policy", PAGE_CSP],
@@ -173,7 +173,7 @@ test("the page carries its policy and six other headers on every status", () => 
 });
 
 test("/__/auth/ carries only its frame policy, on every status", () => {
-  const rule = resolveLocation("/__/auth/handler")!;
+  const rule = resolveNormalizedLocation("/__/auth/handler")!;
   const frame =
     "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me";
   for (const status of [200, 404, 502]) {
@@ -218,14 +218,16 @@ test("proxies, redirects and the source-map rule add no header of their own", ()
   ])
     for (const status of [200, 301, 404, 502])
       assert.deepEqual(
-        responseHeaders(resolveLocation(path)!, status, AT),
+        responseHeaders(resolveNormalizedLocation(path)!, status, AT),
         [],
         path,
       );
 });
 
 test("an outside request for /_md/ answers 404 with only the always headers", () => {
-  const rule = resolveForClient("/_md/index.md")!;
+  const r = resolveRequest("/_md/index.md");
+  assert.equal(r.outcome, "rule");
+  const rule = (r as { rule: LocationRule }).rule;
   assert.deepEqual(responseHeaders(rule, 404, AT), [
     ["Vary", "Accept"],
     ["X-Content-Type-Options", "nosniff"],

@@ -54,6 +54,7 @@ export interface Facts {
   rateLimit?: string;
   internal?: true;
   nested?: LocationRule[];
+  ifs?: Array<{ condition: string; directives: string[][] }>;
 }
 
 export interface LocationRule extends Facts {
@@ -182,7 +183,7 @@ const hashed = (match: string): LocationRule => ({
   tryFiles: MISSING_IS_404,
 });
 
-// Template order. nginx picks by rule (see resolveLocation), not by order,
+// Template order. nginx picks by rule (see resolveNormalizedLocation), not by order,
 // except among regular expressions, where the first match wins.
 export const locationRules: LocationRule[] = [
   file("/site.webmanifest", "application/manifest+json"),
@@ -293,6 +294,15 @@ export const locationRules: LocationRule[] = [
       ["Vary", "Accept", true],
     ],
     tryFiles: "$uri $uri/ $uri.html /index.html",
+    // The template's one `if`. Its content is pinned: nginx applies an `if`
+    // inside a location as an implicit location, and an add_header or expires
+    // in it would change the headers this table derives.
+    ifs: [
+      {
+        condition: "(-f $document_root$markdown_variant)",
+        directives: [["rewrite", "^", "$markdown_variant", "last"]],
+      },
+    ],
   },
 ];
 
@@ -394,8 +404,14 @@ function pick(list: Compiled[], pathname: string): LocationRule | undefined {
   return list.find((c) => c.regex?.test(pathname))?.rule ?? best?.rule;
 }
 
-/** The location nginx would choose for a path (no query), nested ones included. */
-export function resolveLocation(pathname: string): LocationRule | undefined {
+/**
+ * The location nginx would choose for a path, nested ones included. The path
+ * must already be normalised (see normalizePath). For internal use and tests:
+ * the Worker takes outside requests through resolveRequest, never this.
+ */
+export function resolveNormalizedLocation(
+  pathname: string,
+): LocationRule | undefined {
   const rule = pick(compiled, pathname);
   if (rule?.nested) return pick(rule.nested.map(compile), pathname) ?? rule;
   return rule;
@@ -415,35 +431,65 @@ export function redirectFor(
       status: alias.status,
       location: alias.to.replace("$request_uri", `${pathname}${search}`),
     };
-  const rule = resolveLocation(pathname);
+  const rule = resolveNormalizedLocation(pathname);
   if (rule?.kind === "redirect" && rule.returns?.target) {
     return { status: rule.returns.status, location: rule.returns.target };
   }
   return undefined;
 }
 
+export type Resolved =
+  | { outcome: "bad-request" }
+  | { outcome: "rule"; rule: LocationRule; path: string };
+
 /**
- * An outside request for an `internal` location answers 404 in nginx (its
- * documentation: "External requests receive a 404"). The result is the rule
- * the Worker answers with: a 404 that keeps the location's own headers, which
- * headers.ts reduces to the `always` ones for that status.
+ * The one way an outside request reaches the table. Takes the raw path of the
+ * request line, without the query string (a `?` throws). Normalises it as
+ * nginx does, then picks the location. Where nginx answers 400 it returns
+ * `bad-request`. A request that lands in an `internal` location gets that
+ * location's rule turned into a 404 (nginx documents: "External requests
+ * receive a 404"); the rule keeps its own headers, which headers.ts reduces to
+ * the `always` ones for that status. `path` is the normalised path, for the
+ * file lookup.
  */
-export function resolveForClient(pathname: string): LocationRule | undefined {
-  const rule = resolveLocation(pathname);
-  if (!rule?.internal) return rule;
+export function resolveRequest(rawPath: string): Resolved {
+  const path = normalizePath(rawPath);
+  if (path === undefined) return { outcome: "bad-request" };
+  const rule = resolveNormalizedLocation(path)!;
+  if (!rule.internal) return { outcome: "rule", rule, path };
   const { internal: _internal, ...rest } = rule;
-  return { ...rest, kind: "status", returns: { status: 404 } };
+  return {
+    outcome: "rule",
+    rule: { ...rest, kind: "status", returns: { status: 404 } },
+    path,
+  };
 }
 
 /**
  * The path as nginx sees it for the location search (`$uri`): `%XX` decoded
  * (so `%2F` becomes a slash), `.` and `..` segments resolved, adjacent slashes
- * merged. Takes the path without the query, as written on the wire. Each byte
- * becomes one character, which is enough to match the ASCII locations.
- * Returns undefined where nginx answers 400: a bad escape, a NUL byte, or a
- * `..` above the root (taken from nginx's behaviour; not run against nginx).
+ * merged. Each byte becomes one character, which is enough to match the ASCII
+ * locations.
+ *
+ * Contract: `raw` is the path of the request line, without the query string.
+ * A `?` in it throws, because a caller that passes the query by mistake would
+ * match the wrong location; split the query off first. Returns undefined where
+ * nginx answers 400: a path that does not start with a slash (or is empty), a
+ * bad escape, a NUL byte, or a `..` above the root (taken from nginx's
+ * behaviour; not run against nginx). Not modelled: nginx answers 414 for a
+ * request line over its buffer size (8 KB by default), so a very long path
+ * (the 100 KB case) is served here and refused by nginx.
+ *
+ * For Part 3: the WHATWG `URL` class already resolves dot segments (and `%2e`)
+ * and turns a backslash into a slash, which nginx does not do (a backslash is
+ * an ordinary byte). `new URL(request.url).pathname` therefore hides cases
+ * this function is meant to see. Take the raw path from the request line, or
+ * compare it with the original URL string before trusting `pathname`.
  */
 export function normalizePath(raw: string): string | undefined {
+  if (raw.includes("?"))
+    throw new Error("normalizePath takes the path without the query string");
+  if (!raw.startsWith("/")) return undefined;
   let decoded = "";
   for (let i = 0; i < raw.length; i++) {
     const c = raw[i]!;

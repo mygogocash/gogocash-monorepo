@@ -10,8 +10,8 @@ import {
   PAGE_CSP,
   rateLimitZones,
   redirectFor,
-  resolveForClient,
-  resolveLocation,
+  resolveRequest,
+  resolveNormalizedLocation,
   serverSettings,
   staticFiles,
   type Facts,
@@ -60,6 +60,15 @@ function factsOf(n: Node): Facts & { match: string } {
   const limit = arg(n, "limit_req");
   if (limit) f.rateLimit = limit.join(" ");
   if (arg(n, "internal")) f.internal = true;
+  // An `if` inside a location is an implicit location of its own: what it
+  // holds applies when its condition does, and an add_header there replaces
+  // the location's headers. The table pins each block, condition and content.
+  const ifs = kids.filter((c) => c.tokens[0] === "if");
+  if (ifs.length)
+    f.ifs = ifs.map((c) => ({
+      condition: c.tokens.slice(1).join(" "),
+      directives: (c.children ?? []).map((d) => d.tokens),
+    }));
   f.headers = kids
     .filter((c) => c.tokens[0] === "add_header")
     .map((c): Header => [c.tokens[1]!, c.tokens[2]!, c.tokens[3] === "always"]);
@@ -103,10 +112,78 @@ const canon = (v: unknown): string =>
       : x,
   );
 
+// Every directive the table understands, by level. nginx directives that touch
+// a response (proxy_hide_header, proxy_pass_header, proxy_ignore_headers,
+// proxy_redirect, more_set_headers, ...) are not in the lists, so a template
+// that gains one fails here until the table models it. The same list serves
+// every location, nested ones included.
+const LOCATION_DIRECTIVES = new Set([
+  "default_type",
+  "types",
+  "charset",
+  "charset_types",
+  "expires",
+  "add_header",
+  "try_files",
+  "return",
+  "proxy_pass",
+  "proxy_set_header",
+  "proxy_ssl_server_name",
+  "proxy_ssl_name",
+  "client_max_body_size",
+  "limit_req",
+  "internal",
+  "location",
+  "gzip_types",
+  "gzip_vary",
+  "if",
+]);
+const SERVER_DIRECTIVES = new Set([
+  "listen",
+  "server_name",
+  "absolute_redirect",
+  "port_in_redirect",
+  "root",
+  "index",
+  "location",
+  "gzip",
+  "gzip_types",
+  "gzip_min_length",
+  "return",
+]);
+const TOP_DIRECTIVES = new Set(["limit_req_zone", "map", "server"]);
+
+function unknownDirectives(
+  scope: string,
+  nodes: Node[],
+  allowed: Set<string>,
+  out: string[],
+  locations = false,
+): void {
+  for (const n of nodes) {
+    const name = n.tokens[0]!;
+    if (!allowed.has(name)) {
+      out.push(`${scope} has a directive the table does not model: ${name}`);
+    } else if (name === "location" && n.children) {
+      const label = n.tokens.slice(1).join(" ");
+      unknownDirectives(
+        `location "${label}"`,
+        n.children,
+        LOCATION_DIRECTIVES,
+        out,
+        true,
+      );
+    } else if (!locations && name === "server" && n.children) {
+      unknownDirectives("a server block", n.children, SERVER_DIRECTIVES, out);
+    }
+  }
+}
+
 /** Everything the template has that the table lacks, or says differently. */
 function problems(templateText: string): string[] {
   const out: string[] = [];
   const nodes = parseConf(templateText);
+  unknownDirectives("the template", nodes, TOP_DIRECTIVES, out);
   const servers = nodes.filter((n) => n.tokens[0] === "server");
   const main = servers.find(
     (s) => !arg(s, "server_name")!.includes("beta.gogocash.co"),
@@ -257,7 +334,7 @@ test("missing exact files answer from their own rule, never the app page", () =>
     "/sw.js",
     "/.well-known/assetlinks.json",
   ]) {
-    const rule = resolveLocation(path);
+    const rule = resolveNormalizedLocation(path);
     assert.equal(rule?.kind, "exact-file", path);
     assert.equal(rule?.tryFiles, "$uri =404", path);
     assert.ok(
@@ -267,45 +344,48 @@ test("missing exact files answer from their own rule, never the app page", () =>
       path,
     );
   }
-  assert.equal(resolveLocation("/ads.txt/")?.kind, "page");
-  assert.equal(resolveLocation("/home")?.kind, "page");
+  assert.equal(resolveNormalizedLocation("/ads.txt/")?.kind, "page");
+  assert.equal(resolveNormalizedLocation("/home")?.kind, "page");
 });
 
 test("exact files carry the type and cache header of the template", () => {
   assert.equal(
-    resolveLocation("/site.webmanifest")?.defaultType,
+    resolveNormalizedLocation("/site.webmanifest")?.defaultType,
     "application/manifest+json",
   );
-  assert.deepEqual(resolveLocation("/sitemap.md")?.types, []);
-  assert.equal(resolveLocation("/sitemap.md")?.defaultType, "text/markdown");
-  assert.equal(resolveLocation("/favicon.ico")?.expires, "7d");
+  assert.deepEqual(resolveNormalizedLocation("/sitemap.md")?.types, []);
+  assert.equal(
+    resolveNormalizedLocation("/sitemap.md")?.defaultType,
+    "text/markdown",
+  );
+  assert.equal(resolveNormalizedLocation("/favicon.ico")?.expires, "7d");
   assert.deepEqual(
-    resolveLocation("/favicon.ico")?.headers.find(
+    resolveNormalizedLocation("/favicon.ico")?.headers.find(
       ([n]) => n === "Cache-Control",
     ),
     ["Cache-Control", "public", false],
   );
   assert.equal(
-    resolveLocation("/.well-known/api-catalog")?.defaultType,
+    resolveNormalizedLocation("/.well-known/api-catalog")?.defaultType,
     "application/linkset+json",
   );
 });
 
 test("well-known paths: the longest prefix wins, and nested markdown gets its type", () => {
   assert.equal(
-    resolveLocation("/.well-known/other")?.match,
+    resolveNormalizedLocation("/.well-known/other")?.match,
     "^~ /.well-known/",
   );
   assert.equal(
-    resolveLocation("/.well-known/agent-skills/index.json")?.match,
+    resolveNormalizedLocation("/.well-known/agent-skills/index.json")?.match,
     "^~ /.well-known/agent-skills/",
   );
   assert.equal(
-    resolveLocation("/.well-known/agent-skills/a/SKILL.md")?.match,
+    resolveNormalizedLocation("/.well-known/agent-skills/a/SKILL.md")?.match,
     "~ \\.md$",
   );
   assert.equal(
-    resolveLocation("/.well-known/x.map")?.match,
+    resolveNormalizedLocation("/.well-known/x.map")?.match,
     "^~ /.well-known/",
   );
 });
@@ -317,60 +397,66 @@ test("source maps answer 404 and win over the plain /_expo/ and /assets/ prefixe
     "/assets/x.MAP",
     "/shop/1.map",
   ]) {
-    const rule = resolveLocation(path);
+    const rule = resolveNormalizedLocation(path);
     assert.equal(rule?.kind, "status", path);
     assert.deepEqual(rule?.returns, { status: 404 }, path);
   }
-  assert.equal(resolveLocation("/ingest/static/x.js.map")?.kind, "proxy");
-  assert.equal(resolveLocation("/q/x.map")?.kind, "proxy");
+  assert.equal(
+    resolveNormalizedLocation("/ingest/static/x.js.map")?.kind,
+    "proxy",
+  );
+  assert.equal(resolveNormalizedLocation("/q/x.map")?.kind, "proxy");
 });
 
 test("cache classes: hashed bundles and fonts beat their prefix, other files use it", () => {
   assert.equal(
-    resolveLocation("/_expo/static/js/web/entry-1.js")?.match,
+    resolveNormalizedLocation("/_expo/static/js/web/entry-1.js")?.match,
     "~ ^/_expo/static/js/.+\\.js$",
   );
-  assert.equal(resolveLocation("/_expo/static/css/a.css")?.match, "/_expo/");
   assert.equal(
-    resolveLocation("/assets/fonts/A.ttf")?.match,
+    resolveNormalizedLocation("/_expo/static/css/a.css")?.match,
+    "/_expo/",
+  );
+  assert.equal(
+    resolveNormalizedLocation("/assets/fonts/A.ttf")?.match,
     "~ ^/assets/.+\\.ttf$",
   );
-  assert.equal(resolveLocation("/assets/a.png")?.match, "/assets/");
-  assert.equal(resolveLocation("/_md/index.md")?.kind, "internal");
+  assert.equal(resolveNormalizedLocation("/assets/a.png")?.match, "/assets/");
+  assert.equal(resolveNormalizedLocation("/_md/index.md")?.kind, "internal");
 });
 
 test("proxy rules keep what the template sets", () => {
   assert.equal(
-    resolveLocation("/ingest/static/a.js")?.proxy?.upstream,
+    resolveNormalizedLocation("/ingest/static/a.js")?.proxy?.upstream,
     "https://us-assets.i.posthog.com/static/",
   );
   assert.equal(
-    resolveLocation("/ingest/e/")?.proxy?.upstream,
+    resolveNormalizedLocation("/ingest/e/")?.proxy?.upstream,
     "https://us.i.posthog.com/",
   );
-  assert.deepEqual(resolveLocation("/ingest/e/")?.proxy?.clears, [
+  assert.deepEqual(resolveNormalizedLocation("/ingest/e/")?.proxy?.clears, [
     "Cookie",
     "Referer",
   ]);
-  assert.equal(resolveLocation("/ingest/e/")?.proxy?.maxBody, "1m");
+  assert.equal(resolveNormalizedLocation("/ingest/e/")?.proxy?.maxBody, "1m");
   assert.equal(
-    resolveLocation("/ingest/e/")?.rateLimit,
+    resolveNormalizedLocation("/ingest/e/")?.rateLimit,
     "zone=posthog_ingest burst=40 nodelay",
   );
   assert.equal(
-    resolveLocation("/q/abc")?.proxy?.upstream,
+    resolveNormalizedLocation("/q/abc")?.proxy?.upstream,
     "https://${SHARE_API_HOST}/share/q/",
   );
-  assert.deepEqual(resolveLocation("/q/abc")?.proxy?.clears, [
+  assert.deepEqual(resolveNormalizedLocation("/q/abc")?.proxy?.clears, [
     "Cookie",
     "CF-Connecting-IP",
   ]);
   assert.equal(
-    resolveLocation("/__/auth/handler")?.proxy?.upstream,
+    resolveNormalizedLocation("/__/auth/handler")?.proxy?.upstream,
     "https://${FIREBASE_HELPER_HOST}",
   );
   assert.equal(
-    resolveLocation("/share/og/a.png")?.proxy?.upstream,
+    resolveNormalizedLocation("/share/og/a.png")?.proxy?.upstream,
     "https://${SHARE_API_HOST}/share/og/",
   );
 });
@@ -452,14 +538,17 @@ test("parity: a server-level or http-level add_header or expires is caught (lows
     'server {\n    add_header X-Frame-Options "DENY" always;',
   );
   assert.deepEqual(problems(server), [
+    "a server block has a directive the table does not model: add_header",
     "server-level add_header is inherited by the locations",
   ]);
   const expires = source.replace(/^server \{/m, "server {\n    expires 1h;");
   assert.deepEqual(problems(expires), [
+    "a server block has a directive the table does not model: expires",
     "server-level expires is inherited by the locations",
   ]);
   const http = `add_header X-Top "1";\n${source}`;
   assert.deepEqual(problems(http), [
+    "the template has a directive the table does not model: add_header",
     "http-level add_header is inherited by the locations",
   ]);
 });
@@ -534,16 +623,133 @@ test("the host match ignores a port and a trailing dot (lows 8)", () => {
   assert.equal(redirectFor("app.gogocash.co.", "/x", ""), undefined);
 });
 
-test("an outside request for the internal /_md/ path answers 404 (lows 4)", () => {
-  for (const path of ["/_md/index.md", "/_md/faqs.md", "/_md/"]) {
-    assert.equal(resolveLocation(path)?.kind, "internal", path);
-    const rule = resolveForClient(path);
-    assert.equal(rule?.kind, "status", path);
-    assert.deepEqual(rule?.returns, { status: 404 }, path);
-    assert.equal(rule?.internal, undefined, path);
+test("an outside request for the internal /_md/ path answers 404 through resolveRequest (lows 4)", () => {
+  for (const path of [
+    "/_md/index.md",
+    "/_md/faqs.md",
+    "/_md/",
+    "/%5Fmd/x.md",
+    "//_md/x",
+    "/a/../_md/x",
+    "/_md%2Fx",
+    "/%2F_md/x",
+  ]) {
+    const r = resolveRequest(path);
+    assert.equal(r.outcome, "rule", path);
+    if (r.outcome !== "rule") continue;
+    assert.equal(r.rule.kind, "status", path);
+    assert.equal(r.rule.match, "^~ /_md/", path);
+    assert.deepEqual(r.rule.returns, { status: 404 }, path);
+    assert.equal(r.rule.internal, undefined, path);
   }
-  assert.equal(resolveForClient("/home")?.kind, "page");
-  assert.equal(resolveForClient("/_mdx/a")?.kind, "page");
+  // Prefix matching is case-sensitive, so these are ordinary page paths.
+  for (const path of ["/_MD/x", "/_mdx/a", "/home"]) {
+    const r = resolveRequest(path);
+    assert.equal(r.outcome === "rule" && r.rule.kind, "page", path);
+  }
+});
+
+test("resolveRequest takes the raw path and refuses what nginx refuses", () => {
+  for (const raw of ["/a%zz", "/%2e%2e/x", "/a%00", "", "home", "a/b"])
+    assert.deepEqual(resolveRequest(raw), { outcome: "bad-request" }, raw);
+  const ok = resolveRequest("//ads%2Etxt");
+  assert.equal(ok.outcome, "rule");
+  if (ok.outcome === "rule") {
+    assert.equal(ok.path, "/ads.txt");
+    assert.equal(ok.rule.kind, "exact-file");
+  }
+  const map = resolveRequest("/ASSETS/a.MAP");
+  assert.equal(map.outcome === "rule" && map.rule.kind, "status");
+  // A query string is not part of the path: passing one is a caller error.
+  assert.throws(() => resolveRequest("/a?b=1"), /query/);
+  assert.throws(() => normalizePath("/a?b=1"), /query/);
+});
+
+test("parity: a directive the table does not model fails, in any location (1a)", () => {
+  const cases: Array<[string, string, string]> = [
+    [
+      "proxy_hide_header",
+      "location ^~ /q/ {",
+      "proxy_hide_header X-Powered-By;",
+    ],
+    ["proxy_pass_header", "location ^~ /s/ {", "proxy_pass_header Server;"],
+    [
+      "proxy_ignore_headers",
+      "location ^~ /i/ {",
+      "proxy_ignore_headers Set-Cookie;",
+    ],
+    ["proxy_redirect", "location ^~ /share/og/ {", "proxy_redirect off;"],
+    [
+      "proxy_hide_header",
+      "location ^~ /ingest/ {",
+      "proxy_hide_header Set-Cookie;",
+    ],
+    ["gzip_proxied", "location = /sw.js {", "gzip_proxied any;"],
+    ["more_set_headers", "location = /ads.txt {", 'more_set_headers "X: 1";'],
+    [
+      "limit_req_status",
+      "location ^~ /ingest/static/ {",
+      "limit_req_status 429;",
+    ],
+  ];
+  for (const [name, anchor, line] of cases) {
+    assert.ok(source.includes(anchor), anchor);
+    const edited = source.replace(anchor, `${anchor}\n        ${line}`);
+    const found = problems(edited);
+    assert.ok(
+      found.some((p) => p.endsWith(`does not model: ${name}`)),
+      `${name}: ${found.join(" | ")}`,
+    );
+  }
+  const nested = source.replace(
+    "location ~ \\.md$ {",
+    "location ~ \\.md$ {\n            proxy_hide_header X;",
+  );
+  assert.ok(problems(nested).some((p) => p.includes("proxy_hide_header")));
+  const server = source.replace(
+    "absolute_redirect off;",
+    "absolute_redirect off;\n    proxy_hide_header X;",
+  );
+  assert.ok(problems(server).some((p) => p.includes("a server block")));
+  const top = `proxy_hide_header X;\n${source}`;
+  assert.ok(problems(top).some((p) => p.includes("the template has")));
+});
+
+test("parity: the if block of the page location is pinned, condition and content (1b, 1c)", () => {
+  assert.deepEqual(resolveNormalizedLocation("/home")?.ifs, [
+    {
+      condition: "(-f $document_root$markdown_variant)",
+      directives: [["rewrite", "^", "$markdown_variant", "last"]],
+    },
+  ]);
+  for (const line of [
+    'add_header X-If "1" always;',
+    "expires 1h;",
+    "return 404;",
+    "proxy_hide_header X;",
+  ]) {
+    const edited = source.replace(
+      "rewrite ^ $markdown_variant last;",
+      `rewrite ^ $markdown_variant last;\n            ${line}`,
+    );
+    assert.deepEqual(
+      problems(edited),
+      ['location "/" differs from the template'],
+      line,
+    );
+  }
+  const cond = source.replace(
+    "if (-f $document_root$markdown_variant)",
+    "if (-d $document_root$markdown_variant)",
+  );
+  assert.deepEqual(problems(cond), ['location "/" differs from the template']);
+  const second = source.replace(
+    "        try_files $uri $uri/ $uri.html /index.html;",
+    '        if ($request_method = POST) { add_header X-P "1"; }\n        try_files $uri $uri/ $uri.html /index.html;',
+  );
+  assert.deepEqual(problems(second), [
+    'location "/" differs from the template',
+  ]);
 });
 
 test("normalizePath does what nginx does before it picks a location (lows 5)", () => {
@@ -569,19 +775,26 @@ test("normalizePath does what nginx does before it picks a location (lows 5)", (
   ];
   for (const [raw, want] of same) assert.equal(normalizePath(raw), want, raw);
   // nginx answers 400 for these. Not run against nginx here (see the report).
-  for (const raw of ["/..", "/../x", "/%2e%2e/x", "/a%00b", "/a%zz", "/a%4"])
+  for (const raw of [
+    "/..",
+    "/../x",
+    "/%2e%2e/x",
+    "/a%00b",
+    "/a%zz",
+    "/a%4",
+    "",
+    "home",
+    "a/b",
+    "%2Fhome",
+  ])
     assert.equal(normalizePath(raw), undefined, raw);
   // A decoded path reaches the right location, never the app page.
   assert.equal(
-    resolveLocation(normalizePath("//ads%2Etxt")!)?.kind,
+    resolveNormalizedLocation(normalizePath("//ads%2Etxt")!)?.kind,
     "exact-file",
   );
   assert.equal(
-    resolveForClient(normalizePath("/%5Fmd/index.md")!)?.kind,
-    "status",
-  );
-  assert.equal(
-    resolveLocation(normalizePath("/ASSETS/a.MAP")!)?.kind,
+    resolveNormalizedLocation(normalizePath("/ASSETS/a.MAP")!)?.kind,
     "status",
   );
 });
