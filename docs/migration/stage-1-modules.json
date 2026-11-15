@@ -1,0 +1,4094 @@
+{
+  "definitions": {
+    "module folder": "The folder of the file that holds the call, under `apps/api/src`, as in \"By module\" of `call-sites.md` (`admin/brand-grouping` is its own folder, not part of `admin`).",
+    "model": "The type the file shows for the receiver where there is one (`Model<Offer>` or `@InjectModel(Offer.name)` is `Offer`), otherwise the receiver final name (`conversionModel`). Two names can be one model: a model held as `offerModel` in a file with no type, and as `Model<Offer>` in another, are two rows here.",
+    "calls passing a session": "As in `call-sites.md`: a model call that names a session in its arguments or query chain.",
+    "files": "Files of the folder with at least one model call.",
+    "moved calls": "Calls in a file named `*.mongo.adapter.ts`: an adapter behind a port, so already moved. An adapter file is recognised by its name only. Every other call is remaining work, including a direct call left in a folder that is on the lint list.",
+    "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
+  },
+  "counts": {
+    "model calls": 2695,
+    "model calls that pass a session": 465,
+    "module folders": 100,
+    "distinct models": 211,
+    "files with a model call": 294
+  },
+  "modules": [
+    {
+      "module": "withdraw",
+      "calls": 199,
+      "passingSession": 66,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 199,
+      "lockedPassingSession": 66,
+      "lockedRemainingCalls": 199,
+      "lockedRemainingPassingSession": 66,
+      "distinctModels": 20,
+      "files": 13,
+      "models": [
+        {
+          "model": "Withdraw",
+          "calls": 68,
+          "passingSession": 34
+        },
+        {
+          "model": "User",
+          "calls": 32,
+          "passingSession": 8
+        },
+        {
+          "model": "Conversion",
+          "calls": 13,
+          "passingSession": 3
+        },
+        {
+          "model": "WithdrawMethod",
+          "calls": 13,
+          "passingSession": 4
+        },
+        {
+          "model": "FeeRate",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestProvisionalScoreLease",
+          "calls": 10,
+          "passingSession": 1
+        },
+        {
+          "model": "conversionModel",
+          "calls": 10,
+          "passingSession": 4
+        },
+        {
+          "model": "UserContactOtp",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "WithdrawFeeCoupon",
+          "calls": 5,
+          "passingSession": 3
+        },
+        {
+          "model": "feeRateModel",
+          "calls": 5,
+          "passingSession": 2
+        },
+        {
+          "model": "Quest",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "WithdrawFeeCouponRedemption",
+          "calls": 4,
+          "passingSession": 2
+        },
+        {
+          "model": "GoGoPassBenefitRedemption",
+          "calls": 3,
+          "passingSession": 2
+        },
+        {
+          "model": "RewardList",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "WalletAdjustment",
+          "calls": 3,
+          "passingSession": 1
+        },
+        {
+          "model": "offerModel",
+          "calls": 3,
+          "passingSession": 1
+        },
+        {
+          "model": "walletAdjustmentModel",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "Membership",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserIdentity",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "point",
+      "calls": 186,
+      "passingSession": 12,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 186,
+      "lockedPassingSession": 12,
+      "lockedRemainingCalls": 186,
+      "lockedRemainingPassingSession": 12,
+      "distinctModels": 16,
+      "files": 15,
+      "models": [
+        {
+          "model": "Quest",
+          "calls": 48,
+          "passingSession": 4
+        },
+        {
+          "model": "Conversion",
+          "calls": 27,
+          "passingSession": 0
+        },
+        {
+          "model": "Point",
+          "calls": 18,
+          "passingSession": 2
+        },
+        {
+          "model": "QuestMediaWriteCommand",
+          "calls": 18,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestMediaCleanup",
+          "calls": 14,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 14,
+          "passingSession": 1
+        },
+        {
+          "model": "ReferralProgramme",
+          "calls": 11,
+          "passingSession": 2
+        },
+        {
+          "model": "Offer",
+          "calls": 9,
+          "passingSession": 2
+        },
+        {
+          "model": "ReferralPayout",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "SocialReward",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "walletAdjustmentModel",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestTaskActivity",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Deeplink",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "MembershipTier",
+          "calls": 1,
+          "passingSession": 1
+        },
+        {
+          "model": "referralPayoutModel",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin",
+      "calls": 149,
+      "passingSession": 31,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 23,
+      "files": 5,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 33,
+          "passingSession": 4
+        },
+        {
+          "model": "UserAdmin",
+          "calls": 13,
+          "passingSession": 6
+        },
+        {
+          "model": "User",
+          "calls": 12,
+          "passingSession": 4
+        },
+        {
+          "model": "Withdraw",
+          "calls": 12,
+          "passingSession": 5
+        },
+        {
+          "model": "Conversion",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "AdminToken",
+          "calls": 8,
+          "passingSession": 1
+        },
+        {
+          "model": "Banner",
+          "calls": 8,
+          "passingSession": 0
+        },
+        {
+          "model": "Category",
+          "calls": 7,
+          "passingSession": 2
+        },
+        {
+          "model": "FeeRate",
+          "calls": 7,
+          "passingSession": 2
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "specificPageBannerModel",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "AdminInviteState",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "BrandTermsVersion",
+          "calls": 4,
+          "passingSession": 2
+        },
+        {
+          "model": "LandingRailConfig",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "TopBrandConfig",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "Brand",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "WithdrawMethod",
+          "calls": 2,
+          "passingSession": 2
+        },
+        {
+          "model": "Deeplink",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "GoGoPassBenefitRedemption",
+          "calls": 1,
+          "passingSession": 1
+        },
+        {
+          "model": "InvolveShop",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "WithdrawFeeCoupon",
+          "calls": 1,
+          "passingSession": 1
+        },
+        {
+          "model": "WithdrawFeeCouponRedemption",
+          "calls": 1,
+          "passingSession": 1
+        },
+        {
+          "model": "allBrandBannerModel",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "policy",
+      "calls": 128,
+      "passingSession": 95,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 10,
+      "files": 7,
+      "models": [
+        {
+          "model": "Category",
+          "calls": 34,
+          "passingSession": 24
+        },
+        {
+          "model": "PolicyCategorySource",
+          "calls": 25,
+          "passingSession": 21
+        },
+        {
+          "model": "PolicyLifecycleCommand",
+          "calls": 21,
+          "passingSession": 17
+        },
+        {
+          "model": "PolicyMediaWriteCommand",
+          "calls": 13,
+          "passingSession": 9
+        },
+        {
+          "model": "PolicyMediaCleanup",
+          "calls": 11,
+          "passingSession": 9
+        },
+        {
+          "model": "Policy",
+          "calls": 10,
+          "passingSession": 5
+        },
+        {
+          "model": "PolicyMediaAssetRegistry",
+          "calls": 7,
+          "passingSession": 7
+        },
+        {
+          "model": "Offer",
+          "calls": 3,
+          "passingSession": 1
+        },
+        {
+          "model": "PolicyIntegrityState",
+          "calls": 3,
+          "passingSession": 1
+        },
+        {
+          "model": "Brand",
+          "calls": 1,
+          "passingSession": 1
+        }
+      ]
+    },
+    {
+      "module": "involve",
+      "calls": 126,
+      "passingSession": 3,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 14,
+      "files": 12,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 44,
+          "passingSession": 1
+        },
+        {
+          "model": "Conversion",
+          "calls": 18,
+          "passingSession": 2
+        },
+        {
+          "model": "Deeplink",
+          "calls": 16,
+          "passingSession": 0
+        },
+        {
+          "model": "InvolveTrackingLivenessRun",
+          "calls": 14,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 10,
+          "passingSession": 0
+        },
+        {
+          "model": "UnmappedRejectionNote",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "conversionModel",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "AffiliateMintReservation",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "RejectionReasonNoteMap",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "GototrackActivationEvent",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "InvolveShop",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "WalletAdjustment",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "offerModel",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "user",
+      "calls": 123,
+      "passingSession": 7,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 33,
+      "lockedPassingSession": 2,
+      "lockedRemainingCalls": 33,
+      "lockedRemainingPassingSession": 2,
+      "distinctModels": 25,
+      "files": 20,
+      "models": [
+        {
+          "model": "User",
+          "calls": 62,
+          "passingSession": 7
+        },
+        {
+          "model": "visitModel",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "userModel",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "ReferralClaim",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "UserIdentity",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "claimModel",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "GoGoPassEnrollmentPermit",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "MyCashbackClaimOtp",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "funnelModel",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationDelivery",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "ReferralVisit",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "DataExportClaim",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "GoGoPassBillingEvent",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Membership",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationPreference",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "PushDevice",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "PushOutbox",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestOutbox",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestTaskActivity",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "ReferralLinkOpen",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "ReferralProgramme",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "WithdrawMethod",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "entryModel",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "questOutboxModel",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "quest-task-engine",
+      "calls": 107,
+      "passingSession": 66,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 4,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 4,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 18,
+      "files": 9,
+      "models": [
+        {
+          "model": "User",
+          "calls": 19,
+          "passingSession": 13
+        },
+        {
+          "model": "Conversion",
+          "calls": 14,
+          "passingSession": 5
+        },
+        {
+          "model": "QuestTaskProgress",
+          "calls": 12,
+          "passingSession": 9
+        },
+        {
+          "model": "QuestOutbox",
+          "calls": 10,
+          "passingSession": 4
+        },
+        {
+          "model": "Quest",
+          "calls": 9,
+          "passingSession": 6
+        },
+        {
+          "model": "QuestEventIngestion",
+          "calls": 8,
+          "passingSession": 4
+        },
+        {
+          "model": "Point",
+          "calls": 6,
+          "passingSession": 6
+        },
+        {
+          "model": "QuestConversionQuarantine",
+          "calls": 6,
+          "passingSession": 3
+        },
+        {
+          "model": "ReferralProgramme",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestAccountTransition",
+          "calls": 3,
+          "passingSession": 2
+        },
+        {
+          "model": "QuestConversionState",
+          "calls": 3,
+          "passingSession": 3
+        },
+        {
+          "model": "QuestConversionTransition",
+          "calls": 3,
+          "passingSession": 2
+        },
+        {
+          "model": "Membership",
+          "calls": 2,
+          "passingSession": 2
+        },
+        {
+          "model": "QuestContribution",
+          "calls": 2,
+          "passingSession": 2
+        },
+        {
+          "model": "QuestSourceConfigFence",
+          "calls": 2,
+          "passingSession": 2
+        },
+        {
+          "model": "TermsAcceptance",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "ReferralClaim",
+          "calls": 1,
+          "passingSession": 1
+        },
+        {
+          "model": "TermsDecision",
+          "calls": 1,
+          "passingSession": 1
+        }
+      ]
+    },
+    {
+      "module": "offer",
+      "calls": 106,
+      "passingSession": 12,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 25,
+      "files": 6,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 35,
+          "passingSession": 4
+        },
+        {
+          "model": "Coupon",
+          "calls": 16,
+          "passingSession": 5
+        },
+        {
+          "model": "CouponActivity",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "FavoriteOffer",
+          "calls": 6,
+          "passingSession": 1
+        },
+        {
+          "model": "Brand",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "MissionOrder",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "Category",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "SearchBoostRule",
+          "calls": 3,
+          "passingSession": 1
+        },
+        {
+          "model": "offerModel",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "topBrandConfigModel",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "Deeplink",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "FeaturedSearchTerm",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "LandingRailConfig",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "TopBrandConfig",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "User",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Banner",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "InvolveCampaign",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Quest",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "SearchBlacklist",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "T",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "TrackingTap",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "allBrandBannerModel",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "brandModel",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "specificPageBannerModel",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "support-inbox",
+      "calls": 106,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 9,
+      "files": 6,
+      "models": [
+        {
+          "model": "SupportThread",
+          "calls": 45,
+          "passingSession": 0
+        },
+        {
+          "model": "SupportMessage",
+          "calls": 32,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 10,
+          "passingSession": 0
+        },
+        {
+          "model": "SupportSavedReply",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "SupportMemberNote",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "unknown",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "MissionOrder",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "brand",
+      "calls": 100,
+      "passingSession": 22,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 91,
+      "lockedPassingSession": 20,
+      "lockedRemainingCalls": 91,
+      "lockedRemainingPassingSession": 20,
+      "distinctModels": 11,
+      "files": 4,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 41,
+          "passingSession": 7
+        },
+        {
+          "model": "Brand",
+          "calls": 38,
+          "passingSession": 9
+        },
+        {
+          "model": "BrandRoute",
+          "calls": 6,
+          "passingSession": 3
+        },
+        {
+          "model": "AffiliateProductImport",
+          "calls": 5,
+          "passingSession": 2
+        },
+        {
+          "model": "BrandGrouping",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "brandModel",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "BrandTermsVersion",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "CatalogProduct",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Category",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "offerModel",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "quest-provisional-score",
+      "calls": 65,
+      "passingSession": 23,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 10,
+      "files": 7,
+      "models": [
+        {
+          "model": "QuestProvisionalScoreJob",
+          "calls": 11,
+          "passingSession": 2
+        },
+        {
+          "model": "QuestProvisionalScoreLease",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "Quest",
+          "calls": 10,
+          "passingSession": 5
+        },
+        {
+          "model": "QuestConversionScoreState",
+          "calls": 10,
+          "passingSession": 5
+        },
+        {
+          "model": "Conversion",
+          "calls": 6,
+          "passingSession": 1
+        },
+        {
+          "model": "Point",
+          "calls": 6,
+          "passingSession": 3
+        },
+        {
+          "model": "QuestUserScoreProjection",
+          "calls": 5,
+          "passingSession": 2
+        },
+        {
+          "model": "QuestConversionScoreEvent",
+          "calls": 4,
+          "passingSession": 4
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 1
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/brand-grouping",
+      "calls": 64,
+      "passingSession": 12,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 3,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 23,
+          "passingSession": 4
+        },
+        {
+          "model": "Brand",
+          "calls": 17,
+          "passingSession": 1
+        },
+        {
+          "model": "BrandGrouping",
+          "calls": 9,
+          "passingSession": 1
+        },
+        {
+          "model": "BrandJoin",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "BrandRoute",
+          "calls": 4,
+          "passingSession": 3
+        },
+        {
+          "model": "offerModel",
+          "calls": 4,
+          "passingSession": 3
+        }
+      ]
+    },
+    {
+      "module": "catalog",
+      "calls": 60,
+      "passingSession": 2,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 60,
+      "lockedPassingSession": 2,
+      "lockedRemainingCalls": 60,
+      "lockedRemainingPassingSession": 2,
+      "distinctModels": 9,
+      "files": 2,
+      "models": [
+        {
+          "model": "CatalogProduct",
+          "calls": 18,
+          "passingSession": 1
+        },
+        {
+          "model": "CommerceOrder",
+          "calls": 11,
+          "passingSession": 1
+        },
+        {
+          "model": "Brand",
+          "calls": 8,
+          "passingSession": 0
+        },
+        {
+          "model": "PaymentAttempt",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "Cart",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "CatalogBanner",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "InventoryReservation",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "notification-campaign",
+      "calls": 52,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 10,
+      "files": 6,
+      "models": [
+        {
+          "model": "NotificationCampaignDoc",
+          "calls": 19,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignOutbox",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignInboxItem",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignInboxCursor",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationDelivery",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignRecipient",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationPreference",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationSkipCount",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserAdmin",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/referrals",
+      "calls": 51,
+      "passingSession": 12,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 51,
+      "lockedPassingSession": 12,
+      "lockedRemainingCalls": 51,
+      "lockedRemainingPassingSession": 12,
+      "distinctModels": 11,
+      "files": 2,
+      "models": [
+        {
+          "model": "User",
+          "calls": 23,
+          "passingSession": 3
+        },
+        {
+          "model": "ReferralPayout",
+          "calls": 10,
+          "passingSession": 1
+        },
+        {
+          "model": "ReferralAttributionRepair",
+          "calls": 5,
+          "passingSession": 5
+        },
+        {
+          "model": "ReferralVisit",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestOutbox",
+          "calls": 2,
+          "passingSession": 2
+        },
+        {
+          "model": "ReferralClaim",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestTaskProgress",
+          "calls": 1,
+          "passingSession": 1
+        },
+        {
+          "model": "ReferralFunnelDay",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "ReferralLinkOpen",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "customer-billing",
+      "calls": 47,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 7,
+      "files": 6,
+      "models": [
+        {
+          "model": "GoGoPassEnrollmentPermit",
+          "calls": 14,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "Membership",
+          "calls": 8,
+          "passingSession": 0
+        },
+        {
+          "model": "RevenueCatWebhookInbox",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "GoGoPassBillingEvent",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "MembershipTier",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "Quest",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "notification",
+      "calls": 46,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 7,
+      "files": 9,
+      "models": [
+        {
+          "model": "NotificationDelivery",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "PushDevice",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "ExpoPushReceipt",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "PushOutbox",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationPreference",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationSkipCount",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "spend",
+      "calls": 45,
+      "passingSession": 1,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 3,
+      "models": [
+        {
+          "model": "SpendTx",
+          "calls": 12,
+          "passingSession": 0
+        },
+        {
+          "model": "SpendImportJob",
+          "calls": 10,
+          "passingSession": 0
+        },
+        {
+          "model": "SpendCategory",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "SpendBankConnection",
+          "calls": 8,
+          "passingSession": 1
+        },
+        {
+          "model": "SpendWallet",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "ops-alert",
+      "calls": 42,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 4,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 4,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 11,
+      "files": 21,
+      "models": [
+        {
+          "model": "Conversion",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerOrderNotice",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "ShopOrdersWatchRun",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "OpsAlertDelivery",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "SchedulerHeartbeat",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "ScheduledFlowHealth",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "UntaggedOrderAlertSettings",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserAdmin",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/rewards",
+      "calls": 41,
+      "passingSession": 22,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 41,
+      "lockedPassingSession": 22,
+      "lockedRemainingCalls": 41,
+      "lockedRemainingPassingSession": 22,
+      "distinctModels": 8,
+      "files": 7,
+      "models": [
+        {
+          "model": "ScheduledReward",
+          "calls": 13,
+          "passingSession": 8
+        },
+        {
+          "model": "WalletAdjustment",
+          "calls": 9,
+          "passingSession": 3
+        },
+        {
+          "model": "Conversion",
+          "calls": 5,
+          "passingSession": 3
+        },
+        {
+          "model": "User",
+          "calls": 5,
+          "passingSession": 3
+        },
+        {
+          "model": "RewardKeyRefusal",
+          "calls": 4,
+          "passingSession": 2
+        },
+        {
+          "model": "RewardKeyRelease",
+          "calls": 3,
+          "passingSession": 2
+        },
+        {
+          "model": "MissionOrder",
+          "calls": 1,
+          "passingSession": 1
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "sponsor",
+      "calls": 38,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 4,
+      "models": [
+        {
+          "model": "AttributionEvent",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "SponsorCampaign",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "SponsorInvoice",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "SponsoredMission",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "SponsorAccount",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "SponsorLink",
+          "calls": 4,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/missing-orders",
+      "calls": 32,
+      "passingSession": 2,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 8,
+      "files": 3,
+      "models": [
+        {
+          "model": "MissionOrder",
+          "calls": 18,
+          "passingSession": 2
+        },
+        {
+          "model": "Offer",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "TrackingTap",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Deeplink",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "GototrackActivationEvent",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/dashboard",
+      "calls": 31,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 10,
+      "files": 1,
+      "models": [
+        {
+          "model": "User",
+          "calls": 10,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "Deeplink",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "Point",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "FavoriteOffer",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Quest",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "pdpa",
+      "calls": 31,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 23,
+      "files": 3,
+      "models": [
+        {
+          "model": "PdpaConsent",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "DataExportRequest",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "DataExportClaim",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "AffiliateMintReservation",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "CommerceOrder",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Deeplink",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "FavoriteOffer",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "GoGoPassEnrollmentPermit",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "GototrackActivationEvent",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "GototrackUserSettings",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Membership",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "MissionOrder",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Point",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "SocialReward",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "SpendCategory",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "SpendTx",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "SpendWallet",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "TermsAcceptance",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "TermsDecision",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "WithdrawMethod",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/search",
+      "calls": 28,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 4,
+      "files": 1,
+      "models": [
+        {
+          "model": "SearchBoostRule",
+          "calls": 12,
+          "passingSession": 0
+        },
+        {
+          "model": "FeaturedSearchTerm",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "SearchBlacklist",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 4,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "partner",
+      "calls": 28,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 5,
+      "models": [
+        {
+          "model": "PartnerApp",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerCredential",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerEventReceipt",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestOutbox",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerCircuitBreakerEvent",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/credit-scores",
+      "calls": 27,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 1,
+      "models": [
+        {
+          "model": "User",
+          "calls": 14,
+          "passingSession": 0
+        },
+        {
+          "model": "CreditScoreAudit",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "CreditScoreConfig",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Membership",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/membership",
+      "calls": 25,
+      "passingSession": 8,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 3,
+      "models": [
+        {
+          "model": "Membership",
+          "calls": 10,
+          "passingSession": 2
+        },
+        {
+          "model": "MembershipTier",
+          "calls": 7,
+          "passingSession": 6
+        },
+        {
+          "model": "membershipModel",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "GoGoPassBillingEvent",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/wallets",
+      "calls": 24,
+      "passingSession": 14,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 24,
+      "lockedPassingSession": 14,
+      "lockedRemainingCalls": 24,
+      "lockedRemainingPassingSession": 14,
+      "distinctModels": 4,
+      "files": 2,
+      "models": [
+        {
+          "model": "User",
+          "calls": 11,
+          "passingSession": 4
+        },
+        {
+          "model": "Conversion",
+          "calls": 8,
+          "passingSession": 7
+        },
+        {
+          "model": "WalletAdjustment",
+          "calls": 4,
+          "passingSession": 3
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/brand-pages",
+      "calls": 23,
+      "passingSession": 1,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 4,
+      "files": 3,
+      "models": [
+        {
+          "model": "Brand",
+          "calls": 12,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 9,
+          "passingSession": 1
+        },
+        {
+          "model": "Coupon",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/money-operations",
+      "calls": 23,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 1,
+      "models": [
+        {
+          "model": "AdminMoneyOperation",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 8,
+          "passingSession": 0
+        },
+        {
+          "model": "AdminMoneyOperationPreview",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "MissionOrder",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "auth",
+      "calls": 23,
+      "passingSession": 1,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 4,
+      "models": [
+        {
+          "model": "EmailOtpVerification",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "SiweNonce",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "MobileAuthHandoff",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "ReauthProof",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "TelegramAuthReplay",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "legal-documents",
+      "calls": 23,
+      "passingSession": 10,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 1,
+      "models": [
+        {
+          "model": "LegalDocumentRevision",
+          "calls": 12,
+          "passingSession": 5
+        },
+        {
+          "model": "LegalDocument",
+          "calls": 5,
+          "passingSession": 2
+        },
+        {
+          "model": "User",
+          "calls": 3,
+          "passingSession": 1
+        },
+        {
+          "model": "TermsDecision",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "TermsAcceptance",
+          "calls": 1,
+          "passingSession": 1
+        }
+      ]
+    },
+    {
+      "module": "affiliate",
+      "calls": 21,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 2,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 2,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 4,
+      "files": 6,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 13,
+          "passingSession": 0
+        },
+        {
+          "model": "any",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "Brand",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerFeedBaseline",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/transactions",
+      "calls": 20,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 7,
+      "files": 2,
+      "models": [
+        {
+          "model": "Conversion",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion or Withdraw",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "activityModel",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "withdrawModel or conversionModel",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "ads",
+      "calls": 20,
+      "passingSession": 1,
+      "movedCalls": 11,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 3,
+      "models": [
+        {
+          "model": "RewardedAdPermit",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "Point",
+          "calls": 9,
+          "passingSession": 1
+        }
+      ]
+    },
+    {
+      "module": "admin/member-merge",
+      "calls": 19,
+      "passingSession": 8,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 9,
+      "files": 2,
+      "models": [
+        {
+          "model": "User",
+          "calls": 7,
+          "passingSession": 4
+        },
+        {
+          "model": "MemberMerge",
+          "calls": 3,
+          "passingSession": 2
+        },
+        {
+          "model": "Membership",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "Withdraw",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "Conversion",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "MembershipTier",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Point",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserAdmin",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "WithdrawMethod",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "gototrack",
+      "calls": 19,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 1,
+      "models": [
+        {
+          "model": "GototrackActivationEvent",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "GototrackUserSettings",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "GototrackDetectionEvent",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "GototrackMerchant",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "GototrackScreenshotJob",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "product-access",
+      "calls": 19,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 3,
+      "models": [
+        {
+          "model": "ProductAccessGrant",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "ProductAccess",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 6,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "tasks",
+      "calls": 18,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 3,
+      "models": [
+        {
+          "model": "conversionModel",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "Quest",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestConversionTransition",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "userModel",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/payout-details-expiry",
+      "calls": 16,
+      "passingSession": 3,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 16,
+      "lockedPassingSession": 3,
+      "lockedRemainingCalls": 16,
+      "lockedRemainingPassingSession": 3,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "Withdraw",
+          "calls": 15,
+          "passingSession": 3
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "analytics",
+      "calls": 16,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 4,
+      "models": [
+        {
+          "model": "PosthogPersonDeletion",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "AnalyticsOutbox",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/subscriptions",
+      "calls": 15,
+      "passingSession": 5,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 1,
+      "models": [
+        {
+          "model": "Subscription",
+          "calls": 8,
+          "passingSession": 0
+        },
+        {
+          "model": "SubscriptionPlan",
+          "calls": 6,
+          "passingSession": 5
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/shop-links",
+      "calls": 14,
+      "passingSession": 1,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 4,
+      "files": 2,
+      "models": [
+        {
+          "model": "ShopLink",
+          "calls": 8,
+          "passingSession": 1
+        },
+        {
+          "model": "Offer",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "InvolveShop",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/user-admin",
+      "calls": 14,
+      "passingSession": 1,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "UserAdmin",
+          "calls": 14,
+          "passingSession": 1
+        }
+      ]
+    },
+    {
+      "module": "flash-sale",
+      "calls": 14,
+      "passingSession": 6,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 2,
+      "models": [
+        {
+          "model": "FlashSaleCampaignRecord",
+          "calls": 7,
+          "passingSession": 5
+        },
+        {
+          "model": "Coupon",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "FlashSaleMarketLock",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "Offer",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Brand",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/roles",
+      "calls": 12,
+      "passingSession": 3,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "AdminRoleRecord",
+          "calls": 11,
+          "passingSession": 3
+        },
+        {
+          "model": "UserAdmin",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "tracking-tap",
+      "calls": 11,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 3,
+      "models": [
+        {
+          "model": "TrackingTap",
+          "calls": 10,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/activity",
+      "calls": 10,
+      "passingSession": 1,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "AdminActivityEvent",
+          "calls": 10,
+          "passingSession": 1
+        }
+      ]
+    },
+    {
+      "module": "admin/mycashback-claim",
+      "calls": 10,
+      "passingSession": 2,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 1,
+      "models": [
+        {
+          "model": "MyCashbackClaimOtp",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 3,
+          "passingSession": 2
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/universal-search",
+      "calls": 10,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 1,
+      "models": [
+        {
+          "model": "Conversion",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "TrackingTap",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "MissionOrder",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "WalletAdjustment",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "involve-xtra",
+      "calls": 10,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 2,
+      "models": [
+        {
+          "model": "InvolveShop",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "InvolveCampaign",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "T",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/member-activity",
+      "calls": 9,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 2,
+      "models": [
+        {
+          "model": "NotificationDelivery",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "any",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "saved",
+      "calls": 9,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 2,
+      "models": [
+        {
+          "model": "SavedItem",
+          "calls": 8,
+          "passingSession": 0
+        },
+        {
+          "model": "InvolveShop",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "accesstrade",
+      "calls": 8,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "Deeplink",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 4,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/notifications",
+      "calls": 8,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 1,
+      "models": [
+        {
+          "model": "AdminNotificationRead",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "MissionOrder",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "daily-checkin",
+      "calls": 8,
+      "passingSession": 5,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 2,
+      "models": [
+        {
+          "model": "DailyCheckin",
+          "calls": 5,
+          "passingSession": 3
+        },
+        {
+          "model": "Point",
+          "calls": 2,
+          "passingSession": 2
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/discover",
+      "calls": 7,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "DiscoverSection",
+          "calls": 7,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/withdraw-fee-coupons",
+      "calls": 7,
+      "passingSession": 2,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 1,
+      "models": [
+        {
+          "model": "WithdrawFeeCoupon",
+          "calls": 5,
+          "passingSession": 2
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "WithdrawFeeCouponRedemption",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "app-open-popup",
+      "calls": 7,
+      "passingSession": 0,
+      "movedCalls": 7,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "AppOpenPopupSet",
+          "calls": 7,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "common/scheduler-lock",
+      "calls": 7,
+      "passingSession": 1,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 2,
+      "models": [
+        {
+          "model": "SchedulerLock",
+          "calls": 7,
+          "passingSession": 1
+        }
+      ]
+    },
+    {
+      "module": "fx",
+      "calls": 7,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 3,
+      "models": [
+        {
+          "model": "FxSourceHealth",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "FxRateSnapshot",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "market-availability",
+      "calls": 7,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 2,
+      "models": [
+        {
+          "model": "MarketAvailabilityEntry",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "LegalDocument",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "play-integrity",
+      "calls": 7,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 3,
+      "models": [
+        {
+          "model": "PlayIntegrityChallenge",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "PlayIntegrityVerdict",
+          "calls": 3,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "withdraw/cronjob",
+      "calls": 7,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 7,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 7,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 2,
+      "models": [
+        {
+          "model": "Conversion",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerRereadHealthRecord",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "MissionOrder",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/gogopass",
+      "calls": 6,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 4,
+      "files": 1,
+      "models": [
+        {
+          "model": "Membership",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "GoGoPassBenefitRedemption",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Point",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/lookup",
+      "calls": 6,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 4,
+      "files": 1,
+      "models": [
+        {
+          "model": "Conversion",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "MissionOrder",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/session",
+      "calls": 6,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "AdminRefreshChain",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "UserAdmin",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "optimise",
+      "calls": 6,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "Deeplink",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "programme-rules",
+      "calls": 6,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "ProgrammeRulesRecord",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "countries",
+      "calls": 5,
+      "passingSession": 0,
+      "movedCalls": 4,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 2,
+      "models": [
+        {
+          "model": "CountryEntry",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "AdminRegion",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "email/resend-webhook",
+      "calls": 5,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 1,
+      "models": [
+        {
+          "model": "NotificationDelivery",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "ResendWebhookEvent",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "OpsAlertDelivery",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "impact",
+      "calls": 5,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "Deeplink",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "member-sign-in",
+      "calls": 5,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "MemberSignInEvent",
+          "calls": 5,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "problem-report",
+      "calls": 5,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "ProblemReportRecord",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "ProblemReportSettings",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/commission-management",
+      "calls": 4,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 4,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/tracking-links",
+      "calls": 4,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 1,
+      "models": [
+        {
+          "model": "Deeplink",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/brand-match",
+      "calls": 3,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Brand",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/find-campaign",
+      "calls": 3,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Brand",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/member-summary",
+      "calls": 3,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 1,
+      "models": [
+        {
+          "model": "Conversion",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/partner-lists",
+      "calls": 3,
+      "passingSession": 2,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "PartnerFeedBaseline",
+          "calls": 3,
+          "passingSession": 2
+        }
+      ]
+    },
+    {
+      "module": "admin/scope",
+      "calls": 3,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "AdminRegion",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "UserAdmin",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/tracking-test-orders",
+      "calls": 3,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "TrackingTestOrder",
+          "calls": 3,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "app-chrome",
+      "calls": 3,
+      "passingSession": 0,
+      "movedCalls": 3,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "AppChromeEntry",
+          "calls": 3,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "email",
+      "calls": 3,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "User",
+          "calls": 3,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/category-order",
+      "calls": 2,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "Category",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/withdrawal-detail",
+      "calls": 2,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "Withdraw",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "auth-provider-availability",
+      "calls": 2,
+      "passingSession": 1,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "AuthProviderAvailabilityEntry",
+          "calls": 2,
+          "passingSession": 1
+        }
+      ]
+    },
+    {
+      "module": "compare",
+      "calls": 2,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "FeeRate",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "floating-widget",
+      "calls": 2,
+      "passingSession": 1,
+      "movedCalls": 2,
+      "movedPassingSession": 1,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "FloatingWidgetSet",
+          "calls": 2,
+          "passingSession": 1
+        }
+      ]
+    },
+    {
+      "module": "golink",
+      "calls": 2,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "home-layout",
+      "calls": 2,
+      "passingSession": 0,
+      "movedCalls": 2,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "HomeLayoutEntry",
+          "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "shop-links",
+      "calls": 2,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "ShopLink",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/affiliate-catalog",
+      "calls": 1,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/member-lookup",
+      "calls": 1,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/rejection-reasons",
+      "calls": 1,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "UserAdmin",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "media",
+      "calls": 1,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "MediaOriginalArchive",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "partner/chain",
+      "calls": 1,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "PartnerChainClaim",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "share",
+      "calls": 1,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "Quest",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "telegram-bot",
+      "calls": 1,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    }
+  ]
+}
