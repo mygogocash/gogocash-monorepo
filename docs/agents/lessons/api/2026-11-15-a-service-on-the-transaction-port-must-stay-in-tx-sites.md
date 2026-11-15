@@ -1,0 +1,5 @@
+# A service on the transaction port must stay in tx-sites
+
+- Lesson: When a module moves a transaction onto `TransactionPort.run`, run `npm run audit:transaction-inventory -w gogocash-api` and check that the service's call is still a `wrapper-caller` row in `docs/migration/tx-sites.md` (now `via run`, unresolved, because the writes sit in the adapter). Only its own private wrapper (such as `inTransaction`) should leave. The scan matches a receiver typed as the port through the adapter's `extends TransactionPort`; under any other type it sees the call only when the callback takes a parameter named `session`, which a token callback (`tx`) does not.
+- Why: Before #6395 Part 4 the scan matched a receiver only by the adapter's own class name, so `FloatingWidgetService.replaceSet` dropped out of the inventory (93 callers became 92) while every check stayed green. tx-sites is the count the database move plans against, so a site that silently leaves it is a site the move forgets.
+- Source: #6395 Part 4 (`apps/api/src/audit/transaction-inventory.ts`, `baseClassNamesOf`)

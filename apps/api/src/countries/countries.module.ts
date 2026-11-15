@@ -9,6 +9,7 @@ import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AdminCountriesController } from './admin-countries.controller';
 import { AdminCountriesWithRegionsController } from './admin-countries-with-regions.controller';
 import { CountriesController } from './countries.controller';
+import { COUNTRIES_PORT_PROVIDER } from './countries.mongo.adapter';
 import { CountriesService } from './countries.service';
 import { CountryEntry, CountryEntrySchema } from './schemas/country.schema';
 
@@ -26,7 +27,12 @@ import { CountryEntry, CountryEntrySchema } from './schemas/country.schema';
     AdminCountriesWithRegionsController,
     CountriesController,
   ],
-  providers: [CountriesService, AuthAdminGuard, RolesGuard],
+  providers: [
+    CountriesService,
+    COUNTRIES_PORT_PROVIDER,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
   exports: [CountriesService],
 })
 export class CountriesModule {}

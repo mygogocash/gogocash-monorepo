@@ -9,6 +9,7 @@ import { RolesGuard } from '../admin/roles.guard';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AdminAppChromeController } from './admin-app-chrome.controller';
 import { AppChromeController } from './app-chrome.controller';
+import { APP_CHROME_PORT_PROVIDER } from './app-chrome.mongo.adapter';
 import { AppChromeService } from './app-chrome.service';
 import {
   AppChromeEntry,
@@ -34,7 +35,12 @@ import {
     CountriesModule,
   ],
   controllers: [AdminAppChromeController, AppChromeController],
-  providers: [AppChromeService, AuthAdminGuard, RolesGuard],
+  providers: [
+    AppChromeService,
+    APP_CHROME_PORT_PROVIDER,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
   exports: [AppChromeService],
 })
 export class AppChromeModule {}

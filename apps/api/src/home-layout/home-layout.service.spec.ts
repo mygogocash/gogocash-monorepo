@@ -14,6 +14,7 @@ import {
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
+import { HOME_LAYOUT_PORT_PROVIDER } from './home-layout.mongo.adapter';
 import { HomeLayoutService } from './home-layout.service';
 import { HomeLayoutEntry } from './schemas/home-layout.schema';
 
@@ -66,6 +67,7 @@ describe('HomeLayoutService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         HomeLayoutService,
+        HOME_LAYOUT_PORT_PROVIDER,
         {
           provide: getModelToken(HomeLayoutEntry.name),
           useValue: entryModel,

@@ -409,6 +409,34 @@ describe('transaction inventory', () => {
       );
       expect(scanCallers()).toEqual(['a/interface.ts withFence']);
     });
+
+    // #6395 Part 4: a service holds the port (`TransactionPort`), not the
+    // adapter that extends it, and its work takes an opaque token.
+    it('finds a public wrapper called on a receiver typed as the port its class extends', () => {
+      write(
+        'a/port.ts',
+        `export abstract class TransactionPort { abstract run(fn: unknown): Promise<unknown> }
+         export class MongoTransactionAdapter extends TransactionPort {
+           async run(fn) {
+             const session = await this.connection.startSession();
+             return session.withTransaction(() => fn(new Token(session)));
+           }
+         }`,
+      );
+      write(
+        'a/uses-port.ts',
+        `import { TransactionPort } from './port';
+         export class Uses {
+           constructor(private readonly transactions: TransactionPort) {}
+           go() { return this.transactions.run(async (tx) => this.rows.write(tx)); }
+         }
+         export class Unrelated {
+           constructor(private readonly runner: OtherRunner) {}
+           go() { return this.runner.run(async (tx) => tx); }
+         }`,
+      );
+      expect(scanCallers()).toEqual(['a/uses-port.ts run']);
+    });
   });
 
   it('carries no line number, so moved code does not make the list stale', () => {

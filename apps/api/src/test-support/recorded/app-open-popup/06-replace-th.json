@@ -120,7 +120,7 @@
         "action": "app_open_popups.replaced",
         "entity_type": "app_open_popups",
         "entity_id": "TH",
-        "summary": "popups  → [object Object],[object Object],[object Object]",
+        "summary": "popups (none) → 3 items (pop-ended, pop-songkran, pop-00000000-0000-4000-8000-000000000001)",
         "metadata": {
           "changes": [
             {

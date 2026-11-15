@@ -45,7 +45,10 @@ describe("email skip reasons (#5813)", () => {
 
 describe("email skip channels (#5813)", () => {
   it("are the channels a send goes out on, and never the Activity row", () => {
-    assert.deepEqual([...ADMIN_V2_EMAIL_SKIP_CHANNELS], ["email", "push", "line"]);
+    assert.deepEqual(
+      [...ADMIN_V2_EMAIL_SKIP_CHANNELS],
+      ["email", "push", "line"],
+    );
     for (const channel of ADMIN_V2_EMAIL_SKIP_CHANNELS) {
       assert.ok(
         (ADMIN_V2_EMAIL_COUNT_CHANNELS as readonly string[]).includes(channel),

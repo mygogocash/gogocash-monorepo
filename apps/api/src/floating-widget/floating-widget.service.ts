@@ -1,6 +1,4 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, Model } from 'mongoose';
 import {
   FLOATING_WIDGET_LABEL_MAX_LENGTH,
   FLOATING_WIDGET_MOTIONS,
@@ -26,6 +24,8 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { CountriesService } from 'src/countries/countries.service';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { R2ObjectStorageService } from 'src/media/r2-object-storage.service';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -51,7 +51,7 @@ import {
   toStoredFloatingWidget,
   type StoredFloatingWidgetRow,
 } from './floating-widget.mapping';
-import { FloatingWidgetSet } from './schemas/floating-widget-set.schema';
+import { FloatingWidgetPort } from './floating-widget.port';
 
 const TH = 'TH';
 
@@ -117,19 +117,17 @@ function mediaHostMessage(
  * popup, writes are market-scoped for country admins, except the TH set: it is
  * also what registered markets without a set of their own read, so writing it
  * takes the popup's HQ/region rule. Every set write and its admin activity
- * row commit in one transaction.
+ * row commit in one transaction (`TransactionPort`).
  */
 @Injectable()
 export class FloatingWidgetService {
   constructor(
-    @InjectModel(FloatingWidgetSet.name)
-    private readonly setModel: Model<FloatingWidgetSet>,
+    private readonly sets: FloatingWidgetPort,
     private readonly storedMedia: StoredMediaService,
     private readonly r2ObjectStorage: R2ObjectStorageService,
     private readonly countries: CountriesService,
     private readonly activity: AdminActivityService,
-    @InjectConnection()
-    private readonly connection: Connection,
+    private readonly transactions: TransactionPort,
   ) {}
 
   /**
@@ -157,7 +155,7 @@ export class FloatingWidgetService {
     access: AdminGeoAccess,
   ): Promise<FloatingWidgetSetResponse> {
     const code = await this.requireAdminMarket(market, access);
-    const doc = await this.findSet(code);
+    const doc = await this.sets.findSet(code);
     return { market: code, widgets: rowsOf(doc).map(toAdminFloatingWidget) };
   }
 
@@ -178,8 +176,8 @@ export class FloatingWidgetService {
 
     // One transaction: the set never changes without its forensic row, and
     // `previous_widget_ids` is the set this write actually replaced.
-    const doc = await this.inTransaction(async (session) => {
-      const previous = await this.findSet(code, session);
+    const doc = await this.transactions.run(async (tx) => {
+      const previous = await this.sets.findSet(code, tx);
       // Legacy clients replace the set without appearance. Preserve by stable
       // id inside the same transaction; explicit null remains a reset.
       const previousById = new Map(
@@ -191,20 +189,7 @@ export class FloatingWidgetService {
           ? { ...row, appearance: old.appearance }
           : row;
       });
-      const saved = await this.setModel
-        .findOneAndUpdate(
-          { key: code },
-          { $set: { key: code, market: code, widgets: merged } },
-          {
-            session,
-            upsert: true,
-            returnDocument: 'after',
-            runValidators: true,
-            setDefaultsOnInsert: true,
-          },
-        )
-        .lean()
-        .exec();
+      const saved = await this.sets.replaceWidgets(code, merged, tx);
 
       await this.activity.appendRequired(
         {
@@ -229,7 +214,10 @@ export class FloatingWidgetService {
             motions: stored.map((widget) => widget.motion),
           },
         },
-        session,
+        // AdminActivityService still takes a MongoDB session: the token
+        // carries it, so the row commits with the set, until that service
+        // moves behind the layer (#6402).
+        mongoSessionOf(tx),
       );
       return saved;
     });
@@ -370,11 +358,11 @@ export class FloatingWidgetService {
     const parsed = parsePublicCountryQuery(country, registered);
     if (parsed.kind === 'empty') return [];
     if (parsed.kind === 'market') {
-      const doc = await this.findSet(parsed.code);
+      const doc = await this.sets.findSet(parsed.code);
       if (doc) return rowsOf(doc);
       if (shouldAppendPublicCmsCountryQuery(parsed.code)) return [];
     }
-    return rowsOf(await this.findSet(TH));
+    return rowsOf(await this.sets.findSet(TH));
   }
 
   /**
@@ -386,27 +374,6 @@ export class FloatingWidgetService {
       return await this.countries.listIso2Codes();
     } catch {
       return SEEDED_COUNTRY_CODES;
-    }
-  }
-
-  private findSet(code: string, session?: ClientSession): Promise<unknown> {
-    const query = this.setModel.findOne({ key: code });
-    if (session) query.session(session);
-    return query.lean().exec();
-  }
-
-  private async inTransaction<T>(
-    work: (session: ClientSession) => Promise<T>,
-  ): Promise<T> {
-    const session = await this.connection.startSession();
-    try {
-      let result: T | undefined;
-      await session.withTransaction(async () => {
-        result = await work(session);
-      });
-      return result as T;
-    } finally {
-      await session.endSession();
     }
   }
 }

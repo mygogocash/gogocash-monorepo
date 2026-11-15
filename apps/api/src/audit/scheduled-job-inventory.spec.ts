@@ -99,7 +99,7 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
     what: 'Adopts a cached tracking link for a stuck mint reservation so the member can earn cashback again; no balance changes.',
     gate: 'CRON_ENABLED; STUCK_RESERVATION_AUTOCLEAR_ENABLED (only false stops it); SCHEDULER_LOCK_ENABLED=1 adds the write fence',
     tx: 'yes: the write fence check (with SCHEDULER_LOCK_ENABLED=1), the read, the update and the activity row run in one transaction',
-    stop: 'conditional update + lease: affiliate_mint_reservations {_id, status provider_started, lease expired, tracked_deeplink unset} moved to provider_succeeded; with SCHEDULER_LOCK_ENABLED=1 the first write of each transaction is the write fence, scheduler_locks {_id, owner_token, counter} as held when the run started, so a run that lost the lock commits nothing more',
+    stop: "conditional update + lease: affiliate_mint_reservations {_id, status provider_started, lease_expires_at past the grace, tracked_deeplink unset} moved to provider_succeeded; a rerun matches nothing. The lease only with SCHEDULER_LOCK_ENABLED=1: the write fence, a compare-and-set on scheduler_locks {_id, owner_token, counter, incarnation} as held when the run started, is the first write of each adoption transaction, so a run that lost the lock commits nothing more and stops; the admin's manual clear carries no fence",
   },
   'quest-task-engine/quest-outbox-consumer.service.ts#scheduledDrain': {
     what: 'Awards quest task points from outbox events.',
@@ -207,8 +207,10 @@ const PAYOUT_DETAILS_EXPIRY =
 
 /**
  * The jobs whose transactions open with the scheduler write fence (#6358 Part
- * 2): the run captures it once with `runWithWriteFence(captureSchedulerFence(),
- * ...)`, and each transaction's first write is the fence check.
+ * 2): the cron method captures it once with
+ * `runWithWriteFence(captureSchedulerFence(), ...)`, and each transaction's
+ * first write is the fence check. Any cron method that makes that call must be
+ * listed here.
  */
 const FENCED = [
   PAYOUT_DETAILS_EXPIRY,
@@ -281,6 +283,113 @@ function scheduledMethods(source: string): string[] {
     ({ index }) => READ.exec(code.slice(index))?.[1] ?? UNREADABLE,
   );
 }
+
+/**
+ * The source as code only: every comment, and the text of every string and
+ * template literal, blanked to spaces with newlines kept, so offsets hold and
+ * a pattern or a brace count never reads prose. Code inside a template's `${}`
+ * stays code. Regular expression literals are not recognised: one holding a
+ * quote, a backtick or `//` can blank code after it.
+ */
+function codeOnly(source: string): string {
+  const out = source.split('');
+  let i = 0;
+  let depth = 0;
+  // The brace depth outside each open template `${`, innermost last.
+  const holes: number[] = [];
+  const blankTo = (end: number) => {
+    for (; i < Math.min(end, source.length); i += 1) {
+      if (out[i] !== '\n') out[i] = ' ';
+    }
+  };
+  // Inside a template literal: blanks its text up to the closing backtick, or
+  // up to a `${`, whose contents are read as code.
+  const templateText = () => {
+    while (i < source.length) {
+      if (source[i] === '`') {
+        i += 1;
+        return;
+      }
+      if (source.startsWith('${', i)) {
+        holes.push(depth);
+        depth += 1;
+        i += 2;
+        return;
+      }
+      blankTo(source[i] === '\\' ? i + 2 : i + 1);
+    }
+  };
+  while (i < source.length) {
+    const c = source[i];
+    if (source.startsWith('//', i)) {
+      const end = source.indexOf('\n', i);
+      blankTo(end === -1 ? source.length : end);
+    } else if (source.startsWith('/*', i)) {
+      const end = source.indexOf('*/', i + 2);
+      blankTo(end === -1 ? source.length : end + 2);
+    } else if (c === "'" || c === '"') {
+      i += 1;
+      while (i < source.length && source[i] !== c && source[i] !== '\n') {
+        blankTo(source[i] === '\\' ? i + 2 : i + 1);
+      }
+      i += 1;
+    } else if (c === '`') {
+      i += 1;
+      templateText();
+    } else if (c === '}' && holes[holes.length - 1] === depth - 1) {
+      holes.pop();
+      depth -= 1;
+      i += 1;
+      templateText();
+    } else {
+      if (c === '{') depth += 1;
+      if (c === '}') depth -= 1;
+      i += 1;
+    }
+  }
+  return out.join('');
+}
+
+/** The index of the bracket that closes the `(` or `{` at `open`, or -1. */
+function closingBracket(code: string, open: number): number {
+  const [opener, closer] = code[open] === '(' ? ['(', ')'] : ['{', '}'];
+  for (let at = open, depth = 0; at < code.length; at += 1) {
+    if (code[at] === opener) depth += 1;
+    else if (code[at] === closer && --depth === 0) return at;
+  }
+  return -1;
+}
+
+/**
+ * The body of the scheduled method `method`, braces included, as code only;
+ * null when the scan finds no scheduled method of that name.
+ */
+function scheduledMethodBody(source: string, method: string): string | null {
+  const code = codeOnly(source);
+  for (const { index } of code.matchAll(OPENING)) {
+    const read = READ.exec(code.slice(index));
+    if (read?.[1] !== method) continue;
+    // Past the parameter list, the first brace opens the body.
+    const params = code.indexOf('(', index + read[0].length);
+    const paramsEnd = params === -1 ? -1 : closingBracket(code, params);
+    const open = paramsEnd === -1 ? -1 : code.indexOf('{', paramsEnd);
+    const close = open === -1 ? -1 : closingBracket(code, open);
+    return close === -1 ? null : code.slice(open, close + 1);
+  }
+  return null;
+}
+
+/** The call a fenced cron method makes once, at the start of its run. */
+const FENCE_CAPTURE =
+  /\brunWithWriteFence\s*\(\s*captureSchedulerFence\s*\(\s*\)/;
+
+/**
+ * Does the scheduled method itself run its work under a fence it captures?
+ * Read from its body's code only: a comment, a string or another method that
+ * names the call does not count.
+ */
+const capturesFence = (source: string, method: string) =>
+  FENCE_CAPTURE.test(scheduledMethodBody(source, method) ?? '');
 
 /** Every scheduled job in the API, as `file#method`, sorted. */
 const scheduledJobs = () =>
@@ -384,20 +493,36 @@ describe('scheduled job inventory (#6358)', () => {
     }
   });
 
-  it('names the write fence on every fenced job, and its cron runs under one fence', () => {
+  it('names the write fence on every fenced job, and its cron method runs under one fence', () => {
     for (const key of FENCED) {
+      const [file, method] = key.split('#');
       const { gate, tx, stop } = MONEY[key];
-      const source = readFileSync(
-        path.join(API_SRC, key.split('#')[0]),
-        'utf8',
-      );
       expect([
         key,
         /SCHEDULER_LOCK_ENABLED=1/.test(gate),
         /write fence/.test(tx) && /write fence/.test(stop),
-        /runWithWriteFence\(\s*captureSchedulerFence\(\)/.test(source),
-      ]).toEqual([key, true, true, true]);
+        // The filter the fence matches, and that it holds only with the switch on.
+        /with SCHEDULER_LOCK_ENABLED=1\b/.test(stop),
+        /scheduler_locks \{_id, owner_token, counter, incarnation\}/.test(stop),
+        capturesFence(readFileSync(path.join(API_SRC, file), 'utf8'), method),
+      ]).toEqual([key, true, true, true, true, true]);
     }
+  });
+
+  it('lists every cron method that runs under the write fence as fenced', () => {
+    const fenced = found.filter((key) => {
+      const [file, method] = key.split('#');
+      return capturesFence(
+        readFileSync(path.join(API_SRC, file), 'utf8'),
+        method,
+      );
+    });
+    expect({
+      unlisted: fenced.filter((key) => !FENCED.includes(key)),
+      fix: 'A cron method that calls runWithWriteFence(captureSchedulerFence(), ...) is fenced: add it to FENCED and name the write fence in its MONEY row.',
+    }).toEqual({ unlisted: [], fix: expect.any(String) });
+    // Not vacuous: the scan finds every job FENCED lists.
+    expect(fenced).toEqual([...FENCED].sort());
   });
 
   it('row 2: the payout details expiry fences each ending on the scheduler lock, only with SCHEDULER_LOCK_ENABLED=1 (#6358 Part 2 B)', () => {
@@ -509,6 +634,57 @@ describe('scheduled job inventory (#6358)', () => {
       expect(
         scheduledMethods("/**\n * (`@Cron('0 1 0 7 * *')`, tasks).\n */\n"),
       ).toEqual([]);
+    });
+
+    it('finds the fence capture in the cron method code only: never in a comment, a string or another method', () => {
+      const real =
+        '    await runWithWriteFence(captureSchedulerFence(), () => this.sweep());';
+      const job = (body: string, after = '') =>
+        [
+          'class Job {',
+          '  /**',
+          '   * await runWithWriteFence(captureSchedulerFence(), () => this.sweep());',
+          '   */',
+          "  @Cron('0 */10 * * * *')",
+          '  async run(): Promise<void> {',
+          body,
+          '  }',
+          after,
+          '}',
+        ].join('\n');
+      expect([
+        capturesFence(job(real), 'run'),
+        // A brace in a string or in template text does not end the body.
+        capturesFence(
+          job(
+            ["    const close = '}';", '    log(`} ${close}`);', real].join(
+              '\n',
+            ),
+          ),
+          'run',
+        ),
+        capturesFence(job(real), 'other'),
+        capturesFence(
+          job(
+            '    await this.sweep(); // runWithWriteFence(captureSchedulerFence(), ...)',
+          ),
+          'run',
+        ),
+        capturesFence(
+          job(
+            '    /* runWithWriteFence(captureSchedulerFence(), x) */ await this.sweep();',
+          ),
+          'run',
+        ),
+        capturesFence(
+          job("    log('runWithWriteFence(captureSchedulerFence()');"),
+          'run',
+        ),
+        capturesFence(
+          job('    await this.sweep();', `  other() {\n  ${real}\n  }`),
+          'run',
+        ),
+      ]).toEqual([true, true, false, false, false, false, false]);
     });
 
     it('names a job with no row and a row with no job', () => {

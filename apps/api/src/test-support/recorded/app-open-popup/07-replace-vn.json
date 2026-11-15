@@ -59,7 +59,7 @@
         "action": "app_open_popups.replaced",
         "entity_type": "app_open_popups",
         "entity_id": "VN",
-        "summary": "popups  → [object Object]",
+        "summary": "popups (none) → 1 item (pop-vn-ios)",
         "metadata": {
           "market": "VN",
           "changes": [

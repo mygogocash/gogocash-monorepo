@@ -258,6 +258,14 @@ restore. It must not be placed in the API URI. Compare source and destination
 counts, rerun the transaction smoke, and switch only the candidate API after
 the replacement passes.
 
+To compare the two databases (collections, document counts and, with
+`MONGO_COMPARE_INDEXES=1`, index names), run `node scripts/mongo-compare.mjs`
+with `SOURCE_MONGO_URI` and `TARGET_MONGO_URI` set. It is read only and prints
+counts and names, never documents. Its test is `npm run test:mongo-compare`.
+This tool is kept until #3037 closes, because it compares the old Atlas copy
+with Railway. It is retired in the pull request that closes #3037 and is not
+ported to Postgres.
+
 ## Forward repair and recovery
 
 Once `rs.initiate()` succeeds or any data/index migration starts, do not revert
