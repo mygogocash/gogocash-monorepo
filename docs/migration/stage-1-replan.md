@@ -351,6 +351,8 @@ What would change this recommendation: a census showing most of the API unused (
 
 ### What this page cannot tell you
 
+- **How the money core divides.** Money here is two systems: points, in the Point collection, and cash, in Conversion rows with the referral payouts, wallet adjustments and withdrawals beside them. The ledger ticket (#6558) was written for the first only, and the first writer it named (the referral bonus writers) turned out to write cash, not points: that part of it is being redone from a table of every writer of each. Until that table exists, "the ledger port" in the recommendation means a decision still to be shaped, not a design.
+
 - The Postgres side. Stage 2 is not measured at all, so every figure here is the cost of the layer only.
 - The throughput. There is no reliable rate of Parts merged per week, only the facts above.
 - The money rate on locked code. The one money module measured did not move the ledger write.
