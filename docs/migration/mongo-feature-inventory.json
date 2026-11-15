@@ -4652,14 +4652,14 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/ads/rewarded-ads.service.ts",
-      "enclosing": "RewardedAdsService.consumeDouble",
+      "file": "apps/api/src/ads/rewarded-ad-permit.mongo.adapter.ts",
+      "enclosing": "MongoRewardedAdPermitAdapter.consumeDailyBonus",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/ads/rewarded-ads.service.ts",
-      "enclosing": "RewardedAdsService.handleSsv",
+      "file": "apps/api/src/ads/rewarded-ad-permit.mongo.adapter.ts",
+      "enclosing": "MongoRewardedAdPermitAdapter.consumeDouble",
       "count": 1
     },
     {
