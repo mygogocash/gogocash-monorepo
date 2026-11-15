@@ -543,7 +543,11 @@ jobs:
     if: github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true'
     # CPU-bound like api-test: every core runs a Stryker test runner.
     runs-on: depot-ubuntu-24.04-8
-    timeout-minutes: 45
+    # Measured here on 15 Nov 2026 at 8 runners: audit/script-inventory.ts
+    # (786 mutants) 20 min, audit/transaction-inventory.ts (1,386) 23 min. The
+    # 50-minute budget covers both in one pull request; a run over it is stopped
+    # with no score, so a lower budget saves nothing on the runs it cuts.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -554,7 +558,7 @@ jobs:
       - name: Mutation run on the changed files (advisory)
         id: mutation
         continue-on-error: true
-        run: npm run mutation:changed -- --concurrency 100% --budget-minutes 35 --summary "$GITHUB_STEP_SUMMARY"
+        run: npm run mutation:changed -- --concurrency 100% --budget-minutes 50 --summary "$GITHUB_STEP_SUMMARY"
       - name: Flag a run that did not finish
         if: ${{ always() && steps.mutation.outcome == 'failure' }}
         run: echo "::warning::The mutation run did not finish (advisory, not part of CI gate). The job summary says why."

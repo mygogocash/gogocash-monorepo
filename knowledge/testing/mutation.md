@@ -179,8 +179,19 @@ The `mutation · advisory report` job in `.depot/workflows/ci.yml` (#6454 Part
 - The checkout fetches full history (`fetch-depth: 0`): the names come from
   `git diff origin/main...HEAD`, which needs the merge base, and a shallow clone
   makes the wrapper exit 2.
-- It runs on `depot-ubuntu-24.04-8` with `--concurrency 100%` (the runner does
-  nothing else) and `--budget-minutes 35`, inside a 45-minute job timeout.
+- It runs on `depot-ubuntu-24.04-8` (8 vCPU, 32 GB) with `--concurrency 100%`
+  (the runner does nothing else) and `--budget-minutes 50`, inside a 60-minute
+  job timeout. Measured there on 15 Nov 2026: `audit/script-inventory.ts` (786
+  mutants) took 20 min 7 s, `audit/transaction-inventory.ts` (1,386) 22 min
+  43 s, and `audit/mixed-object-id-collections.ts` (264) 13 s; CPU averaged
+  92 to 95%, memory peaked at 46%. The budget covers both large scanners in one
+  pull request. A run over it is stopped with no score, so a lower budget would
+  not save money on the runs it cuts.
+- Scores differ between machines and repo states. In that run the two large
+  scanners scored 77.7% and 72.8%, against 79.7 to 80.3% and 79.1% on the Mac
+  Studio above (an older `main`; the scanners read the repo, and a slower
+  machine turns more mutants into timeouts). Set a threshold from CI reports,
+  not from local runs.
 - `--summary "$GITHUB_STEP_SUMMARY"` writes the outcome to the job summary: the
   score table (one row per file and a total, with the same score as Stryker's
   own table), up to 30 undetected mutants (`file:line:column`, mutator, survived
