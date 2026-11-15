@@ -771,6 +771,11 @@ describe('API route inventory', () => {
     //   GET, which stays for older admin builds; one shared budget of 60 a
     //   minute per admin, country scoped, access-logged as
     //   universal_search.viewed, not MCP-allowlisted. Read only.
+    // 2026-11-15 (#6498): PATCH /admin/offer/{id}/upsize on AdminController
+    //   (+1 path, +1 total, +1 role_gated). The brand page's upsize-only save:
+    //   `support` plus brands:manage, so any admin who manages brands sets up
+    //   an upsize. Upsize fields only (anything else is refused); the base
+    //   commission, max cap and tracking link stay on update-offer, superadmin.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -1181,12 +1186,12 @@ describe('API route inventory', () => {
       //   (`superadmin`; the write is head office only, 403
       //   GLOBAL_SETTING_COUNTRY_SCOPED, one activity row with the address
       //   masked). The two email routes share one path.
-      total: 735,
+      total: 736,
       controllers: 128,
-      paths: 637,
+      paths: 638,
       public: 98,
       authenticated: 149,
-      role_gated: 475,
+      role_gated: 476,
       partner_scoped: 1,
       internal: 12,
     });

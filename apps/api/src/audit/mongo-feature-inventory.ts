@@ -49,13 +49,13 @@ export const MONGO_FEATURE_INVENTORY_MARKDOWN_PATH = path.join(
 );
 
 /** The slice of the TypeScript 6 API this scan uses. */
-type TsNode = {
+export type TsNode = {
   kind: number;
   parent?: TsNode;
   getText(): string;
   [key: string]: unknown;
 };
-type TsApi = {
+export type TsApi = {
   SyntaxKind: Record<string, number>;
   ScriptTarget: { Latest: number };
   createSourceFile(
@@ -67,7 +67,7 @@ type TsApi = {
   forEachChild(node: TsNode, visit: (child: TsNode) => void): void;
 };
 
-function loadTypeScript(): TsApi {
+export function loadTypeScript(): TsApi {
   const ts = createRequire(path.join(REPO_ROOT, 'package.json'))(
     'typescript',
   ) as Partial<TsApi>;
@@ -229,11 +229,11 @@ const FIND_AND_MODIFY = new Set([
 ]);
 
 /** Order by code unit: the same on every machine, whatever its locale. */
-function byCodeUnit(a: string, b: string): number {
+export function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function productionFiles(dir: string): string[] {
+export function productionFiles(dir: string): string[] {
   return readdirSync(dir)
     .sort()
     .flatMap((entry) => {
@@ -257,18 +257,18 @@ function isNode(value: unknown): value is TsNode {
   );
 }
 
-function nodeProp(node: TsNode, key: string): TsNode | undefined {
+export function nodeProp(node: TsNode, key: string): TsNode | undefined {
   const value = node[key];
   return isNode(value) ? value : undefined;
 }
 
-function nodeList(node: TsNode, key: string): TsNode[] {
+export function nodeList(node: TsNode, key: string): TsNode[] {
   const value = node[key];
   return Array.isArray(value) ? (value as unknown[]).filter(isNode) : [];
 }
 
 /** The text of a property name, without quotes. */
-function nameText(node: TsNode | undefined): string {
+export function nameText(node: TsNode | undefined): string {
   if (!node) return '';
   const text = node.getText();
   return text.replace(/^['"`]|['"`]$/g, '');

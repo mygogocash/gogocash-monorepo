@@ -999,6 +999,46 @@ describe('AdminController', () => {
 
   // ─── updateOffer: the high-value transformation logic ───────────────────
 
+  describe('updateOfferUpsize (#6498)', () => {
+    it('updateOfferUpsize > given upsize fields and a stray commission_store > then only the upsize fields reach the save', async () => {
+      const req = { user: { sub: 'admin-7', username: 'ops' } } as never;
+      await controller.updateOfferUpsize(
+        'offer-1',
+        {
+          upsize_start_date: '2026-11-20',
+          upsize_end_date: '2026-11-30',
+          upsize_start_time: '',
+          upsize_end_time: '',
+          upsize_special_commission: '5',
+          upsize_max_cap: '',
+          upsize_all_product_types: 'true',
+          upsize_product_types: '[]',
+          commission_store: 12,
+          tracking_link: 'https://evil.example',
+        } as never,
+        req,
+      );
+
+      expect(adminService.updateOffer).toHaveBeenCalledTimes(1);
+      const [id, data] = adminService.updateOffer.mock.calls[0];
+      expect(id).toBe('offer-1');
+      expect(Object.keys(data).every((k) => k.startsWith('upsize_'))).toBe(
+        true,
+      );
+      expect(data).toEqual(
+        expect.objectContaining({
+          upsize_start_date: '2026-11-20',
+          upsize_end_date: '2026-11-30',
+          upsize_special_commission: 5,
+          upsize_max_cap: null,
+          upsize_all_product_types: true,
+          upsize_product_types: [],
+        }),
+      );
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+    });
+  });
+
   describe('updateOffer', () => {
     // commission_store and max_cap are cashback economics. The controller only
     // forwards them when the multipart value is a real value ("undefined" is a

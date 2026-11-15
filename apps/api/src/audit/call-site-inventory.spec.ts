@@ -1,0 +1,447 @@
+import { readFileSync } from 'node:fs';
+
+import {
+  CALL_SITE_INVENTORY_JSON_PATH,
+  LOCKED_PATH,
+  CALL_SITE_INVENTORY_MARKDOWN_PATH,
+  renderCallSiteInventoryMarkdown,
+  scanCallSites,
+  serializeCallSiteInventory,
+} from './call-site-inventory';
+
+const scanText = (
+  text: string,
+  file = 'apps/api/src/sample/sample.service.ts',
+) => scanCallSites([{ file, text }]);
+
+const SERVICE = `
+  class SampleService {
+    constructor(
+      @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+      @InjectModel(User.name) private readonly users: Model<User>,
+      private readonly cache: CacheService,
+    ) {}
+    async read(id: string) {
+      const rows = await this.offerModel
+        .find({ status: 'live' })
+        .lean();
+      this.cache.find('x');
+      [1].find((n) => n === 1);
+      return this.users.findById(id);
+    }
+  }`;
+
+describe('call site inventory (#6344)', () => {
+  describe('model calls', () => {
+    it('counts calls on injected models by method, one per call, even when split over lines', () => {
+      const { sites, counts } = scanText(SERVICE);
+      expect(sites.map((s) => [s.method, s.enclosing, s.ordinal])).toEqual([
+        ['find', 'SampleService.read', 1],
+        ['findById', 'SampleService.read', 1],
+      ]);
+      expect(counts['model calls']).toBe(2);
+      expect(counts['injected models']).toBe(2);
+      expect(counts['files that inject models']).toBe(1);
+    });
+
+    it('does not count a call on something that is not an injected model', () => {
+      const { sites } = scanText(`
+        class A {
+          constructor(private readonly cache: Cache) {}
+          run(list: string[]) {
+            this.cache.find('k');
+            list.find((x) => x);
+            this.missing.findOne({});
+          }
+        }`);
+      expect(sites).toEqual([]);
+    });
+
+    it('counts a call on a parameter or variable typed as a model', () => {
+      const { sites } = scanText(`
+        async function load(model: Model<Offer>, id: string) {
+          const local: Model<User> = pick();
+          await local.countDocuments({});
+          return model.findOne({ id });
+        }`);
+      expect(sites.map((s) => s.method)).toEqual(['countDocuments', 'findOne']);
+    });
+
+    it('numbers sites of one method in one function in source order', () => {
+      const { sites } = scanText(`
+        class A {
+          constructor(@InjectModel(X.name) private readonly xModel: Model<X>) {}
+          run() {
+            this.xModel.find({});
+            this.xModel.findOne({});
+            this.xModel.find({ b: 1 });
+          }
+        }`);
+      expect(sites.map((s) => `${s.method}#${s.ordinal}`)).toEqual([
+        'find#1',
+        'findOne#1',
+        'find#2',
+      ]);
+    });
+
+    it('names the module by its folder under apps/api/src', () => {
+      const { sites, byModule } = scanText(
+        SERVICE,
+        'apps/api/src/admin/wallets/wallets.service.ts',
+      );
+      expect(sites[0].module).toBe('admin/wallets');
+      expect(byModule).toEqual([
+        { module: 'admin/wallets', calls: 2, inTransaction: 0 },
+      ]);
+    });
+  });
+
+  describe('receiver forms (review of #6514)', () => {
+    const methods = (text: string) =>
+      scanText(text).sites.map((s) => `${s.enclosing}:${s.method}`);
+
+    it('counts a property of a parameter whose interface types the member as a model', () => {
+      expect(
+        methods(`
+          interface Deps { conversionModel: Model<Conversion>; other: string }
+          async function load(deps: Deps) {
+            return deps.conversionModel.findOne({});
+          }`),
+      ).toEqual(['load:findOne']);
+    });
+
+    it('counts a member typed as a Pick of a model, or any wrapper that holds Model<...>', () => {
+      expect(
+        methods(`
+          interface Deps { offers: Pick<Model<Offer>, 'find' | 'findOne'> }
+          async function load(deps: Deps, input: { users: Partial<Model<User>> }) {
+            await deps.offers.find({});
+            await deps.offers.findOne({});
+            return input.users.findById('x');
+          }`),
+      ).toEqual(['load:find', 'load:findOne', 'load:findById']);
+      expect(
+        methods(`
+          async function load(offerModel: Pick<Model<Offer>, 'find'>) {
+            return offerModel.find({});
+          }`),
+      ).toEqual(['load:find']);
+    });
+
+    it('counts a destructured parameter whose type names the model', () => {
+      expect(
+        methods(`
+          type Deps = { offerModel: Model<Offer> };
+          async function load({ offerModel }: Deps) {
+            return offerModel.find({});
+          }`),
+      ).toEqual(['load:find']);
+    });
+
+    it('counts a bare parameter typed Model<...>', () => {
+      expect(
+        methods(`
+          async function load(offerModel: Model<Offer>) {
+            return offerModel.countDocuments({});
+          }`),
+      ).toEqual(['load:countDocuments']);
+    });
+
+    it('counts a model reached through a deps object that is passed on to another function', () => {
+      expect(
+        methods(`
+          interface Deps { walletAdjustmentModel: Model<Adjustment> }
+          async function outer(deps: Deps) { return inner(deps); }
+          async function inner(deps: Deps) {
+            return deps.walletAdjustmentModel.create([{}]);
+          }`),
+      ).toEqual(['inner:create']);
+    });
+
+    it('counts a property of a class that is typed as a model without a decorator', () => {
+      expect(
+        methods(`
+          class A {
+            private readonly offers: Model<Offer>;
+            run() { return this.offers.find({}); }
+          }`),
+      ).toEqual(['A.run:find']);
+    });
+
+    it('counts a receiver whose name ends in Model when the file shows no type for it (a naming rule)', () => {
+      expect(
+        methods(`
+          async function load(deps: ImportedDeps, offerModel, { userModel }: ImportedDeps) {
+            await deps.conversionModel.findOne({});
+            await offerModel.find({});
+            return userModel.updateOne({}, {});
+          }`),
+      ).toEqual(['load:findOne', 'load:find', 'load:updateOne']);
+    });
+
+    it('counts a variable set from a model, or from a choice between two models', () => {
+      expect(
+        methods(`
+          async function load(deps: Deps, kind: string) {
+            const model = kind === 'a' ? deps.aModel : deps.bModel;
+            const same = deps.aModel;
+            const mixed = kind ? deps.aModel : somethingElse;
+            await model.findById('x');
+            await same.find({});
+            return mixed.find({});
+          }`),
+      ).toEqual(['load:findById', 'load:find']);
+    });
+
+    it('says which rule admitted a call', () => {
+      const { sites } = scanText(`
+        async function load(typed: Model<X>, deps: Imported) {
+          await typed.find({});
+          await deps.otherModel.find({});
+        }`);
+      expect(sites.map((s) => s.admittedBy)).toEqual(['typed', 'name']);
+    });
+
+    it('does not count a receiver that is not a model', () => {
+      expect(
+        methods(`
+          interface Deps { userService: UserService; rows: Row[]; map: Map<string, string> }
+          class Plain {}
+          class A {
+            constructor(
+              private readonly userService: UserService,
+              private readonly someRepo: Repo,
+              private readonly fooModel: Plain,
+              @InjectModel(X.name) private readonly xModel: Model<X>,
+            ) {}
+            async run(deps: Deps, rows: Row[], map: Map<string, string>, indexes: string[]) {
+              this.userService.findOne({});
+              deps.userService.findOne({});
+              deps.rows.find((r) => r);
+              rows.find((r) => r);
+              map.find('k');
+              indexes.find((i) => i);
+              this.someRepo.create({});
+              this.fooModel.find({});
+              const viewModel: Plain = new Plain();
+              viewModel.find({});
+              const built = new Plain();
+              built.create({});
+              return this.xModel.find({});
+            }
+          }`),
+      ).toEqual(['A.run:find']);
+    });
+
+    it('does not let the naming rule override a type the file gives to the name', () => {
+      expect(
+        methods(`
+          class Plain {}
+          async function load(fooModel: Plain) {
+            return fooModel.find({});
+          }`),
+      ).toEqual([]);
+    });
+  });
+
+  describe('inside a transaction', () => {
+    const inTx = (call: string) =>
+      scanText(`
+        class A {
+          constructor(@InjectModel(X.name) private readonly xModel: Model<X>) {}
+          async run(session, id) { ${call} }
+        }`).sites[0].inTransaction;
+
+    it('is true when the call passes the session as an option, shorthand or named', () => {
+      expect(
+        inTx('await this.xModel.updateOne({ id }, { a: 1 }, { session });'),
+      ).toBe(true);
+      expect(
+        inTx('await this.xModel.create([{ a: 1 }], { session: session });'),
+      ).toBe(true);
+    });
+
+    it('is true when the query chain sets the session', () => {
+      expect(
+        inTx('await this.xModel.findOne({ id }).session(session).lean();'),
+      ).toBe(true);
+    });
+
+    it('is true for a session held under another name that ends in Session', () => {
+      expect(
+        inTx('await this.xModel.find({}, null, { session: txSession });'),
+      ).toBe(true);
+    });
+
+    it('is true when a session-named variable is passed as the query chain argument, not as a session: key', () => {
+      // The scan reads an identifier called `session` or ending in `Session`
+      // anywhere in the arguments, so these do not depend on the key name.
+      expect(
+        inTx('await this.xModel.findOne({ id }).session(txSession);'),
+      ).toBe(true);
+      expect(
+        inTx('await this.xModel.updateOne({ id }, { a: 1 }, txSession);'),
+      ).toBe(true);
+      expect(
+        inTx(
+          'await this.xModel.find({}, null, { ...opts, tx: clientSession });',
+        ),
+      ).toBe(true);
+    });
+
+    it('is false for a name that merely contains the word', () => {
+      expect(inTx('await this.xModel.find({ a: sessionsOpen });')).toBe(false);
+      expect(inTx('await this.xModel.find({ a: sessionCount });')).toBe(false);
+    });
+
+    it('is false when no session is passed', () => {
+      expect(inTx('await this.xModel.findOne({ id }).lean();')).toBe(false);
+      expect(inTx('await this.xModel.findOne({ sessionless: true });')).toBe(
+        false,
+      );
+    });
+  });
+
+  describe('the sample', () => {
+    const fresh = scanCallSites();
+
+    it('takes 20 sites by the quota of the plan, from at least 6 modules, at least 5 in a transaction', () => {
+      const byMethod = new Map<string, number>();
+      for (const site of fresh.sample) {
+        byMethod.set(site.method, (byMethod.get(site.method) ?? 0) + 1);
+      }
+      expect(Object.fromEntries(byMethod)).toEqual({
+        find: 5,
+        findOne: 5,
+        findById: 2,
+        findOneAndUpdate: 2,
+        updateOne: 2,
+        aggregate: 1,
+        countDocuments: 1,
+        create: 1,
+        bulkWrite: 1,
+      });
+      expect(
+        new Set(fresh.sample.map((s) => s.module)).size,
+      ).toBeGreaterThanOrEqual(6);
+      expect(
+        fresh.sample.filter((s) => s.inTransaction).length,
+      ).toBeGreaterThanOrEqual(5);
+    });
+
+    it('is the same on every run and names each site once', () => {
+      expect(scanCallSites().sample).toEqual(fresh.sample);
+      const keys = fresh.sample.map(
+        (s) => `${s.file}|${s.enclosing}|${s.method}|${s.ordinal}`,
+      );
+      expect(new Set(keys).size).toBe(keys.length);
+    });
+
+    it('takes no site, in the sample or among the six, from a path the founder has locked', () => {
+      for (const s of [...fresh.sample, ...fresh.extras]) {
+        expect(s.file).not.toMatch(LOCKED_PATH);
+      }
+      expect(LOCKED_PATH.test('apps/api/src/withdraw/x.service.ts')).toBe(true);
+      expect(LOCKED_PATH.test('apps/api/src/point/point.service.ts')).toBe(
+        true,
+      );
+      expect(LOCKED_PATH.test('apps/api/src/offer/offer.service.ts')).toBe(
+        false,
+      );
+    });
+
+    it('adds the six sites of #6362: three aggregations, two raw driver calls and one populate', () => {
+      expect(fresh.extras.map((e) => e.group)).toEqual([
+        'aggregation',
+        'aggregation with $lookup',
+        'aggregation with $facet',
+        'raw driver',
+        'raw driver',
+        'populate',
+      ]);
+    });
+  });
+
+  describe('scope', () => {
+    it('reads no spec, test-support or audit file', () => {
+      const { sites } = scanCallSites();
+      expect(sites.length).toBeGreaterThan(0);
+      for (const site of sites) {
+        expect(site.file).not.toMatch(
+          /\.spec\.ts$|\/testing\/|\/test-support\/|\/audit\//,
+        );
+      }
+    });
+  });
+
+  describe('the committed list holds counts only (#6344)', () => {
+    const more = SERVICE.replace(
+      'return this.users.findById(id);',
+      'await this.users.findById(id);\n      return this.users.findById(id);',
+    );
+    const before = scanText(SERVICE);
+    const after = scanText(more);
+
+    it('writes no sampled site into the page or the data', () => {
+      const page = renderCallSiteInventoryMarkdown(before);
+      expect(page).not.toMatch(/the sample of model calls|six sites of #6362/i);
+      expect(page).not.toContain('SampleService.read');
+      const data = JSON.parse(serializeCallSiteInventory(before));
+      expect(Object.keys(data).sort()).toEqual([
+        'byMethod',
+        'byModule',
+        'counts',
+        'definitions',
+      ]);
+      expect(JSON.stringify(data)).not.toContain('SampleService.read');
+    });
+
+    it('changes only count rows when one model call is added', () => {
+      const a = renderCallSiteInventoryMarkdown(before).split('\n');
+      const b = renderCallSiteInventoryMarkdown(after).split('\n');
+      expect(b).toHaveLength(a.length);
+      const changed = b.filter((line, i) => line !== a[i]);
+      expect(changed.length).toBeGreaterThan(0);
+      for (const line of changed) {
+        expect(line).toMatch(/^\| [^|]+ \| \d+ \|/);
+      }
+      const dataA = JSON.parse(serializeCallSiteInventory(before));
+      const dataB = JSON.parse(serializeCallSiteInventory(after));
+      expect(dataB.definitions).toEqual(dataA.definitions);
+      expect(dataB.counts['model calls']).toBe(dataA.counts['model calls'] + 1);
+    });
+
+    it('orders rows by calls, then by name, so equal counts never flip', () => {
+      const text = `
+        class A { constructor(@InjectModel(X.name) private readonly zModel: Model<X>, @InjectModel(Y.name) private readonly aModel: Model<Y>) {}
+          run() { this.zModel.find({}); this.aModel.findOne({}); } }`;
+      const files = ['b', 'a'].map((m) => ({
+        file: `apps/api/src/${m}/${m}.service.ts`,
+        text,
+      }));
+      const one = scanCallSites(files);
+      const two = scanCallSites([...files].reverse());
+      expect(one.byModule.map((r) => r.module)).toEqual(['a', 'b']);
+      expect(two.byModule).toEqual(one.byModule);
+      expect(one.byMethod.map((r) => r.method)).toEqual(['find', 'findOne']);
+      expect(two.byMethod).toEqual(one.byMethod);
+    });
+  });
+
+  describe('the committed list', () => {
+    const fresh = scanCallSites();
+
+    it('matches a fresh scan, so a new model call needs a regenerated list', () => {
+      // Stale? Run: npm run audit:call-sites -w gogocash-api
+      expect(readFileSync(CALL_SITE_INVENTORY_JSON_PATH, 'utf8')).toBe(
+        serializeCallSiteInventory(fresh),
+      );
+    });
+
+    it('has a page that matches a fresh scan', () => {
+      expect(readFileSync(CALL_SITE_INVENTORY_MARKDOWN_PATH, 'utf8')).toBe(
+        renderCallSiteInventoryMarkdown(fresh),
+      );
+    });
+  });
+});

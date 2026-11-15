@@ -136,12 +136,15 @@ function shown(label: string): string {
   return term?.nextElementSibling?.textContent?.trim() ?? "";
 }
 
-/** The multipart body of the one save. */
-async function savedBody(): Promise<FormData> {
+/**
+ * The multipart body of the one save. Cashback saves through update-offer;
+ * the upsize through the upsize-only save (#6498).
+ */
+async function savedBody(
+  path = `/admin/update-offer/${OFFER_ID}`,
+): Promise<FormData> {
   await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
-  expect(mocks.patch.mock.calls[0]?.[0]).toBe(
-    `/admin/update-offer/${OFFER_ID}`,
-  );
+  expect(mocks.patch.mock.calls[0]?.[0]).toBe(path);
   return mocks.patch.mock.calls[0]?.[1] as FormData;
 }
 
@@ -316,7 +319,7 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
 
       await save();
 
-      const body = await savedBody();
+      const body = await savedBody(`/admin/offer/${OFFER_ID}/upsize`);
       expect(body.has("fee_mode")).toBe(false);
     });
 

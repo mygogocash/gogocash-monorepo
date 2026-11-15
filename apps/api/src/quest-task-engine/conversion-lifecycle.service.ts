@@ -177,7 +177,20 @@ export type ConversionLifecycleOutcome = {
   quarantine_reason?: typeof MERCHANT_ORDER_IDENTITY_CONFLICT_REASON;
   /** Set only on an `ignored_regression` outcome. */
   ignore_reason?: typeof STATUS_REGRESSION_IGNORED_REASON;
+  /**
+   * #6358 Part 2 (A1b): set only on the `stale` of the legacy update guard,
+   * when every try found the row moved on since its read. Nothing was
+   * written and nothing judged the row, so a caller that records refusals
+   * treats it as a lost race (the reviewed release does).
+   */
+  stale_reason?: typeof CONVERSION_UPDATE_RACED_REASON;
 };
+
+/**
+ * #6358 Part 2 (A1b): the `stale_reason` of a guard `stale`, and the word its
+ * log line starts with.
+ */
+export const CONVERSION_UPDATE_RACED_REASON = 'conversion_update_raced';
 
 /**
  * One status transition as the analytics builder needs it. The journal path
@@ -420,24 +433,45 @@ const LEGACY_UPDATE_ATTEMPTS = 3;
 const LEGACY_UPDATE_RACED = Symbol('legacy_update_raced');
 
 /**
- * #6358 Part 2 (A1): what the guarded legacy write must still find on the
- * row, as the read saw it. `updatedAt` moves on every write through the
+ * #6358 Part 2 (A1): the fields the guarded legacy write must still find on
+ * the row as the read saw it. `updatedAt` moves on every write through the
  * model; status and payout are compared as well, because some bookkeeping
- * writers pass `timestamps: false`. A value the read did not see matches a
- * missing or null field. The values come from the hydrated read, as the
- * model casts them, so a row whose payout is stored as text, NaN or
- * Decimal128, or whose `updatedAt` is not a date (written outside the
- * model), never matches: it answers `stale` and writes nothing. The
- * kill-switch row lists the production count and the follow-up needed
- * before the switch is turned on.
+ * writers pass `timestamps: false`.
+ */
+const LEGACY_READ_STATE_FIELDS = [
+  'updatedAt',
+  'conversion_status',
+  'payout',
+] as const;
+
+/**
+ * #6358 Part 2 (A1b): the guard's clause, built from the row as stored (a
+ * lean read), never as the model casts it. A1 compared the cast values, so
+ * a row whose payout is stored as text, NaN or Decimal128, or whose
+ * `updatedAt` is not a date (written outside the model), never matched its
+ * own unchanged read and answered `stale` on every write.
+ *
+ * It is an `$expr`, because Mongoose casts a plain equality to the schema
+ * type (text `'40'` becomes the number 40, which never matches). Mongoose also
+ * casts `$expr` comparisons whose left side is a bare `'$path'`, even through
+ * `$literal` (`helpers/query/cast$expr.js`, mongoose 9.11.4); a left side of
+ * `$ifNull` is not cast. `$ifNull` also makes a missing field read as null,
+ * and a value the read did not see is null, so missing and null match each
+ * other as before. `$literal` keeps a stored text that starts with `$` from
+ * reading as a field path.
  */
 function legacyReadState(
-  existing: Record<string, unknown>,
+  storedRow: Record<string, unknown>,
 ): Record<string, unknown> {
   return {
-    updatedAt: existing.updatedAt ?? null,
-    conversion_status: existing.conversion_status ?? null,
-    payout: existing.payout ?? null,
+    $expr: {
+      $and: LEGACY_READ_STATE_FIELDS.map((field) => ({
+        $eq: [
+          { $ifNull: [`$${field}`, null] },
+          { $literal: storedRow[field] ?? null },
+        ],
+      })),
+    },
   };
 }
 
@@ -569,14 +603,14 @@ export class QuestConversionLifecycleService {
   ): ConversionLifecycleOutcome {
     this.logger.warn(
       [
-        'conversion_update_raced',
+        CONVERSION_UPDATE_RACED_REASON,
         `source=${address.source}`,
         `provider_conversion_id=${address.provider_conversion_id}`,
         `attempts=${attempts}`,
         `adapter=${options.adapter ?? 'unspecified'}`,
       ].join(' '),
     );
-    return { outcome: 'stale' };
+    return { outcome: 'stale', stale_reason: CONVERSION_UPDATE_RACED_REASON };
   }
 
   /**
@@ -620,9 +654,30 @@ export class QuestConversionLifecycleService {
       conversion.conversion_id !== null
         ? { conversion_id: conversion.conversion_id }
         : address;
-    const existing = (await this.conversionModel.findOne(
-      legacyCompatibleFilter,
-    )) as unknown as Record<string, unknown> | null;
+    // #6358 Part 2 (A1b): with the update guard on, the row is read as
+    // stored (lean), the guard's clause is built from those stored types, and
+    // the judgement below reads the same row through the model, as before.
+    // Off, the read is main's.
+    let existing: Record<string, unknown> | null;
+    let readState: Record<string, unknown> | undefined;
+    if (guardUpdate) {
+      const storedRow = (await this.conversionModel.findOne(
+        legacyCompatibleFilter,
+        null,
+        { lean: true },
+      )) as unknown as Record<string, unknown> | null;
+      readState = storedRow ? legacyReadState(storedRow) : undefined;
+      existing = storedRow
+        ? (this.conversionModel.hydrate(storedRow) as unknown as Record<
+            string,
+            unknown
+          >)
+        : null;
+    } else {
+      existing = (await this.conversionModel.findOne(
+        legacyCompatibleFilter,
+      )) as unknown as Record<string, unknown> | null;
+    }
     // #5185: a conditional caller checked a row that must still be there;
     // it never inserts one.
     const storedGuard = options.onlyIfStoredMatches;
@@ -720,8 +775,8 @@ export class QuestConversionLifecycleService {
       // #5185: the caller's guard is a clause of this one write, so two
       // conditional writers cannot both match the row they checked.
       // #6358 Part 2 (A1): with the update guard on, so is the row as it
-      // was read, so a writer that landed since is never overwritten.
-      const readState = guardUpdate ? legacyReadState(existing) : undefined;
+      // was read (`readState`, from the stored types), so a writer that
+      // landed since is never overwritten.
       const writeConditions = [
         ...backfillFields.map((field) => ({
           [field]: { $exists: false },

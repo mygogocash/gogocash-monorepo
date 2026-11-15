@@ -1,0 +1,155 @@
+import type { Types } from 'mongoose';
+
+import type { RewardedAdPermitStatus } from './schemas/rewarded-ad-permit.schema';
+
+/**
+ * The rewarded-ad permit's port of the data-access layer (Neon move, S1.5,
+ * #6395 Part 5). `RewardedAdsService` and `RewardedAdsDoubleService` read
+ * and write the permit collection only through it;
+ * `MongoRewardedAdPermitAdapter` is the MongoDB side, and every adapter runs
+ * the shared contract in `rewarded-ad-permit.port.contract.ts`.
+ *
+ * Only the permit collection is behind this port. The Point ledger the ads
+ * module reads (the double's grants) and writes (the mint, through
+ * `PointService`) stays where it is until #6403 (decision 1 on #6395).
+ *
+ * A permit is one ad view's nonce. The store keeps four fences the money
+ * path relies on, as unique indexes: one permit per id, one issued permit per
+ * member, one permit per SSV transaction, one consumed permit per doubled
+ * grant. A write one of them refuses is a named result (`'duplicate'`) where
+ * the services decide what it means, so no service reads a store's error
+ * code. Member ids are the ObjectIds the services hold today; a store that
+ * keeps them another way maps them in its adapter.
+ */
+
+/** A permit as stored. */
+export type StoredRewardedAdPermit = {
+  permit_id: string;
+  user_id: Types.ObjectId;
+  placement_id: string;
+  status: RewardedAdPermitStatus;
+  /** The Bangkok day (YYYY-MM-DD) the permit counts toward. */
+  day_key: string;
+  expires_at: Date;
+  ssv_transaction_id?: string;
+  point_idempotency_key?: string;
+  /** Double reward only: the grant's source and identity, fixed at issue. */
+  grant_source?: string;
+  grant_key?: string;
+  /** Double reward only: the points it pays, fixed at consume. */
+  reward_points?: number;
+  createdAt?: Date;
+  updatedAt?: Date;
+};
+
+/** A permit to add, as `RewardedAdsService.issuePermit` builds it. */
+export type NewRewardedAdPermit = {
+  permit_id: string;
+  user_id: Types.ObjectId;
+  placement_id: string;
+  status: 'issued';
+  day_key: string;
+  expires_at: Date;
+  grant_source?: string;
+  grant_key?: string;
+  reward_points?: number;
+};
+
+/** What a daily-bonus SSV callback stores on the permit it consumes. */
+export type DailyBonusReceipt = {
+  ssvTransactionId: string;
+  /** The Point idempotency key the mint uses. */
+  pointIdempotencyKey: string;
+};
+
+/** What a double's SSV callback stores on the permit it consumes. */
+export type DoubleReceipt = DailyBonusReceipt & {
+  /** The points the double pays, re-resolved at the callback. */
+  rewardPoints: number;
+};
+
+export type ConsumeDoubleResult =
+  | { readonly outcome: 'consumed'; readonly permit: StoredRewardedAdPermit }
+  /** No permit with this id is issued and unexpired at `now`. */
+  | { readonly outcome: 'not_issued' }
+  /**
+   * A unique index refused the write (another permit for this grant, or
+   * for this SSV transaction, was consumed first). The permit is unchanged.
+   */
+  | { readonly outcome: 'duplicate' };
+
+export abstract class RewardedAdPermitPort {
+  /**
+   * Adds the permit as given. A permit a unique index refuses (the member
+   * already holds an issued permit, or the id is taken) is `'duplicate'` and
+   * changes nothing; any other failure throws.
+   */
+  abstract issue(permit: NewRewardedAdPermit): Promise<'issued' | 'duplicate'>;
+
+  /**
+   * The member's issued permit that is still live at `now` (its `expires_at`
+   * strictly after `now`), or null.
+   */
+  abstract findOutstanding(
+    userId: Types.ObjectId,
+    now: Date,
+  ): Promise<StoredRewardedAdPermit | null>;
+
+  /** The permit with this exact id, whatever its status, or null. */
+  abstract findByPermitId(
+    permitId: string,
+  ): Promise<StoredRewardedAdPermit | null>;
+
+  /** The member's consumed permit updated last, or null. */
+  abstract findLastConsumed(
+    userId: Types.ObjectId,
+  ): Promise<StoredRewardedAdPermit | null>;
+
+  /**
+   * How many of the member's permits were consumed on this Bangkok day
+   * (`day_key`): the count the daily cap is held against.
+   */
+  abstract countConsumedOnDay(
+    userId: Types.ObjectId,
+    dayKey: string,
+  ): Promise<number>;
+
+  /** Marks this permit expired if it is issued; any other status stays. */
+  abstract expire(permitId: string): Promise<void>;
+
+  /**
+   * Marks every issued permit of the member whose `expires_at` is at or
+   * before `now` expired, so the one-issued-permit fence frees up.
+   */
+  abstract expireStale(userId: Types.ObjectId, now: Date): Promise<void>;
+
+  /**
+   * The daily bonus's SSV callback: consumes the permit if it is issued and
+   * live at `now` (`expires_at` strictly after `now`), storing the receipt.
+   * Returns the permit as stored after the write, or null when it was not
+   * issued and live, so a retried callback changes nothing. A write a unique
+   * index refuses throws, as it did before the move: the daily bonus has no
+   * answer for it.
+   */
+  abstract consumeDailyBonus(
+    permitId: string,
+    now: Date,
+    receipt: DailyBonusReceipt,
+  ): Promise<StoredRewardedAdPermit | null>;
+
+  /**
+   * A double's SSV callback: as `consumeDailyBonus`, and it also fixes the
+   * points the double pays. A write a unique index refuses is `'duplicate'`.
+   */
+  abstract consumeDouble(
+    permitId: string,
+    now: Date,
+    receipt: DoubleReceipt,
+  ): Promise<ConsumeDoubleResult>;
+
+  /** Whether a consumed permit doubles this grant identity. */
+  abstract isGrantConsumed(grantKey: string): Promise<boolean>;
+
+  /** The grant identities among these that a consumed permit doubles. */
+  abstract consumedGrantKeys(grantKeys: string[]): Promise<string[]>;
+}

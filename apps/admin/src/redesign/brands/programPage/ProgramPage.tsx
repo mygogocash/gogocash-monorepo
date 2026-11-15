@@ -379,6 +379,8 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
         edit={cashbackEdit}
         upsizeOpen={editing === "upsize"}
         onEditUpsize={() => setEditing("upsize")}
+        // #6498: any admin who manages brands sets up an upsize.
+        canEditUpsize={canEdit || can("brands:manage")}
       />
       <CompetitorSection
         key={`${offer._id}:comp:${editing === "competitor"}`}

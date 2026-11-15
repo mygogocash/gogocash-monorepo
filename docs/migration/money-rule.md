@@ -37,13 +37,14 @@ and confirmed: "#6350: A stands".
 
 **Fifth correction, confirmed by him as A1.** After that confirmation a
 second fresh review found that the promise of option A does not hold for the
-whole range he was given at 6 decimals. From 1,099,512 (2 to the power 40,
+whole range he was given at 6 decimals. From about 1,099,511.63 (2 to the power 40,
 divided by a million) today's 6-decimal answer cannot always be read from the
 digits: 1161126.4655229994 has less than 0.9995 of a millionth below the
 millionth, and today's code still carries it. Postgres, reading the digits,
-would not. Measured: no such value below 1,099,512 in about 5.6 million
-placed within 0.002 of the carry point; 2.5% of such values from there to 2
-million, and 6.9% from 2 to 4 million. So the 6-decimal ceiling is
+would not. Measured: no such value below that size in about 5.6 million
+placed within 0.002 of the carry point; from there to 2 million about 2 in
+100 of such values, and from 2 to 4 million about 5 to 7 in 100, depending
+on how the samples are placed. So the 6-decimal ceiling is
 **1,000,000**, not 4,000,000. He was given two ways: A1, the lower ceiling,
 or A2, keep 4,000,000 and list every value from 1,099,512 whose digits are
 within about 0.001 of the carry point. He chose A1: "#6350: A1". The vectors
@@ -91,11 +92,11 @@ sample is a sum or a difference of **two** amounts that are exact at the
 scale. A guard loses when it answers one unit below the exact sum. No guard
 here answered above it.
 
-| Guard                             | Scale      | No sample lost                       | Loses                                                      |
-| --------------------------------- | ---------- | ------------------------------------ | ---------------------------------------------------------- |
-| Today's                           | 2 decimals | below 33,554,432 (2 to the power 25) | 3.4% from there to 67 million, about 12.5% above           |
-| Today's                           | 6 decimals | below 4,194,304 (2 to the power 22)  | about 12% from there up                                    |
-| Seven digits (the withdrawn rule) | 6 decimals | below 2,048                          | 0.3% from 2,048 to 4,096, 7.7% to 8,192, about 12.5% above |
+| Guard                             | Scale      | No sample lost                       | Loses                                                                              |
+| --------------------------------- | ---------- | ------------------------------------ | ---------------------------------------------------------------------------------- |
+| Today's                           | 2 decimals | below 33,554,432 (2 to the power 25) | about 3% from there to 67 million, 8% to 134 million, about 12.5% from 100 million |
+| Today's                           | 6 decimals | below 4,194,304 (2 to the power 22)  | about 12% from there up                                                            |
+| Seven digits (the withdrawn rule) | 6 decimals | below 2,048                          | 0.3% from 2,048 to 4,096, 7.7% to 8,192, about 12.5% above                         |
 
 Why a guard stops holding: a double prints at most 17 digits. The larger the
 amount, the fewer digits are left below the satang or the millionth, and from
@@ -129,7 +130,8 @@ Two more facts:
 - **A, chosen: today's guards, each inside its ceiling.** The rule is
   defined for a single amount below 10,000,000 at 2 decimals and below
   1,000,000 at 6 decimals (4,000,000 before the fifth correction). Both
-  ceilings sit below the size where two-amount sums start to lose
+  ceilings sit below the size where a sum of two amounts that lands near
+  the larger one starts to lose
   (33,554,432 and 4,194,304), and the 6-decimal ceiling also sits below
   1,099,512, where today's answer stops being readable from the digits. At or above the ceiling an
   amount must be exact at its scale; one that is not is listed for a person,
@@ -142,9 +144,10 @@ Two more facts:
   on the 6-decimal boundary, which is listed.
   **Correction, what A still needs:** an exact amount above the ceiling
   counts as itself, and today's 6-decimal cut gets some of those wrong from
-  8,388,608 (#6377). So either #6377 is fixed before the switch (a change in
-  `packages/contracts`, his merge), or a balance that holds such an amount
-  differs by one millionth on Postgres. He chose to fix it before the switch ("#6377: A", 15 Nov 2026, recorded on #6377); the fix is its own PR. The 2-decimal cut has no such defect
+  8,388,608 (#6377). He chose to fix it before the switch ("#6377: A", 15 Nov 2026,
+  recorded on #6377), and it is fixed: an amount that prints with six
+  decimals or fewer is now read from its digits, and no other answer
+  changed. The 2-decimal cut has no such defect
   on exact amounts.
   Cost: the 6-decimal guard keeps carrying a real fraction above 0.9995 of a
   millionth, and Postgres has to reproduce both guards.
@@ -170,13 +173,14 @@ of the layer counts all three before the switch.
   from 33.6 million that carries dust it loses a satang. Three such amounts
   are in the vector file as listed values, with today's answer and the exact
   one.
-- **At 6 decimals** the cut code agrees on exact amounts up to 8,388,608 (2
-  to the power 23). From there it can be one millionth off, on amounts that
-  are exact and need no cut at all: 8388678.376786 comes out as
-  8388678.376785. Four such amounts are in the vector file as failures of
-  today's code: under option A the rule's answer for them is the exact
-  amount. It is a defect in the helper, not a choice. It is not fixed here;
-  it has its own ticket (#6377).
+- **At 6 decimals** the cut code agrees with the rule on every exact amount
+  up to about nine billion; above that no double holds every count of
+  millionths, and the cut gives the nearest one.
+  Until #6377 it could be one millionth off from 8,388,608 (2 to the power
+  23): 8388678.376786 came out as 8388678.376785. The fix reads an amount
+  that prints with six decimals or fewer from its digits. A test compares
+  the cut before and after on more than five million amounts below that
+  size, exact and with dust: no answer moved.
 - A vector marked `listed` is one the rule does not compute: dust at or
   above a ceiling, or a
   value exactly on the 6-decimal boundary. It carries

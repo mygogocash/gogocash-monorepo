@@ -355,18 +355,23 @@ describe('kill-switch inventory', () => {
     expect(row).toContain('`gogocash-worker`');
     expect(row).toContain("Fronk's go");
     expect(row).toMatch(/To undo:\*\* unset it/);
-    // Fresh review of #6494: what must be true before it is turned on, what a
-    // guard `stale` does to a reviewed release, the first-save change for
-    // orders keyed by provider identity, and that amounts are not re-judged.
-    expect(row).toContain('**Before turning it on:**');
-    expect(row).toContain('text, NaN, Decimal128');
-    expect(row).toContain('`lifecycle_rejected`');
-    expect(row).toContain('can no longer be released');
-    expect(row).toContain(
-      "build the guard's read state from the raw stored types",
-    );
+    // Fresh review of #6494: the first-save change for orders keyed by
+    // provider identity, and that amounts are not re-judged.
     expect(row).toContain('#6501');
     expect(row).toContain('status order only, not the amount');
+    // A1b (#6358 Part 2): the two prerequisites A1 listed shipped. The guard
+    // compares stored types, a guard `stale` on the reviewed release is a lost
+    // race that records nothing, and the lifecycle's own refusals stay
+    // permanent.
+    expect(row).toContain(
+      '**Before turning it on:** no code prerequisite is left',
+    );
+    expect(row).toContain('values as stored');
+    expect(row).toContain('text, NaN or Decimal128');
+    expect(row).toContain('a guard `stale` is a lost race');
+    expect(row).toContain('records no refusal, and the next press releases');
+    expect(row).toContain('permanent `lifecycle_rejected`');
+    expect(row).not.toContain('can no longer be released');
   });
 
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
