@@ -2,6 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import {
+  WriteFenceLostError,
+  captureSchedulerFence,
+  runWithWriteFence,
+} from 'src/common/scheduler-lock/scheduler-fence';
 
 import { StuckReservationAdminService } from './stuck-reservation-admin.service';
 
@@ -31,6 +36,13 @@ export function isStuckReservationAutoClearEnabled(
  *
  * Same CRON_ENABLED gate as its sibling so the sweep stays single-owned across the
  * two Railway stacks that share one database.
+ *
+ * Write fence (#6358 Part 2): the run captures the scheduler fence once, at its
+ * start, and each adoption transaction opens with the fence check. With
+ * SCHEDULER_LOCK_ENABLED=1, a run that lost the lock since it started (a pause
+ * past the lock's expiry) has its next write refused: nothing of that row
+ * commits and the run stops. With the switch off there is no fence, and the run
+ * is today's.
  */
 @Injectable()
 export class StuckReservationAutoClearCron {
@@ -46,7 +58,9 @@ export class StuckReservationAutoClearCron {
     if (!isStuckReservationAutoClearEnabled()) return;
 
     try {
-      const result = await this.stuckReservations.autoClear();
+      const result = await runWithWriteFence(captureSchedulerFence(), () =>
+        this.stuckReservations.autoClear(),
+      );
 
       if (result.adopted > 0) {
         this.logger.log(
@@ -63,6 +77,14 @@ export class StuckReservationAutoClearCron {
         );
       }
     } catch (error) {
+      if (error instanceof WriteFenceLostError) {
+        // Not a failure: another process took the scheduler lock over and owns
+        // the sweep now. The refused row wrote nothing and no row after it ran.
+        this.logger.warn(
+          'scheduler_fence_refused job=stuck_reservation_autoclear',
+        );
+        return;
+      }
       // Swallowed on purpose: a failed tick must not take the API process with it.
       // The next tick retries, and the alert sweep still surfaces anything left.
       this.logger.error(
