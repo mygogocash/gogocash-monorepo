@@ -73,6 +73,15 @@ describeLocalMongo('MongoPointAdapter on a real MongoDB (#6558)', () => {
       await connection.collection(points.collection.name).insertOne({ ...row });
     },
     brokenPort: () => new MongoPointAdapter(broken as never),
+    // The driver copy Mongoose uses: withTransaction checks the class.
+    transientError: () => {
+      const error = new mongoose.mongo.MongoServerError({
+        message: 'planned transient failure',
+        code: 112,
+      });
+      error.addErrorLabel('TransientTransactionError');
+      return error;
+    },
   }));
 
   it('keeps the points collection and its partial unique key index', async () => {

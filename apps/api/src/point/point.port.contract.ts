@@ -4,6 +4,7 @@ import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import type { TransactionPort } from 'src/data-access/transaction.port';
 
 import {
+  InvalidPointKeyError,
   PointKeyTakenError,
   type NewPoint,
   type PointPort,
@@ -34,6 +35,8 @@ export interface PointContractHarness {
   storeRaw(row: Record<string, unknown>): Promise<void>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): PointPort;
+  /** An error the store marks as a transient transaction error (`run` retries it). */
+  transientError(): Error;
 }
 
 const KEY = 'daily_checkin:member-a:2026-11-15';
@@ -166,7 +169,7 @@ export function describePointPortContract(
       expect(await h.stored()).toEqual([]);
     });
 
-    it('a row with no key (a legacy row) is not matched by an empty, undefined or any other key', async () => {
+    it('with a keyed row and legacy rows stored, the real key finds exactly the keyed row and no lookup finds a legacy row', async () => {
       const user = new Types.ObjectId();
       await h.storeRaw({
         user_id: user,
@@ -177,24 +180,84 @@ export function describePointPortContract(
       });
       await h.storeRaw({
         user_id: user,
-        point: 5,
+        point: 6,
         type: 'add',
         action: 'signup',
         idempotency_key: null,
       });
-      await expect(h.port().findByKey('')).resolves.toBeNull();
-      await expect(
-        h.port().findByKey(undefined as unknown as string),
-      ).resolves.toBeNull();
-      await expect(
-        h.port().findByKey(null as unknown as string),
-      ).resolves.toBeNull();
-      await expect(h.port().findByKey(KEY)).resolves.toBeNull();
-      await insert(newPoint());
+      const saved = await insert(newPoint());
       expect(await h.stored()).toHaveLength(3);
-      await expect(h.port().findByKey(KEY)).resolves.toEqual(
+      const found = await h.port().findByKey(KEY);
+      expect(String(found?._id)).toBe(String(saved._id));
+      expect(found).toEqual(
         expect.objectContaining({ idempotency_key: KEY, point: 10 }),
       );
+      // Any other non-empty key finds nothing, so no legacy row comes back.
+      for (const other of ['signup', 'null', 'undefined', `${KEY}x`]) {
+        await expect(h.port().findByKey(other)).resolves.toBeNull();
+      }
+    });
+
+    it('findByKey refuses a key that is not a non-empty string, before any query, even with a keyless row stored', async () => {
+      await h.storeRaw({
+        user_id: new Types.ObjectId(),
+        point: 5,
+        type: 'add',
+        action: 'signup',
+      });
+      await h.storeRaw({
+        user_id: new Types.ObjectId(),
+        point: 5,
+        type: 'add',
+        action: 'signup',
+        idempotency_key: '',
+      });
+      for (const bad of ['', undefined, null, 7]) {
+        await expect(
+          h.port().findByKey(bad as unknown as string),
+        ).rejects.toBeInstanceOf(InvalidPointKeyError);
+      }
+      await expect(h.port().findByKey('')).rejects.not.toBeInstanceOf(
+        DuplicateKeyError,
+      );
+    });
+
+    it('insert refuses a key that is not a non-empty string, sends nothing, and two empty keys never both land', async () => {
+      for (const bad of ['', undefined, null, 7]) {
+        const attempt = insert(
+          newPoint({ idempotency_key: bad as unknown as string }),
+        );
+        await expect(attempt).rejects.toBeInstanceOf(InvalidPointKeyError);
+        await expect(attempt).rejects.not.toBeInstanceOf(PointKeyTakenError);
+        await expect(attempt).rejects.not.toBeInstanceOf(DuplicateKeyError);
+      }
+      expect(await h.stored()).toEqual([]);
+    });
+
+    it('an error labelled transient, thrown inside run next to insert, runs the whole function again and ends with exactly one row', async () => {
+      let attempts = 0;
+      await h.transactions().run(async (tx) => {
+        attempts += 1;
+        await h.port().insert(newPoint(), tx);
+        if (attempts === 1) throw h.transientError();
+      });
+      expect(attempts).toBe(2);
+      expect(await h.stored()).toHaveLength(1);
+      await expect(h.port().findByKey(KEY)).resolves.toEqual(
+        expect.objectContaining({ idempotency_key: KEY }),
+      );
+    });
+
+    // KNOWN GAP, not a promise (#6558). `docs/migration/money-rule.md` says
+    // points are whole numbers, but neither this port nor the schema checks
+    // it. This pins what happens today so the gap is visible. Whether to
+    // refuse a fraction is a founder decision, and this test changes with it.
+    it('KNOWN GAP: a non-whole point amount is stored as given, not refused', async () => {
+      const saved = await insert(newPoint({ point: 1.5 }));
+      expect(saved.point).toBe(1.5);
+      expect(await h.stored()).toEqual([
+        expect.objectContaining({ point: 1.5 }),
+      ]);
     });
 
     // `Point.user_id` is a Mixed path (`audit/mixed-object-id-paths.ts`):

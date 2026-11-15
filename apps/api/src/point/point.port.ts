@@ -40,11 +40,42 @@ export type NewPoint = {
   user_id: Types.ObjectId;
   referral_id?: Types.ObjectId;
   conversion_id?: number;
+  /**
+   * Points to add or remove. The caller must pass a whole number
+   * (`docs/migration/money-rule.md`: "Points are whole numbers."). The port
+   * does not check it and stores what it is given: MongoDB stores 1.5 as it
+   * is, and would store NaN too, though Mongoose's Number cast refuses NaN
+   * (checked). Refusing a fraction is a behaviour decision still open.
+   */
   point: number;
   type: string;
   action: string;
+  /** A non-empty string. An empty key is refused with `InvalidPointKeyError`. */
   idempotency_key: string;
 };
+
+/**
+ * A key that is not a non-empty string reached the port. It is a programming
+ * error, not a duplicate: an empty key is outside the unique index, so it
+ * would give no idempotency at all. It is thrown before any query is sent and
+ * is not a `DuplicateKeyError`.
+ */
+export class InvalidPointKeyError extends Error {
+  constructor(key: unknown) {
+    super(
+      `A point idempotency key must be a non-empty string, got ${
+        key === null ? 'null' : typeof key
+      }${typeof key === 'string' ? ' of length 0' : ''}.`,
+    );
+    this.name = 'InvalidPointKeyError';
+  }
+}
+
+/** Throws `InvalidPointKeyError` unless `key` is a non-empty string. */
+export function assertPointKey(key: unknown): asserts key is string {
+  if (typeof key !== 'string' || key === '')
+    throw new InvalidPointKeyError(key);
+}
 
 /**
  * The unique key on `idempotency_key` refused a row inside a transaction. The
@@ -62,8 +93,9 @@ export class PointKeyTakenError extends DuplicateKeyError {
 export abstract class PointPort {
   /**
    * The row that holds this idempotency key, or null. A row with no key (a
-   * legacy row) is never found, whatever key is given, even an empty one.
-   * With `tx`, the read runs in that transaction and sees its writes; without
+   * legacy row) is never found: a key that is not a non-empty string (empty,
+   * undefined, null) throws `InvalidPointKeyError` before any query, so no
+   * lookup can reach a keyless row. With `tx`, the read runs in that transaction and sees its writes; without
    * it, it sees committed rows only.
    */
   abstract findByKey(
@@ -75,7 +107,9 @@ export abstract class PointPort {
    * Inside `tx`: adds the row and returns it as stored, with its `_id`. A row
    * the unique key refuses throws `PointKeyTakenError`. Any other failure
    * throws as it came, unchanged, so a transient transaction label survives
-   * and `run` can retry. Nothing commits until `run` ends.
+   * and `run` can retry. A key that is not a non-empty string throws
+   * `InvalidPointKeyError` before any write, because an empty key is outside
+   * the unique index and would give no idempotency. Nothing commits until `run` ends.
    */
   abstract insert(row: NewPoint, tx: TransactionToken): Promise<StoredPoint>;
 }

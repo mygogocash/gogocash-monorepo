@@ -7,7 +7,12 @@ import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapt
 
 import { pointLedgerKeyFilter } from './point-ledger-idempotency';
 import { MongoPointAdapter, POINT_PORT_PROVIDER } from './point.mongo.adapter';
-import { PointKeyTakenError, PointPort, type NewPoint } from './point.port';
+import {
+  InvalidPointKeyError,
+  PointKeyTakenError,
+  PointPort,
+  type NewPoint,
+} from './point.port';
 import { Point } from './schemas/point.schema';
 
 /**
@@ -34,6 +39,11 @@ const transactions = () =>
   new MongoTransactionAdapter({
     startSession: async () => SESSION,
   } as unknown as Connection);
+
+// The server's duplicate message, as the real-MongoDB spec printed it:
+// `E11000 duplicate key error collection: <db>.points index: <name> dup key: { ... }`.
+const dupMessage = (indexName: string) =>
+  `E11000 duplicate key error collection: db.points index: ${indexName} dup key: { idempotency_key: "k" }`;
 
 function serverError(fields: Record<string, unknown>) {
   return Object.assign(new Error('E11000 duplicate key error'), fields);
@@ -80,6 +90,33 @@ describe('MongoPointAdapter queries', () => {
   });
 });
 
+describe('MongoPointAdapter keys that are not a non-empty string', () => {
+  it.each([[''], [undefined], [null], [7]])(
+    'findByKey(%p) throws InvalidPointKeyError and sends no query',
+    async (bad) => {
+      const { model } = modelWith(jest.fn());
+      const port = new MongoPointAdapter(model as never);
+      await expect(port.findByKey(bad as never)).rejects.toBeInstanceOf(
+        InvalidPointKeyError,
+      );
+      expect(model.findOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([[''], [undefined], [null], [7]])(
+    'insert with key %p throws InvalidPointKeyError and sends no write',
+    async (bad) => {
+      const create = jest.fn();
+      const port = new MongoPointAdapter(modelWith(create).model as never);
+      const rejection = transactions().run((tx) =>
+        port.insert({ ...ROW, idempotency_key: bad as never }, tx),
+      );
+      await expect(rejection).rejects.toBeInstanceOf(InvalidPointKeyError);
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('MongoPointAdapter duplicate keys', () => {
   const insertRejecting = (error: unknown) => {
     const port = new MongoPointAdapter(
@@ -95,14 +132,15 @@ describe('MongoPointAdapter duplicate keys', () => {
     ],
     [
       'no keyPattern, the message names the key index',
-      {
-        code: 11000,
-        message: 'E11000 ... index: uniq_point_idempotency_key dup key: { }',
-      },
+      { code: 11000, message: dupMessage('uniq_point_idempotency_key') },
     ],
     [
-      'a bulk error whose write error is on the key index',
-      { writeErrors: [{ code: 11000, keyPattern: { idempotency_key: 1 } }] },
+      'no keyPattern and no message, only errmsg (a driver WriteError entry) names the key index',
+      {
+        code: 11000,
+        message: undefined,
+        errmsg: dupMessage('uniq_point_idempotency_key'),
+      },
     ],
     [
       'the older code 11001',
@@ -128,11 +166,19 @@ describe('MongoPointAdapter duplicate keys', () => {
     ],
     [
       'no keyPattern, the message names another index',
-      { code: 11000, message: 'E11000 ... index: _id_ dup key: { }' },
+      { code: 11000, message: dupMessage('_id_') },
     ],
     [
-      'a bulk error whose write error is on _id',
-      { writeErrors: [{ code: 11000, keyPattern: { _id: 1 } }] },
+      'no keyPattern, the message names an index that only starts with the key index name',
+      { code: 11000, message: dupMessage('uniq_point_idempotency_key_v2') },
+    ],
+    [
+      'no keyPattern, only errmsg, naming an index that only starts with the key index name',
+      {
+        code: 11000,
+        message: undefined,
+        errmsg: dupMessage('uniq_point_idempotency_key_v2'),
+      },
     ],
   ])(
     '%s is not PointKeyTakenError (run still ends it as a DuplicateKeyError)',
@@ -142,6 +188,12 @@ describe('MongoPointAdapter duplicate keys', () => {
       await expect(rejection).rejects.toBeInstanceOf(DuplicateKeyError);
     },
   );
+
+  // No bulk-error case: `create([row])` saves its one row with a plain
+  // `save`, so a duplicate comes back as the server error itself (the
+  // real-MongoDB spec reads it that way). A `writeErrors` list comes only
+  // from `insertMany` or `bulkWrite`, which this adapter does not call, so a
+  // hand-made one would prove nothing about the driver.
 
   it('rethrows any other failure unchanged, so a transient label survives', async () => {
     const transient = serverError({
