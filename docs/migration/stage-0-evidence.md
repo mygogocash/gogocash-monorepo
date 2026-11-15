@@ -457,3 +457,28 @@ Not verified by this drill:
 - The API itself. Table 2 uses the driver with the API's connection options, not the API: Mongoose buffering, the API's own timeouts and its error mapping were not exercised.
 - Option 1 on production. `secondaryPreferred` was measured against one local member; whether every read path of the API accepts it (a read inside a transaction does not) is not checked.
 - Production itself: the server version, the users and their roles, and the connection options the services use. Those come from the #6348 run.
+
+## S0.4 Timed copy at real size (#6343)
+
+**Neon run pending.** The copy on the throwaway project `gogocash-spike` waits until the restart test of #6342 has finished on the same compute. This section gets the Neon times and the verdict in the same PR before it leaves Draft.
+
+The tool is [`spikes/neon-timed-copy`](../../spikes/neon-timed-copy/README.md). Its only inputs are the S0.10 table above: per collection the count, the average size and the index names with their flags. It writes synthetic, seeded rows (seed 6343) at those counts and sizes: 193 tables, 1,669,597 rows, 1,627,014,625 bytes of COPY text (S0.10's 1,625,254,934 plus 0.11% where a small collection's fixed fields are longer than its average). `usermycashbacks`, `conversions` and `withdraws` have typed columns from their Mongoose schemas; every other collection is one jsonb column, so the times are a floor. The loader runs `COPY` into empty tables, then builds all 653 indexes (358 unique), four connections at once. The checker compares, per table, the row count and a checksum computed in Postgres with the generator's, and the index counts. Each run prints labels and numbers only, and refuses any target other than localhost and the throwaway project's direct endpoint; the `gogocash` project is refused by id.
+
+Proof run on a local PostgreSQL 16.15 on the Mac Studio, 15 Nov 2026 about 08:00 Bangkok time (these times are never evidence for the budget):
+
+| Step | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Load (schema and 193 tables, then `COPY` of 102 files) | 6,595 ms | 27,616 ms |
+| Index build (653) | 4,957 ms | 10,266 ms |
+| Check | 2,792 ms | 4,635 ms |
+| Counts and checksums | 193 of 193 match | 193 of 193 match |
+
+Run 2 ran on the same cluster after dropping run 1's tables, while other sessions loaded the Mac. With one row changed and one deleted, the checker reported 191 of 193 and exited 1; with one index dropped it reported 652 of 653. Generating the data took 18.7 s, outside the freeze.
+
+Dump side, as a rough figure: the newest Mongo Restore Drill (Depot run `92sdd1hs6h`, 9 Nov 2026 05:00 UTC) restored the nightly archive, 1,659,449 documents with their indexes, in 35.4 s; the whole job took about 48 s.
+
+Repeat: `npm ci --ignore-scripts`, then `node generate.mjs --out <dir>`, then `node load.mjs --out <dir>` and `node check.mjs --out <dir>` with `NEON_DIRECT_URL` set inside each command, in `spikes/neon-timed-copy`.
+
+Verdict against the budget (load plus index build plus check inside 10 minutes): pending the Neon run. If it is over, the freeze length (D9) goes back to Fronk before the rehearsals.
+
+Not measured: the final schema, `ANALYZE` after the load, real data's compressibility, and the upload path from Railway (the Neon run goes from the Mac Studio). Full detail: [RESULTS.md](../../spikes/neon-timed-copy/RESULTS.md).
