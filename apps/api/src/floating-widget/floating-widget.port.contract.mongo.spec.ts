@@ -216,7 +216,7 @@ describeLocalMongo(
         jest.restoreAllMocks();
       });
 
-      it('commits the set and its one audit row together, the previous ids read inside the transaction', async () => {
+      it('commits the set and its one audit row together, the row naming the set it replaced', async () => {
         await replaceTh('fw-old');
         await replaceTh('fw-new');
         expect(await storedThIds()).toEqual(['fw-new']);
