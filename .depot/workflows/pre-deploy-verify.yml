@@ -281,6 +281,12 @@ jobs:
             fi
           else
             [ "$API_CHANGED" = "true" ] && contracts+=("gogocash-api|gogocash-api|github")
+            # The worker (apps/api/railway.worker.json) runs the API image, and the
+            # api filter above covers every path it watches. Its deployment is
+            # checked at the release SHA like any other service, so a worker that
+            # runs another commit leaves this job red and blocks the promote
+            # (#6355). Production only: no preview worker exists.
+            [ "$API_CHANGED" = "true" ] && contracts+=("gogocash-worker|gogocash-worker|github")
             [ "$ADMIN_CHANGED" = "true" ] && contracts+=("gogocash-admin|gogocash-admin|github")
             [ "$APP_CHANGED" = "true" ] && contracts+=("gogocash-app|@gogocash/mobile|github")
             if [ "$BACKUP_CHANGED" = "true" ]; then

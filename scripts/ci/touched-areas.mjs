@@ -44,11 +44,17 @@ export function areaMatches(file, area) {
 
 /**
  * Resolve touched area ids from a changed-file list.
- * Applies fanOutLocal (root → workspaces, packages → api/app/admin).
+ * Applies fanOutLocal (packages → api/app/admin, root → knowledge) and
+ * fanOutLocalChecksOnly (root → api/app/admin, #6456): an area reached only
+ * through a checks-only fan-out runs its typecheck and lint locally and leaves
+ * its `kind: "test"` steps to CI, which runs them for the same paths (the
+ * parity test in touched-areas.test.mjs reads ci.yml to prove it). A direct
+ * change to the area, or a full fan-out from another touched area, keeps its
+ * tests. `options.full` (PRE_PUSH_FULL=1) treats every fan-out as full.
  * Does not invent CI fan-out for packages/gototrack on root — that lives in
  * each job's `if:` expression in ci.yml.
  */
-export function resolveTouchedAreas(files, manifest = loadAreasManifest()) {
+export function resolveTouchedAreas(files, manifest = loadAreasManifest(), options = {}) {
   const byId = new Map(manifest.areas.map((area) => [area.id, area]));
   const direct = new Set();
 
@@ -59,28 +65,48 @@ export function resolveTouchedAreas(files, manifest = loadAreasManifest()) {
     }
   }
 
-  const resolved = new Set(direct);
+  const full = new Set(direct);
   for (const id of [...direct]) {
     const area = byId.get(id);
     for (const fan of area?.fanOutLocal ?? []) {
-      resolved.add(fan);
+      full.add(fan);
     }
   }
+  const checksOnly = new Set();
+  for (const id of [...direct]) {
+    for (const fan of byId.get(id)?.fanOutLocalChecksOnly ?? []) {
+      if (full.has(fan)) continue;
+      if (options.full) full.add(fan);
+      else checksOnly.add(fan);
+    }
+  }
+  const resolved = new Set([...full, ...checksOnly]);
 
   return {
     direct: [...direct].sort(),
     resolved: [...resolved].sort(),
+    checksOnly: [...checksOnly].sort(),
     areas: [...resolved].sort().map((id) => byId.get(id)),
   };
 }
 
-/** Shell KEY=0/1 lines for pre-push `eval`. Areas with shellKey, plus ROOT. */
-export function toShellFlags(resolvedIds, manifest = loadAreasManifest()) {
+/**
+ * Shell KEY=0/1 lines for pre-push `eval`. Areas with shellKey, plus ROOT, then
+ * KEY_TESTS=0/1 per area: 1 when the area runs its test steps here (it is
+ * touched and not only through a checks-only fan-out).
+ */
+export function toShellFlags(resolvedIds, manifest = loadAreasManifest(), selection = {}) {
   const resolved = new Set(resolvedIds);
+  const checksOnly = new Set(selection.checksOnly ?? []);
   const lines = [`ROOT=${resolved.has('root') ? '1' : '0'}`];
   for (const area of manifest.areas) {
     if (!area.shellKey) continue;
     lines.push(`${area.shellKey}=${resolved.has(area.id) ? '1' : '0'}`);
+  }
+  for (const area of manifest.areas) {
+    if (!area.shellKey) continue;
+    const tests = resolved.has(area.id) && !checksOnly.has(area.id);
+    lines.push(`${area.shellKey}_TESTS=${tests ? '1' : '0'}`);
   }
   return `${lines.join('\n')}\n`;
 }
@@ -150,13 +176,15 @@ export function parseCiYmlFilters(ciYmlSource) {
   return filters;
 }
 
-export function localCommandsFor(resolvedIds, manifest = loadAreasManifest()) {
+export function localCommandsFor(resolvedIds, manifest = loadAreasManifest(), selection = {}) {
   const commands = [];
+  const checksOnly = new Set(selection.checksOnly ?? []);
   const byId = new Map(manifest.areas.map((area) => [area.id, area]));
   // Stable order follows manifest declaration order.
   for (const area of manifest.areas) {
     if (!resolvedIds.includes(area.id)) continue;
     for (const entry of area.localCommands ?? []) {
+      if (entry.kind === 'test' && checksOnly.has(area.id)) continue;
       commands.push(entry);
     }
   }
@@ -280,10 +308,14 @@ function main(argv) {
     files = fromGit;
   }
 
-  const { direct, resolved } = resolveTouchedAreas(files, manifest);
+  // PRE_PUSH_FULL=1 runs every workspace's tests locally on a root change too.
+  const selection = resolveTouchedAreas(files, manifest, {
+    full: process.env.PRE_PUSH_FULL === '1',
+  });
+  const { direct, resolved, checksOnly } = selection;
 
   if (mode === 'shell') {
-    process.stdout.write(toShellFlags(resolved, manifest));
+    process.stdout.write(toShellFlags(resolved, manifest, selection));
     return;
   }
 
@@ -293,14 +325,14 @@ function main(argv) {
     );
     // Hidden-code first, matching pre-push (#2785).
     runCommand('repo · hidden code', 'node scripts/check-hidden-code.mjs');
-    for (const entry of localCommandsFor(resolved, manifest)) {
+    for (const entry of localCommandsFor(resolved, manifest, selection)) {
       runCommand(entry.label, entry.command);
     }
     process.stderr.write('[verify:changed] all gates passed\n');
     return;
   }
 
-  process.stdout.write(`${JSON.stringify({ files, direct, resolved }, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify({ files, direct, resolved, checksOnly }, null, 2)}\n`);
 }
 
 const invokedAsCli =

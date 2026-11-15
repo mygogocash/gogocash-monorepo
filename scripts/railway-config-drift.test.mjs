@@ -37,6 +37,17 @@ const CONFIGS = {
       healthcheckPath: "/",
     },
   },
+  "apps/api/railway.worker.json": {
+    build: {
+      builder: "DOCKERFILE",
+      watchPatterns: ["apps/api/**", "packages/**", "package.json"],
+    },
+    deploy: {
+      numReplicas: 1,
+      sleepApplication: false,
+      startCommand: "node /app/apps/api/dist/worker",
+    },
+  },
   "scripts/backup/railway.json": {
     build: { builder: "DOCKERFILE" },
     deploy: {
@@ -99,6 +110,7 @@ test("production report proves always-on replicas plus the completed backup cron
     service("gogocash-api", CONFIGS["apps/api/railway.json"]),
     service("gogocash-admin", CONFIGS["apps/admin/railway.json"]),
     service("@gogocash/mobile", CONFIGS["apps/app/railway.json"]),
+    service("gogocash-worker", CONFIGS["apps/api/railway.worker.json"]),
     service("mongo-backup", CONFIGS["scripts/backup/railway.json"], {
       kind: "cron",
     }),
@@ -111,7 +123,7 @@ test("production report proves always-on replicas plus the completed backup cron
   });
 
   assert.equal(report.result, "in-sync");
-  assert.equal(report.services.length, 4);
+  assert.equal(report.services.length, 5);
   assert.equal(
     JSON.stringify(report).includes("must-never-appear-in-report"),
     false,
@@ -195,6 +207,7 @@ test("cron contract detects schedule drift without requiring a running instance"
     service("gogocash-api", CONFIGS["apps/api/railway.json"]),
     service("gogocash-admin", CONFIGS["apps/admin/railway.json"]),
     service("@gogocash/mobile", CONFIGS["apps/app/railway.json"]),
+    service("gogocash-worker", CONFIGS["apps/api/railway.worker.json"]),
     service("mongo-backup", CONFIGS["scripts/backup/railway.json"], {
       kind: "cron",
       overrides: { cronSchedule: "0 0 * * *" },
@@ -210,4 +223,56 @@ test("cron contract detects schedule drift without requiring a running instance"
   );
 
   assert.deepEqual(backup.errors, ["cron:schedule"]);
+});
+
+test("production worker is checked against apps/api/railway.worker.json", () => {
+  const worker = service(
+    "gogocash-worker",
+    CONFIGS["apps/api/railway.worker.json"],
+  );
+  worker.latestDeployment.meta.serviceManifest.deploy.startCommand =
+    "node /app/apps/api/dist/main";
+  const nodes = [
+    service("gogocash-api", CONFIGS["apps/api/railway.json"]),
+    service("gogocash-admin", CONFIGS["apps/admin/railway.json"]),
+    service("@gogocash/mobile", CONFIGS["apps/app/railway.json"]),
+    worker,
+    service("mongo-backup", CONFIGS["scripts/backup/railway.json"], {
+      kind: "cron",
+    }),
+  ];
+  const report = checkRailwayConfigDrift({
+    status: status("production", nodes),
+    environment: "production",
+    readConfig,
+  });
+  const workerReport = report.services.find(
+    (candidate) => candidate.service === "gogocash-worker",
+  );
+
+  assert.equal(report.result, "drift");
+  assert.equal(workerReport.kind, "always-on");
+  assert.deepEqual(workerReport.errors, ["config:deploy.startCommand"]);
+});
+
+test("production report names the worker as missing when Railway omits it", () => {
+  const report = checkRailwayConfigDrift({
+    status: status("production", [
+      service("gogocash-api", CONFIGS["apps/api/railway.json"]),
+      service("gogocash-admin", CONFIGS["apps/admin/railway.json"]),
+      service("@gogocash/mobile", CONFIGS["apps/app/railway.json"]),
+      service("mongo-backup", CONFIGS["scripts/backup/railway.json"], {
+        kind: "cron",
+      }),
+    ]),
+    environment: "production",
+    readConfig,
+  });
+
+  assert.deepEqual(
+    report.services
+      .filter((candidate) => candidate.status === "missing")
+      .map((candidate) => candidate.service),
+    ["gogocash-worker"],
+  );
 });

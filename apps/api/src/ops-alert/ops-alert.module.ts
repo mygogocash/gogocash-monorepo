@@ -51,6 +51,11 @@ import { SchedulerHealthyDigestService } from './scheduler-healthy-digest.servic
 import { SchedulerHeartbeatWatchdogCron } from './scheduler-heartbeat-watchdog.cron';
 import { SchedulerHeartbeatWatchdogService } from './scheduler-heartbeat-watchdog.service';
 import { SchedulerHeartbeatWriter } from './scheduler-heartbeat.writer';
+import {
+  SchedulerLock,
+  SchedulerLockSchema,
+} from 'src/common/scheduler-lock/scheduler-lock.schema';
+import { SchedulerLockService } from 'src/common/scheduler-lock/scheduler-lock.service';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
 import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
 import { InvolveNoticeSilenceCron } from './involve-notice-silence.cron';
@@ -109,6 +114,8 @@ import {
       { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
       // Legacy-cron owner liveness: the worker beats, every service watches.
       { name: SchedulerHeartbeat.name, schema: SchedulerHeartbeatSchema },
+      // The job lock (#6357): inert unless SCHEDULER_LOCK_ENABLED=1.
+      { name: SchedulerLock.name, schema: SchedulerLockSchema },
       // Per-flow outcomes: whether the WORK happened, which the heartbeat
       // above cannot answer.
       {
@@ -171,6 +178,9 @@ import {
     WithdrawSlaReminderService,
     WithdrawSlaReminderCron,
     SchedulerHeartbeatWriter,
+    // Registered ONLY here: this module is not global, so its shutdown hook
+    // runs and releases the lock before the global Mongoose module closes.
+    SchedulerLockService,
     SchedulerHeartbeatWatchdogService,
     SchedulerHeartbeatWatchdogCron,
     SchedulerHealthyDigestService,
