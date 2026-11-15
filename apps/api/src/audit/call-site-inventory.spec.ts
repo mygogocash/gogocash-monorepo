@@ -374,6 +374,60 @@ describe('call site inventory (#6344)', () => {
     });
   });
 
+  describe('the committed list holds counts only (#6344)', () => {
+    const more = SERVICE.replace(
+      'return this.users.findById(id);',
+      'await this.users.findById(id);\n      return this.users.findById(id);',
+    );
+    const before = scanText(SERVICE);
+    const after = scanText(more);
+
+    it('writes no sampled site into the page or the data', () => {
+      const page = renderCallSiteInventoryMarkdown(before);
+      expect(page).not.toMatch(/the sample of model calls|six sites of #6362/i);
+      expect(page).not.toContain('SampleService.read');
+      const data = JSON.parse(serializeCallSiteInventory(before));
+      expect(Object.keys(data).sort()).toEqual([
+        'byMethod',
+        'byModule',
+        'counts',
+        'definitions',
+      ]);
+      expect(JSON.stringify(data)).not.toContain('SampleService.read');
+    });
+
+    it('changes only count rows when one model call is added', () => {
+      const a = renderCallSiteInventoryMarkdown(before).split('\n');
+      const b = renderCallSiteInventoryMarkdown(after).split('\n');
+      expect(b).toHaveLength(a.length);
+      const changed = b.filter((line, i) => line !== a[i]);
+      expect(changed.length).toBeGreaterThan(0);
+      for (const line of changed) {
+        expect(line).toMatch(/^\| [^|]+ \| \d+ \|/);
+      }
+      const dataA = JSON.parse(serializeCallSiteInventory(before));
+      const dataB = JSON.parse(serializeCallSiteInventory(after));
+      expect(dataB.definitions).toEqual(dataA.definitions);
+      expect(dataB.counts['model calls']).toBe(dataA.counts['model calls'] + 1);
+    });
+
+    it('orders rows by calls, then by name, so equal counts never flip', () => {
+      const text = `
+        class A { constructor(@InjectModel(X.name) private readonly zModel: Model<X>, @InjectModel(Y.name) private readonly aModel: Model<Y>) {}
+          run() { this.zModel.find({}); this.aModel.findOne({}); } }`;
+      const files = ['b', 'a'].map((m) => ({
+        file: `apps/api/src/${m}/${m}.service.ts`,
+        text,
+      }));
+      const one = scanCallSites(files);
+      const two = scanCallSites([...files].reverse());
+      expect(one.byModule.map((r) => r.module)).toEqual(['a', 'b']);
+      expect(two.byModule).toEqual(one.byModule);
+      expect(one.byMethod.map((r) => r.method)).toEqual(['find', 'findOne']);
+      expect(two.byMethod).toEqual(one.byMethod);
+    });
+  });
+
   describe('the committed list', () => {
     const fresh = scanCallSites();
 
