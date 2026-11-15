@@ -17,13 +17,17 @@ two states:
 - **The state after slice 7 (Phase 1).** The routing snippet, the shell page and
   the not-found page exist. Content security policy script hashes are still
   pinned in `location /` of the template. There are no catalog pages and no
-  per-file hash map. Parts 1, 2, 3, 5, 9 and 10 of section 8 are sized against
-  this state.
+  per-file hash map file. Slice 7 adds only the include for it. Parts 1, 2, 3,
+  5, 7, 9 and 10 of section 8 are sized against this state, and so is the
+  45-value count of Part 6. Part 7 (the deploy gate) does not depend on slices
+  4, 5 or 8.
 - **The state after slice 8 (Phase 2).** Adds the catalog pages, the per-file
   hash map and the sitemap built from the files. The per-file hash work in
-  Part 4 and the catalog input to the build in Part 6 are sized against this
-  state. If slice 4 has not merged when Part 4 starts, Part 4 cannot finish.
-  That ordering is open question 7.
+  Part 4, the catalog input to the build in Part 6, and the tests of Part 8
+  that cover the catalog pages, the sitemap and the per-file hashes are sized
+  against this state. If slice 4 has not merged when Part 4 starts, Part 4
+  either waits for it or ships today's single pinned policy first. Open
+  question 7 asks which.
 
 ## 1. What nginx does today
 
@@ -60,31 +64,63 @@ Three points cover all seven:
   and the document for Part 2 states which rate-limit bucket share traffic
   lands in. Keeping today's single bucket is acceptable; making it worse is
   not.
+- **Rate limit key and status.** The PostHog limit is keyed on
+  `$binary_remote_addr` (`:12`), the address nginx sees. Behind Railway's edge
+  that is the edge's address, not the visitor's (not verified here). A request
+  refused by the limit gets nginx's default status, 503 (no `limit_req_status`
+  is set in the template). A Worker must choose its key and its status, and say
+  whether a per-visitor key is possible.
+- **Upstream redirects and forwarded headers.** The proxies set no
+  `proxy_redirect`, so nginx's defaults apply: it does not follow an upstream
+  redirect, and it passes the client's other headers on. A Worker's `fetch`
+  must choose its redirect handling (follow or return) and which client headers
+  it forwards. Part 2 states both for each route.
 - **Logs.** The Worker proxies personal data in transit, so where its logs are
   stored is set and verified before the switch.
 
 ### 1.2 Exact files that must be a plain 404 when missing
 
 nginx answers these from the file or with its own 404, never with the app's
-page: `/site.webmanifest`, `/ads.txt`, `/app-ads.txt`, `/sitemap.md`,
-`/skills.md`, `/auth.md`, `/llms.txt`, `/robots.txt`, `/rss.xml`,
-`/sitemap.xml`, `/sw.js`, `/favicon.ico` (`:59-175`),
-`/.well-known/assetlinks.json`, `/.well-known/apple-app-site-association`,
-`/.well-known/api-catalog`, everything under `/.well-known/agent-skills/` and
-any other path under `/.well-known/` (`:181-240`).
+page. Every block sends `X-Content-Type-Options: nosniff` and ends in
+`try_files $uri =404`. Where the table says "table cleared", the block has
+`types { }`, so the type given is the only one. Without it, nginx's own table
+of extensions applies first, and the `default_type` given is used only for an
+extension that the table does not know.
 
-Pass condition: each present file answers 200 with its content type and
-`Cache-Control: no-cache` (the favicon: `public`); each missing one answers a
-404 that is not HTML. The Apple and Android app-link files are served with no
-redirect.
+| Path (line)                                                      | Content type                                        | Cache header                |
+| ---------------------------------------------------------------- | --------------------------------------------------- | --------------------------- |
+| `/site.webmanifest` (`:59`)                                      | `application/manifest+json`                         | `no-cache`                  |
+| `/ads.txt` (`:70`), `/app-ads.txt` (`:77`)                       | `text/plain`                                        | `no-cache`                  |
+| `/sitemap.md` (`:88`), `/skills.md` (`:98`), `/auth.md` (`:108`) | `text/markdown`, charset utf-8, table cleared       | `no-cache`                  |
+| `/llms.txt` (`:118`), `/robots.txt` (`:127`)                     | `text/plain`, charset utf-8, table cleared          | `no-cache`                  |
+| `/rss.xml` (`:136`)                                              | `application/rss+xml`, charset utf-8, table cleared | `no-cache`                  |
+| `/sitemap.xml` (`:146`)                                          | `application/xml`, charset utf-8, table cleared     | `no-cache`                  |
+| `/sw.js` (`:161`)                                                | `application/javascript`                            | `no-cache`                  |
+| `/favicon.ico` (`:170`)                                          | `image/x-icon`                                      | `public`, with `expires 7d` |
+| `/.well-known/assetlinks.json` (`:181`)                          | `application/json`                                  | `no-cache`                  |
+| `/.well-known/apple-app-site-association` (`:188`)               | `application/json`                                  | `no-cache`                  |
+| `/.well-known/api-catalog` (`:197`)                              | `application/linkset+json`, table cleared           | `no-cache`                  |
+| `/.well-known/agent-skills/` (`:209`)                            | `application/json`                                  | `no-cache`                  |
+| `*.md` under `/.well-known/agent-skills/` (`:215`)               | `text/markdown`, charset utf-8, table cleared       | `no-cache`                  |
+| any other path under `/.well-known/` (`:236`)                    | `application/json`                                  | `no-cache`                  |
+
+The extensionless files (the two app-link files, `api-catalog` and everything
+under `/.well-known/`) need an explicit type. The template comments say the
+base image would otherwise serve them as `application/octet-stream` (`:195`,
+`:234-235`). A Worker serving static assets must set each of these types
+itself or confirm that Cloudflare's own types match.
+
+Pass condition: each present file answers 200 with the type above, `nosniff`
+and its cache header; each missing one answers a 404 that is not HTML. The
+Apple and Android app-link files are served with no redirect.
 
 ### 1.3 Content negotiation
 
-| Behaviour                                                | Where                            | Pass condition on Workers                                                                                                            |
-| -------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| A markdown twin when the client asks for `text/markdown` | `:18-32`, `:460-469`, `:525-531` | The same page answers the `_md/` file for `Accept: text/markdown`, with `Vary: Accept`.                                              |
-| A Brotli twin of each JavaScript bundle                  | `:34-44`, `:421-437`             | `Accept-Encoding: br` gets the `.br` file with `Content-Encoding: br` and `Vary: Accept-Encoding`; other clients get the plain file. |
-| gzip for text types                                      | `:244-246`                       | Text types are compressed for clients that accept it. Fonts are their own row in section 1.5.                                        |
+| Behaviour                                                | Where                            | Pass condition on Workers                                                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A markdown twin when the client asks for `text/markdown` | `:18-32`, `:460-469`, `:525-531` | The same page answers the `_md/` file for `Accept: text/markdown`, with `Vary: Accept`. Only `/` and one segment matching `[a-z0-9-]+` have a twin (`:23-27`); any other path, or a page without a twin, keeps the HTML. `/_md/` is `internal` (`:461`): the Worker must not serve `/_md/index.md` or any `/_md/` path as a public URL of its own. |
+| A Brotli twin of each JavaScript bundle                  | `:34-44`, `:421-437`             | `Accept-Encoding: br` gets the `.br` file with `Content-Encoding: br` and `Vary: Accept-Encoding`; other clients get the plain file.                                                                                                                                                                                                               |
+| gzip for text types                                      | `:244-246`                       | `gzip on`, for the types listed at `:245` (`text/plain`, `text/css`, `text/markdown`, `application/javascript`, `application/json`, `application/manifest+json`, `application/xml`, `application/rss+xml`, `image/svg+xml`), and only for bodies of 1024 bytes or more (`:246`). Fonts are their own row in section 1.5.                           |
 
 ### 1.4 Redirects
 
@@ -92,6 +128,11 @@ redirect.
   `/terms-of-service`, each a 301 (`:397-408`).
 - The old host `beta.gogocash.co` answers 308 to `app.gogocash.co`, with the
   path kept (`:543-547`).
+
+The `server` block sets `absolute_redirect off` and `port_in_redirect off`
+(`:52-53`), so every `Location` nginx sends is relative, with no host and no
+port. A Worker builds each redirect itself and must not produce an absolute
+`Location` or one with a port.
 
 Pass condition: the same status and `Location` for each.
 
@@ -101,7 +142,17 @@ Pass condition: the same status and `Location` for each.
   security policy with its pinned script hashes (`:514`),
   `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy`,
   the `Link` header for agents (`:522`) and `Vary: Accept`.
-- On `/_expo/` and `/assets/` (`:249-266`): `Cache-Control: public, immutable`.
+- On `/_expo/` and `/assets/` (`:249-266`): `expires 1y` (nginx then also sends
+  `Expires` and `max-age=31536000`), `Cache-Control: public, immutable`,
+  `X-Content-Type-Options: nosniff` and `Strict-Transport-Security:
+max-age=31536000; includeSubDomains`. Each is repeated per location because
+  nginx does not merge `add_header` across levels.
+- On each JavaScript bundle under `/_expo/static/js/` (`:421-437`): the same
+  `expires 1y`, `Cache-Control: public, immutable`, `nosniff` and
+  `Strict-Transport-Security`, plus `Vary: Accept-Encoding` and
+  `Content-Encoding` set only when the Brotli twin was chosen. The `.js` file
+  has type `application/javascript` and the `.br` twin has type
+  `text/javascript` (`:424-427`).
 - Fonts (`/assets/*.ttf`, `:442-454`): nginx has no `.ttf` type of its own, so
   this block sets `font/ttf`, turns on gzip for it with `Vary`, and sends
   `Cache-Control: public, immutable` with a one-year expiry, plus
@@ -110,8 +161,11 @@ Pass condition: the same status and `Location` for each.
 - Source maps: any path ending in `.map` answers 404 (`:415-416`).
 
 Pass condition: the content security policy tests pass against the Worker's
-responses, a font answers with `Content-Type: font/ttf`, compression and the
-immutable cache header, and a `.map` path answers 404 under every prefix.
+responses. A file under `/_expo/` or `/assets/` carries the full header set
+above. A font answers with `Content-Type: font/ttf`, compression and the
+immutable cache header. A `.map` path answers 404 under every prefix. The
+headers are compared on a live response, since this page reads them from the
+template and not from a running server.
 
 ### 1.6 Fallbacks
 
@@ -151,18 +205,18 @@ there, it is a pass condition here too.
 
 Slices are listed in the plan's order (`:119`), Phase 1 first.
 
-| #4020 slice              | Phase | What it changes on nginx                                                                                                                                | On Workers                                                                                       |
-| ------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 0 (merged)               | 1     | The `EXPO_WEB_OUTPUT` switch and the root document                                                                                                      | Nothing to port. The Worker serves whichever export it is given.                                 |
-| 1                        | 1     | A first render that is safe to hydrate                                                                                                                  | Nothing nginx serves changes. Nothing to port.                                                   |
-| 2                        | 1     | A head per route and the public route list                                                                                                              | Nothing nginx serves changes. Nothing to port.                                                   |
-| 3 Part 1 (merged, #6336) | 1     | The routing snippet and its cases                                                                                                                       | The cases of section 1.6. The routing is written again for Workers; how is open question 2.      |
-| 3 Part 2                 | 1     | `_shell.html`, the not-found page, private routes swapped onto the shell                                                                                | Files in the export. Nothing to port.                                                            |
-| 6                        | 1     | Web-only code kept out of the phone apps                                                                                                                | Nothing nginx serves changes. Nothing to port.                                                   |
-| 7                        | 1     | In `Dockerfile.web.railway`: the build arguments `EXPO_WEB_OUTPUT` and `STATIC_CATALOG_API_URL`, the include of the hash map, and the switch on Railway | Replaced by the Worker's build and deploy. The two arguments join the build values of section 3. |
-| 4                        | 2     | Catalog pages with build-time data (see below)                                                                                                          | Four things to port (see below). The per-file hash map is the hardest piece.                     |
-| 5                        | 2     | More text in the pages                                                                                                                                  | Nothing nginx serves changes. Nothing to port.                                                   |
-| 8                        | 2     | Removes the single-page stamping scripts                                                                                                                | Nothing to port.                                                                                 |
+| #4020 slice              | Phase | What it changes on nginx                                                                                                                                                                | On Workers                                                                                       |
+| ------------------------ | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 0 (merged)               | 1     | The `EXPO_WEB_OUTPUT` switch and the root document                                                                                                                                      | Nothing to port. The Worker serves whichever export it is given.                                 |
+| 1                        | 1     | A first render that is safe to hydrate                                                                                                                                                  | Nothing nginx serves changes. Nothing to port.                                                   |
+| 2                        | 1     | A head per route and the public route list                                                                                                                                              | Nothing nginx serves changes. Nothing to port.                                                   |
+| 3 Part 1 (merged, #6336) | 1     | The routing snippet and its cases                                                                                                                                                       | The cases of section 1.6. The routing is written again for Workers; how is open question 2.      |
+| 3 Part 2                 | 1     | `_shell.html`, the not-found page, private routes swapped onto the shell                                                                                                                | Files in the export. Nothing to port.                                                            |
+| 6                        | 1     | Web-only code kept out of the phone apps                                                                                                                                                | Nothing nginx serves changes. Nothing to port.                                                   |
+| 7                        | 1     | In `Dockerfile.web.railway`: the build arguments `EXPO_WEB_OUTPUT` and `STATIC_CATALOG_API_URL`, the include for the hash map file (slice 4 writes the file), and the switch on Railway | Replaced by the Worker's build and deploy. The two arguments join the build values of section 3. |
+| 4                        | 2     | Catalog pages with build-time data (see below)                                                                                                                                          | Four things to port (see below). The per-file hash map is the hardest piece.                     |
+| 5                        | 2     | More text in the pages                                                                                                                                                                  | Nothing nginx serves changes. Nothing to port.                                                   |
+| 8                        | 2     | Removes the single-page stamping scripts                                                                                                                                                | Nothing to port.                                                                                 |
 
 **Slice 4 in full** (plan `:167-172`). It does four things:
 
@@ -195,7 +249,7 @@ What each becomes on Workers:
 ## 3. The build
 
 - `apps/app/Dockerfile.web.railway` declares 43 build arguments (45 in
-  `Dockerfile.web.depot`). Railway passes only declared arguments. A Workers
+  `Dockerfile.web.depot`). A Workers
   build needs the same values from its own build environment, by name.
   Slice 7 of #4020 adds two to the Railway file: `EXPO_WEB_OUTPUT` and
   `STATIC_CATALOG_API_URL`. Neither exists in either Dockerfile today. After
@@ -211,9 +265,19 @@ What each becomes on Workers:
   per file) against Cloudflare's current documentation. The repo has one
   Workers configuration to copy the conventions from:
   `packages/admin-mcp/wrangler.jsonc`.
-- nginx fills `PORT`, `FIREBASE_HELPER_HOST` and `SHARE_API_HOST` when the
-  container starts. The two host names need an equivalent setting on the
-  Worker, per environment; Part 1 names it.
+- The two proxy host names are baked in at build time, not filled in at start.
+  In `Dockerfile.web.railway` (`:212-228`) and `Dockerfile.web.depot`
+  (`:271-287`) a `sed` writes them into the template. The sign-in helper host
+  is `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`. The share API host is the host part of
+  `EXPO_PUBLIC_API_URL`. The build stops on an empty value, on an
+  `EXPO_PUBLIC_API_URL` that does not start with `https://`, on any character
+  outside `[A-Za-z0-9.-]`, and if a `SHARE_API_HOST` placeholder is left in the
+  result (`grep -q`, `:228` and `:287`). The Worker needs the same derivation
+  from the same two values, with the same checks. Only `PORT` is a runtime
+  value (`NGINX_ENVSUBST_FILTER=^PORT$`, `Dockerfile.web.railway:234`,
+  `Dockerfile.web.depot:293`), and a Worker has no port. The local
+  `Dockerfile.web` is the exception: it fills all three at start
+  (`:23`). It is not a deploy path.
 
 ## 4. The deploy gate
 
@@ -221,7 +285,10 @@ The gate proves which build is live in three places. Each needs a
 replacement. Of the three, one is a change under `.depot/`. A second `.depot/`
 change is not an identity check: the path filters in `ci.yml` (below).
 `.depot/**` is a locked glob (`scripts/risk-tier.mjs:35`), so each change under
-it is the founder's merge.
+it is the founder's merge. Replacing the third check also touches
+`scripts/promote-status.mjs`, which matches the `scripts/promote*` glob of
+`scripts/risk-tier.config.json:157` (tier high), so that change is high tier
+too.
 
 | Check today                 | Where                                                                                                                                                 | Replacement                                                                                                                                                                                                                            |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -264,7 +331,13 @@ configuration or to a response check.
 | `scripts/ci/areas.json`                                                                                            | Not a test: it lists the template among the files that trigger the app's CI area | The Worker's files are added to the same area |
 
 **Other readers of the template that are not in the table.** These are not
-tests. Each is changed or retired with the template.
+tests. This table lists code, scripts, images and workflows. Documents also
+name the template (for example `docs/railway-env-matrix.md`,
+`docs/frontend/perf-baseline.md`, `docs/APPSTORE_LAUNCH.md`,
+`docs/PLAYSTORE_LAUNCH.md`, `docs/posthog-heatmaps.md`,
+`docs/posthog-native-verification.md`, `PROGRESS.md` and some plans and
+evidence files). Those are updated with the retirement and are not listed one
+by one. Each entry below is changed or retired with the template.
 
 | File                                                                                                                                                                                                                                                                              | What it does with the template                                                                                                       |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -281,10 +354,21 @@ tests. Each is changed or retired with the template.
 
 - Today: a Railway redeploy of a recorded image
   (`docs/depot-railway-image-cutover.md`, section "Rollback").
-- After the move, before the switch, these are recorded for each host:
-  the DNS record as it is (type, target, proxy setting), and every Worker
-  route and custom domain that exists on the host.
-- After the move, the rollback steps, in this order:
+- **Who may run it.** On preview, anyone on the build may run and time it.
+  Removing a route and repointing production DNS are production actions: they
+  need the founder's go. He may give that go in advance, inside his go for the
+  production switch, so that a rollback needs no second ask.
+- **Preconditions, checked before the switch and again before step 1.**
+  - Railway keeps being deployed and promoted while the Worker is live. If the
+    Railway web service is stale, a rollback would land on an old build.
+    Before step 1, confirm Railway's latest deployment of the web service is
+    healthy and current, and redeploy it first if it is not.
+  - The rollback target answers Railway's health check
+    (`apps/app/railway.json`: `healthcheckPath` `/`, `healthcheckTimeout` 120
+    seconds).
+  - These are recorded for each host: the DNS record as it is (type, target,
+    proxy setting), and every Worker route and custom domain on the host.
+- **Steps, in this order:**
   1. Remove or disable the Worker route or custom domain on the host. This
      comes first. A Worker route that stays in place keeps answering whatever
      the DNS record says. This is the failure of 16 Oct 2026, recorded in
@@ -295,13 +379,20 @@ tests. Each is changed or retired with the template.
      switch.
   3. Confirm that the Worker route is gone and that the record matches the
      recorded one.
-  4. Run the "served by Railway" check against the host. A response from
-     Railway carries `x-railway-request-id`. A response without it did not come
+  4. Run the "served by Railway" check against each host:
+     `curl -sI https://<host>/ | grep -i x-railway-request-id`. A response from
+     Railway carries that header. No output means the response did not come
      from Railway, and the rollback is not done.
   5. Run `npm run promote:status` and confirm the build manifest's commit is
-     the expected one. Note that `describeNonRailwayOrigin` is reported only
-     when the manifest's commit is stale. A Worker serving a current build
-     would pass that test, so step 4 is a header check on its own.
+     the expected one. `describeNonRailwayOrigin` reports only when the
+     manifest's commit is stale. A Worker serving a current build would pass
+     that test, so step 4 is a header check on its own.
+- **A gap between steps 1 and 2.** If the Worker is attached as a custom
+  domain whose DNS record is the Worker's own, removing it in step 1 can leave
+  the host with no origin until step 2 is done. If the Worker is attached as a
+  route on a record that already points at Railway, there is no gap. Which
+  attachment the build uses is open question 8. The timing of the rollback
+  includes this gap, and the gap is written down.
 - Railway keeps the web service until the founder says otherwise.
 - The rollback is timed on preview before the production switch, and the
   measured time is written down. The timing includes steps 1 to 5.
@@ -329,8 +420,8 @@ tests. Each is changed or retired with the template.
 | 4    | Headers: the content security policy with the per-file hashes (needs #4020 slice 4), and the rest                 | M to L                         |
 | 5    | Content negotiation: the markdown and Brotli twins                                                                | S to M                         |
 | 6    | The build: the 43 values (45 after slice 7), the catalog API reachable at build time, the manifest, the CI deploy | M                              |
-| 7    | The deploy gate: the three identity checks, and the `.depot` path filters                                         | M                              |
-| 8    | The test files of section 5                                                                                       | M, or spread over Parts 2 to 5 |
+| 7    | The deploy gate: the three identity checks, and the `.depot` path filters (touches a high-tier script)            | M                              |
+| 8    | The test files of section 5 (the ones for slice 4 outputs wait for slice 4)                                       | M, or spread over Parts 2 to 5 |
 | 9    | Preview soak and the timed rollback                                                                               | S                              |
 | 10   | The production DNS switch                                                                                         | S                              |
 
@@ -343,7 +434,8 @@ belong to. The high end splits Part 4 and Part 7 in two.
 2. The Cloudflare deploy credential, after the #3663 reset.
 3. Two changes under `.depot/`: the digest check in `pre-deploy-verify.yml`
    and the path filters in `ci.yml` and `docker-cache.yml`. They can go in one
-   PR or in two, so one or two merges.
+   PR or in two, so one or two merges. The gate replacement also changes
+   `scripts/promote-status.mjs`, a high-tier file.
 4. His go for the production DNS switch.
 5. His word on when Railway's web service is deleted.
 
@@ -364,6 +456,9 @@ belong to. The high end splits Part 4 and Part 7 in two.
 7. Whether Part 4 waits for #4020 slice 4, which the plan orders after the
    production switch (section 2). Or whether Part 4 starts with today's single
    pinned policy.
+8. How the Worker is attached to each host: as a route on a record that still
+   points at Railway, or as a custom domain whose record is the Worker's own.
+   It decides whether the rollback has a gap (section 6).
 
 Questions 2 to 5 are answered by reading Cloudflare's current documentation in
 the first Part. None is answered here from memory.
@@ -376,3 +471,10 @@ the first Part. None is answered here from memory.
 - The size of the catalog, so the file count of the export after #4020 slice 4.
 - Each "what it pins" claim in the section 5 table beyond the file names.
 - Whether `Dockerfile.web.depot` gets the two slice 7 arguments.
+- That Railway passes only the build arguments a Dockerfile declares. The repo
+  does not say so.
+- nginx defaults named in this page, from nginx's documentation and not from
+  the repo or a running server: the 503 status of `limit_req`, the headers that
+  `expires 1y` adds, no following of upstream redirects, and the use of
+  `default_type` against the extension table.
+- That behind Railway's edge `$binary_remote_addr` is the edge's address.
