@@ -605,7 +605,7 @@ export function scanMongoFeatures(
             out.complete = false;
           }
         } else {
-          out.stages.push(readStage(element, depth, seen) || '(computed)');
+          out.stages.push(readStage(element, depth) || '(computed)');
         }
       }
       return out;
@@ -616,11 +616,7 @@ export function scanMongoFeatures(
      * through a variable, either arm of a conditional, or a function of this
      * file that returns the stage.
      */
-    const readStage = (
-      element: TsNode,
-      depth: number,
-      seen: Set<TsNode>,
-    ): string => {
+    const readStage = (element: TsNode, depth: number): string => {
       const node = unwrap(element);
       if (depth > MAX_FOLLOW_DEPTH) return '';
       if (node.kind === K.ObjectLiteralExpression) return stageOf(node);
@@ -628,7 +624,7 @@ export function scanMongoFeatures(
         return (
           [nodeProp(node, 'whenTrue'), nodeProp(node, 'whenFalse')]
             .filter(isNode)
-            .map((arm) => readStage(arm, depth + 1, seen))
+            .map((arm) => readStage(arm, depth + 1))
             .find(Boolean) ?? ''
         );
       }
@@ -638,7 +634,7 @@ export function scanMongoFeatures(
           declared && 'variable' in declared
             ? nodeProp(declared.variable, 'initializer')
             : undefined;
-        return initializer ? readStage(initializer, depth + 1, seen) : '';
+        return initializer ? readStage(initializer, depth + 1) : '';
       }
       if (node.kind === K.CallExpression) {
         const callee = nodeProp(node, 'expression');
@@ -650,9 +646,8 @@ export function scanMongoFeatures(
               : '';
         for (const fn of localFunctions.get(name) ?? []) {
           for (const value of returnsOf(fn)) {
-            const stage = readStage(value, depth + 1, seen);
+            const stage = readStage(value, depth + 1);
             if (stage) {
-              // What the function's stage holds inside counts as seen.
               return stage;
             }
           }
