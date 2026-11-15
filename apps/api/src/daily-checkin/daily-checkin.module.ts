@@ -5,6 +5,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { RewardedAdsDoubleModule } from 'src/ads/rewarded-ads-double.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import { POINT_PORT_PROVIDER } from 'src/point/point.mongo.adapter';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
@@ -23,10 +25,11 @@ import {
  * budget alert and a read-only `RewardedAdPermit` model for the ad boost.
  * The coupon issuer and alert are not ported; the boost is read through
  * `RewardedAdsDoubleModule` (the rewarded-ad double, read side only). Beside
- * it the module registers only the check-in rows, the points ledger it writes
- * in the claim's transaction, and the users it reads to refuse a deleted
- * member. The PDPA side lives in `DailyCheckinDataModule`, so PdpaModule and
- * UserModule never mount the routes.
+ * it the module registers only the check-in rows, the Point schema the Point
+ * port's adapter reads and writes in the claim's transaction, and the users it
+ * reads to refuse a deleted member. The PDPA side lives in
+ * `DailyCheckinDataModule`, so PdpaModule and UserModule never mount the
+ * routes.
  */
 @Module({
   imports: [
@@ -39,6 +42,12 @@ import {
     ]),
   ],
   controllers: [DailyCheckinController],
-  providers: [DailyCheckinService, FirebaseAuthGuard, RateLimitGuard],
+  providers: [
+    DailyCheckinService,
+    POINT_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
+    FirebaseAuthGuard,
+    RateLimitGuard,
+  ],
 })
 export class DailyCheckinModule {}

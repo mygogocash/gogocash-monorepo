@@ -273,6 +273,152 @@ they become pass conditions for the Worker, one by one:
 The list of record is the `CASES` array of the script. If a case is added
 there, it is a pass condition here too.
 
+### 1.7 What Part 3 adds: the proxies and the request handler
+
+Files: `packages/customer-web-worker/src/proxy.ts` and `worker.ts`, with their
+tests. The handler is `handle(request, env, send)`. `send` is the `fetch` that
+upstream calls go through, so a test records the outgoing request. The static
+files go through `env.ASSETS.fetch`, which is an injected interface. Nothing in
+this Part deploys anything.
+
+**The proxy table** (`proxySpecs`). `proxy.test.ts` parses the template and
+fails when a proxied location differs from it.
+
+| Location             | Upstream host                 | Path rewrite                         | Request headers removed      | Body limit       |
+| -------------------- | ----------------------------- | ------------------------------------ | ---------------------------- | ---------------- |
+| `^~ /__/auth/`       | `vars` `FIREBASE_HELPER_HOST` | none: the target is sent as it is    | none                         | 1 MiB (default)  |
+| `^~ /ingest/static/` | `us-assets.i.posthog.com`     | `/ingest/static/` becomes `/static/` | `Cookie`, `Referer`          | 1 MiB (declared) |
+| `^~ /ingest/`        | `us.i.posthog.com`            | `/ingest/` becomes `/`               | `Cookie`, `Referer`          | 1 MiB (declared) |
+| `^~ /q/`             | `vars` `SHARE_API_HOST`       | `/q/` becomes `/share/q/`            | `Cookie`, `CF-Connecting-IP` | 1 MiB (default)  |
+| `^~ /s/`             | `vars` `SHARE_API_HOST`       | `/s/` becomes `/share/s/`            | `Cookie`, `CF-Connecting-IP` | 1 MiB (default)  |
+| `^~ /i/`             | `vars` `SHARE_API_HOST`       | `/i/` becomes `/share/i/`            | `Cookie`, `CF-Connecting-IP` | 1 MiB (default)  |
+| `^~ /share/og/`      | `vars` `SHARE_API_HOST`       | `/share/og/` stays `/share/og/`      | `Cookie`, `CF-Connecting-IP` | 1 MiB (default)  |
+
+Every route sends the upstream host as `Host`. Every route sets
+`X-Forwarded-For` to the incoming value plus the client address, but only when
+`CF-Connecting-IP` holds a valid address. If it is missing or not an address,
+the incoming value goes on unchanged. Response headers are exactly
+the block's `add_header` lines (section 1.1): four on `/__/auth/`, none on the
+other six.
+
+**Decisions and why.**
+
+- **Body limit.** The template writes `client_max_body_size 1m` on the two
+  PostHog routes only. nginx's default is also `1m`, so the five other routes
+  have the same limit. The test fails if the template sets the directive at a
+  higher level. `1m` is 1,048,576 bytes: a body of exactly that size passes.
+  nginx answers 413. The Worker answers 413 with the headers the block adds
+  with `always`.
+- **Static files that are missing.** The assets block uses
+  `not_found_handling: "single-page-application"`, so the binding answers a
+  missing path with the app shell and status 200. Every template location whose
+  `try_files` ends in `=404` (the `/assets/` and `/_expo/` folders, the
+  `/.well-known/` folders and files, `/ads.txt` and the other exact files) must
+  answer 404 instead, with only the headers its block adds with `always`. The
+  handler does this for every rule except the page rule: it answers that rule's
+  404 when the binding returns a 404 or any `text/html` response. No such
+  location serves an HTML file, so `text/html` there can only be the shell. The
+  page rule keeps the shell and the page headers.
+- **The request to the assets binding.** It is built from the normalised path
+  and the raw query, with the same method and headers, so the file looked up is
+  the file whose location chose the headers. A bare `?` is dropped.
+- **An unexpected error.** Any throw inside the handler (for example a request
+  body stream that fails) answers a plain 500 with the `always` headers of the
+  matched rule, when one is known. The body names nothing: no stack, no host.
+- **A body with no `Content-Length`.** nginx buffers the whole request before it
+  calls the upstream, so a refused body never reaches it. The Worker does the
+  same: it reads the body into memory up to the limit and answers 413 at the
+  first chunk that passes it. A declared length over the limit is refused
+  without reading the body, for every method, GET and HEAD included. A length that is not digits is a 400. Holding 1 MiB
+  per request in memory is the price of matching nginx.
+- **Path rewrite.** With a URI on `proxy_pass`, nginx replaces the matched
+  prefix of the normalised path and escapes the rest again. The Worker does the
+  same: a `%2F` after the prefix becomes a slash upstream, a decoded `?` stays
+  inside the path as `%3F`. `/__/auth/` has no URI, so the target is passed as
+  it came.
+- **No SSRF.** The upstream is chosen by the matched rule and the env, never
+  by a header, a path or a query. The host must be a plain DNS name. After the
+  URL is built, its host is compared with the chosen one, and the request is
+  refused if they differ. A missing or malformed host in `vars` is a 502.
+- **Client address.** nginx appends `$remote_addr`, the peer that connected.
+  A Worker has no peer address. Cloudflare gives the visitor's address in
+  `CF-Connecting-IP`, and the Worker appends that, if it looks like an IP
+  address. So the address upstream is the visitor's, where nginx behind
+  Railway sends the edge's. Whether the API wants that is the open point from
+  section 1.1.
+- **`CF-Connecting-IP` on the share routes.** The Worker removes it from the
+  outgoing request, as the template does. Whether Cloudflare puts its own back
+  on a request from a Worker to a host on Cloudflare, and so whether Error 1000
+  is avoided, is not verified here. It needs a real request.
+- **Redirects.** `redirect: "manual"`. An upstream 3xx comes back to the
+  visitor as it is, as with nginx.
+- **Hop-by-hop headers** (`Connection`, `Keep-Alive`, `Transfer-Encoding`,
+  `Upgrade` and the others of RFC 9110, plus any header `Connection` names) are
+  removed from the request and from the response. nginx passes some of them on;
+  this is stricter on purpose.
+- **Response headers.** The block's own lines are added next to the upstream's,
+  as `add_header` does. A header that has the same name upstream and in the
+  block is not sent as two lines. `Headers.append` joins the two values into one
+  line, separated by a comma. On `/__/auth/` a page with its own
+  `Content-Security-Policy` then carries one line with two policies, and the
+  browser applies both.
+
+**Not modelled, pinned in `notModelled`.** A change to any of this text in the
+template fails `proxy.test.ts`.
+
+- `limit_req zone=posthog_ingest burst=40 nodelay` on both PostHog routes. The
+  rate limit is a Cloudflare product choice for W.2 (section 8).
+- `proxy_ssl_server_name on` and `proxy_ssl_name <host>` on all seven. A Worker's
+  `fetch` sends SNI and checks the certificate for the URL's host. They cannot
+  be set apart from it.
+- `proxy_redirect default`. nginx rewrites an upstream `Location` that starts
+  with the `proxy_pass` URL into the location's own prefix. The Worker passes
+  `Location` through unchanged. What the share API sends as `Location` decides
+  whether this matters. Not checked.
+- nginx defaults the template relies on and the Worker does not copy:
+  timeouts of 60 s, response buffering, `proxy_http_version 1.0`, hiding
+  `Date`, `Server` and `X-Accel-*`, `limit_req_status 503`. The template sets
+  none of them, and the test fails if it starts to.
+- `gzip` on proxied bodies. The platform compresses on its own.
+
+**Order of decisions.** The same as nginx, which parses the request line before
+it picks a server: first the 400 (for every host, the beta host included), then
+the beta host redirect, then the location's redirect (the three legacy URLs and
+the missing slash of a proxy prefix), then the location. Every request goes
+through `resolveRequest` before `redirectFor`, because only `resolveRequest`
+says 400. A target it refuses never reaches content, a proxy or a redirect.
+
+**What a Worker can see of the request line.** `request.url` is already parsed
+and written out again by the URL parser. So the Worker sees what that parser
+leaves, not what the client sent.
+
+| Client sends                       | nginx                  | Worker sees         | Result                              |
+| ---------------------------------- | ---------------------- | ------------------- | ----------------------------------- |
+| bad escape such as `%zz`, or `%00` | 400                    | unchanged           | 400, the same                       |
+| doubled slash, `%2F`               | merged / decoded       | unchanged           | handled the same                    |
+| `.` or `..` or `%2e` segments      | resolved               | already resolved    | the same                            |
+| `..` above the root                | 400                    | clamped to the root | **differs**: served                 |
+| a backslash                        | an ordinary byte       | a slash             | **differs**: `/ingest\e` is proxied |
+| a space                            | 400 or another request | `%20`               | **differs**: served                 |
+| a tab, CR or LF                    | 400                    | dropped             | **differs**: served                 |
+| bytes above U+007F                 | passed raw             | percent-encoded     | the same in effect                  |
+| host case, default port            | normalised by nginx    | normalised          | the same                            |
+
+The four rows marked differs cannot be fixed inside a Worker. Tests pin each
+one. All were run on Node's URL class, which follows the WHATWG rules. That
+workerd does the same in each row is not verified.
+
+The handler refuses any target with a character above U+007F with a 400 before
+it builds a header. A real `request.url` holds none, so this is a guard for a
+header write that would otherwise throw. A test forces such a URL to prove it.
+
+**Static files.** The handler calls `env.ASSETS.fetch` and sets the headers of
+the matched location on the answer, replacing the asset's own value of the same
+name. It does not make a missing exact file a 404: the `assets` block falls
+back to the app shell, as the template's `location /` does. The 404 for the
+exact files, the Brotli twin and the markdown variant are Part 4's work
+(section 9, questions 2 and 3).
+
 ## 2. What each slice of #4020 becomes on Workers
 
 Slices are listed in the plan's order (`:119`), Phase 1 first.
@@ -582,3 +728,25 @@ the first Part. None is answered here from memory.
   the test holds their exact current text, and an edit fails it until
   someone reads the Worker's table again. The parser reads a `#` that starts a
   token as a comment and keeps one inside quotes or inside a word, as nginx does.
+- How the real assets binding answers a missing file. The handler treats a 404
+  or a `text/html` answer from a `=404` location as missing. That the binding's
+  fallback is `text/html`, and that it sends a content type on a real file, was
+  not run. W.2 (the deploy step) must check both on a real Worker before any
+  traffic. A request for an existing `.html` file under those locations would
+  also answer 404 here; the template has none.
+- Whether Cloudflare already appends the visitor to an inbound
+  `X-Forwarded-For`. If it does, the Worker adds the address a second time.
+- Whether `wrangler deploy` resets `vars` set in the dashboard back to the
+  `.invalid` placeholders in `wrangler.jsonc`, unless `keep_vars` is set.
+- Methods other than GET and HEAD on static locations. What they get depends on
+  the assets binding. What nginx does there was not verified either.
+- Part 3 (the proxies and the handler): nothing was run against a real nginx or
+  a real Workers runtime. The escape set for a path rewritten after a
+  `proxy_pass` URI is taken from memory of nginx's source. That nginx decodes
+  `%2F` before it replaces the prefix is from nginx's documentation ("the part
+  of a normalized request URI"). The defaults listed in section 1.7 are from
+  nginx's documentation. That a `fetch` from a Worker can drop
+  `CF-Connecting-IP`, that Cloudflare does not add it back, and what
+  `redirect: "manual"` returns on workerd are not verified. The headers of the
+  automatic slash redirect on `/__/auth` (the `always` ones are sent) follow
+  from nginx's header filter and were not run.

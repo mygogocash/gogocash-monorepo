@@ -29,15 +29,15 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2697 | 467 | - | - | - |
+| All model calls | 2695 | 465 | - | - | - |
 | Moved, in adapter files | 31 | 4 | - | - | - |
-| Remaining | 2666 | 463 | 446.3 | 460.0 | 992.3 |
+| Remaining | 2664 | 461 | 445.8 | 459.5 | 991.2 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1948 | 311 | 323.3 | 333.2 | 718.8 |
+| Remaining, not in locked files | 1946 | 309 | 322.8 | 332.7 | 717.7 |
 | Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2656 | 462 | 444.7 | 458.3 | 988.7 |
+| Remaining, in folders not on the lint list | 2654 | 460 | 444.2 | 457.8 | 987.6 |
 
-Totals: 2697 model calls in 100 folders, 31 moved (in adapter files), 2666 remaining, 463 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 446.3, 460.0, 992.3.
+Totals: 2695 model calls in 100 folders, 31 moved (in adapter files), 2664 remaining, 461 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 445.8, 459.5, 991.2.
 
 Also: 211 distinct model names in 295 files.
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2666 | 463 | 718 | 26.9 | 446.3 | 460.0 | 992.3 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1948 | 311 | 0 | 0.0 | 323.3 | 333.2 | 718.8 |
+| a. All remaining calls | Every call not yet in an adapter file | 2664 | 461 | 718 | 27.0 | 445.8 | 459.5 | 991.2 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1946 | 309 | 0 | 0.0 | 322.8 | 332.7 | 717.7 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
 | c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 806 | 0 | 13 | 1.6 | 120.6 | 124.3 | 268.2 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1860 | 463 | 705 | 37.9 | 325.7 | 335.7 | 724.1 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1858 | 461 | 705 | 37.9 | 325.1 | 335.1 | 723.0 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -67,9 +67,9 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 509 | 182.0 to 309.2 | 426.3 to 699.9 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 508 | 181.6 to 308.6 | 425.4 to 698.5 |
 | d2. One port per model name across the API, four plain modules | 205 | 73.3 to 124.5 | 171.7 to 281.9 |
-| d3. One port per (folder, model) pair, money module in the band | 509 | 182.0 to 572.6 | 426.3 to 1135.1 |
+| d3. One port per (folder, model) pair, money module in the band | 508 | 181.6 to 571.5 | 425.4 to 1132.8 |
 | d4. One port per model name across the API, money module in the band | 205 | 73.3 to 230.6 | 171.7 to 457.1 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
@@ -147,7 +147,6 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | saved | 9 | 0 | 9 | 0 | 2 | 2 | no | no | 1.3 | 1.4 | 3.0 |  |
 | accesstrade | 8 | 0 | 8 | 0 | 2 | 1 | no | no | 1.2 | 1.2 | 2.7 |  |
 | admin/notifications | 8 | 0 | 8 | 0 | 6 | 1 | no | no | 1.2 | 1.2 | 2.7 |  |
-| daily-checkin | 8 | 0 | 8 | 5 | 3 | 2 | no | no | 1.7 | 1.8 | 3.8 |  |
 | admin/discover | 7 | 0 | 7 | 0 | 1 | 1 | no | no | 1.0 | 1.1 | 2.3 |  |
 | admin/withdraw-fee-coupons | 7 | 0 | 7 | 2 | 3 | 1 | no | no | 1.3 | 1.3 | 2.8 |  |
 | app-open-popup | 7 | 7 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
@@ -159,6 +158,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/gogopass | 6 | 0 | 6 | 0 | 4 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/lookup | 6 | 0 | 6 | 0 | 4 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/session | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
+| daily-checkin | 6 | 0 | 6 | 3 | 2 | 2 | no | no | 1.2 | 1.2 | 2.7 |  |
 | optimise | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | programme-rules | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | countries | 5 | 4 | 1 | 0 | 2 | 2 | no | partly (1 direct calls left) | 0.1 | 0.2 | 0.3 |  |
@@ -634,9 +634,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/notifications | Offer | 1 | 0 |
 | admin/notifications | User | 1 | 0 |
 | admin/notifications | Withdraw | 1 | 0 |
-| daily-checkin | DailyCheckin | 5 | 3 |
-| daily-checkin | Point | 2 | 2 |
-| daily-checkin | User | 1 | 0 |
 | admin/discover | DiscoverSection | 7 | 0 |
 | admin/withdraw-fee-coupons | WithdrawFeeCoupon | 5 | 2 |
 | admin/withdraw-fee-coupons | Withdraw | 1 | 0 |
@@ -665,6 +662,8 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/lookup | Withdraw | 1 | 0 |
 | admin/session | AdminRefreshChain | 4 | 0 |
 | admin/session | UserAdmin | 2 | 0 |
+| daily-checkin | DailyCheckin | 5 | 3 |
+| daily-checkin | User | 1 | 0 |
 | optimise | Deeplink | 4 | 0 |
 | optimise | Offer | 2 | 0 |
 | programme-rules | ProgrammeRulesRecord | 4 | 0 |

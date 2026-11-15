@@ -1,5 +1,8 @@
 import { Types } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { MongoPointAdapter } from 'src/point/point.mongo.adapter';
+
 /**
  * A small in-memory stand-in for the Mongo features the Daily Rewards claim
  * depends on, for specs only. It exists because the claim's safety properties
@@ -487,5 +490,39 @@ export function fakeModel(collection: FakeCollection) {
     createCollection: async (): Promise<void> => undefined,
     createIndexes: async (): Promise<void> => undefined,
     db: { startSession: async () => new FakeSession() },
+  };
+}
+
+/**
+ * The real Point port and transaction port, on the stand-in models. The
+ * adapters are the production ones: only the models and the session factory
+ * under them are stand-ins. The Point model is read by the adapter at each
+ * call, so a spy on `pointModel.findOne` still sees every query. The stand-in
+ * `create` returns plain rows, so each answer gets the `toObject()` that a
+ * Mongoose document has (not enumerable, so a row compares as before).
+ */
+export function fakePorts(
+  pointModel: ReturnType<typeof fakeModel>,
+  checkinModel: ReturnType<typeof fakeModel>,
+) {
+  const asDocuments = {
+    findOne: (filter: Record<string, unknown>) => pointModel.findOne(filter),
+    create: async (
+      docs: Doc | Doc[],
+      options?: { session?: FakeSession | null },
+    ) =>
+      (await pointModel.create(docs, options)).map((row) =>
+        Object.defineProperty(row, 'toObject', {
+          value: () => ({ ...row }),
+          enumerable: false,
+          configurable: true,
+        }),
+      ),
+  };
+  return {
+    pointPort: new MongoPointAdapter(asDocuments as never),
+    transactions: new MongoTransactionAdapter({
+      startSession: () => checkinModel.db.startSession(),
+    } as never),
   };
 }

@@ -13,6 +13,7 @@ import { DailyCheckinService } from './daily-checkin.service';
 import {
   FakeCollection,
   fakeModel,
+  fakePorts,
   type FakeSession,
 } from './testing/fake-mongo';
 
@@ -91,11 +92,13 @@ function harness(
   const pointModel = fakeModel(points);
   const userModel = fakeModel(users);
 
+  const { pointPort, transactions } = fakePorts(pointModel, checkinModel);
   const capture = jest.fn(async (..._args: unknown[]) => undefined);
   const service = new DailyCheckinService(
     checkinModel as never,
-    pointModel as never,
     userModel as never,
+    pointPort,
+    transactions,
     { capture } as never,
     { dailyCheckinBoost } as never,
   );

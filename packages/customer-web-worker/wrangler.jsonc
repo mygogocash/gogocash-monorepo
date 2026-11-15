@@ -1,6 +1,8 @@
 {
-  // Part 1 of #6448: the asset block only. Part 3 adds `main`, the `ASSETS`
-  // binding, `run_worker_first` and the proxy hosts under `vars`.
+  // Parts 1 and 3 of #6448: the asset block and the proxy hosts under `vars`.
+  // `main`, the `ASSETS` binding and `run_worker_first` come with the local
+  // check and the deploy (W.2), once Cloudflare's current documentation for
+  // them has been read.
   // No `routes`, no custom domain, no secret and no account id: nothing here
   // can reach a Cloudflare account. The deploy is W.2 (#6449).
   "name": "gogocash-customer-web",
@@ -12,5 +14,14 @@
     "directory": "../../apps/app/dist",
     // nginx ends `location /` with `try_files ... /index.html`.
     "not_found_handling": "single-page-application",
+  },
+  // The two hosts apps/app/nginx.conf.template fills in with envsubst. Not
+  // secrets. The values are placeholders that cannot resolve (`.invalid`), so a
+  // Worker deployed without the real ones fails closed with a 502; the real
+  // hosts are set at deploy (W.2), never here. The PostHog hosts are literals in
+  // the template and are literals in src/proxy.ts.
+  "vars": {
+    "FIREBASE_HELPER_HOST": "auth-helper.example.invalid",
+    "SHARE_API_HOST": "share-api.example.invalid",
   },
 }

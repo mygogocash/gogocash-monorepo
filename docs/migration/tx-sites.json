@@ -1588,7 +1588,7 @@
       "kind": "opening",
       "file": "daily-checkin/daily-checkin.service.ts",
       "enclosing": "DailyCheckinService.claim",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "checkinModel"
