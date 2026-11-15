@@ -393,8 +393,10 @@ describe('kill-switch inventory', () => {
     // Founder decisions Q3 ("Yes, delay it") and "Q3 legacy: A" (15 Nov
     // 2026). An operator switching the lock on must see that a failed first
     // cashback lock now holds that order's notice until the next pull, on
-    // both paths, which log line says so, that only database errors do it,
-    // and that postbacks and admin writes still fail open.
+    // both paths, which log line says so, that any error the lock throws
+    // does it (a database error or a fault in the lock itself, as on task-v2
+    // since A3) while its business answers never do, and that postbacks and
+    // admin writes still fail open.
     const rowOf = (flag: string) =>
       runbook.split('\n').find((line) => line.startsWith(`| \`${flag}\``));
     const scheduler = rowOf('SCHEDULER_LOCK_ENABLED');
@@ -402,6 +404,8 @@ describe('kill-switch inventory', () => {
     expect(scheduler).toContain('founder decision Q3');
     expect(scheduler).toContain('on both lifecycle paths');
     expect(scheduler).toContain('`notice=delayed`');
+    expect(scheduler).toContain('throws any error');
+    expect(scheduler).not.toContain('fails with a database error');
     const cashback = rowOf('CASHBACK_LOCK_ENABLED');
     expect(cashback).toBeDefined();
     expect(cashback).toContain('founder decision Q3');
@@ -409,9 +413,20 @@ describe('kill-switch inventory', () => {
     expect(cashback).toContain(
       '`cashback_lock_failed ... stage=before_write ... notice=delayed`',
     );
-    expect(cashback).toContain('Only a database error delays');
+    expect(cashback).toContain(
+      'Any error the lock throws delays the notice: a database error, or a fault in the lock itself',
+    );
+    expect(cashback).not.toContain('Only a database error delays');
     expect(cashback).toContain('`involve_pull_row_failed`');
     expect(cashback).toContain('postbacks and admin writes still fail open');
+    // #6358 Q3 legacy review: the nightly re-read names its stuck orders in
+    // the same email, and the quest score re-pull can be held only by a lock
+    // read that keeps failing (it re-pulls open orders, which the first lock
+    // reads but never writes).
+    expect(cashback).toContain('`involve_reconciliation_row_failed`');
+    expect(cashback).toContain('both name it in the stuck-orders email');
+    expect(cashback).toContain('only a lock read that keeps failing');
+    expect(cashback).not.toContain('stops at it');
   });
 
   it('keeps the mock-auth flag documented as never-on-in-production', () => {

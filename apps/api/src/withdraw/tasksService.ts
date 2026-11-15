@@ -278,11 +278,16 @@ export class TasksService {
           ...(isRereadByStatusEnabled() ? { includeByStatus: true } : {}),
         }),
       (run) => ({
-        ingested: run?.totalIngested ?? 0,
+        // #6358 Q3 legacy review: as in the 12-hour pull, a row that failed
+        // to save was still sent back by the partner, and is named so an
+        // order that keeps failing reaches the stuck-orders email.
+        ingested:
+          (run?.totalIngested ?? 0) + (run?.failedConversionIds?.length ?? 0),
         failedMonths: run?.failedCohorts ?? [],
         // Every chosen month may have worked, but a failed month lookup means
         // some months may be missing from this run.
         failed: run?.discoveryFailed === true,
+        failedOrders: run?.failedConversionIds,
       }),
     );
     if (involve.failed) {

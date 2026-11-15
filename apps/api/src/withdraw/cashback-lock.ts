@@ -148,8 +148,9 @@ const LOCK_READ_PROJECTION: Record<string, 1> = {
 /**
  * Lock the member cashback of the stored order a conversion payload addresses,
  * once, if it is Confirmed. Returns what it did; never throws on a business
- * reason. A store error is thrown: without a session the caller logs and
- * swallows it, with one it escapes the caller's transaction.
+ * reason. A store error is thrown: with a session it escapes the caller's
+ * transaction; without one `lockConfirmedCashbackAndLog` logs and swallows
+ * it, unless the caller passes `failClosed` (#6358 Q3), when it escapes too.
  */
 export async function lockConfirmedCashback(
   deps: {
@@ -237,18 +238,19 @@ export type CashbackLockStage =
 
 /**
  * `lockConfirmedCashback` with the log lines the rollout watches, shared by
- * every caller so each stage logs the same way. Without a session it never
- * throws: a store error is warned as `cashback_lock_failed` and swallowed, so
- * the write that called it goes ahead and the order keeps today's computation
- * until a later call locks it.
+ * every caller so each stage logs the same way. Without a session and without
+ * `failClosed` it never throws: any error the lock throws is warned as
+ * `cashback_lock_failed` and swallowed, so the write that called it goes
+ * ahead and the order keeps today's computation until a later call locks it.
  *
- * #6358 Part 2 A2: with a session, a store error escapes unlogged. Inside a
- * transaction a failed lock cannot be skipped: MongoDB may already have
- * aborted the transaction, and only an error that reaches `withTransaction`
- * lets it retry a write conflict. The caller logs it. Business outcomes
+ * #6358 Part 2 A2: with a session, any error the lock throws (a store error,
+ * or a fault in the lock itself) escapes unlogged. Inside a transaction a
+ * failed lock cannot be skipped: MongoDB may already have aborted the
+ * transaction, and only an error that reaches `withTransaction` lets it
+ * retry a write conflict. The caller logs it. Business outcomes
  * (`raced`, `payout_zero`, `no_terms` and the rest) still return quietly.
  *
- * #6358 founder decision "Q3 legacy: A": `failClosed` makes a store error
+ * #6358 founder decision "Q3 legacy: A": `failClosed` makes such an error
  * escape unlogged without a session too, for the first lock of a write made
  * under the scheduler write fence on the legacy lifecycle path, which has no
  * transaction. The caller logs it and delays the notice. Business outcomes

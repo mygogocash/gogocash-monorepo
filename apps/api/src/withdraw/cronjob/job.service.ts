@@ -137,6 +137,14 @@ export type ReconcileInvolveHistoricalCohortsResult = {
    * this run. The rest still ran; the cron counts the run as failed.
    */
   discoveryFailed?: boolean;
+  /**
+   * #6358 Q3 legacy review: the partner ids of the rows the ingest threw on
+   * (`failedRows`), in every month of the run, also one that failed later.
+   * Present only when a row failed. The nightly cron hands them to the
+   * partner health, as the 12-hour pull does, so an order that keeps
+   * failing is named in the stuck-orders email.
+   */
+  failedConversionIds?: string[];
 };
 
 /** Networks other than Involve that the nightly re-read can cover (#3110; Impact #3111). */
@@ -830,6 +838,7 @@ export class JobService {
 
     const results: InvolveCohortReconciliation[] = [];
     const failedCohorts: string[] = [];
+    const failedConversionIds: string[] = [];
     let totalIngested = 0;
     const runCohort = async (
       cohort: string,
@@ -850,6 +859,7 @@ export class JobService {
           // #3107: Refresh opts in. The nightly cron and the CLI do not, so
           // an old take-back still leaves the until-paid pass after 90 days.
           reReadOpenTakeBack: options.reReadOpenTakeBack === true,
+          failedConversionIds,
         });
         results.push(result);
         totalIngested += result.ingested;
@@ -893,6 +903,7 @@ export class JobService {
       failedCohorts: failedCohorts.sort(),
       deferredCohorts: deferred,
       ...(discoveryFailed ? { discoveryFailed: true } : {}),
+      ...(failedConversionIds.length > 0 ? { failedConversionIds } : {}),
     };
   }
 
@@ -991,6 +1002,12 @@ export class JobService {
       awaitingPaymentAt?: Date;
       /** #3107: Refresh re-reads an open take-back at any age. Nightly and CLI leave this unset. */
       reReadOpenTakeBack?: boolean;
+      /**
+       * #6358 Q3 legacy review: the run's list of failed rows. Each row the
+       * ingest throws on adds its partner id, so a month that fails later
+       * still names them.
+       */
+      failedConversionIds?: string[];
     },
   ): Promise<InvolveCohortReconciliation> {
     const { start_date: start, end_date: end } = involveCohortRange(cohort);
@@ -1103,8 +1120,13 @@ export class JobService {
             if (err instanceof WriteFenceLostError) throw err;
             result.failedRows += 1;
             consecutiveRowFailures += 1;
+            // #6358 Q3 legacy review: named for the partner health, and
+            // logged as the 12-hour pull logs it: the id and the error's
+            // type and code, never its message.
+            const id = String(row.conversion_id ?? '').trim() || '(no id)';
+            limits.failedConversionIds?.push(id);
             this.logger.error(
-              `involve_reconciliation_row_failed cohort=${cohort} conversion_id=${String(row.conversion_id)} reason=${errorMessage(err)}`,
+              `involve_reconciliation_row_failed cohort=${cohort} conversion_id=${id} reason=${rowFailureReason(err)}`,
             );
             if (
               consecutiveRowFailures >=

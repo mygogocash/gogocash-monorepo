@@ -228,6 +228,128 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
       expect(run.failedCohorts).toEqual([]);
     });
 
+    // #6358 Q3 legacy review: the re-read names the orders it could not
+    // write, as the 12-hour pull does, so the partner health can email ops
+    // about an order only the re-read still reads (a Confirmed order older
+    // than the pull's 30 days).
+    it('a failed row is named in the run by its partner id, and logged with its error type and code only', async () => {
+      const { service, ingest } = jobs(
+        null,
+        new mongoose.mongo.MongoServerError({
+          message:
+            'Document failed validation: user_id 5f0000000000000000000001',
+          code: 121,
+          codeName: 'DocumentValidationFailure',
+        }),
+        null,
+      );
+      const error = Logger.prototype.error as unknown as jest.SpyInstance;
+
+      const run = await service.reconcileInvolveHistoricalCohorts({
+        cohorts: [month],
+      });
+
+      expect(ingest.upsertFromAuthoritativePull).toHaveBeenCalledTimes(3);
+      expect(run.failedConversionIds).toEqual(['9001']);
+      expect(run.cohorts[0]).toMatchObject({ ingested: 2, failedRows: 1 });
+      const lines = error.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('involve_reconciliation_row_failed'));
+      // Never the message, which can carry a stored value.
+      expect(lines).toEqual([
+        `involve_reconciliation_row_failed cohort=${month} conversion_id=9001 reason=MongoServerError code=121 codeName=DocumentValidationFailure`,
+      ]);
+    });
+
+    it('a failed row is still named when its month fails later, on a partner read', async () => {
+      const involve = {
+        getConversionRange: jest
+          .fn()
+          .mockResolvedValueOnce({
+            data: {
+              data: [{ conversion_id: 9_100, conversion_status: 'pending' }],
+              nextPage: true,
+            },
+          })
+          .mockRejectedValueOnce(new Error('partner down')),
+      };
+      const service = new JobService(
+        involve as never,
+        {
+          upsertFromAuthoritativePull: jest.fn(async () => {
+            throw new Error('bad row');
+          }),
+        } as never,
+        {} as never,
+      );
+
+      const run = await service.reconcileInvolveHistoricalCohorts({
+        cohorts: [month],
+      });
+
+      expect(run.failedCohorts).toEqual([month]);
+      expect(run.failedConversionIds).toEqual(['9100']);
+    });
+
+    it('a run with no failed row names none', async () => {
+      const { service } = jobs(null, null);
+
+      const run = await service.reconcileInvolveHistoricalCohorts({
+        cohorts: [month],
+      });
+
+      expect(run).not.toHaveProperty('failedConversionIds');
+    });
+
+    it('handleHistoricalReconciliation hands the failed orders to the partner health, counted among the orders the partner sent back, and nothing extra when none failed', async () => {
+      const recordRun = jest.fn(async () => ({ alert: null }));
+      const reread = (result: object) =>
+        new TasksService(
+          {
+            reconcileInvolveHistoricalCohorts: jest.fn(async () => result),
+          } as never,
+          {} as never,
+          undefined,
+          { recordRun } as never,
+        );
+
+      await reread({
+        cohorts: [],
+        totalIngested: 2,
+        failedCohorts: [],
+        failedConversionIds: ['9001'],
+      }).handleHistoricalReconciliation();
+      expect(recordRun).toHaveBeenLastCalledWith('involve', {
+        kind: 'ok',
+        ingested: 3,
+        failedOrders: ['9001'],
+      });
+
+      await expect(
+        reread({
+          cohorts: [],
+          totalIngested: 2,
+          failedCohorts: ['2026-10'],
+          failedConversionIds: ['9001'],
+        }).handleHistoricalReconciliation(),
+      ).rejects.toThrow('Partner re-read failed for involve (2026-10)');
+      expect(recordRun).toHaveBeenLastCalledWith('involve', {
+        kind: 'failed',
+        failedMonths: ['2026-10'],
+        failedOrders: ['9001'],
+      });
+
+      await reread({
+        cohorts: [],
+        totalIngested: 3,
+        failedCohorts: [],
+      }).handleHistoricalReconciliation();
+      expect(recordRun).toHaveBeenLastCalledWith('involve', {
+        kind: 'ok',
+        ingested: 3,
+      });
+    });
+
     it('the other networks: a refused row ends the run instead of failing the month', async () => {
       process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION = 'true';
       try {

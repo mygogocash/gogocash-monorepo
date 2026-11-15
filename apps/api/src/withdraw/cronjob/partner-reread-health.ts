@@ -172,7 +172,8 @@ export function advancePartnerRereadHealth(
  * The 12-hour pull passes its rows on one by one, so an order whose write
  * fails (a notice held because its cashback lock could not be written, or
  * any other persistent error) no longer stops the rows after it. Each run
- * names the orders that failed (`failedOrders`, partner ids only); an order
+ * names the orders that failed (`failedOrders`, partner ids only), and so
+ * does the nightly Involve re-read (#6358 Q3 legacy review); an order
  * that has failed on `PARTNER_REREAD_ORDER_ALERT_AFTER` runs or more is
  * named on every run it fails again (the service sends at most one email a
  * Bangkok day, so a send that failed is retried the next day). An order not
