@@ -145,6 +145,13 @@ export type ReconcileInvolveHistoricalCohortsResult = {
    * failing is named in the stuck-orders email.
    */
   failedConversionIds?: string[];
+  /**
+   * #6358 review of #6559: the partner ids of the rows the ingest saved, in
+   * every month of the run. Present only when a row saved. The nightly cron
+   * hands them to the partner health, so an order that recovered is no
+   * longer named as stuck.
+   */
+  savedConversionIds?: string[];
 };
 
 /** Networks other than Involve that the nightly re-read can cover (#3110; Impact #3111). */
@@ -178,6 +185,19 @@ export type OtherNetworkReRead = {
   failedRows: number;
   /** Months whose partner read failed; nothing was written for them. */
   failedMonths: string[];
+  /**
+   * #6358 review of #6550: the partner ids of the rows the ingest threw on
+   * (`failedRows`), also in a month that failed later. Present only when a
+   * row failed. The nightly cron hands them to this partner's health, so an
+   * order that keeps failing is named in this partner's stuck-orders email.
+   */
+  failedConversionIds?: string[];
+  /**
+   * #6358 review of #6559: the partner ids of the rows the ingest saved.
+   * Present only when a row saved. An order that recovered then leaves this
+   * partner's stuck list.
+   */
+  savedConversionIds?: string[];
   /**
    * The closed causes of the failed months (#3111), distinct, joined by `; `.
    * Set only when a failure carried a code, such as Impact's upstream status.
@@ -263,6 +283,14 @@ function rowFailureReason(err: unknown): string {
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * #6358 review of #6559: a pulled row's partner id, as the partner health
+ * keys it, or null when the row names none.
+ */
+function partnerRowId(row: Record<string, unknown>): string | null {
+  return String(row.conversion_id ?? '').trim() || null;
 }
 
 /** A bare error code: upper case words joined by `_`, so no free text fits. */
@@ -411,10 +439,17 @@ export class JobService {
    */
   private async ingestPulledRows(
     rows: ReadonlyArray<Record<string, unknown>>,
-  ): Promise<{ ingested: number; failedConversionIds?: string[] }> {
+  ): Promise<{
+    ingested: number;
+    failedConversionIds?: string[];
+    savedConversionIds?: string[];
+  }> {
     let ingested = 0;
     let inARow = 0;
     const failed: string[] = [];
+    // Review of #6559: the rows saved, so the partner health can clear an
+    // order that recovered.
+    const saved: string[] = [];
     for (const row of rows) {
       try {
         await this.conversionIngestService.upsertFromAuthoritativePull(
@@ -423,10 +458,12 @@ export class JobService {
         );
         ingested += 1;
         inARow = 0;
+        const savedId = partnerRowId(row);
+        if (savedId) saved.push(savedId);
       } catch (err) {
         if (err instanceof WriteFenceLostError) throw err;
         inARow += 1;
-        const id = String(row.conversion_id ?? '').trim() || '(no id)';
+        const id = partnerRowId(row) ?? '(no id)';
         failed.push(id);
         this.logger.error(
           `involve_pull_row_failed conversion_id=${id} reason=${rowFailureReason(err)}`,
@@ -436,9 +473,11 @@ export class JobService {
         }
       }
     }
-    return failed.length > 0
-      ? { ingested, failedConversionIds: failed }
-      : { ingested };
+    return {
+      ingested,
+      ...(failed.length > 0 ? { failedConversionIds: failed } : {}),
+      ...(saved.length > 0 ? { savedConversionIds: saved } : {}),
+    };
   }
 
   /**
@@ -839,6 +878,7 @@ export class JobService {
     const results: InvolveCohortReconciliation[] = [];
     const failedCohorts: string[] = [];
     const failedConversionIds: string[] = [];
+    const savedConversionIds: string[] = [];
     let totalIngested = 0;
     const runCohort = async (
       cohort: string,
@@ -860,6 +900,7 @@ export class JobService {
           // an old take-back still leaves the until-paid pass after 90 days.
           reReadOpenTakeBack: options.reReadOpenTakeBack === true,
           failedConversionIds,
+          savedConversionIds,
         });
         results.push(result);
         totalIngested += result.ingested;
@@ -904,6 +945,7 @@ export class JobService {
       deferredCohorts: deferred,
       ...(discoveryFailed ? { discoveryFailed: true } : {}),
       ...(failedConversionIds.length > 0 ? { failedConversionIds } : {}),
+      ...(savedConversionIds.length > 0 ? { savedConversionIds } : {}),
     };
   }
 
@@ -1008,6 +1050,8 @@ export class JobService {
        * still names them.
        */
       failedConversionIds?: string[];
+      /** Review of #6559: the run's list of rows the ingest saved. */
+      savedConversionIds?: string[];
     },
   ): Promise<InvolveCohortReconciliation> {
     const { start_date: start, end_date: end } = involveCohortRange(cohort);
@@ -1115,6 +1159,8 @@ export class JobService {
             );
             result.ingested += 1;
             consecutiveRowFailures = 0;
+            const savedId = partnerRowId(row);
+            if (savedId) limits.savedConversionIds?.push(savedId);
           } catch (err) {
             // #6358 Part 2 A4: a refused write fence is not a failed row.
             if (err instanceof WriteFenceLostError) throw err;
@@ -1123,7 +1169,7 @@ export class JobService {
             // #6358 Q3 legacy review: named for the partner health, and
             // logged as the 12-hour pull logs it: the id and the error's
             // type and code, never its message.
-            const id = String(row.conversion_id ?? '').trim() || '(no id)';
+            const id = partnerRowId(row) ?? '(no id)';
             limits.failedConversionIds?.push(id);
             this.logger.error(
               `involve_reconciliation_row_failed cohort=${cohort} conversion_id=${id} reason=${rowFailureReason(err)}`,
@@ -1501,13 +1547,20 @@ export class JobService {
         );
         result.ingested += 1;
         consecutiveRowFailures = 0;
+        const savedId = partnerRowId(row);
+        if (savedId) (result.savedConversionIds ??= []).push(savedId);
       } catch (err) {
         // #6358 Part 2 A4: a refused write fence is not a failed row.
         if (err instanceof WriteFenceLostError) throw err;
         result.failedRows += 1;
         consecutiveRowFailures += 1;
+        // #6358 review of #6550: named for this partner's health, and logged
+        // as the Involve re-read logs it: the id and the error's type and
+        // code, never its message.
+        const id = partnerRowId(row) ?? '(no id)';
+        (result.failedConversionIds ??= []).push(id);
         this.logger.error(
-          `partner_reread_row_failed network=${network} month=${month} conversion_id=${String(row.conversion_id)} reason=${errorMessage(err)}`,
+          `partner_reread_row_failed network=${network} month=${month} conversion_id=${id} reason=${rowFailureReason(err)}`,
         );
         if (
           consecutiveRowFailures >=

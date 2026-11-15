@@ -251,6 +251,9 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
 
       expect(ingest.upsertFromAuthoritativePull).toHaveBeenCalledTimes(3);
       expect(run.failedConversionIds).toEqual(['9001']);
+      // Review of #6559: the rows it saved are named too, so the partner
+      // health can clear an order that recovered.
+      expect(run.savedConversionIds).toEqual(['9000', '9002']);
       expect(run.cohorts[0]).toMatchObject({ ingested: 2, failedRows: 1 });
       const lines = error.mock.calls
         .map(([line]) => String(line))
@@ -318,11 +321,13 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         totalIngested: 2,
         failedCohorts: [],
         failedConversionIds: ['9001'],
+        savedConversionIds: ['9000', '9002'],
       }).handleHistoricalReconciliation();
       expect(recordRun).toHaveBeenLastCalledWith('involve', {
         kind: 'ok',
         ingested: 3,
         failedOrders: ['9001'],
+        savedOrders: ['9000', '9002'],
       });
 
       await expect(
@@ -347,6 +352,134 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
       expect(recordRun).toHaveBeenLastCalledWith('involve', {
         kind: 'ok',
         ingested: 3,
+      });
+    });
+
+    // #6358 review of #6550: the Optimise, AccessTrade and Impact re-read
+    // names its failed rows and logs them as the Involve re-read does.
+    function otherNetwork(outcomes: Array<Error | null>) {
+      const rows = outcomes.map((_, i) => ({ conversion_id: `o-${i + 1}` }));
+      const optimise = {
+        getConversions: jest
+          .fn()
+          .mockResolvedValueOnce(rows)
+          .mockResolvedValue([]),
+      };
+      let call = 0;
+      const ingest = {
+        upsertFromAuthoritativePull: jest.fn(async () => {
+          const outcome = outcomes[call++];
+          if (outcome) throw outcome;
+          return {};
+        }),
+      };
+      const service = new JobService(
+        {} as never,
+        ingest as never,
+        {} as never,
+        optimise as never,
+      );
+      return { service, ingest };
+    }
+
+    it('the other networks: a failed row is named by its partner id, logged with its error type and code only, and the month goes on', async () => {
+      process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION = 'true';
+      try {
+        const { service, ingest } = otherNetwork([
+          new mongoose.mongo.MongoServerError({
+            message:
+              'Document failed validation: user_id 5f0000000000000000000001',
+            code: 121,
+            codeName: 'DocumentValidationFailure',
+          }),
+          null,
+        ]);
+        const error = Logger.prototype.error as unknown as jest.SpyInstance;
+
+        const [optimise] = await service.reconcileOtherNetworkCohorts();
+
+        expect(ingest.upsertFromAuthoritativePull).toHaveBeenCalledTimes(2);
+        expect(optimise).toMatchObject({
+          network: 'optimise',
+          ingested: 1,
+          failedRows: 1,
+          failedConversionIds: ['o-1'],
+          savedConversionIds: ['o-2'],
+        });
+        const lines = error.mock.calls
+          .map(([line]) => String(line))
+          .filter((line) => line.startsWith('partner_reread_row_failed'));
+        expect(lines).toEqual([
+          expect.stringMatching(
+            /^partner_reread_row_failed network=optimise month=\d{4}-\d{2} conversion_id=o-1 reason=MongoServerError code=121 codeName=DocumentValidationFailure$/,
+          ),
+        ]);
+      } finally {
+        delete process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION;
+      }
+    });
+
+    it('the other networks: a network with no failed row names none', async () => {
+      process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION = 'true';
+      try {
+        const { service } = otherNetwork([null]);
+
+        const [optimise] = await service.reconcileOtherNetworkCohorts();
+
+        expect(optimise.ingested).toBe(1);
+        expect(optimise).not.toHaveProperty('failedConversionIds');
+      } finally {
+        delete process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION;
+      }
+    });
+
+    it('the other networks hand their failed orders to their own partner health record, counted among the orders sent back', async () => {
+      process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = '1';
+      const recordRun = jest.fn(async () => ({ alert: null }));
+      const network = (
+        name: 'optimise' | 'accesstrade',
+        failedConversionIds?: string[],
+        savedConversionIds?: string[],
+      ) => ({
+        network: name,
+        ran: true,
+        months: [],
+        ingested: 2,
+        failedRows: failedConversionIds?.length ?? 0,
+        failedMonths: [],
+        deferredMonths: [],
+        droppedNoCurrency: 0,
+        ...(failedConversionIds ? { failedConversionIds } : {}),
+        ...(savedConversionIds ? { savedConversionIds } : {}),
+      });
+      const tasks = new TasksService(
+        {
+          reconcileInvolveHistoricalCohorts: jest.fn(async () => ({
+            cohorts: [],
+            totalIngested: 1,
+            failedCohorts: [],
+          })),
+          reconcileOtherNetworkCohorts: jest.fn(async () => [
+            network('optimise', ['o-1', 'o-2'], ['o-3', 'o-4']),
+            network('accesstrade'),
+          ]),
+        } as never,
+        {} as never,
+        undefined,
+        { recordRun } as never,
+      );
+
+      await tasks.handleHistoricalReconciliation();
+
+      expect(recordRun).toHaveBeenCalledWith('optimise', {
+        kind: 'ok',
+        ingested: 4,
+        failedOrders: ['o-1', 'o-2'],
+        savedOrders: ['o-3', 'o-4'],
+      });
+      expect(recordRun).toHaveBeenCalledWith('accesstrade', {
+        kind: 'ok',
+        ingested: 2,
       });
     });
 
@@ -549,6 +682,8 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         await expect(run(service)).resolves.toEqual({
           ingested: 2,
           failedConversionIds: ['7001'],
+          // Review of #6559: the rows saved, for the partner health.
+          savedConversionIds: ['7000', '7002'],
         });
 
         expect(ingest.upsertFromAuthoritativePull).toHaveBeenCalledTimes(3);
@@ -600,6 +735,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
             ...Array.from({ length: 19 }, (_, i) => String(7_000 + i)),
             ...Array.from({ length: 19 }, (_, i) => String(7_020 + i)),
           ],
+          savedConversionIds: ['7019'],
         });
       },
     );
@@ -641,6 +777,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
           syncConversion: jest.fn(async () => ({
             ingested: 2,
             failedConversionIds: ['7001'],
+            savedConversionIds: ['7000', '7002'],
           })),
         } as never,
         {} as never,
@@ -652,6 +789,7 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         kind: 'ok',
         ingested: 3,
         failedOrders: ['7001'],
+        savedOrders: ['7000', '7002'],
       });
 
       const clean = new TasksService(
@@ -755,6 +893,35 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
       expect(second.streaks).toHaveLength(50);
       expect(second.streaks.map((s) => s.conversionId)).toEqual(ids(0, 50));
       expect(second.alertFor).toEqual(ids(0, 50));
+    });
+
+    it('lists every kept order at or past the threshold as stuck, not only the ones failing now, so the first email of a day names the other job’s orders too (#6358 review of #6550)', () => {
+      const first = foldFailedOrders([], ['B'], t0);
+      const second = foldFailedOrders(first.streaks, ['B', 'A'], at(12));
+      // A pull run where only A fails: B, stuck from the re-read, is listed.
+      const third = foldFailedOrders(second.streaks, ['A'], at(24));
+      expect(third.alertFor).toEqual(['A']);
+      expect(third.stuck).toEqual(['A', 'B']);
+      // Past the window, B is no longer listed.
+      const fourth = foldFailedOrders(third.streaks, ['A'], at(12 + 36));
+      expect(fourth.stuck).toEqual(['A']);
+    });
+
+    it('drops an order a run saved: it leaves the stored list, and is in neither stuck nor alertFor, even if it also failed in that run (review of #6559)', () => {
+      const first = foldFailedOrders([], ['X', 'Y'], t0);
+      const second = foldFailedOrders(first.streaks, ['X', 'Y'], at(12));
+      expect(second.stuck).toEqual(['X', 'Y']);
+      // X is read again and saved; Y fails again.
+      const third = foldFailedOrders(second.streaks, ['Y'], at(24), ['X']);
+      expect(third.alertFor).toEqual(['Y']);
+      expect(third.stuck).toEqual(['Y']);
+      expect(third.streaks.map((streak) => streak.conversionId)).toEqual(['Y']);
+      // A run that saved X once and also failed it (two months of one
+      // re-read): the save wins, so X is not named as stuck.
+      const both = foldFailedOrders(second.streaks, ['X', 'Y'], at(24), ['X']);
+      expect(both.alertFor).toEqual(['Y']);
+      expect(both.stuck).toEqual(['Y']);
+      expect(both.streaks.map((streak) => streak.conversionId)).toEqual(['Y']);
     });
 
     it('forgets an order not seen failing for more than two pulls, so a later failure starts again at 1', () => {

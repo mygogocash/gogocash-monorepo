@@ -424,7 +424,20 @@ describe('kill-switch inventory', () => {
     // read that keeps failing (it re-pulls open orders, which the first lock
     // reads but never writes).
     expect(cashback).toContain('`involve_reconciliation_row_failed`');
-    expect(cashback).toContain('both name it in the stuck-orders email');
+    // #6358 review of #6550: the email keeps the first send of a partner's
+    // day, so it names every stuck order of that partner, whichever job sends
+    // it, and the other networks' re-read names its own in its own email.
+    expect(cashback).not.toContain('both name it in the stuck-orders email');
+    expect(cashback).toContain(
+      'names every order of that partner that is stuck and failed within 36 hours',
+    );
+    expect(cashback).toContain('whichever job sends it first');
+    // Review of #6559: an order a later read saved is no longer named.
+    expect(cashback).toContain(
+      'An order a later read saves leaves the list at once',
+    );
+    expect(cashback).toContain('`partner_reread_row_failed`');
+    expect(cashback).toContain("that partner's own stuck-orders email");
     expect(cashback).toContain('only a lock read that keeps failing');
     expect(cashback).not.toContain('stops at it');
   });
