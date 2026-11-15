@@ -797,6 +797,197 @@ describeLocalMongo(
           ['fence', 'line'],
         ]);
       });
+
+      it('fence held, a real write conflict on the first attempt (an outside write lands before the lock): the hook runs again, one lock, one line, one marker, one fence count, each logged once', async () => {
+        await takeover.hold();
+        await conversions.collection.insertOne(storedRow());
+        const { ingest } = buildIngest(true);
+        const real = conversions.updateOne.bind(conversions);
+        let interfered = false;
+        jest.spyOn(conversions, 'updateOne').mockImplementation((async (
+          filter: Doc,
+          update: Doc,
+          options?: Doc,
+        ) => {
+          if (
+            !interfered &&
+            'locked_cashback' in ((update?.$set as Doc) ?? {})
+          ) {
+            interfered = true;
+            // Another writer, outside any transaction, after this
+            // transaction's snapshot: the lock write conflicts.
+            await conversions.collection.updateOne(
+              { _id: ROW_ID },
+              { $set: { outside_write: 1 } },
+            );
+          }
+          return real(filter, update, options);
+        }) as never);
+        const logs = logSpies();
+        sent.length = 0;
+
+        const receipt = await underFence(() => send(ingest, notice()));
+
+        expect(interfered).toBe(true);
+        expect(receipt).toEqual({
+          outcome: 'ignored_regression',
+          partnerReversalRefused: true,
+        });
+        expect(await stateOf()).toEqual({
+          ...UNTOUCHED,
+          locked: 50,
+          marker: true,
+          count: 1,
+          lines: 1,
+        });
+        expect((await lockRecord())?.fenced_writes).toBe(1);
+        expect(transactions().map(writes)).toEqual([
+          ['fence', 'lock'],
+          ['fence', 'lock', 'line', 'marker'],
+        ]);
+        expect(
+          logLines(logs.log).filter((line) =>
+            line.startsWith('cashback_locked '),
+          ),
+        ).toEqual([
+          `cashback_locked conversion_id=${CONVERSION_ID} stage=before_write`,
+        ]);
+        expect(
+          logLines(logs.warn).filter((line) =>
+            line.startsWith('partner_reversal_take_back '),
+          ),
+        ).toHaveLength(1);
+      });
+
+      it('fence held, a failure injected on the transition insert, after the lock and the status write: neither the lock nor the notice commits', async () => {
+        await takeover.hold();
+        await conversions.collection.insertOne(storedRow());
+        const { ingest } = buildIngest(true);
+        const transitionModel =
+          connection.models[QuestConversionTransition.name];
+        const injected = dbError('injected on the transition insert');
+        jest
+          .spyOn(transitionModel, 'create')
+          .mockRejectedValue(injected as never);
+        const logs = logSpies();
+        sent.length = 0;
+
+        await expect(
+          underFence(() =>
+            send(
+              ingest,
+              notice({ conversion_status: 'approved', payout: 200 }),
+            ),
+          ),
+        ).rejects.toBe(injected);
+
+        expect(await stateOf()).toEqual(UNTOUCHED);
+        expect((await lockRecord())?.fenced_writes).toBeUndefined();
+        // The lock and the status were sent in the transaction that aborted.
+        expect(transactions().map(writes)).toEqual([
+          ['fence', 'lock', 'status'],
+        ]);
+        expect(
+          logLines(logs.log).filter((line) => line.startsWith('cashback_')),
+        ).toEqual([]);
+        expect(
+          logLines(logs.warn).filter((line) => line.includes('notice=delayed')),
+        ).toEqual([]);
+      });
+
+      it('fence held, Q3 is for database errors only: a lock that answers raced lets the notice through and is warned once per stage, after its commit', async () => {
+        await takeover.hold();
+        await conversions.collection.insertOne(storedRow());
+        const { ingest } = buildIngest(true);
+        const real = conversions.updateOne.bind(conversions);
+        jest.spyOn(conversions, 'updateOne').mockImplementation(((
+          filter: Doc,
+          update: Doc,
+          options?: Doc,
+        ) =>
+          'locked_cashback' in ((update?.$set as Doc) ?? {})
+            ? Promise.resolve({
+                acknowledged: true,
+                matchedCount: 0,
+                modifiedCount: 0,
+              })
+            : real(filter, update, options)) as never);
+        const logs = logSpies();
+
+        const receipt = await underFence(() =>
+          send(ingest, notice({ conversion_status: 'approved', payout: 200 })),
+        );
+
+        expect(receipt.outcome).toBe('applied');
+        expect(await stateOf()).toMatchObject({
+          status: 'approved',
+          payout: 200,
+          locked: null,
+        });
+        expect(
+          logLines(logs.warn).filter((line) => line.includes('reason=raced')),
+        ).toEqual([
+          `cashback_not_locked conversion_id=${CONVERSION_ID} stage=before_write reason=raced`,
+          `cashback_not_locked conversion_id=${CONVERSION_ID} stage=after_write reason=raced`,
+        ]);
+        expect(
+          logLines(logs.warn).filter((line) => line.includes('notice=delayed')),
+        ).toEqual([]);
+      });
+
+      it('fence held, a duplicate of the notice itself parks it as a merchant-order conflict after the abort: the lock the hook wrote was rolled back, so it is never logged as locked', async () => {
+        await takeover.hold();
+        await conversions.collection.insertOne(storedRow());
+        const { ingest } = buildIngest(true);
+        const transitionModel =
+          connection.models[QuestConversionTransition.name];
+        const duplicate = new mongoose.mongo.MongoServerError({
+          message: 'E11000 duplicate key error',
+          code: 11000,
+        });
+        jest
+          .spyOn(transitionModel, 'create')
+          .mockRejectedValueOnce(duplicate as never);
+        jest
+          .spyOn(
+            QuestConversionLifecycleService.prototype as never,
+            'merchantOrderClaimOwner',
+          )
+          .mockResolvedValue('different' as never);
+        jest
+          .spyOn(
+            QuestConversionLifecycleService.prototype as never,
+            'reportMerchantOrderConflict',
+          )
+          .mockImplementation((() => undefined) as never);
+        const logs = logSpies();
+        sent.length = 0;
+
+        const receipt = await underFence(() =>
+          send(ingest, notice({ conversion_status: 'approved', payout: 200 })),
+        );
+
+        expect(receipt.outcome).toBe('quarantined');
+        // The transaction that wrote the lock aborted; the last lock, in its
+        // own transaction, then locked the order at its stored amount.
+        expect(transactions().map(writes)).toEqual([
+          ['fence', 'lock', 'status'],
+          ['fence', 'lock'],
+        ]);
+        expect(await stateOf()).toMatchObject({
+          status: 'approved',
+          payout: 170,
+          locked: 50,
+          quarantined: 1,
+        });
+        expect(
+          logLines(logs.log).filter((line) =>
+            line.startsWith('cashback_locked '),
+          ),
+        ).toEqual([
+          `cashback_locked conversion_id=${CONVERSION_ID} stage=after_write`,
+        ]);
+      });
     });
 
     describe('legacy path (no transaction)', () => {
@@ -976,6 +1167,37 @@ describeLocalMongo(
           'status',
         ]);
       });
+
+      it('a first insert: a takeover after the hook (during the legacy read) is refused before the insert, and no row is stored', async () => {
+        await takeover.hold();
+        const { ingest } = buildIngest(false);
+        const prototype =
+          QuestConversionLifecycleService.prototype as unknown as {
+            ingestLegacyOnce: (...args: unknown[]) => Promise<unknown>;
+          };
+        const realOnce = prototype.ingestLegacyOnce;
+        let tookOver = false;
+        jest
+          .spyOn(prototype, 'ingestLegacyOnce')
+          .mockImplementation(async function (this: unknown, ...args) {
+            if (!tookOver) {
+              tookOver = true;
+              await takeover.takeOver();
+            }
+            return realOnce.apply(this, args);
+          });
+        sent.length = 0;
+
+        await expect(
+          underFence(() =>
+            send(ingest, notice({ conversion_status: 'approved' })),
+          ),
+        ).rejects.toBeInstanceOf(WriteFenceLostError);
+
+        expect(tookOver).toBe(true);
+        expect(await conversions.collection.countDocuments({})).toBe(0);
+        expect(writes(sent)).toEqual([]);
+      });
     });
 
     describe.each(PATHS)('the second lock (Q2), %s path', (_label, durable) => {
@@ -1082,6 +1304,44 @@ describeLocalMongo(
         expect(ops(sent)).not.toContain('lock');
         // The notice itself was written under the fence.
         expect(ops(sent)).toContain(durable ? 'fence' : 'held');
+      });
+
+      it('a database error on the second lock is logged once and swallowed: the notice stands, as the unfenced last lock fails open', async () => {
+        await takeover.hold();
+        await conversions.collection.insertOne(pendingRow());
+        const { ingest } = buildIngest(durable);
+        let lockWrites = 0;
+        const real = conversions.updateOne.bind(conversions);
+        jest.spyOn(conversions, 'updateOne').mockImplementation(((
+          filter: Doc,
+          update: Doc,
+          options?: Doc,
+        ) => {
+          if ('locked_cashback' in ((update?.$set as Doc) ?? {})) {
+            lockWrites += 1;
+            return Promise.reject(dbError('the last lock write failed'));
+          }
+          return real(filter, update, options);
+        }) as never);
+        const logs = logSpies();
+
+        const receipt = await underFence(() =>
+          send(ingest, notice({ conversion_status: 'approved' })),
+        );
+
+        expect(lockWrites).toBe(1);
+        expect(receipt.outcome).toBe(durable ? 'applied' : 'legacy_applied');
+        expect(await stateOf()).toMatchObject({
+          status: 'approved',
+          locked: null,
+        });
+        expect(
+          logLines(logs.warn).filter((line) =>
+            line.startsWith('cashback_lock_failed'),
+          ),
+        ).toEqual([
+          `cashback_lock_failed conversion_id=${CONVERSION_ID} stage=after_write reason=MongoServerError`,
+        ]);
       });
     });
 
