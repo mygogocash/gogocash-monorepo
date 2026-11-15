@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/_ops-alert-test/heartbeat-watchdog"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "34",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"22-8eW7NYRCD26BoAr3sSEpu7kgG5s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "no_heartbeat_document"
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": []
+  }
+}

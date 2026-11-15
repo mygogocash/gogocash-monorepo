@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-orders-watch/runs?day=2026-11-15"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "616",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"268-TP1x36VnviOk7+/WT0zwnePzDas\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "retention_days": 90,
+      "runs": [
+        {
+          "day": "2026-11-15",
+          "ran_at": "2026-11-15T05:00:00.000Z",
+          "mode": "apply",
+          "status": "sent",
+          "programmes": 1,
+          "judged": 1,
+          "flagged": 1,
+          "near_misses": 0
+        }
+      ],
+      "run": {
+        "day": "2026-11-15",
+        "ran_at": "2026-11-15T05:00:00.000Z",
+        "mode": "apply",
+        "status": "sent",
+        "programmes": 1,
+        "judged": 1,
+        "flagged": 1,
+        "near_misses": 0,
+        "period": "06-11-2026 to 12-11-2026",
+        "shops": [
+          {
+            "partner": "Involve Asia",
+            "offer_id": 101,
+            "shop": "Shop Alpha",
+            "verdict": "flagged",
+            "baseline_taps": 100,
+            "baseline_orders": 25,
+            "recent_taps": 40,
+            "recent_orders": 0,
+            "expected": 10,
+            "drop": 1,
+            "z": 2.67,
+            "baseline_rate": "25%",
+            "recent_rate": "0%"
+          }
+        ],
+        "shops_left_out": 0
+      }
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": []
+  }
+}

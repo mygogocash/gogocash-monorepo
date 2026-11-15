@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/_ops-alert-test/stuck-mint"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "29",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1d-nDCvWozGYpXaDghqKrTCrT2pLNA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "alerted": 0,
+      "status": "noop"
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": []
+  }
+}

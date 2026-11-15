@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-orders-watch/runs"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "414",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19e-Yhwe8PHnsbnaxq0NweMMAEBOLeI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "retention_days": 90,
+      "runs": [
+        {
+          "day": "2026-11-15",
+          "ran_at": "2026-11-15T05:00:00.000Z",
+          "mode": "apply",
+          "status": "not_enough_history",
+          "programmes": 0,
+          "judged": 0,
+          "flagged": 0,
+          "near_misses": 0
+        }
+      ],
+      "run": {
+        "day": "2026-11-15",
+        "ran_at": "2026-11-15T05:00:00.000Z",
+        "mode": "apply",
+        "status": "not_enough_history",
+        "programmes": 0,
+        "judged": 0,
+        "flagged": 0,
+        "near_misses": 0,
+        "period": "06-11-2026 to 12-11-2026",
+        "shops": [],
+        "shops_left_out": 0
+      }
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": []
+  }
+}

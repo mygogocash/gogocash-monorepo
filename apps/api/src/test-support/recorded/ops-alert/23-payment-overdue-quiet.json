@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/_ops-alert-test/payment-overdue"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "28",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1c-X/+oq4IL0XIbSX5kfdNz7x/GVnw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "listed": 0,
+      "status": "noop"
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": []
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/untagged-orders/weekly"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1257",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4e9-+9hTmvtxZ6vOsZLiRjkH9uqxcGE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "timezone": "Asia/Bangkok",
+      "threshold": 2,
+      "alert_enabled": true,
+      "weeks": [
+        {
+          "week": "2026-W46",
+          "starts_on": "2026-11-09",
+          "ends_on": "2026-11-15",
+          "total": 0,
+          "in_progress": true
+        },
+        {
+          "week": "2026-W45",
+          "starts_on": "2026-11-02",
+          "ends_on": "2026-11-08",
+          "total": 0,
+          "in_progress": false
+        },
+        {
+          "week": "2026-W44",
+          "starts_on": "2026-10-26",
+          "ends_on": "2026-11-01",
+          "total": 0,
+          "in_progress": false
+        },
+        {
+          "week": "2026-W43",
+          "starts_on": "2026-10-19",
+          "ends_on": "2026-10-25",
+          "total": 0,
+          "in_progress": false
+        },
+        {
+          "week": "2026-W42",
+          "starts_on": "2026-10-12",
+          "ends_on": "2026-10-18",
+          "total": 0,
+          "in_progress": false
+        },
+        {
+          "week": "2026-W41",
+          "starts_on": "2026-10-05",
+          "ends_on": "2026-10-11",
+          "total": 0,
+          "in_progress": false
+        },
+        {
+          "week": "2026-W40",
+          "starts_on": "2026-09-28",
+          "ends_on": "2026-10-04",
+          "total": 0,
+          "in_progress": false
+        },
+        {
+          "week": "2026-W39",
+          "starts_on": "2026-09-21",
+          "ends_on": "2026-09-27",
+          "total": 0,
+          "in_progress": false
+        },
+        {
+          "week": "2026-W38",
+          "starts_on": "2026-09-14",
+          "ends_on": "2026-09-20",
+          "total": 0,
+          "in_progress": false
+        },
+        {
+          "week": "2026-W37",
+          "starts_on": "2026-09-07",
+          "ends_on": "2026-09-13",
+          "total": 0,
+          "in_progress": false
+        },
+        {
+          "week": "2026-W36",
+          "starts_on": "2026-08-31",
+          "ends_on": "2026-09-06",
+          "total": 0,
+          "in_progress": false
+        },
+        {
+          "week": "2026-W35",
+          "starts_on": "2026-08-24",
+          "ends_on": "2026-08-30",
+          "total": 0,
+          "in_progress": false
+        }
+      ],
+      "rows": []
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": []
+  }
+}
