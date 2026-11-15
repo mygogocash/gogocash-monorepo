@@ -67,6 +67,7 @@ export default function SectionActions({
   onSave,
   leading,
   reasonId,
+  showEdit = true,
 }: {
   title: string;
   editing: boolean;
@@ -86,6 +87,11 @@ export default function SectionActions({
    * same reason can point at it too. Unset: one of its own.
    */
   reasonId?: string;
+  /**
+   * #6498: false hides this section's own Edit while `leading` stays, for an
+   * admin who may set up the upsize but not change Cashback.
+   */
+  showEdit?: boolean;
 }) {
   const ownReasonId = useId();
   const describedBy = reasonId ?? ownReasonId;
@@ -107,6 +113,7 @@ export default function SectionActions({
       </>
     );
   }
+  if (!showEdit) return <>{leading}</>;
   return (
     <>
       {leading}

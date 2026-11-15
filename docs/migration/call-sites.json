@@ -1,0 +1,819 @@
+{
+  "definitions": {
+    "model calls": "A call expression to a Mongoose model method (find, findOne, create and the rest of the list in `call-site-inventory.ts`) on a receiver that the file shows to be a model: `this.<name>` injected with `@InjectModel(`; a name (a parameter, variable, class property, or member of an interface or object type, so `deps.offerModel` too) typed `Model<...>` or a wrapper that holds one such as `Pick<Model<...>, ...>`; a variable set from such a name; or, when the file gives the name no type, a final name that ends in `Model`. A call split over lines is one call. A chained `.lean()` or `.sort()` is not a second call.",
+    "model calls that pass a session": "A model call whose arguments, or whose query chain (`.session(...)`), name a session: an identifier called `session` or ending in `Session`. This is the best proxy for \"inside a transaction\" that a scan without types can give. A call made inside a transaction that forgets to pass the session is not found, and a session passed to a call outside any transaction is.",
+    "injected models": "Count of `@InjectModel(` uses in production files.",
+    "files that inject models": "Files with at least one `@InjectModel(`.",
+    "raw driver rows": "Rows of the scan of #6362 for a call that goes around the models.",
+    "aggregation rows": "Rows of the scan of #6362 for an `.aggregate(` call.",
+    "populate calls": "Calls counted by the scan of #6362 as `populate`."
+  },
+  "counts": {
+    "model calls": 2692,
+    "model calls that pass a session": 464,
+    "injected models": 768,
+    "files that inject models": 247,
+    "raw driver rows": 244,
+    "aggregation rows": 119,
+    "populate calls": 30
+  },
+  "byMethod": [
+    {
+      "method": "findOne",
+      "calls": 570,
+      "inTransaction": 116
+    },
+    {
+      "method": "find",
+      "calls": 569,
+      "inTransaction": 28
+    },
+    {
+      "method": "updateOne",
+      "calls": 323,
+      "inTransaction": 49
+    },
+    {
+      "method": "findById",
+      "calls": 281,
+      "inTransaction": 40
+    },
+    {
+      "method": "findOneAndUpdate",
+      "calls": 261,
+      "inTransaction": 112
+    },
+    {
+      "method": "create",
+      "calls": 167,
+      "inTransaction": 55
+    },
+    {
+      "method": "countDocuments",
+      "calls": 135,
+      "inTransaction": 15
+    },
+    {
+      "method": "aggregate",
+      "calls": 99,
+      "inTransaction": 1
+    },
+    {
+      "method": "updateMany",
+      "calls": 55,
+      "inTransaction": 17
+    },
+    {
+      "method": "deleteMany",
+      "calls": 52,
+      "inTransaction": 3
+    },
+    {
+      "method": "findByIdAndUpdate",
+      "calls": 46,
+      "inTransaction": 12
+    },
+    {
+      "method": "exists",
+      "calls": 43,
+      "inTransaction": 1
+    },
+    {
+      "method": "deleteOne",
+      "calls": 36,
+      "inTransaction": 7
+    },
+    {
+      "method": "distinct",
+      "calls": 25,
+      "inTransaction": 1
+    },
+    {
+      "method": "bulkWrite",
+      "calls": 13,
+      "inTransaction": 3
+    },
+    {
+      "method": "findOneAndDelete",
+      "calls": 11,
+      "inTransaction": 4
+    },
+    {
+      "method": "findByIdAndDelete",
+      "calls": 4,
+      "inTransaction": 0
+    },
+    {
+      "method": "insertMany",
+      "calls": 1,
+      "inTransaction": 0
+    },
+    {
+      "method": "replaceOne",
+      "calls": 1,
+      "inTransaction": 0
+    }
+  ],
+  "byModule": [
+    {
+      "module": "withdraw",
+      "calls": 197,
+      "inTransaction": 65
+    },
+    {
+      "module": "point",
+      "calls": 186,
+      "inTransaction": 12
+    },
+    {
+      "module": "admin",
+      "calls": 149,
+      "inTransaction": 31
+    },
+    {
+      "module": "policy",
+      "calls": 128,
+      "inTransaction": 95
+    },
+    {
+      "module": "involve",
+      "calls": 126,
+      "inTransaction": 3
+    },
+    {
+      "module": "user",
+      "calls": 123,
+      "inTransaction": 7
+    },
+    {
+      "module": "offer",
+      "calls": 106,
+      "inTransaction": 12
+    },
+    {
+      "module": "quest-task-engine",
+      "calls": 106,
+      "inTransaction": 66
+    },
+    {
+      "module": "support-inbox",
+      "calls": 106,
+      "inTransaction": 0
+    },
+    {
+      "module": "brand",
+      "calls": 100,
+      "inTransaction": 22
+    },
+    {
+      "module": "quest-provisional-score",
+      "calls": 65,
+      "inTransaction": 23
+    },
+    {
+      "module": "admin/brand-grouping",
+      "calls": 64,
+      "inTransaction": 12
+    },
+    {
+      "module": "catalog",
+      "calls": 60,
+      "inTransaction": 2
+    },
+    {
+      "module": "notification-campaign",
+      "calls": 52,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/referrals",
+      "calls": 51,
+      "inTransaction": 12
+    },
+    {
+      "module": "customer-billing",
+      "calls": 47,
+      "inTransaction": 0
+    },
+    {
+      "module": "notification",
+      "calls": 46,
+      "inTransaction": 0
+    },
+    {
+      "module": "spend",
+      "calls": 45,
+      "inTransaction": 1
+    },
+    {
+      "module": "ops-alert",
+      "calls": 42,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/rewards",
+      "calls": 41,
+      "inTransaction": 22
+    },
+    {
+      "module": "sponsor",
+      "calls": 38,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/missing-orders",
+      "calls": 32,
+      "inTransaction": 2
+    },
+    {
+      "module": "admin/dashboard",
+      "calls": 31,
+      "inTransaction": 0
+    },
+    {
+      "module": "pdpa",
+      "calls": 31,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/search",
+      "calls": 28,
+      "inTransaction": 0
+    },
+    {
+      "module": "partner",
+      "calls": 28,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/credit-scores",
+      "calls": 27,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/membership",
+      "calls": 25,
+      "inTransaction": 8
+    },
+    {
+      "module": "admin/wallets",
+      "calls": 24,
+      "inTransaction": 14
+    },
+    {
+      "module": "admin/brand-pages",
+      "calls": 23,
+      "inTransaction": 1
+    },
+    {
+      "module": "admin/money-operations",
+      "calls": 23,
+      "inTransaction": 0
+    },
+    {
+      "module": "auth",
+      "calls": 23,
+      "inTransaction": 1
+    },
+    {
+      "module": "legal-documents",
+      "calls": 23,
+      "inTransaction": 10
+    },
+    {
+      "module": "affiliate",
+      "calls": 21,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/transactions",
+      "calls": 20,
+      "inTransaction": 0
+    },
+    {
+      "module": "ads",
+      "calls": 20,
+      "inTransaction": 1
+    },
+    {
+      "module": "admin/member-merge",
+      "calls": 19,
+      "inTransaction": 8
+    },
+    {
+      "module": "gototrack",
+      "calls": 19,
+      "inTransaction": 0
+    },
+    {
+      "module": "product-access",
+      "calls": 19,
+      "inTransaction": 0
+    },
+    {
+      "module": "tasks",
+      "calls": 18,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/payout-details-expiry",
+      "calls": 16,
+      "inTransaction": 3
+    },
+    {
+      "module": "analytics",
+      "calls": 16,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/subscriptions",
+      "calls": 15,
+      "inTransaction": 5
+    },
+    {
+      "module": "admin/shop-links",
+      "calls": 14,
+      "inTransaction": 1
+    },
+    {
+      "module": "admin/user-admin",
+      "calls": 14,
+      "inTransaction": 1
+    },
+    {
+      "module": "flash-sale",
+      "calls": 14,
+      "inTransaction": 6
+    },
+    {
+      "module": "admin/roles",
+      "calls": 12,
+      "inTransaction": 3
+    },
+    {
+      "module": "tracking-tap",
+      "calls": 11,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/activity",
+      "calls": 10,
+      "inTransaction": 1
+    },
+    {
+      "module": "admin/mycashback-claim",
+      "calls": 10,
+      "inTransaction": 2
+    },
+    {
+      "module": "admin/universal-search",
+      "calls": 10,
+      "inTransaction": 0
+    },
+    {
+      "module": "involve-xtra",
+      "calls": 10,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/member-activity",
+      "calls": 9,
+      "inTransaction": 0
+    },
+    {
+      "module": "saved",
+      "calls": 9,
+      "inTransaction": 0
+    },
+    {
+      "module": "accesstrade",
+      "calls": 8,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/notifications",
+      "calls": 8,
+      "inTransaction": 0
+    },
+    {
+      "module": "daily-checkin",
+      "calls": 8,
+      "inTransaction": 5
+    },
+    {
+      "module": "admin/discover",
+      "calls": 7,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/withdraw-fee-coupons",
+      "calls": 7,
+      "inTransaction": 2
+    },
+    {
+      "module": "app-open-popup",
+      "calls": 7,
+      "inTransaction": 0
+    },
+    {
+      "module": "common/scheduler-lock",
+      "calls": 7,
+      "inTransaction": 1
+    },
+    {
+      "module": "fx",
+      "calls": 7,
+      "inTransaction": 0
+    },
+    {
+      "module": "market-availability",
+      "calls": 7,
+      "inTransaction": 0
+    },
+    {
+      "module": "play-integrity",
+      "calls": 7,
+      "inTransaction": 0
+    },
+    {
+      "module": "withdraw/cronjob",
+      "calls": 7,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/gogopass",
+      "calls": 6,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/lookup",
+      "calls": 6,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/session",
+      "calls": 6,
+      "inTransaction": 0
+    },
+    {
+      "module": "optimise",
+      "calls": 6,
+      "inTransaction": 0
+    },
+    {
+      "module": "programme-rules",
+      "calls": 6,
+      "inTransaction": 0
+    },
+    {
+      "module": "countries",
+      "calls": 5,
+      "inTransaction": 0
+    },
+    {
+      "module": "email/resend-webhook",
+      "calls": 5,
+      "inTransaction": 0
+    },
+    {
+      "module": "impact",
+      "calls": 5,
+      "inTransaction": 0
+    },
+    {
+      "module": "member-sign-in",
+      "calls": 5,
+      "inTransaction": 0
+    },
+    {
+      "module": "problem-report",
+      "calls": 5,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/commission-management",
+      "calls": 4,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/tracking-links",
+      "calls": 4,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/brand-match",
+      "calls": 3,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/find-campaign",
+      "calls": 3,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/member-summary",
+      "calls": 3,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/partner-lists",
+      "calls": 3,
+      "inTransaction": 2
+    },
+    {
+      "module": "admin/scope",
+      "calls": 3,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/tracking-test-orders",
+      "calls": 3,
+      "inTransaction": 0
+    },
+    {
+      "module": "app-chrome",
+      "calls": 3,
+      "inTransaction": 0
+    },
+    {
+      "module": "email",
+      "calls": 3,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/category-order",
+      "calls": 2,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/withdrawal-detail",
+      "calls": 2,
+      "inTransaction": 0
+    },
+    {
+      "module": "auth-provider-availability",
+      "calls": 2,
+      "inTransaction": 1
+    },
+    {
+      "module": "compare",
+      "calls": 2,
+      "inTransaction": 0
+    },
+    {
+      "module": "floating-widget",
+      "calls": 2,
+      "inTransaction": 1
+    },
+    {
+      "module": "golink",
+      "calls": 2,
+      "inTransaction": 0
+    },
+    {
+      "module": "home-layout",
+      "calls": 2,
+      "inTransaction": 0
+    },
+    {
+      "module": "shop-links",
+      "calls": 2,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/affiliate-catalog",
+      "calls": 1,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/member-lookup",
+      "calls": 1,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/rejection-reasons",
+      "calls": 1,
+      "inTransaction": 0
+    },
+    {
+      "module": "media",
+      "calls": 1,
+      "inTransaction": 0
+    },
+    {
+      "module": "partner/chain",
+      "calls": 1,
+      "inTransaction": 0
+    },
+    {
+      "module": "share",
+      "calls": 1,
+      "inTransaction": 0
+    },
+    {
+      "module": "telegram-bot",
+      "calls": 1,
+      "inTransaction": 0
+    }
+  ],
+  "sample": [
+    {
+      "file": "apps/api/src/admin/admin-invite.service.ts",
+      "module": "admin",
+      "enclosing": "AdminInviteService.resetPassword",
+      "method": "findOneAndUpdate",
+      "ordinal": 1,
+      "inTransaction": true
+    },
+    {
+      "file": "apps/api/src/admin/member-lookup/member-lookup.service.ts",
+      "module": "admin/member-lookup",
+      "enclosing": "MemberLookupService.lookup",
+      "method": "find",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/admin/partner-lists/partner-lists.service.ts",
+      "module": "admin/partner-lists",
+      "enclosing": "PartnerListsService.readBaseline",
+      "method": "findOne",
+      "ordinal": 1,
+      "inTransaction": true
+    },
+    {
+      "file": "apps/api/src/admin/rejection-reasons/rejection-reasons-admin.controller.ts",
+      "module": "admin/rejection-reasons",
+      "enclosing": "RejectionReasonsAdminController.adminLabels",
+      "method": "find",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/admin/scope/admin-scope.service.ts",
+      "module": "admin/scope",
+      "enclosing": "AdminScopeService.resolveFromRequest",
+      "method": "findById",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/admin/tracking-links/tracking-links.service.ts",
+      "module": "admin/tracking-links",
+      "enclosing": "TrackingLinksService.list",
+      "method": "countDocuments",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/brand/brand-countries.service.ts",
+      "module": "brand",
+      "enclosing": "BrandCountriesService.write",
+      "method": "findOneAndUpdate",
+      "ordinal": 1,
+      "inTransaction": true
+    },
+    {
+      "file": "apps/api/src/common/scheduler-lock/scheduler-fence.ts",
+      "module": "common/scheduler-lock",
+      "enclosing": "assertInSession",
+      "method": "updateOne",
+      "ordinal": 1,
+      "inTransaction": true
+    },
+    {
+      "file": "apps/api/src/daily-checkin/daily-checkin.service.ts",
+      "module": "daily-checkin",
+      "enclosing": "DailyCheckinService.loadState",
+      "method": "find",
+      "ordinal": 1,
+      "inTransaction": true
+    },
+    {
+      "file": "apps/api/src/involve/conversion-ingest.service.ts",
+      "module": "involve",
+      "enclosing": "ConversionIngestService.issuedMintIds",
+      "method": "find",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/media/media-original-archive.service.ts",
+      "module": "media",
+      "enclosing": "MediaOriginalArchiveService.archiveOriginal",
+      "method": "updateOne",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
+      "module": "notification-campaign",
+      "enclosing": "CampaignUpdatesService.deliver",
+      "method": "bulkWrite",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/offer/offer.service.ts",
+      "module": "offer",
+      "enclosing": "OfferService.assertMissingOrderNotRepeated",
+      "method": "findOne",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/policy/category-integrity.service.ts",
+      "module": "policy",
+      "enclosing": "CategoryIntegrityService.createCategoryWithIntegrity",
+      "method": "create",
+      "ordinal": 1,
+      "inTransaction": true
+    },
+    {
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.operator-runtime.ts",
+      "module": "quest-provisional-score",
+      "enclosing": "QuestProvisionalScoreOperatorRuntime.projectionEvidence",
+      "method": "aggregate",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/quest-task-engine/account-registration.service.ts",
+      "module": "quest-task-engine",
+      "enclosing": "AccountRegistrationService.registerLegacyCompatible",
+      "method": "findOne",
+      "ordinal": 1,
+      "inTransaction": true
+    },
+    {
+      "file": "apps/api/src/share/share.service.ts",
+      "module": "share",
+      "enclosing": "ShareService.questCard",
+      "method": "findOne",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/support-inbox/support-chat.service.ts",
+      "module": "support-inbox",
+      "enclosing": "SupportChatService.resolveLocale",
+      "method": "findById",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/telegram-bot/telegram-bot.service.ts",
+      "module": "telegram-bot",
+      "enclosing": "TelegramBotService.loginUser",
+      "method": "findOne",
+      "ordinal": 1,
+      "inTransaction": false
+    },
+    {
+      "file": "apps/api/src/user/mycashback-claim.service.ts",
+      "module": "user",
+      "enclosing": "MyCashbackClaimService.resolveCandidates",
+      "method": "find",
+      "ordinal": 1,
+      "inTransaction": false
+    }
+  ],
+  "extras": [
+    {
+      "group": "aggregation",
+      "file": "apps/api/src/involve/involve-tracking-liveness.service.ts",
+      "enclosing": "InvolveTrackingLivenessService.listHealth",
+      "detail": "$match $addFields $sort $skip $limit"
+    },
+    {
+      "group": "aggregation with $lookup",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.getConversationAllPage",
+      "detail": "$match $addFields $addFields $lookup $unwind $addFields $addFields $project $sort $limit"
+    },
+    {
+      "group": "aggregation with $facet",
+      "file": "apps/api/src/admin/gogopass/admin-gogopass.service.ts",
+      "enclosing": "AdminGoGoPassService.members",
+      "detail": "$match $lookup $unwind $match $sort $facet $count $limit $project $skip"
+    },
+    {
+      "group": "raw driver",
+      "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.mintReservationCollection",
+      "detail": "collection() AFFILIATE_MINT_RESERVATION_COLLECTION"
+    },
+    {
+      "group": "raw driver",
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.operator-runtime.ts",
+      "enclosing": "QuestProvisionalScoreOperatorRuntime.applyPreparedWithJournal",
+      "detail": "collection() 'quest_conversion_score_states'"
+    },
+    {
+      "group": "populate",
+      "file": "apps/api/src/offer/coupon-insights.service.ts",
+      "enclosing": "CouponInsightsService.requireCouponForAccess",
+      "detail": "1 in the function"
+    }
+  ]
+}

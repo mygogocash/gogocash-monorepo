@@ -8,12 +8,15 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
-import { Model, Types, isValidObjectId } from 'mongoose';
+import { Types, isValidObjectId } from 'mongoose';
 
 import { PointService } from 'src/point/point.service';
 
+import {
+  RewardedAdPermitPort,
+  type StoredRewardedAdPermit,
+} from './rewarded-ad-permit.port';
 import { bangkokDayKey } from './rewarded-ads-day';
 import {
   AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
@@ -43,10 +46,6 @@ import {
 } from './rewarded-ads-enabled';
 import { RewardedAdsSsvError } from './rewarded-ads-ssv';
 import { RewardedAdsSsvVerifier } from './rewarded-ads-ssv-verifier';
-import {
-  RewardedAdPermit,
-  type RewardedAdPermitDocument,
-} from './schemas/rewarded-ad-permit.schema';
 
 export type RewardedAdPermitResult = {
   permitId: string;
@@ -152,8 +151,7 @@ export class RewardedAdsService {
   private readonly logger = new Logger(RewardedAdsService.name);
 
   constructor(
-    @InjectModel(RewardedAdPermit.name)
-    private readonly permitModel: Model<RewardedAdPermitDocument>,
+    private readonly permits: RewardedAdPermitPort,
     private readonly pointService: PointService,
     private readonly ssv: RewardedAdsSsvVerifier,
     private readonly double: RewardedAdsDoubleService,
@@ -235,29 +233,22 @@ export class RewardedAdsService {
 
     const permitId = randomUUID();
     const expiresAt = new Date(now.getTime() + AD_REWARD_PERMIT_TTL_MS);
-    try {
-      await this.permitModel.create(
-        [
-          {
-            permit_id: permitId,
-            user_id: userObjectId,
-            placement_id: placement,
-            status: 'issued',
-            day_key: dayKey,
-            expires_at: expiresAt,
-            ...(double
-              ? {
-                  grant_source: double.source,
-                  grant_key: double.identity,
-                  reward_points: double.rewardPoints,
-                }
-              : {}),
-          },
-        ],
-        { ordered: true },
-      );
-    } catch (error) {
-      if ((error as { code?: number })?.code !== 11000) throw error;
+    const issued = await this.permits.issue({
+      permit_id: permitId,
+      user_id: userObjectId,
+      placement_id: placement,
+      status: 'issued',
+      day_key: dayKey,
+      expires_at: expiresAt,
+      ...(double
+        ? {
+            grant_source: double.source,
+            grant_key: double.identity,
+            reward_points: double.rewardPoints,
+          }
+        : {}),
+    });
+    if (issued === 'duplicate') {
       const raced = await this.findOutstanding(userObjectId, now);
       if (raced && sameRequest(raced)) {
         return answer(raced, Math.max(0, cap - consumed - 1));
@@ -268,7 +259,11 @@ export class RewardedAdsService {
           message: 'Another rewarded ad is starting. Please try again.',
         });
       }
-      throw error;
+      // The one-issued-permit fence refused this permit, yet no live permit
+      // is there now (the one that won was consumed or expired meanwhile).
+      // As before the move: an unanswered 500 that writes nothing. Only the
+      // log line differs: it no longer carries the store's duplicate-key text.
+      throw new Error('rewarded_ads_permit_refused_without_live_permit');
     }
     return answer(
       { permit_id: permitId, expires_at: expiresAt },
@@ -284,10 +279,7 @@ export class RewardedAdsService {
     const dayKey = bangkokDayKey(now);
     const consumed = await this.countConsumed(userObjectId, dayKey);
     const outstanding = await this.findOutstanding(userObjectId, now);
-    const last = await this.permitModel
-      .findOne({ user_id: userObjectId, status: 'consumed' })
-      .sort({ updatedAt: -1 })
-      .exec();
+    const last = await this.permits.findLastConsumed(userObjectId);
     return {
       remainingToday: Math.max(0, cap - consumed - (outstanding ? 1 : 0)),
       lastGrantAt: last?.updatedAt?.toISOString() ?? null,
@@ -346,9 +338,7 @@ export class RewardedAdsService {
     } catch {
       return { ok: true, minted: false, reason: 'misconfigured' };
     }
-    const permit = await this.permitModel
-      .findOne({ permit_id: verified.custom_data })
-      .exec();
+    const permit = await this.permits.findByPermitId(verified.custom_data);
     if (!permit) {
       throw new RewardedAdsSsvError(
         'mismatch',
@@ -399,27 +389,16 @@ export class RewardedAdsService {
     }
     if (isDouble) return this.consumeDouble(permit, verified, now);
 
-    const claimed = await this.permitModel
-      .findOneAndUpdate(
-        {
-          permit_id: permit.permit_id,
-          status: 'issued',
-          expires_at: { $gt: now },
-        },
-        {
-          $set: {
-            status: 'consumed',
-            ssv_transaction_id: verified.transaction_id,
-            point_idempotency_key: idempotencyKey,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const claimed = await this.permits.consumeDailyBonus(
+      permit.permit_id,
+      now,
+      {
+        ssvTransactionId: verified.transaction_id,
+        pointIdempotencyKey: idempotencyKey,
+      },
+    );
     if (!claimed) {
-      const current = await this.permitModel
-        .findOne({ permit_id: permit.permit_id })
-        .exec();
+      const current = await this.permits.findByPermitId(permit.permit_id);
       if (
         current?.status === 'consumed' &&
         current.ssv_transaction_id === verified.transaction_id
@@ -448,7 +427,7 @@ export class RewardedAdsService {
    * row per idempotency key.
    */
   private async consumeDouble(
-    permit: RewardedAdPermitDocument,
+    permit: StoredRewardedAdPermit,
     verified: { transaction_id: string; user_id: string },
     now: Date,
   ): Promise<RewardedAdSsvResult> {
@@ -482,36 +461,18 @@ export class RewardedAdsService {
     }
     const grant = resolution.grant;
 
-    let claimed: RewardedAdPermitDocument | null;
-    try {
-      claimed = await this.permitModel
-        .findOneAndUpdate(
-          {
-            permit_id: permit.permit_id,
-            status: 'issued',
-            expires_at: { $gt: now },
-          },
-          {
-            $set: {
-              status: 'consumed',
-              ssv_transaction_id: verified.transaction_id,
-              point_idempotency_key: grant.doubleLedgerKey,
-              reward_points: grant.rewardPoints,
-            },
-          },
-          { returnDocument: 'after' },
-        )
-        .exec();
-    } catch (error) {
-      if ((error as { code?: number })?.code !== 11000) throw error;
+    const claimed = await this.permits.consumeDouble(permit.permit_id, now, {
+      ssvTransactionId: verified.transaction_id,
+      pointIdempotencyKey: grant.doubleLedgerKey,
+      rewardPoints: grant.rewardPoints,
+    });
+    if (claimed.outcome === 'duplicate') {
       // Another permit for this grant was consumed first: it is doubled.
       await this.expirePermit(permit.permit_id);
       return { ok: true, minted: false, reason: 'already_doubled' };
     }
-    if (!claimed) {
-      const current = await this.permitModel
-        .findOne({ permit_id: permit.permit_id })
-        .exec();
+    if (claimed.outcome === 'not_issued') {
+      const current = await this.permits.findByPermitId(permit.permit_id);
       if (
         current?.status === 'consumed' &&
         current.ssv_transaction_id === verified.transaction_id
@@ -535,7 +496,7 @@ export class RewardedAdsService {
 
   /** Google retried a callback this permit already consumed: same row, same amount. */
   private async replayDouble(
-    permit: RewardedAdPermitDocument,
+    permit: StoredRewardedAdPermit,
     userId: string,
   ): Promise<RewardedAdSsvResult> {
     const points = permit.reward_points;
@@ -613,35 +574,19 @@ export class RewardedAdsService {
   }
 
   private findOutstanding(userId: Types.ObjectId, now: Date) {
-    return this.permitModel
-      .findOne({
-        user_id: userId,
-        status: 'issued',
-        expires_at: { $gt: now },
-      })
-      .exec();
+    return this.permits.findOutstanding(userId, now);
   }
 
   private expirePermit(permitId: string) {
-    return this.permitModel.updateMany(
-      { permit_id: permitId, status: 'issued' },
-      { $set: { status: 'expired' } },
-    );
+    return this.permits.expire(permitId);
   }
 
   private expireStaleIssuedPermits(userId: Types.ObjectId, now: Date) {
-    return this.permitModel.updateMany(
-      { user_id: userId, status: 'issued', expires_at: { $lte: now } },
-      { $set: { status: 'expired' } },
-    );
+    return this.permits.expireStale(userId, now);
   }
 
   private countConsumed(userId: Types.ObjectId, dayKey: string) {
-    return this.permitModel.countDocuments({
-      user_id: userId,
-      status: 'consumed',
-      day_key: dayKey,
-    });
+    return this.permits.countConsumedOnDay(userId, dayKey);
   }
 
   private requireUserObjectId(userId: string): Types.ObjectId {

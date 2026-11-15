@@ -741,3 +741,131 @@ describe("ProgramPage", () => {
     });
   });
 });
+
+describe("ProgramPage upsize schedule and who sets it up (#6498)", () => {
+  const ENDED = {
+    upsize_start_date: "2026-11-01",
+    upsize_end_date: "2026-11-14",
+    upsize_start_time: "00:00",
+    upsize_end_time: "23:59",
+    upsize_special_commission: 9,
+    upsize_all_product_types: true,
+  };
+  const UPSIZE_URL = "/admin/offer/66f1c2a9e4b07d3a1c5e8f20/upsize";
+
+  function asEditor() {
+    mocks.apiRole = "support";
+    mocks.perms = new Set(["brands:manage", "brands:view"]);
+  }
+
+  beforeEach(() => {
+    // Only the clock is faked: "today" is 15 Nov 2026, the owner's report day.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 15, 10, 0));
+    mocks.apiRole = "superadmin";
+    mocks.perms = new Set();
+    mocks.rules = null;
+    mocks.rulesRead = "done";
+    mocks.fetcher.mockResolvedValue(offer(ENDED));
+    mocks.getBrandPage.mockResolvedValue({
+      brand: { _id: "brand-1", name: "Shopee TH" },
+      view: "TH",
+      media: { logo: "" },
+      programmes: [{ offer_id: "66f1c2a9e4b07d3a1c5e8f20", is_main: true }],
+      link_total: 2,
+    });
+    mocks.patch.mockResolvedValue({ data: {} });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it("N1: given an upsize that ended on 14 Nov > then on 15 Nov it reads Ended, never Scheduled", async () => {
+    renderPage();
+    expect(await screen.findByText("Ended")).toBeTruthy();
+    expect(screen.getByText("Members no longer see this upsize.")).toBeTruthy();
+    expect(screen.queryByText("Scheduled")).toBeNull();
+  });
+
+  it("N2: given an Editor > then the upsize can be set up but Cashback cannot, and Remove upsize goes through the upsize-only save", async () => {
+    asEditor();
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: "Edit upsize event" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit cashback" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove upsize" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    expect(mocks.patch.mock.calls[0]?.[0]).toBe(UPSIZE_URL);
+    const body = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(body.get("upsize_start_date")).toBe("");
+    expect(body.get("upsize_end_date")).toBe("");
+    expect(body.get("commission_store")).toBeNull();
+  });
+
+  it("N3: given Edit on an ended upsize > then its old dates are cleared to pick a new period", async () => {
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit upsize event" }),
+    );
+    expect(screen.getByLabelText("Start date")).toHaveProperty("value", "");
+    expect(screen.getByLabelText("End date")).toHaveProperty("value", "");
+  });
+
+  it("N4: given a start before today > then the save is refused with the reason and nothing is sent", async () => {
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit upsize event" }),
+    );
+    fireEvent.change(screen.getByLabelText("Start date"), {
+      target: { value: "10/11/2026" },
+    });
+    fireEvent.change(screen.getByLabelText("Start time"), {
+      target: { value: "00:00" },
+    });
+    fireEvent.change(screen.getByLabelText("End date"), {
+      target: { value: "30/11/2026" },
+    });
+    fireEvent.change(screen.getByLabelText("End time"), {
+      target: { value: "23:59" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(
+      await screen.findByText("The start is today or later."),
+    ).toBeTruthy();
+    expect(mocks.patch).not.toHaveBeenCalled();
+  });
+
+  it("N5: given an Editor planning 20–30 Nov > then it saves through the upsize-only save", async () => {
+    asEditor();
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit upsize event" }),
+    );
+    fireEvent.change(screen.getByLabelText("Start date"), {
+      target: { value: "20/11/2026" },
+    });
+    fireEvent.change(screen.getByLabelText("Start time"), {
+      target: { value: "00:00" },
+    });
+    fireEvent.change(screen.getByLabelText("End date"), {
+      target: { value: "30/11/2026" },
+    });
+    fireEvent.change(screen.getByLabelText("End time"), {
+      target: { value: "23:59" },
+    });
+    fireEvent.change(screen.getByLabelText("Members get"), {
+      target: { value: "9" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    expect(mocks.patch.mock.calls[0]?.[0]).toBe(UPSIZE_URL);
+    const body = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(body.get("upsize_start_date")).toBe("2026-11-20");
+    expect(body.get("upsize_end_date")).toBe("2026-11-30");
+  });
+});
