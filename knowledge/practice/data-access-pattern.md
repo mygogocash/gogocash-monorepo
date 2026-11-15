@@ -174,16 +174,20 @@ main red, as #6494 and #6514 did.
 only the unit fakes. A fake that stands in for a collection must compare
 values as MongoDB does: an ObjectId matches only an equal ObjectId, a string
 only an equal string, and a Date only an equal Date.
-On main,
-[fake-ads-store.ts](../../apps/api/src/ads/testing/fake-ads-store.ts) still
-casts in `comparable`: an ObjectId becomes its hex string, and a Date its
-milliseconds. So a string member id in the daily-cap count would pass CI,
-while real MongoDB counts 0 and the cap stops holding (mutant K6 in #6522's
-review). #6530, still in review, removes the cast. It also adds
-`rewarded-ad-permit.port.contract.fake.spec.ts`, which runs the port's
-contract on the real adapter over the fake in a plain `*.spec.ts`, so the
-adapter's behaviour is part of the CI gate. Once it merges, copy both for a
-new fake.
+[fake-ads-store.ts](../../apps/api/src/ads/testing/fake-ads-store.ts) used to
+cast an ObjectId to its hex string, so a string member id in the daily-cap
+count passed CI while real MongoDB counted 0 (mutant K6 in #6522's review).
+Since #6530 it compares within one type, which
+[fake-ads-store.spec.ts](../../apps/api/src/ads/testing/fake-ads-store.spec.ts)
+pins. [rewarded-ad-permit.port.contract.fake.spec.ts](../../apps/api/src/ads/rewarded-ad-permit.port.contract.fake.spec.ts)
+runs the port's shared contract on the real adapter over the fake, as a plain
+`*.spec.ts`, so the adapter's behaviour is part of the CI gate. Copy both for
+any new module's fake
+([lesson](../../docs/agents/lessons/testing/2026-11-15-a-fake-store-must-not-cast-and-must-run-the-port-contract.md)).
+A fake's own answers are not yet checked against MongoDB, though. #6530's
+review found three behaviours with no test pinning them to MongoDB's:
+`returnDocument`, a null field against a missing one, and the sort order
+across types.
 
 **Money Parts (D5).** A Part on a money path is a money Part. A money path is
 one that mints, credits or debits, or counts against a cap; ads (Part 5) was
@@ -193,11 +197,13 @@ automerged. The owner machine merges it after a passing review and a green
 
 Founder-locked paths follow rule 26 in
 [gogocash-founder-decisions](../../.claude/skills/gogocash-founder-decisions/SKILL.md).
-- **What it lifts:** the lock for a P0 or P1 PR on 15 globs, among them
+- **What it lifts:** the lock for a P0 or P1 PR on 18 globs (15 from R150,
+  plus 3 from R165: `**/multi-link*`, `**/link-suggestion*`,
+  `apps/api/src/admin/activity/admin-activity.actor.ts`), among them
   `apps/api/src/point/**`, which #6403 will touch.
 - **What still waits for the founder:** `.depot/**`, `scripts/risk-tier.*`,
-  any glob locked after 3 Nov, and a PR on a locked path that is neither P0
-  nor P1.
+  any glob locked after 3 Nov 19:17 ICT, and a PR on a locked path that is
+  neither P0 nor P1.
 - **How to check:** run main's copy from a checkout of current `origin/main`,
   never the PR's own copy:
   `git diff -z --name-only --no-renames origin/main...<head> | xargs -0 -n 100 node scripts/risk-tier.mjs --founder-locked --files`.
