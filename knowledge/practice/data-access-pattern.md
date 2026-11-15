@@ -116,27 +116,33 @@ result. The adapter throws `DuplicateKeyError` (from
 `if (isMongoDuplicateKey(e)) throw duplicateIn(tx, e)`. `run` then rejects
 with it after one attempt, with nothing committed, and a caller that wants a
 "duplicate" answer catches it outside `run`. `duplicateIn` poisons the token:
-any further use of it throws the same error at once, and `run` rejects even
-when `fn` swallowed the error and returned. Without that, MongoDB answers
-every later write and the commit with a transient error, and the driver runs
-`fn` again for up to 120 seconds. A raw 11000 that leaves `fn` also reaches
-the caller as `DuplicateKeyError`. An insert-if-absent method (an upsert on
-exactly the unique key with `$setOnInsert`; `ON CONFLICT DO NOTHING` on
-Postgres) raises nothing, so it may answer `'exists'` inside a run. The
-transaction contract pins all of this on real MongoDB.
+any further use of it throws the same error at once, and `run` rejects with
+it when `fn` then returns, or when a store error follows, such as a
+transient error from a session `fn` took before the duplicate. An error of
+`fn`'s own (a bug, a refused input) reaches the caller unchanged, since it is
+the more important failure. Without that, MongoDB answers every
+later write and the commit with a transient error, and the driver runs `fn`
+again for up to 120 seconds. A raw 11000 that leaves `fn` also reaches the
+caller as `DuplicateKeyError`. Not covered: a raw duplicate that `fn` catches
+and does not rethrow still loops, because only `duplicateIn` poisons a token;
+that is why `fn` never catches a database error. An insert-if-absent method
+(an upsert on exactly the unique key with `$setOnInsert`; `ON CONFLICT DO
+NOTHING` on Postgres) raises nothing, so it may answer `'exists'` inside a
+run. The transaction contract pins all of this on real MongoDB.
 
 **The lint list and named exceptions.**
 [lint-model-injection.mjs](../../scripts/lint-model-injection.mjs) runs in
 `npm run lint:ci -w gogocash-api`.
 - **What it refuses:** any reference to `InjectModel`, `InjectConnection`,
   `getModelToken`, `getConnectionToken`, `mongoSessionOf`,
-  `isMongoDuplicateKey` or `duplicateIn` other than its own import, in any
-  non-test file of a listed module except `*.mongo.adapter.ts`. A call
-  counts, and so do an alias, a cast (`(mongoSessionOf as any)(tx)`), a bare
-  value and a destructured key (#6525). It also refuses a numeric literal
-  11000 or 11001 in those files, except test support under `testing/`
-  (#6557). The script's header lists what it does not cover, such as a string
-  token (`@Inject('XModel')`).
+  `isMongoDuplicateKey`, `duplicateIn` or `isDuplicateKeyError` other than
+  its own import, in any non-test file of a listed module except
+  `*.mongo.adapter.ts`. A call counts, and so do an alias, a cast
+  (`(mongoSessionOf as any)(tx)`), a bare value and a destructured key
+  (#6525). It also refuses a numeric literal 11000 or 11001 in those files,
+  except test support under `testing/` (#6557). The script's header lists
+  what it does not cover, such as a string token (`@Inject('XModel')`) or a
+  code or helper imported under another name from a file it does not read.
 - **Listing a module:** add it to `MODULES_BEHIND_THE_LAYER` in the Part that
   moves it.
 - **Named exceptions:** a reference that has to stay, such as one to a

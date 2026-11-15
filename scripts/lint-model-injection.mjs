@@ -7,7 +7,8 @@
  * `InjectConnection`, `getModelToken`, `getConnectionToken`,
  * `mongoSessionOf` (the MongoDB session inside a transaction token,
  * `apps/api/src/data-access`), `isMongoDuplicateKey` or `duplicateIn` (the
- * duplicate-key helpers there, #6557) unless its name ends in
+ * duplicate-key helpers there, #6557) or `isDuplicateKeyError` (the older
+ * helpers that read 11000 for a service, #6557 review) unless its name ends in
  * `.mongo.adapter.ts` (the adapter) or it is a test file. Nor may it hold
  * MongoDB's duplicate-key code as a numeric literal, 11000 or 11001 in any
  * spelling (#6557): an adapter reads it, and a service catches
@@ -62,7 +63,12 @@
  * the imported name is seen). For the duplicate-key codes: a code built at
  * run time (`10999 + 1`, `Number('11000')`), a string or bigint, and a read
  * of the error by another field (`codeName === 'DuplicateKey'`, a match on
- * `E11000` in its message).
+ * `E11000` in its message), and a code or helper imported from a file the
+ * scan does not read (`import { DUPLICATE_KEY } from 'src/common/...'`, a
+ * helper under a name other than the refused ones).
+ *
+ * The files of a module are scanned in name order, so which file an
+ * exception's first match lands in is the same on every file system.
  *
  * An exception's text is the call with its whitespace and a trailing comma
  * removed (for a reference that is not called, the reference's own text, the
@@ -138,6 +144,11 @@ const NAMES = [
   // adapters only, as the session is.
   'isMongoDuplicateKey',
   'duplicateIn',
+  // #6557 Q2 review: the older `isDuplicateKeyError(err)` helpers
+  // (ops-alert, user/unique-contact-fields,
+  // involve/involve-tracking-liveness-errors) read 11000 for a service, and
+  // never match a DuplicateKeyError, which has no code.
+  'isDuplicateKeyError',
 ];
 /** MongoDB's duplicate-key codes (#6557 Q2): only an adapter reads them. */
 const DUPLICATE_KEY_CODES = new Set([11000, 11001]);
@@ -492,7 +503,9 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
       findings.push({ file: mod, line: 0, token: 'missing module folder' });
       continue;
     }
-    for (const full of listFiles(dir)) {
+    // Name order (code units), not the file system's: an exception's first
+    // match must not depend on it.
+    for (const full of listFiles(dir).sort()) {
       const rel = path.relative(srcRoot, full).split(path.sep).join('/');
       if (ADAPTER.test(rel) || TEST_FILE.test(rel)) continue;
       const source = fs.readFileSync(full, 'utf8');

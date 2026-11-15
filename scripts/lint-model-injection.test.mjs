@@ -521,6 +521,9 @@ const REFUSED = [
   // #6557 Q2: the duplicate-key helpers are for adapters only, as the session is.
   'isMongoDuplicateKey',
   'duplicateIn',
+  // #6557 Q2 review L2: the three older helpers of that name read 11000 for
+  // a service, and never match a DuplicateKeyError, which has no code.
+  'isDuplicateKeyError',
 ];
 const imported = (n) => `import { ${n} } from 'x';`;
 const REFERENCE_SPELLINGS = [
@@ -938,7 +941,10 @@ test('a named exception excuses one duplicate-key code in its file, and an unuse
       '}',
       '',
     ].join('\n'),
-    'ads/other.service.ts': 'export const isDup = (e) => e?.code === 11000;\n',
+    // #6557 Q2 review I1: named to be scanned before the exception's own
+    // file, so an exception that excused a code anywhere in its module
+    // would take this file's code first.
+    'ads/a-other.service.ts': 'export const isDup = (e) => e?.code === 11000;\n',
   });
   const exception = { file: 'ads/ad-double-reversal.ts', call: '11000', ticket: '#6403', why: 'test' };
   const found = (exceptions) =>
@@ -946,15 +952,92 @@ test('a named exception excuses one duplicate-key code in its file, and an unuse
       .map((f) => `${f.file}:${f.line}:${f.token}`)
       .sort();
   try {
-    assert.deepEqual(found([exception]), ['ads/ad-double-reversal.ts:3:11000', 'ads/other.service.ts:1:11000']);
+    assert.deepEqual(found([exception]), ['ads/a-other.service.ts:1:11000', 'ads/ad-double-reversal.ts:3:11000']);
     assert.deepEqual(
-      found([exception, { file: 'ads/other.service.ts', call: '11001', ticket: '#6403', why: 'test' }]),
+      found([exception, { file: 'ads/a-other.service.ts', call: '11001', ticket: '#6403', why: 'test' }]),
       [
+        'ads/a-other.service.ts:0:unused exception 11001',
+        'ads/a-other.service.ts:1:11000',
         'ads/ad-double-reversal.ts:3:11000',
-        'ads/other.service.ts:0:unused exception 11001',
-        'ads/other.service.ts:1:11000',
       ],
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an exception for a code excuses nothing in another file of its module, whatever the order of the scan', () => {
+  const root = fixture({
+    'ads/ad-double-reversal.ts': 'export const go = (error) => error;\n',
+    'ads/a-other.service.ts': 'export const isDup = (e) => e?.code === 11000;\n',
+    'ads/z-other.service.ts': 'export const isDup = (e) => e?.code === 11000;\n',
+  });
+  try {
+    assert.deepEqual(
+      findViolations({
+        srcRoot: root,
+        modules: ['ads'],
+        exceptions: [{ file: 'ads/ad-double-reversal.ts', call: '11000', ticket: '#6403', why: 'test' }],
+      })
+        .map((f) => `${f.file}:${f.line}:${f.token}`)
+        .sort(),
+      [
+        'ads/a-other.service.ts:1:11000',
+        'ads/ad-double-reversal.ts:0:unused exception 11000',
+        'ads/z-other.service.ts:1:11000',
+      ],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the files of a module are scanned in name order, so the first match of an exception is the same on every file system', () => {
+  const root = fixture({
+    'widget/z.service.ts': 'export const a = (e) => e?.code === 11000;\n',
+    'widget/b.service.ts': 'export const a = (e) => e?.code === 11000;\n',
+    'widget/a/x.service.ts': 'export const a = (e) => e?.code === 11000;\n',
+    'widget/a.service.ts': 'export const a = (e) => e?.code === 11000;\n',
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => f.file),
+      ['widget/a.service.ts', 'widget/a/x.service.ts', 'widget/b.service.ts', 'widget/z.service.ts'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// #6557 Q2 review L2: three services export an `isDuplicateKeyError(err)`
+// that reads 11000 (ops-alert, user/unique-contact-fields,
+// involve/involve-tracking-liveness-errors). Imported into a listed module,
+// it would carry the code past the literal rule, and around `run` it never
+// matches a DuplicateKeyError, so a "duplicate" answer would become a 500.
+test('an imported isDuplicateKeyError is refused outside an adapter; an adapter may use it', () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "import { isDuplicateKeyError } from 'src/user/unique-contact-fields';",
+      'export async function go(port) {',
+      '  try {',
+      '    return await port.run(() => undefined);',
+      '  } catch (error) {',
+      "    if (isDuplicateKeyError(error)) return 'duplicate';",
+      '    throw error;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+    'widget/widget.mongo.adapter.ts': [
+      "import { isDuplicateKeyError } from 'src/user/unique-contact-fields';",
+      "export const answer = (e) => (isDuplicateKeyError(e) ? 'duplicate' : 'other');",
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 6, token: 'isDuplicateKeyError(' },
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

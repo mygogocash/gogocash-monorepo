@@ -240,10 +240,11 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
+        "document",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, package script."
+      "reason": "Named by: API source or test, document, package script."
     },
     {
       "file": "apps/api/scripts/audit-quest-overlay-divergence.ts",
@@ -1930,10 +1931,11 @@
       ],
       "writesOnlyThroughImports": false,
       "callers": [
+        "document",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script."
+      "reason": "Named by: document, package script."
     },
     {
       "file": "apps/api/scripts/seed-quest-tasks-from-offers.ts",
@@ -2303,10 +2305,11 @@
       ],
       "writesOnlyThroughImports": false,
       "callers": [
-        "another script"
+        "another script",
+        "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script."
+      "reason": "Named by: another script, document."
     },
     {
       "file": "scripts/staging-coupon-qa-mongo.cjs",
