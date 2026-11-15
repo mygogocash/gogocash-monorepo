@@ -1,0 +1,18 @@
+{
+  "name": "neon-library-test",
+  "private": true,
+  "type": "module",
+  "description": "Stage 0 of the Neon move (#6341): the same transaction cases against three Postgres libraries. Not part of the product; nothing here is imported by apps/ or packages/.",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none run.test.mjs",
+    "test:local": "node local-postgres.mjs"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.4",
+    "kysely": "0.29.9",
+    "pg": "8.23.1"
+  }
+}
