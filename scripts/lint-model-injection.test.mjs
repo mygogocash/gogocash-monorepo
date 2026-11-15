@@ -559,7 +559,7 @@ const REFERENCE_SPELLINGS = [
   ['a shorthand property', (n) => [imported(n), `export const o = { ${n} };`], (n) => `2:${n}`],
   ['an export', (n) => [imported(n), `export { ${n} };`], (n) => `2:${n}`],
   ['a typeof in a type', (n) => [imported(n), `export type T = typeof ${n};`], (n) => `2:${n}`],
-  ['an element access by a const string', (n) => [`import * as da from 'x';`, `const K = '${n}';`, 'da[K](arg);'], (n) => `3:${n}(`],
+  ['an element access by a const string', (n) => [`import * as da from 'x';`, `const K = '${n}';`, 'da[K](arg);'], (n) => `2:${n}`],
 ];
 
 for (const [spelling, lines, expected] of REFERENCE_SPELLINGS) {
@@ -625,7 +625,7 @@ test('an exception names a reference by its text, and excuses only that referenc
   }
 });
 
-test('a refused name used only as a property key or a string is not a call', () => {
+test('a refused name used as a property key is not a finding; as an exact string it is', () => {
   const root = fixture({
     'widget/a.service.ts': [
       "const config = { InjectModel: 'text', mongoSessionOf: 1 };",
@@ -639,7 +639,11 @@ test('a refused name used only as a property key or a string is not a call', () 
     ].join('\n'),
   });
   try {
-    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), []);
+    // #6395 Part 4 review 3: `const label = 'mongoSessionOf'` (line 5).
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
+      ['5:mongoSessionOf'],
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -709,17 +713,17 @@ const MORE_REFERENCE_SPELLINGS = [
   ['a key with satisfies', (n) => [NS, `da['${n}' satisfies string](arg);`], (n) => `2:${n}(`],
   ['a computed destructuring key cast as const', (n) => [NS, `const { ['${n}' as const]: f } = da;`, 'f(arg);'], (n) => `2:${n}`],
   // Lows 2 and 3: a key held by a variable.
-  ['an element access by a let string', (n) => [NS, `let K = '${n}';`, 'da[K](arg);'], (n) => `3:${n}(`],
-  ['an element access by a var string', (n) => [NS, `var K = '${n}';`, 'da[K](arg);'], (n) => `3:${n}(`],
-  ['an element access by a const string cast as const', (n) => [NS, `const K = '${n}' as const;`, 'da[K](arg);'], (n) => `3:${n}(`],
-  ['an element access by a const that copies another', (n) => [NS, `const K = '${n}';`, 'const J = K;', 'da[J](arg);'], (n) => `4:${n}(`],
+  ['an element access by a let string', (n) => [NS, `let K = '${n}';`, 'da[K](arg);'], (n) => `2:${n}`],
+  ['an element access by a var string', (n) => [NS, `var K = '${n}';`, 'da[K](arg);'], (n) => `2:${n}`],
+  ['an element access by a const string cast as const', (n) => [NS, `const K = '${n}' as const;`, 'da[K](arg);'], (n) => `2:${n}`],
+  ['an element access by a const that copies another', (n) => [NS, `const K = '${n}';`, 'const J = K;', 'da[J](arg);'], (n) => `2:${n}`],
   [
     'an element access by a const that another function declares again',
     (n) => [NS, `function a() { const K = '${n}'; return da[K](arg); }`, "function b() { const K = 'other'; return K; }"],
-    (n) => `2:${n}(`,
+    (n) => `2:${n}`,
   ],
-  ['an element access by a variable assigned the string later', (n) => [NS, 'let K;', `K = '${n}';`, 'da[K](arg);'], (n) => `4:${n}(`],
-  ['an element access by a string enum member', (n) => [NS, `enum E { K = '${n}' }`, 'da[E.K](arg);'], (n) => `3:${n}(`],
+  ['an element access by a variable assigned the string later', (n) => [NS, 'let K;', `K = '${n}';`, 'da[K](arg);'], (n) => `3:${n}`],
+  ['an element access by a string enum member', (n) => [NS, `enum E { K = '${n}' }`, 'da[E.K](arg);'], (n) => `2:${n}`],
 ];
 
 for (const [spelling, lines, expected] of MORE_REFERENCE_SPELLINGS) {
@@ -754,6 +758,91 @@ test('an object literal that is assigned or iterated over, not assigned to, decl
   });
   try {
     assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// #6395 Part 4 review 3: a string or template literal that is exactly one of
+// the five names is a finding wherever a value can be, so no holder, default,
+// loop or initializer form can carry a key past the scan. Each row is checked
+// for all five names and holds exactly one such literal.
+const STRING_SPELLINGS = [
+  ['a string passed to Reflect.get', (n) => [NS, `Reflect.get(da, '${n}')(arg);`], (n) => `2:${n}`],
+  ['a parameter default', (n) => [NS, `function g(K = '${n}') { return da[K](arg); }`], (n) => `2:${n}`],
+  ['a destructuring declaration default', (n) => [NS, `const { K = '${n}' } = holder;`, 'da[K](arg);'], (n) => `2:${n}`],
+  ['an array destructuring declaration', (n) => [NS, `const [K] = ['${n}'];`, 'da[K](arg);'], (n) => `2:${n}`],
+  ['an array destructuring assignment', (n) => [NS, 'let K;', `[K] = ['${n}'];`, 'da[K](arg);'], (n) => `3:${n}`],
+  ['a ??= assignment', (n) => [NS, 'let K;', `K ??= '${n}';`, 'da[K](arg);'], (n) => `3:${n}`],
+  ['a ||= assignment', (n) => [NS, "let K = '';", `K ||= '${n}';`, 'da[K](arg);'], (n) => `3:${n}`],
+  ['a ternary initializer', (n) => [NS, `const K = flag ? '${n}' : 'x';`, 'da[K](arg);'], (n) => `2:${n}`],
+  ['a logical-or initializer', (n) => [NS, `const K = env.KEY || '${n}';`, 'da[K](arg);'], (n) => `2:${n}`],
+  ['a comma initializer', (n) => [NS, `const K = (0, '${n}');`, 'da[K](arg);'], (n) => `2:${n}`],
+  ['a for-of over a literal list', (n) => [NS, `for (const K of ['${n}']) da[K](arg);`], (n) => `2:${n}`],
+  ['an enum member read by element access', (n) => [NS, `enum E { K = '${n}' }`, "da[E['K']](arg);"], (n) => `2:${n}`],
+  ['an enum member that copies a sibling', (n) => [NS, `enum E { A = '${n}', B = A }`, 'da[E.B](arg);'], (n) => `2:${n}`],
+  ['an enum in a namespace', (n) => [NS, `namespace S { export enum E { K = '${n}' } }`, 'da[S.E.K](arg);'], (n) => `2:${n}`],
+  ['an object holding the key', (n) => [NS, `const keys = { k: '${n}' } as const;`, 'da[keys.k](arg);'], (n) => `2:${n}`],
+  ['a static class field', (n) => [NS, `class C { static K = '${n}'; }`, 'da[C.K](arg);'], (n) => `2:${n}`],
+  ['an instance field read on this', (n) => [NS, `class S { key = '${n}'; go() { return da[this.key](arg); } }`], (n) => `2:${n}`],
+  ['a namespace const', (n) => [NS, `namespace S { export const K = '${n}'; }`, 'da[S.K](arg);'], (n) => `2:${n}`],
+  ['a function that returns the key', (n) => [NS, `const key = () => '${n}';`, 'da[key()](arg);'], (n) => `2:${n}`],
+  ['a template literal without substitutions', (n) => [NS, `const K = \`${n}\`;`, 'da[K](arg);'], (n) => `2:${n}`],
+  [
+    'a long chain of copies (the scan does not follow them, so it cannot overflow)',
+    (n) => [NS, `const K0 = '${n}';`, ...Array.from({ length: 2000 }, (_, i) => `const K${i + 1} = K${i};`), 'da[K2000](arg);'],
+    (n) => `2:${n}`,
+  ],
+];
+
+for (const [spelling, lines, expected] of STRING_SPELLINGS) {
+  test(`${spelling} is a finding, for each of the five names`, () => {
+    for (const name of REFUSED) {
+      const root = fixture({ 'widget/a.service.ts': `${lines(name).join('\n')}\n` });
+      try {
+        assert.deepEqual(
+          findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.file}:${f.line}:${f.token}`),
+          [`widget/a.service.ts:${expected(name)}`],
+          `${spelling}, ${name}`,
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+}
+
+test('a quoted key that declares something, a module path, a literal type, a longer string and a template with a substitution are not findings', () => {
+  const root = fixture({
+    'widget/a.service.ts': [
+      "import thing from 'InjectModel';",
+      "const o = { 'mongoSessionOf': 1, ['getModelToken']: 2 };",
+      "export class A { 'InjectModel' = 1; 'getConnectionToken'() { return thing; } }",
+      "export interface I { 'InjectConnection': number }",
+      "export enum E { 'mongoSessionOf' = 1 }",
+      "const longer = 'mongoSessionOfLabel';",
+      "export type T = `${'mongoSessionOf'}` | Pick<A, 'getModelToken'>;",
+      "let typed: 'InjectModel' | undefined;",
+      'const built = `getModelToken ${o}`;',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a string key read in an element access is one finding, reported as the call', () => {
+  const root = fixture({
+    'widget/a.service.ts': [NS, "da['mongoSessionOf' as const](tx);", "const { ['getModelToken']: g } = da;", ''].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
+      ['2:mongoSessionOf(', '3:getModelToken'],
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
