@@ -6,12 +6,18 @@
 // here or differs. Data and pure functions only: no network, no Workers API.
 //
 // What the parity test compares for a location: its match, default_type,
-// `types`, charset, expires, add_header lines (name, value, `always`),
-// try_files, return, proxy_pass, the Host it sets, the headers it clears,
-// client_max_body_size, limit_req, internal, and nested locations.
-// What it does not compare yet (Part 2 and 3): the value of the page content
-// security policy (its presence is checked), gzip_types, gzip_vary,
-// charset_types, X-Forwarded-For, proxy_ssl_name and the `if` rewrite in `/`.
+// `types`, charset, expires, add_header lines (name, value, `always`; the page
+// content security policy byte for byte), try_files, return, proxy_pass, every
+// proxy_set_header, proxy_ssl_server_name, proxy_ssl_name,
+// client_max_body_size, limit_req, internal, and nested locations. At server
+// level it compares root, index, the redirect settings, the maps and the rate
+// limit zone, and it fails on a server-level or http-level add_header or
+// expires, which nginx would inherit into the locations that have none.
+// What it does not compare yet (Part 3 and later): gzip_types, gzip_vary,
+// charset_types and the `if` rewrite in `/`.
+//
+// The response headers nginx sends for a rule (expires, `always`, empty
+// values) are derived by headers.ts from this table.
 
 export type Header = readonly [name: string, value: string, always: boolean];
 export type Kind =
@@ -37,6 +43,12 @@ export interface Facts {
     upstream: string;
     host: string;
     clears: string[];
+    /** Every other non-empty proxy_set_header, in template order. */
+    sets: Array<[name: string, value: string]>;
+    /** `proxy_ssl_server_name on`: SNI is sent. */
+    sslServerName: boolean;
+    /** `proxy_ssl_name`: the name the upstream certificate is checked for. */
+    sslName: string;
     maxBody?: string;
   };
   rateLimit?: string;
@@ -63,8 +75,15 @@ export interface HostRedirect {
   to: string;
 }
 
-/** Part 2 pins the page policy byte for byte; Part 1 only requires it. */
-export const PART2_DEFERRED = "<byte for byte in Part 2>";
+/**
+ * The page content security policy, byte for byte as the template sends it
+ * (`location /`). It holds no `$`, so neither envsubst nor the Dockerfiles'
+ * sed (they fill only PORT, FIREBASE_HELPER_HOST and SHARE_API_HOST) can
+ * change it: it does not depend on a build argument. The parity test fails on
+ * any edit of it in the template.
+ */
+export const PAGE_CSP =
+  "default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self' 'sha256-wvTQj+cW9BfC9UeIH/h1pERZW6Ea37h07BIyJ8irgo0=' 'sha256-33jwxP9FMs6SlRxrGDx5RO5DJ/4MJTWy4Fz7DdJH+Jc=' 'sha256-67fhrP0+BkBqmgGGXTtgiVO/9EQs3QruYNU/7fnRkI8=' 'sha256-bzYlPWS8Wbg6OhFg1MF3/iYkHlGYB3BCBanckwg+Dhg=' 'sha256-4t9REsPgpm4eHHz71HnPz7Q1hUGmQ4o4loNpdsYAKKk=' https://www.googletagmanager.com https://www.google.com https://apis.google.com https://www.gstatic.com https://www.recaptcha.net https://static.line-scdn.net https://telegram.org https://static.cloudflareinsights.com https://pagead2.googlesyndication.com https://partner.googleadservices.com; connect-src 'self' https://api.gogocash.co https://api-preview.gogocash.co https://api-staging.gogocash.co https://api-beta.gogocash.co https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://apis.google.com https://www.googleapis.com https://www.google.com https://www.recaptcha.net https://gogocash-7518f.firebaseapp.com https://liff-api.line.me https://api.line.me https://access.line.me https://oauth.telegram.org https://www.googletagmanager.com https://www.google-analytics.com https://analytics.google.com https://region1.analytics.google.com https://region1.google-analytics.com https://cloudflareinsights.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google; img-src 'self' data: blob: https://api.gogocash.co https://api-preview.gogocash.co https://api-staging.gogocash.co https://media.gogocash.co https://media-staging.gogocash.co https://pub-c616887c1eed4e24b02759b6e995a101.r2.dev https://drive.google.com https://img.involve.asia https://cdn.simpleicons.org https://profile.line-scdn.net https://lh3.googleusercontent.com https://t.me https://www.googletagmanager.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://tpc.googlesyndication.com https://googleads.g.doubleclick.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; frame-src 'self' https://www.google.com https://recaptcha.google.com https://www.recaptcha.net https://gogocash-7518f.firebaseapp.com https://access.line.me https://liff.line.me https://oauth.telegram.org https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com; worker-src 'self' blob:; manifest-src 'self'; form-action 'self'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me https://us.posthog.com";
 
 const NOSNIFF: Header = ["X-Content-Type-Options", "nosniff", true];
 const HSTS: Header = [
@@ -78,6 +97,10 @@ const IMMUTABLE: Header = ["Cache-Control", "public, immutable", false];
 const FRAME_ANCESTORS =
   "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me";
 const MISSING_IS_404 = "$uri =404";
+const FORWARDED_FOR: [string, string] = [
+  "X-Forwarded-For",
+  "$proxy_add_x_forwarded_for",
+];
 const SHARE = "https://${SHARE_API_HOST}";
 
 function file(
@@ -106,6 +129,9 @@ function share(prefix: string, upstream: string): LocationRule {
       upstream: `${SHARE}${upstream}`,
       host: "${SHARE_API_HOST}",
       clears: ["Cookie", "CF-Connecting-IP"],
+      sets: [FORWARDED_FOR],
+      sslServerName: true,
+      sslName: "${SHARE_API_HOST}",
     },
   };
 }
@@ -120,6 +146,9 @@ function posthog(prefix: string, host: string, path: string): LocationRule {
       upstream: `https://${host}${path}`,
       host,
       clears: ["Cookie", "Referer"],
+      sets: [FORWARDED_FOR],
+      sslServerName: true,
+      sslName: host,
       maxBody: "1m",
     },
   };
@@ -203,6 +232,9 @@ export const locationRules: LocationRule[] = [
       upstream: "https://${FIREBASE_HELPER_HOST}",
       host: "${FIREBASE_HELPER_HOST}",
       clears: [],
+      sets: [FORWARDED_FOR],
+      sslServerName: true,
+      sslName: "${FIREBASE_HELPER_HOST}",
     },
   },
   posthog("/ingest/static/", "us-assets.i.posthog.com", "/static/"),
@@ -249,7 +281,7 @@ export const locationRules: LocationRule[] = [
     match: "/",
     headers: [
       NO_CACHE,
-      ["Content-Security-Policy", PART2_DEFERRED, true],
+      ["Content-Security-Policy", PAGE_CSP, true],
       HSTS,
       NOSNIFF,
       ["Referrer-Policy", "strict-origin-when-cross-origin", true],
@@ -314,6 +346,12 @@ export const serverSettings: Record<string, string> = {
   port_in_redirect: "off",
 };
 
+/** Server-level `root` and `index`: the directory of the export and its index file. */
+export const staticFiles = {
+  root: "/usr/share/nginx/html",
+  index: "index.html",
+};
+
 export const rateLimitZones: string[] = [
   "$binary_remote_addr zone=posthog_ingest:10m rate=10r/s",
 ];
@@ -369,7 +407,8 @@ export function redirectFor(
   pathname: string,
   search: string,
 ): { status: number; location: string } | undefined {
-  const bare = host.replace(/:\d+$/, "").toLowerCase();
+  // nginx drops a port and a trailing dot from the Host before it picks a server.
+  const bare = host.replace(/:\d+$/, "").replace(/\.$/, "").toLowerCase();
   const alias = hostRedirects.find((h) => h.host === bare);
   if (alias)
     return {
@@ -381,4 +420,57 @@ export function redirectFor(
     return { status: rule.returns.status, location: rule.returns.target };
   }
   return undefined;
+}
+
+/**
+ * An outside request for an `internal` location answers 404 in nginx (its
+ * documentation: "External requests receive a 404"). The result is the rule
+ * the Worker answers with: a 404 that keeps the location's own headers, which
+ * headers.ts reduces to the `always` ones for that status.
+ */
+export function resolveForClient(pathname: string): LocationRule | undefined {
+  const rule = resolveLocation(pathname);
+  if (!rule?.internal) return rule;
+  const { internal: _internal, ...rest } = rule;
+  return { ...rest, kind: "status", returns: { status: 404 } };
+}
+
+/**
+ * The path as nginx sees it for the location search (`$uri`): `%XX` decoded
+ * (so `%2F` becomes a slash), `.` and `..` segments resolved, adjacent slashes
+ * merged. Takes the path without the query, as written on the wire. Each byte
+ * becomes one character, which is enough to match the ASCII locations.
+ * Returns undefined where nginx answers 400: a bad escape, a NUL byte, or a
+ * `..` above the root (taken from nginx's behaviour; not run against nginx).
+ */
+export function normalizePath(raw: string): string | undefined {
+  let decoded = "";
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i]!;
+    if (c !== "%") {
+      decoded += c;
+      continue;
+    }
+    const hex = raw.slice(i + 1, i + 3);
+    if (!/^[0-9a-fA-F]{2}$/.test(hex)) return undefined;
+    const code = parseInt(hex, 16);
+    if (code === 0) return undefined;
+    decoded += String.fromCharCode(code);
+    i += 2;
+  }
+  const out: string[] = [];
+  const parts = decoded.split("/").slice(1);
+  for (const [i, part] of parts.entries()) {
+    const last = i === parts.length - 1;
+    if (part === "" || part === ".") {
+      if (last) out.push("");
+    } else if (part === "..") {
+      if (out.length === 0) return undefined;
+      out.pop();
+      if (last) out.push("");
+    } else {
+      out.push(part);
+    }
+  }
+  return `/${out.join("/")}`;
 }

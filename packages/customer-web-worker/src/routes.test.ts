@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { arg, parseConf, type Node } from "./parseNginxConf.ts";
 import {
   hostRedirects,
   locationRules,
   mapDirectives,
-  PART2_DEFERRED,
+  normalizePath,
+  PAGE_CSP,
   rateLimitZones,
   redirectFor,
+  resolveForClient,
   resolveLocation,
   serverSettings,
+  staticFiles,
   type Facts,
   type Header,
   type Kind,
@@ -21,69 +25,6 @@ const TEMPLATE = new URL(
   "../../../apps/app/nginx.conf.template",
   import.meta.url,
 );
-
-interface Node {
-  tokens: string[];
-  children?: Node[];
-}
-
-// A small nginx parser: comments dropped, quotes stripped, `${VAR}` kept whole.
-function parseConf(src: string): Node[] {
-  const text = src
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("#"))
-    .join("\n");
-  let i = 0;
-  function block(): Node[] {
-    const out: Node[] = [];
-    let tokens: string[] = [];
-    let tok = "";
-    let inTok = false;
-    let quote = "";
-    const push = () => {
-      if (inTok) tokens.push(tok);
-      tok = "";
-      inTok = false;
-    };
-    while (i < text.length) {
-      const c = text[i]!;
-      i++;
-      if (quote) {
-        if (c === quote) quote = "";
-        else tok += c;
-      } else if (c === '"' || c === "'") {
-        quote = c;
-        inTok = true;
-      } else if (c === "$" && text[i] === "{") {
-        const end = text.indexOf("}", i);
-        tok += `$${text.slice(i, end + 1)}`;
-        inTok = true;
-        i = end + 1;
-      } else if (/\s/.test(c)) {
-        push();
-      } else if (c === ";") {
-        push();
-        out.push({ tokens });
-        tokens = [];
-      } else if (c === "{") {
-        push();
-        out.push({ tokens, children: block() });
-        tokens = [];
-      } else if (c === "}") {
-        push();
-        return out;
-      } else {
-        tok += c;
-        inTok = true;
-      }
-    }
-    return out;
-  }
-  return block();
-}
-
-const arg = (n: Node, name: string): string[] | undefined =>
-  n.children?.find((c) => c.tokens[0] === name)?.tokens.slice(1);
 
 function factsOf(n: Node): Facts & { match: string } {
   const [, a, b] = n.tokens;
@@ -107,6 +48,12 @@ function factsOf(n: Node): Facts & { match: string } {
       upstream,
       host: set.find((t) => t[1] === "Host")![2]!,
       clears: set.filter((t) => t[2] === "").map((t) => t[1]!),
+      // Every other proxy_set_header: a new one must show up here.
+      sets: set
+        .filter((t) => t[1] !== "Host" && t[2] !== "")
+        .map((t): [string, string] => [t[1]!, t[2]!]),
+      sslServerName: arg(n, "proxy_ssl_server_name")?.[0] === "on",
+      sslName: arg(n, "proxy_ssl_name")![0]!,
       maxBody: arg(n, "client_max_body_size")?.[0],
     };
   }
@@ -134,28 +81,14 @@ function classify(f: Facts & { match: string }): Kind {
   return "prefix";
 }
 
-// Normal form for comparison: sorted headers, no undefined keys, and the
-// content security policy value left to Part 2 (its presence is still checked).
+// Normal form for comparison: sorted headers and no undefined keys. The
+// content security policy is compared byte for byte like every other value.
 function norm(rule: Facts & { match: string }, fromTable: boolean): unknown {
   const kind = fromTable ? (rule as LocationRule).kind : classify(rule);
   const copy = { ...rule, kind } as Record<string, unknown>;
-  const headers = (rule.headers as Header[])
-    .map(([n, v, a]): Header => [
-      n,
-      fromTable && v === PART2_DEFERRED ? "*" : v,
-      a,
-    ])
-    .map(([n, v, a]): Header => [
-      n,
-      !fromTable &&
-      n === "Content-Security-Policy" &&
-      v.startsWith("default-src")
-        ? "*"
-        : v,
-      a,
-    ])
-    .sort((x, y) => x[0].localeCompare(y[0]));
-  copy.headers = headers;
+  copy.headers = [...(rule.headers as Header[])].sort((x, y) =>
+    x[0].localeCompare(y[0]),
+  );
   if (rule.nested) copy.nested = rule.nested.map((x) => norm(x, fromTable));
   return JSON.parse(JSON.stringify(copy));
 }
@@ -196,6 +129,18 @@ function problems(templateText: string): string[] {
     if (r && canon(norm(t, false)) !== canon(norm(r, true)))
       out.push(`location "${key}" differs from the template`);
   }
+  // nginx inherits add_header and expires into every location that has none
+  // of its own, so a server-level or http-level one changes the headers of
+  // every location the table lists without them.
+  for (const s of servers)
+    for (const name of ["add_header", "expires"])
+      if ((s.children ?? []).some((c) => c.tokens[0] === name))
+        out.push(`server-level ${name} is inherited by the locations`);
+  if (nodes.some((n) => n.tokens[0] === "add_header"))
+    out.push("http-level add_header is inherited by the locations");
+  const files = { root: arg(main, "root")![0], index: arg(main, "index")![0] };
+  if (JSON.stringify(files) !== JSON.stringify(staticFiles))
+    out.push("root or index differ from the template");
   const maps = nodes
     .filter((n) => n.tokens[0] === "map")
     .map((n) => ({
@@ -498,5 +443,145 @@ test("every rule has the nosniff header, except the pass-through and source-map 
       "^~ /share/og/",
       "~* \\.map$",
     ].sort(),
+  );
+});
+
+test("parity: a server-level or http-level add_header or expires is caught (lows 1)", () => {
+  const server = source.replace(
+    /^server \{/m,
+    'server {\n    add_header X-Frame-Options "DENY" always;',
+  );
+  assert.deepEqual(problems(server), [
+    "server-level add_header is inherited by the locations",
+  ]);
+  const expires = source.replace(/^server \{/m, "server {\n    expires 1h;");
+  assert.deepEqual(problems(expires), [
+    "server-level expires is inherited by the locations",
+  ]);
+  const http = `add_header X-Top "1";\n${source}`;
+  assert.deepEqual(problems(http), [
+    "http-level add_header is inherited by the locations",
+  ]);
+});
+
+test("parity: a new non-empty proxy_set_header, ssl setting, root or index is caught (lows 3, 6)", () => {
+  const set = source.replace(
+    'proxy_set_header Cookie "";',
+    'proxy_set_header Cookie "";\n        proxy_set_header X-New "1";',
+  );
+  assert.deepEqual(problems(set), [
+    'location "^~ /ingest/static/" differs from the template',
+  ]);
+  const xff = source.replaceAll(
+    "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+    "proxy_set_header X-Forwarded-For $remote_addr;",
+  );
+  assert.equal(problems(xff).length, 7);
+  const ssl = source.replaceAll(
+    "proxy_ssl_server_name on;",
+    "proxy_ssl_server_name off;",
+  );
+  assert.equal(problems(ssl).length, 7);
+  const name = source.replace(
+    "proxy_ssl_name us.i.posthog.com;",
+    "proxy_ssl_name other.example;",
+  );
+  assert.deepEqual(problems(name), [
+    'location "^~ /ingest/" differs from the template',
+  ]);
+  assert.deepEqual(
+    problems(source.replace("index  index.html;", "index  home.html;")),
+    ["root or index differ from the template"],
+  );
+  assert.deepEqual(
+    problems(source.replace("root   /usr/share/nginx/html;", "root /srv;")),
+    ["root or index differ from the template"],
+  );
+});
+
+test("the page content security policy is the template's line, byte for byte", () => {
+  const line =
+    /add_header Content-Security-Policy "(default-src[^"]*)" always;/.exec(
+      source,
+    );
+  assert.ok(line, "the page policy line");
+  assert.equal(PAGE_CSP, line[1]);
+  // envsubst and the Dockerfiles' sed touch only ${PORT}, ${FIREBASE_HELPER_HOST}
+  // and ${SHARE_API_HOST}. A policy with no `$` cannot depend on a build argument.
+  assert.ok(!PAGE_CSP.includes("$"), "no variable in the policy");
+  const vars = new Set([...source.matchAll(/\$\{(\w+)\}/g)].map((m) => m[1]));
+  assert.deepEqual([...vars].sort(), [
+    "FIREBASE_HELPER_HOST",
+    "PORT",
+    "SHARE_API_HOST",
+  ]);
+  const edited = source.replace("object-src 'none'", "object-src 'self'");
+  assert.deepEqual(problems(edited), [
+    'location "/" differs from the template',
+  ]);
+  const hash = source.replace("sha256-wvTQj+", "sha256-wvTQj-");
+  assert.deepEqual(problems(hash), ['location "/" differs from the template']);
+});
+
+test("the host match ignores a port and a trailing dot (lows 8)", () => {
+  for (const host of [
+    "beta.gogocash.co.",
+    "beta.gogocash.co.:443",
+    "BETA.GOGOCASH.CO.",
+  ]) {
+    assert.equal(redirectFor(host, "/x", "")?.status, 308, host);
+  }
+  assert.equal(redirectFor("app.gogocash.co.", "/x", ""), undefined);
+});
+
+test("an outside request for the internal /_md/ path answers 404 (lows 4)", () => {
+  for (const path of ["/_md/index.md", "/_md/faqs.md", "/_md/"]) {
+    assert.equal(resolveLocation(path)?.kind, "internal", path);
+    const rule = resolveForClient(path);
+    assert.equal(rule?.kind, "status", path);
+    assert.deepEqual(rule?.returns, { status: 404 }, path);
+    assert.equal(rule?.internal, undefined, path);
+  }
+  assert.equal(resolveForClient("/home")?.kind, "page");
+  assert.equal(resolveForClient("/_mdx/a")?.kind, "page");
+});
+
+test("normalizePath does what nginx does before it picks a location (lows 5)", () => {
+  const same: Array<[string, string]> = [
+    ["/", "/"],
+    ["//", "/"],
+    ["/a//b///c", "/a/b/c"],
+    ["/a/./b", "/a/b"],
+    ["/a/b/../c", "/a/c"],
+    ["/a/b/..", "/a/"],
+    ["/a/.", "/a/"],
+    ["/a/b/", "/a/b/"],
+    ["/%61ds.txt", "/ads.txt"],
+    ["/ads%2Etxt", "/ads.txt"],
+    ["/%2e/ads.txt", "/ads.txt"],
+    ["/x/%2e%2e/ads.txt", "/ads.txt"],
+    ["/a%2Fb", "/a/b"],
+    ["/a%2F%2Fb", "/a/b"],
+    ["/_md%2Findex.md", "/_md/index.md"],
+    ["/.well-known/assetlinks.json", "/.well-known/assetlinks.json"],
+    ["/a/..b/.c/d.", "/a/..b/.c/d."],
+    ["/caf%C3%A9", "/cafÃ©"],
+  ];
+  for (const [raw, want] of same) assert.equal(normalizePath(raw), want, raw);
+  // nginx answers 400 for these. Not run against nginx here (see the report).
+  for (const raw of ["/..", "/../x", "/%2e%2e/x", "/a%00b", "/a%zz", "/a%4"])
+    assert.equal(normalizePath(raw), undefined, raw);
+  // A decoded path reaches the right location, never the app page.
+  assert.equal(
+    resolveLocation(normalizePath("//ads%2Etxt")!)?.kind,
+    "exact-file",
+  );
+  assert.equal(
+    resolveForClient(normalizePath("/%5Fmd/index.md")!)?.kind,
+    "status",
+  );
+  assert.equal(
+    resolveLocation(normalizePath("/ASSETS/a.MAP")!)?.kind,
+    "status",
   );
 });
