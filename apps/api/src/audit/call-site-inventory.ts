@@ -93,6 +93,10 @@ const HOLDS_MODEL = /\bModel</;
 const HAS_MODEL_METHOD = new RegExp(
   `\\b(?:${[...MODEL_METHODS].join('|')})\\s*[?(<:]`,
 );
+/** The model a written type names: `Model<Offer>` and `Pick<Model<Offer>, 'find'>` are `Offer`. */
+function typeLabel(type: string): string | undefined {
+  return /\bModel<\s*([A-Za-z_$][\w$]*)/.exec(type)?.[1];
+}
 /** Names that are models by habit: `offerModel`, `conversionModel`. */
 const MODEL_NAME = /Model$/;
 
@@ -137,11 +141,17 @@ export type CallSite = {
    * name ends in `Model`). Not written to the committed list.
    */
   admittedBy: 'typed' | 'name';
+  /**
+   * The model the call is on, for the per-module table (#6529): the type the
+   * file shows (`Model<Offer>`, `@InjectModel(Offer.name)`) where there is one,
+   * the receiver's final name otherwise. Two names can be one model.
+   */
+  model: string;
   /** For the evidence table only. It is not written to the committed list. */
   line: number;
 };
 
-export type SampleSite = Omit<CallSite, 'line' | 'admittedBy'>;
+export type SampleSite = Omit<CallSite, 'line' | 'admittedBy' | 'model'>;
 
 export type ExtraSite = {
   group: string;
@@ -278,10 +288,10 @@ export function scanCallSites(
       ts.ScriptTarget.Latest,
       true,
     );
-    const thisModels = new Set<string>();
-    const typedModels = new Set<string>();
+    const thisModels = new Map<string, string>();
+    const typedModels = new Map<string, string>();
     const otherTyped = new Set<string>();
-    const modelAliases = new Set<string>();
+    const modelAliases = new Map<string, string>();
     const localTypes = new Map<string, { isClass: boolean; text: string }>();
     const derivedFrom: { name: string; init: TsNode }[] = [];
     const typedDeclarations: { name: string; type: string; isNew: boolean }[] =
@@ -289,24 +299,29 @@ export function scanCallSites(
     const calls: TsNode[] = [];
     let injectedHere = 0;
 
-    const isInjectModel = (decorator: TsNode): boolean => {
+    const injectModelOf = (decorator: TsNode): TsNode | undefined => {
       const expr = nodeProp(decorator, 'expression');
       const callee = expr && nodeProp(expr, 'expression');
-      return (
-        expr?.kind === K.CallExpression && callee?.getText() === 'InjectModel'
-      );
+      return expr?.kind === K.CallExpression &&
+        callee?.getText() === 'InjectModel'
+        ? expr
+        : undefined;
     };
 
     const collect = (node: TsNode): void => {
       if (node.kind === K.Parameter || node.kind === K.PropertyDeclaration) {
         const name = nameText(nodeProp(node, 'name'));
-        if (
-          nodeList(node, 'modifiers').some(
-            (m) => m.kind === K.Decorator && isInjectModel(m),
-          )
-        ) {
+        const injected = nodeList(node, 'modifiers')
+          .filter((m) => m.kind === K.Decorator)
+          .map(injectModelOf)
+          .find(Boolean);
+        if (injected) {
           injectedHere += 1;
-          thisModels.add(name);
+          const arg = nodeList(injected, 'arguments')[0]?.getText() ?? '';
+          const named = /^([A-Za-z_$][\w$]*)\.name$|^['"`]([^'"`]+)['"`]$/.exec(
+            arg,
+          );
+          thisModels.set(name, named?.[1] ?? named?.[2] ?? name);
         }
       }
       if (
@@ -325,7 +340,10 @@ export function scanCallSites(
       if (node.kind === K.TypeAliasDeclaration) {
         const aliased = nodeProp(node, 'type');
         if (aliased && HOLDS_MODEL.test(aliased.getText())) {
-          modelAliases.add(nameText(nodeProp(node, 'name')));
+          modelAliases.set(
+            nameText(nodeProp(node, 'name')),
+            typeLabel(aliased.getText()) ?? nameText(nodeProp(node, 'name')),
+          );
         }
       }
       if (
@@ -358,12 +376,18 @@ export function scanCallSites(
     // An alias may be declared after its use, so declared types are read once
     // the whole file is walked.
     const aliasUse = (type: string) =>
-      [...modelAliases].some((alias) =>
+      [...modelAliases.keys()].find((alias) =>
         new RegExp(`\\b${alias}\\b`).test(type),
       );
     for (const { name, type, isNew } of typedDeclarations) {
-      if (HOLDS_MODEL.test(type) || aliasUse(type)) {
-        typedModels.add(name);
+      const alias = aliasUse(type);
+      if (HOLDS_MODEL.test(type) || alias) {
+        if (!typedModels.has(name)) {
+          typedModels.set(
+            name,
+            typeLabel(type) ?? (alias && modelAliases.get(alias)) ?? name,
+          );
+        }
         continue;
       }
       if (isNew) {
@@ -394,33 +418,44 @@ export function scanCallSites(
      * final name that ends in `Model` counts: a naming rule, not a proof. A
      * name the file types as something else never counts.
      */
-    const derived = new Map<string, CallSite['admittedBy']>();
-    const nameAdmission = (
-      name: string,
-    ): CallSite['admittedBy'] | undefined => {
-      if (typedModels.has(name)) return 'typed';
-      if (derived.has(name)) return derived.get(name);
-      if (!otherTyped.has(name) && MODEL_NAME.test(name)) return 'name';
+    type Admission = { by: CallSite['admittedBy']; model: string };
+    const derived = new Map<string, Admission>();
+    const nameAdmission = (name: string): Admission | undefined => {
+      const typed = typedModels.get(name);
+      if (typed) return { by: 'typed', model: typed };
+      const from = derived.get(name);
+      if (from) return from;
+      if (!otherTyped.has(name) && MODEL_NAME.test(name)) {
+        return { by: 'name', model: name };
+      }
       return undefined;
     };
     /** Whether an expression is a model: `x`, `deps.x`, `this.x`, or a choice between such. */
-    const admit = (
-      expr: TsNode | undefined,
-    ): CallSite['admittedBy'] | undefined => {
+    const admit = (expr: TsNode | undefined): Admission | undefined => {
       const at = unwrap(expr);
       if (at?.kind === K.Identifier) return nameAdmission(at.getText());
       if (at?.kind === K.PropertyAccessExpression) {
         const name = nameText(nodeProp(at, 'name'));
         const base = unwrap(nodeProp(at, 'expression'));
-        return base?.kind === K.ThisKeyword && thisModels.has(name)
-          ? 'typed'
+        const injected = thisModels.get(name);
+        return base?.kind === K.ThisKeyword && injected
+          ? { by: 'typed', model: injected }
           : nameAdmission(name);
       }
       if (at?.kind === K.ConditionalExpression) {
         const whenTrue = admit(nodeProp(at, 'whenTrue'));
         const whenFalse = admit(nodeProp(at, 'whenFalse'));
         if (!whenTrue || !whenFalse) return undefined;
-        return whenTrue === 'typed' && whenFalse === 'typed' ? 'typed' : 'name';
+        return {
+          by:
+            whenTrue.by === 'typed' && whenFalse.by === 'typed'
+              ? 'typed'
+              : 'name',
+          model:
+            whenTrue.model === whenFalse.model
+              ? whenTrue.model
+              : `${whenTrue.model} or ${whenFalse.model}`,
+        };
       }
       return undefined;
     };
@@ -438,8 +473,8 @@ export function scanCallSites(
       if (!callee || callee.kind !== K.PropertyAccessExpression) continue;
       const method = nameText(nodeProp(callee, 'name'));
       if (!MODEL_METHODS.has(method)) continue;
-      const admittedBy = admit(nodeProp(callee, 'expression'));
-      if (!admittedBy) continue;
+      const admission = admit(nodeProp(callee, 'expression'));
+      if (!admission) continue;
 
       // The session may be an argument, or set by a later `.session(...)` on
       // the same query chain.
@@ -466,7 +501,8 @@ export function scanCallSites(
         method,
         ordinal,
         inTransaction,
-        admittedBy,
+        admittedBy: admission.by,
+        model: admission.model,
         line: lineOf(source, call),
       });
     }
@@ -565,7 +601,7 @@ function pickSample(sites: CallSite[]): SampleSite[] {
     for (let i = left.get(method) ?? 0; i > 0; i -= 1) take(method, false);
   }
   return picked.sort(inOrder).map((s) => {
-    const { line: _line, admittedBy: _by, ...rest } = s;
+    const { line: _line, admittedBy: _by, model: _model, ...rest } = s;
     return rest;
   });
 }
