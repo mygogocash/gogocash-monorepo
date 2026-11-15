@@ -47,7 +47,10 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../src/app.module';
-import { JobService } from '../src/withdraw/cronjob/job.service';
+import {
+  JobService,
+  rereadRunForOutput,
+} from '../src/withdraw/cronjob/job.service';
 import {
   involveCohortsBetween,
   isInvolveCohort,
@@ -245,7 +248,8 @@ async function runApply(options: {
         );
 
     console.log('[reconcile-involve-pending-cohorts] Reconciliation complete:');
-    console.log(JSON.stringify(result, null, 2));
+    // #6358 review of #6559: the count of saved orders, not one line each.
+    console.log(JSON.stringify(rereadRunForOutput(result), null, 2));
     if (result.deferredCohorts && result.deferredCohorts.length > 0) {
       console.log(
         `[reconcile-involve-pending-cohorts] Left for a later run by the per-run limits: ${result.deferredCohorts.join(', ')}. Re-run with --from/--to for those months.`,

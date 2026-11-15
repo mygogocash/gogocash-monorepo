@@ -10,7 +10,10 @@ import { TasksService } from './tasks.service';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { syncEnabledAffiliateProviders } from 'src/affiliate/affiliate-sync.util';
 import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-review-alert.service';
-import { JobService } from 'src/withdraw/cronjob/job.service';
+import {
+  JobService,
+  rereadRunForOutput,
+} from 'src/withdraw/cronjob/job.service';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import {
   AdminWriteOperation,
@@ -132,6 +135,9 @@ export class TasksController {
       return { message: 'error' };
     }
     const monthsBack = months ? parseInt(months, 10) : 4;
-    return await this.jobService.reconcileInvolveHistoricalCohorts(monthsBack);
+    // #6358 review of #6559: the count of saved orders, not every saved id.
+    return rereadRunForOutput(
+      await this.jobService.reconcileInvolveHistoricalCohorts(monthsBack),
+    );
   }
 }

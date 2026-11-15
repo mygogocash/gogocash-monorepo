@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { Logger } from '@nestjs/common';
 import mongoose, { Types } from 'mongoose';
 
@@ -11,7 +14,7 @@ import {
 import { renderOpsAlertEvent } from 'src/ops-alert/ops-alert-event.catalog';
 import { CURRENT_QUEST_SCORE_SCOPE } from 'src/tasks/quest-conversion-score-operator';
 
-import { JobService } from './cronjob/job.service';
+import { JobService, rereadRunForOutput } from './cronjob/job.service';
 import {
   PARTNER_REREAD_ORDER_ALERT_AFTER,
   PARTNER_REREAD_ORDER_FORGET_AFTER_MS,
@@ -458,6 +461,9 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
             cohorts: [],
             totalIngested: 1,
             failedCohorts: [],
+            // Review of #6559 (Q3): Involve's saved ids belong to Involve's
+            // record only, never to another partner's.
+            savedConversionIds: ['9000'],
           })),
           reconcileOtherNetworkCohorts: jest.fn(async () => [
             network('optimise', ['o-1', 'o-2'], ['o-3', 'o-4']),
@@ -860,6 +866,129 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
           ),
         ),
       ).toBe(false);
+    });
+  });
+
+  describe("the re-read's output and the id-less save (review of #6559)", () => {
+    it('a row with no partner id that saves never counts as saved, so the stored `(no id)` failure stays', async () => {
+      const healthModel = {
+        stored: null as Record<string, unknown> | null,
+        findById: jest.fn(() => ({
+          lean: () => ({ exec: async () => healthModel.stored }),
+        })),
+        updateOne: jest.fn(
+          async (_filter: unknown, update: { $set: object }) => {
+            healthModel.stored = { _id: 'involve', ...update.$set };
+            return { acknowledged: true };
+          },
+        ),
+      };
+      const health = new PartnerRereadHealthService(
+        healthModel as never,
+        { dispatch: jest.fn(async () => ({ status: 'sent' })) } as never,
+      );
+      const recordRun = jest.spyOn(health, 'recordRun');
+      // One partner row with no conversion id, and one with an id.
+      const rows = [{ conversion_status: 'pending' }, { conversion_id: 7_100 }];
+      const involve = {
+        getConversionRange: jest.fn(async () => ({
+          data: { data: rows, nextPage: false },
+        })),
+      };
+      let failing = true;
+      const ingest = {
+        upsertFromAuthoritativePull: jest.fn(
+          async (row: { conversion_id?: unknown }) => {
+            if (failing && row.conversion_id === undefined) {
+              throw new Error('bad row');
+            }
+            return {};
+          },
+        ),
+      };
+      const jobs = new JobService(
+        involve as never,
+        ingest as never,
+        {} as never,
+      );
+      const tasks = new TasksService(jobs, {} as never, undefined, health);
+
+      // Two runs where the id-less row fails, then one where it saves.
+      await tasks.handleCron();
+      await tasks.handleCron();
+      failing = false;
+      await tasks.handleCron();
+
+      expect(recordRun.mock.calls.map(([, outcome]) => outcome)).toEqual([
+        {
+          kind: 'ok',
+          ingested: 2,
+          failedOrders: ['(no id)'],
+          savedOrders: ['7100'],
+        },
+        {
+          kind: 'ok',
+          ingested: 2,
+          failedOrders: ['(no id)'],
+          savedOrders: ['7100'],
+        },
+        // The id-less save is not a saved order.
+        { kind: 'ok', ingested: 2, savedOrders: ['7100'] },
+      ]);
+      const kept = (healthModel.stored?.failed_orders ?? []) as Array<{
+        conversion_id: string;
+        runs: number;
+      }>;
+      expect(
+        kept.map(({ conversion_id, runs }) => [conversion_id, runs]),
+      ).toEqual([['(no id)', 2]]);
+    });
+
+    it('the run output gives a count of saved orders, not every id, and leaves a skipped run as it was', () => {
+      expect(
+        rereadRunForOutput({
+          cohorts: [],
+          totalIngested: 3,
+          failedCohorts: [],
+          failedConversionIds: ['9001'],
+          savedConversionIds: ['9000', '9002', '9003'],
+        }),
+      ).toEqual({
+        cohorts: [],
+        totalIngested: 3,
+        failedCohorts: [],
+        failedConversionIds: ['9001'],
+        savedCount: 3,
+      });
+      expect(
+        rereadRunForOutput({
+          cohorts: [],
+          totalIngested: 0,
+          failedCohorts: [],
+        }),
+      ).toEqual({
+        cohorts: [],
+        totalIngested: 0,
+        failedCohorts: [],
+        savedCount: 0,
+      });
+      expect(
+        rereadRunForOutput({ cohorts: [], totalIngested: 0, skipped: true }),
+      ).toEqual({ cohorts: [], totalIngested: 0, skipped: true });
+    });
+
+    it('the founder-run backlog CLI prints the count, not the list', () => {
+      const source = readFileSync(
+        path.join(
+          __dirname,
+          '../../scripts/reconcile-involve-pending-cohorts.ts',
+        ),
+        'utf8',
+      );
+      expect(source).toContain(
+        'console.log(JSON.stringify(rereadRunForOutput(result), null, 2));',
+      );
+      expect(source).not.toContain('JSON.stringify(result, null, 2)');
     });
   });
 

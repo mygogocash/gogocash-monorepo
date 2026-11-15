@@ -154,6 +154,24 @@ export type ReconcileInvolveHistoricalCohortsResult = {
   savedConversionIds?: string[];
 };
 
+/**
+ * #6358 review of #6559: a re-read run as a person reads it (the break-glass
+ * route `GET /tasks/reconcile-conversions/:id` and the backlog CLI
+ * `reconcile-involve-pending-cohorts.ts`). `savedConversionIds` names every
+ * row the run saved, across every month read, and exists only for the
+ * partner health; the output carries `savedCount` instead. A run the switch
+ * skipped is answered as it was.
+ */
+export function rereadRunForOutput(
+  run: ReconcileInvolveHistoricalCohortsResult,
+): Omit<ReconcileInvolveHistoricalCohortsResult, 'savedConversionIds'> & {
+  savedCount?: number;
+} {
+  const { savedConversionIds, ...rest } = run;
+  if (run.skipped) return rest;
+  return { ...rest, savedCount: savedConversionIds?.length ?? 0 };
+}
+
 /** Networks other than Involve that the nightly re-read can cover (#3110; Impact #3111). */
 export type OtherRereadNetwork = 'optimise' | 'accesstrade' | 'impact';
 
