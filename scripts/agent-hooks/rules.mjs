@@ -458,10 +458,24 @@ function matchParen(src, open) {
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const WRAPPERS = new Set(['command', 'time', 'nohup', 'exec', 'builtin', 'sudo', 'xargs']);
+const WRAPPERS = new Set(['command', 'time', 'nohup', 'exec', 'builtin', 'sudo', 'xargs', 'coproc']);
 
-/** Drop leading assignments and wrappers (`env A=1`, `rtk`, `rtk proxy`, `time`). */
+/**
+ * Drop leading assignments and wrappers (`env A=1`, `rtk`, `rtk proxy`, `time`,
+ * `caffeinate -i`, `stdbuf -oL`, `flock <file>`, `unbuffer`, `gtimeout <dur>`,
+ * `script -q /dev/null`).
+ */
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', 'time']);
+
+/** Drop leading options; those `takesValue` names take the next word; `--` ends them. */
+function dropOptions(w, takesValue) {
+  let k = 0;
+  while (k < w.length && w[k].startsWith('-')) {
+    if (w[k] === '--') return w.slice(k + 1);
+    k += takesValue(w[k]) ? 2 : 1;
+  }
+  return w.slice(k);
+}
 
 function unwrap(words) {
   let w = [...words];
@@ -479,7 +493,7 @@ function unwrap(words) {
       w = w.slice(1);
       continue;
     }
-    if (w[0] === 'timeout') {
+    if (w[0] === 'timeout' || w[0] === 'gtimeout') {
       w = w.slice(1);
       while (w.length && w[0].startsWith('-')) w = w.slice(['-s', '-k', '--signal', '--kill-after'].includes(w[0]) ? 2 : 1);
       w = w.slice(1); // the duration
@@ -526,6 +540,42 @@ function unwrap(words) {
       while (w.length && w[0].startsWith('-')) {
         w = w.slice(['-n', '-I', '-L', '-P', '-d', '-s', '-E', '-a'].includes(w[0]) ? 2 : 1);
       }
+      continue;
+    }
+    if (w[0] === 'caffeinate') {
+      // macOS: -t and -w take a value, also at the end of a flag group (`-it 60`).
+      w = dropOptions(w.slice(1), (o) => /^-[A-Za-z]*[tw]$/.test(o));
+      continue;
+    }
+    if (w[0] === 'stdbuf') {
+      // `-oL` and `--output=L` carry their mode; `-o L` takes the next word.
+      w = dropOptions(w.slice(1), (o) => ['-i', '-o', '-e'].includes(o));
+      continue;
+    }
+    if (w[0] === 'unbuffer') {
+      w = w.slice(w[1] === '-p' ? 2 : 1);
+      continue;
+    }
+    if (w[0] === 'flock') {
+      // util-linux: options, the lock file (or descriptor), then the command,
+      // or `-c 'command'` run by a shell.
+      w = dropOptions(w.slice(1), (o) => ['-w', '--timeout', '-E', '--conflict-exit-code'].includes(o)).slice(1);
+      if (w[0] === '-c' || w[0] === '--command') return ['sh', '-c', ...w.slice(1, 2)];
+      continue;
+    }
+    if (w[0] === 'script') {
+      // macOS: `script -q /dev/null cmd...` runs cmd after the typescript file;
+      // util-linux: `script -c 'cmd' file` runs it through a shell.
+      w = w.slice(1);
+      while (w.length && w[0].startsWith('-')) {
+        if (w[0] === '--') {
+          w = w.slice(1);
+          break;
+        }
+        if (/^-[A-Za-z]*c$/.test(w[0]) || w[0] === '--command') return ['sh', '-c', ...w.slice(1, 2)];
+        w = w.slice(['-t', '-T', '-E', '-I', '-O', '-B', '-m', '-o'].includes(w[0]) ? 2 : 1);
+      }
+      w = w.slice(1); // the typescript file
       continue;
     }
     if (WRAPPERS.has(w[0])) {
