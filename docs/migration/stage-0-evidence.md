@@ -531,6 +531,18 @@ Read on 15 Nov 2026 with main `9303ff056` merged in. The list is [outbound-calls
   - A file gets a row when it holds a call itself. A file that reaches another system only through a helper of another file (a new caller of the LINE push helper) has no row of its own: the helper's row covers it.
   - The page is generated. A change to it alone does not run the API tests in CI, so it can go stale until the next API change; the kill-switch page has the same limit.
 
+## S0.20 Three tests for retiring Railway later (#6354)
+
+Results pending. The test Worker and container are built (`spikes/cf-container-tests`, tested locally on 15 Nov 2026) but not deployed: the deploy needs an API token that Fronk creates, with the permissions listed in [the spike's README](../../spikes/cf-container-tests/README.md). The 72-hour run, the numbers and the verdict for D8 follow in a second PR, from [RESULTS.md](../../spikes/cf-container-tests/RESULTS.md).
+
+What will be measured, from one Cloudflare container (`basic`: 1/4 vCPU, 1 GiB; restricted to Asia-Pacific) that holds no credential:
+
+1. **Round trip:** the #6339 probe, the same file as S0.2a, against the pooled and direct hosts of the Neon `preview` branch, after each container start and every six hours. p50, p95, maximum and the location Cloudflare reports.
+2. **Staying up:** a beat every minute for 72 hours. Restarts (the process's boot id changed) and missed minutes, with a cron miss told apart from a container that did not answer.
+3. **Memory fit:** the highest memory the API and the worker used last month, against 1 GiB and 4 GiB. This needs S0.1's Railway reading, which is not in this file yet.
+
+One finding holds already: only the deprecated `default` scheduling policy can restrict a container to a region. The `durable_object` policy that replaces it (public beta) rejects placement constraints. The test uses `default`.
+
 ## S0.22 MongoDB-only features (#6362)
 
 Scanned on 15 Nov 2026 with main `8a859dd6c` merged in: `npm run audit:mongo-feature-inventory -w gogocash-api`. The list is [mongo-feature-inventory.md](mongo-feature-inventory.md) (every row in `mongo-feature-inventory.json`); the rule per kind is [mongo-feature-rules.md](mongo-feature-rules.md). A test fails when the list no longer matches the code.

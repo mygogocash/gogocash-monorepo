@@ -33,6 +33,15 @@ export class SchedulerLock {
   expires_at: Date;
 
   /**
+   * A random id set when the record is created, never changed (#6358). A
+   * record deleted and made again gets a new one, so a fence captured from
+   * the old record cannot pass on the new one, even at the same counter.
+   * Records made before #6358 get one at their next take.
+   */
+  @Prop({ type: String })
+  incarnation?: string;
+
+  /**
    * How many fenced transactions checked this lock (#6358, scheduler-fence.ts).
    * The check raises it so that it is a write a takeover conflicts with; the
    * number itself decides nothing. Absent until the first check.
