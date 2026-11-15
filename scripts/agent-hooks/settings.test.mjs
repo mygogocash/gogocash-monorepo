@@ -84,6 +84,10 @@ test('the guard is fast: median of 20 runs under 300 ms', () => {
 });
 
 test('a SessionStart hook adds the reminder to the session', () => {
+  const [entry] = settings.hooks?.SessionStart ?? [];
+  const sources = (entry?.matcher ?? '').split('|');
+  for (const source of ['startup', 'resume', 'clear', 'compact', 'fork'])
+    assert.ok(sources.includes(source), `the SessionStart matcher covers ${source}`);
   const command = hookCommand('SessionStart');
   const out = execFileSync('/bin/sh', ['-c', command], {
     env: { ...process.env, CLAUDE_PROJECT_DIR: repo },

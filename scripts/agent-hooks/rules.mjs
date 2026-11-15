@@ -61,7 +61,7 @@ function splitCommands(text, depth = 0) {
       if (dropNext) {
         dropNext = false;
         // Output sent to a terminal or a standard stream is still printed.
-        if (/\/dev\/(stderr|stdout|tty|fd\/[12])/.test(word)) words.copiesOut = true;
+        if (/\/dev\/(stderr|stdout|tty)|\/(dev|proc\/self)\/fd\/0*[12]/.test(word)) words.copiesOut = true;
       }
       else words.push(word);
     }
@@ -182,6 +182,8 @@ function splitCommands(text, depth = 0) {
         if (src[j + 1] === '2') words.copiesOut = true;
         while (/\d/.test(src[j + 1] ?? '')) j += 1;
       } else {
+        // `>& file`: skip the `&` so it is not read as a background separator.
+        if (src[j + 1] === '&') j += 1;
         dropNext = true;
       }
       i = j;
@@ -551,7 +553,7 @@ function dropsValues(words) {
 function leaksCopy(words) {
   const [cmd] = unwrap(words);
   if (cmd === 'tee') return true;
-  return Boolean(words.copiesOut) || words.some((w) => /\/dev\/(stderr|stdout|tty|fd\/[12])/.test(w));
+  return Boolean(words.copiesOut) || words.some((w) => /\/dev\/(stderr|stdout|tty)|\/(dev|proc\/self)\/fd\/0*[12]/.test(w));
 }
 
 /** A later stage of command i's pipeline, before any value-dropping stage, copies its input out. */

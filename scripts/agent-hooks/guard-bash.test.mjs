@@ -254,6 +254,19 @@ const TABLE = [
   { cmd: 'printenv >&/dev/stdout', rule: 'no-secret-print' },
   { cmd: 'env | cat > /dev/fd/2 | wc -l', rule: 'no-secret-print' },
 
+  // Part 2 review, round 2: `>& file` keeps the words after the target
+  { cmd: 'git push >& /dev/null --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'git commit >& log.txt -n -m x', rule: 'no-hook-bypass' },
+  { cmd: 'git push >& out.log --force origin main', rule: 'no-plain-force-push' },
+  { cmd: 'git push origin >& out.log --delete main', rule: 'no-force-push-protected' },
+  { cmd: 'X=$(env >& /dev/stderr)', rule: 'no-secret-print' },
+  { cmd: 'X=$(cat apps/api/.env >& /dev/stderr)', rule: 'no-secret-print' },
+  { cmd: 'X=$(env > /proc/self/fd/2)', rule: 'no-secret-print' },
+  { cmd: 'X=$(env > /dev/fd/01)', rule: 'no-secret-print' },
+  { cmd: 'npm test >& test.log', rule: null },
+  { cmd: 'git push >& push.log -u origin feat/x', rule: null },
+  { cmd: 'X=$(env | grep -c X >& /dev/stderr)', rule: null },
+
   // Ordinary work
   { cmd: 'git status', rule: null },
   { cmd: 'npm test', rule: null },
