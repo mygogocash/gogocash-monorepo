@@ -91,7 +91,7 @@ const REQUIRED_GROUPS = [
   "the largest exact amounts",
   "USD and dollar tokens, 6 decimals",
   "6 decimals: binary dust just under a millionth (the guard)",
-  "6 decimals from 8.4 million: today's cut is wrong",
+  "6 decimals from 8.4 million: an exact amount counts as itself",
   "6 decimals, at or above the ceiling: dust that today's cut loses",
   "6 decimals, from 1.1 million: today's carry depends on the binary product",
   "6 decimals: a real fraction that today's guard carries",
@@ -220,20 +220,15 @@ describe("money rule vectors", () => {
   }
 
   // A rounding helper differs by design. A cut helper that differs from the
-  // rule is a defect in today's code. This list is the whole of it: a new one
-  // fails here, and so does a fix that is not followed by removing the entry.
+  // rule is a defect in today's code. There is none since #6377: a new one fails
+  // here.
   // (Listed vectors are not here: the rule gives no answer for them.)
   it("the cut helpers differ from the vectors on exactly these inputs", () => {
     const broken = file.groups
       .flatMap((g) => g.vectors)
       .filter((v) => (v.differs ?? []).some((d) => d.helper.startsWith("cut")))
       .map((v) => v.input);
-    assert.deepEqual(broken, [
-      "8388678.376786",
-      "8392961.280419",
-      "70032890.595123",
-      "8389270.50349",
-    ]);
+    assert.deepEqual(broken, []);
   });
 
   it("the guard cases are listed, so the rule cannot hide them", () => {
