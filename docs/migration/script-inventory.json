@@ -792,10 +792,11 @@
       "writesOnlyThroughImports": true,
       "callers": [
         "API source or test",
+        "document",
         "knowledge page"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, knowledge page."
+      "reason": "Named by: API source or test, document, knowledge page."
     },
     {
       "file": "apps/api/scripts/count-impact-refresh-admin-rows.ts",

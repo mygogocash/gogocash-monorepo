@@ -20,10 +20,12 @@ export interface AppChromeContractHarness {
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): AppChromePort;
   /**
-   * A port over a store that holds some cells and takes at least
-   * `slowReadMs` to answer a read that has no time limit.
+   * A port over a store that holds some cells, each of which costs the
+   * database `msPerRow` to read, so a read that has no time limit takes at
+   * least `slowReadMs`.
    */
   slowPort(): AppChromePort;
+  msPerRow: number;
   slowReadMs: number;
   /** True for the error the database raises when a read passes its limit. */
   isTimeLimitError(error: unknown): boolean;
@@ -31,6 +33,14 @@ export interface AppChromeContractHarness {
 
 const T0 = new Date('2026-11-01T01:02:03.004Z');
 const T1 = new Date('2026-11-02T05:06:07.008Z');
+
+/**
+ * The time limit the bounded read asks for, and what is allowed on top of it
+ * for the round trip. The database checks the limit between rows, so it stops
+ * within one row of the limit; the test allows two.
+ */
+const LIMIT_MS = 300;
+const MARGIN_MS = 150;
 
 function cell(overrides: Partial<AppChromeCell> = {}): AppChromeCell {
   return {
@@ -109,6 +119,23 @@ export function describeAppChromePortContract(
       expect(Object.keys(stored[0])).not.toContain('badge');
     });
 
+    it('seeds the absent slot of a market that already has a cell in another slot', async () => {
+      const port = h.port();
+      const chosen = badged('none', { market: 'VN', destination: 'quest' });
+      await port.upsertCell(chosen);
+      const seed = cell({
+        market: 'VN',
+        slot: 'feature.quest',
+        destination: 'hidden',
+        updated_at: T1,
+        updated_by: 'seed:app-chrome',
+      });
+      await port.insertCellIfAbsent(seed);
+      const stored = await h.stored();
+      expect(stored).toHaveLength(2);
+      expect(stored).toEqual(expect.arrayContaining([chosen, seed]));
+    });
+
     it('leaves a stored cell as it is when the seed runs again, its time and author included', async () => {
       const port = h.port();
       const chosen = badged('none', { market: 'PH', destination: 'quest' });
@@ -160,16 +187,21 @@ export function describeAppChromePortContract(
     // reads with a limit for the product-access gate (#4921). No recorded
     // route reaches it, so this test is the only proof the limit survives.
     it('readPublicChrome limit: a read with maxTimeMS stops at that limit and throws, never waits or falls back', async () => {
+      const bound = LIMIT_MS + 2 * h.msPerRow + MARGIN_MS;
+      // Only the limit can end the read inside the bound: the whole read is
+      // slower than it.
+      expect(h.slowReadMs).toBeGreaterThan(bound);
       const port = h.slowPort();
       const started = Date.now();
-      const error = await port.listCells({ maxTimeMS: 50 }).then(
+      const error = await port.listCells({ maxTimeMS: LIMIT_MS }).then(
         () => undefined,
         (caught: unknown) => caught,
       );
       const elapsed = Date.now() - started;
       expect(error).toBeDefined();
       expect(h.isTimeLimitError(error)).toBe(true);
-      expect(elapsed).toBeLessThan(h.slowReadMs);
+      // A limit applied larger than asked (three times, say) runs past this.
+      expect(elapsed).toBeLessThan(bound);
     });
 
     it('a read without maxTimeMS is not bounded: the same slow read answers', async () => {

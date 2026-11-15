@@ -458,12 +458,33 @@ function matchParen(src, open) {
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const WRAPPERS = new Set(['command', 'time', 'nohup', 'exec', 'builtin', 'sudo', 'xargs']);
+const WRAPPERS = new Set(['command', 'time', 'nohup', 'exec', 'builtin', 'sudo', 'xargs', 'coproc']);
 
-/** Drop leading assignments and wrappers (`env A=1`, `rtk`, `rtk proxy`, `time`). */
+/**
+ * Drop leading assignments and wrappers (`env A=1`, `rtk`, `rtk proxy`, `time`,
+ * `caffeinate -i`, `stdbuf -oL`, `flock <file>`, `unbuffer`, `gtimeout <dur>`,
+ * `script -q /dev/null`).
+ */
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', 'time']);
 
-function unwrap(words) {
+/** util-linux script's long options that take the next word as their value. */
+const SCRIPT_LONG_VALUE_OPTS = new Set(['--echo', '--log-in', '--log-out', '--log-io', '--log-timing', '--logging-format', '--output-limit']);
+
+/** Drop leading options; those `takesValue` names take the next word; `--` ends them. */
+function dropOptions(w, takesValue) {
+  let k = 0;
+  while (k < w.length && w[k].startsWith('-')) {
+    if (w[k] === '--') return w.slice(k + 1);
+    k += takesValue(w[k]) ? 2 : 1;
+  }
+  return w.slice(k);
+}
+
+/**
+ * `seen`, when given, collects the wrappers that change what the command's
+ * output holds: `script` runs it on a terminal that echoes its input back.
+ */
+function unwrap(words, seen) {
   let w = [...words];
   for (;;) {
     while (w.length && (ASSIGNMENT.test(w[0]) || KEYWORDS.has(w[0]))) {
@@ -479,9 +500,10 @@ function unwrap(words) {
       w = w.slice(1);
       continue;
     }
-    if (w[0] === 'timeout') {
-      w = w.slice(1);
-      while (w.length && w[0].startsWith('-')) w = w.slice(['-s', '-k', '--signal', '--kill-after'].includes(w[0]) ? 2 : 1);
+    if (w[0] === 'timeout' || w[0] === 'gtimeout') {
+      // -k and -s take a value, also after value-less flags (`-vk 5`); in
+      // `-sbus` the signal is attached.
+      w = dropOptions(w.slice(1), (o) => /^-[vfp]*[ks]$/.test(o) || ['--signal', '--kill-after'].includes(o));
       w = w.slice(1); // the duration
       continue;
     }
@@ -525,6 +547,70 @@ function unwrap(words) {
       w = w.slice(1);
       while (w.length && w[0].startsWith('-')) {
         w = w.slice(['-n', '-I', '-L', '-P', '-d', '-s', '-E', '-a'].includes(w[0]) ? 2 : 1);
+      }
+      continue;
+    }
+    if (w[0] === 'caffeinate') {
+      // macOS: -t and -w take a value, also at the end of a flag group (`-it 60`).
+      w = dropOptions(w.slice(1), (o) => /^-[A-Za-z]*[tw]$/.test(o));
+      continue;
+    }
+    if (w[0] === 'stdbuf' || w[0] === 'gstdbuf') {
+      // `-oL` and `--output=L` carry their mode; `-o L` and `--output L` take the next word.
+      w = dropOptions(w.slice(1), (o) => ['-i', '-o', '-e', '--input', '--output', '--error'].includes(o));
+      continue;
+    }
+    if (w[0] === 'unbuffer') {
+      // -p turns the terminal's echo off: its input is not copied out.
+      w = w.slice(w[1] === '-p' ? 2 : 1);
+      continue;
+    }
+    if (w[0] === 'flock') {
+      // util-linux: options (-w and -E take a value, also at the end of a flag
+      // group), the lock file (or descriptor), then the command, or
+      // `-c 'command'` run by a shell.
+      w = dropOptions(w.slice(1), (o) => /^-[A-Za-z]*[wE]$/.test(o) || ['--timeout', '--wait', '--conflict-exit-code'].includes(o)).slice(1);
+      if (w[0] === '-c' || w[0] === '--command') return ['sh', '-c', ...w.slice(1, 2)];
+      continue;
+    }
+    if (w[0] === 'script') {
+      // macOS: `script -q /dev/null cmd...` runs cmd after the typescript file;
+      // util-linux: `script [options] [file] [-- cmd...]`, options also after
+      // the file, and `-c 'cmd'` runs it through a shell.
+      seen?.add('script');
+      w = w.slice(1);
+      let file = false;
+      while (w.length) {
+        const o = w[0];
+        if (o === '--') {
+          w = w.slice(file ? 1 : 2);
+          break;
+        }
+        if (!o.startsWith('-')) {
+          if (file) break; // the command
+          file = true;
+          w = w.slice(1);
+          continue;
+        }
+        if (o === '--command') return ['sh', '-c', ...w.slice(1, 2)];
+        if (o.startsWith('--command=')) return ['sh', '-c', o.slice('--command='.length)];
+        if (o.startsWith('--')) {
+          w = w.slice(SCRIPT_LONG_VALUE_OPTS.has(o) ? 2 : 1);
+          continue;
+        }
+        // A flag group: flags up to the first that takes a value, which is the
+        // rest of the word (`-c'cmd'`, `-t0`) or the next word (`-qt 0`).
+        const at = o.slice(1).search(/[ctTEIOBmo]/);
+        if (at < 0) {
+          w = w.slice(1);
+          continue;
+        }
+        const attached = o.slice(at + 2);
+        if (o[at + 1] === 'c') return ['sh', '-c', ...(attached ? [attached] : w.slice(1, 2))];
+        // macOS -t takes the next word, a number; util-linux -t takes a file
+        // only attached, so an option after it is not its value.
+        const ownWord = attached || (o[at + 1] === 't' && (w[1] ?? '').startsWith('-'));
+        w = w.slice(ownWord ? 1 : 2);
       }
       continue;
     }
@@ -748,7 +834,10 @@ function keepsOnlyKeys(rest) {
  * `grep -o` with a pattern that ends at the `=`.
  */
 function dropsValues(words) {
-  const [cmd, ...rest] = unwrap(words);
+  const seen = new Set();
+  const [cmd, ...rest] = unwrap(words, seen);
+  // Under `script` the terminal echoes the stage's input to its output.
+  if (seen.has('script')) return false;
   if (cmd === 'wc') return true;
   if (cmd === 'grep' || cmd === 'rg') return printsNoValues(cmd, rest);
   if (cmd === 'cut') return keepsOnlyKeys(rest);
@@ -844,7 +933,10 @@ function checkWords(raw, branch) {
   if (setsHooksPathByEnv(raw)) return 'no-hook-bypass';
   // The pre-push hook's own test switch: it stops before any gate runs.
   if (raw.some((w) => /^PRE_PUSH_PRINT_BASE=./.test(w)) && raw.includes('push')) return 'no-hook-bypass';
-  const words = unwrap(raw);
+  const seen = new Set();
+  const words = unwrap(raw, seen);
+  // `script` echoes what it reads: an env file as its input is printed.
+  if (seen.has('script') && (raw.inputs ?? []).some(isEnvFile)) return 'no-secret-print';
   if (words.length === 0) return null;
   const [cmd, ...rest] = words;
 

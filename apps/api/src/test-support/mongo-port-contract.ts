@@ -26,6 +26,12 @@ export async function createFailingView(
  * A view that takes `msPerRow` of server time for each row it reads (a
  * server-side `sleep`, which `maxTimeMS` interrupts between rows), for "a
  * read with a time limit stops at it".
+ *
+ * Server-side JavaScript (`$function`) is deprecated since MongoDB 8.0 and
+ * fails under `--noscripting`: if the test server drops it, make each row
+ * slow some other way (a `$lookup` over a large collection, say), or run
+ * mongod with `enableTestCommands` and use the `maxTimeAlwaysTimeOut` fail
+ * point.
  */
 export async function createSlowView(
   connection: Connection,

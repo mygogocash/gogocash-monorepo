@@ -115,7 +115,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/clear-category-terms-copies.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/configure-manual-offer-provider.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/configure-quest-provisional-scoring.ts` | keep-and-port | yes (write method) | Named by: package script. |
-| `apps/api/scripts/count-account-closure-payouts.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, knowledge page. |
+| `apps/api/scripts/count-account-closure-payouts.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, document, knowledge page. |
 | `apps/api/scripts/count-impact-refresh-admin-rows.ts` | keep-and-port | no | Named by: API source or test, knowledge page, package script. |
 | `apps/api/scripts/count-mixed-object-id-collections.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/count-mixed-object-id-strings.ts` | keep-and-port | no | Named by: package script. |

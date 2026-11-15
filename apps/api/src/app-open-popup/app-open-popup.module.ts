@@ -12,6 +12,7 @@ import { MediaModule } from 'src/media/media.module';
 
 import { AppOpenPopupAdminController } from './app-open-popup-admin.controller';
 import { AppOpenPopupController } from './app-open-popup.controller';
+import { APP_OPEN_POPUP_PORT_PROVIDER } from './app-open-popup.mongo.adapter';
 import { AppOpenPopupService } from './app-open-popup.service';
 import {
   AppOpenPopupSet,
@@ -34,6 +35,12 @@ import {
   controllers: [AppOpenPopupController, AppOpenPopupAdminController],
   // JwtService is AuthAdminGuard's dependency; both guards are declared on the
   // admin controller, so this module must be able to construct them.
-  providers: [AppOpenPopupService, AuthAdminGuard, RolesGuard, JwtService],
+  providers: [
+    AppOpenPopupService,
+    APP_OPEN_POPUP_PORT_PROVIDER,
+    AuthAdminGuard,
+    RolesGuard,
+    JwtService,
+  ],
 })
 export class AppOpenPopupModule {}

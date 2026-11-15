@@ -9,7 +9,7 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2694,
+    "model calls": 2693,
     "model calls that pass a session": 464,
     "injected models": 769,
     "files that inject models": 247,
@@ -20,7 +20,7 @@
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 572,
+      "calls": 571,
       "inTransaction": 116
     },
     {
@@ -396,11 +396,6 @@
       "inTransaction": 0
     },
     {
-      "module": "app-open-popup",
-      "calls": 8,
-      "inTransaction": 0
-    },
-    {
       "module": "daily-checkin",
       "calls": 8,
       "inTransaction": 5
@@ -414,6 +409,11 @@
       "module": "admin/withdraw-fee-coupons",
       "calls": 7,
       "inTransaction": 2
+    },
+    {
+      "module": "app-open-popup",
+      "calls": 7,
+      "inTransaction": 0
     },
     {
       "module": "common/scheduler-lock",

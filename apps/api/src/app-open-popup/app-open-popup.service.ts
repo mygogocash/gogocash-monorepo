@@ -4,9 +4,7 @@ import {
   assertCanMutateGlobal,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
-import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
-import { Model } from 'mongoose';
 
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -41,9 +39,10 @@ import type {
   ReplaceAppOpenPopupsDto,
 } from './dto/app-open-popup.dto';
 import {
-  APP_OPEN_POPUP_SET_KEY,
-  AppOpenPopupSet,
-} from './schemas/app-open-popup.schema';
+  AppOpenPopupPort,
+  type AppOpenPopupRow,
+  type StoredAppOpenPopupSet,
+} from './app-open-popup.port';
 import {
   parsePublicCountryQuery,
   requireAdminCmsMarket,
@@ -104,7 +103,7 @@ function toContract(row: StoredPopupRow, index: number): AppOpenPopup {
  * Wire input -> storage row. `order` comes from array position, never the
  * client, so display sequence has exactly one source of truth.
  */
-function toStored(item: AppOpenPopupItemDto, index: number) {
+function toStored(item: AppOpenPopupItemDto, index: number): AppOpenPopupRow {
   const endForever = item.endForever;
   return {
     popup_id: asTrimmedString(item.id) || `pop-${randomUUID()}`,
@@ -126,14 +125,13 @@ function toStored(item: AppOpenPopupItemDto, index: number) {
 @Injectable()
 export class AppOpenPopupService {
   constructor(
-    @InjectModel(AppOpenPopupSet.name)
-    private readonly setModel: Model<AppOpenPopupSet>,
+    private readonly sets: AppOpenPopupPort,
     private readonly storedMedia: StoredMediaService,
     private readonly countries: CountriesService,
     private readonly adminActivity: AdminActivityService,
   ) {}
 
-  private rowsFromDoc(doc: { popups?: unknown } | null): AppOpenPopup[] {
+  private rowsFromDoc(doc: StoredAppOpenPopupSet | null): AppOpenPopup[] {
     const rows = Array.isArray(doc?.popups)
       ? (doc.popups as StoredPopupRow[])
       : [];
@@ -145,16 +143,9 @@ export class AppOpenPopupService {
     return rows.map(toContract).sort((a, b) => a.order - b.order);
   }
 
+  /** The TH set: the one with market TH, else the legacy singleton. */
   private async readThSet(): Promise<AppOpenPopup[]> {
-    const namedTh = await this.setModel.findOne({ market: 'TH' }).lean().exec();
-    if (namedTh) {
-      return this.rowsFromDoc(namedTh as { popups?: unknown });
-    }
-    const legacy = await this.setModel
-      .findOne({ key: APP_OPEN_POPUP_SET_KEY })
-      .lean()
-      .exec();
-    return this.rowsFromDoc(legacy as { popups?: unknown } | null);
+    return this.rowsFromDoc(await this.sets.findThSet());
   }
 
   /**
@@ -181,12 +172,9 @@ export class AppOpenPopupService {
       return [];
     }
     if (parsed.kind === 'market') {
-      const doc = await this.setModel
-        .findOne({ market: parsed.code })
-        .lean()
-        .exec();
+      const doc = await this.sets.findMarketSet(parsed.code);
       if (doc) {
-        return this.rowsFromDoc(doc as { popups?: unknown });
+        return this.rowsFromDoc(doc);
       }
       // Same policy as home banners: CMS tenants stay empty; ISO-seed
       // picker chrome keeps the Thai public read.
@@ -201,11 +189,7 @@ export class AppOpenPopupService {
     const registered = await this.countries.listIso2Codes();
     const parsed = requireAdminCmsMarket(market, registered);
     if (parsed.kind === 'market') {
-      const doc = await this.setModel
-        .findOne({ market: parsed.code })
-        .lean()
-        .exec();
-      return this.rowsFromDoc(doc as { popups?: unknown } | null);
+      return this.rowsFromDoc(await this.sets.findMarketSet(parsed.code));
     }
     return this.readThSet();
   }
@@ -230,17 +214,10 @@ export class AppOpenPopupService {
 
     const doc =
       parsed.kind === 'market'
-        ? await this.setModel
-            .findOneAndUpdate(
-              { key: parsed.code, market: parsed.code },
-              { $set: { key: parsed.code, market: parsed.code, popups } },
-              { upsert: true, returnDocument: 'after' },
-            )
-            .lean()
-            .exec()
-        : await this.replaceThSet(popups);
+        ? await this.sets.replaceMarketSet(parsed.code, popups)
+        : await this.sets.replaceThSet(popups);
 
-    const nextPopups = this.rowsFromDoc(doc as { popups?: unknown } | null);
+    const nextPopups = this.rowsFromDoc(doc);
     if (actor?.id) {
       const from = auditActivityValue(previousPopups);
       const to = auditActivityValue(nextPopups);
@@ -265,32 +242,6 @@ export class AppOpenPopupService {
     return {
       popups: nextPopups,
     };
-  }
-
-  private async replaceThSet(popups: ReturnType<typeof toStored>[]) {
-    const namedTh = await this.setModel.findOne({ market: 'TH' }).lean().exec();
-    if (namedTh) {
-      return this.setModel
-        .findOneAndUpdate(
-          { _id: (namedTh as { _id: unknown })._id },
-          { $set: { popups } },
-          { returnDocument: 'after' },
-        )
-        .lean()
-        .exec();
-    }
-    return this.setModel
-      .findOneAndUpdate(
-        { key: APP_OPEN_POPUP_SET_KEY },
-        { $set: { popups } },
-        {
-          upsert: true,
-          returnDocument: 'after',
-          setDefaultsOnInsert: true,
-        },
-      )
-      .lean()
-      .exec();
   }
 
   /**

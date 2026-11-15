@@ -4688,14 +4688,14 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/app-open-popup/app-open-popup.service.ts",
-      "enclosing": "AppOpenPopupService.replaceAll",
+      "file": "apps/api/src/app-open-popup/app-open-popup.mongo.adapter.ts",
+      "enclosing": "MongoAppOpenPopupAdapter.replaceMarketSet",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/app-open-popup/app-open-popup.service.ts",
-      "enclosing": "AppOpenPopupService.replaceThSet",
+      "file": "apps/api/src/app-open-popup/app-open-popup.mongo.adapter.ts",
+      "enclosing": "MongoAppOpenPopupAdapter.replaceThSet",
       "count": 2
     },
     {
@@ -4988,8 +4988,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/floating-widget/floating-widget.service.ts",
-      "enclosing": "FloatingWidgetService.replaceSet",
+      "file": "apps/api/src/floating-widget/floating-widget.mongo.adapter.ts",
+      "enclosing": "MongoFloatingWidgetAdapter.replaceWidgets",
       "count": 1
     },
     {
@@ -7304,14 +7304,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/app-open-popup/app-open-popup.service.ts",
-      "enclosing": "AppOpenPopupService.replaceAll",
+      "file": "apps/api/src/app-open-popup/app-open-popup.mongo.adapter.ts",
+      "enclosing": "MongoAppOpenPopupAdapter.replaceMarketSet",
       "count": 1
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/app-open-popup/app-open-popup.service.ts",
-      "enclosing": "AppOpenPopupService.replaceThSet",
+      "file": "apps/api/src/app-open-popup/app-open-popup.mongo.adapter.ts",
+      "enclosing": "MongoAppOpenPopupAdapter.replaceThSet",
       "count": 1
     },
     {
@@ -7400,8 +7400,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/floating-widget/floating-widget.service.ts",
-      "enclosing": "FloatingWidgetService.replaceSet",
+      "file": "apps/api/src/floating-widget/floating-widget.mongo.adapter.ts",
+      "enclosing": "MongoFloatingWidgetAdapter.replaceWidgets",
       "count": 1
     },
     {

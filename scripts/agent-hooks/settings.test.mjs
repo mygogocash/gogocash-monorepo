@@ -29,10 +29,12 @@ function hookCommand(event, matcher) {
   return hook.command;
 }
 
+const hookEnv = { ...process.env, CLAUDE_PROJECT_DIR: repo };
+
 function runHook(command, input) {
   return spawnSync('/bin/sh', ['-c', command], {
     input: typeof input === 'string' ? input : JSON.stringify(input),
-    env: { ...process.env, CLAUDE_PROJECT_DIR: repo },
+    env: hookEnv,
     encoding: 'utf8',
   });
 }
@@ -69,24 +71,31 @@ test('the wired guard runs from another working folder too', () => {
   assert.equal(run.status, 2);
 });
 
-test('the guard is fast: its own cost over a bare Node start, median of 20 runs, under 300 ms', () => {
+test('the guard is fast: its own cost over a bare Node start, median of 20 runs, under 200 ms', () => {
   // Measured on the Mac Studio, 15 Nov 2026: median 65 to 72 ms in all, most of
-  // it Node's own start-up. The limit is on the guard's own cost: each run is
-  // paired with a bare Node start through the same shell, so a loaded machine,
-  // where every process starts slowly (over 1 s at load 28), does not fail it.
+  // it Node's own start-up, and a median own cost of 3 to 5 ms. The limit is
+  // on the guard's own cost: each run is paired with a bare Node start through
+  // the same shell, so a loaded machine, where every process starts slowly
+  // (over 1 s at load 28), does not fail it. The bare start uses the `node` the
+  // hook command runs, found on PATH by the same shell with the same
+  // environment, so a version manager's shim costs both sides alike (#6503).
   const command = hookCommand('PreToolUse', 'Bash');
-  const bareNode = `${JSON.stringify(process.execPath)} -e 0`;
+  assert.match(command, /^node /, 'the hook runs `node` from PATH');
+  const found = spawnSync('/bin/sh', ['-c', 'command -v node'], { env: hookEnv, encoding: 'utf8' });
+  const node = found.stdout.trim();
+  assert.ok(found.status === 0 && path.isAbsolute(node), `/bin/sh finds node on PATH (got ${JSON.stringify(node)})`);
+  const bareNode = `${JSON.stringify(node)} -e 0`;
   const own = [];
   for (let i = 0; i < 20; i += 1) {
     let started = performance.now();
-    spawnSync('/bin/sh', ['-c', bareNode], { encoding: 'utf8' });
+    spawnSync('/bin/sh', ['-c', bareNode], { env: hookEnv, encoding: 'utf8' });
     const bare = performance.now() - started;
     started = performance.now();
     runHook(command, bash('npm run test:delivery-scripts && git push -u origin feat/x'));
     own.push(performance.now() - started - bare);
   }
   own.sort((a, b) => a - b);
-  assert.ok(own[10] < 300, `median own cost ${own[10].toFixed(1)} ms`);
+  assert.ok(own[10] < 200, `median own cost ${own[10].toFixed(1)} ms (node: ${node})`);
 });
 
 test('a SessionStart hook adds the reminder to the session', () => {

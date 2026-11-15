@@ -1,0 +1,20 @@
+{
+  "name": "neon-timed-copy",
+  "private": true,
+  "type": "module",
+  "description": "Stage 0 of the Neon move (#6343): a timed COPY of synthetic data at production's size into a throwaway Postgres. Not part of the product; nothing here is imported by apps/ or packages/.",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "test": "node --test timed-copy.test.mjs",
+    "generate": "node generate.mjs",
+    "load": "node load.mjs",
+    "check": "node check.mjs"
+  },
+  "dependencies": {
+    "pg": "8.23.1",
+    "pg-connection-string": "2.14.1",
+    "pg-copy-streams": "7.0.0"
+  }
+}
