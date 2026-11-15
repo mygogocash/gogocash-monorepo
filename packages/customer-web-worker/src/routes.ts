@@ -456,16 +456,36 @@ export function resolveNormalizedLocation(
 }
 
 /**
+ * A control character, a space or DEL. None can be part of a request line, and
+ * none may reach a response header. The Worker refuses them whatever nginx
+ * does with the rarer ones (not run against nginx).
+ */
+const UNSAFE_IN_REQUEST_LINE = /[\x00-\x20\x7f]/;
+
+/**
  * A redirect answer for a request, or undefined when the path is served.
  * `rawTarget` is the request target as the client sent it, path and query
  * (nginx's `$request_uri`). The beta host redirect keeps it byte for byte; the
  * location rules use the normalised path. A target nginx refuses (400) gives
  * undefined here: take it through resolveRequest to see the refusal.
+ *
+ * The target is checked before any host rule uses it, because it goes into a
+ * Location header as written. It must be in origin form (start with a slash),
+ * hold no control character or space, and have a path nginx accepts. Without
+ * the check `@evil.example/x` would give `https://app.gogocash.co@evil.example/x`,
+ * which a browser reads as another site, and a line break would start a new
+ * header.
  */
 export function redirectFor(
   host: string,
   rawTarget: string,
 ): { status: number; location: string } | undefined {
+  if (!rawTarget.startsWith("/") || UNSAFE_IN_REQUEST_LINE.test(rawTarget))
+    return undefined;
+  const q = rawTarget.indexOf("?");
+  const rawPath = q < 0 ? rawTarget : rawTarget.slice(0, q);
+  const rawQuery = q < 0 ? "" : rawTarget.slice(q + 1);
+  if (normalizePath(rawPath) === undefined) return undefined;
   // nginx drops a port and a trailing dot from the Host before it picks a server.
   const bare = host.replace(/:\d+$/, "").replace(/\.$/, "").toLowerCase();
   const alias = hostRedirects.find((h) => h.host === bare);
@@ -475,11 +495,7 @@ export function redirectFor(
       status: alias.status,
       location: alias.to.replace("$request_uri", () => rawTarget),
     };
-  const q = rawTarget.indexOf("?");
-  const resolved = resolveRequest(
-    q < 0 ? rawTarget : rawTarget.slice(0, q),
-    q < 0 ? "" : rawTarget.slice(q + 1),
-  );
+  const resolved = resolveRequest(rawPath, rawQuery);
   if (resolved.outcome === "redirect")
     return { status: resolved.status, location: resolved.location };
   if (
@@ -525,7 +541,9 @@ function slashRedirect(path: string): Compiled | undefined {
  * The one way an outside request reaches the table. Takes the raw path of the
  * request line, without the query string (a `?` throws), and the raw query
  * (the part after `?`, `""` for none). Normalises the path as nginx does, then
- * picks the location. Where nginx answers 400 it returns `bad-request`. A
+ * picks the location. Where nginx answers 400 it returns `bad-request`, and
+ * also for a raw control character or space in the path or the query, so that
+ * none can reach the Location of a redirect. A
  * prefix proxy location whose slash-less URI is requested gets the automatic
  * 301: the Location is the prefix with the slash, plus `?` and the raw query
  * when it is not empty, and relative because the template sets
@@ -536,6 +554,11 @@ function slashRedirect(path: string): Compiled | undefined {
  * file lookup.
  */
 export function resolveRequest(rawPath: string, rawQuery = ""): Resolved {
+  if (
+    UNSAFE_IN_REQUEST_LINE.test(rawPath) ||
+    UNSAFE_IN_REQUEST_LINE.test(rawQuery)
+  )
+    return { outcome: "bad-request" };
   const path = normalizePath(rawPath);
   if (path === undefined) return { outcome: "bad-request" };
   const slash = slashRedirect(path);

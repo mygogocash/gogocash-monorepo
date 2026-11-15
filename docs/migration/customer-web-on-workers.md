@@ -161,6 +161,14 @@ Apple and Android app-link files are served with no redirect.
   are kept (`:547`). It is a separate `server` block (`:542-548`). It uses the
   raw request target, exactly as the client sent it (`//a/./b%20c?x=1` stays
   that text), not the cleaned-up path.
+- The Worker checks the request target before it builds any `Location`. The
+  target must start with a slash, hold no raw control character or space, and
+  have a path nginx accepts. Otherwise the answer is 400 and no redirect is
+  built. Without the check a target such as `@evil.example/x` would give a
+  `Location` that a browser reads as another site, and a line break would
+  start a new header. nginx never accepts such a request line. Whether nginx
+  refuses every control character in a query was not run against nginx; the
+  Worker refuses them all.
 - Seven more 301s that no `return` line writes. nginx's `location` docs say:
   "If a location is defined by a prefix string that ends with the slash
   character, and requests are processed by one of proxy_pass ... then the

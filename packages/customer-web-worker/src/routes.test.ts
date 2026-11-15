@@ -1351,3 +1351,53 @@ test("the beta redirect keeps the raw request target, byte for byte", () => {
       target,
     );
 });
+
+// ---- #6448 second review: a target that cannot be a request line ------------
+
+test("redirectFor refuses a target that is not an origin-form request target", () => {
+  for (const target of [
+    "@evil.example/x", // would read as userinfo after the host
+    "evil.example/x",
+    "",
+    "//evil.example\r\nSet-Cookie: x=1",
+    "/a\r\nSet-Cookie: x=1",
+    "/a\nb",
+    "/a?x=1\r\nX: y",
+    "/a b",
+    "/a\tb",
+    "/a\x7fb",
+    "/a\x00b",
+    "/%zz", // nginx answers 400 before any rewrite
+    "/../x",
+  ])
+    for (const host of ["beta.gogocash.co", "app.gogocash.co"])
+      assert.equal(
+        redirectFor(host, target),
+        undefined,
+        JSON.stringify(target),
+      );
+});
+
+test("resolveRequest answers bad-request for a control character or a space in the path or the query", () => {
+  for (const [path, query] of [
+    ["/q", "a=1\r\nX: y"],
+    ["/q", "a=1\nb"],
+    ["/q", "a b"],
+    ["/q", "a\x00"],
+    ["/q\r\n", ""],
+    ["/a b", ""],
+    ["/a\x7f", ""],
+  ] as const)
+    assert.deepEqual(
+      resolveRequest(path, query),
+      { outcome: "bad-request" },
+      JSON.stringify([path, query]),
+    );
+  // The encoded forms are ordinary bytes and are served.
+  assert.equal(resolveRequest("/a%20b", "x=%0A").outcome, "rule");
+  assert.deepEqual(resolveRequest("/q", "x=%0D%0A"), {
+    outcome: "redirect",
+    status: 301,
+    location: "/q/?x=%0D%0A",
+  });
+});
