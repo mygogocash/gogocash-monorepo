@@ -352,6 +352,104 @@ describe('FX helpers resilience', () => {
     });
   });
 
+  // #6458 Part 3 (founder decision, 15 Nov 2026: "Refuse and retry"): the
+  // reads inside the withdrawal lock pass `cacheOnly`. They answer only from
+  // a table still in its time and never reach the site, a last good table or
+  // a background refresh, so nothing runs outside the database while the
+  // lock is held, and a table that ran out refuses rather than prices.
+  describe('cacheOnly, for the reads inside the withdrawal lock (#6458)', () => {
+    const TEN_MINUTES_AND_A_BIT = 11 * 60 * 1000;
+    let now: number;
+
+    beforeEach(() => {
+      now = Date.now();
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    it('given a table in its time > then it answers from it and never asks the site', async () => {
+      fetchMock.mockResolvedValue(okResponse({ USD: 0.03 }));
+      await fetchExchangeRates('EUR');
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: true }),
+      ).resolves.toEqual({ USD: 0.03 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('given no table > then the null sentinel, and the site is never asked', async () => {
+      fetchMock.mockResolvedValue(okResponse({ USD: 0.03 }));
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: true }),
+      ).resolves.toBeNull();
+      await expect(rateCurrencyUSD({ cacheOnly: true })).resolves.toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('given a table past its time > then the null sentinel: no fetch, no last good table from memory or the store, no background refresh', async () => {
+      const { saved, onCold } = memoryStore();
+      fetchMock.mockResolvedValue(okResponse({ USD: 0.03 }));
+      await fetchExchangeRates('EUR');
+      await Promise.resolve();
+      expect(saved.get('EUR')?.rates).toEqual({ USD: 0.03 });
+      now += TEN_MINUTES_AND_A_BIT;
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: true }),
+      ).resolves.toBeNull();
+      await expect(
+        fetchExchangeRates('EUR', {
+          cacheOnly: true,
+          staleWhileRevalidate: true,
+        }),
+      ).resolves.toBeNull();
+      await settleFxRefreshesForTests();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onCold).not.toHaveBeenCalled();
+
+      // The same table a gate read without cacheOnly fetches again, as before.
+      fetchMock.mockResolvedValue(okResponse({ USD: 0.031 }));
+      await expect(fetchExchangeRates('EUR')).resolves.toEqual({
+        USD: 0.031,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('given an outage the gate read answers from the last good table in memory > then cacheOnly still refuses', async () => {
+      fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.03 }));
+      await fetchExchangeRates('EUR');
+      now += TEN_MINUTES_AND_A_BIT;
+      fetchMock.mockRejectedValue(new Error('upstream down'));
+      // The warm-up: the gate read, which falls back to the last good table.
+      await expect(fetchExchangeRates('EUR')).resolves.toEqual({ USD: 0.03 });
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: true }),
+      ).resolves.toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('given an outage after a restart, with the stored table cached as the last good one > then cacheOnly still refuses', async () => {
+      const { saved } = memoryStore();
+      saved.set('EUR', {
+        rates: { USD: 0.03 },
+        fetchedAt: new Date(now - 60 * 60 * 1000),
+      });
+      fetchMock.mockRejectedValue(new Error('upstream down'));
+      // The warm-up: the stored table, held in memory for one TTL.
+      await expect(fetchExchangeRates('EUR')).resolves.toEqual({ USD: 0.03 });
+      await expect(fetchExchangeRates('EUR')).resolves.toEqual({ USD: 0.03 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: true }),
+      ).resolves.toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('rateCurrencyUSD returns the rates map on success', async () => {
     fetchMock.mockResolvedValue(okResponse({ THB: 34.5, EUR: 0.9 }));
 

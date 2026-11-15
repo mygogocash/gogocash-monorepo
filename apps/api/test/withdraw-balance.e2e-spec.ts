@@ -67,6 +67,7 @@ import {
   MembershipSchema,
 } from '../src/admin/membership/schemas/membership.schema';
 import { RevenueCatConfigurationModule } from '../src/customer-billing/revenuecat-configuration.module';
+import { resetFxRatesCacheForTests } from '../src/utils/helper';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -1735,12 +1736,15 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
   describe('#6458: no outbound call while the withdrawal transaction is open', () => {
     let transactionsOpen = 0;
     let transactionsRun = 0;
+    /** Runs as each transaction attempt opens, before its work. */
+    let onTransactionOpen: () => void = () => undefined;
     /** Spies and environment changes a case made, undone after it. */
     let undo: Array<() => void> = [];
 
     beforeEach(() => {
       transactionsOpen = 0;
       transactionsRun = 0;
+      onTransactionOpen = () => undefined;
       const startSession = connection.startSession.bind(connection);
       const spy = jest
         .spyOn(connection, 'startSession')
@@ -1754,6 +1758,7 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
             withTransaction(async (inner: unknown) => {
               transactionsOpen += 1;
               transactionsRun += 1;
+              onTransactionOpen();
               try {
                 return await fn(inner);
               } finally {
@@ -1806,8 +1811,132 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
     const rowsOf = (userId: string) =>
       withdrawModel.countDocuments({ user_id: new Types.ObjectId(userId) });
 
+    const SIGN_CHAIN_ID = 137;
+    type SigningMember = {
+      userId: string;
+      wallet: string;
+      conversionId: number;
+      amount: string;
+    };
+    let usdConversionSeq = 0;
+    /** One approved USD order for the member; 99.75 after the 5% fee. */
+    const seedApprovedUsd = async (userId: string, payout: number) => {
+      usdConversionSeq += 1;
+      const conversionId = 9_000_000_000_000 + usdConversionSeq;
+      await conversionModel.create({
+        conversion_id: conversionId,
+        offer_id: 1,
+        offer_name: 'shopee',
+        merchant_id: 1,
+        aff_sub1: `user_id:${userId}`,
+        conversion_status: 'approved',
+        currency: 'USD',
+        payout,
+        sale_amount: payout * 10,
+        datetime_conversion: new Date(),
+      });
+      return conversionId;
+    };
+    /**
+     * A member who signs in with its MiniPay wallet (the only wallet a
+     * signature pays, #4655) and has one approved order of 105 in `currency`.
+     * The amount it asks for is the balance the server reports.
+     */
+    const signingMember = async (
+      name: string,
+      currency: 'THB' | 'USD' = 'THB',
+    ): Promise<SigningMember> => {
+      const wallet = ethers.Wallet.createRandom().address.toLowerCase();
+      const user = await userModel.create({
+        id_firebase: `minipay:${wallet}`,
+        address: wallet,
+        email: `int-fb-6458-${name}@gogocash.co`,
+      });
+      const userId = user._id.toString();
+      const [conversionId] =
+        currency === 'THB'
+          ? await seedApprovedThb(userId, 105, 1)
+          : [await seedApprovedUsd(userId, 105)];
+      const balance = await service.checkWithdraw(userId);
+      return {
+        userId,
+        wallet,
+        conversionId,
+        amount: String(balance.netAmount),
+      };
+    };
+    const signRequest = (member: SigningMember) => ({
+      userid: member.userId,
+      userAddress: member.wallet,
+      chain: SIGN_CHAIN_ID,
+      expireAt: String(Math.floor(Date.now() / 1000) + 300),
+      conversionIdHashes: [String(member.conversionId)],
+      totalCashbackAmount: member.amount,
+    });
+    /** The signature the server's key gives this request, worked out here. */
+    const expectedSignature = (
+      member: SigningMember,
+      request: ReturnType<typeof signRequest>,
+    ) => {
+      let conversionIdsHash = ethers.ZeroHash;
+      for (const id of request.conversionIdHashes) {
+        conversionIdsHash = ethers.keccak256(
+          ethers.solidityPacked(
+            ['bytes32', 'uint256'],
+            [conversionIdsHash, id],
+          ),
+        );
+      }
+      return new ethers.Wallet(chainEnv.PRIVATE_KEY_WITHDRAW).signTypedData(
+        {
+          name: 'CashbackLedger',
+          version: '1',
+          chainId: SIGN_CHAIN_ID,
+          verifyingContract: chainEnv.CONTRACT_WITHDRAW_ADDRESS_POLYGON,
+        },
+        {
+          WithdrawAuthBatch: [
+            { name: 'userid', type: 'string' },
+            { name: 'userAddress', type: 'address' },
+            { name: 'amount', type: 'uint256' },
+            { name: 'expireAt', type: 'uint64' },
+            { name: 'conversionIdsHash', type: 'bytes32' },
+          ],
+        },
+        {
+          userid: member.userId,
+          userAddress: ethers.getAddress(member.wallet),
+          amount: ethers.parseUnits(member.amount, 6).toString(),
+          expireAt: BigInt(request.expireAt),
+          conversionIdsHash,
+        },
+      );
+    };
+
+    type ChainRead = { chainId: number; inTransaction: boolean };
+    /**
+     * Stands in for every chain read (the real one calls an RPC) and notes
+     * whether a transaction was open when it was made.
+     */
+    const standInChainRead = (
+      answer: (
+        chainId: number,
+        userId: string,
+        failClosed: boolean,
+      ) => string[] | Promise<string[]>,
+    ) => {
+      const reads: ChainRead[] = [];
+      const spy = jest
+        .spyOn(service, 'getConversionIdsWithdrawedByUserId')
+        .mockImplementation(async (userId, chainId, failClosed = false) => {
+          reads.push({ chainId, inTransaction: transactionsOpen > 0 });
+          return answer(chainId, userId, failClosed);
+        });
+      undo.push(() => spy.mockRestore());
+      return reads;
+    };
+
     describe('the signature reservation reads the chain first (Part 1)', () => {
-      const SIGN_CHAIN_ID = 137;
       const CHAIN_UNAVAILABLE =
         'Withdrawal authorization is temporarily unavailable while chain state is being verified.';
       const CONVERSIONS_CHANGED =
@@ -1815,81 +1944,6 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
       const ALREADY_ACTIVE =
         'A withdrawal authorization is already active for this account.';
 
-      type SigningMember = {
-        userId: string;
-        wallet: string;
-        conversionId: number;
-        amount: string;
-      };
-      /**
-       * A member who signs in with its MiniPay wallet (the only wallet a
-       * signature pays, #4655) and has one approved order of 105 THB. The
-       * amount it asks for is the balance the server reports.
-       */
-      const signingMember = async (name: string): Promise<SigningMember> => {
-        const wallet = ethers.Wallet.createRandom().address.toLowerCase();
-        const user = await userModel.create({
-          id_firebase: `minipay:${wallet}`,
-          address: wallet,
-          email: `int-fb-6458-${name}@gogocash.co`,
-        });
-        const userId = user._id.toString();
-        const [conversionId] = await seedApprovedThb(userId, 105, 1);
-        const balance = await service.checkWithdraw(userId);
-        return {
-          userId,
-          wallet,
-          conversionId,
-          amount: String(balance.netAmount),
-        };
-      };
-      const signRequest = (member: SigningMember) => ({
-        userid: member.userId,
-        userAddress: member.wallet,
-        chain: SIGN_CHAIN_ID,
-        expireAt: String(Math.floor(Date.now() / 1000) + 300),
-        conversionIdHashes: [String(member.conversionId)],
-        totalCashbackAmount: member.amount,
-      });
-      /** The signature the server's key gives this request, worked out here. */
-      const expectedSignature = (
-        member: SigningMember,
-        request: ReturnType<typeof signRequest>,
-      ) => {
-        let conversionIdsHash = ethers.ZeroHash;
-        for (const id of request.conversionIdHashes) {
-          conversionIdsHash = ethers.keccak256(
-            ethers.solidityPacked(
-              ['bytes32', 'uint256'],
-              [conversionIdsHash, id],
-            ),
-          );
-        }
-        return new ethers.Wallet(chainEnv.PRIVATE_KEY_WITHDRAW).signTypedData(
-          {
-            name: 'CashbackLedger',
-            version: '1',
-            chainId: SIGN_CHAIN_ID,
-            verifyingContract: chainEnv.CONTRACT_WITHDRAW_ADDRESS_POLYGON,
-          },
-          {
-            WithdrawAuthBatch: [
-              { name: 'userid', type: 'string' },
-              { name: 'userAddress', type: 'address' },
-              { name: 'amount', type: 'uint256' },
-              { name: 'expireAt', type: 'uint64' },
-              { name: 'conversionIdsHash', type: 'bytes32' },
-            ],
-          },
-          {
-            userid: member.userId,
-            userAddress: ethers.getAddress(member.wallet),
-            amount: ethers.parseUnits(member.amount, 6).toString(),
-            expireAt: BigInt(request.expireAt),
-            conversionIdsHash,
-          },
-        );
-      };
       /** A signature reservation still in force, as getSign stores one. */
       const activeSignatureRow = (member: SigningMember, key: string) =>
         withdrawModel.create({
@@ -1909,29 +1963,6 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
           authorization_slot_active: true,
           authorization_expires_at: new Date(Date.now() + 5 * 60 * 1000),
         });
-
-      type ChainRead = { chainId: number; inTransaction: boolean };
-      /**
-       * Stands in for every chain read (the real one calls an RPC) and notes
-       * whether a transaction was open when it was made.
-       */
-      const standInChainRead = (
-        answer: (
-          chainId: number,
-          userId: string,
-          failClosed: boolean,
-        ) => string[] | Promise<string[]>,
-      ) => {
-        const reads: ChainRead[] = [];
-        const spy = jest
-          .spyOn(service, 'getConversionIdsWithdrawedByUserId')
-          .mockImplementation(async (userId, chainId, failClosed = false) => {
-            reads.push({ chainId, inTransaction: transactionsOpen > 0 });
-            return answer(chainId, userId, failClosed);
-          });
-        undo.push(() => spy.mockRestore());
-        return reads;
-      };
 
       rsOnly(
         'issues the same signature as before, and reads the chain before the transaction opens',
@@ -2122,6 +2153,354 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
             body: { message: ALREADY_ACTIVE },
           });
           expect(await rowsOf(member.userId)).toBe(1);
+        },
+      );
+    });
+
+    // The conversion is real here (the cases above stub it), so every rate
+    // comes from the shared table in utils/helper, and `fetch` (what that
+    // table calls) is the stand-in.
+    describe('the exchange rates are fetched before the lock (Part 3)', () => {
+      const RATES: Record<string, Record<string, number>> = {
+        THB: { THB: 1, USD: 0.028 },
+        USD: { USD: 1, THB: 36 },
+      };
+      const THB_UNAVAILABLE =
+        'Currency conversion temporarily unavailable (THB)';
+      const ELEVEN_MINUTES = 11 * 60 * 1000;
+      type FetchCall = { base: string; inTransaction: boolean };
+      let fetches: FetchCall[] = [];
+      const okRates = (base: string) => ({
+        ok: true,
+        json: async () => ({ rates: RATES[base] }),
+      });
+      /** What a fetch answers: by default its base's table, at once. */
+      let answerFetch: (base: string) => Promise<unknown> = async (base) =>
+        okRates(base);
+      const identityConversion = () => {
+        jest
+          .spyOn(service, 'convertCurrencyUsd')
+          .mockImplementation(async (_c: string, amount: number) => ({
+            usdAmount: amount,
+            exchangeRate: 1,
+          }));
+        jest
+          .spyOn(service, 'convertCurrencyThb')
+          .mockImplementation(async (_c: string, amount: number) => ({
+            amount,
+            exchangeRate: 1,
+          }));
+      };
+
+      beforeEach(() => {
+        jest.mocked(service.convertCurrencyUsd).mockRestore();
+        jest.mocked(service.convertCurrencyThb).mockRestore();
+        undo.push(identityConversion);
+        withEnv({ BOT_FX_ENABLED: '', MINIPAY_ENABLED: 'true' });
+        resetFxRatesCacheForTests();
+        undo.push(() => resetFxRatesCacheForTests());
+        fetches = [];
+        answerFetch = async (base) => okRates(base);
+        const fetchSpy = jest
+          .spyOn(globalThis, 'fetch')
+          .mockImplementation((async (input: unknown) => {
+            const base = String(input).split('/').pop() ?? '';
+            fetches.push({ base, inTransaction: transactionsOpen > 0 });
+            return answerFetch(base);
+          }) as typeof fetch);
+        undo.push(() => fetchSpy.mockRestore());
+        jest
+          .spyOn(service, 'createRecordOnChain')
+          .mockResolvedValue('0xonchainhash');
+      });
+
+      /**
+       * A member with one approved order of 105 THB (99.75 after the fee) and,
+       * when asked, a linked MyCashback account holding 40 THB.
+       */
+      const thbMember = async (name: string, withMyCashback = false) => {
+        const myCashbackId = new Types.ObjectId();
+        if (withMyCashback) {
+          await connection.model(UserMyCashback.name).create({
+            _id: myCashbackId,
+            buyerId: `int-6458-${name}`,
+            buyerToken: 'token',
+            balance: [{ amount: 40, currency: 'THB' }],
+          });
+        }
+        const user = await userModel.create({
+          id_firebase: `int-fb-6458-${name}`,
+          email: `int-fb-6458-${name}@gogocash.co`,
+          ...(withMyCashback ? { mycashback_linked_ids: [myCashbackId] } : {}),
+        });
+        const userId = user._id.toString();
+        const [conversionId] = await seedApprovedThb(userId, 105, 1);
+        return { userId, conversionId, myCashbackId };
+      };
+      const bankDto = (includeMyCashback = false) => ({
+        account_name: 'Rates Member',
+        account_number: '0012345678',
+        amount_net: 60,
+        amount_total: 60,
+        bank_name: 'KBANK',
+        currency: 'THB',
+        ...(includeMyCashback ? { include_mycashback: true } : {}),
+      });
+      /** Empties the rate table and the fetch log before the request. */
+      const coldRates = () => {
+        resetFxRatesCacheForTests();
+        fetches = [];
+      };
+      /** Every fetch was made with no transaction open, and one was made. */
+      const expectFetchesOutsideTransactions = () => {
+        expect(fetches.length).toBeGreaterThan(0);
+        expect(fetches.filter((call) => call.inTransaction)).toEqual([]);
+        expect(transactionsRun).toBeGreaterThan(0);
+      };
+      const rowOf = (userId: string, extra: Record<string, unknown> = {}) =>
+        withdrawModel
+          .findOne({
+            user_id: new Types.ObjectId(userId),
+            parent_withdraw_id: null,
+            ...extra,
+          })
+          .lean();
+
+      rsOnly(
+        'the bank transfer and its MyCashback half > the same rows, with every rate fetched before the transaction opens',
+        async () => {
+          const member = await thbMember('rates-bank', true);
+          coldRates();
+
+          const answer = await service.createBankTransfer(
+            bankDto(true) as never,
+            member.userId,
+            'k6458-rates-bank',
+          );
+
+          expect(answer).toMatchObject({ status: 'success', reused: false });
+          expect(await rowOf(member.userId)).toMatchObject({
+            method: 'bank_transfer',
+            currency: 'THB',
+            amount_total: 60,
+            amount_net: 60,
+            withdraw_fee_final: 0,
+            mycashback_companion_amount: 40,
+          });
+          expect(
+            await withdrawModel
+              .findOne({ parent_withdraw_id: answer.data._id })
+              .lean(),
+          ).toMatchObject({
+            currency: 'THB',
+            amount_total: 40,
+            amount_net: 40,
+            mycashback_id: [member.myCashbackId],
+          });
+          expect(new Set(fetches.map((call) => call.base))).toEqual(
+            new Set(['THB', 'USD']),
+          );
+          expectFetchesOutsideTransactions();
+        },
+      );
+
+      rsOnly(
+        'the on-chain request and its MyCashback half > the same rows, with every rate fetched before the transaction opens',
+        async () => {
+          const member = await thbMember('rates-onchain', true);
+          coldRates();
+
+          const answer = await service.create(
+            {
+              amount_net: 60,
+              amount_total: 60,
+              currency: 'THB',
+              chain: SIGN_CHAIN_ID,
+              conversion_ids: [member.conversionId],
+              method: 'metamask',
+              include_mycashback: true,
+            } as never,
+            member.userId,
+            'k6458-rates-onchain',
+          );
+
+          expect(answer).toMatchObject({ status: 'success', reused: false });
+          expect(await rowOf(member.userId)).toMatchObject({
+            method: 'metamask',
+            amount_total: 60,
+            amount_net: 60,
+            conversion_id: [member.conversionId],
+            chain_record_state: 'recorded',
+            tx_hash_record: '0xonchainhash',
+            mycashback_companion_amount: 40,
+          });
+          expectFetchesOutsideTransactions();
+        },
+      );
+
+      rsOnly(
+        'the MiniPay request > the same row, with every rate fetched before the transaction opens',
+        async () => {
+          const user = await userModel.create({
+            id_firebase: 'int-fb-6458-rates-minipay',
+            email: 'int-fb-6458-rates-minipay@gogocash.co',
+          });
+          const userId = user._id.toString();
+          await seedApprovedUsd(userId, 105);
+          coldRates();
+
+          const answer = await service.createManualWithdrawRequest(
+            {
+              address: `0x${'a'.repeat(40)}`,
+              amount: 20,
+              currency: 'USDT',
+            } as never,
+            userId,
+            'k6458-rates-minipay',
+          );
+
+          expect(answer).toMatchObject({ success: true, reused: false });
+          expect(await rowOf(userId)).toMatchObject({
+            method: 'minipay_manual',
+            currency: 'USDT',
+            amount_total: 20,
+            amount_net: 20,
+          });
+          expect(fetches.map((call) => call.base)).toContain('USD');
+          expectFetchesOutsideTransactions();
+        },
+      );
+
+      rsOnly(
+        'the signature reservation > the same signature, with every rate fetched before the transaction opens',
+        async () => {
+          const member = await signingMember('rates-sign', 'USD');
+          const request = signRequest(member);
+          standInChainRead(() => []);
+          coldRates();
+
+          const signature = await service.getSign(
+            request as never,
+            member.userId,
+          );
+
+          expect(member.amount).toBe('99.75');
+          expect(signature).toBe(await expectedSignature(member, request));
+          expect(fetches.map((call) => call.base)).toContain('USD');
+          expectFetchesOutsideTransactions();
+        },
+      );
+
+      rsOnly(
+        'a slow exchange-rate site > holds no write to the member row',
+        async () => {
+          const member = await thbMember('rates-slow');
+          coldRates();
+          let release = () => {};
+          const released = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          let reached = () => {};
+          const fetchReached = new Promise<void>((resolve) => {
+            reached = resolve;
+          });
+          answerFetch = async (base) => {
+            reached();
+            await released;
+            return okRates(base);
+          };
+
+          const request = service.createBankTransfer(
+            bankDto() as never,
+            member.userId,
+            'k6458-rates-slow',
+          );
+          await fetchReached;
+          // Another writer of the member row while the site is still slow:
+          // a freeze, a merge or another withdrawal would wait here.
+          const write = userModel.collection
+            .updateOne(
+              { _id: new Types.ObjectId(member.userId) },
+              { $set: { probe_6458: new Date() } },
+            )
+            .then(
+              () => 'written',
+              (error: { code?: number }) => `failed ${error.code}`,
+            );
+          const outcome = await Promise.race([
+            write,
+            new Promise<string>((resolve) =>
+              setTimeout(() => resolve('still waiting'), 1500),
+            ),
+          ]);
+          release();
+          const answer = await request;
+          await write;
+
+          expect(outcome).toBe('written');
+          expect(answer).toMatchObject({ status: 'success', reused: false });
+          expectFetchesOutsideTransactions();
+        },
+      );
+
+      rsOnly(
+        'a failed fetch with no recent table > the same 503, with the fetch made before the transaction opens, no lock bump and no row',
+        async () => {
+          const member = await thbMember('rates-down');
+          coldRates();
+          answerFetch = async () => {
+            throw new Error('the exchange-rate site is down');
+          };
+
+          const refused = await refusalOf(
+            service.createBankTransfer(
+              bankDto() as never,
+              member.userId,
+              'k6458-rates-down',
+            ),
+          );
+
+          expect(refused).toMatchObject({
+            status: 503,
+            body: { message: THB_UNAVAILABLE },
+          });
+          expect(await lockSeqOf(member.userId)).toBe(0);
+          expect(await rowsOf(member.userId)).toBe(0);
+          expectFetchesOutsideTransactions();
+        },
+      );
+
+      // Founder decision, 15 Nov 2026 ("Refuse and retry"): a table that ran
+      // out between the warm-up and the lock prices nothing.
+      rsOnly(
+        'rates that run out between the warm-up and the lock > a retryable 503, nothing fetched inside and nothing written',
+        async () => {
+          const member = await thbMember('rates-expired');
+          coldRates();
+          const realNow = Date.now.bind(Date);
+          onTransactionOpen = () => {
+            const clock = jest
+              .spyOn(Date, 'now')
+              .mockImplementation(() => realNow() + ELEVEN_MINUTES);
+            undo.push(() => clock.mockRestore());
+            onTransactionOpen = () => undefined;
+          };
+
+          const refused = await refusalOf(
+            service.createBankTransfer(
+              bankDto() as never,
+              member.userId,
+              'k6458-rates-expired',
+            ),
+          );
+
+          expect(refused).toMatchObject({
+            status: 503,
+            body: { message: THB_UNAVAILABLE },
+          });
+          expect(await lockSeqOf(member.userId)).toBe(0);
+          expect(await rowsOf(member.userId)).toBe(0);
+          expectFetchesOutsideTransactions();
         },
       );
     });

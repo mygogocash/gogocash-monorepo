@@ -19,6 +19,11 @@
 // on may opt into stale-while-revalidate, so they never wait on the site while
 // a table young enough for a fallback exists.
 //
+// #6458 — the withdrawal lock warms its tables before it opens and reads them
+// inside with `cacheOnly`: a table fetched within FX_TTL_MS, else the null
+// sentinel (never a last good table), so no fetch runs while a withdrawal
+// transaction is open and no withdrawal is priced from a stale table.
+//
 // #3097 (founder decision D7): with BOT_FX_ENABLED=1 and BOT_FX_API_KEY set,
 // the Bank of Thailand daily rate (`src/fx/bot-fx-rates.ts`) is asked first for
 // the currencies it publishes. exchangerate-api.com answers whenever BOT cannot,
@@ -111,6 +116,17 @@ type FxReadOptions = {
    * leave it out and keep waiting for a fresh table.
    */
   readonly staleWhileRevalidate?: boolean;
+  /**
+   * #6458 Part 3 (founder decision, 15 Nov 2026: "Refuse and retry"): answer
+   * only from a table fetched from a source and still inside FX_TTL_MS. Never
+   * ask the site, never serve a last good table (in memory, or the stored one
+   * an outage cached) and never refresh in the background. For the reads
+   * inside the withdrawal lock, which warms the tables before it opens: a
+   * table that ran out in between, or an outage, gives the null sentinel, so
+   * the caller refuses with its retryable 503 and no amount is computed from
+   * a stale table. Wins over staleWhileRevalidate.
+   */
+  readonly cacheOnly?: boolean;
 };
 
 function isYoungEnough(fetchedAt: number, now: number): boolean {
@@ -196,10 +212,15 @@ async function lastGoodExchangeRates(
  */
 async function fetchExchangeRates(
   base: string,
-  { staleWhileRevalidate = false }: FxReadOptions = {},
+  { staleWhileRevalidate = false, cacheOnly = false }: FxReadOptions = {},
 ): Promise<Record<string, number> | null> {
   const now = Date.now();
   const cached = fxRatesCache.get(base);
+  if (cacheOnly) {
+    return cached && cached.expiresAt > now && !cached.source.lastGood
+      ? cached.rates
+      : null;
+  }
   if (cached && cached.expiresAt > now) {
     return cached.rates;
   }
