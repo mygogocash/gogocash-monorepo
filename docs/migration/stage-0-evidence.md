@@ -610,7 +610,7 @@ Not verified:
 
 ## S0.6 The Postgres library test (#6341)
 
-Run on 15 Nov 2026 against a throwaway local PostgreSQL 18.7 (`spikes/neon-library-test`, `npm run test:local`). The Neon run on the `preview` pooled and direct endpoints is not done. Fronk recorded the #3663 reset as done on 15 Nov 2026 (not verified by this session); the run now waits for the `preview` connection string, which he hands over through the secret channel.
+Run on 15 Nov 2026 against a throwaway local PostgreSQL 18.7 (`spikes/neon-library-test`, `npm run test:local`), and the same day against the hosted Neon `preview` branch through the pooled and the direct endpoint (PostgreSQL 18.7, Node 26.12.0). The connection string came from the founder through the secret channel and its value was never printed. A read-only check before the run found no table in any schema, and one after found no schema left behind. 27 of 27 pass on each Neon endpoint, and every cell of the result table is the same as in the local run.
 
 Candidates, pinned exactly: `pg` 8.23.1 alone, Kysely 0.29.9 on `pg`, Drizzle 0.45.4 on `pg`. All three pass all nine cases (27 of 27): the isolation level in force, a row lock that makes a second transaction wait, a serializable conflict that fails with 40001 and succeeds on a retry of the whole function, work that fails leaving nothing written and handing back its own error, a 20-digit amount with 6 decimals returned as the same text and summed exactly over 10,000 rows, a timestamp with its milliseconds, no session state changed outside a transaction, the statement styles, and channel binding. With the retry switched off the conflict case fails for all three.
 
@@ -621,11 +621,13 @@ What differs, in full in [RESULTS.md](../../spikes/neon-library-test/RESULTS.md)
 - `pg` alone needs a transaction helper that we write and keep (about 20 lines in the spike).
 - `pg` cannot require channel binding. It uses it when the server offers it; the suite checks the mechanism that was used. This is the same for all three, because the other two sit on the `pg` pool.
 
-All three pass, so no case decides D6 by failing. The suite gives two concrete reasons against Drizzle and only a small one between Kysely and `pg` alone. D6 (which library): the recommendation on the local run is Kysely on `pg`, the Plan's default. The line goes on the #6306 list when the Neon columns are in, and changes first if that run shows a difference.
+All three pass, so no case decides D6 by failing. The suite gives two concrete reasons against Drizzle and only a small one between Kysely and `pg` alone. D6 (which library): the recommendation on the local and Neon runs is Kysely on `pg`, the Plan's default. The Neon run showed no difference, so the recommendation is unchanged. D6 is the founder's choice and this page does not make it.
 
 Not verified:
 
-- Anything on Neon: the pooled endpoint (PgBouncer in transaction mode), the direct endpoint, and whether Neon offers the channel binding mechanism to `pg`.
+- That the endpoint is the `preview` branch: it rests on the connection string supplied. The suite cannot check a branch name, and its host check was filled from the string, not typed by a person. The direct host was derived from the pooled one by the provider's naming rule.
+- On Neon: one run per endpoint, none under load, none after a compute restart (#6342), no retry-off run, and named prepared statements through `pg` only. SQL-level `PREPARE` worked through the pooled endpoint and channel binding (SCRAM-SHA-256-PLUS) was in force on both; see RESULTS.md.
+- A case that kills a connection inside a transaction, which would settle how each library handles a failed `ROLLBACK`.
 - Speed. That is #6340.
 - Drizzle's typed columns and prepared queries. The suite uses raw SQL through every library, so it compares the transaction and error behaviour, not the query builders.
 
