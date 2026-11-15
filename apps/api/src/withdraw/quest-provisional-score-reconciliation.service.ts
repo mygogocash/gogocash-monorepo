@@ -3,7 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import { type ClientSession, Model, Types } from 'mongoose';
+import { isSchedulerLockEnabled } from 'src/common/legacy-cron-gate';
+import {
+  type WriteFence,
+  WriteFenceLostError,
+  runWithWriteFence,
+} from 'src/common/scheduler-lock/scheduler-fence';
 import {
   provisionalScoreConsumerEnabled,
   provisionalScoreMode,
@@ -30,6 +36,8 @@ const RECONCILIATION_CYCLE_INTERVAL_MS = 15 * 60_000;
 const FALLBACK_BACKOFF_MS = 30_000;
 const MAX_BACKOFF_MS = 15 * 60_000;
 const MAX_RETRY_AFTER_MS = 24 * 60 * 60_000;
+/** Server-side time limit on each lease fence check, as the scheduler lock's. */
+const LEASE_FENCE_CALL_MS = 5_000;
 
 type ReconciliationLease = {
   owner_token: string;
@@ -91,6 +99,10 @@ export class QuestProvisionalScoreReconciliationService {
     const ownerToken = randomUUID();
     const lease = await this.acquireLease(ownerToken, startedAt);
     if (!lease) return 0;
+    // #6358 Part 2 A4: built once, here, from the lease this run just took.
+    const fence = isSchedulerLockEnabled()
+      ? this.leaseFence(ownerToken, clock)
+      : null;
 
     const windowStart = new Date(CURRENT_QUEST_SCORE_SCOPE.window_start_at);
     const windowEnd = new Date(
@@ -151,13 +163,24 @@ export class QuestProvisionalScoreReconciliationService {
       }
 
       try {
-        const result = await this.jobService.syncConversionByConversionId(
-          String(conversion.conversion_id),
+        const result = await runWithWriteFence(fence, () =>
+          this.jobService.syncConversionByConversionId(
+            String(conversion.conversion_id),
+          ),
         );
         if (result.fetched !== 1) {
           throw new Error('authoritative_sync_result_not_unique');
         }
       } catch (error) {
+        if (error instanceof WriteFenceLostError) {
+          // Another runner took the lease and owns the cycle now. The
+          // refused write committed nothing; the lease is not ours to
+          // back off or checkpoint.
+          this.logger.warn(
+            'scheduler_fence_refused job=quest_provisional_score_reconciliation',
+          );
+          return processed;
+        }
         await this.persistFailure(ownerToken, lease, error, callAt, graceEnd);
         return processed;
       }
@@ -362,6 +385,63 @@ export class QuestProvisionalScoreReconciliationService {
       },
     );
     return result.matchedCount === 1;
+  }
+
+  /**
+   * #6358 Part 2 A4: the write fence of this run's own lease. This job does
+   * not run under the scheduler lock (it does not check CRON_ENABLED), so
+   * the conversion ingest checks the lease instead, through the same
+   * `WriteFence` (A3, `currentWriteFence()`), and only when
+   * SCHEDULER_LOCK_ENABLED is exactly `1`:
+   * - `assertInSession`, the first write of each transaction the ingest
+   *   opens: a compare-and-set on `{lease_key, owner_token}` that renews
+   *   `expires_at` from the run's clock and raises `fenced_writes`, so it
+   *   always changes the lease and a runner that takes the lease meanwhile
+   *   conflicts with it (money-write skill, section 1, "A read is not a
+   *   lock"). A miss throws `WriteFenceLostError` and the transaction
+   *   aborts.
+   * - `assertHeld`, one read of the same lease, before each write the legacy
+   *   lifecycle makes outside a transaction.
+   * Every take mints a new owner token (`reconcileOnce`), so the token alone
+   * says whether another runner took the lease since this run did. A lease
+   * that ran out but that nobody took is still this run's: the check passes
+   * and renews it.
+   */
+  private leaseFence(ownerToken: string, clock: () => Date): WriteFence {
+    const filter = Object.freeze({
+      lease_key: RECONCILIATION_LEASE_KEY,
+      owner_token: ownerToken,
+    });
+    return Object.freeze({
+      assertInSession: async (session: ClientSession): Promise<void> => {
+        if (!session.inTransaction()) {
+          throw new Error('A write fence check needs an open transaction.');
+        }
+        const fenced = await this.leaseModel
+          .updateOne(
+            { ...filter },
+            {
+              $set: {
+                expires_at: new Date(
+                  clock().getTime() + RECONCILIATION_LEASE_MS,
+                ),
+              },
+              $inc: { fenced_writes: 1 },
+            },
+            { session },
+          )
+          .maxTimeMS(LEASE_FENCE_CALL_MS)
+          .exec();
+        if (fenced.matchedCount !== 1) throw new WriteFenceLostError();
+      },
+      assertHeld: async (): Promise<void> => {
+        const found = await this.leaseModel
+          .exists({ ...filter })
+          .maxTimeMS(LEASE_FENCE_CALL_MS)
+          .exec();
+        if (found === null) throw new WriteFenceLostError();
+      },
+    });
   }
 
   private async renewLease(ownerToken: string, now: Date): Promise<boolean> {

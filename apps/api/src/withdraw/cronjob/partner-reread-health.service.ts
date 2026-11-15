@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -7,6 +9,9 @@ import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
   advancePartnerRereadHealth,
   emptyPartnerRereadHealthState,
+  type FailedOrderStreak,
+  foldFailedOrders,
+  PARTNER_REREAD_ORDER_ALERT_AFTER,
   type PartnerRereadHealthAlert,
   type PartnerRereadHealthState,
   type PartnerRereadPartner,
@@ -27,6 +32,30 @@ const PARTNER_NAMES: Record<PartnerRereadPartner, string> = {
 
 /** Failed months named in the email before the rest are only counted. */
 const MONTHS_NAMED = 6;
+
+/** Orders named in the stuck-orders email before the rest are only counted. */
+const ORDERS_NAMED = 20;
+
+/** The stored list of orders whose write keeps failing, as written. */
+type StoredFailedOrder = {
+  conversion_id: string;
+  runs: number;
+  last_failed_at: Date;
+};
+
+/** The stored list, read leniently: a malformed entry is dropped. */
+function readFailedOrders(value: unknown): FailedOrderStreak[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: Partial<StoredFailedOrder> | null) => {
+    const conversionId =
+      typeof entry?.conversion_id === 'string' ? entry.conversion_id : '';
+    const runs = Number(entry?.runs);
+    const lastFailedAt = asDate(entry?.last_failed_at);
+    return conversionId && Number.isInteger(runs) && runs > 0 && lastFailedAt
+      ? [{ conversionId, runs, lastFailedAt }]
+      : [];
+  });
+}
 
 function namedMonths(months: readonly string[]): string {
   const named = months.slice(0, MONTHS_NAMED).join(', ');
@@ -67,11 +96,35 @@ export class PartnerRereadHealthService {
     now: Date = new Date(),
   ): Promise<{ alert: PartnerRereadHealthAlert | null }> {
     let alert: PartnerRereadHealthAlert | null;
+    let stuckOrders: { ids: string[]; runs: number } | null = null;
     try {
       const previous = await this.load(partner);
-      const next = advancePartnerRereadHealth(previous, outcome, now);
-      await this.save(partner, next.state);
+      const next = advancePartnerRereadHealth(previous.state, outcome, now);
+      // #6358 Part 2 A4 (A3 review M1): a skipped run read nothing, so the
+      // orders that keep failing stay as they were.
+      const orders =
+        outcome.kind === 'skipped'
+          ? { streaks: previous.failedOrders, alertFor: [] }
+          : foldFailedOrders(
+              previous.failedOrders,
+              outcome.failedOrders ?? [],
+              now,
+            );
+      await this.save(
+        partner,
+        next.state,
+        previous.failedOrders.length > 0 || orders.streaks.length > 0
+          ? orders.streaks
+          : null,
+      );
       alert = next.alert;
+      // Each of these failed on exactly the threshold's number of runs.
+      if (orders.alertFor.length > 0) {
+        stuckOrders = {
+          ids: orders.alertFor,
+          runs: PARTNER_REREAD_ORDER_ALERT_AFTER,
+        };
+      }
     } catch (err) {
       this.logger.warn(
         `partner_reread_health_record_failed partner=${partner}: ${
@@ -88,31 +141,49 @@ export class PartnerRereadHealthService {
         // reaching the re-read.
       }
     }
+    if (stuckOrders) {
+      try {
+        await this.dispatchStuckOrders(partner, stuckOrders, now);
+      } catch {
+        // As above.
+      }
+    }
     return { alert };
   }
 
-  private async load(
-    partner: PartnerRereadPartner,
-  ): Promise<PartnerRereadHealthState> {
-    if (!this.healthModel) return emptyPartnerRereadHealthState();
+  private async load(partner: PartnerRereadPartner): Promise<{
+    state: PartnerRereadHealthState;
+    failedOrders: FailedOrderStreak[];
+  }> {
+    const empty = { state: emptyPartnerRereadHealthState(), failedOrders: [] };
+    if (!this.healthModel) return empty;
     const row = await this.healthModel.findById(partner).lean().exec();
-    if (!row) return emptyPartnerRereadHealthState();
+    if (!row) return empty;
     const failures = Number(row.consecutive_failures ?? 0);
     const zeroRuns = Number(row.consecutive_zero_row_runs ?? 0);
     const dropped = Number(row.dropped_no_currency ?? 0);
     return {
-      consecutiveFailures: Number.isFinite(failures) ? failures : 0,
-      consecutiveZeroRowRuns: Number.isFinite(zeroRuns) ? zeroRuns : 0,
-      firstZeroRowAt: asDate(row.first_zero_row_at),
-      lastOutcome: row.last_outcome ?? null,
-      lastReason: typeof row.last_reason === 'string' ? row.last_reason : null,
-      droppedNoCurrency: Number.isFinite(dropped) ? dropped : 0,
+      state: {
+        consecutiveFailures: Number.isFinite(failures) ? failures : 0,
+        consecutiveZeroRowRuns: Number.isFinite(zeroRuns) ? zeroRuns : 0,
+        firstZeroRowAt: asDate(row.first_zero_row_at),
+        lastOutcome: row.last_outcome ?? null,
+        lastReason:
+          typeof row.last_reason === 'string' ? row.last_reason : null,
+        droppedNoCurrency: Number.isFinite(dropped) ? dropped : 0,
+      },
+      failedOrders: readFailedOrders(row.failed_orders),
     };
   }
 
+  /**
+   * `failedOrders` null leaves the stored list alone: no order failed and
+   * none was stored, so a partner that never had one never gets the field.
+   */
   private async save(
     partner: PartnerRereadPartner,
     state: PartnerRereadHealthState,
+    failedOrders: readonly FailedOrderStreak[] | null,
   ): Promise<void> {
     if (!this.healthModel) return;
     await this.healthModel.updateOne(
@@ -125,10 +196,55 @@ export class PartnerRereadHealthService {
           last_outcome: state.lastOutcome,
           last_reason: state.lastReason,
           dropped_no_currency: state.droppedNoCurrency,
+          ...(failedOrders
+            ? {
+                failed_orders: failedOrders.map(
+                  (streak): StoredFailedOrder => ({
+                    conversion_id: streak.conversionId,
+                    runs: streak.runs,
+                    last_failed_at: streak.lastFailedAt,
+                  }),
+                ),
+              }
+            : {}),
         },
       },
       { upsert: true },
     );
+  }
+
+  /**
+   * #6358 Part 2 A4 (A3 review M1): the orders this run brought to the
+   * failed-runs threshold, emailed once, by partner id only. One warn line
+   * names the same ids and the count, for the log.
+   */
+  private async dispatchStuckOrders(
+    partner: PartnerRereadPartner,
+    stuck: { ids: string[]; runs: number },
+    now: Date,
+  ): Promise<void> {
+    const named = stuck.ids.slice(0, ORDERS_NAMED);
+    this.logger.warn(
+      `partner_reread_orders_stuck partner=${partner} conversion_ids=${named.join(',')} runs=${stuck.runs}`,
+    );
+    if (!this.opsAlerts) return;
+    const ids = createHash('sha256')
+      .update([...stuck.ids].sort().join(','))
+      .digest('hex')
+      .slice(0, 16);
+    await this.opsAlerts.dispatch({
+      event: 'ops.conversion.partner_reread_unhealthy',
+      occurrenceId: `partner-reread-stuck-orders:${partner}:${bangkokDayKey(now)}:${ids}`,
+      vars: {
+        partner: PARTNER_NAMES[partner],
+        stuckOrders: named.join(', '),
+        stuckRuns: String(stuck.runs),
+        ...(stuck.ids.length > named.length
+          ? { stuckOverflow: String(stuck.ids.length - named.length) }
+          : {}),
+        occurredAt: now.toISOString(),
+      },
+    });
   }
 
   /** At most one email per partner per Bangkok day for each kind of alert. */

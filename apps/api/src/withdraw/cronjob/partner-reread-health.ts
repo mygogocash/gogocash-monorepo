@@ -27,12 +27,18 @@ export type PartnerRereadPartner =
  * Actions a run dropped for a missing currency; a run without one counts 0.
  */
 export type PartnerRereadRunOutcome =
-  | { kind: 'ok'; ingested: number; droppedNoCurrency?: number }
+  | {
+      kind: 'ok';
+      ingested: number;
+      droppedNoCurrency?: number;
+      failedOrders?: readonly string[];
+    }
   | {
       kind: 'failed';
       failedMonths: readonly string[];
       reason?: string;
       droppedNoCurrency?: number;
+      failedOrders?: readonly string[];
     }
   | { kind: 'skipped'; reason: string };
 
@@ -158,4 +164,59 @@ export function advancePartnerRereadHealth(
         ? { type: 'zero_rows', consecutiveZeroRowRuns, zeroRowForMs }
         : null,
   };
+}
+
+/**
+ * #6358 Part 2 A4 (A3 review M1): one order whose write keeps failing.
+ *
+ * The 12-hour pull passes its rows on one by one, so an order whose write
+ * fails (a notice held because its cashback lock could not be written, or
+ * any other persistent error) no longer stops the rows after it. Each run
+ * names the orders that failed (`failedOrders`, partner ids only); an order
+ * that fails on `PARTNER_REREAD_ORDER_ALERT_AFTER` runs is emailed to ops
+ * once, on the run that reaches it. An order not seen failing for
+ * `PARTNER_REREAD_ORDER_FORGET_AFTER_MS` (longer than two 12-hour pulls) is
+ * forgotten, so a later failure starts again at 1. At most
+ * `PARTNER_REREAD_ORDERS_KEPT` orders are kept, the latest first.
+ */
+export const PARTNER_REREAD_ORDER_ALERT_AFTER = 2;
+export const PARTNER_REREAD_ORDER_FORGET_AFTER_MS = 36 * 60 * 60 * 1000;
+const PARTNER_REREAD_ORDERS_KEPT = 50;
+
+export type FailedOrderStreak = Readonly<{
+  /** The partner's id for the order, never a member. */
+  conversionId: string;
+  /** Runs it failed in, the last within the forget window. */
+  runs: number;
+  lastFailedAt: Date;
+}>;
+
+/**
+ * Folds one run's failed orders into the stored ones. `alertFor` lists the
+ * orders this run brought to the threshold, each once.
+ */
+export function foldFailedOrders(
+  previous: readonly FailedOrderStreak[],
+  failedNow: readonly string[],
+  now: Date,
+): { streaks: FailedOrderStreak[]; alertFor: string[] } {
+  const known = new Map<string, FailedOrderStreak>();
+  for (const streak of previous) {
+    if (
+      now.getTime() - streak.lastFailedAt.getTime() <
+      PARTNER_REREAD_ORDER_FORGET_AFTER_MS
+    ) {
+      known.set(streak.conversionId, streak);
+    }
+  }
+  const alertFor: string[] = [];
+  for (const conversionId of new Set(failedNow)) {
+    const runs = (known.get(conversionId)?.runs ?? 0) + 1;
+    known.set(conversionId, { conversionId, runs, lastFailedAt: now });
+    if (runs === PARTNER_REREAD_ORDER_ALERT_AFTER) alertFor.push(conversionId);
+  }
+  const streaks = [...known.values()]
+    .sort((a, b) => b.lastFailedAt.getTime() - a.lastFailedAt.getTime())
+    .slice(0, PARTNER_REREAD_ORDERS_KEPT);
+  return { streaks, alertFor };
 }
