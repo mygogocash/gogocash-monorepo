@@ -201,11 +201,11 @@ describeLocalMongo(
       const realFindOne = conversionModel.findOne.bind(conversionModel) as (
         ...args: unknown[]
       ) => PromiseLike<unknown>;
-      const held = { reads: 0 };
+      const held = { reads: 0, restore: () => undefined as void };
       let inside = false;
-      jest.spyOn(conversionModel, 'findOne').mockImplementation(((
-        ...args: unknown[]
-      ) => {
+      const spy = jest.spyOn(conversionModel, 'findOne');
+      held.restore = () => spy.mockRestore();
+      spy.mockImplementation(((...args: unknown[]) => {
         const query = realFindOne(...args);
         if (inside || args.length !== 1 || held.reads >= times) return query;
         held.reads += 1;
@@ -303,24 +303,27 @@ describeLocalMongo(
       setSwitch(savedSwitch);
     });
 
+    /**
+     * A late "pending" reads the row while it is still pending; another
+     * writer approves it with a new payout; then the late writer writes.
+     */
+    const latePendingRace = async (lifecycle = buildLifecycle(false)) => {
+      const id = newOrder();
+      await expect(
+        lifecycle.ingest(notice(id, 'pending', 40), POSTBACK),
+      ).resolves.toEqual({ outcome: 'legacy_applied' });
+      let other: Outcome | undefined;
+      const held = afterReads(1, async () => {
+        other = await lifecycle.ingest(notice(id, 'approved', 55), PULL);
+      });
+      const late = await lifecycle.ingest(notice(id, 'pending', 40), POSTBACK);
+      held.restore();
+      expect(other).toEqual({ outcome: 'legacy_applied' });
+      return { id, late, row: await stored(id) };
+    };
+
     describe('a late "pending" that read the row before another writer approved it with a new payout', () => {
-      const race = async () => {
-        const lifecycle = buildLifecycle(false);
-        const id = newOrder();
-        await expect(
-          lifecycle.ingest(notice(id, 'pending', 40), POSTBACK),
-        ).resolves.toEqual({ outcome: 'legacy_applied' });
-        let other: Outcome | undefined;
-        afterReads(1, async () => {
-          other = await lifecycle.ingest(notice(id, 'approved', 55), PULL);
-        });
-        const late = await lifecycle.ingest(
-          notice(id, 'pending', 40),
-          POSTBACK,
-        );
-        expect(other).toEqual({ outcome: 'legacy_applied' });
-        return { id, late, row: await stored(id) };
-      };
+      const race = () => latePendingRace();
 
       it("switch on: the row keeps the other writer's status and payout, and the late writer, judged again on the fresh row, is refused as a backwards move", async () => {
         setSwitch('1');
@@ -349,6 +352,113 @@ describeLocalMongo(
             conversion_status: 'pending',
             payout: 40,
           });
+        },
+      );
+    });
+
+    describe('the switch is read on every ingest, never remembered', () => {
+      it('one service, switch unset and then on: the first race is last write wins, the second is guarded', async () => {
+        const lifecycle = buildLifecycle(false);
+        setSwitch(undefined);
+        const first = await latePendingRace(lifecycle);
+        expect(first.late).toEqual({ outcome: 'duplicate' });
+        expect(first.row).toMatchObject({ conversion_status: 'pending' });
+        setSwitch('1');
+        const second = await latePendingRace(lifecycle);
+        expect(second.late).toMatchObject({ outcome: 'ignored_regression' });
+        expect(second.row).toMatchObject({
+          conversion_status: 'approved',
+          payout: 55,
+        });
+      });
+
+      it('one service, switch on and then unset: the first race is guarded, the second is last write wins', async () => {
+        const lifecycle = buildLifecycle(false);
+        setSwitch('1');
+        const first = await latePendingRace(lifecycle);
+        expect(first.late).toMatchObject({ outcome: 'ignored_regression' });
+        setSwitch(undefined);
+        const second = await latePendingRace(lifecycle);
+        expect(second.late).toEqual({ outcome: 'duplicate' });
+        expect(second.row).toMatchObject({
+          conversion_status: 'pending',
+          payout: 40,
+        });
+      });
+    });
+
+    describe('the read state is the status as stored, not as the ingest normalises it', () => {
+      it.each([
+        ['"paid" (a legacy stored word for approved)', 'paid', 'approved'],
+        ['" Pending" (another spelling)', ' Pending', 'pending'],
+      ])(
+        'switch on, a row stored as %s and no other writer: the write lands on the first try',
+        async (_label, storedStatus, incomingStatus) => {
+          setSwitch('1');
+          const lifecycle = buildLifecycle(false);
+          const id = newOrder();
+          await lifecycle.ingest(notice(id, incomingStatus, 40), POSTBACK);
+          await connection
+            .collection('conversions')
+            .updateOne(
+              { conversion_id: id },
+              { $set: { conversion_status: storedStatus } },
+            );
+          const write = jest.spyOn(conversionModel, 'findOneAndUpdate');
+          await expect(
+            lifecycle.ingest(notice(id, incomingStatus, 41), PULL),
+          ).resolves.toEqual({ outcome: 'duplicate' });
+          // One try: one write, which matched.
+          expect(write).toHaveBeenCalledTimes(1);
+          expect(await stored(id)).toMatchObject({
+            conversion_status: incomingStatus,
+            payout: 41,
+          });
+          expect(racedLogs(warn)).toEqual([]);
+        },
+      );
+    });
+
+    describe('a lost first insert whose winner cannot be read', () => {
+      it.each([
+        ['on', '1'],
+        ['unset', undefined],
+      ])(
+        'switch %s: quarantined as an attribution conflict, as today, before any re-run',
+        async (_label, value) => {
+          setSwitch(value);
+          const lifecycle = buildLifecycle(false);
+          const id = newOrder();
+          // Every insert of this order loses on a unique key, and no row of
+          // it can be read (the duplicate is on another key).
+          const realWrite = conversionModel.findOneAndUpdate.bind(
+            conversionModel,
+          ) as (...args: unknown[]) => PromiseLike<unknown>;
+          let lost = 0;
+          jest.spyOn(conversionModel, 'findOneAndUpdate').mockImplementation(((
+            ...args: unknown[]
+          ) => {
+            const options = args[2] as { upsert?: boolean } | undefined;
+            if (options?.upsert === true) {
+              lost += 1;
+              return Promise.reject(duplicateKeyError());
+            }
+            return realWrite(...args);
+          }) as never);
+          await expect(
+            lifecycle.ingest(notice(id, 'approved', 55), PULL),
+          ).resolves.toMatchObject({ outcome: 'quarantined' });
+          expect(lost).toBe(1);
+          expect(await rows(id)).toBe(0);
+          expect(
+            await connection
+              .collection('quest_conversion_quarantine')
+              .countDocuments({
+                provider_conversion_id: String(id),
+                reason: 'immutable_attribution_conflict',
+              }),
+          ).toBe(1);
+          expect(racedLogs(warn)).toEqual([]);
         },
       );
     });

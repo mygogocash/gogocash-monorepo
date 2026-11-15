@@ -389,9 +389,12 @@ const LEGACY_UPDATE_RACED = Symbol('legacy_update_raced');
  * row, as the read saw it. `updatedAt` moves on every write through the
  * model; status and payout are compared as well, because some bookkeeping
  * writers pass `timestamps: false`. A value the read did not see matches a
- * missing or null field. The values come from the hydrated read, so a row
- * whose payout is stored as text (outside the model) never matches: it
- * answers `stale` and writes nothing.
+ * missing or null field. The values come from the hydrated read, as the
+ * model casts them, so a row whose payout is stored as text, NaN or
+ * Decimal128, or whose `updatedAt` is not a date (written outside the
+ * model), never matches: it answers `stale` and writes nothing. The
+ * kill-switch row lists the production count and the follow-up needed
+ * before the switch is turned on.
  */
 function legacyReadState(
   existing: Record<string, unknown>,
