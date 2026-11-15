@@ -3,25 +3,31 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+  countMutantsWithStryker,
   EXIT_OVER_BUDGET,
   formatSummary,
   incrementalFileFor,
   IN_SCOPE_DIRS,
   MAX_IMPORTING_SPECS,
   MAX_LISTED_MUTANTS,
+  MUTANTS_PER_RUNNER_MINUTE,
+  mutantCapacity,
   SPEC_FILES_ENV,
   isInScope,
   parseArgs,
+  parseChangedLines,
   planRun,
   runMutationChanged,
+  runnersFor,
   specsOwnedBy,
+  splitFileRanges,
   strykerInItsOwnGroup,
   summarizeReport,
 } from './mutation-changed.mjs';
@@ -136,6 +142,10 @@ function baseRun(overrides = {}) {
     removeTempDir: () => {
       removed.count += 1;
     },
+    // No count: the fit check has tests of its own, and the budget tests use
+    // budgets of seconds that nothing would fit.
+    countMutants: () => null,
+    cpuCount: 8,
     ...overrides,
   };
   return { spawn, clock, out, options, removed };
@@ -972,4 +982,470 @@ test('CLI: --summary appends the report to the given file', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// --- #6454 Part 2 review: a summary it cannot write is a failed run (F4) ---
+
+test('CLI: a summary that cannot be written exits 2 and says so', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'mutation-summary-'));
+  try {
+    // A directory cannot be appended to.
+    const run = spawnSync(process.execPath, [SCRIPT, '--files', 'README.md', '--summary', dir], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 2, run.stdout);
+    assert.match(run.stderr, /could not write the summary to /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- #6454 Part 2 review: mutate only the changed lines (F1a) ---
+
+const DIFF = [
+  'diff --git a/apps/api/src/audit/script-inventory.ts b/apps/api/src/audit/script-inventory.ts',
+  'index 1111111..2222222 100644',
+  '--- a/apps/api/src/audit/script-inventory.ts',
+  '+++ b/apps/api/src/audit/script-inventory.ts',
+  '@@ -10,0 +11,3 @@ export function scan() {',
+  '+  const a = 1;',
+  '+  const b = 2;',
+  // An added line that reads "++ /dev/null": content, not a deleted-file header.
+  '+++ /dev/null',
+  '@@ -20 +23 @@ export function scan() {',
+  '-  return a;',
+  '+  return b;',
+  '@@ -24,0 +25,2 @@ export function scan() {',
+  '+  x();',
+  '+  y();',
+  '@@ -25,0 +27 @@ export function scan() {',
+  '+  z();',
+  '@@ -40,2 +42,0 @@ export function scan() {',
+  '-  gone();',
+  '-  gone();',
+  'diff --git a/apps/api/src/audit/transaction-inventory.ts b/apps/api/src/audit/transaction-inventory.ts',
+  'index 3333333..4444444 100644',
+  '--- a/apps/api/src/audit/transaction-inventory.ts',
+  '+++ b/apps/api/src/audit/transaction-inventory.ts',
+  '@@ -5,3 +4,0 @@ export const A = 1;',
+  '-const x = 1;',
+  '-const y = 2;',
+  '-const z = 3;',
+  'diff --git a/apps/api/src/point/old-name.ts b/apps/api/src/point/new-name.ts',
+  'similarity index 100%',
+  'rename from apps/api/src/point/old-name.ts',
+  'rename to apps/api/src/point/new-name.ts',
+  'diff --git a/apps/api/src/point/moved.ts b/apps/api/src/point/moved-and-changed.ts',
+  'similarity index 90%',
+  'rename from apps/api/src/point/moved.ts',
+  'rename to apps/api/src/point/moved-and-changed.ts',
+  'index 5555555..6666666 100644',
+  '--- a/apps/api/src/point/moved.ts',
+  '+++ b/apps/api/src/point/moved-and-changed.ts',
+  '@@ -7 +7 @@ export class Moved {',
+  '-  a();',
+  '+  b();',
+  'diff --git a/apps/api/src/point/brand-new.ts b/apps/api/src/point/brand-new.ts',
+  'new file mode 100644',
+  'index 0000000..7777777',
+  '--- /dev/null',
+  '+++ b/apps/api/src/point/brand-new.ts',
+  '@@ -0,0 +1,4 @@',
+  '+export const one = 1;',
+  '+export const two = 2;',
+  '+export const three = 3;',
+  '+export const four = 4;',
+  'diff --git a/apps/api/src/point/deleted.ts b/apps/api/src/point/deleted.ts',
+  'deleted file mode 100644',
+  'index 8888888..0000000',
+  '--- a/apps/api/src/point/deleted.ts',
+  '+++ /dev/null',
+  '@@ -1,2 +0,0 @@',
+  '-export const gone = 1;',
+  '-export const gone2 = 2;',
+  '',
+].join('\n');
+
+test('changed lines: added lines become ranges; deletions, renames and new files are handled', () => {
+  const lines = parseChangedLines(DIFF);
+  // Added lines only, merged when they touch; a line inside a hunk that
+  // looks like a header is content.
+  assert.deepEqual(lines.get('apps/api/src/audit/script-inventory.ts'), [
+    [11, 13],
+    [23, 23],
+    [25, 27],
+  ]);
+  assert.deepEqual(lines.get('apps/api/src/audit/transaction-inventory.ts'), [], 'pure deletion: no line');
+  assert.deepEqual(lines.get('apps/api/src/point/new-name.ts'), [], 'a rename with no change: no line');
+  assert.equal(lines.has('apps/api/src/point/old-name.ts'), false, 'the old name of a rename is gone');
+  assert.deepEqual(lines.get('apps/api/src/point/moved-and-changed.ts'), [[7, 7]], 'renamed and changed: the new name');
+  assert.deepEqual(lines.get('apps/api/src/point/brand-new.ts'), [[1, 4]]);
+  assert.equal(lines.has('apps/api/src/point/deleted.ts'), false, 'a deleted file has nothing to mutate');
+  assert.equal(lines.size, 5);
+});
+
+test('changed lines: a changed source is mutated on those lines only', () => {
+  const plan = planRun([`${AUDIT}/script-inventory.ts`], {
+    ...fakeListDir(TREE),
+    changedLines: new Map([[`${AUDIT}/script-inventory.ts`, [[11, 13], [23, 23]]]]),
+  });
+  assert.deepEqual(plan.mutate, [
+    'src/audit/script-inventory.ts:11-13',
+    'src/audit/script-inventory.ts:23-23',
+  ]);
+  assert.deepEqual(plan.targets.map((target) => [target.file, target.ranges]), [
+    ['src/audit/script-inventory.ts', [[11, 13], [23, 23]]],
+  ]);
+  assert.deepEqual(plan.specs, ['src/audit/script-inventory.spec.ts']);
+});
+
+test('changed lines: a source with only deleted lines, or only renamed, is named and not mutated', async () => {
+  const { spawn, out, options } = baseRun({
+    changedFiles: [`${AUDIT}/script-inventory.ts`],
+    changedLines: new Map([[`${AUDIT}/script-inventory.ts`, []]]),
+  });
+  const result = await runMutationChanged(options);
+  assert.equal(spawn.calls.length, 0, 'nothing to mutate, so Stryker does not start');
+  assert.deepEqual([result.code, result.status], [0, 'no-changed-lines']);
+  assert.ok(
+    out.lines.some((line) => /script-inventory\.ts has no added or changed line/.test(line)),
+    out.lines.join('\n'),
+  );
+});
+
+test('changed lines: a source brought in only by its changed spec is mutated whole', () => {
+  const plan = planRun([`${AUDIT}/script-inventory.spec.ts`], {
+    ...fakeListDir(TREE),
+    changedLines: new Map([[`${AUDIT}/script-inventory.spec.ts`, [[3, 9]]]]),
+  });
+  assert.deepEqual(plan.mutate, ['src/audit/script-inventory.ts']);
+  assert.deepEqual(plan.targets[0].ranges, null);
+});
+
+test('changed lines: Stryker gets one --mutate entry per range, and the incremental file keys on them', async () => {
+  const { spawn, options } = baseRun({
+    changedFiles: [`${AUDIT}/script-inventory.ts`],
+    changedLines: new Map([[`${AUDIT}/script-inventory.ts`, [[11, 13], [23, 23]]]]),
+  });
+  const pending = runMutationChanged(options);
+  await new Promise(setImmediate);
+  const { args } = spawn.calls[0];
+  const mutate = args[args.indexOf('--mutate') + 1];
+  assert.equal(mutate, 'src/audit/script-inventory.ts:11-13,src/audit/script-inventory.ts:23-23');
+  assert.equal(
+    args[args.indexOf('--incrementalFile') + 1],
+    incrementalFileFor(['src/audit/script-inventory.ts:11-13', 'src/audit/script-inventory.ts:23-23']),
+  );
+  // Other lines keep other results: Stryker carries a report's mutants outside
+  // the current range into the score, so a range set never shares a file.
+  assert.notEqual(
+    incrementalFileFor(['src/audit/script-inventory.ts:11-13']),
+    incrementalFileFor(['src/audit/script-inventory.ts:11-14']),
+  );
+  spawn.children[0].emit('exit', 0, null);
+  const result = await pending;
+  assert.match(
+    formatSummary({ result, report: { files: {} }, budgetMinutes: 30, concurrency: '100%' }),
+    /^1 file mutated, changed lines only, in 0 s \(budget 30 min, concurrency 100%\)\.$/m,
+  );
+});
+
+test('--files takes a line range, and refuses a malformed one', () => {
+  assert.deepEqual(parseArgs(['--files', `${AUDIT}/a.ts:10-20,${AUDIT}/b.ts`]).files, [
+    `${AUDIT}/a.ts:10-20`,
+    `${AUDIT}/b.ts`,
+  ]);
+  for (const bad of [`${AUDIT}/a.ts:20-10`, `${AUDIT}/a.ts:0-3`, `${AUDIT}/a.ts:x`, `${AUDIT}/a.ts:3`]) {
+    assert.throws(() => parseArgs(['--files', bad]), /mutation-changed/, bad);
+  }
+  const { files, changedLines } = splitFileRanges([
+    `${AUDIT}/a.ts:10-20`,
+    `${AUDIT}/a.ts:30-31`,
+    `${AUDIT}/b.ts`,
+  ]);
+  assert.deepEqual(files, [`${AUDIT}/a.ts`, `${AUDIT}/b.ts`]);
+  assert.deepEqual(changedLines.get(`${AUDIT}/a.ts`), [[10, 20], [30, 31]]);
+  assert.equal(changedLines.has(`${AUDIT}/b.ts`), false, 'no range: the whole file');
+});
+
+// --- #6454 Part 2 review: skip what cannot fit the budget (F1b) ---
+
+test('fit check: the capacity is the measured rate times the runners times the usable budget', () => {
+  // Measured on depot-ubuntu-24.04-8: audit/script-inventory.ts, 786 mutants
+  // in 20 min 7 s at 8 runners, the slowest rate seen (4.9 per runner-minute).
+  assert.equal(MUTANTS_PER_RUNNER_MINUTE, 5);
+  assert.equal(runnersFor('100%', 8), 8);
+  assert.equal(runnersFor('50%', 8), 4);
+  assert.equal(runnersFor('50%', 1), 1, 'never fewer than one runner');
+  assert.equal(runnersFor('6', 8), 6);
+  // 30 min x 0.8 usable x 8 runners x 5 per runner-minute.
+  assert.equal(mutantCapacity({ budgetMinutes: 30, runners: 8 }), 960);
+});
+
+test('fit check: a file that cannot fit is named with its count; the rest still run', async () => {
+  const counts = new Map([
+    ['src/audit/script-inventory.ts', 5_000],
+    ['src/audit/transaction-inventory.ts', 40],
+  ]);
+  const seen = [];
+  const { spawn, out, options } = baseRun({
+    changedFiles: [`${AUDIT}/script-inventory.ts`, `${AUDIT}/transaction-inventory.ts`],
+    budgetMs: 30 * 60_000,
+    concurrency: '100%',
+    countMutants: async (targets) => {
+      seen.push(...targets.map((target) => target.file));
+      return counts;
+    },
+  });
+  const pending = runMutationChanged(options);
+  await new Promise(setImmediate);
+  assert.deepEqual(seen.sort(), ['src/audit/script-inventory.ts', 'src/audit/transaction-inventory.ts']);
+  const { args, env } = spawn.calls[0];
+  assert.equal(args[args.indexOf('--mutate') + 1], 'src/audit/transaction-inventory.ts');
+  assert.deepEqual(JSON.parse(env[SPEC_FILES_ENV]), ['src/audit/transaction-inventory.spec.ts']);
+  assert.ok(
+    out.lines.some((line) =>
+      /apps\/api\/src\/audit\/script-inventory\.ts: 5000 mutants would not fit the 30-minute budget/.test(line),
+    ),
+    out.lines.join('\n'),
+  );
+  spawn.children[0].emit('exit', 0, null);
+  const result = await pending;
+  assert.deepEqual(result.plan.tooBig, [{ file: `${AUDIT}/script-inventory.ts`, count: 5_000 }]);
+  const text = formatSummary({ result, report: { files: {} }, budgetMinutes: 30, concurrency: '100%' });
+  assert.match(text, /`apps\/api\/src\/audit\/script-inventory\.ts`: 5000 mutants would not fit/);
+});
+
+test('fit check: files are kept smallest first until the capacity is used', async () => {
+  // 4 min x 0.8 x 1 runner x 5 = 16 mutants.
+  const counts = new Map([
+    ['src/audit/script-inventory.ts', 10],
+    ['src/audit/transaction-inventory.ts', 6],
+  ]);
+  const { spawn, options } = baseRun({
+    changedFiles: [`${AUDIT}/script-inventory.ts`, `${AUDIT}/transaction-inventory.ts`],
+    budgetMs: 4 * 60_000,
+    concurrency: '1',
+    countMutants: async () => counts,
+  });
+  const pending = runMutationChanged(options);
+  await new Promise(setImmediate);
+  const { args } = spawn.calls[0];
+  assert.equal(
+    args[args.indexOf('--mutate') + 1],
+    'src/audit/script-inventory.ts,src/audit/transaction-inventory.ts',
+    '16 of 16: exactly at the capacity still fits',
+  );
+  spawn.children[0].emit('exit', 0, null);
+  await pending;
+});
+
+test('fit check: the smallest files go first, so more of them get a score', async () => {
+  // Room for 16: 6 + 8 fit; taking the 10 first would leave room for the 6 only.
+  const counts = new Map([
+    ['src/withdraw/account-closure-payout.ts', 10],
+    ['src/withdraw/account-closure-payout.controller.ts', 8],
+    ['src/withdraw/account-closure-payout.service.ts', 6],
+  ]);
+  const { spawn, options } = baseRun({
+    changedFiles: [
+      `${WITHDRAW}/account-closure-payout.ts`,
+      `${WITHDRAW}/account-closure-payout.controller.ts`,
+      `${WITHDRAW}/account-closure-payout.service.ts`,
+    ],
+    budgetMs: 4 * 60_000,
+    concurrency: '1',
+    countMutants: async () => counts,
+  });
+  const pending = runMutationChanged(options);
+  await new Promise(setImmediate);
+  const { args } = spawn.calls[0];
+  assert.equal(
+    args[args.indexOf('--mutate') + 1],
+    'src/withdraw/account-closure-payout.controller.ts,src/withdraw/account-closure-payout.service.ts',
+  );
+  spawn.children[0].emit('exit', 0, null);
+  const result = await pending;
+  assert.deepEqual(result.plan.tooBig, [{ file: `${WITHDRAW}/account-closure-payout.ts`, count: 10 }]);
+});
+
+test('fit check: when nothing fits, or the changed lines hold no mutant, Stryker does not start', async () => {
+  for (const [count, status, pattern] of [
+    [5_000, 'too-big', /would not fit/],
+    [0, 'no-mutants', /no mutant in the lines to mutate/],
+  ]) {
+    const { spawn, out, options } = baseRun({
+      changedFiles: [`${AUDIT}/script-inventory.ts`],
+      budgetMs: 30 * 60_000,
+      countMutants: async () => new Map([['src/audit/script-inventory.ts', count]]),
+    });
+    const result = await runMutationChanged(options);
+    assert.equal(spawn.calls.length, 0, status);
+    assert.deepEqual([result.code, result.status], [0, status]);
+    assert.ok(out.lines.some((line) => pattern.test(line)), out.lines.join('\n'));
+    const text = formatSummary({ result, report: null, budgetMinutes: 30, concurrency: '100%' });
+    assert.match(text, /Nothing was mutated/);
+    assert.match(text, pattern);
+  }
+});
+
+test('fit check: a count that fails is logged, and the run goes on without the check', async () => {
+  const { spawn, out, options } = baseRun({
+    changedFiles: [`${AUDIT}/script-inventory.ts`],
+    countMutants: async () => {
+      throw new Error('instrumenter missing');
+    },
+  });
+  const pending = runMutationChanged(options);
+  await new Promise(setImmediate);
+  assert.equal(spawn.calls.length, 1);
+  assert.ok(out.lines.some((line) => /could not count the mutants: instrumenter missing/.test(line)));
+  spawn.children[0].emit('exit', 0, null);
+  await pending;
+});
+
+test("fit check: the count comes from Stryker's own instrumenter, whole file or ranges", async () => {
+  // The same numbers Stryker printed for these files (#6454 Part 1 and Part 2).
+  const counts = await countMutantsWithStryker(
+    [
+      { file: 'src/audit/mixed-object-id-collections.ts', ranges: null },
+      { file: 'src/audit/script-inventory.ts', ranges: null },
+    ],
+    { repoRoot: REPO_ROOT },
+  );
+  assert.equal(counts.get('src/audit/mixed-object-id-collections.ts'), 264);
+  assert.equal(counts.get('src/audit/script-inventory.ts'), 786);
+  const ranged = await countMutantsWithStryker(
+    [{ file: 'src/audit/script-inventory.ts', ranges: [[1, 1]] }],
+    { repoRoot: REPO_ROOT },
+  );
+  assert.ok(ranged.get('src/audit/script-inventory.ts') < 786, 'a range counts fewer mutants');
+});
+
+// --- #6454 Part 2 review: specs that break in Stryker's copy (F2) ---
+
+const SANDBOX_TREE = {
+  [WITHDRAW]: [
+    'withdraw.service.ts',
+    'withdraw.service.spec.ts',
+    'withdraw.wallet-ledger.spec.ts',
+    'withdraw-held-orders.spec.ts',
+    'payout-identifier.contract-parity.spec.ts',
+    'lonely.ts',
+    'lonely.spec.ts',
+  ],
+  [AUDIT]: ['mixed-object-id-paths.ts', 'mixed-object-id-paths.spec.ts'],
+};
+const SANDBOX_FILES = {
+  [`${WITHDRAW}/withdraw.service.spec.ts`]: "import { WithdrawService } from './withdraw.service';\n",
+  // apps/app: one level up from apps/api, which is .stryker-tmp/ in the copy.
+  [`${WITHDRAW}/withdraw.wallet-ledger.spec.ts`]:
+    "import { WithdrawService } from './withdraw.service';\nimport { rows } from '../../../app/src/api/walletTransactions';\n",
+  [`${WITHDRAW}/withdraw-held-orders.spec.ts`]:
+    "jest.mock('./withdraw.service');\nconst t = require('../../../app/src/withdraw/payoutDetailCorrection');\n",
+  // packages/: two levels up, the repo root in both places, so it resolves.
+  [`${WITHDRAW}/payout-identifier.contract-parity.spec.ts`]:
+    "import { WithdrawService } from './withdraw.service';\nimport { ids } from '../../../../packages/contracts/src/index';\n",
+  [`${WITHDRAW}/lonely.spec.ts`]: "import { lonely } from './lonely';\nimport { x } from '../../../app/src/x';\n",
+};
+
+test('sandbox: specs importing outside the copy of apps/api are left out and named', () => {
+  const plan = planRun([`${WITHDRAW}/withdraw.service.ts`, `${WITHDRAW}/lonely.ts`], {
+    ...fakeListDir(SANDBOX_TREE),
+    readFile: fakeReadFile(SANDBOX_FILES),
+  });
+  assert.deepEqual(plan.mutate, ['src/withdraw/withdraw.service.ts']);
+  assert.deepEqual(plan.specs, [
+    'src/withdraw/payout-identifier.contract-parity.spec.ts',
+    'src/withdraw/withdraw.service.spec.ts',
+  ]);
+  assert.deepEqual(plan.sandboxBroken, [
+    {
+      spec: `${WITHDRAW}/lonely.spec.ts`,
+      reason: 'import',
+      detail: '../../../app/src/x',
+    },
+    {
+      spec: `${WITHDRAW}/withdraw-held-orders.spec.ts`,
+      reason: 'import',
+      detail: '../../../app/src/withdraw/payoutDetailCorrection',
+    },
+    {
+      spec: `${WITHDRAW}/withdraw.wallet-ledger.spec.ts`,
+      reason: 'import',
+      detail: '../../../app/src/api/walletTransactions',
+    },
+  ]);
+  assert.deepEqual(plan.noRunnableSpec, [`${WITHDRAW}/lonely.ts`]);
+});
+
+test('sandbox: a left-out spec does not take one of the bounded importer places', () => {
+  const names = ['hub.ts', 'hub.spec.ts'];
+  const files = {};
+  for (let i = 0; i < MAX_IMPORTING_SPECS; i += 1) {
+    names.push(`flow-${i}.spec.ts`);
+    files[`${POINT}/flow-${i}.spec.ts`] = "import { hub } from './hub';\n";
+  }
+  names.push('aaa-broken.spec.ts');
+  files[`${POINT}/aaa-broken.spec.ts`] = "import { hub } from './hub';\nimport '../../../app/src/y';\n";
+  const plan = planRun([`${POINT}/hub.ts`], {
+    ...fakeListDir({ [POINT]: names }),
+    readFile: fakeReadFile(files),
+  });
+  assert.equal(plan.specs.length, 1 + MAX_IMPORTING_SPECS);
+  assert.deepEqual(plan.unpairedImporters, []);
+  assert.deepEqual(plan.sandboxBroken.map((entry) => entry.spec), [`${POINT}/aaa-broken.spec.ts`]);
+});
+
+test('sandbox: the spec that reads its own location is left out by name', () => {
+  const plan = planRun([`${AUDIT}/mixed-object-id-paths.ts`], { ...fakeListDir(SANDBOX_TREE) });
+  assert.deepEqual(plan.mutate, []);
+  assert.deepEqual(plan.sandboxBroken, [
+    { spec: `${AUDIT}/mixed-object-id-paths.spec.ts`, reason: 'own-location', detail: null },
+  ]);
+  assert.deepEqual(plan.noRunnableSpec, [`${AUDIT}/mixed-object-id-paths.ts`]);
+});
+
+test('sandbox: the summary and the log name what was left out, and why', async () => {
+  const { spawn, out, options } = baseRun({
+    changedFiles: [`${WITHDRAW}/lonely.ts`],
+    listDir: fakeListDir(SANDBOX_TREE).listDir,
+    readFile: fakeReadFile(SANDBOX_FILES),
+  });
+  const result = await runMutationChanged(options);
+  assert.equal(spawn.calls.length, 0);
+  assert.equal(result.status, 'no-specs');
+  assert.ok(
+    out.lines.some((line) =>
+      /lonely\.spec\.ts imports \.\.\/\.\.\/\.\.\/app\/src\/x, which Stryker's copy of apps\/api cannot resolve/.test(line),
+    ),
+    out.lines.join('\n'),
+  );
+  const text = formatSummary({ result, report: null, budgetMinutes: 30, concurrency: '100%' });
+  assert.match(text, /`apps\/api\/src\/withdraw\/lonely\.ts` has no spec that can run in Stryker's copy/);
+  assert.match(text, /`apps\/api\/src\/withdraw\/lonely\.spec\.ts` imports `\.\.\/\.\.\/\.\.\/app\/src\/x`/);
+});
+
+test('sandbox: the real in-scope specs left out are the four apps/app importers and the known one', () => {
+  // Read from the repo: a new spec that imports apps/app must show up here.
+  const left = new Set();
+  for (const dir of IN_SCOPE_DIRS.map((d) => d.slice(0, -1))) {
+    const names = readdirSync(path.join(REPO_ROOT, dir));
+    const plan = planRun(
+      names.filter((name) => name.endsWith('.ts') && !name.endsWith('.spec.ts')).map((name) => `${dir}/${name}`),
+      {
+        listDir: (d) => readdirSync(path.join(REPO_ROOT, d)),
+        readFile: (file) => readFileSync(path.join(REPO_ROOT, file), 'utf8'),
+      },
+    );
+    for (const entry of plan.sandboxBroken) left.add(entry.spec);
+  }
+  assert.deepEqual([...left].sort(), [
+    'apps/api/src/audit/mixed-object-id-paths.spec.ts',
+    'apps/api/src/withdraw/member-withdraw.contract.spec.ts',
+    'apps/api/src/withdraw/withdraw-held-orders.spec.ts',
+    'apps/api/src/withdraw/withdraw-list-check-held-pending.spec.ts',
+    'apps/api/src/withdraw/withdraw.wallet-ledger.spec.ts',
+  ]);
 });

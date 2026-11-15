@@ -25,6 +25,7 @@ npm run mutation:changed
 npm run mutation:changed -- --budget-minutes 10
 npm run mutation:changed -- --concurrency 4
 npm run mutation:changed -- --files apps/api/src/audit/script-inventory.ts
+npm run mutation:changed -- --files apps/api/src/point/point.service.ts:534-554
 npm run mutation:changed -- --summary mutation-summary.md
 ```
 
@@ -33,6 +34,23 @@ npm run mutation:changed -- --summary mutation-summary.md
   `apps/api/src/audit/`, `apps/api/src/withdraw/` and `apps/api/src/point/`.
   Specs, `.d.ts` files and everything else are dropped. With nothing in scope it
   says so and exits 0 at once.
+- **Only the changed lines.** A changed source is mutated on the lines the
+  branch adds, from `git diff -U0 -M origin/main...HEAD` over the three
+  folders, passed to Stryker as `--mutate src/x.ts:12-14` (its
+  `file:startLine-endLine` form; a mutant must lie wholly inside a range). A
+  source whose change only deletes lines, or only renames it, has nothing to
+  mutate and is named (`has no added or changed line`). A source that a changed
+  spec brings in is mutated whole. `--files file.ts:12-14` gives a range by
+  hand; a `--files` entry without one is mutated whole.
+- **What cannot fit is skipped first.** Before Stryker starts, the mutants are
+  counted with Stryker's own instrumenter, which takes under a second (0.2 s
+  for `withdraw.service.ts`, 5,032 mutants whole). Files are kept, smallest
+  first, while the total fits 80% of the budget at 5 mutants per test runner
+  per minute. That is the slowest rate measured on the CI runner
+  (`audit/script-inventory.ts`, mostly static mutants). A file past that is
+  named with its count (`would not fit`). A file whose lines hold no mutant
+  (imports, types, comments) is named too (`no mutant in the lines to mutate`).
+  If the count itself fails, the run goes on and the budget still stops it.
 - `packages/contracts/src/money*` is out of scope: its tests run on `node:test`,
   and the Jest runner cannot run them (decision of 14 Nov 2026 on #6454).
 - Each file is paired with its own spec files in the same folder:
@@ -50,6 +68,22 @@ npm run mutation:changed -- --summary mutation-summary.md
   name), then alphabetical. The output says how many more were left out. There,
   a changed spec with no source of its own brings in the sources beside it that
   it imports (`withdraw.wallet-ledger.spec.ts` brings in `withdraw.service.ts`).
+- A spec that cannot run in Stryker's copy of `apps/api` is left out of the run
+  and named (`left out of the run`):
+  - a relative import that climbs out of `apps/api` but not up to the repo
+    root. From `apps/api/src/withdraw/`, `../../../app/src/...` is
+    `apps/app/...` here but `.stryker-tmp/app/...` in the copy, so the first
+    test run fails with `MODULE_NOT_FOUND`. An import of
+    `../../../../packages/...` reaches the repo root from both places and
+    stays;
+  - `audit/mixed-object-id-paths.spec.ts`, which reads its own location.
+
+  Today that leaves out `withdraw.wallet-ledger`, `withdraw-held-orders`,
+  `withdraw-list-check-held-pending` and `member-withdraw.contract` (all four
+  import `apps/app`), plus the audit spec. A test reads the repo and fails when
+  that list changes. A left-out spec takes none of the 8 importer places. A
+  source left with no other spec is named (`has no spec that can run in
+  Stryker's copy`).
 - Nothing in scope is dropped silently. The output names a source with no spec
   (`has no spec file of its own`), a changed spec with no source of its own
   (`is a spec with no source file of its own`), and a name with characters
@@ -69,9 +103,13 @@ npm run mutation:changed -- --summary mutation-summary.md
   removes `.stryker-tmp/` when it ends.
 - `--incremental`: a rerun reuses the result of every mutant whose code and
   covering tests did not change. Rerunning after a test fix is fast. Each set
-  of files keeps its own incremental file (`incremental-<hash>.json`), because
-  Stryker lists every file of an incremental report in its score table: with
-  one shared file, a run on one branch showed an earlier run's files too.
+  of files and line ranges keeps its own incremental file
+  (`incremental-<hash>.json`), because Stryker lists every file of an
+  incremental report in its score table. It also keeps a report's mutants that
+  lie outside the current range: with one shared file, a run on one branch
+  showed an earlier run's files too. Stryker does not see a change in a file it
+  does not mutate, such as a helper the code imports. After such a change,
+  delete `.stryker-reports/incremental-*.json` before trusting a rerun.
 - `--concurrency N` (or `N%`) is passed to Stryker as its worker count. The
   default is `50%` of the cores, so the machine stays usable; Stryker's own
   default is all cores but one.
@@ -179,14 +217,30 @@ The `mutation · advisory report` job in `.depot/workflows/ci.yml` (#6454 Part
 - The checkout fetches full history (`fetch-depth: 0`): the names come from
   `git diff origin/main...HEAD`, which needs the merge base, and a shallow clone
   makes the wrapper exit 2.
-- It runs on `depot-ubuntu-24.04-8` (8 vCPU, 32 GB) with `--concurrency 100%`
-  (the runner does nothing else) and `--budget-minutes 50`, inside a 60-minute
-  job timeout. Measured there on 15 Nov 2026: `audit/script-inventory.ts` (786
-  mutants) took 20 min 7 s, `audit/transaction-inventory.ts` (1,386) 22 min
-  43 s, and `audit/mixed-object-id-collections.ts` (264) 13 s; CPU averaged
-  92 to 95%, memory peaked at 46%. The budget covers both large scanners in one
-  pull request. A run over it is stopped with no score, so a lower budget would
-  not save money on the runs it cuts.
+- It runs on `depot-ubuntu-24.04-8` (8 vCPU, 32 GB), with `--concurrency 100%`
+  because the runner does nothing else. It has `--budget-minutes 30` inside a
+  40-minute job timeout; the budget is the per-run cost ceiling, and raising it
+  is Fronk's call.
+- Whole files measured there on 15 Nov 2026, before the run was narrowed to
+  changed lines:
+
+  | File | Mutants | Time |
+  | --- | ---: | ---: |
+  | `audit/script-inventory.ts` | 786 | 20 min 7 s |
+  | `audit/transaction-inventory.ts` | 1,386 | 22 min 43 s |
+  | `audit/mixed-object-id-collections.ts` | 264 | 13 s |
+
+  CPU averaged 92 to 95% and memory peaked at 46%. The slowest of these sets
+  the fit check's rate of 5 mutants per runner-minute. Whole,
+  `withdraw/withdraw.service.ts` (5,032 mutants) and `point/point.service.ts`
+  (3,117) could not finish in any affordable budget.
+- On the lines their last pull requests added, measured on the Mac Studio at 8
+  runners on 15 Nov 2026:
+  - `withdraw.service.ts` (#6491): 22 ranges, 21 mutants, 9 specs and 535
+    tests, done in 52 s with a score of 42.9%. Before the sandbox fix it
+    failed in 14 s on `withdraw.wallet-ledger.spec.ts`.
+  - `point.service.ts` (#6234): 2 ranges, 8 mutants, done in 14 s with a score
+    of 100%.
 - Scores differ between machines and repo states. In that run the two large
   scanners scored 77.7% and 72.8%, against 79.7 to 80.3% and 79.1% on the Mac
   Studio above (an older `main`; the scanners read the repo, and a slower
@@ -206,16 +260,29 @@ The `mutation · advisory report` job in `.depot/workflows/ci.yml` (#6454 Part
   as a warning, never a red gate. `scripts/ci-workflows.test.mjs` fails if the
   gate comes to depend on it. Fronk sets a blocking threshold after two weeks of
   reports, in a later `.depot/` change.
-- It needs no secret. Each run starts from an empty incremental file, so its
-  score does not depend on an earlier run.
+- Stryker's incremental files (`.stryker-reports/incremental-*.json`) are
+  cached per pull request branch (`actions/cache`, key
+  `mutation-incremental-<head ref>-<sha>`, restored only from the same head
+  ref). A push that leaves the changed lines alone, such as a rebase or a doc
+  fix, reuses every result and costs about the install and the initial test
+  run. New or moved lines are a new range set, with a file of its own.
+- Automerge (`.depot/workflows/automerge.yml`) ignores this check by its exact
+  name, `CI / mutation · advisory report`: it gates nothing, and a run can last
+  longer than automerge's poll window. Every other advisory check still counts.
+- It needs no secret.
 
 ## Known limits
 
-- A spec that reads its own location stops the run.
+- A spec that reads its own location fails in Stryker's copy.
   `audit/mixed-object-id-paths.spec.ts` matches stack frames against
-  `apps/api/src/`; in Stryker's copy the path is `.stryker-tmp/sandbox-xxxx/src/`,
-  the runtime check finds no `@Prop`, and Stryker stops with "There were failed
-  tests in the initial test run" before any mutant runs.
+  `apps/api/src/`, but in the copy the path is `.stryker-tmp/sandbox-xxxx/src/`,
+  so the runtime check finds no `@Prop`. It is left out by name, and so its
+  file has no runnable spec. A new spec like it is caught only when its first
+  run fails with "There were failed tests in the initial test run"; add it to
+  `SANDBOX_BROKEN_SPECS` in `scripts/mutation-changed.mjs`.
+- The import check reads a spec's own imports, not those of the helpers it
+  imports. A helper inside `apps/api` that imports `apps/app` still breaks the
+  initial test run.
 - Only specs in the same folder count: a file's own specs, and in `withdraw/`
   and `point/` up to 8 more that import it. A file tested only from a spec in
   another folder, or past the bound, is either named as having no spec, or shows

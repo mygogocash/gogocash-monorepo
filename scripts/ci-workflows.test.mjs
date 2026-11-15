@@ -1126,6 +1126,54 @@ test('ci.yml mutation job is advisory: in-scope pull requests only, reports, nev
   assert.deepEqual(area.localCommands, [], 'the push gate does not run mutants');
 });
 
+// #6454 Part 2 review (F1): the job runs on every push to an in-scope pull
+// request, so its ceiling is a recurring cost Fronk signs off.
+test('ci.yml mutation job: a 30-minute ceiling, and each pull request keeps its incremental results (#6454)', () => {
+  const job = jobBlock(read(CI), 'mutation');
+  const steps = jobSteps(job);
+  const runAt = steps.findIndex((step) => /npm run mutation:changed\b/.test(step));
+  const budget = Number(/--budget-minutes (\d+)/.exec(steps[runAt])?.[1]);
+  const timeout = Number(/^\s{4}timeout-minutes:\s*(\d+)\s*$/m.exec(job)?.[1]);
+  assert.ok(budget <= 30, `the budget (${budget} min) is the per-run cost ceiling; raising it is Fronk's call`);
+  assert.ok(timeout <= 40, `the job timeout (${timeout} min) bounds the worst run at 8 vCPU`);
+
+  // A rebase or a push that leaves the changed lines alone reuses every
+  // result: Stryker's incremental files, cached per pull request branch only.
+  const cacheAt = steps.findIndex((step) => /uses:\s*actions\/cache@/.test(step));
+  assert.ok(cacheAt !== -1 && cacheAt < runAt, 'the incremental files are restored before the run');
+  const cache = steps[cacheAt];
+  const pinned = /uses:\s*actions\/cache@([0-9a-f]{40})\b/.exec(cache)?.[1];
+  assert.ok(pinned, 'actions/cache must be SHA-pinned');
+  assert.match(read(SETUP), new RegExp(`actions/cache@${pinned}\\b`), 'the same actions/cache pin as the install');
+  assert.match(cache, /path:\s*\.stryker-reports\/incremental-\*\.json\s*$/m);
+  assert.match(cache, /key:\s*mutation-incremental-\$\{\{\s*github\.head_ref\s*\}\}-\$\{\{\s*github\.sha\s*\}\}\s*$/m);
+  const restore = /restore-keys:\s*\|\n((?:\s{12}.+\n?)+)/.exec(cache)?.[1] ?? '';
+  const restoreKeys = restore.split('\n').map((line) => line.trim()).filter(Boolean);
+  assert.deepEqual(
+    restoreKeys,
+    ['mutation-incremental-${{ github.head_ref }}-'],
+    'restore only from the same pull request branch, never from another branch',
+  );
+});
+
+// #6454 Part 2 review (F3): automerge waits for every check and treats any
+// non-success as blocking, for less time than the mutation budget. The
+// advisory mutation report must neither hold nor block a merge.
+test('automerge neither waits on nor blocks on the advisory mutation report, and only that check (#6454)', () => {
+  const ci = read(CI);
+  const workflowName = /^name:\s*(.+)$/m.exec(ci)?.[1].trim();
+  const jobName = /^\s{4}name:\s*(.+)$/m.exec(jobBlock(ci, 'mutation'))?.[1].trim();
+  const checkName = `${workflowName} / ${jobName}`;
+  assert.equal(checkName, 'CI / mutation · advisory report');
+
+  const automerge = read(AUTOMERGE);
+  const filter = /--jq '\[\.check_runs\[\] \| select\((.+)\) \| \{name, status, conclusion\}\]'/.exec(automerge)?.[1];
+  assert.ok(filter, 'automerge must filter the check runs in one select');
+  assert.match(filter, /\.name \| contains\("Automerge"\) \| not/, "automerge still skips its own checks");
+  assert.ok(filter.includes(`.name != "${checkName}"`), `automerge must skip exactly "${checkName}"`);
+  assert.doesNotMatch(filter, /advisory"\)/, 'no substring match: risk-tier and any later advisory check still count');
+});
+
 test('ci-gate waits on both app jobs and all three admin jobs, with no serial admin job', () => {
   const gate = jobBlock(read(CI), 'ci-gate');
   const needs = gateDependencies(gate);

@@ -543,11 +543,13 @@ jobs:
     if: github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true'
     # CPU-bound like api-test: every core runs a Stryker test runner.
     runs-on: depot-ubuntu-24.04-8
-    # Measured here on 15 Nov 2026 at 8 runners: audit/script-inventory.ts
-    # (786 mutants) 20 min, audit/transaction-inventory.ts (1,386) 23 min. The
-    # 50-minute budget covers both in one pull request; a run over it is stopped
-    # with no score, so a lower budget saves nothing on the runs it cuts.
-    timeout-minutes: 60
+    # The wrapper mutates only the lines the pull request added, and first counts
+    # the mutants (Stryker's instrumenter, under a second): a file that cannot
+    # fit 80% of the budget at 5 mutants per runner-minute (the slowest rate
+    # measured here, audit/script-inventory.ts) is named and skipped, so a run
+    # does not spend the budget to end with no score. The budget is the per-run
+    # cost ceiling (#6454 review).
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -555,10 +557,21 @@ jobs:
           # shallow clone makes it exit 2 with no report.
           fetch-depth: 0
       - uses: ./.depot/actions/setup-node-monorepo
-      - name: Mutation run on the changed files (advisory)
+      # Stryker's incremental files, per pull request branch only: a push that
+      # leaves the changed lines alone (a rebase, a doc fix) reuses every
+      # result. Each set of line ranges has its own file, because Stryker
+      # carries a report's mutants outside the current range into its score.
+      - name: Restore this pull request's incremental mutation results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .stryker-reports/incremental-*.json
+          key: mutation-incremental-${{ github.head_ref }}-${{ github.sha }}
+          restore-keys: |
+            mutation-incremental-${{ github.head_ref }}-
+      - name: Mutation run on the changed lines (advisory)
         id: mutation
         continue-on-error: true
-        run: npm run mutation:changed -- --concurrency 100% --budget-minutes 50 --summary "$GITHUB_STEP_SUMMARY"
+        run: npm run mutation:changed -- --concurrency 100% --budget-minutes 30 --summary "$GITHUB_STEP_SUMMARY"
       - name: Flag a run that did not finish
         if: ${{ always() && steps.mutation.outcome == 'failure' }}
         run: echo "::warning::The mutation run did not finish (advisory, not part of CI gate). The job summary says why."

@@ -4,16 +4,21 @@
 //   npm run mutation:changed
 //   npm run mutation:changed -- --budget-minutes 10 --concurrency 4
 //   npm run mutation:changed -- --files apps/api/src/audit/script-inventory.ts
+//   npm run mutation:changed -- --files apps/api/src/point/point.service.ts:534-554
 //   npm run mutation:changed -- --summary "$GITHUB_STEP_SUMMARY"
 //
 // Takes the names from `git diff --name-only origin/main...HEAD` (or --files),
 // keeps the API source files in scope (audit, withdraw, point), pairs each with
 // its own spec files (in withdraw and point also the specs beside it that import
 // it), and runs StrykerJS (Jest runner, incremental) on those files only, from
-// apps/api, on half the cores unless --concurrency says otherwise. With nothing
-// in scope it exits 0 at once; anything in scope it leaves out is named.
-// --summary appends the outcome and the score table, in Markdown, to a file
-// (the CI job summary, #6454 Part 2).
+// apps/api, on half the cores unless --concurrency says otherwise. A changed
+// source is mutated on the lines the diff adds (`git diff -U0`); a source a
+// changed spec brings in, or a --files entry with no range, is mutated whole.
+// The mutants are counted first, and a file that cannot fit the budget is
+// skipped. Specs that cannot run in Stryker's copy of apps/api are left out.
+// With nothing in scope it exits 0 at once; anything in scope it leaves out is
+// named. --summary appends the outcome and the score table, in Markdown, to a
+// file (the CI job summary, #6454 Part 2).
 //
 // Exit codes: 0 the run finished (whatever the score: it reports, it does not
 // block) or nothing was in scope; Stryker's own code when it failed; 2 a usage
@@ -25,8 +30,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { JSON_REPORT_FILE, SPEC_FILES_ENV, TEMP_DIR_NAME } from './mutation/stryker.config.mjs';
 
@@ -137,19 +143,85 @@ function isUnsafeInScope(file) {
 }
 
 /**
+ * Specs that cannot run in Stryker's copy of apps/api for a reason no import
+ * check sees, by repo path.
+ */
+const SANDBOX_BROKEN_SPECS = Object.freeze({
+  // Matches stack frames against apps/api/src/; in the copy the path is
+  // .stryker-tmp/sandbox-xxxx/src/, so the initial test run fails.
+  'apps/api/src/audit/mixed-object-id-paths.spec.ts': 'own-location',
+});
+
+/** Where a spec's relative imports land in Stryker's copy (a sandbox has apps/api's depth). */
+const SANDBOX_API_DIR = path.posix.join(path.posix.normalize(path.posix.join(API_DIR, TEMP_DIR_NAME)), 'sandbox');
+const RELATIVE_IMPORT =
+  /(?:\bfrom\s*|\bimport\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bjest\.(?:mock|requireActual)\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g;
+
+/**
+ * Why a spec cannot run in Stryker's copy of apps/api, or null. A relative
+ * import resolves to another place in the copy when it climbs out of apps/api
+ * but not to the repo root: `../../../app/src/x` from apps/api/src/withdraw is
+ * apps/app/src/x here and .stryker-tmp/app/src/x there (MODULE_NOT_FOUND). An
+ * import of `../../../../packages/...` reaches the repo root from both, so it
+ * still resolves.
+ */
+function sandboxBreakage(spec, source) {
+  if (SANDBOX_BROKEN_SPECS[spec]) return { reason: SANDBOX_BROKEN_SPECS[spec], detail: null };
+  const dir = path.posix.dirname(spec);
+  const sandboxDir = path.posix.join(SANDBOX_API_DIR, path.posix.relative(API_DIR, dir));
+  for (const [, specifier] of source.matchAll(RELATIVE_IMPORT)) {
+    const real = path.posix.join(dir, specifier);
+    const expected = real.startsWith(`${API_DIR}/`)
+      ? path.posix.join(SANDBOX_API_DIR, path.posix.relative(API_DIR, real))
+      : real;
+    if (path.posix.join(sandboxDir, specifier) !== expected) return { reason: 'import', detail: specifier };
+  }
+  return null;
+}
+
+/** Stryker's --mutate entries for planned targets: the file, or one entry per line range. */
+function mutatePatterns(targets) {
+  return targets.flatMap(({ file, ranges }) =>
+    ranges ? ranges.map(([start, end]) => `${file}:${start}-${end}`) : [file],
+  );
+}
+
+/** The plan with only these targets: --mutate and the spec list follow them. */
+function withTargets(plan, targets) {
+  return {
+    ...plan,
+    targets,
+    mutate: mutatePatterns(targets),
+    specs: [...new Set(targets.flatMap((target) => target.specs))].sort(),
+  };
+}
+
+/**
  * What to mutate and which specs to run, as paths relative to apps/api, and
  * what was left out and why (repo-relative): `noSpec` (a source with no spec of
  * its own), `orphanSpecs` (a changed spec with no source of its own), `unsafe`
- * (a name with characters Stryker cannot take) and `unpairedImporters` (specs
- * past the MAX_IMPORTING_SPECS bound).
+ * (a name with characters Stryker cannot take), `unpairedImporters` (specs
+ * past the MAX_IMPORTING_SPECS bound), `sandboxBroken` (specs that cannot run
+ * in Stryker's copy of apps/api), `noRunnableSpec` (a source whose specs all
+ * are such) and `noChangedLines` (a changed source with no added line).
+ *
+ * `changedLines` (repo path to added-line ranges, from the diff) narrows a
+ * changed source to those lines; a source it does not list, such as one a
+ * changed spec brings in, is mutated whole. Without it every file is whole.
  */
-export function planRun(changedFiles, { listDir, readFile = () => '' }) {
-  const mutate = [];
-  const specs = new Set();
+export function planRun(changedFiles, { listDir, readFile = () => '', changedLines = null }) {
+  const targets = [];
   const noSpec = [];
   const orphanSpecs = [];
   const unsafe = [];
   const unpairedImporters = [];
+  const noRunnableSpec = [];
+  const noChangedLines = [];
+  const broken = new Map();
+  const runnable = (spec) => {
+    if (!broken.has(spec)) broken.set(spec, sandboxBreakage(spec, readFile(spec)));
+    return broken.get(spec) === null;
+  };
   const candidates = new Set();
   for (const file of new Set(changedFiles)) {
     if (isUnsafeInScope(file)) {
@@ -180,14 +252,24 @@ export function planRun(changedFiles, { listDir, readFile = () => '' }) {
     const names = listDir(dir);
     const name = path.posix.basename(file);
     if (!names.includes(name)) continue; // deleted on this branch
-    const owned = specsOwnedBy(name, names);
+    const ranges = changedLines?.has(file) ? changedLines.get(file) : null;
+    if (ranges && ranges.length === 0) {
+      noChangedLines.push(file);
+      continue;
+    }
+    const allOwned = specsOwnedBy(name, names);
+    const owned = allOwned.filter((spec) => runnable(`${dir}/${spec}`));
     let importers = [];
+    let allImporters = [];
     if (isImportPaired(file)) {
       const stem = name.slice(0, -'.ts'.length);
-      // Past the bound, keep the specs named most like the file.
-      importers = names
-        .filter((spec) => isUsableSpecName(spec) && !owned.includes(spec))
-        .filter((spec) => importsSibling(readFile(`${dir}/${spec}`), stem))
+      // Past the bound, keep the specs named most like the file. A spec that
+      // cannot run in the copy takes no place.
+      allImporters = names
+        .filter((spec) => isUsableSpecName(spec) && !allOwned.includes(spec))
+        .filter((spec) => importsSibling(readFile(`${dir}/${spec}`), stem));
+      importers = allImporters
+        .filter((spec) => runnable(`${dir}/${spec}`))
         .sort(
           (a, b) =>
             commonPrefixLength(b, stem) - commonPrefixLength(a, stem) || (a < b ? -1 : a > b ? 1 : 0),
@@ -199,20 +281,151 @@ export function planRun(changedFiles, { listDir, readFile = () => '' }) {
     }
     const paired = [...owned, ...importers];
     if (paired.length === 0) {
-      noSpec.push(file);
+      if (allOwned.length + allImporters.length > 0) noRunnableSpec.push(file);
+      else noSpec.push(file);
       continue;
     }
-    mutate.push(path.posix.relative(API_DIR, file));
-    for (const spec of paired) specs.add(path.posix.relative(API_DIR, `${dir}/${spec}`));
+    targets.push({
+      file: path.posix.relative(API_DIR, file),
+      ranges,
+      specs: paired.map((spec) => path.posix.relative(API_DIR, `${dir}/${spec}`)),
+    });
   }
-  return {
-    mutate,
-    specs: [...specs].sort(),
-    noSpec,
-    orphanSpecs: orphanSpecs.sort(),
-    unsafe: unsafe.sort(),
-    unpairedImporters,
-  };
+  const sandboxBroken = [...broken]
+    .filter(([, why]) => why !== null)
+    .map(([spec, why]) => ({ spec, ...why }))
+    .sort((a, b) => (a.spec < b.spec ? -1 : a.spec > b.spec ? 1 : 0));
+  return withTargets(
+    {
+      noSpec,
+      orphanSpecs: orphanSpecs.sort(),
+      unsafe: unsafe.sort(),
+      unpairedImporters,
+      sandboxBroken,
+      noRunnableSpec,
+      noChangedLines,
+      tooBig: [],
+      noMutants: [],
+    },
+    targets,
+  );
+}
+
+/**
+ * Added lines per file from `git diff -U0` output, as merged [start, end]
+ * ranges keyed by the new repo path. A changed file with no added line (only
+ * deletions, a rename, a mode change) maps to []; a deleted file is absent.
+ * Lines are only read as headers before a file's first hunk, so a content line
+ * that starts with "+++" is not mistaken for one. A name git quotes (spaces,
+ * odd characters) is left to the unsafe-name check.
+ */
+export function parseChangedLines(diff) {
+  const lines = new Map();
+  let file = null;
+  let inHeader = false;
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      const names = /^diff --git a\/\S+ b\/(\S+)$/.exec(line);
+      file = names ? names[1] : null;
+      if (file && !lines.has(file)) lines.set(file, []);
+      inHeader = true;
+    } else if (inHeader && (line.startsWith('deleted file mode') || line === '+++ /dev/null')) {
+      if (file) lines.delete(file);
+      file = null;
+    } else if (line.startsWith('@@ ')) {
+      inHeader = false;
+      const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+      const count = hunk ? Number(hunk[2] ?? 1) : 0;
+      if (file && count > 0) {
+        const start = Number(hunk[1]);
+        const ranges = lines.get(file);
+        const last = ranges.at(-1);
+        if (last && last[1] + 1 >= start) last[1] = Math.max(last[1], start + count - 1);
+        else ranges.push([start, start + count - 1]);
+      }
+    }
+  }
+  return lines;
+}
+
+const FILE_RANGE = /^(.+):([1-9]\d*)-([1-9]\d*)$/;
+
+/** `--files` entries split into file names and the line ranges some of them carry. */
+export function splitFileRanges(entries) {
+  const files = [];
+  const changedLines = new Map();
+  for (const entry of entries) {
+    const match = FILE_RANGE.exec(entry);
+    const file = match ? match[1] : entry;
+    if (!files.includes(file)) files.push(file);
+    if (match) {
+      if (!changedLines.has(file)) changedLines.set(file, []);
+      changedLines.get(file).push([Number(match[2]), Number(match[3])]);
+    }
+  }
+  return { files, changedLines };
+}
+
+/**
+ * Mutants per test runner per minute, the slowest rate measured on the CI
+ * runner (depot-ubuntu-24.04-8, 15 Nov 2026): audit/script-inventory.ts, 786
+ * mutants in 20 min 7 s at 8 runners (4.9). Mostly static mutants, which
+ * reload the module and run every test.
+ */
+export const MUTANTS_PER_RUNNER_MINUTE = 5;
+/** The rest of the budget goes to instrumenting, the initial test run and the reports. */
+const USABLE_SHARE = 0.8;
+
+/** The test runners Stryker starts for a --concurrency value (its own rule for a share). */
+export function runnersFor(concurrency, cpuCount) {
+  const share = /^(\d+)%$/.exec(String(concurrency));
+  if (share) return Math.max(1, Math.round((cpuCount * Number(share[1])) / 100));
+  return Math.max(1, Number(concurrency));
+}
+
+/** How many mutants fit the budget at the measured rate. */
+export function mutantCapacity({ budgetMinutes, runners }) {
+  return Math.floor(MUTANTS_PER_RUNNER_MINUTE * runners * budgetMinutes * USABLE_SHARE);
+}
+
+const SILENT_LOGGER = Object.freeze(
+  Object.fromEntries(
+    ['trace', 'debug', 'info', 'warn', 'error', 'fatal'].flatMap((level) => [
+      [level, () => {}],
+      [`is${level[0].toUpperCase()}${level.slice(1)}Enabled`, () => false],
+    ]),
+  ),
+);
+
+/**
+ * The mutants Stryker would make in each target, from Stryker's own
+ * instrumenter (well under a second for the largest in-scope file). The
+ * instrumenter is resolved through @stryker-mutator/core, which pins it to its
+ * own version, so it is not a dependency of its own here.
+ */
+export async function countMutantsWithStryker(targets, { repoRoot = REPO_ROOT } = {}) {
+  const fromRoot = createRequire(path.join(repoRoot, 'package.json'));
+  const fromCore = createRequire(fromRoot.resolve('@stryker-mutator/core/package.json'));
+  const manifest = fromCore.resolve('@stryker-mutator/instrumenter/package.json');
+  const { Instrumenter } = await import(pathToFileURL(path.join(path.dirname(manifest), 'dist/src/index.js')).href);
+  const instrumenter = new Instrumenter(SILENT_LOGGER);
+  const counts = new Map();
+  for (const { file, ranges } of targets) {
+    const name = path.join(repoRoot, API_DIR, file);
+    const mutate = ranges
+      ? ranges.map(([start, end]) => ({
+          start: { line: start - 1, column: 0 },
+          end: { line: end - 1, column: Number.MAX_SAFE_INTEGER },
+        }))
+      : true;
+    const result = await instrumenter.instrument([{ name, content: readFileSync(name, 'utf8'), mutate }], {
+      plugins: null,
+      excludedMutations: [],
+      ignorers: [],
+    });
+    counts.set(file, result.mutants.length);
+  }
+  return counts;
 }
 
 /**
@@ -227,10 +440,28 @@ function leftOutMessages(plan, name = (file) => file) {
     ...plan.orphanSpecs.map(
       (file) => `${name(file)} is a spec with no source file of its own next to it; nothing to mutate for it`,
     ),
+    ...(plan.noChangedLines ?? []).map(
+      (file) => `${name(file)} has no added or changed line (only deletions, or a rename); nothing to mutate`,
+    ),
+    ...(plan.sandboxBroken ?? []).map(({ spec, reason, detail }) =>
+      reason === 'import'
+        ? `${name(spec)} imports ${name(detail)}, which Stryker's copy of apps/api cannot resolve; left out of the run`
+        : `${name(spec)} reads its own location, which differs in Stryker's copy of apps/api; left out of the run`,
+    ),
+    ...(plan.noRunnableSpec ?? []).map(
+      (file) => `${name(file)} has no spec that can run in Stryker's copy of apps/api; not mutated`,
+    ),
     ...plan.noSpec.map((file) => `${name(file)} has no spec file of its own next to it; not mutated`),
     ...plan.unpairedImporters.map(
       ({ file, count }) =>
         `${name(file)}: ${count} more spec(s) import it; only the first ${MAX_IMPORTING_SPECS} run`,
+    ),
+    ...(plan.noMutants ?? []).map((file) => `${name(file)}: no mutant in the lines to mutate; not mutated`),
+    ...(plan.tooBig ?? []).map(
+      ({ file, count }) =>
+        `${name(file)}: ${count} mutants would not fit the ${plan.fit.budgetMinutes}-minute budget ` +
+        `(about ${plan.fit.capacity} at ${MUTANTS_PER_RUNNER_MINUTE} per runner-minute on ${plan.fit.runners} ` +
+        `runner${plan.fit.runners === 1 ? '' : 's'}); not mutated`,
     ),
   ];
 }
@@ -270,6 +501,12 @@ export function parseArgs(argv) {
         .split(',')
         .map((file) => file.trim())
         .filter(Boolean);
+      for (const entry of options.files) {
+        const range = FILE_RANGE.exec(entry);
+        if (entry.includes(':') && (!range || Number(range[3]) < Number(range[2]))) {
+          throw usage(`--files ${entry}: a line range is file:start-end, both from 1, start <= end`);
+        }
+      }
       i += 1;
     } else if (flag === '--summary') {
       if (!value) throw usage('--summary needs a file to append the report to');
@@ -301,25 +538,44 @@ export async function runMutationChanged({
   env = process.env,
   readFile = () => '',
   concurrency = DEFAULT_CONCURRENCY,
+  changedLines = null,
+  countMutants = (targets) => countMutantsWithStryker(targets, { repoRoot }),
+  cpuCount = availableParallelism(),
   removeTempDir = () =>
     rmSync(path.resolve(repoRoot, API_DIR, TEMP_DIR_NAME), { recursive: true, force: true }),
 }) {
-  const plan = planRun(changedFiles, { listDir, readFile });
+  const minutes = Number((budgetMs / 60_000).toFixed(2));
+  let plan = planRun(changedFiles, { listDir, readFile, changedLines });
+  if (plan.targets.length > 0) {
+    // A counter may answer null: no count, no fit check (a test seam).
+    let counts = null;
+    try {
+      const answer = countMutants(plan.targets);
+      // Awaited only when it is a promise: a synchronous counter (the tests')
+      // keeps the start synchronous.
+      counts = typeof answer?.then === 'function' ? await answer : answer;
+    } catch (error) {
+      log(`mutation: could not count the mutants: ${error.message}; running without the fit check`);
+    }
+    if (counts) plan = fitToBudget(plan, counts, { concurrency, cpuCount, minutes, log });
+  }
   for (const message of leftOutMessages(plan)) log(`mutation: ${message}`);
   if (plan.mutate.length === 0) {
     let status = 'nothing-in-scope';
-    if (plan.noSpec.length > 0) status = 'no-specs';
+    if (plan.noSpec.length > 0 || plan.noRunnableSpec.length > 0) status = 'no-specs';
     else if (plan.orphanSpecs.length > 0) status = 'no-source';
     else if (plan.unsafe.length > 0) status = 'unsafe-names';
+    else if (plan.noChangedLines.length > 0) status = 'no-changed-lines';
+    else if (plan.tooBig.length > 0) status = 'too-big';
+    else if (plan.noMutants.length > 0) status = 'no-mutants';
     if (status === 'nothing-in-scope') {
       log(`mutation: nothing in scope (${IN_SCOPE_DIRS.join(', ')}); nothing to run`);
     }
     return { code: 0, status, plan };
   }
 
-  log(`mutation: ${plan.mutate.length} file(s): ${plan.mutate.join(', ')}`);
+  log(`mutation: ${plan.targets.length} file(s): ${plan.mutate.join(', ')}`);
   log(`mutation: spec files: ${plan.specs.join(', ')}`);
-  const minutes = Number((budgetMs / 60_000).toFixed(2));
   log(`mutation: budget ${minutes} min`);
 
   const args = [
@@ -379,6 +635,44 @@ export async function runMutationChanged({
       }
     });
   });
+}
+
+/**
+ * Keeps, smallest first, the targets whose mutants fit the budget at the
+ * measured rate; the rest is named with its count, and a target whose lines
+ * hold no mutant is dropped. (When the count itself fails the plan stays as it
+ * is, and the budget still stops the run.)
+ */
+function fitToBudget(plan, counts, { concurrency, cpuCount, minutes, log }) {
+  const runners = runnersFor(concurrency, cpuCount);
+  const capacity = mutantCapacity({ budgetMinutes: minutes, runners });
+  const repoPath = (target) => path.posix.join(API_DIR, target.file);
+  const noMutants = plan.targets.filter((target) => counts.get(target.file) === 0).map(repoPath);
+  const counted = plan.targets
+    .filter((target) => counts.get(target.file) !== 0)
+    .map((target) => ({ target, count: counts.get(target.file) ?? 0 }))
+    .sort((a, b) => a.count - b.count || (a.target.file < b.target.file ? -1 : 1));
+  const kept = new Set();
+  const tooBig = [];
+  let total = 0;
+  for (const { target, count } of counted) {
+    if (total + count <= capacity) {
+      kept.add(target);
+      total += count;
+    } else {
+      tooBig.push({ file: repoPath(target), count });
+    }
+  }
+  log(`mutation: ${total} mutant(s) to run; about ${capacity} fit ${minutes} min on ${runners} runner(s)`);
+  return withTargets(
+    {
+      ...plan,
+      noMutants,
+      tooBig: tooBig.sort((a, b) => (a.file < b.file ? -1 : 1)),
+      fit: { budgetMinutes: minutes, capacity, runners },
+    },
+    plan.targets.filter((target) => kept.has(target)),
+  );
 }
 
 const UNDETECTED = Object.freeze({ Survived: 'survived', NoCoverage: 'no coverage' });
@@ -480,12 +774,15 @@ export function formatSummary({ result, report = null, reportError, budgetMinute
     concurrency ? `concurrency ${concurrency}` : null,
   ].filter(Boolean);
   const lines = ['## Mutation report (advisory)', ''];
-  const mutated = result.plan?.mutate.length ?? 0;
+  const targets = result.plan?.targets ?? [];
+  const ranged = targets.filter((target) => target.ranges).length;
+  let scope = '';
+  if (ranged > 0) scope = ranged === targets.length ? ', changed lines only,' : ` (${ranged} on changed lines only)`;
   let table = null;
   switch (result.status) {
     case 'done': {
       lines.push(
-        `${mutated} file${mutated === 1 ? '' : 's'} mutated in ${duration(result.elapsedMs ?? 0)}` +
+        `${targets.length} file${targets.length === 1 ? '' : 's'} mutated${scope} in ${duration(result.elapsedMs ?? 0)}` +
           `${settings.length > 0 ? ` (${settings.join(', ')})` : ''}.`,
       );
       if (report) {
@@ -504,6 +801,9 @@ export function formatSummary({ result, report = null, reportError, budgetMinute
     case 'no-specs':
     case 'no-source':
     case 'unsafe-names':
+    case 'no-changed-lines':
+    case 'too-big':
+    case 'no-mutants':
       lines.push('Nothing was mutated: see what was left out below.');
       break;
     case 'over-budget':
@@ -540,15 +840,24 @@ function readJsonReport(repoRoot) {
   }
 }
 
-function changedFilesFromGit(repoRoot) {
-  const diff = spawnSync('git', ['diff', '--name-only', 'origin/main...HEAD'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-  });
+function gitDiff(repoRoot, args) {
+  const diff = spawnSync('git', ['diff', ...args], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (diff.status !== 0) {
-    throw new Error(`mutation-changed: git diff origin/main...HEAD failed: ${diff.stderr.trim()}`);
+    throw new Error(`mutation-changed: git diff origin/main...HEAD failed: ${(diff.stderr ?? '').trim()}`);
   }
-  return diff.stdout.split('\n').filter(Boolean);
+  return diff.stdout;
+}
+
+function changedFilesFromGit(repoRoot) {
+  return gitDiff(repoRoot, ['--name-only', 'origin/main...HEAD']).split('\n').filter(Boolean);
+}
+
+/** The added lines of the in-scope files, from the same merge-base diff. */
+function changedLinesFromGit(repoRoot) {
+  const scope = IN_SCOPE_DIRS.map((dir) => dir.slice(0, -1));
+  return parseChangedLines(
+    gitDiff(repoRoot, ['--no-color', '--no-ext-diff', '-U0', '-M', 'origin/main...HEAD', '--', ...scope]),
+  );
 }
 
 /**
@@ -615,8 +924,14 @@ async function main(argv) {
 
 async function runFromCli(options) {
   let changedFiles;
+  let changedLines;
   try {
-    changedFiles = options.files ?? changedFilesFromGit(REPO_ROOT);
+    if (options.files) {
+      ({ files: changedFiles, changedLines } = splitFileRanges(options.files));
+    } else {
+      changedFiles = changedFilesFromGit(REPO_ROOT);
+      changedLines = changedLinesFromGit(REPO_ROOT);
+    }
   } catch (error) {
     console.error(error.message);
     return { code: 2, status: 'git-error', error: error.message.replace(/^mutation-changed: /, '') };
@@ -624,6 +939,7 @@ async function runFromCli(options) {
   try {
     return await runMutationChanged({
       changedFiles,
+      changedLines,
       listDir: (dir) => {
         try {
           return readdirSync(path.join(REPO_ROOT, dir));
