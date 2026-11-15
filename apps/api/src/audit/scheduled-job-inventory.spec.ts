@@ -57,7 +57,7 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
     what: 'Rejects bank-transfer withdrawals still waiting on payout details, which releases their reserved balance.',
     gate: 'CRON_ENABLED; PAYOUT_DETAILS_EXPIRY_ENABLED (1 writes, dry-run only counts, else off); WITHDRAWALS_ENABLED=false pauses it; SCHEDULER_LOCK_ENABLED=1 also needs the scheduler lock held, and fences each ending on it',
     tx: 'partly: each ending (the write fence check with SCHEDULER_LOCK_ENABLED=1, reject, companions, release, activity row) is one transaction; the stamp, notice and reminder passes are single-document updates',
-    stop: 'conditional update + lease: withdraws {_id, status awaiting_payout_details, method, payout_correction_requested_at, payout_correction_expires_at} moved to rejected; a rerun matches nothing. The lease only with SCHEDULER_LOCK_ENABLED=1: the write fence, a compare-and-set on scheduler_locks {_id, owner_token, counter} as held when the run started, is the first write of each ending, so a run that lost the lock commits nothing and ends the sweep (no blocked count, no alert); the stamp, notice and reminder updates are not fenced',
+    stop: 'conditional update + lease: withdraws {_id, status awaiting_payout_details, method, payout_correction_requested_at, payout_correction_expires_at} moved to rejected; a rerun matches nothing. The lease only with SCHEDULER_LOCK_ENABLED=1: the write fence, a compare-and-set on scheduler_locks {_id, owner_token, counter, incarnation} as held when the run started, is the first write of each ending, so a run that lost the lock commits nothing and ends the sweep (no blocked count, no alert); the stamp, notice and reminder updates are not fenced',
   },
   'point/tasksService.ts#scheduledHandleCron': {
     what: 'Credits purchase points and the inviter cash bonus, then settles and claws back referral bonuses.',
@@ -380,7 +380,7 @@ describe('scheduled job inventory (#6358)', () => {
       /write fence check with SCHEDULER_LOCK_ENABLED=1/.test(tx),
       stop.startsWith('conditional update + lease: '),
       /only with SCHEDULER_LOCK_ENABLED=1: the write fence/.test(stop),
-      /scheduler_locks \{_id, owner_token, counter\}/.test(stop),
+      /scheduler_locks \{_id, owner_token, counter, incarnation\}/.test(stop),
       /first write of each ending/.test(stop),
       saysNothing(stop),
     ]).toEqual([true, true, true, true, true, true, false]);
