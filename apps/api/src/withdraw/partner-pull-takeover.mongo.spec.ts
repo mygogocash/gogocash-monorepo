@@ -962,6 +962,97 @@ describeLocalMongo(
             fenced_writes: opened.length,
           });
         });
+
+        // #6358 Q3 legacy review (M11): a held notice in the nightly re-read
+        // is one failed row, as in the 12-hour pull. A Confirmed order older
+        // than the pull's 30 days is read only here, so the re-read names it
+        // to the partner health too, and ops get the same email.
+        it('an order whose first lock keeps failing (its notice held, Q3): the re-read counts it as a failed row, writes every later order, and names it in the stuck-orders email when it fails a second time', async () => {
+          await takeover.hold();
+          await seedOrders();
+          await seedLater();
+          const { involve, ingest, tasks, opsAlerts } = build(durableJournal);
+          const rows = () => page([rejection(), approval(), laterApproval()]);
+          const passedOn = jest.spyOn(ingest, 'upsertFromAuthoritativePull');
+          const updateOrder = conversions.updateOne.bind(conversions);
+          jest.spyOn(conversions, 'updateOne').mockImplementation(((
+            filter: Doc,
+            update: Doc,
+            options?: Doc,
+          ) =>
+            'locked_cashback' in ((update?.$set as Doc) ?? {}) &&
+            String(filter?._id) === String(CONFIRMED._id)
+              ? Promise.reject(
+                  new mongoose.mongo.MongoServerError({
+                    message: 'document failed validation',
+                    code: 121,
+                    codeName: 'DocumentValidationFailure',
+                  }),
+                )
+              : updateOrder(filter, update, options)) as never);
+          const failedRows = () =>
+            messages(logs.error).filter((line) =>
+              line.startsWith('involve_reconciliation_row_failed'),
+            );
+
+          // Run 1: the first month read answers the three orders.
+          involve.getConversionRange.mockResolvedValueOnce(rows());
+          await expect(
+            tasks.handleHistoricalReconciliation(),
+          ).resolves.toBeUndefined();
+
+          expect(await orderState(CONFIRMED._id)).toEqual(CONFIRMED_UNTOUCHED);
+          expect(await orderState(PENDING._id)).toEqual(PENDING_APPROVED);
+          expect(await orderState(LATER._id)).toEqual(PENDING_APPROVED);
+          expect(passedOn).toHaveBeenCalledTimes(3);
+          expect(failedRows()).toEqual([
+            expect.stringMatching(
+              new RegExp(
+                `^involve_reconciliation_row_failed cohort=\\d{4}-\\d{2} conversion_id=${CONFIRMED.conversion_id} reason=MongoServerError code=121 codeName=DocumentValidationFailure$`,
+              ),
+            ),
+          ]);
+          expect(
+            messages(logs.warn).filter((line) =>
+              line.endsWith('notice=delayed'),
+            ),
+          ).toEqual([
+            `cashback_lock_failed conversion_id=${CONFIRMED.conversion_id} stage=before_write reason=MongoServerError notice=delayed`,
+          ]);
+          // A failed row is not a failed month: the run is ok.
+          expect(refusals()).toEqual([]);
+          expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+          expect(
+            await health.collection.findOne({ _id: 'involve' } as never),
+          ).toMatchObject({
+            last_outcome: 'ok',
+            failed_orders: [
+              { conversion_id: String(CONFIRMED.conversion_id), runs: 1 },
+            ],
+          });
+
+          // Run 2: held again; the email names the order by its partner id
+          // only, under the same per-day key as the 12-hour pull.
+          involve.getConversionRange.mockResolvedValueOnce(rows());
+          await expect(
+            tasks.handleHistoricalReconciliation(),
+          ).resolves.toBeUndefined();
+          expect(await orderState(CONFIRMED._id)).toEqual(CONFIRMED_UNTOUCHED);
+          expect(passedOn).toHaveBeenCalledTimes(6);
+          expect(failedRows()).toHaveLength(2);
+          expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+          expect(opsAlerts.dispatch).toHaveBeenCalledWith({
+            event: 'ops.conversion.partner_reread_unhealthy',
+            occurrenceId: `partner-reread-stuck-orders:involve:${bangkokDayKey(new Date())}`,
+            vars: {
+              partner: 'Involve Asia',
+              stuckOrders: String(CONFIRMED.conversion_id),
+              stuckRuns: '2',
+              failedThisRun: '1',
+              occurredAt: expect.any(String),
+            },
+          });
+        });
       });
 
       describe('row 12, the quest score re-pull (its own lease)', () => {

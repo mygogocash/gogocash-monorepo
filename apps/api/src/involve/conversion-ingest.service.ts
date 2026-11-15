@@ -3633,12 +3633,13 @@ export class ConversionIngestService {
    * - task-v2 path: inside the lifecycle transaction, on every attempt,
    *   after the fence check, its first write. The lock, the line, its marker
    *   and the status commit together or not at all, and a refused fence
-   *   writes none of them. Founder decision Q3 ("Yes, delay it"): a database
-   *   error on the lock aborts the notice, which waits for the next pull and
-   *   is never written without the lock.
+   *   writes none of them. Founder decision Q3 ("Yes, delay it"): any error
+   *   the lock throws (a database error, or a fault in the lock itself)
+   *   aborts the notice, which waits for the next pull and is never written
+   *   without the lock.
    * - legacy path (no transaction): the lifecycle checks `assertHeld()`
    *   before the hook, and the line is checked again right before it
-   *   writes. Founder decision "Q3 legacy: A": a database error on the lock
+   *   writes. Founder decision "Q3 legacy: A": an error the lock throws
    *   delays the notice here too. The hook runs before the lifecycle reads
    *   or writes the order, so nothing of the notice is written.
    * In a transaction, the lock's lines and the verdict are logged once,
