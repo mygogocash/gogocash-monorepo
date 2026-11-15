@@ -23,8 +23,9 @@ the two cannot drift. #6396 onward copies this pattern.
 | 5 (#6522) | `ads` (the permit collection only) | `RewardedAdPermitPort` |
 
 Part 1 (#6475) added `TransactionPort` and the lint. Part 2 (#6483) recorded
-the responses every later Part must keep. #6519 hardened the lint and the
-transaction token.
+the responses every later Part must keep. #6519 hardened the lint and made
+the transaction token's session private, and #6525 made the lint refuse any
+reference outside an adapter.
 
 ## Files to copy
 
@@ -43,9 +44,11 @@ Copy `app-open-popup` for a module without a transaction, and
   in `providers`. Example:
   [app-open-popup.mongo.adapter.ts](../../apps/api/src/app-open-popup/app-open-popup.mongo.adapter.ts).
 - **`<m>.port.contract.ts`:** `describe<M>PortContract(name, harness)`, the
-  behaviour every adapter keeps, written against the port only. The harness
-  provides `port()`, `reset()`, `stored()` (rows read outside the port), a way
-  to store rows outside the port, and `brokenPort()`. Example:
+  behaviour every adapter keeps, written against the port only. `harness` is a
+  factory (`() => Harness`). The harness provides `port()`, `reset()`,
+  `stored()` (rows read outside the port) and `brokenPort()`. Where the
+  contract needs it, it also stores rows outside the port: ads has `store`, and
+  app-open-popup has `storeLegacyThSet`. Example:
   [rewarded-ad-permit.port.contract.ts](../../apps/api/src/ads/rewarded-ad-permit.port.contract.ts).
 - **`<m>.port.contract.mongo.spec.ts`:** runs the contract on a real replica
   set (`npm run test:mongo -w gogocash-api`; it skips without one). It opens a
@@ -76,8 +79,9 @@ the same use of `.exec()`. A move changes where a query lives, never what it
 sends. The reviewer compares every adapter call with main.
 
 **Named results, not error codes.** Outside an adapter, no code reads a
-store's error code. A write that a unique index refuses comes back as a named
-result:
+store's error code. The one exception is Point-ledger code under the #6403
+lint exception: `ads/ad-double-reversal.ts:163` still reads 11000. A write
+that a unique index refuses comes back as a named result:
 - `CountriesPort.insert` answers `'inserted' | 'duplicate'`;
 - `RewardedAdPermitPort.issue` answers `'issued' | 'duplicate'`;
 - `consumeDouble` answers `{ outcome: 'duplicate' }`.
@@ -104,20 +108,21 @@ After a move, the service must still be a wrapper-caller row in tx-sites
 **The lint list and named exceptions.**
 [lint-model-injection.mjs](../../scripts/lint-model-injection.mjs) runs in
 `npm run lint:ci -w gogocash-api`.
-- **What it refuses:** `@InjectModel(`, `@InjectConnection(`,
-  `getModelToken(`, `getConnectionToken(` and `mongoSessionOf(`, in any
-  non-test file of a listed module except `*.mongo.adapter.ts`.
+- **What it refuses:** any reference to `InjectModel`, `InjectConnection`,
+  `getModelToken`, `getConnectionToken` or `mongoSessionOf` other than its
+  own import, in any non-test file of a listed module except
+  `*.mongo.adapter.ts`. A call counts, and so do an alias, a cast
+  (`(mongoSessionOf as any)(tx)`), a bare value and a destructured key
+  (#6525). The script's header lists what it does not cover, such as a string
+  token (`@Inject('XModel')`).
 - **Listing a module:** add it to `MODULES_BEHIND_THE_LAYER` in the Part that
   moves it.
-- **Named exceptions:** a call that has to stay, such as a collection another
-  module owns, gets a named exception `{ file, call, ticket, why }`. It
-  excuses exactly one call, and an exception nothing uses is a finding.
+- **Named exceptions:** a reference that has to stay, such as one to a
+  collection another module owns, gets a named exception
+  `{ file, call, ticket, why }`. It excuses exactly one reference, and an
+  exception nothing uses is a finding.
 - **Exceptions today:** `countries` `AdminRegion` (#6402), `floating-widget`
   `mongoSessionOf(tx)` for its audit row (#6402), and `ads` `Point` (#6403).
-- **Pending:** #6525, still in review, makes any reference to one of the five
-  names outside an adapter a finding, except its import. That closes the
-  cast spellings, such as `(mongoSessionOf as any)(tx)`, which #6519's review
-  found.
 
 The lint's tests are in
 [lint-model-injection.test.mjs](../../scripts/lint-model-injection.test.mjs).
@@ -134,8 +139,10 @@ sent.
 **Recorded responses.** Part 2 recorded what clients see from each module
 before its move. The harness is
 [recorded-response.ts](../../apps/api/src/test-support/recorded-response.ts),
-the recordings are under `apps/api/src/test-support/recorded/<module>/`, and
-each module has one `*.recorded.mongo.spec.ts`. During a move, never edit a
+and the recordings are under `apps/api/src/test-support/recorded/`, one folder
+per recorded set (for example `rewarded-ads/`, and `countries-iso-seed/`
+beside `countries/`). Each module has one `*.recorded.mongo.spec.ts`.
+During a move, never edit a
 recording or the harness. The PR body shows two things on the exact head:
 - every `*.recorded.mongo.spec.ts`, plus
   `src/test-support/recorded-response.spec.ts`, passing through
@@ -144,7 +151,8 @@ recording or the harness. The PR body shows two things on the exact head:
 - `git diff origin/main -- apps/api/src/test-support/recorded apps/api/src/test-support/recorded-response.ts`
   coming back empty.
 
-These specs skip in CI, so that local run is the only proof.
+The `*.recorded.mongo.spec.ts` specs skip in CI, so that local run is their
+only proof (`recorded-response.spec.ts` is a plain unit spec and runs in CI).
 
 **Inventories.** Regenerate and commit them after the move, and again after
 you rebase on or merge main. Two green PRs that each regenerate one can leave
@@ -166,20 +174,35 @@ main red, as #6494 and #6514 did.
 only the unit fakes. A fake that stands in for a collection must compare
 values as MongoDB does: an ObjectId matches only an equal ObjectId, a string
 only an equal string, and a Date only an equal Date.
-[fake-ads-store.ts](../../apps/api/src/ads/testing/fake-ads-store.ts) used to
-cast ObjectIds to strings. So a string member id in the daily-cap count passed
-CI, while real MongoDB counted 0 and the cap stopped holding. Also run the
-port's contract on the real adapter over the fake, in a plain `*.spec.ts`, so
-the adapter's behaviour is part of the CI gate. #6530, still in review, fixes
-the ads fake that way.
+On main,
+[fake-ads-store.ts](../../apps/api/src/ads/testing/fake-ads-store.ts) still
+casts in `comparable`: an ObjectId becomes its hex string, and a Date its
+milliseconds. So a string member id in the daily-cap count would pass CI,
+while real MongoDB counts 0 and the cap stops holding (mutant K6 in #6522's
+review). #6530, still in review, removes the cast. It also adds
+`rewarded-ad-permit.port.contract.fake.spec.ts`, which runs the port's
+contract on the real adapter over the fake in a plain `*.spec.ts`, so the
+adapter's behaviour is part of the CI gate. Once it merges, copy both for a
+new fake.
 
 **Money Parts (D5).** A Part on a money path is a money Part. A money path is
 one that mints, credits or debits, or counts against a cap; ads (Part 5) was
 one. A money Part opens as a Draft, gets a fresh review, and is never
 automerged. The owner machine merges it after a passing review and a green
-`CI / CI gate` on a head that includes main. If it touches a founder-locked
-path (`node scripts/risk-tier.mjs --founder-locked --files <paths>`), the
-merge is the founder's. Read
+`CI / CI gate` on a head that includes main.
+
+Founder-locked paths follow rule 26 in
+[gogocash-founder-decisions](../../.claude/skills/gogocash-founder-decisions/SKILL.md).
+- **What it lifts:** the lock for a P0 or P1 PR on 15 globs, among them
+  `apps/api/src/point/**`, which #6403 will touch.
+- **What still waits for the founder:** `.depot/**`, `scripts/risk-tier.*`,
+  any glob locked after 3 Nov, and a PR on a locked path that is neither P0
+  nor P1.
+- **How to check:** run main's copy from a checkout of current `origin/main`,
+  never the PR's own copy:
+  `git diff -z --name-only --no-renames origin/main...<head> | xargs -0 -n 100 node scripts/risk-tier.mjs --founder-locked --files`.
+
+Read
 [gogocash-money-write](../../.claude/skills/gogocash-money-write/SKILL.md)
 first.
 
@@ -208,6 +231,8 @@ first.
 8. Run mutants on the adapter and the services: drop a filter, flip an
    operator, swallow an error, bypass the port. Report the test that kills
    each one ([mutation](../testing/mutation.md)).
-9. Open a Draft PR whose body starts `Part of #6395`. It records the red and
+9. Open a Draft PR whose body starts `Part of #<ticket>` for the card's own
+   ticket, for example `Part of #6403`; the claim-lock tooling finds a claim
+   by that line. The PR records the red and
    green runs, the recorded run, the checks and the mutants. It gets a fresh
    review, and merges only after the review passes and the gate is green.
