@@ -55,13 +55,15 @@ function splitCommands(text, depth = 0) {
   let word = '';
   let hasWord = false;
   let dropNext = false;
+  let dupNext = false;
   const heredocs = [];
   const pushWord = () => {
     if (hasWord) {
       if (dropNext) {
         dropNext = false;
         // Output sent to a terminal or a standard stream is still printed.
-        if (/\/dev\/(stderr|stdout|tty)|\/(dev|proc\/self)\/fd\/0*[12]/.test(word)) words.copiesOut = true;
+        if (/\/dev\/(stderr|stdout|tty)|\/(dev|proc\/self)\/fd\/0*[12]/.test(word) || (dupNext && /^0*2$/.test(word))) words.copiesOut = true;
+        dupNext = false;
       }
       else words.push(word);
     }
@@ -167,6 +169,20 @@ function splitCommands(text, depth = 0) {
       i += 2;
       continue;
     }
+    if (ch === '<' && src[i + 1] === '&') {
+      // `<&3`, `<&-`: an input descriptor; the `&` is not a separator.
+      if (hasWord && /^\d+$/.test(word)) {
+        word = '';
+        hasWord = false;
+      }
+      pushWord();
+      let j = i + 1;
+      if (/[\d-]/.test(src[j + 1] ?? '')) {
+        while (/[\d-]/.test(src[j + 1] ?? '')) j += 1;
+      } else dropNext = true;
+      i = j;
+      continue;
+    }
     if (ch === '>' || (ch === '&' && src[i + 1] === '>')) {
       // An output redirect: drop a bare fd number before it and the target after it.
       if (hasWord && /^\d+$/.test(word)) {
@@ -179,11 +195,15 @@ function splitCommands(text, depth = 0) {
       if (src[j + 1] === '&' && /\d/.test(src[j + 2] ?? '')) {
         // `2>&1`: the target is a descriptor.
         j += 1;
-        if (src[j + 1] === '2') words.copiesOut = true;
-        while (/\d/.test(src[j + 1] ?? '')) j += 1;
+        const fd = /^\d+/.exec(src.slice(j + 1))[0];
+        if (/^0*2$/.test(fd)) words.copiesOut = true;
+        j += fd.length;
       } else {
         // `>& file`: skip the `&` so it is not read as a background separator.
-        if (src[j + 1] === '&') j += 1;
+        if (src[j + 1] === '&') {
+          j += 1;
+          dupNext = true;
+        }
         dropNext = true;
       }
       i = j;

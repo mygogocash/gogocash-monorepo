@@ -267,6 +267,22 @@ const TABLE = [
   { cmd: 'git push >& push.log -u origin feat/x', rule: null },
   { cmd: 'X=$(env | grep -c X >& /dev/stderr)', rule: null },
 
+  // Part 2 review, round 3: `<&` and `>& 2` / `>&02`
+  { cmd: 'git push <&- --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'git commit <&0 -n -m x', rule: 'no-hook-bypass' },
+  { cmd: 'git push 0<&- --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'git push <&- --force origin feat/x', rule: 'no-plain-force-push' },
+  { cmd: 'git push origin <&- --delete main', rule: 'no-force-push-protected' },
+  { cmd: 'X=$(cat .env <&- >&2)', rule: 'no-secret-print' },
+  { cmd: 'X=$(env >& 2)', rule: 'no-secret-print' },
+  { cmd: 'X=$(env >&02)', rule: 'no-secret-print' },
+  { cmd: 'git push >&/dev/null --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'X=$(env | dd of=/proc/self/fd/2)', rule: 'no-secret-print' },
+  { cmd: 'X=$(env >& /dev/null)', rule: null },
+  { cmd: 'X=$(env > 2)', rule: null },
+  { cmd: 'read -r line <&3', rule: null },
+  { cmd: 'git push <&- -u origin feat/x', rule: null },
+
   // Ordinary work
   { cmd: 'git status', rule: null },
   { cmd: 'npm test', rule: null },
