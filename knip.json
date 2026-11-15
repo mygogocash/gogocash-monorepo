@@ -147,7 +147,12 @@
       ],
       "project": [
         "scripts/**/*.{js,mjs,cjs}"
-      ]
+      ],
+      "stryker": {
+        "config": [
+          "scripts/mutation/stryker.config.mjs"
+        ]
+      }
     },
     "apps/api": {
       "entry": [

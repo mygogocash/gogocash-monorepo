@@ -637,17 +637,22 @@ function resolveLockDependency(fromPath, dependency) {
   }
 }
 
-// Only the caret shape that every minimatch and glob consumer declares today.
-// Any other shape fails loudly, so the audit below is re-read, not passed.
+// Only the shapes the minimatch and glob consumers declare today: a caret, and
+// (since @stryker-mutator/core 10.1.1, #6454) a tilde, which admits patch
+// releases only. Any other shape fails loudly, so the audit below is re-read,
+// not passed.
 function caretRangeAdmits(version, range) {
-  const match = /^\^([1-9]\d*)\.(\d+)\.(\d+)$/.exec(range);
+  const match = /^([\^~])([1-9]\d*)\.(\d+)\.(\d+)$/.exec(range);
   assert.ok(
     match,
     `unsupported range ${JSON.stringify(range)}: widen caretRangeAdmits deliberately`,
   );
+  const [, operator, major, minor] = match;
+  const [installedMajor, installedMinor] = parseVersion(version);
   return (
-    parseVersion(version)[0] === Number(match[1]) &&
-    compareVersions(version, match.slice(1).join(".")) >= 0
+    installedMajor === Number(major) &&
+    (operator === "^" || installedMinor === Number(minor)) &&
+    compareVersions(version, match.slice(2).join(".")) >= 0
   );
 }
 
@@ -657,7 +662,13 @@ test("caretRangeAdmits > given each supported shape > then it follows npm semver
   assert.equal(caretRangeAdmits("11.0.3", "^10.2.2"), false);
   assert.equal(caretRangeAdmits("10.2.6", "^10.2.2"), true);
   assert.equal(caretRangeAdmits("3.1.5", "^3.1.1"), true);
-  for (const unsupported of ["~10.2.2", ">=10 <12", "10.2.6", "^0.2.7", "*"]) {
+  // A tilde admits patch releases only (@stryker-mutator/core declares ~10.2.4).
+  assert.equal(caretRangeAdmits("10.2.6", "~10.2.4"), true);
+  assert.equal(caretRangeAdmits("10.2.4", "~10.2.4"), true);
+  assert.equal(caretRangeAdmits("10.2.3", "~10.2.4"), false);
+  assert.equal(caretRangeAdmits("10.3.0", "~10.2.4"), false);
+  assert.equal(caretRangeAdmits("11.0.3", "~10.2.4"), false);
+  for (const unsupported of ["~0.2.7", ">=10 <12", "10.2.6", "^0.2.7", "*"]) {
     assert.throws(
       () => caretRangeAdmits("10.2.6", unsupported),
       /unsupported range/,
@@ -764,6 +775,8 @@ const MINIMATCH_GLOB_FORCED_AUDITED = {
       "minimatch(path, pattern, { dot: true }) in shouldInstrument().",
     "@swc/cli":
       "minimatch(filename, pattern) for --only and --ignore, which the api build does not pass.",
+    "@stryker-mutator/core":
+      "Declares ~10.2.4. new Minimatch(pattern).hasMagic() for --mutate (config/options-validator.js), minimatch(file, pattern, { dot }) (config/file-matcher.js), and new Minimatch(rule, { dot, flipNegate, nocase }) with match(path, partial) and negate for the ignore rules (fs/project-reader.js). Root dev tool for npm run mutation:changed (#6454).",
   },
   glob: {
     "@expo/cli":
@@ -1144,6 +1157,13 @@ const OVERRIDE_EXPLAINED = [
     wants: "2.4.0",
     reason:
       "@nestjs/platform-express 12.1.3 pins multer to exactly 2.4.0. The root override moves the hoisted copy to 2.5.0, the fix for CVE-2026-113872 (its waiver is retired with the body-parser 2.4.0 and multer 2.5.0 exception). Nest's FileInterceptor loads the hoisted copy, so the override must apply to it. Deleting the override lets the exact pin pull that copy back to 2.4.0.",
+  },
+  {
+    requiredBy: "node_modules/typed-rest-client",
+    dependency: "qs",
+    wants: "6.15.1",
+    reason:
+      "typed-rest-client 2.3.1 (from @stryker-mutator/core, dev only, #6454) pins qs to exactly 6.15.1, below the 6.16.0 floor above (CVE-2026-82562, CVE-2026-82417). The root qs override moves it to the hoisted 6.16.1, same major, and it calls only qs.stringify (Util.js). Stryker reaches it only from the dashboard reporter and `stryker init`, which mutation:changed does not use.",
   },
 ];
 
