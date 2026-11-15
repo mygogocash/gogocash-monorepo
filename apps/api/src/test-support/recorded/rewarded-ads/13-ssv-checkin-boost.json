@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/ads/rewarded/ssv?ad_unit=ca-app-pub-1%2F2&custom_data=00000000-0000-4000-8000-000000000002&transaction_id=tx-boost-1&user_id=6550aa000000000000000001&signature=unsigned&key_id=1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "25",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19-uEA1C8LYMr+5RoA4fD1wuKi5lNk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "minted": true
+    }
+  }
+}

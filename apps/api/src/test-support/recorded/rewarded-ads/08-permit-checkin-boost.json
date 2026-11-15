@@ -11,12 +11,12 @@
     "headers": {
       "content-length": "127",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"7f-CC2EE4MFsK3L8f0bVWMVLRbBij0\"",
+      "etag": "W/\"7f-mUG4bAHj3Md3yZcZRyM1gFiBuDw\"",
       "x-powered-by": "Express"
     },
     "body": {
       "permitId": "00000000-0000-4000-8000-000000000002",
-      "remainingToday": 0,
+      "remainingToday": 1,
       "expiresAt": "2026-11-15T05:15:00.000Z",
       "rewardPoints": 10
     }

@@ -119,6 +119,8 @@ type RecordedAppOptions = {
   user: Record<string, unknown>;
   /** A stand-in for a module outside the move (storage, the Point ledger). */
   standIns?: Array<[Type, Type | DynamicModule]>;
+  /** A provider replaced by a value (a check that calls out to the network). */
+  providers?: Array<[Type, unknown]>;
   /** Methods `onApplicationBootstrap` starts without awaiting: awaited here. */
   bootstrapWork?: Array<[object, string]>;
   /** Variables the routes read, pinned (undefined unsets) and then restored. */
@@ -209,6 +211,9 @@ async function startRecordedApp(
   }
   for (const [real, standIn] of options.standIns ?? []) {
     builder.overrideModule(real).useModule(standIn);
+  }
+  for (const [token, value] of options.providers ?? []) {
+    builder.overrideProvider(token).useValue(value);
   }
   const started = (options.bootstrapWork ?? []).map(([target, method]) =>
     jest.spyOn(target as Record<string, () => unknown>, method),

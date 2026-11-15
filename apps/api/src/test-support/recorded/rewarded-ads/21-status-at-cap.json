@@ -6,25 +6,20 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "183",
+      "content-length": "145",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"b7-1dh2Rb/s5kpnFziBjR2MYEHV3K4\"",
+      "etag": "W/\"91-sBwEz6rI7cCELva5eA+qFtObi8g\"",
       "x-powered-by": "Express"
     },
     "body": {
       "remainingToday": 0,
-      "lastGrantAt": "2026-11-15T04:10:00.000Z",
-      "dailyCap": 2,
+      "lastGrantAt": "2026-11-15T05:00:00.000Z",
+      "dailyCap": 3,
       "pointsPerAd": 3,
       "earnedPoints": 7,
       "double": {
         "maxPoints": 50,
-        "offers": [
-          {
-            "source": "daily_checkin",
-            "points": 10
-          }
-        ]
+        "offers": []
       }
     }
   }

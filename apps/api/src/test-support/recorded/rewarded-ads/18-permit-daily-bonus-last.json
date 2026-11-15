@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/ads/rewarded/permit",
+    "body": {
+      "placementId": "daily_bonus"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "109",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6d-RegFYUXMZL1iF13GX3NucDgY0t8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "permitId": "00000000-0000-4000-8000-000000000003",
+      "remainingToday": 0,
+      "expiresAt": "2026-11-15T05:15:00.000Z"
+    }
+  }
+}
