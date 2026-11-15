@@ -11,7 +11,8 @@ import { Reflector } from '@nestjs/core';
 import { ADMIN_AGENT_HEADER } from '@gogocash/contracts';
 
 import { ADMIN_MCP_SESSION_CHANNEL } from 'src/admin/session/admin-session.service';
-import { throwRateLimited } from './rate-limit.guard';
+import { isMaintenanceWritesFrozen } from 'src/common/maintenance-gate';
+import { isReadMethod, throwRateLimited } from './rate-limit.guard';
 import {
   isThenable,
   rateLimitStoreFor,
@@ -40,6 +41,7 @@ const WINDOW_MS = 60_000;
 const WEBMCP_BUCKET = 'webmcp-admin';
 
 type BudgetRequest = {
+  method?: string;
   route?: { path?: string };
   headers?: Record<string, string | string[] | undefined>;
   user?: { sub?: unknown; session_channel?: unknown };
@@ -121,6 +123,14 @@ export class WebMcpBudgetGuard implements CanActivate {
     ) {
       return true;
     }
+
+    // #6406 decision 3A: while the write freeze is on, a read is not counted.
+    // The founder's answer named the rate limiter; this guard spends from the
+    // same counter store for the same purpose, so the same decision covers it
+    // (recorded on #6406 as covered in substance; the planner confirms). The
+    // counter is a database write. This fails open for GET and HEAD only: every
+    // other method is refused by the maintenance gate before a guard runs.
+    if (isMaintenanceWritesFrozen() && isReadMethod(req.method)) return true;
 
     const route = req.route?.path || context.getHandler().name;
     const key = `webmcp::${route}::admin:${adminKey(req.user)}`;

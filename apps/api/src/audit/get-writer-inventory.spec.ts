@@ -41,9 +41,12 @@ import {
  *   and the exchange rate read can save an `fx_rate_snapshot` row, record the
  *   health of the rate sources and raise an ops alert, through hooks registered
  *   at start-up. The save is fire and forget and a failed save is swallowed
- *   (`fx_rate_snapshot_save_failed` is logged), so the read answers from memory
- *   whether or not the database accepts writes. A row saved after the final
- *   copy is a cache row and is not needed on the new database. Recorded on
+ *   (`fx_rate_snapshot_save_failed` is logged). On a warm process the read
+ *   answers from memory; on a cold start it answers from the live fetch or from
+ *   the stored snapshot (a database read), whether or not the database accepts
+ *   writes. A snapshot row saved after the final copy is a cache row and is not
+ *   needed on the new database; the source-health rows and the alert ledger row
+ *   saved after the final copy are lost as well. Recorded on
  *   #6406 (15 Nov 2026); not verified by a run against a database that refuses
  *   writes.
  * - `allowed, because <reason>`: nothing is done to it.
@@ -398,13 +401,18 @@ describe('GET handlers that can write', () => {
       expect(wrong).toEqual([]);
     });
 
-    it('lets the FX store class hold FX and the audit row only', () => {
+    it('lets the FX store class hold the FX write and nothing else', () => {
+      // `MemberMergeController.preview` also writes a read-audit row (it is an
+      // admin read of personal data). It is the one named exception: no other
+      // route of the class may carry an audit row, so a future one fails here.
+      const WITH_AUDIT_ROW = ['MemberMergeController.preview'];
       for (const key of FX_STORE_ROUTES) {
         const writes = foundByHandler.get(key)?.writes ?? [];
-        expect(writes).toContain(FX_SNAPSHOT_KIND);
-        expect(
-          writes.filter((w) => w !== FX_SNAPSHOT_KIND && w !== '.appendRead('),
-        ).toEqual([]);
+        expect(writes).toEqual(
+          WITH_AUDIT_ROW.includes(key)
+            ? ['.appendRead(', FX_SNAPSHOT_KIND]
+            : [FX_SNAPSHOT_KIND],
+        );
       }
     });
 
@@ -441,6 +449,33 @@ describe('GET handlers that can write', () => {
       expect(direct.map((w) => `${w.file}#${w.handler}`).sort()).toEqual(
         DIRECT_HOOK_FUNCTIONS,
       );
+    });
+
+    it('flags a new caller of the exported hook functions of fx/ outside helper.ts and fx/', () => {
+      // The three exports of fx/ that reach a persistence hook.
+      const exportedFxReachers = scanFunctionsReaching(
+        FX_HOOK_PATTERN,
+        (i) => i.file.startsWith('fx/') && i.exported,
+      )
+        .map((w) => w.handler)
+        .sort();
+      expect(exportedFxReachers).toEqual(
+        expect.arrayContaining([
+          'fetchBotFxRates',
+          'getFxRatePersistence',
+          'reportFallbackFxScreen',
+        ]),
+      );
+      const callers = scanFunctionsReaching(
+        /(?<![.\w])(?:fetchBotFxRates|reportFallbackFxScreen|getFxRatePersistence)\(/g,
+        () => true,
+      ).filter(
+        (w) =>
+          w.chain.length === 1 &&
+          w.file !== 'utils/helper.ts' &&
+          !w.file.startsWith('fx/'),
+      );
+      expect(callers.map((w) => `${w.file}#${w.handler}`)).toEqual([]);
     });
   });
 
