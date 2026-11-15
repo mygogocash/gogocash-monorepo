@@ -10,6 +10,7 @@
   },
   "scripts": {
     "audit:api-route-inventory": "node -r ./scripts/register-swc-runtime.cjs scripts/generate-api-route-inventory.ts",
+    "audit:outbound-calls": "node -r ./scripts/register-swc-runtime.cjs scripts/generate-outbound-calls.ts",
     "audit:transaction-inventory": "node -r ./scripts/register-swc-runtime.cjs scripts/generate-transaction-inventory.ts",
     "audit:script-inventory": "node -r ./scripts/register-swc-runtime.cjs scripts/generate-script-inventory.ts",
     "audit:max-cap-zero-backpay": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-max-cap-zero-backpay.ts",

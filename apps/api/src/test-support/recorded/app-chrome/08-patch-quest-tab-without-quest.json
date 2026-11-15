@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/app-chrome",
+    "body": {
+      "market": "TH",
+      "features": {
+        "quest": "hidden"
+      }
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-5WBVuZYZI6YlE4ClMXyLm+am4g8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Cannot put Quest on the 4th tab while GoGoQuest is off for this country.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/app-chrome"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}

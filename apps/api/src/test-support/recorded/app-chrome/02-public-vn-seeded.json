@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/app-chrome?market=vn"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "604",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"25c-MNnOyA7WQF0D6f4Fo24E64fpKdo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "bottom_nav_4": "favorites",
+      "features": {
+        "golink": "live",
+        "quest": "live",
+        "gogopass": "live",
+        "gototrack": "live",
+        "referral": "live",
+        "credit_score": "live",
+        "missing_order": "live",
+        "spend": "hidden",
+        "compare": "hidden",
+        "onboarding": "hidden",
+        "chat": "hidden",
+        "support_chat": "hidden"
+      },
+      "feature_badges": {
+        "golink": "none",
+        "quest": "none",
+        "gogopass": "none",
+        "gototrack": "none",
+        "referral": "none",
+        "credit_score": "none",
+        "missing_order": "none",
+        "spend": "none",
+        "compare": "none",
+        "onboarding": "none",
+        "chat": "none",
+        "support_chat": "none"
+      },
+      "desktop": {
+        "quest_pill": true
+      },
+      "profile_quest_history": true,
+      "mobile": {
+        "density": 5
+      },
+      "market": "VN"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}

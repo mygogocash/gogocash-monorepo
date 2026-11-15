@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/floating-widget/TH",
+    "body": {
+      "widgets": [
+        {
+          "widgetId": "fw-quest",
+          "enabled": true,
+          "priority": 10,
+          "label": "Daily quest",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/quest.webp",
+          "imageAnimatedUrl": "https://media.gogocash.co/floating-widget-animated/quest.gif",
+          "motion": "bob",
+          "link": {
+            "kind": "app",
+            "destination": "quest"
+          },
+          "startsAt": "2026-11-15T00:00:00+07:00",
+          "endsAt": "2026-11-16T00:00:00+07:00"
+        },
+        {
+          "widgetId": "fw-quest",
+          "enabled": true,
+          "priority": 10,
+          "label": "Daily quest",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/quest.webp",
+          "imageAnimatedUrl": "https://media.gogocash.co/floating-widget-animated/quest.gif",
+          "motion": "bob",
+          "link": {
+            "kind": "app",
+            "destination": "quest"
+          },
+          "startsAt": "2026-11-15T00:00:00+07:00",
+          "endsAt": "2026-11-16T00:00:00+07:00"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-WuLEBMdbOJscrUFrfvun8P7xK8k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "widgets[1].widgetId duplicates another widget in the set",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/floating-widget/TH"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}

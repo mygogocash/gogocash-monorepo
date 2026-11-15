@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/app-open-popups?country=TH",
+    "headers": {
+      "user-agent": "GoGoCash/1.0.12"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "353",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"161-NTFmUQTsi3DS1PARlSxknTyX6dU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "popups": [
+        {
+          "id": "pop-songkran",
+          "order": 2,
+          "imageDesktop": "https://cdn.gogocash.co/app-open-popups/live-desktop.webp",
+          "imageMobile": "https://cdn.gogocash.co/app-open-popups/live-mobile.webp",
+          "link": "https://app.gogocash.co/quest",
+          "duration": "5",
+          "startDate": "2026-11-01",
+          "endForever": true,
+          "endDate": "",
+          "enabled": true,
+          "platforms": [
+            "web",
+            "ios",
+            "android"
+          ]
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}

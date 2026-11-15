@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/home-layout?market=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "230",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e6-35ZOBS9Wec1ZNfeHnLjXOMlZy0A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "market": "TH",
+      "modules": [
+        {
+          "id": "quest_promo",
+          "state": "live"
+        },
+        {
+          "id": "hero_banners",
+          "state": "live"
+        },
+        {
+          "id": "categories",
+          "state": "hidden"
+        },
+        {
+          "id": "top_brands",
+          "state": "live"
+        },
+        {
+          "id": "landing_rails",
+          "state": "live"
+        }
+      ],
+      "source": "recorded"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}

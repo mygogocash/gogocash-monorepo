@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/app-open-popups?market=VN",
+    "body": {
+      "popups": []
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "13",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d-A3gwadtodHRJEM1akmNvIlKcYyg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "popups": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "app_open_popups.replaced",
+        "entity_type": "app_open_popups",
+        "entity_id": "VN",
+        "summary": "popups [object Object] → ",
+        "metadata": {
+          "market": "VN",
+          "changes": [
+            {
+              "field": "popups",
+              "from": [
+                {
+                  "id": "pop-vn-ios",
+                  "order": 1,
+                  "imageDesktop": "https://cdn.gogocash.co/app-open-popups/vn-desktop.webp",
+                  "imageMobile": "https://cdn.gogocash.co/app-open-popups/vn-mobile.webp",
+                  "link": "https://app.gogocash.co/shop",
+                  "duration": "3",
+                  "startDate": "2026-11-15",
+                  "endForever": false,
+                  "endDate": "2026-11-15",
+                  "enabled": true,
+                  "platforms": [
+                    "ios"
+                  ]
+                }
+              ],
+              "to": []
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
