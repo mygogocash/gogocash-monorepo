@@ -225,6 +225,23 @@ const TABLE = [
   { cmd: "grep -o 'MONGO_URI=.*' apps/api/.env", rule: 'no-secret-print' },
   { cmd: 'xargs -n 1 git push --force origin', rule: 'no-plain-force-push' },
 
+  // Review round 5
+  { cmd: 'env | grep MONGO >&2 | wc -l', rule: 'no-secret-print' },
+  { cmd: 'env | cat >/dev/stderr | wc -l', rule: 'no-secret-print' },
+  { cmd: 'env >&2 | wc -l', rule: 'no-secret-print' },
+  { cmd: 'X=$(env >&2)', rule: 'no-secret-print' },
+  { cmd: 'env | grep -c X 2>&1', rule: null },
+  { cmd: "env | sed 's/=.*//;n;s/^/- /'", rule: 'no-secret-print' },
+  { cmd: "env | sed -ep -e 's/=.*//'", rule: 'no-secret-print' },
+  { cmd: "sed --expression=p 's/=.*//' apps/api/.env", rule: 'no-secret-print' },
+  { cmd: "sed -e 's/=.*//' -f x.sed apps/api/.env", rule: 'no-secret-print' },
+  { cmd: 'sed -i "" \'s/=.*/&/w /dev/stdout\' apps/api/.env', rule: 'no-secret-print' },
+  { cmd: "env | sed -e 's/=.*//' -e n", rule: 'no-secret-print' },
+  { cmd: "env | sed 's/=.*/\\0/'", rule: 'no-secret-print' },
+  { cmd: "env | sed 's/=.*//;n'", rule: 'no-secret-print' },
+  { cmd: "env | sed -e 's/=.*//'", rule: null },
+  { cmd: "env | sed 's|=.*||'", rule: null },
+
   // Ordinary work
   { cmd: 'git status', rule: null },
   { cmd: 'npm test', rule: null },

@@ -58,7 +58,11 @@ function splitCommands(text, depth = 0) {
   const heredocs = [];
   const pushWord = () => {
     if (hasWord) {
-      if (dropNext) dropNext = false;
+      if (dropNext) {
+        dropNext = false;
+        // Output sent to a terminal or a standard stream is still printed.
+        if (/\/dev\/(stderr|stdout|tty)/.test(word)) words.copiesOut = true;
+      }
       else words.push(word);
     }
     word = '';
@@ -175,6 +179,7 @@ function splitCommands(text, depth = 0) {
       if (src[j + 1] === '&') {
         // `2>&1`: the target is a descriptor.
         j += 1;
+        if (src[j + 1] === '2') words.copiesOut = true;
         while (/\d/.test(src[j + 1] ?? '')) j += 1;
       } else {
         dropNext = true;
@@ -473,7 +478,11 @@ function printsNoValues(cmd, rest) {
     return onlyMatch && pattern !== undefined && /=\)?\$?$/.test(pattern);
   }
   if (cmd === 'cut') return keepsOnlyKeys(rest);
-  if (cmd === 'sed') return rest.some((a) => /^-i/.test(a) || a.startsWith('--in-place')) || cutsValues(rest);
+  if (cmd === 'sed') {
+    // In place prints nothing, unless a script writes to /dev/stdout or the like.
+    const inPlace = rest.some((a) => /^-i/.test(a) || a.startsWith('--in-place'));
+    return (inPlace && !rest.some((a) => a.includes('/dev/'))) || cutsValues(rest);
+  }
   return false;
 }
 
@@ -483,14 +492,25 @@ function printsNoValues(cmd, rest) {
  * and no other -e, -f or -n: it drops every value.
  */
 function cutsValues(rest) {
+  const SAFE_FLAGS = new Set(['-E', '-r', '-s', '-u', '-z', '--posix', '--regexp-extended', '--separate', '--unbuffered', '--null-data']);
   const scripts = [];
+  const plain = [];
   for (let i = 0; i < rest.length; i += 1) {
     const a = rest[i];
     if (a === '-e' || a === '--expression') scripts.push(rest[(i += 1)]);
-    else if (a === '-f' || a === '--file' || a === '-n') return false;
-    else if (!a.startsWith('-') && scripts.length === 0 && !rest.includes('-e')) scripts.push(a);
+    else if (a.startsWith('--expression=')) scripts.push(a.slice('--expression='.length));
+    else if (a.startsWith('-')) {
+      if (!SAFE_FLAGS.has(a)) return false;
+    } else plain.push(a);
   }
-  return scripts.length === 1 && /^s(.)=\.\*\$?\1[^&\\]*\1[gI]*$/.test(scripts[0] ?? '');
+  if (scripts.length === 0 && plain.length > 0) scripts.push(plain[0]);
+  // One s command: = and the rest of the line become text with no &, no
+  // backslash and no second command (the delimiter cannot appear inside).
+  if (scripts.length !== 1 || typeof scripts[0] !== 'string') return false;
+  const m = /^s(.)=\.\*(\$?)\1(.*)\1([gI]*)$/.exec(scripts[0]);
+  if (!m) return false;
+  const [, delim, , replacement] = m;
+  return !replacement.includes(delim) && !/[&\\\n]/.test(replacement);
 }
 
 /** `cut -d= -f1` (in any spelling of those two options) and nothing that widens it. */
@@ -527,10 +547,11 @@ function dropsValues(words) {
   return false;
 }
 
-/** A stage that copies its input somewhere visible: tee, or output sent to stderr. */
+/** A stage that copies its input somewhere visible: tee, or a write to stderr, stdout or a tty. */
 function leaksCopy(words) {
   const [cmd] = unwrap(words);
-  return cmd === 'tee';
+  if (cmd === 'tee') return true;
+  return Boolean(words.copiesOut) || words.some((w) => /\/dev\/(stderr|stdout|tty)/.test(w));
 }
 
 /** Command i's output reaches, later in its pipeline, a stage that drops values. */
@@ -641,7 +662,13 @@ export function checkCommand(text, { branch = null } = {}) {
     let rule = checkWords(commands[i], branch);
     // Printing is the danger: output kept in a variable, or cut down to keys
     // or a count later in the pipeline, shows no value.
-    if (rule === 'no-secret-print' && (commands[i].captured || pipesIntoValueDrop(commands, i))) rule = null;
+    if (
+      rule === 'no-secret-print' &&
+      !commands[i].copiesOut &&
+      (commands[i].captured || pipesIntoValueDrop(commands, i))
+    ) {
+      rule = null;
+    }
     if (rule) return { rule, reason: RULES[rule] };
   }
   return null;
