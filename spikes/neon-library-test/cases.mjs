@@ -11,12 +11,12 @@
  *
  * A case returns nothing, or an object of notes that goes into the results.
  */
-import assert from 'node:assert/strict';
+import assert from "node:assert/strict";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** SQLSTATE of a serialization failure. */
-const SERIALIZATION_FAILURE = '40001';
+const SERIALIZATION_FAILURE = "40001";
 
 /**
  * Runs the whole function again when it fails with a serialization failure,
@@ -33,7 +33,7 @@ function within(ms, promise, what) {
 }
 
 async function retrying(adapter, level, work, seen) {
-  const attempts = process.env.NEON_LIBRARY_TEST_NO_RETRY === '1' ? 1 : 4;
+  const attempts = process.env.NEON_LIBRARY_TEST_NO_RETRY === "1" ? 1 : 4;
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await adapter.tx(level, (tx) => work(tx, attempt));
@@ -47,43 +47,60 @@ async function retrying(adapter, level, work, seen) {
 
 export const CASES = [
   {
-    id: 'isolation',
-    title: 'The isolation level asked for is the level in force',
+    id: "isolation",
+    title: "The isolation level asked for is the level in force",
     async run(adapter) {
-      for (const level of ['read committed', 'repeatable read', 'serializable']) {
+      for (const level of [
+        "read committed",
+        "repeatable read",
+        "serializable",
+      ]) {
         const rows = await adapter.tx(level, (tx) =>
-          tx.run('SHOW transaction_isolation'),
+          tx.run("SHOW transaction_isolation"),
         );
         assert.equal(rows[0].transaction_isolation, level);
       }
     },
   },
   {
-    id: 'row-lock',
-    title: 'A locked row makes a second transaction wait, and it then sees the write',
+    id: "row-lock",
+    title:
+      "A locked row makes a second transaction wait, and it then sees the write",
     async run(adapter, { table }) {
       await adapter.run(`INSERT INTO ${table} (k, v) VALUES (10, 0)`);
       let locked;
       const hasLock = new Promise((resolve) => (locked = resolve));
-      const first = adapter.tx('read committed', async (tx) => {
+      const first = adapter.tx("read committed", async (tx) => {
         await tx.run(`SELECT v FROM ${table} WHERE k = 10 FOR UPDATE`);
         locked();
         await sleep(300);
         await tx.run(`UPDATE ${table} SET v = 41 WHERE k = 10`);
       });
-      await within(5000, Promise.race([hasLock, first]), 'the first transaction took its lock');
+      await within(
+        5000,
+        Promise.race([hasLock, first]),
+        "the first transaction took its lock",
+      );
       const started = Date.now();
-      const second = adapter.tx('read committed', (tx) =>
+      const second = adapter.tx("read committed", (tx) =>
         tx.run(`SELECT v FROM ${table} WHERE k = 10 FOR UPDATE`),
       );
-      const [, rows] = await within(5000, Promise.all([first, second]), 'both transactions ended');
+      const [, rows] = await within(
+        5000,
+        Promise.all([first, second]),
+        "both transactions ended",
+      );
       assert.equal(rows[0].v, 41);
-      assert.ok(Date.now() - started >= 200, 'the second transaction did not wait');
+      assert.ok(
+        Date.now() - started >= 200,
+        "the second transaction did not wait",
+      );
     },
   },
   {
-    id: 'serializable-retry',
-    title: 'Two serializable transactions that conflict: one fails with 40001, and a retry of the whole function succeeds',
+    id: "serializable-retry",
+    title:
+      "Two serializable transactions that conflict: one fails with 40001, and a retry of the whole function succeeds",
     async run(adapter, { table }) {
       await adapter.run(`INSERT INTO ${table} (k, v) VALUES (20, 0), (21, 0)`);
       const seen = [];
@@ -99,7 +116,7 @@ export const CASES = [
         if (attempt === 1) {
           readsDone += 1;
           if (readsDone === 2) release();
-          await within(5000, bothRead, 'both transactions read');
+          await within(5000, bothRead, "both transactions read");
         }
         await tx.run(`UPDATE ${table} SET v = $1 WHERE k = $2`, [
           rows[0].total + 1,
@@ -107,10 +124,10 @@ export const CASES = [
         ]);
       };
       await Promise.all([
-        retrying(adapter, 'serializable', work(20), seen),
-        retrying(adapter, 'serializable', work(21), seen),
+        retrying(adapter, "serializable", work(20), seen),
+        retrying(adapter, "serializable", work(21), seen),
       ]);
-      assert.ok(seen.length >= 1, 'no serialization failure was raised');
+      assert.ok(seen.length >= 1, "no serialization failure was raised");
       const rows = await adapter.run(
         `SELECT v FROM ${table} WHERE k IN (20, 21) ORDER BY v`,
       );
@@ -120,46 +137,131 @@ export const CASES = [
         [1, 2],
       );
       return {
-        'serialization failures seen': seen.length,
-        'SQLSTATE found on': [...new Set(seen)].join(', '),
+        "serialization failures seen": seen.length,
+        "SQLSTATE found on": [...new Set(seen)].join(", "),
       };
     },
   },
   {
-    id: 'amount',
-    title: 'An amount with 6 decimals and 20 digits comes back as the same text, and a sum of 10,000 is exact',
+    id: "rollback",
+    title:
+      "Work that fails leaves nothing written, hands back its own error, and leaves the connection usable",
+    // One connection, so the statement after the failure runs on the very
+    // connection the failed transaction used.
+    singleConnection: true,
     async run(adapter, { table }) {
-      const amount = '12345678901234.123456';
-      await adapter.run(`INSERT INTO ${table} (k, amount) VALUES (30, $1)`, [amount]);
-      const rows = await adapter.run(`SELECT amount FROM ${table} WHERE k = 30`);
-      assert.equal(typeof rows[0].amount, 'string');
-      assert.equal(rows[0].amount, amount);
-      const sum = await adapter.run(
-        'SELECT sum($1::numeric(20,6)) AS total FROM generate_series(1, 10000)',
-        [amount],
+      // 1. The work throws its own error after a write.
+      const mine = new Error("the work failed");
+      let thrown;
+      try {
+        await adapter.tx("read committed", async (tx) => {
+          await tx.run(`INSERT INTO ${table} (k, v) VALUES (50, 1)`);
+          throw mine;
+        });
+      } catch (error) {
+        thrown = error;
+      }
+      const sameError = thrown === mine;
+      assert.ok(
+        sameError || thrown?.cause === mine,
+        "the error handed back is not the one the work threw",
       );
-      const expected = (12345678901234123456n * 10000n).toString();
-      assert.equal(sum[0].total, `${expected.slice(0, -6)}.${expected.slice(-6)}`);
+      assert.deepEqual(
+        await adapter.run(`SELECT v FROM ${table} WHERE k = 50`),
+        [],
+        "the write of a failed transaction is still there",
+      );
+
+      // 2. A statement fails inside the transaction. The next statement in
+      // it is refused (25P02), and nothing is written.
+      await adapter.run(`INSERT INTO ${table} (k, v) VALUES (51, 0)`);
+      let afterFailure;
+      let duplicate;
+      try {
+        await adapter.tx("read committed", async (tx) => {
+          await tx.run(`INSERT INTO ${table} (k, v) VALUES (52, 1)`);
+          try {
+            await tx.run(`INSERT INTO ${table} (k, v) VALUES (51, 9)`);
+          } catch (error) {
+            duplicate = adapter.errorCode(error);
+            try {
+              await tx.run("SELECT 1 AS n");
+            } catch (next) {
+              afterFailure = adapter.errorCode(next);
+            }
+            throw error;
+          }
+        });
+      } catch (error) {
+        assert.equal(adapter.errorCode(error), "23505");
+      }
+      assert.equal(duplicate, "23505");
+      assert.equal(afterFailure, "25P02");
+      assert.deepEqual(
+        await adapter.run(
+          `SELECT k FROM ${table} WHERE k IN (51, 52) ORDER BY k`,
+        ),
+        [{ k: 51 }],
+      );
+
+      // 3. The connection is not left inside a transaction.
+      const state = await adapter.run(
+        "SELECT pg_current_xact_id_if_assigned() IS NULL AS idle",
+      );
+      assert.equal(state[0].idle, true);
+      return {
+        "the error handed back is": sameError
+          ? "the error the work threw"
+          : "a wrapper, with the work error on `cause`",
+      };
     },
   },
   {
-    id: 'timestamp',
-    title: 'A timestamp keeps its milliseconds',
+    id: "amount",
+    title:
+      "An amount with 6 decimals and 20 digits comes back as the same text, and a sum of 10,000 is exact",
     async run(adapter, { table }) {
-      const moment = new Date('2026-11-14T12:34:56.789Z');
-      await adapter.run(`INSERT INTO ${table} (k, at) VALUES (40, $1)`, [moment]);
+      const amount = "12345678901234.123456";
+      await adapter.run(`INSERT INTO ${table} (k, amount) VALUES (30, $1)`, [
+        amount,
+      ]);
+      const rows = await adapter.run(
+        `SELECT amount FROM ${table} WHERE k = 30`,
+      );
+      assert.equal(typeof rows[0].amount, "string");
+      assert.equal(rows[0].amount, amount);
+      const sum = await adapter.run(
+        "SELECT sum($1::numeric(20,6)) AS total FROM generate_series(1, 10000)",
+        [amount],
+      );
+      const expected = (12345678901234123456n * 10000n).toString();
+      assert.equal(
+        sum[0].total,
+        `${expected.slice(0, -6)}.${expected.slice(-6)}`,
+      );
+    },
+  },
+  {
+    id: "timestamp",
+    title: "A timestamp keeps its milliseconds",
+    async run(adapter, { table }) {
+      const moment = new Date("2026-11-14T12:34:56.789Z");
+      await adapter.run(`INSERT INTO ${table} (k, at) VALUES (40, $1)`, [
+        moment,
+      ]);
       const rows = await adapter.run(`SELECT at FROM ${table} WHERE k = 40`);
       // `pg` parses the value into a Date. A library may switch that off and
       // hand back the server's text; either way the instant must be the same.
       const value = rows[0].at;
-      const returned = value instanceof Date ? 'a Date' : `text (${typeof value})`;
+      const returned =
+        value instanceof Date ? "a Date" : `text (${typeof value})`;
       assert.equal(new Date(value).toISOString(), moment.toISOString());
-      return { 'raw SQL returns': returned };
+      return { "raw SQL returns": returned };
     },
   },
   {
-    id: 'session-state',
-    title: 'No statement outside a transaction changes session state',
+    id: "session-state",
+    title: "No statement outside a transaction changes session state",
     // One connection, so "before" and "after" are the same session.
     singleConnection: true,
     async run(adapter) {
@@ -168,63 +270,67 @@ export const CASES = [
           "SELECT name, setting FROM pg_settings WHERE source = 'session' ORDER BY name",
         );
       const before = await sessionSettings();
-      await adapter.tx('serializable', (tx) => tx.run('SELECT 1 AS n'));
-      await adapter.run('SELECT $1::int AS n', [1]);
+      await adapter.tx("serializable", (tx) => tx.run("SELECT 1 AS n"));
+      await adapter.run("SELECT $1::int AS n", [1]);
       assert.deepEqual(await sessionSettings(), before);
-      const level = await adapter.run('SHOW transaction_isolation');
-      assert.equal(level[0].transaction_isolation, 'read committed');
+      const level = await adapter.run("SHOW transaction_isolation");
+      assert.equal(level[0].transaction_isolation, "read committed");
     },
   },
   {
-    id: 'statement-styles',
-    title: 'Which statement styles work',
+    id: "statement-styles",
+    title: "Which statement styles work",
     singleConnection: true,
     async run(adapter) {
       const attempt = async (work) => {
         try {
           const rows = await work();
           assert.equal(rows[0].n, 7);
-          return 'works';
+          return "works";
         } catch (error) {
           return `refused (${adapter.errorCode(error) ?? error.constructor.name})`;
         }
       };
       const notes = {
-        plain: await attempt(() => adapter.run('SELECT 7 AS n')),
-        parameterised: await attempt(() => adapter.run('SELECT $1::int AS n', [7])),
-        'named prepared': adapter.named
+        plain: await attempt(() => adapter.run("SELECT 7 AS n")),
+        parameterised: await attempt(() =>
+          adapter.run("SELECT $1::int AS n", [7]),
+        ),
+        "named prepared": adapter.named
           ? await attempt(() =>
-              adapter.named('spike_named', 'SELECT $1::int AS n', [7]),
+              adapter.named("spike_named", "SELECT $1::int AS n", [7]),
             )
-          : 'not used by this adapter',
-        'SQL-level PREPARE': await attempt(() =>
-          adapter.tx('read committed', async (tx) => {
-            await tx.run('PREPARE spike_sql (int) AS SELECT $1 AS n');
+          : "not used by this adapter",
+        "SQL-level PREPARE": await attempt(() =>
+          adapter.tx("read committed", async (tx) => {
+            await tx.run("PREPARE spike_sql (int) AS SELECT $1 AS n");
             try {
-              return await tx.run('EXECUTE spike_sql (7)');
+              return await tx.run("EXECUTE spike_sql (7)");
             } finally {
-              await tx.run('DEALLOCATE spike_sql');
+              // After a failed EXECUTE the transaction is aborted and this
+              // fails too: it must not replace the first error.
+              await tx.run("DEALLOCATE spike_sql").catch(() => {});
             }
           }),
         ),
       };
       // Plain and parameterised statements are the ones the API needs.
-      assert.equal(notes.plain, 'works');
-      assert.equal(notes.parameterised, 'works');
+      assert.equal(notes.plain, "works");
+      assert.equal(notes.parameterised, "works");
       return notes;
     },
   },
   {
-    id: 'channel-binding',
-    title: 'The connection opens with channel binding',
+    id: "channel-binding",
+    title: "The connection opens with channel binding",
     async run(adapter, { mechanism }) {
       // Every adapter runs on the same `pg` pool, opened with
       // `enableChannelBinding`. `pg` uses channel binding when the server
       // offers it and has no "require" setting, so the suite checks the
       // mechanism that was used.
-      const rows = await adapter.run('SELECT 1 AS n');
+      const rows = await adapter.run("SELECT 1 AS n");
       assert.equal(rows[0].n, 1);
-      assert.equal(mechanism, 'SCRAM-SHA-256-PLUS');
+      assert.equal(mechanism, "SCRAM-SHA-256-PLUS");
       return { mechanism };
     },
   },

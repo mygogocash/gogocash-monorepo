@@ -533,9 +533,9 @@ Read on 15 Nov 2026 with main `9303ff056` merged in. The list is [outbound-calls
 
 ## S0.6 The Postgres library test (#6341)
 
-Run on 14 Nov 2026 against a throwaway local PostgreSQL 18.7 (`spikes/neon-library-test`, `npm run test:local`). The Neon run on the `preview` pooled and direct endpoints is not done: it waits for the #3663 reset.
+Run on 15 Nov 2026 against a throwaway local PostgreSQL 18.7 (`spikes/neon-library-test`, `npm run test:local`). The Neon run on the `preview` pooled and direct endpoints is not done. Fronk recorded the #3663 reset as done on 15 Nov 2026 (not verified by this session); the run now waits for the `preview` connection string, which he hands over through the secret channel.
 
-Candidates, pinned exactly: `pg` 8.23.1 alone, Kysely 0.29.9 on `pg`, Drizzle 0.45.4 on `pg`. All three pass all eight cases (24 of 24): the isolation level in force, a row lock that makes a second transaction wait, a serializable conflict that fails with 40001 and succeeds on a retry of the whole function, a 20-digit amount with 6 decimals returned as the same text and summed exactly over 10,000 rows, a timestamp with its milliseconds, no session state changed outside a transaction, the statement styles, and channel binding. With the retry switched off the conflict case fails for all three.
+Candidates, pinned exactly: `pg` 8.23.1 alone, Kysely 0.29.9 on `pg`, Drizzle 0.45.4 on `pg`. All three pass all nine cases (27 of 27): the isolation level in force, a row lock that makes a second transaction wait, a serializable conflict that fails with 40001 and succeeds on a retry of the whole function, work that fails leaving nothing written and handing back its own error, a 20-digit amount with 6 decimals returned as the same text and summed exactly over 10,000 rows, a timestamp with its milliseconds, no session state changed outside a transaction, the statement styles, and channel binding. With the retry switched off the conflict case fails for all three.
 
 What differs, in full in [RESULTS.md](../../spikes/neon-library-test/RESULTS.md):
 
