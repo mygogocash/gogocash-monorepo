@@ -302,3 +302,12 @@ test("END_AT: an ISO time at most seven days ahead, required", () => {
   assert.throws(() => endAt({ END_AT: "1732000000000" }, now), /refused: END_AT must be an ISO time/);
   assert.throws(() => endAt({ END_AT: "2026-11-28T00:00:01Z" }, now), /more than 7 days ahead/);
 });
+
+test("END_AT must name its time zone: Z or an offset, never local time", () => {
+  const now = Date.UTC(2026, 10, 20);
+  assert.equal(endAt({ END_AT: "2026-11-23T11:00:00+07:00" }, now), Date.UTC(2026, 10, 23, 4));
+  assert.equal(endAt({ END_AT: "2026-11-23T04:00:00.123Z" }, now), Date.UTC(2026, 10, 23, 4, 0, 0, 123));
+  for (const bad of ["2026-11-23T04:00:00", "2026-11-23T04:00", "2026-11-23T04:00:00+0700", "2026-11-23T04:00:00 Z"]) {
+    assert.throws(() => endAt({ END_AT: bad }, now), /refused: END_AT must be an ISO time/, bad);
+  }
+});

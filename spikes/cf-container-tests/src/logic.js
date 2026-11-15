@@ -96,13 +96,16 @@ export const MAX_END_AHEAD_MS = 7 * 24 * 60 * MINUTE_MS;
 /**
  * END_AT, set at deploy time with `--var`: after it, beats stop the container
  * and start nothing, so a missed delete stops the container bill. Required, an
- * ISO time, at most seven days after `now`. A past time is valid: it means stop.
+ * ISO time with Z or an offset, at most seven days after `now`. A past time is
+ * valid: it means stop.
  */
 export function endAt(env, now) {
   const text = env?.END_AT;
   if (!given(text)) throw new Error("missing: END_AT");
   const ms = Date.parse(text);
-  if (typeof text !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T/.test(text) || !Number.isFinite(ms)) {
+  // A time zone is required (Z or ±hh:mm): a bare local time is not read as UTC.
+  const withZone = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,3})?)?(Z|[+-][0-9]{2}:[0-9]{2})$/;
+  if (typeof text !== "string" || !withZone.test(text) || !Number.isFinite(ms)) {
     throw new Error("refused: END_AT must be an ISO time");
   }
   if (ms > now + MAX_END_AHEAD_MS) throw new Error("refused: END_AT is more than 7 days ahead");

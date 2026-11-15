@@ -14,7 +14,7 @@ it. Results go in [RESULTS.md](RESULTS.md) and the S0.20 section of
 | `src/logic.js` | Schedules, probe targets, routes, and how beats and probe runs are counted (no Cloudflare runtime) |
 | `container/Dockerfile`, `container/server.mjs` | The container: the API's pinned Node image, built-ins only, a heartbeat and the #6339 probe |
 | `copy-probe.mjs` | Copies `scripts/migration/neon-tcp-probe.mjs` into `container/` (ignored by git) and prints its SHA-256 |
-| `test/*.test.mjs` | `npm test` (44 tests, no account, no network beyond 127.0.0.1). `test/worker.test.mjs` runs `src/worker.js` with the runtime replaced by `test/fakes.mjs` (SQLite from `node:sqlite`, a fake container) |
+| `test/*.test.mjs` | `npm test` (45 tests, no account, no network beyond 127.0.0.1). `test/worker.test.mjs` runs `src/worker.js` with the runtime replaced by `test/fakes.mjs` (SQLite from `node:sqlite`, a fake container) |
 
 ## How it works
 
@@ -39,8 +39,8 @@ it. Results go in [RESULTS.md](RESULTS.md) and the S0.20 section of
 - **Every request to the container has a deadline** (45 s for a heartbeat, 5 min
   for a probe). The deadline aborts a request that is already running: the fetch
   gets the signal, and a race ends the wait even if the fetch ignores it.
-- **END_AT** (an ISO time, given at deploy time with `--var`, at most seven days
-  ahead): after it, a beat stops the container and starts nothing, so a missed
+- **END_AT** (an ISO time ending in `Z` or a `±hh:mm` offset, given at deploy
+  time with `--var`, at most seven days ahead): after it, a beat stops the container and starts nothing, so a missed
   delete stops the container bill. Without a valid END_AT nothing starts and each
   beat records why.
 - **`GET /results`** (optionally `?from=…&to=…`, ISO times or milliseconds),
@@ -148,7 +148,7 @@ it. Results go in [RESULTS.md](RESULTS.md) and the S0.20 section of
 
 ## Proven locally (no account, no login)
 
-- `npm test`: 44 of 44 pass, also with `TZ=UTC` (see the PR for the red runs
+- `npm test`: 45 of 45 pass, also with `TZ=UTC` (see the PR for the red runs
   before the code).
 - `npm run deploy:dry-run` (`wrangler deploy --dry-run`) with no Cloudflare
   variable set: the bundle builds (17.56 KiB), the image builds from
