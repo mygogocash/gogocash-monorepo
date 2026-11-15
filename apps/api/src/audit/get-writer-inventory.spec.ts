@@ -2,7 +2,10 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { isMaintenanceWritesFrozen } from '../common/maintenance-gate';
+import {
+  MAINTENANCE_REFUSED_GET_ROUTES,
+  isMaintenanceWritesFrozen,
+} from '../common/maintenance-gate';
 import {
   createApiRouteInventory,
   type ApiRouteInventory,
@@ -280,9 +283,38 @@ describe('GET handlers that can write', () => {
     expect(missing).toEqual([]);
   });
 
-  // Added by the gate branch of #6406: the gate's exported list of refused GET
-  // routes equals the `refused` class, entry by entry and path by path. The
-  // gate is not changed in this branch, so it cannot be asserted here.
+  it('refuses in the gate exactly the handlers classified `refused`', () => {
+    const listed = MAINTENANCE_REFUSED_GET_ROUTES.map((r) => r.handler).sort();
+    expect(listed).toEqual(refusedHandlers());
+  });
+
+  it('lists each refused route under the path the booted app serves', () => {
+    for (const entry of MAINTENANCE_REFUSED_GET_ROUTES) {
+      const route = inventory.routes.find(
+        (r) =>
+          r.method === 'GET' &&
+          `${r.controller}.${r.handler}` === entry.handler,
+      );
+      expect(route).toBeDefined();
+      expect(asGatePath(route!.path)).toBe(entry.path);
+    }
+  });
+
+  it('keeps every held and diverted route out of the gate list', () => {
+    const open = [
+      ...handlersOf('held elsewhere (#6428)'),
+      ...handlersOf('diverted while frozen (#6406 3A)'),
+    ];
+    for (const key of open) {
+      expect(
+        MAINTENANCE_REFUSED_GET_ROUTES.some((r) => r.handler === key),
+      ).toBe(false);
+    }
+  });
+
+  it('keeps the gate list short: refusing a read is the exception', () => {
+    expect(MAINTENANCE_REFUSED_GET_ROUTES).toHaveLength(15);
+  });
 
   it('pins the refused class to the founder decision 1A: 15 routes', () => {
     expect(refusedHandlers()).toEqual([
