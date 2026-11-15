@@ -248,6 +248,12 @@ export type CashbackLockStage =
  * lets it retry a write conflict. The caller logs it. Business outcomes
  * (`raced`, `payout_zero`, `no_terms` and the rest) still return quietly.
  *
+ * #6358 founder decision "Q3 legacy: A": `failClosed` makes a store error
+ * escape unlogged without a session too, for the first lock of a write made
+ * under the scheduler write fence on the legacy lifecycle path, which has no
+ * transaction. The caller logs it and delays the notice. Business outcomes
+ * still return quietly.
+ *
  * A stored payout of 0 (`payout_zero`) is expected, because the mappers store 0
  * for a missing commission, and repeats on every re-read of an order that stays
  * at 0, so it is logged, not warned. `raced`, `payout_unreadable` and
@@ -258,6 +264,7 @@ export async function lockConfirmedCashbackAndLog(
   conversion: Record<string, unknown>,
   stage: CashbackLockStage,
   logger: Pick<Logger, 'log' | 'warn'>,
+  options: { failClosed?: boolean } = {},
 ): Promise<void> {
   try {
     const outcome = await lockConfirmedCashback(deps, conversion);
@@ -279,7 +286,7 @@ export async function lockConfirmedCashbackAndLog(
       );
     }
   } catch (error) {
-    if (deps.session) throw error;
+    if (deps.session || options.failClosed) throw error;
     logger.warn(
       `cashback_lock_failed conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${
         error instanceof Error ? error.name : 'UnknownError'
