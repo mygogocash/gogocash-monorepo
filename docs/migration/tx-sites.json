@@ -1608,8 +1608,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "MongoTransactionToken",
-        "fn"
+        "MongoTransactionToken"
       ],
       "unresolved": true
     },
