@@ -631,7 +631,7 @@ Not verified:
 
 ## S0.5 Model calls and the sample (#6344), first slice
 
-Scanned on 15 Nov 2026 at main `44a6a5aaa`: `npm run audit:call-sites -w gogocash-api`. The list is [call-sites.md](call-sites.md) (the same data in `call-sites.json`). A test fails when the list no longer matches the code. This section is the first slice of #6344: the settled count (step 1), the choice of the sample (step 2) and the restated estimate on the old assumption. **The lines per site (steps 3 to 6) are not measured yet.** They need the ports on a throwaway branch.
+Scanned on 15 Nov 2026 at main `44a6a5aaa`: `npm run audit:call-sites -w gogocash-api`. The list is [call-sites.md](call-sites.md) (the same data in `call-sites.json`). A test fails when the list no longer matches the code. This section holds the first slice of #6344 (the settled count, step 1, and the choice of the sample, step 2) and, after it, the measurement (steps 3 to 6) from a second slice. The lines per site (steps 3 to 6) are measured in the subsections that follow the first estimate below; the later subsections replace the assumption-based estimate.
 
 **The settled count.** The scan reads the syntax tree, so a call split over lines is one call. A model call is a call to one of 21 Mongoose model methods on a receiver the file shows to be a model: a member of `this` injected with `@InjectModel(`, or a parameter or variable typed `Model<...>`.
 
@@ -677,11 +677,163 @@ A cross-check with a separate pass (a regular expression over each file's inject
 
 The six sites of #6362, in the same order as the list: `involve/involve-tracking-liveness.service.ts` `listHealth` (aggregation, no join), `involve/involve.service.ts` `getConversationAllPage` (with `$lookup`), `admin/gogopass/admin-gogopass.service.ts` `members` (with `$facet`), `involve/involve.service.ts` `mintReservationCollection` and `quest-provisional-score/quest-provisional-score.operator-runtime.ts` `applyPreparedWithJournal` (raw driver), `offer/coupon-insights.service.ts` `requireCouponForAccess` (populate).
 
-**The Part estimate, restated on the settled count (assumption, not measurement).** With the Plan's 6 to 12 changed lines per call and 2,513 model calls: 15,078 to 30,156 lines, so 38 to 75 Parts at about 400 lines each. The Plan on #2137 assumed about 2,960 calls (17,760 to 35,520 lines). The settled count is 15 percent lower, so the model-call part of the first estimate falls by about 6 to 12 Parts. The Parts for aggregations, raw driver calls and expiry indexes stay as in S0.22, and are not added to this line: 96 of the 119 aggregations are inside the 2,513. The split by stage is not restated. The check "more than 150 Parts in one stage" cannot run until the measured lines and the stage split exist, and nothing here is near it: the whole layer, on the assumed rate, is below 150 Parts.
+**The Part estimate, restated on the settled count (assumption, not measurement; the first slice, replaced by the measured estimate below).** With the Plan's 6 to 12 changed lines per call and 2,513 model calls: 15,078 to 30,156 lines, so 38 to 75 Parts at about 400 lines each. The Plan on #2137 assumed about 2,960 calls (17,760 to 35,520 lines). The settled count is 15 percent lower, so the model-call part of the first estimate falls by about 6 to 12 Parts. The Parts for aggregations, raw driver calls and expiry indexes stay as in S0.22, and are not added to this line: 96 of the 119 aggregations are inside the 2,513. The split by stage is not restated. The check "more than 150 Parts in one stage" cannot run until the measured lines and the stage split exist, and nothing here is near it: the whole layer, on the assumed rate, is below 150 Parts.
 
-**Not verified, and not done in this slice**
+### Lines changed per site (measured)
 
-- The lines changed per site, in the service, in its tests and in the new interface, implementation and fake (steps 3 and 4), and so the median, the range and the split by transaction (step 5). The ports need a throwaway branch and each touched module's tests. The scan does not replace that.
+Measured on throwaway branch `throwaway/6344-ports`, 24 commits on top of `a43be5be2`, head `694428898582702f1370ffc1d88a3dd4caeae3df`. The branch was never pushed or merged and stays only in the worktree `mb-build-2` until review. Each site is one commit named `throwaway: site <n> <file>`. A reviewer reproduces a row with `git show --numstat <commit>` (and `git show -w --numstat <commit>` for the whitespace column).
+
+**The shape used (assumption, mine).** On main, `apps/api/src/data-access/` holds only the transaction port, its MongoDB adapter and the contract suite (#6395 Part 1, `e16b96726`). No repository port had moved yet, so there was no shape to copy. Each site got the smallest shape that fits the transaction port: one `<name>.port.ts` (an abstract class, so Nest can inject it) with only the methods that site needs, one `<name>.mongo.adapter.ts` with the same Mongoose call, one in-memory `<name>.fake.ts`, a provider in the module, and a constructor parameter in the service. Where the call passed a session, the port method takes a `TransactionToken` and the adapter calls `mongoSessionOf`. Where the service opened its own transaction, it was moved to `TransactionPort.run`, and the other calls inside it still get their session from `mongoSessionOf(tx)` until they move too. Where a raw driver session reached the call from code that is not moving in this Part (site 15 and E5), a bridge `mongoTokenOf(session)` was added to the transaction adapter (9 lines, counted in the service column of site 15). The existing tests were changed as little as possible: they build the Mongo adapter over the same model stand-in they already used. The fakes are written but no existing test uses them, so the test column is a floor. If tests moved to the fakes, they would change more, and that was not measured.
+
+**How the columns are counted (measured).** All numbers are added plus removed lines from `git show --numstat`. "Service and wiring" is every changed file that is neither a spec nor new: the service, the module, and anything moved out of the service. "Tests" is every changed `*.spec.ts` file and every changed file under `test/`, `testing/` and `test-support/`. "New files" is the port, the adapter and the fake. For E6 the port, adapter and fake already existed from site 13, so their edited lines are counted in this column. A try block that becomes `TransactionPort.run` indents or dedents a whole block, so the last-but-one column ignores whitespace to show the real edit.
+
+| #   | Site                                                                                                          | Session | Service and wiring |   Tests | New files |   Total | Total ignoring whitespace | Specs                      | Commit      |
+| --- | ------------------------------------------------------------------------------------------------------------- | ------- | -----------------: | ------: | --------: | ------: | ------------------------: | -------------------------- | ----------- |
+| 1   | `admin/admin-invite.service.ts:501`                                                                           | yes     |                143 |       5 |        80 |     228 |                       122 | PASS                       | `e9d8dca1f` |
+| 2   | `admin/member-lookup/member-lookup.service.ts:95`                                                             | no      |                 52 |       8 |        60 |     120 |                       112 | PASS                       | `7d21bc257` |
+| 3   | `admin/partner-lists/partner-lists.service.ts:346`                                                            | yes     |                 68 |       5 |        68 |     141 |                       139 | PASS                       | `5fd685a51` |
+| 4   | `admin/rejection-reasons/rejection-reasons-admin.controller.ts:175`                                           | no      |                 29 |       3 |        74 |     106 |                       106 | PASS                       | `3fe151064` |
+| 5   | `admin/scope/admin-scope.service.ts:108`                                                                      | no      |            skipped | skipped |   skipped | skipped |                   skipped | not ported                 |             |
+| 6   | `admin/tracking-links/tracking-links.service.ts:113`                                                          | no      |                  7 |       2 |        36 |      45 |                        45 | PASS                       | `0c8c439a3` |
+| 7   | `brand/brand-countries.service.ts:280`                                                                        | no      |                 14 |       7 |        44 |      65 |                        65 | PASS                       | `72c570760` |
+| 8   | `common/scheduler-lock/scheduler-fence.ts:109`                                                                | yes     |                186 |     113 |        74 |     373 |                       205 | PASS, 3 real-Mongo skipped | `fc24dd2d9` |
+| 9   | `daily-checkin/daily-checkin.service.ts:498`                                                                  | yes     |                 76 |       8 |       101 |     185 |                       185 | PASS, 2 real-Mongo skipped | `019729bb0` |
+| 10  | `involve/conversion-ingest.service.ts:1564`                                                                   | no      |            skipped | skipped |   skipped | skipped |                   skipped | not ported                 |             |
+| 11  | `media/media-original-archive.service.ts:61`                                                                  | no      |                 44 |       6 |        56 |     106 |                        88 | PASS                       | `6a7dcabf1` |
+| 12  | `notification-campaign/campaign-updates.service.ts:165`                                                       | no      |                 55 |       2 |       105 |     162 |                       160 | PASS                       | `5f02bc694` |
+| 13  | `offer/coupon-insights.service.ts:187`                                                                        | no      |                 36 |      11 |        72 |     119 |                       119 | PASS, 6 real-Mongo skipped | `f99aed4aa` |
+| 14  | `policy/category-integrity.service.ts:340`                                                                    | yes     |                103 |      16 |        56 |     175 |                        99 | PASS, 2 real-Mongo skipped | `4e15aaab2` |
+| 15  | `quest-provisional-score/quest-provisional-score.operator-runtime.ts:2422`                                    | yes     |                 57 |       0 |        86 |     143 |                       143 | PASS, 1 real-Mongo skipped | `dcd996ded` |
+| 16  | `quest-task-engine/account-registration.service.ts:623`                                                       | yes     |                 24 |      13 |        48 |      85 |                        85 | PASS                       | `372449527` |
+| 17  | `share/share.service.ts:92`                                                                                   | no      |                 29 |      16 |        46 |      91 |                        89 | PASS                       | `f3b091dd5` |
+| 18  | `support-inbox/support-chat.service.ts:449`                                                                   | no      |                 26 |       4 |        67 |      97 |                        97 | PASS, 2 real-Mongo skipped | `46b73b81d` |
+| 19  | `telegram-bot/telegram-bot.service.ts:418`                                                                    | no      |                 17 |       0 |        45 |      62 |                        62 | PASS                       | `f53b6a368` |
+| 20  | `user/mycashback-claim.service.ts:230`                                                                        | no      |                 28 |       4 |        72 |     104 |                       100 | PASS                       | `a2bb4a759` |
+| E1  | `involve/involve-tracking-liveness.service.ts` `listHealth` (aggregation)                                     | no      |                 49 |       2 |        91 |     142 |                       142 | PASS                       | `3cdaf1708` |
+| E2  | `involve/involve.service.ts` `getConversationAllPage` (`$lookup`)                                             | no      |                179 |      24 |       221 |     424 |                       418 | PASS                       | `0c23753b9` |
+| E3  | `admin/gogopass/admin-gogopass.service.ts` `members` (`$facet`)                                               | no      |                 36 |       8 |        78 |     122 |                       122 | PASS                       | `d90d97d57` |
+| E4  | `involve/involve.service.ts` `mintReservationCollection` (raw driver)                                         | no      |                 12 |      24 |        50 |      86 |                        86 | PASS, 2 real-Mongo skipped | `76c667455` |
+| E5  | `quest-provisional-score/quest-provisional-score.operator-runtime.ts` `applyPreparedWithJournal` (raw driver) | yes     |                 55 |       0 |       130 |     185 |                       169 | PASS, 1 real-Mongo skipped | `694428898` |
+| E6  | `offer/coupon-insights.service.ts` `requireCouponForAccess` (populate)                                        | no      |                  6 |       0 |        25 |      31 |                        31 | PASS, 4 real-Mongo skipped | `c56ba17d6` |
+
+The session column is read from the code. Site 15 passes its session through a conditional `.session(session)` on a variable, which the scan does not see (it listed that site as "no"), so 7 of the 18 ported main sites pass a session, not 6 of 20 as the scan said.
+
+**Two sites of the 20 were not ported (the founder-locked rule).** The rule says to skip a site that cannot be ported without touching a locked path, and not to replace it.
+
+- Site 5, `AdminScopeService.resolveFromRequest`. The service is built by 83 spec files. After the port, 22 of them stopped compiling their test module (the service takes a new provider), 3 of those on locked paths (`withdraw/withdraw-contact-routes-scope.http.spec.ts`, `withdraw/withdraw-delete-user-data-scope.http.spec.ts`, `admin/referrals/referral-payouts-summary.http.spec.ts`). Measured, then reverted, not committed.
+- Site 10, `ConversionIngestService.issuedMintIds`. The service has a 20-parameter positional constructor with optional parameters after the fourth, so the port goes in the middle. A script changed 60 constructions in 27 spec files and `tsc` was clean, but 8 suites that build the module failed (316 tests), among them `conversion-ingest.flagged-programme-hold.spec.ts` and `conversion-hold-release.lifecycle.spec.ts`. A strict reading of the lock globs (`**/flagged-programme-hold*`, `**/hold-release*`) matches file names that start with those words, which these do not, but they name the locked areas and the service credits cashback, so the site was skipped. Measured, then reverted.
+
+Both skipped sites are the two with the largest test blast radius. Their absence pulls the medians below down, and the real median is above them.
+
+**Friction notes (minutes are my estimate, not timed).** Total about 252 minutes for the 24 ported sites, 184 for the 18 main sites and 68 for the 6 extras.
+
+- 1 (15 min): `connection` replaced by `TransactionPort`; the transaction block dedents (143 raw lines, 37 real); the constructor is positional.
+- 2 (8): the projection, limit and timeout constants moved into the adapter; an HTTP spec that uses Nest injection needed the port provider.
+- 3 (12): the model stays for two other calls; the type of the row moved to the port.
+- 4 (6): a controller, not a service; the filter building moved into the adapter.
+- 6 (5): the model stays for the sibling `find` in the same `Promise.all`.
+- 7 (7): the model stays; two positional constructions and one injection spec.
+- 8 (35): not a Nest service but a factory function, and its interface takes a session, so the interface changed and its caller (`StuckReservationAdminService`) had to move its transaction too, with a constructor parameter, two specs and one end-to-end spec (3 constructions). Three real-Mongo specs were rewritten without being able to run them. `tsc` found two more spec files that a search had missed.
+- 9 (12): the same transaction conversion as site 1; two constructions, one of them the real-Mongo harness.
+- 11 (5): the model was used once, so the parameter was replaced in place. The cleanest case.
+- 12 (8): the duplicate-key detection moved into the adapter, but the service still needs the constant for another use, so it was copied.
+- 13 (8): the row type moved to the port; three constructions, one real-Mongo.
+- 14 (15): the Category schema lives under `offer/`, not `catalog/`; a wrong guess would have pointed an adapter at a locked path. Two real-Mongo end-to-end specs needed two providers.
+- 15 (15): see the bridge above. The spec builds the class with `Object.create`, so no test covers the changed call and the test column is 0.
+- 16 (10): the transaction sits inside a try and catch for the topology fallback; one real-Mongo end-to-end spec needed two providers, found by a search after the first commit (the commit was redone).
+- 17 (6): the model was used once; the Quest schema is under `point/` (locked) but is only imported.
+- 18 (7): one of three `find` calls in the same function; sort and limit moved into the adapter.
+- 19 (4): the specs pass `{}` for the model and never call the method, so no test covers the call.
+- 20 (6): three positional constructions in one spec.
+- E1 (8): a 41-line pipeline moved to the adapter as written.
+- E2 (20): a 155-line pipeline moved to the adapter with five helper imports, so these lines are counted twice (removed and added). The pipeline carries the wallet payout rule, so the adapter now holds money logic. The constructor is positional with optional parameters after the port. `tsc` flagged only the 3 constructions that pass 9 arguments, and the other 6 were found by a search.
+- E3 (10): the paging `$facet` moved to the adapter and the stages stay in the service. The port signature carries the Mongoose `PipelineStage` type, so a pipeline port is Mongo-shaped.
+- E4 (8): only the accessor `db.collection(...)` is ported. The port still returns a driver `Collection`, and its 17 operations stay in the service (2 `createIndex`, 1 `insertOne`, 4 `findOne`, 6 `findOneAndUpdate`, 5 `updateOne`). It is not a real port. A real one needs about 5 methods and every caller rewritten.
+- E5 (18): 5 raw calls behind 3 port methods. A sibling function with the same 5 calls is untouched. My first edit matched text that occurs in both functions and deleted the wrong span; `tsc` caught it.
+- E6 (4): a second method on the port and adapter of site 13. This is the only measured case of sharing.
+
+**Median and range (measured).** Total lines per site, added plus removed.
+
+| Group                     | Sites | Median | Range      | Median ignoring whitespace |
+| ------------------------- | ----: | -----: | ---------- | -------------------------: |
+| All ported                |    24 |  119.5 | 31 to 424  |                        109 |
+| 18 main sites             |    18 |  112.5 | 45 to 373  |                        103 |
+| Main, with a session      |     7 |    175 | 85 to 373  |                        139 |
+| Main, without a session   |    11 |    104 | 45 to 162  |                         97 |
+| 6 extra sites             |     6 |    132 | 31 to 424  |                        132 |
+| 3 aggregations (E1 to E3) |     3 |    142 | 122 to 424 |                        142 |
+| 2 raw driver (E4, E5)     |     2 |  135.5 | 86 to 185  |                      127.5 |
+
+By column on the 18 main sites, the median is 40 service and wiring lines, 5.5 test lines and 67.5 new-file lines, so the port, adapter and fake are 60 percent of a site. The range is wide (45 to 373 on 18 sites), and 18 sites do not narrow it: the answer to "whether 20 sites are enough" is no, if a tight range is wanted. The quartiles of the main sites are 92.5 and 157.
+
+The assumed rate was 6 to 12 lines per call. The measured median is 9 to 19 times that (112.5 against 12 and 6). The whole difference is the first call of a model in a file, which carries the port, the adapter, the fake, the provider and the constructor change.
+
+**What a second call costs (measured on one case).** E6 is a second call on the same model in the same file as site 13. It cost 31 lines (6 service, 25 port, adapter and fake), against 119 for site 13. One case is not a rate.
+
+**Sharing, counted from the scan (measured).** At `a43be5be2` the 2,513 calls sit on 688 distinct (file, model) pairs, 3.65 calls per pair on average, median 2. 272 pairs (40 percent) have one call. 62 percent of the calls are in pairs with 5 or more. Counting also the method, there are 1,425 (file, model, method) triples, 1.76 calls each. For the 18 ported main sites, the number of calls on the same model in the same file is a median of 3 (1 to 24); 6 of the 18 had no other call on their model in their file. A real Part moves all calls of a model in a file behind one port, so the first-call cost above is paid 688 times, not 2,513 times.
+
+### The Part estimate, restated on the measurement
+
+Arithmetic, at about 400 lines per Part (assumed, as in S0.22). Counts: 2,513 model calls, of which 96 are aggregations on a model, so 2,417 plain calls; 119 aggregation rows in all (96 of them inside the 2,513); 244 raw driver rows, 47 of them in index-migration files that add no Part, so 197. The 6 extra sites give the separate medians for aggregations (E1 to E3) and raw driver calls (E4, E5), as the plan asks. Populate calls (30) are model calls and stay inside the plain count.
+
+| Estimate                       | Quantity                                                                                                          | Calls | Lines per call    |                             Lines | Basis                                                                    |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ----: | ----------------- | --------------------------------: | ------------------------------------------------------------------------ |
+| Assumed before                 | model calls, 6 to 12 lines                                                                                        | 2,513 | 6 to 12           | 15,078 to 30,156 (38 to 75 Parts) | assumed                                                                  |
+| A, no sharing                  | plain calls                                                                                                       | 2,417 | 112.5 (45 to 373) |      271,912 (108,765 to 901,541) | measured median and range                                                |
+| A                              | aggregations                                                                                                      |   119 | 142 (122 to 424)  |         16,898 (14,518 to 50,456) | measured, 3 sites                                                        |
+| A                              | raw driver calls                                                                                                  |   197 | 135.5 (86 to 185) |         26,694 (16,942 to 36,445) | measured, 2 sites; E4 is not a real port, so this is low                 |
+| A                              | total                                                                                                             |       |                   |      315,504 (140,225 to 988,442) | arithmetic                                                               |
+| A                              | Parts                                                                                                             |       |                   |                789 (351 to 2,471) | arithmetic, 400 lines per Part assumed                                   |
+| B, one port per model per file | plain calls, service and tests                                                                                    | 2,417 | 48.5 (9 to 299)   |       117,225 (21,753 to 722,683) | measured median of service plus tests                                    |
+| B                              | new files, once per pair                                                                                          |   688 | 67.5 (36 to 105)  |         46,440 (24,768 to 72,240) | measured median; the 688 pairs are counted, one port per pair is assumed |
+| B                              | aggregations and raw driver calls                                                                                 |   316 | as in A           |         43,592 (31,460 to 86,901) | assumed not shared                                                       |
+| B                              | total                                                                                                             |       |                   |       207,257 (77,981 to 881,824) | arithmetic                                                               |
+| B                              | Parts                                                                                                             |       |                   |                518 (195 to 2,205) | arithmetic                                                               |
+| Cross-check                    | one first call per pair at 112.5, the other 1,729 plain calls at 31 (E6), plus the aggregation and raw lines of A |       |                   |                           174,591 | assumed that E6 is typical; it is one case                               |
+| Cross-check                    | Parts                                                                                                             |       |                   |                               436 | arithmetic                                                               |
+
+B errs in two directions. It is too high because the 48.5 service and test median includes one-time work (the constructor change, the provider, the import, a transaction conversion) that a second call on the same model in the same file does not repeat. It is too low because each extra method on a port adds port, adapter and fake lines that B counts once. This sample does not separate the two effects. The truth is between the cross-check (436) and A (789); B (518) is the working figure. The range ends (195 and 2,205, 351 and 2,471) come from multiplying the smallest and the largest site by every call, so they bound the problem and are not a forecast.
+
+**Postgres side (assumed, not measured).** This ticket ports behind a layer and does not write the Postgres adapters. If each Postgres adapter is as long as its Mongo adapter (median 32.5 lines, 21 to 68) and each has a parity test of the same length, the cost is 688 pairs times 65 lines = 44,720 lines, 112 Parts. That excludes schemas, the SQL for aggregations (S0.22 assumed 3,510 to 7,020 lines) and the data move.
+
+**Stages 1 to 5, and the 150-Part check.** The Plan does not say how to split the layer by stage, so the split is not computed here. The first estimate was 147 to 242 Parts for Stages 1 to 5 (S0.22). Its model-call part, on the old assumptions (2,960 calls at 6 to 12 lines), was 17,760 to 35,520 lines, 44 to 89 Parts. What remains, by subtraction, is 103 to 153 Parts (assumed to be unchanged: scripts, tests, the rest). The expiry-index work from S0.22 adds 3 to 4. The restated total for Stages 1 to 5 is:
+
+- On B: 103 + 518 + 3 = 624 to 153 + 518 + 4 = 675 Parts.
+- On A: 103 + 789 + 3 = 895 to 153 + 789 + 4 = 946 Parts.
+
+**Flag for Fronk: the total for the five stages is about 3 to 5 times the first estimate (194 at its midpoint). An even split over five stages gives 125 to 135 Parts per stage on B, below the 150 line, and 179 to 189 on A, above it.** A real split is lumpy, so at least one stage is likely to pass 150 on A and may on B. No stage can be checked until the planner says which module goes into which stage. For scale, the largest module by calls is `withdraw` with 169 calls on 24 pairs: on B that is 169 × 48.5 + 24 × 67.5 = 9,816 lines, 25 Parts, so one module alone does not reach 150.
+
+### What the sample cannot show
+
+- **Locked money paths were not sampled.** `withdraw` (169 calls, 52 with a session), `point` (155 calls), `catalog`, referral, hold, multi-link and `brand.service.ts` are counted but never sampled. They hold the largest transactions. Fronk or the planner must name one or two sites there if the measurement is meant to cover them.
+- **The two most expensive sites were skipped by the lock rule**, so the median is probably low (survivorship). Their measured blast radius alone is 22 and 8 failing suites, and 60 constructions changed.
+- **One call ported alone overstates the cost per call** when a real Part moves many calls of one model behind one port. That is why B and the cross-check exist. It also hides the opposite effect: methods added to a port later cost lines too, and only one such case (E6) was measured.
+- **Tests were changed the least possible, and the fakes are unused.** A port is only half-proven until its tests use the fake and a contract suite runs the Mongo adapter and the fake through the same cases. That cost is not in these numbers.
+- **9 of the 24 ported sites touch code with real-Mongo specs that did not run here** (`mongo.spec.ts` and end-to-end specs need a replica set). They were rewritten and type-checked, not run. Sites 8, 9, 13, 14, 15, 18, E4, E5 and E6 report skipped suites in the table.
+- **The sample is 18 plus 6.** The range is wide and a third group (aggregations, raw driver) has 3 and 2 sites. The medians for those groups are indicative only.
+- **Three kinds of cost are outside the lines:** the bridge calls (`mongoSessionOf`) mark work for the Part that moves the other calls in the same transaction; the sibling raw calls left in E4 and E5; and the 3 or 4 spec constructions that a positional constructor forces per service.
+- **The count depends on the scan's receiver rule** (S0.5 first slice), and the sharing figures use that rule's receiver text (`this.<name>` or a typed variable).
+
+### Checks run on the branch
+
+- `npx jest <the 36 spec files changed on the branch> --maxWorkers=100%` from `apps/api`, with `NODE_OPTIONS=--experimental-vm-modules` (what `npm test` sets), at head `694428898`: Test Suites: 6 skipped, 30 passed, 30 of 36 total. Tests: 64 skipped, 994 passed, 1058 total. The 6 skipped suites are real-Mongo suites. Each site's own specs were run after its commit with the same command and all passed (the table, Specs column).
+- `npm run typecheck -w gogocash-api` six times in the background, after sites 6, 12, 17, 20, E3 and E5: 0 errors each time. Each run overlapped with the start of the next site, so each is a snapshot, and the last one ran at head `694428898`.
+- The end-to-end specs under `test/` that build a changed service (`stuck-reservation-clear`, `policy-aggregate`, `policy-category-integrity`, `quest-task-progress`) were edited for the new providers and type-checked. They were not run: they need a replica set.
+- Every throwaway commit passed the repository's pre-commit hooks. No `--no-verify`.
+
+### Pass conditions of the Plan, at this point
+
+1. The 20 sites are listed with file and line: met (the first table of this section).
+2. Each site has its three numbers: not met for 2 of the 20 (sites 5 and 10, skipped by the lock rule and not replaced). Met for 18, and for all 6 extras.
+3. The tests of every touched module passed, with the command output: met for the specs that run here. The 6 real-Mongo suites were skipped.
+4. The restated Part counts show their arithmetic, and a stage above 150 Parts is flagged: arithmetic shown. The flag is raised for the total; the stage check cannot run without a split.
+5. The PR changes only the evidence file, and the throwaway branch is deleted: the evidence file is the only file changed on the feature branch. The throwaway branch is kept, locally, so a reviewer can reproduce the numbers. It is to be deleted after review.
+6. The six extra sites with their numbers, and Part counts that use the separate medians: met.
+
+Because conditions 2 and 5 are not met, the heading of this section keeps ", first slice".
+
+**Not verified**
+
 - The six extra sites were taken from the #6362 scan, not from a list agreed with the planner.
-- Whether the 20 sites represent the large transaction code: the locked paths hold the largest, and the sample skips them.
+- Whether the 20 sites represent the large transaction code: the locked paths hold the largest, and the sample skips them. See "What the sample cannot show".
 - The count depends on the receiver rule above. A model reached as `this.connection.model(...)`, or held in a local variable with no `Model<...>` type, is missed. The cross-check regular expression found 2,443 on `this.<injected name>` only.
