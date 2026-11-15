@@ -63,17 +63,54 @@ describe('ensureUserReferralCode', () => {
     ).resolves.toBe('');
   });
 
-  it('given a session > then every write stays inside it', async () => {
-    const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
-    const session = { id: 'txn' };
+  it('given a duplicate on every candidate > then it tries five fresh candidates and gives up quietly', async () => {
+    const dup = Object.assign(new Error('E11000'), { code: 11000 });
+    const updateOne = jest.fn().mockRejectedValue(dup);
 
-    await ensureUserReferralCode(
-      { updateOne } as never,
-      userId,
-      session as never,
+    await expect(
+      ensureUserReferralCode({ updateOne } as never, userId),
+    ).resolves.toBe('');
+
+    expect(updateOne).toHaveBeenCalledTimes(5);
+    const candidates = updateOne.mock.calls.map(
+      (call) => (call[1] as { $set: { referral_code: string } }).$set,
     );
+    expect(new Set(candidates.map((set) => set.referral_code)).size).toBe(5);
+  });
 
-    expect(updateOne.mock.calls[0][2]).toEqual({ session });
+  /**
+   * #6564: a session must never reach this function. Inside a transaction a
+   * duplicate aborts it, the retry in the same session fails with
+   * NoSuchTransaction, and the caller gets '' and a dead transaction with no
+   * error. The only caller runs it after the registration's transaction.
+   */
+  describe('never takes a session (#6564)', () => {
+    // Compile time: a third parameter (a session, or anything else) makes
+    // this type `false` and fails typecheck.
+    const takesTwoParameters: Parameters<
+      typeof ensureUserReferralCode
+    >['length'] extends 2
+      ? true
+      : false = true;
+
+    it('given its signature > then it takes the user model and the user id only', () => {
+      expect(takesTwoParameters).toBe(true);
+      expect(ensureUserReferralCode).toHaveLength(2);
+    });
+
+    it('given a caller that still hands it a session > then the write never carries it', async () => {
+      const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
+
+      await ensureUserReferralCode(
+        { updateOne } as never,
+        userId,
+        // @ts-expect-error ensureUserReferralCode takes no session (#6564)
+        { id: 'txn' } as never,
+      );
+
+      expect(updateOne).toHaveBeenCalledTimes(1);
+      expect(updateOne.mock.calls[0]).toHaveLength(2);
+    });
   });
 });
 
