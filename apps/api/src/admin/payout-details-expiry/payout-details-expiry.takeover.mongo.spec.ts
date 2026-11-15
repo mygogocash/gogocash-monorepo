@@ -376,15 +376,13 @@ suite('payout details expiry under the write fence (#6358 Part 2 B)', () => {
       counter: 1,
       fenced_writes: 2,
     });
-    // The first command of each ending's transaction is the fence check.
-    expect(
-      sent
-        .filter((command) => command.startsTransaction)
-        .map(({ name, collection }) => ({ name, collection })),
-    ).toEqual([
-      { name: 'update', collection: 'scheduler_locks' },
-      { name: 'update', collection: 'scheduler_locks' },
-    ]);
+    // The first command of each transaction attempt is the fence check. A
+    // driver retry would add an attempt, so count kinds, not attempts.
+    const firsts = sent
+      .filter((command) => command.startsTransaction)
+      .map(({ name, collection }) => `${name} ${String(collection)}`);
+    expect(firsts.length).toBeGreaterThanOrEqual(2);
+    expect([...new Set(firsts)]).toEqual(['update scheduler_locks']);
   });
 
   describe('SCHEDULER_LOCK_ENABLED unset or not 1', () => {

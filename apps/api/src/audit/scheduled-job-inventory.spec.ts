@@ -56,7 +56,7 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
   'admin/payout-details-expiry/payout-details-expiry.cron.ts#run': {
     what: 'Rejects bank-transfer withdrawals still waiting on payout details, which releases their reserved balance.',
     gate: 'CRON_ENABLED; PAYOUT_DETAILS_EXPIRY_ENABLED (1 writes, dry-run only counts, else off); WITHDRAWALS_ENABLED=false pauses it; SCHEDULER_LOCK_ENABLED=1 also needs the scheduler lock held, and fences each ending on it',
-    tx: 'partly: each ending (reject, companions, release, activity row) is one transaction; the stamp, notice and reminder passes are single-document updates',
+    tx: 'partly: each ending (the write fence check with SCHEDULER_LOCK_ENABLED=1, reject, companions, release, activity row) is one transaction; the stamp, notice and reminder passes are single-document updates',
     stop: 'conditional update + lease: withdraws {_id, status awaiting_payout_details, method, payout_correction_requested_at, payout_correction_expires_at} moved to rejected; a rerun matches nothing. The lease only with SCHEDULER_LOCK_ENABLED=1: the write fence, a compare-and-set on scheduler_locks {_id, owner_token, counter} as held when the run started, is the first write of each ending, so a run that lost the lock commits nothing and ends the sweep (no blocked count, no alert); the stamp, notice and reminder updates are not fenced',
   },
   'point/tasksService.ts#scheduledHandleCron': {
@@ -374,15 +374,16 @@ describe('scheduled job inventory (#6358)', () => {
   });
 
   it('row 2: the payout details expiry fences each ending on the scheduler lock, only with SCHEDULER_LOCK_ENABLED=1 (#6358 Part 2 B)', () => {
-    const { gate, stop } = MONEY[PAYOUT_DETAILS_EXPIRY];
+    const { gate, tx, stop } = MONEY[PAYOUT_DETAILS_EXPIRY];
     expect([
       /SCHEDULER_LOCK_ENABLED=1\b/.test(gate),
+      /write fence check with SCHEDULER_LOCK_ENABLED=1/.test(tx),
       stop.startsWith('conditional update + lease: '),
       /only with SCHEDULER_LOCK_ENABLED=1: the write fence/.test(stop),
       /scheduler_locks \{_id, owner_token, counter\}/.test(stop),
       /first write of each ending/.test(stop),
       saysNothing(stop),
-    ]).toEqual([true, true, true, true, true, false]);
+    ]).toEqual([true, true, true, true, true, true, false]);
     // The code says the same: the run captures its fence once, and the fence
     // check opens each ending's transaction.
     const dir = path.join(API_SRC, 'admin/payout-details-expiry');
