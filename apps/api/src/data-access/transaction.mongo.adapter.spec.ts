@@ -233,6 +233,46 @@ describe('MongoTransactionAdapter and a duplicate key (#6557)', () => {
     expect(committed).toBe(false);
   });
 
+  // #6557 Q2 review L1: fn swallowed the duplicate, then a write through a
+  // session it took earlier failed as transient. The driver retries a
+  // transient error, so without this rule fn ran again.
+  it('rejects with the duplicate whatever fn throws after it, even a transient error, so fn never runs again', async () => {
+    // Retries the work on a transient label, as withTransaction does.
+    const { adapter } = adapterWithSession(async (work) => {
+      for (;;) {
+        try {
+          return await work();
+        } catch (error) {
+          const labels = (error as { errorLabels?: string[] }).errorLabels;
+          if (labels?.includes('TransientTransactionError')) continue;
+          throw error;
+        }
+      }
+    });
+    for (const after of [
+      () =>
+        Object.assign(new Error('NoSuchTransaction'), {
+          code: 251,
+          errorLabels: ['TransientTransactionError'],
+        }),
+      () => new Error('fn’s own error'),
+    ]) {
+      let runs = 0;
+      let thrown: DuplicateKeyError | undefined;
+      const rejected = await adapter
+        .run(async (tx) => {
+          runs += 1;
+          if (runs > 1) throw new Error('the function ran again');
+          thrown = duplicateIn(tx, duplicate());
+          throw after();
+        })
+        .catch((error: unknown) => error);
+      expect(thrown).toBeInstanceOf(DuplicateKeyError);
+      expect(rejected).toBe(thrown);
+      expect(runs).toBe(1);
+    }
+  });
+
   it('turns a raw duplicate that leaves the transaction into DuplicateKeyError, with the raw error as its cause', async () => {
     const raw = duplicate();
     const { adapter, session } = adapterWithSession(async () => {

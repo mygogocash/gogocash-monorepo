@@ -100,9 +100,10 @@ export function duplicateIn(
  * commit result. The session always ends.
  *
  * A duplicate key ends the run at once (#6557): `run` rejects with
- * `DuplicateKeyError` when an adapter poisoned the token (even if `fn`
- * swallowed the error and returned: the transaction is never committed), and
- * when a raw MongoDB duplicate leaves `fn` unchanged. `DuplicateKeyError` is
+ * `DuplicateKeyError` when an adapter poisoned the token, whatever `fn` then
+ * returns or throws (a swallowed duplicate is never committed, and a later
+ * transient error is never retried), and when a raw MongoDB duplicate leaves
+ * `fn` unchanged. `DuplicateKeyError` is
  * not a `MongoError`, so `withTransaction` aborts and does not retry. Not
  * covered: a raw duplicate that `fn` catches and does not rethrow. Only
  * `duplicateIn` poisons a token, so the adapter cannot see that one, and the
@@ -128,6 +129,12 @@ export class MongoTransactionAdapter extends TransactionPort {
           // transient and the driver runs fn again.
           const poisoned = POISONED.get(tx);
           if (poisoned) throw poisoned;
+        } catch (error) {
+          // After a duplicate, whatever fn throws ends the run with the
+          // duplicate. A write fn made through a session it took earlier
+          // fails as transient (251) on the aborted transaction, and the
+          // driver would run fn again (#6557 Q2 review).
+          throw POISONED.get(tx) ?? error;
         } finally {
           SESSIONS.delete(tx);
           POISONED.delete(tx);
