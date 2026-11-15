@@ -7,9 +7,9 @@
   },
   "counts": {
     "opening": 54,
-    "wrapper": 40,
+    "wrapper": 41,
     "wrapper-caller": 93,
-    "unresolved": 41
+    "unresolved": 42
   },
   "wrappers": [
     {
@@ -91,6 +91,11 @@
       "name": "transactionWithRetry",
       "file": "brand/brand-linkage-rollout.ts",
       "reach": "function"
+    },
+    {
+      "name": "run",
+      "file": "data-access/transaction.mongo.adapter.ts",
+      "reach": "public"
     },
     {
       "name": "inTransaction",
@@ -1586,6 +1591,20 @@
         "this.claimInSession"
       ],
       "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "data-access/transaction.mongo.adapter.ts",
+      "enclosing": "MongoTransactionAdapter.run",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "MongoTransactionToken",
+        "fn"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",

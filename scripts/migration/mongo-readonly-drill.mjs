@@ -78,9 +78,13 @@ const PROBE_MS = 3_000;
 const START_TIMEOUT_MS = 60_000;
 /**
  * How long a probe on the API's kind of connection waits. The driver's own
- * limit for finding a primary is 30 seconds, so this must be longer.
+ * limit for finding a primary is 30 seconds, and a write that starts when
+ * the driver already knows there is no primary was seen to take up to 37
+ * seconds, so the limit is well above both.
  */
-const API_PROBE_MS = 40_000;
+const API_PROBE_MS = 90_000;
+/** A probe that outlives its limit by more than this means the host stalled. */
+const STALL_MS = 5_000;
 
 export const WAYS = ["role", "fsyncLock", "stepDown"];
 
@@ -149,8 +153,13 @@ export async function probe(run, limitMs = PROBE_MS) {
 }
 
 /** An outcome with the time it took: "ok after 0.0 s". */
-export function describeTimedOutcome(result, ms) {
-  return `${describeOutcome(result)} after ${(ms / 1000).toFixed(1)} s`;
+export function describeTimedOutcome(result, ms, limitMs = Infinity) {
+  const text = `${describeOutcome(result)} after ${(ms / 1000).toFixed(1)} s`;
+  // A probe cannot take longer than its limit unless the host was asleep or
+  // starved: the time, and the whole run, are then not to be trusted.
+  return ms > limitMs + STALL_MS
+    ? `${text} (the host stalled: do not use this run)`
+    : text;
 }
 
 /**
@@ -161,7 +170,9 @@ export function apiNote(observation) {
   if (!observation?.apiRead) return "";
   const write = observation.apiWrite?.startsWith("refused")
     ? "On the API's kind of connection a write is refused too."
-    : `On the API's kind of connection a write is not refused at once (${observation.apiWrite}): each request that writes holds its caller that long.`;
+    : observation.apiWrite?.startsWith("left waiting")
+      ? "On the API's kind of connection a write is not refused: it gets no answer, and holds its caller until the way is lifted."
+      : `On the API's kind of connection a write is not refused at once (${observation.apiWrite}): each request that writes holds its caller that long.`;
   const read = observation.apiRead.startsWith("ok")
     ? "A read still works there while it is on."
     : `A read does not work there while it is on (${observation.apiRead}): members cannot browse during the freeze unless the API reads another way. With \`readPreference=secondaryPreferred\` added to the same connection: ${observation.apiRelaxedRead}.`;
@@ -369,7 +380,13 @@ async function startAuthReplicaSet(mongodPath, dataDir, mongodPin, onServer) {
     } finally {
       await first.close().catch(() => {});
     }
-    const root = connect("root");
+    // The set-up connection gets the start limit, not the probes' short one:
+    // on a busy host the first connect as root can take more than 3 seconds.
+    const root = new MongoClient(`mongodb://${base}`, {
+      serverSelectionTimeoutMS: START_TIMEOUT_MS,
+      auth: { username: "root", password: secrets.root },
+      authSource: "admin",
+    });
     await root.connect();
     await root.db("admin").command({
       createUser: "app",
@@ -465,7 +482,7 @@ async function observeWay(way, connect, connectAsApi) {
 async function timedProbe(run) {
   const started = Date.now();
   const result = await probe(run, API_PROBE_MS);
-  return describeTimedOutcome(result, Date.now() - started);
+  return describeTimedOutcome(result, Date.now() - started, API_PROBE_MS);
 }
 
 async function observeWayWith(way, root, app, api, apiRelaxed) {
@@ -620,7 +637,12 @@ async function runDrill({ report = () => {} } = {}) {
     } catch {
       // Already gone.
     }
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      // mongod may still be writing for a moment after the kill.
+      rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      // Nothing more can be done from a signal handler.
+    }
     process.exit(130);
   };
   process.once("SIGINT", onSignal);

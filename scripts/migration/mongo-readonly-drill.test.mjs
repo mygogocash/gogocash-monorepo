@@ -261,3 +261,60 @@ test("apiNote says when the API's own reads stop, and when they do not", () => {
   assert.match(role, /A read still works/);
   assert.equal(apiNote(undefined), "");
 });
+
+// Fresh review, round 3: the gaps its mutants found.
+test("describeTimedOutcome flags a probe that outlived its limit", () => {
+  assert.equal(
+    describeTimedOutcome({ ok: false, timedOut: true }, 90_000, 90_000),
+    "left waiting after 90.0 s",
+  );
+  assert.match(
+    describeTimedOutcome({ ok: false, timedOut: true }, 910_800, 90_000),
+    /^left waiting after 910\.8 s \(the host stalled: do not use this run\)$/,
+  );
+});
+
+test("every refusal code is worded as a refusal", () => {
+  for (const codeName of [
+    "Unauthorized",
+    "NotWritablePrimary",
+    "NotPrimaryNoSecondaryOk",
+    "NotPrimaryOrSecondary",
+    "PrimarySteppedDown",
+    "InterruptedDueToReplStateChange",
+    "NoSuchTransaction",
+  ]) {
+    assert.equal(
+      describeOutcome({ ok: false, timedOut: false, codeName }),
+      `refused (${codeName})`,
+    );
+  }
+});
+
+test("renderApiTable has its header, its separator and all three probes per row", () => {
+  const lines = renderApiTable({
+    stepDown: observation({ apiRelaxedRead: "ok after 0.1 s" }),
+  }).split("\n");
+  assert.equal(
+    lines[0],
+    "| Way | A write, connected as the API connects | A read, connected as the API connects | A read there with `readPreference=secondaryPreferred` added |",
+  );
+  assert.equal(lines[1], "| --- | --- | --- | --- |");
+  assert.equal(
+    lines[2],
+    `| ${WAY_LABELS.stepDown} | error (MongoServerSelectionError) after 30.0 s | error (MongoServerSelectionError) after 30.0 s | ok after 0.1 s |`,
+  );
+});
+
+test("apiNote says a waiting write is held until the lift, and is empty without the API probes", () => {
+  const note = apiNote(
+    observation({
+      apiWrite: "left waiting after 90.0 s",
+      apiRead: "ok after 0.0 s",
+    }),
+  );
+  assert.match(note, /holds its caller until the way is lifted/);
+  assert.doesNotMatch(note, /90\.0 s/);
+  assert.match(apiNote(observation()), /holds its caller that long/);
+  assert.equal(apiNote({ appWrite: "ok" }), "");
+});

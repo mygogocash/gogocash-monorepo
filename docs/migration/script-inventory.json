@@ -1,10 +1,10 @@
 {
   "counts": {
-    "rows": 178,
+    "rows": 180,
     "apiScripts": 152,
-    "rootScripts": 26,
-    "keepAndPort": 169,
-    "keepAndPortReadOnly": 44,
+    "rootScripts": 28,
+    "keepAndPort": 171,
+    "keepAndPortReadOnly": 46,
     "keepAndPortWriting": 125,
     "keepAndPortWritingOnlyThroughImports": 55,
     "retire": 6,
@@ -2214,6 +2214,26 @@
       "callers": [],
       "verdict": "keep-and-port",
       "reason": "A test: it follows mongo-readonly-drill.mjs."
+    },
+    {
+      "file": "scripts/migration/prod-facts.cjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: document."
+    },
+    {
+      "file": "scripts/migration/prod-facts.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows prod-facts.cjs."
     },
     {
       "file": "scripts/mongo-compare.mjs",

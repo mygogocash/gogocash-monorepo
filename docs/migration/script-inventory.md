@@ -12,14 +12,14 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 178 (152 in `apps/api/scripts`, 26 in `scripts`) |
-| Keep and port | 169 (44 read only, 125 that write) |
+| Files that name MongoDB | 180 (152 in `apps/api/scripts`, 28 in `scripts`) |
+| Keep and port | 171 (46 read only, 125 that write) |
 | Retire (proposed) | 6 |
 | Ask | 3 |
 
 ## Size of the port
 
-**38 to 72 Parts** for the kept scripts. The assumption: one
+**38 to 73 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -221,6 +221,8 @@ ask rows are not in this estimate.
 | `scripts/involve-partner-row-contamination-audit.test.mjs` | keep-and-port | no | A test: it follows involve-partner-row-contamination-audit.cjs. |
 | `scripts/migration/mongo-readonly-drill.mjs` | keep-and-port | yes (write method) | Named by: document. |
 | `scripts/migration/mongo-readonly-drill.test.mjs` | keep-and-port | no | A test: it follows mongo-readonly-drill.mjs. |
+| `scripts/migration/prod-facts.cjs` | keep-and-port | no | Named by: document. |
+| `scripts/migration/prod-facts.test.mjs` | keep-and-port | no | A test: it follows prod-facts.cjs. |
 | `scripts/mongo-compare.mjs` | ask | no | Nothing in the repo names it, and its name does not say. |
 | `scripts/mongo-compare.test.mjs` | ask | no | A test: it follows mongo-compare.mjs. |
 | `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: another script, document, package script, skill. |
