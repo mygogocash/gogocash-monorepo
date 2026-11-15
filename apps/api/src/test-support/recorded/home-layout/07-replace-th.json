@@ -1,0 +1,107 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/home-layout",
+    "body": {
+      "market": "TH",
+      "modules": [
+        {
+          "id": "quest_promo",
+          "state": "live"
+        },
+        {
+          "id": "hero_banners",
+          "state": "live"
+        },
+        {
+          "id": "categories",
+          "state": "hidden"
+        },
+        {
+          "id": "top_brands",
+          "state": "live"
+        },
+        {
+          "id": "landing_rails",
+          "state": "live"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "300",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12c-JtrU1sD7t8gJUD6b5ov5OpGEFLo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "market": "TH",
+      "modules": [
+        {
+          "id": "quest_promo",
+          "state": "live"
+        },
+        {
+          "id": "hero_banners",
+          "state": "live"
+        },
+        {
+          "id": "categories",
+          "state": "hidden"
+        },
+        {
+          "id": "top_brands",
+          "state": "live"
+        },
+        {
+          "id": "landing_rails",
+          "state": "live"
+        }
+      ],
+      "source": "recorded",
+      "updated_at": "2026-11-15T05:00:00.000Z",
+      "updated_by": "recorder-admin"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "home_layout.updated",
+        "entity_type": "market_home_layout",
+        "entity_id": "TH",
+        "summary": "TH home layout is now quest_promo:live, hero_banners:live, categories:hidden, top_brands:live, landing_rails:live",
+        "metadata": {
+          "market": "TH",
+          "modules": [
+            {
+              "id": "quest_promo",
+              "state": "live"
+            },
+            {
+              "id": "hero_banners",
+              "state": "live"
+            },
+            {
+              "id": "categories",
+              "state": "hidden"
+            },
+            {
+              "id": "top_brands",
+              "state": "live"
+            },
+            {
+              "id": "landing_rails",
+              "state": "live"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

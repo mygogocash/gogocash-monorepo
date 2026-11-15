@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Types, type Model } from 'mongoose';
+import { Types, type ClientSession, type Model } from 'mongoose';
 
 import type { PartnerReversalLine } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import {
@@ -36,10 +36,7 @@ import {
 } from './conversion-offer-identity.util';
 import { resolveConversionUserId } from './conversion-user-id.util';
 import { cutMoney2 } from './cut-money';
-import {
-  storedRowFilter,
-  type PurchaseTermsFeeReader,
-} from './purchase-terms-snapshot';
+import { storedRowFilter } from './purchase-terms-snapshot';
 import { isSyntheticPayoutConversion } from './synthetic-payout-conversion';
 import {
   purchaseTermsFieldsOf,
@@ -76,26 +73,67 @@ import {
  * the stored row is read by `conversion_id` alone, and a row stored before
  * #3110 keeps another network's id, so a row of another network, or of another
  * member than the one the notice names, is left to the status move.
+ *
+ * #6358 Part 2 A2: a caller may pass a `session`. Every read and write that
+ * decides the line or its marker then runs in that session's transaction, so
+ * they commit or abort with it. Without one, every call is exactly as before.
  */
 
 type Doc = Record<string, unknown>;
 
+/** The last argument of a read or write that runs it in the caller's transaction. */
+type InSession = { session: ClientSession };
+
 /** The conversion reads and the marker write; a Mongoose model fits. */
 type ReversalConversionStore = {
-  findOne: (filter: Doc) => { lean: () => PromiseLike<unknown> };
-  updateOne: (filter: Doc, update: Doc) => PromiseLike<unknown>;
+  findOne: (
+    filter: Doc,
+    projection?: null,
+    options?: InSession,
+  ) => { lean: () => PromiseLike<unknown> };
+  updateOne: (
+    filter: Doc,
+    update: Doc,
+    options?: InSession,
+  ) => PromiseLike<unknown>;
 };
 
-/** The `walletadjustments` reads and writes; a Mongoose model fits. */
+/**
+ * The `walletadjustments` reads and writes; a Mongoose model fits. With a
+ * session a line is created as `create([doc], { session })`: Mongoose reads
+ * options only after an array.
+ */
 export type ReversalLineStore = {
-  findOne: (filter: Doc) => { lean: () => PromiseLike<unknown> };
-  create: (doc: Doc) => PromiseLike<unknown>;
+  findOne: (
+    filter: Doc,
+    projection?: null,
+    options?: InSession,
+  ) => { lean: () => PromiseLike<unknown> };
+  create: (doc: Doc | Doc[], options?: InSession) => PromiseLike<unknown>;
+};
+
+/** The Fee Structure singleton read; a Mongoose FeeRate model fits. */
+type ReversalFeeReader = {
+  findOne: (
+    filter?: Doc,
+    projection?: null,
+    options?: InSession,
+  ) => { lean: () => PromiseLike<unknown> };
+};
+
+/** The offers read `loadOfferMaxCapIndex` makes; a Mongoose Offer model fits. */
+type ReversalOfferReader = {
+  find: (
+    filter: Doc,
+    projection: Record<string, 1>,
+    options?: InSession,
+  ) => { lean: () => PromiseLike<unknown[]> };
 };
 
 type PartnerReversalDeps = {
   conversionModel: ReversalConversionStore;
-  offerModel: OfferMaxCapReader;
-  feeRateModel: PurchaseTermsFeeReader | null;
+  offerModel: ReversalOfferReader;
+  feeRateModel: ReversalFeeReader | null;
   walletAdjustmentModel: ReversalLineStore | null;
   /**
    * #5862 X2: the member collection, read only to follow a merge pointer
@@ -105,7 +143,33 @@ type PartnerReversalDeps = {
   userModel?: Pick<Model<User>, 'findById'> | null;
   env?: NodeJS.Dict<string>;
   now?: () => Date;
+  /**
+   * #6358 Part 2 A2: the caller's transaction. Present, every read and write
+   * below runs in it and a duplicate line key escapes to the caller. Absent,
+   * nothing runs in a transaction, as before.
+   */
+  session?: ClientSession | null;
 };
+
+/** `{ session }` after a write's update, or nothing, so the call is as before. */
+function writeArgs(
+  session: ClientSession | null | undefined,
+): [] | [InSession] {
+  return session ? [{ session }] : [];
+}
+
+/** `findOne(filter)` as before, or with a session `findOne(filter, null, { session })`. */
+function findOneIn<Query>(
+  model: {
+    findOne: (filter: Doc, projection?: null, options?: InSession) => Query;
+  },
+  filter: Doc,
+  session: ClientSession | null | undefined,
+): Query {
+  return session
+    ? model.findOne(filter, null, { session })
+    : model.findOne(filter);
+}
 
 type PartnerReversalContext = {
   /** The lifecycle adapter of this write; `admin` and `break_glass` are never priced or lined, only refused when they would move an order with an open take-back off approved. */
@@ -261,11 +325,12 @@ type LineOwner = { owner: Types.ObjectId; ids: Types.ObjectId[] };
  * #5862 X2: the account the order's owner ends on after merges, as
  * conversion ingest forwards the order itself (`forwardMergedOwner`) and the
  * referral bonus forwards its inviter. This writer takes no member lock (it
- * runs in the partner ingest, outside any transaction), so the merge's
- * NOT_MERGED refusal has no lock to hang on and a refusal would only drop
- * the partner's notice; forwarding lands the line where the order's money
- * lives. A line a racing write still put on the closed account is moved by
- * the merge's late sweep (`ledgerMover.afterCommit`).
+ * runs in the partner ingest, outside any transaction unless its caller
+ * passes a session, #6358 Part 2), so the merge's NOT_MERGED refusal has no
+ * lock to hang on and a refusal would only drop the partner's notice;
+ * forwarding lands the line where the order's money lives. With a session
+ * the pointer is read in it. A line a racing write still put on the closed
+ * account is moved by the merge's late sweep (`ledgerMover.afterCommit`).
  *
  * Never merged: one read by `_id`, and the owner as stored, so every lookup
  * and write is the one it was. Merged: the kept account, with the closed one
@@ -283,7 +348,7 @@ async function lineOwnerOf(
   if (!deps.userModel) return { owner: stored, ids: [stored] };
   const kept = await resolveMergedUserId(
     stored,
-    rawMergeLinkLoader(deps.userModel),
+    rawMergeLinkLoader(deps.userModel, deps.session),
   );
   return kept.equals(stored)
     ? { owner: stored, ids: [stored] }
@@ -295,13 +360,16 @@ async function findOwnedLine(
   store: ReversalLineStore,
   owner: LineOwner,
   key: string,
+  session: ClientSession | null | undefined,
 ): Promise<Doc | null> {
-  return (await store
-    .findOne({
+  return (await findOneIn(
+    store,
+    {
       user_id: owner.ids.length === 1 ? owner.ids[0] : { $in: owner.ids },
       idempotency_key: key,
-    })
-    .lean()) as Doc | null;
+    },
+    session,
+  ).lean()) as Doc | null;
 }
 
 /** `writeLineOnce` on the owner's account, once across all of its accounts. */
@@ -310,14 +378,21 @@ async function writeOwnedLineOnce(
   owner: LineOwner,
   key: string,
   doc: Doc,
+  session: ClientSession | null | undefined,
 ): Promise<'created' | 'existed'> {
-  if (owner.ids.length > 1 && (await findOwnedLine(store, owner, key))) {
+  if (
+    owner.ids.length > 1 &&
+    (await findOwnedLine(store, owner, key, session))
+  ) {
     return 'existed';
   }
-  return writeLineOnce(store, owner.owner, key, {
-    ...doc,
-    user_id: owner.owner,
-  });
+  return writeLineOnce(
+    store,
+    owner.owner,
+    key,
+    { ...doc, user_id: owner.owner },
+    session,
+  );
 }
 
 /**
@@ -356,6 +431,7 @@ async function openMarker(
         partner_reversal_count: episode,
       },
     },
+    ...writeArgs(deps.session),
   );
   return openAt;
 }
@@ -373,6 +449,7 @@ async function closeMarker(
       partner_reversal_count: episode,
     },
     { $unset: { partner_reversal_open_at: '' } },
+    ...writeArgs(deps.session),
   );
 }
 
@@ -380,6 +457,16 @@ type PricedTakeBack = {
   amount: number;
   currency: 'THB' | 'USD';
 };
+
+/** `loadOfferMaxCapIndex`'s reader: the model, or one that reads in the session. */
+function offerReaderOf(deps: PartnerReversalDeps): OfferMaxCapReader {
+  const { offerModel, session } = deps;
+  if (!session) return offerModel;
+  return {
+    find: (filter, projection) =>
+      offerModel.find(filter, projection, { session }),
+  };
+}
 
 /** The order's member cashback as the withdraw gate counts it, cut to 2 decimals. */
 async function takeBackAmountOf(
@@ -408,10 +495,14 @@ async function takeBackAmountOf(
     return { skip: 'price_unresolved' };
   }
   const fee = deps.feeRateModel
-    ? ((await deps.feeRateModel.findOne().lean()) as FeeSingleton | undefined)
+    ? ((await (
+        deps.session
+          ? deps.feeRateModel.findOne({}, null, { session: deps.session })
+          : deps.feeRateModel.findOne()
+      ).lean()) as FeeSingleton | undefined)
     : null;
   if (!fee) return { skip: 'fee_unreadable' };
-  const offerMaxCaps = await loadOfferMaxCapIndex(deps.offerModel, [
+  const offerMaxCaps = await loadOfferMaxCapIndex(offerReaderOf(deps), [
     capIdentity,
   ]);
   const net = friendNetCashbackFrom(fee, {
@@ -435,17 +526,32 @@ async function takeBackAmountOf(
  * Write one line once: an existing key, or a racing writer's, counts as written.
  * Only this call's own create says `created`, so a caller can act once per line
  * (18B slice 2: the inviter's notice).
+ *
+ * #6358 Part 2 A2: with a session, the key is read and the line created in the
+ * caller's transaction, and a racing writer's duplicate key is never caught.
+ * MongoDB has already aborted the transaction by then (8.3.7 answers its next
+ * statement and its commit with NoSuchTransaction), so the error escapes and
+ * ends the caller's transaction. The caller decides whether to run it again;
+ * a run after the racing writer's commit reads that line and answers
+ * `existed`.
  */
 export async function writeLineOnce(
   store: ReversalLineStore,
   userId: Types.ObjectId,
   key: string,
   doc: Doc,
+  session?: ClientSession | null,
 ): Promise<'created' | 'existed'> {
-  const existing = await store
-    .findOne({ user_id: userId, idempotency_key: key })
-    .lean();
+  const existing = await findOneIn(
+    store,
+    { user_id: userId, idempotency_key: key },
+    session,
+  ).lean();
   if (existing) return 'existed';
+  if (session) {
+    await store.create([doc], { session });
+    return 'created';
+  }
   try {
     await store.create(doc);
     return 'created';
@@ -519,23 +625,29 @@ async function takeBack(
     reason_type: reasonType,
     brand,
   };
-  await writeOwnedLineOnce(store, owner, key, {
-    type: 'debit',
-    amount: priced.amount,
-    currency: priced.currency,
-    reason: `${brand} notice: ${TAKE_BACK_REASON_BY_TYPE[reasonType]}`,
-    partner_reversal: partnerReversal,
-    admin_id: LINE_ADMIN_ID,
-    admin_name: LINE_ADMIN_NAME,
-    idempotency_key: key,
-    idempotency_effect_hash: lineEffectHash({
+  await writeOwnedLineOnce(
+    store,
+    owner,
+    key,
+    {
+      type: 'debit',
       amount: priced.amount,
       currency: priced.currency,
-      episode,
-      kind: 'take_back',
-      conversion: String(row._id),
-    }),
-  });
+      reason: `${brand} notice: ${TAKE_BACK_REASON_BY_TYPE[reasonType]}`,
+      partner_reversal: partnerReversal,
+      admin_id: LINE_ADMIN_ID,
+      admin_name: LINE_ADMIN_NAME,
+      idempotency_key: key,
+      idempotency_effect_hash: lineEffectHash({
+        amount: priced.amount,
+        currency: priced.currency,
+        episode,
+        kind: 'take_back',
+        conversion: String(row._id),
+      }),
+    },
+    deps.session,
+  );
   await openMarker(deps, row._id, episode);
   return {
     refuseNotice: true,
@@ -585,6 +697,7 @@ async function restore(
             store,
             owner,
             lineKey(row._id, episode, 'take_back'),
+            deps.session,
           ),
         )
       : null;
@@ -611,23 +724,29 @@ async function restore(
     ),
     brand,
   };
-  await writeOwnedLineOnce(store, owner, key, {
-    type: 'credit',
-    amount,
-    currency,
-    reason: `${brand} notice: confirmed again`,
-    partner_reversal: partnerReversal,
-    admin_id: LINE_ADMIN_ID,
-    admin_name: LINE_ADMIN_NAME,
-    idempotency_key: key,
-    idempotency_effect_hash: lineEffectHash({
+  await writeOwnedLineOnce(
+    store,
+    owner,
+    key,
+    {
+      type: 'credit',
       amount,
       currency,
-      episode,
-      kind: 'restore',
-      conversion: String(row._id),
-    }),
-  });
+      reason: `${brand} notice: confirmed again`,
+      partner_reversal: partnerReversal,
+      admin_id: LINE_ADMIN_ID,
+      admin_name: LINE_ADMIN_NAME,
+      idempotency_key: key,
+      idempotency_effect_hash: lineEffectHash({
+        amount,
+        currency,
+        episode,
+        kind: 'restore',
+        conversion: String(row._id),
+      }),
+    },
+    deps.session,
+  );
   await closeMarker(deps, row._id, episode);
   return {
     refuseNotice: false,
@@ -670,6 +789,7 @@ async function finishSplitPair(
       store,
       owner,
       lineKey(row._id, count, 'restore'),
+      deps.session,
     );
     if (!restoreLine) return { row };
     await closeMarker(deps, row._id, count);
@@ -679,7 +799,12 @@ async function finishSplitPair(
   }
   const episode = count + 1;
   const effect = lineEffectOf(
-    await findOwnedLine(store, owner, lineKey(row._id, episode, 'take_back')),
+    await findOwnedLine(
+      store,
+      owner,
+      lineKey(row._id, episode, 'take_back'),
+      deps.session,
+    ),
   );
   if (!effect) return { row };
   const openAt = await openMarker(deps, row._id, episode);
@@ -723,9 +848,11 @@ async function judgeOperatorWrite(
       reason: 'operator_write',
     };
   }
-  const row = (await deps.conversionModel
-    .findOne(storedRowFilter(conversion))
-    .lean()) as Doc | null;
+  const row = (await findOneIn(
+    deps.conversionModel,
+    storedRowFilter(conversion),
+    deps.session,
+  ).lean()) as Doc | null;
   if (row && hasOpenPartnerReversal(row)) {
     return {
       refuseNotice: true,
@@ -747,6 +874,10 @@ async function judgeOperatorWrite(
  * re-send (or the next pull) tries again: the line and the marker are written
  * once whatever the number of tries, and a line written before the failure
  * gets its marker on the order's next judged notice (`finishSplitPair`).
+ *
+ * #6358 Part 2 A2: with `deps.session`, every read and write runs in the
+ * caller's transaction, so the line and its marker commit or abort with it.
+ * Inside a transaction no store error is caught here, a duplicate key included.
  */
 export async function applyPartnerReversal(
   deps: PartnerReversalDeps,
@@ -767,9 +898,11 @@ export async function applyPartnerReversal(
   if (!refusal && !(approval && enabled)) {
     return { refuseNotice: false, outcome: enabled ? 'not_judged' : 'off' };
   }
-  const found = (await deps.conversionModel
-    .findOne(storedRowFilter(conversion))
-    .lean()) as Doc | null;
+  const found = (await findOneIn(
+    deps.conversionModel,
+    storedRowFilter(conversion),
+    deps.session,
+  ).lean()) as Doc | null;
   if (!found || found._id === undefined || found._id === null) {
     return {
       refuseNotice: false,

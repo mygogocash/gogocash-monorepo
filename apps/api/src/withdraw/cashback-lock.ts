@@ -1,4 +1,5 @@
 import type { Logger } from '@nestjs/common';
+import type { ClientSession } from 'mongoose';
 import {
   isConfirmedConversion,
   resolvePaidOnlyWithdrawFrom,
@@ -7,8 +8,6 @@ import {
 import {
   storedRowFilter,
   type FeeSingletonLike,
-  type PurchaseTermsConversionStore,
-  type PurchaseTermsFeeReader,
 } from './purchase-terms-snapshot';
 import { isFeeExemptConversion } from './synthetic-payout-conversion';
 import {
@@ -40,6 +39,11 @@ import {
  * Not locked, so worked out exactly as before: Pending orders, payouts
  * GoGoCash minted, a stored payout of 0, rows waiting for an exchange rate,
  * and orders without saved terms (stored before #3803 and not stamped since).
+ *
+ * #6358 Part 2 A2: a caller may pass a `session`. The lock's reads and its
+ * compare-and-set then run in that session's transaction, so it reads the
+ * order as the transaction sees it and commits or aborts with it. Without
+ * one, every call is exactly as before.
  */
 export const CASHBACK_LOCK_FIELDS = [
   'locked_cashback',
@@ -89,6 +93,39 @@ export type CashbackLockOutcome =
   | 'raced'
   | 'locked';
 
+/** The last argument of a read or write that runs it in the caller's transaction. */
+type InSession = { session: ClientSession };
+
+/** The conversion read and the lock write; a Mongoose model fits. */
+type CashbackLockConversionStore = {
+  findOne: (
+    filter: Record<string, unknown>,
+    projection: Record<string, 1>,
+    options?: InSession,
+  ) => { lean: () => PromiseLike<unknown> };
+  updateOne: (
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options?: InSession,
+  ) => PromiseLike<unknown>;
+};
+
+/** The Fee Structure singleton read; a Mongoose FeeRate model fits. */
+type CashbackLockFeeReader = {
+  findOne: (
+    filter?: Record<string, unknown>,
+    projection?: null,
+    options?: InSession,
+  ) => { lean: () => PromiseLike<unknown> };
+};
+
+/** `{ session }` as a call's last argument, or nothing, so the call is as before. */
+function sessionArgs(
+  session: ClientSession | null | undefined,
+): [] | [InSession] {
+  return session ? [{ session }] : [];
+}
+
 /** The stored fields the lock reads. A fresh copy is passed on every read. */
 const LOCK_READ_PROJECTION: Record<string, 1> = {
   _id: 1,
@@ -111,21 +148,31 @@ const LOCK_READ_PROJECTION: Record<string, 1> = {
 /**
  * Lock the member cashback of the stored order a conversion payload addresses,
  * once, if it is Confirmed. Returns what it did; never throws on a business
- * reason (the caller logs and swallows store errors).
+ * reason. A store error is thrown: without a session the caller logs and
+ * swallows it, with one it escapes the caller's transaction.
  */
 export async function lockConfirmedCashback(
   deps: {
-    conversionModel: PurchaseTermsConversionStore;
-    feeRateModel?: PurchaseTermsFeeReader | null;
+    conversionModel: CashbackLockConversionStore;
+    feeRateModel?: CashbackLockFeeReader | null;
     env?: NodeJS.Dict<string>;
     now?: () => Date;
+    /**
+     * #6358 Part 2 A2: the caller's transaction. Present, the reads and the
+     * compare-and-set run in it. Absent, nothing runs in a transaction.
+     */
+    session?: ClientSession | null;
   },
   conversion: Record<string, unknown>,
 ): Promise<CashbackLockOutcome> {
   const env = deps.env ?? process.env;
   if (!isCashbackLockEnabled(env)) return 'off';
   const row = (await deps.conversionModel
-    .findOne(storedRowFilter(conversion), { ...LOCK_READ_PROJECTION })
+    .findOne(
+      storedRowFilter(conversion),
+      { ...LOCK_READ_PROJECTION },
+      ...sessionArgs(deps.session),
+    )
     .lean()) as Record<string, unknown> | null;
   if (!row || row._id === undefined) return 'missing';
   if (row.locked_cashback !== undefined) return 'already_locked';
@@ -149,8 +196,10 @@ export async function lockConfirmedCashback(
   // only when that limit is readable, never the fail-closed 0.
   let feeMaxCap = Number.POSITIVE_INFINITY;
   if (storedTermsCapIsOff(row)) {
-    const fee = (await deps.feeRateModel?.findOne().lean()) as
-      FeeSingletonLike | undefined;
+    const feeRead = deps.session
+      ? deps.feeRateModel?.findOne({}, null, { session: deps.session })
+      : deps.feeRateModel?.findOne();
+    const fee = (await feeRead?.lean()) as FeeSingletonLike | undefined;
     const limit = fee?.max_cap;
     if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) {
       return 'fee_limit_unreadable';
@@ -173,6 +222,7 @@ export async function lockConfirmedCashback(
         locked_at: deps.now ? deps.now() : new Date(),
       },
     },
+    ...sessionArgs(deps.session),
   )) as { modifiedCount?: number } | null;
   return (result?.modifiedCount ?? 0) > 0 ? 'locked' : 'raced';
 }
@@ -187,10 +237,16 @@ export type CashbackLockStage =
 
 /**
  * `lockConfirmedCashback` with the log lines the rollout watches, shared by
- * every caller so each stage logs the same way. Never throws: a store error is
- * warned as `cashback_lock_failed` and swallowed, so the write that called it
- * goes ahead and the order keeps today's computation until a later call locks
- * it.
+ * every caller so each stage logs the same way. Without a session it never
+ * throws: a store error is warned as `cashback_lock_failed` and swallowed, so
+ * the write that called it goes ahead and the order keeps today's computation
+ * until a later call locks it.
+ *
+ * #6358 Part 2 A2: with a session, a store error escapes unlogged. Inside a
+ * transaction a failed lock cannot be skipped: MongoDB may already have
+ * aborted the transaction, and only an error that reaches `withTransaction`
+ * lets it retry a write conflict. The caller logs it. Business outcomes
+ * (`raced`, `payout_zero`, `no_terms` and the rest) still return quietly.
  *
  * A stored payout of 0 (`payout_zero`) is expected, because the mappers store 0
  * for a missing commission, and repeats on every re-read of an order that stays
@@ -223,6 +279,7 @@ export async function lockConfirmedCashbackAndLog(
       );
     }
   } catch (error) {
+    if (deps.session) throw error;
     logger.warn(
       `cashback_lock_failed conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${
         error instanceof Error ? error.name : 'UnknownError'
