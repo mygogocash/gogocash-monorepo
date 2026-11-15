@@ -173,11 +173,14 @@ export function advancePartnerRereadHealth(
  * fails (a notice held because its cashback lock could not be written, or
  * any other persistent error) no longer stops the rows after it. Each run
  * names the orders that failed (`failedOrders`, partner ids only); an order
- * that fails on `PARTNER_REREAD_ORDER_ALERT_AFTER` runs is emailed to ops
- * once, on the run that reaches it. An order not seen failing for
- * `PARTNER_REREAD_ORDER_FORGET_AFTER_MS` (longer than two 12-hour pulls) is
- * forgotten, so a later failure starts again at 1. At most
- * `PARTNER_REREAD_ORDERS_KEPT` orders are kept, the latest first.
+ * that has failed on `PARTNER_REREAD_ORDER_ALERT_AFTER` runs or more is
+ * named on every run it fails again (the service sends at most one email a
+ * Bangkok day, so a send that failed is retried the next day). An order not
+ * seen failing for `PARTNER_REREAD_ORDER_FORGET_AFTER_MS` (longer than two
+ * 12-hour pulls) is forgotten, so a later failure starts again at 1. At most
+ * `PARTNER_REREAD_ORDERS_KEPT` orders are kept, those failing now first, and
+ * among them the ones already counted, so a flood of new failures cannot
+ * push out an order that keeps failing.
  */
 export const PARTNER_REREAD_ORDER_ALERT_AFTER = 2;
 export const PARTNER_REREAD_ORDER_FORGET_AFTER_MS = 36 * 60 * 60 * 1000;
@@ -193,7 +196,7 @@ export type FailedOrderStreak = Readonly<{
 
 /**
  * Folds one run's failed orders into the stored ones. `alertFor` lists the
- * orders this run brought to the threshold, each once.
+ * kept orders that failed this run and have reached the threshold, each once.
  */
 export function foldFailedOrders(
   previous: readonly FailedOrderStreak[],
@@ -209,14 +212,22 @@ export function foldFailedOrders(
       known.set(streak.conversionId, streak);
     }
   }
-  const alertFor: string[] = [];
-  for (const conversionId of new Set(failedNow)) {
+  const failed = new Set(failedNow);
+  for (const conversionId of failed) {
     const runs = (known.get(conversionId)?.runs ?? 0) + 1;
     known.set(conversionId, { conversionId, runs, lastFailedAt: now });
-    if (runs === PARTNER_REREAD_ORDER_ALERT_AFTER) alertFor.push(conversionId);
   }
+  // A stable sort: among the orders failing now, those already counted
+  // (inserted first) stay ahead of new ones.
   const streaks = [...known.values()]
     .sort((a, b) => b.lastFailedAt.getTime() - a.lastFailedAt.getTime())
     .slice(0, PARTNER_REREAD_ORDERS_KEPT);
+  const alertFor = streaks
+    .filter(
+      (streak) =>
+        failed.has(streak.conversionId) &&
+        streak.runs >= PARTNER_REREAD_ORDER_ALERT_AFTER,
+    )
+    .map((streak) => streak.conversionId);
   return { streaks, alertFor };
 }

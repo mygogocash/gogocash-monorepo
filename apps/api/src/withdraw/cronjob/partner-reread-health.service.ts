@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -11,7 +9,6 @@ import {
   emptyPartnerRereadHealthState,
   type FailedOrderStreak,
   foldFailedOrders,
-  PARTNER_REREAD_ORDER_ALERT_AFTER,
   type PartnerRereadHealthAlert,
   type PartnerRereadHealthState,
   type PartnerRereadPartner,
@@ -35,6 +32,15 @@ const MONTHS_NAMED = 6;
 
 /** Orders named in the stuck-orders email before the rest are only counted. */
 const ORDERS_NAMED = 20;
+
+/** Orders this run found stuck: at or past the failed-runs threshold. */
+type StuckOrders = {
+  ids: string[];
+  /** The fewest runs any of them failed in, so "at least" this many. */
+  runsAtLeast: number;
+  /** Every order that failed this run, stuck or not, kept or not. */
+  failedThisRun: number;
+};
 
 /** The stored list of orders whose write keeps failing, as written. */
 type StoredFailedOrder = {
@@ -96,7 +102,7 @@ export class PartnerRereadHealthService {
     now: Date = new Date(),
   ): Promise<{ alert: PartnerRereadHealthAlert | null }> {
     let alert: PartnerRereadHealthAlert | null;
-    let stuckOrders: { ids: string[]; runs: number } | null = null;
+    let stuckOrders: StuckOrders | null = null;
     try {
       const previous = await this.load(partner);
       const next = advancePartnerRereadHealth(previous.state, outcome, now);
@@ -118,11 +124,16 @@ export class PartnerRereadHealthService {
           : null,
       );
       alert = next.alert;
-      // Each of these failed on exactly the threshold's number of runs.
-      if (orders.alertFor.length > 0) {
+      if (orders.alertFor.length > 0 && outcome.kind !== 'skipped') {
+        const named = new Set(orders.alertFor);
         stuckOrders = {
           ids: orders.alertFor,
-          runs: PARTNER_REREAD_ORDER_ALERT_AFTER,
+          runsAtLeast: Math.min(
+            ...orders.streaks
+              .filter((streak) => named.has(streak.conversionId))
+              .map((streak) => streak.runs),
+          ),
+          failedThisRun: new Set(outcome.failedOrders ?? []).size,
         };
       }
     } catch (err) {
@@ -214,34 +225,35 @@ export class PartnerRereadHealthService {
   }
 
   /**
-   * #6358 Part 2 A4 (A3 review M1): the orders this run brought to the
-   * failed-runs threshold, emailed once, by partner id only. One warn line
-   * names the same ids and the count, for the log.
+   * #6358 Part 2 A4 (A3 review M1, A4 review M2 and L1): the orders this run
+   * found at or past the failed-runs threshold, by partner id only, with
+   * every order that failed this run counted, kept or not. Asked on every
+   * run they fail again, under one occurrence per partner per Bangkok day:
+   * the ops alert sends it at most once a day, and a day whose send failed
+   * is followed by another try the next day. One warn line per run names
+   * the same ids and counts, for the log.
    */
   private async dispatchStuckOrders(
     partner: PartnerRereadPartner,
-    stuck: { ids: string[]; runs: number },
+    stuck: StuckOrders,
     now: Date,
   ): Promise<void> {
     const named = stuck.ids.slice(0, ORDERS_NAMED);
     this.logger.warn(
-      `partner_reread_orders_stuck partner=${partner} conversion_ids=${named.join(',')} runs=${stuck.runs}`,
+      `partner_reread_orders_stuck partner=${partner} conversion_ids=${named.join(',')} stuck=${stuck.ids.length} runs_at_least=${stuck.runsAtLeast} failed_this_run=${stuck.failedThisRun}`,
     );
     if (!this.opsAlerts) return;
-    const ids = createHash('sha256')
-      .update([...stuck.ids].sort().join(','))
-      .digest('hex')
-      .slice(0, 16);
     await this.opsAlerts.dispatch({
       event: 'ops.conversion.partner_reread_unhealthy',
-      occurrenceId: `partner-reread-stuck-orders:${partner}:${bangkokDayKey(now)}:${ids}`,
+      occurrenceId: `partner-reread-stuck-orders:${partner}:${bangkokDayKey(now)}`,
       vars: {
         partner: PARTNER_NAMES[partner],
         stuckOrders: named.join(', '),
-        stuckRuns: String(stuck.runs),
+        stuckRuns: String(stuck.runsAtLeast),
         ...(stuck.ids.length > named.length
           ? { stuckOverflow: String(stuck.ids.length - named.length) }
           : {}),
+        failedThisRun: String(stuck.failedThisRun),
         occurredAt: now.toISOString(),
       },
     });

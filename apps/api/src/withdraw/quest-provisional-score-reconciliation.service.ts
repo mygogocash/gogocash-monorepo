@@ -4,10 +4,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { type ClientSession, Model, Types } from 'mongoose';
-import { isSchedulerLockEnabled } from 'src/common/legacy-cron-gate';
 import {
   type WriteFence,
   WriteFenceLostError,
+  isSchedulerLockEnabled,
   runWithWriteFence,
 } from 'src/common/scheduler-lock/scheduler-fence';
 import {

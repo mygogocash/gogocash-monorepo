@@ -230,6 +230,29 @@ function storedRowKey(conversionId: unknown): string {
   return text === '' ? '' : String(Number(text));
 }
 
+/**
+ * #6358 Part 2 A4: why a pulled row failed, for the log: the error's closed
+ * code or type, and for a database error its code and code name
+ * (`MongoServerError code=121 codeName=DocumentValidationFailure`). Never
+ * the message, which can carry a stored value (a duplicate key names it).
+ */
+function rowFailureReason(err: unknown): string {
+  const kind =
+    closedFailureCode(err) ??
+    (err instanceof Error ? err.name : 'UnknownError');
+  const { code, codeName } = (err ?? {}) as {
+    code?: unknown;
+    codeName?: unknown;
+  };
+  return [
+    kind,
+    ...(Number.isSafeInteger(code) ? [`code=${String(code)}`] : []),
+    ...(typeof codeName === 'string' && /^[A-Za-z]+$/.test(codeName)
+      ? [`codeName=${codeName}`]
+      : []),
+  ].join(' ');
+}
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -397,12 +420,8 @@ export class JobService {
         inARow += 1;
         const id = String(row.conversion_id ?? '').trim() || '(no id)';
         failed.push(id);
-        // The id and the error's closed code or name: never its message.
         this.logger.error(
-          `involve_pull_row_failed conversion_id=${id} reason=${
-            closedFailureCode(err) ??
-            (err instanceof Error ? err.name : 'UnknownError')
-          }`,
+          `involve_pull_row_failed conversion_id=${id} reason=${rowFailureReason(err)}`,
         );
         if (inARow >= INVOLVE_RECONCILIATION_BOUNDS.maxConsecutiveRowFailures) {
           throw new Error(`INVOLVE_PULL_ROW_FAILURES: ${inARow} in a row`);

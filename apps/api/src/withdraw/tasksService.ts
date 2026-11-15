@@ -214,8 +214,12 @@ export class TasksService {
           const { result } = await this.rereadWithHealth(
             'involve',
             () => this.jobService.syncConversion(),
+            // The health counts the orders the partner sent back: a row
+            // that failed to save was still read (A4 review L2), so a run
+            // where every row failed is never "no orders".
             (run) => ({
-              ingested: run?.ingested ?? 0,
+              ingested:
+                (run?.ingested ?? 0) + (run?.failedConversionIds?.length ?? 0),
               failedMonths: [],
               failedOrders: run?.failedConversionIds,
             }),

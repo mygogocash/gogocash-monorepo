@@ -267,12 +267,14 @@ export interface OpsAlertVars {
   readonly quietHours?: string;
   /**
    * #6358 Part 2 A4 (A3 review M1): the partner ids of the orders that could
-   * not be saved on `stuckRuns` reads, comma-joined, and how many more were
-   * not listed. Partner ids only, never a member.
+   * not be saved on at least `stuckRuns` reads, comma-joined, how many more
+   * were not listed, and how many orders failed on the last read in all.
+   * Partner ids and counts only, never a member.
    */
   readonly stuckOrders?: string;
   readonly stuckRuns?: string;
   readonly stuckOverflow?: string;
+  readonly failedThisRun?: string;
   /**
    * #3130 — the weekly alert level a count reached, and the Bangkok ISO week
    * it covers, pre-formatted, e.g. `28-09-2026 to 04-10-2026`.
@@ -1661,9 +1663,9 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
    * reader learns which partner and since when, that nothing changed, and
    * when to get a developer. Partner name, counts, months and, for Impact, the closed error in words only.
    *
-   * #6358 Part 2 A4 (A3 review M1): also sent once when the same order
-   * could not be saved on two reads (`stuckOrders`), naming those orders
-   * by the partner's id only, never a member.
+   * #6358 Part 2 A4 (A3 review M1): also sent, at most once a day, while
+   * an order could not be saved on two reads or more (`stuckOrders`),
+   * naming those orders by the partner's id only, never a member.
    */
   'ops.conversion.partner_reread_unhealthy': {
     key: 'ops.conversion.partner_reread_unhealthy',
@@ -1676,7 +1678,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       const stuck = bulletItems(vars.stuckOrders).length;
       const stuckRuns = vars.stuckRuns?.trim();
       if (partner && stuck > 0 && stuckRuns) {
-        return `${partner}: ${stuck === 1 ? 'an order' : `${stuck} orders`} could not be saved on ${stuckRuns} reads in a row`;
+        return `${partner}: ${stuck === 1 ? 'an order' : `${stuck} orders`} could not be saved on ${stuckRuns} or more reads`;
       }
       if (partner && hours) {
         return `${partner} sent back no orders for ${hours} hours`;
@@ -1689,7 +1691,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     lines: (vars) =>
       bulletItems(vars.stuckOrders).length > 0
         ? [
-            'We regularly read our orders back from the partner. The read works and saves every other order, but the orders listed below could not be saved on each of the last reads, so their latest status from the partner is waiting.',
+            'We regularly read our orders back from the partner. The read works and saves the other orders, but the orders listed below could not be saved on several recent reads, so their latest status from the partner is waiting.',
             'Nothing was paid or changed for them: the save that failed wrote nothing, and the next read tries again.',
           ]
         : [
@@ -1700,8 +1702,9 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
           ],
     rows: (vars) => [
       ...optionalRow('Partner', vars.partner),
-      ...optionalRow('Reads in a row it failed on', vars.stuckRuns),
+      ...optionalRow('Reads each failed on, at least', vars.stuckRuns),
       ...optionalRow('More orders not listed', vars.stuckOverflow),
+      ...optionalRow('Orders that failed on the last read', vars.failedThisRun),
       ...optionalRow('Failed runs in a row', vars.count),
       ...optionalRow('Months that failed', vars.failedMonths),
       ...optionalRow('Last error', partnerReadReasonWords(vars.reason)),
@@ -1716,7 +1719,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     closingLines: (vars) =>
       bulletItems(vars.stuckOrders).length > 0
         ? [
-            'Send this email to a developer: the API log names the error for each order. This email is not sent again for the same orders.',
+            'Send this email to a developer: the API log names the error type and its database code for each order. While orders stay stuck, this email comes again once a day.',
           ]
         : [
             'Orders from this partner may show an old status until the read works again. If this email comes again tomorrow, send it to a developer.',

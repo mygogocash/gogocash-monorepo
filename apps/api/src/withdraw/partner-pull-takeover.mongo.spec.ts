@@ -44,6 +44,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { schedulerLockTakeover } from 'src/test-support/scheduler-lock-takeover';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { bangkokDayKey } from 'src/utils/bangkok-day';
 
 import { JobService } from './cronjob/job.service';
 import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
@@ -850,7 +851,7 @@ describeLocalMongo(
             expect(await orderState(LATER._id)).toEqual(PENDING_APPROVED);
             expect(passedOn).toHaveBeenCalledTimes(3);
             expect(stuck()).toEqual([
-              `involve_pull_row_failed conversion_id=${CONFIRMED.conversion_id} reason=MongoServerError`,
+              `involve_pull_row_failed conversion_id=${CONFIRMED.conversion_id} reason=MongoServerError code=121 codeName=DocumentValidationFailure`,
             ]);
             expect(
               messages(logs.warn).filter((line) =>
@@ -870,23 +871,28 @@ describeLocalMongo(
             expect(passedOn).toHaveBeenCalledTimes(6);
             expect(stuck()).toHaveLength(2);
             expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+            const today = `partner-reread-stuck-orders:involve:${bangkokDayKey(new Date())}`;
             expect(opsAlerts.dispatch).toHaveBeenCalledWith({
               event: 'ops.conversion.partner_reread_unhealthy',
-              occurrenceId: expect.stringMatching(
-                /^partner-reread-stuck-orders:involve:\d{4}-\d{2}-\d{2}:[0-9a-f]{16}$/,
-              ),
+              occurrenceId: today,
               vars: {
                 partner: 'Involve Asia',
                 stuckOrders: String(CONFIRMED.conversion_id),
                 stuckRuns: '2',
+                failedThisRun: '1',
                 occurredAt: expect.any(String),
               },
             });
 
-            // Run 3: still held, and no second email for the same order.
+            // Run 3: still held. It asks again under the same Bangkok-day
+            // occurrence, which the ops alert sends at most once.
             await expect(tasks.handleCron()).resolves.toBeUndefined();
             expect(stuck()).toHaveLength(3);
-            expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+            expect(
+              opsAlerts.dispatch.mock.calls.map(
+                ([input]) => (input as { occurrenceId: string }).occurrenceId,
+              ),
+            ).toEqual([today, today]);
             expect(
               await health.collection.findOne({ _id: 'involve' } as never),
             ).toMatchObject({
