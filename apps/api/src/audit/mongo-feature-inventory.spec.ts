@@ -463,6 +463,59 @@ describe('mongo feature inventory (#6362)', () => {
       });
     });
 
+    // Fresh review, round 6.
+    it('stops at a builder that calls itself inside a join', () => {
+      const { aggregations } = scanText(`
+        function r(n) {
+          return n
+            ? [{ $lookup: { from: 'x', pipeline: r(n - 1) } }]
+            : [{ $group: { _id: 1 } }];
+        }
+        export const run = (model) => model.aggregate(r(3));`);
+      expect(aggregations[0].pipeline).toBe('not followed');
+      expect(aggregations[0].stages).toEqual(['$lookup']);
+    });
+
+    it('says not followed when an element of the pipeline is changed out of sight', () => {
+      const cases: Record<string, string> = {
+        nestedPush: `async function f(model) {
+          const p = [{ $match: {} }, { $lookup: { from: 'x', pipeline: [] } }];
+          p[1].$lookup.pipeline.push({ $group: { _id: 1 } });
+          return model.aggregate(p);
+        }`,
+        assignOnto: `async function f(model) {
+          const p = [{ $match: {} }];
+          Object.assign(p[0], { $lookup: { from: 'x' } });
+          return model.aggregate(p);
+        }`,
+        callback: `async function f(model) {
+          const p = [{ $match: {} }];
+          p.forEach((stage) => { stage.$lookup = { from: 'x' }; });
+          return model.aggregate(p);
+        }`,
+      };
+      for (const [name, text] of Object.entries(cases)) {
+        const [site] = scanText(text).aggregations;
+        expect({ name, pipeline: site.pipeline }).toEqual({
+          name,
+          pipeline: 'not followed',
+        });
+      }
+    });
+
+    it('does not flag a call chained after the aggregate, or a member that shares the name', () => {
+      const { aggregations } = scanText(`
+        async function f(collection, options) {
+          const pipeline = [{ $match: {} }, { $limit: 5 }];
+          log(options.pipeline, { pipeline: 1 });
+          return (await collection.aggregate(pipeline).toArray()).length;
+        }`);
+      expect(aggregations[0]).toMatchObject({
+        pipeline: 'followed',
+        stages: ['$match', '$limit'],
+      });
+    });
+
     it('says not followed, and keeps what it read, when part of a pipeline is out of reach', () => {
       const { aggregations, counts } = scanText(`
         async function run(model, input) {

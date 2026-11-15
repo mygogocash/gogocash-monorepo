@@ -8,7 +8,7 @@ No change stream, geo query, text index or graph lookup is used, so there is no 
 
 ## 1. An aggregation with a join or groups
 
-**Rule:** one SQL query, owned by the adapter of the module that runs it. The pipeline is not translated stage by stage. A `$facet` becomes one query per facet, or one query with filtered aggregates when every facet reads the same rows. A `$unionWith` becomes a `UNION ALL` of the two tables' queries, with each side cut to its page before the union where the pipeline does that. The list gives the stages of every pipeline, also of one that is built in a variable, by a helper, or handed to a function that runs it (the caller's row then names that function).
+**Rule:** one SQL query, owned by the adapter of the module that runs it. The pipeline is not translated stage by stage. A `$facet` becomes one query per facet, or one query with filtered aggregates when every facet reads the same rows. A `$unionWith` becomes a `UNION ALL` of the two tables' queries, with each side cut to its page before the union where the pipeline does that. The list gives the stages of every pipeline in production today, also of one that is built in a variable, by a helper, or handed to a function that runs it (the caller's row then names that function). A row marked `not followed` holds only what the scan could read: read that pipeline in the code. What the scan cannot follow is listed in S0.22 of [stage-0-evidence.md](stage-0-evidence.md).
 
 **Example:** `OpsDailyReportService.readUnsentClaims`, `apps/api/src/ops-alert/ops-daily-report.service.ts:680`. Stages: `$match`, `$group`, `$lookup`, `$project`, `$sort`.
 

@@ -714,29 +714,65 @@ export function scanMongoFeatures(
       }
     };
 
-    /** True when an identifier with this name is somewhere in a node. */
-    const mentions = (node: TsNode, name: string): boolean => {
-      if (node.kind === K.Identifier && nameText(node) === name) return true;
-      let found = false;
+    /**
+     * The parts of a node where a name is a use of a variable: not the
+     * member name of `x.name`, and not the key of `{ name: value }`.
+     */
+    const usesIn = (node: TsNode): TsNode[] => {
+      if (node.kind === K.PropertyAccessExpression) {
+        const holder = nodeProp(node, 'expression');
+        return holder ? [holder] : [];
+      }
+      if (node.kind === K.PropertyAssignment) {
+        const value = nodeProp(node, 'initializer');
+        return value ? [value] : [];
+      }
+      const children: TsNode[] = [];
       ts.forEachChild(node, (child) => {
-        found ||= mentions(child, name);
+        children.push(child);
       });
-      return found;
+      return children;
     };
-    const ownMention = (
+
+    /**
+     * True for the variable itself or a chain of members and elements on
+     * it: `p`, `p[1]`, `p[1].$lookup.pipeline`. A call that only takes it as
+     * an argument (`model.aggregate(p)`) is not rooted at it.
+     */
+    const rootedAt = (
       node: TsNode,
       name: string,
       own: (use: TsNode) => boolean,
     ): boolean => {
-      if (node.kind === K.Identifier && nameText(node) === name) {
-        return own(node);
+      let at: TsNode | undefined = unwrap(node);
+      while (
+        at &&
+        (at.kind === K.PropertyAccessExpression ||
+          at.kind === K.ElementAccessExpression ||
+          at.kind === K.NonNullExpression)
+      ) {
+        at = nodeProp(at, 'expression');
+        if (at) at = unwrap(at);
       }
-      let found = false;
-      ts.forEachChild(node, (child) => {
-        found ||= ownMention(child, name, own);
-      });
-      return found;
+      return (
+        !!at && at.kind === K.Identifier && nameText(at) === name && own(at)
+      );
     };
+
+    /** True when a variable with this name is used somewhere in a node. */
+    const mentions = (node: TsNode, name: string): boolean =>
+      (node.kind === K.Identifier && nameText(node) === name) ||
+      usesIn(node).some((child) => mentions(child, name));
+
+    /** The same, for the one variable `own` recognises. */
+    const ownMention = (
+      node: TsNode,
+      name: string,
+      own: (use: TsNode) => boolean,
+    ): boolean =>
+      node.kind === K.Identifier && nameText(node) === name
+        ? own(node)
+        : usesIn(node).some((child) => ownMention(child, name, own));
 
     const classAround = (node: TsNode): TsNode | undefined => {
       for (let at = node.parent; at; at = at.parent) {
@@ -886,7 +922,7 @@ export function scanMongoFeatures(
     ): Pipeline => {
       const out: Pipeline = { stages: [], nested: new Set(), complete: true };
       for (const element of elements) {
-        stagesInside(element, out.nested);
+        stagesInside(element, out.nested, depth);
         if (element.kind === K.SpreadElement) {
           const spread = nodeProp(element, 'expression');
           const inner = spread ? readPipeline(spread, depth + 1, seen) : null;
@@ -1036,7 +1072,7 @@ export function scanMongoFeatures(
             ) {
               built.complete = false;
               const right = nodeProp(at, 'right');
-              if (right) stagesInside(right, built.nested);
+              if (right) stagesInside(right, built.nested, depth);
             }
           }
           if (at.kind === K.CallExpression) {
@@ -1049,10 +1085,28 @@ export function scanMongoFeatures(
               sameVariable(receiver)
                 ? nameText(nodeProp(callee, 'name'))
                 : '';
-            if (ARRAY_CHANGERS.has(called)) {
+            // A method called on an element or a member of the pipeline
+            // (`p[1].$lookup.pipeline.push(...)`), a callback run over it
+            // (`p.forEach(...)`), or an element handed to other code
+            // (`Object.assign(p[0], ...)`) can change it out of sight.
+            const onElement =
+              !!receiver &&
+              receiver.kind !== K.Identifier &&
+              rootedAt(receiver, name, sameVariable);
+            const elementPassed = nodeList(at, 'arguments').some(
+              (argument) =>
+                unwrap(argument).kind !== K.Identifier &&
+                rootedAt(unwrap(argument), name, sameVariable),
+            );
+            if (
+              ARRAY_CHANGERS.has(called) ||
+              called === 'forEach' ||
+              onElement ||
+              elementPassed
+            ) {
               built.complete = false;
               for (const argument of nodeList(at, 'arguments')) {
-                stagesInside(argument, built.nested);
+                stagesInside(argument, built.nested, depth);
               }
             }
             if (called === 'push' || called === 'unshift') {
@@ -1107,7 +1161,7 @@ export function scanMongoFeatures(
         const candidates = functionsCalled(node);
         if (!name || !candidates.length) {
           const out = unresolved();
-          stagesInside(node, out.nested);
+          stagesInside(node, out.nested, depth);
           return out;
         }
         const results = candidates
@@ -1127,13 +1181,13 @@ export function scanMongoFeatures(
         }
         // Stages written in the arguments (a `$match` handed to a builder).
         for (const argument of nodeList(node, 'arguments')) {
-          stagesInside(argument, out.nested);
+          stagesInside(argument, out.nested, depth);
         }
         return out;
       }
 
       const out = unresolved();
-      stagesInside(node, out.nested);
+      stagesInside(node, out.nested, depth);
       return out;
     };
 
@@ -1436,10 +1490,12 @@ export function scanMongoFeatures(
 }
 
 /**
- * How many steps a pipeline is followed (a variable, a spread, a builder, a
- * conditional are one step each). The deepest pipeline in the API needs 7.
+ * How many steps a pipeline is followed. A variable, a spread, a builder, a
+ * conditional and each level of a pipeline inside a stage are one step each.
+ * The deepest pipeline in the API needs fewer than 20; the limit is what
+ * stops a builder that calls itself.
  */
-const MAX_FOLLOW_DEPTH = 12;
+const MAX_FOLLOW_DEPTH = 40;
 
 /**
  * Put among the nested stages when a `$facet`, or the pipeline of a join or
