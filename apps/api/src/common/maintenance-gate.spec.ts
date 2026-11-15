@@ -346,6 +346,25 @@ describe('maintenance writes gate', () => {
       expect(other.headers['access-control-allow-origin']).toBeUndefined();
     });
 
+    it('matches an origin whole: one that only starts or ends with an allowed origin gets no CORS header', async () => {
+      for (const origin of [
+        `${ALLOWED_ORIGIN}.evil.example.test`,
+        `${ALLOWED_ORIGIN}/`,
+        `${ALLOWED_ORIGIN}:8443`,
+        `https://evil.example.test/${ALLOWED_ORIGIN}`,
+        ALLOWED_ORIGIN.toUpperCase(),
+        'null',
+      ]) {
+        const res = await request(app.getHttpServer())
+          .post('/probe')
+          .set('Origin', origin)
+          .send({});
+        expect(res.status).toBe(503);
+        expect(res.headers['access-control-allow-origin']).toBeUndefined();
+        expect(res.headers['access-control-allow-credentials']).toBeUndefined();
+      }
+    });
+
     it('logs the method, platform and version only', async () => {
       const warn = jest.spyOn(Logger.prototype, 'warn');
       warn.mockClear();
