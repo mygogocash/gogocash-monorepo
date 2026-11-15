@@ -358,7 +358,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
       'idempotency key: a key built from the delivery ledger key is sent as Idempotency-Key; a send with no ledger key gets a fresh key and is not guarded',
     inTransaction: true,
     inTransactionNote:
-      'When an exchange rate fetch fails inside a withdrawal transaction and no recent rates are kept, an alert email to the operators is started from inside that transaction and not waited for. The scan cannot see this path: the call goes through a hook registered at start-up (`configureFxRatePersistence`). It is not a read. One alert is sent per currency per Bangkok day, so a repeat inside a day sends nothing; if the transaction is rolled back, the email is still sent.',
+      'When an exchange rate fetch fails or is refused inside a withdrawal transaction, an alert email to the operators can be started from inside that transaction and not waited for. The scan cannot see these paths: the calls go through three hooks registered at start-up (`configureFxRatePersistence`: no recent rates are kept; `configureBotFxOutcomeSink`: the Bank of Thailand does not answer; `configureFallbackFxScreenSink`: a fallback rate is refused). It is not a read. Each alert has an occurrence id (per currency or per source, per Bangkok day) that the ops alert ledger claims before the send, so it is sent at most once across every server; if the transaction is rolled back, the email is still sent.',
   },
   'email/resend.provider.ts': {
     hits: { sdkImport: 1 },
