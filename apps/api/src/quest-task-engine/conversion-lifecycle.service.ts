@@ -15,6 +15,7 @@ import {
   foldPaidToApproved,
   movesFinalConversionStatusBackwards,
 } from 'src/common/conversion-status';
+import type { WriteFence } from 'src/common/scheduler-lock/scheduler-fence';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
@@ -117,6 +118,31 @@ export type ConversionLifecycleOptions = {
    * of one row at once only one writes (`releaseQuarantinedAttribution`).
    */
   onlyIfStoredMatches?: Record<string, unknown>;
+  /**
+   * #6358 Part 2 A3: the scheduler write fence of the run this write belongs
+   * to. Only the conversion ingest passes it, and only when the run has one
+   * (`currentWriteFence()`), always with `beforeWriteInTransaction`. On the
+   * legacy path (no transaction) `assertHeld()` runs before the hook and
+   * before each conversion write, and the update guard is on whatever
+   * CONVERSION_UPDATE_GUARD_ENABLED says. The task-v2 path checks the fence
+   * in the hook, as the first write of its transaction. Left out, the ingest
+   * is unchanged.
+   */
+  writeFence?: WriteFence;
+  /**
+   * #6358 Part 2 A3: writes that must commit with this notice, run before
+   * any read or write of the ingest. On the task-v2 path it runs first
+   * inside the transaction, on every attempt, with that session, so its
+   * writes commit or abort with the notice. On the legacy path it runs
+   * once, with no session. `{ refuseNotice: true }` stops the notice:
+   * nothing more is written, what the hook wrote stands, and the outcome is
+   * `ignored_regression`, with no record of its own. A duplicate key it raises
+   * is retried once in a new transaction, never read as a merchant-order
+   * claim. Internal only, like `afterApplyInTransaction`: no network I/O.
+   */
+  beforeWriteInTransaction?: (
+    session: ClientSession | undefined,
+  ) => Promise<{ refuseNotice: boolean }>;
 };
 
 export type ConversionLifecycleOutcome = {
@@ -151,7 +177,28 @@ export type ConversionLifecycleOutcome = {
   quarantine_reason?: typeof MERCHANT_ORDER_IDENTITY_CONFLICT_REASON;
   /** Set only on an `ignored_regression` outcome. */
   ignore_reason?: typeof STATUS_REGRESSION_IGNORED_REASON;
+  /**
+   * #6358 Part 2 (A1b): set only on the `stale` of the legacy update guard,
+   * when every try found the row moved on since its read. Nothing was
+   * written and nothing judged the row, so a caller that records refusals
+   * treats it as a lost race (the reviewed release does).
+   */
+  stale_reason?: typeof CONVERSION_UPDATE_RACED_REASON;
+  /**
+   * #6358 Part 2 A3: the transaction that ran the caller's
+   * `beforeWriteInTransaction` aborted, so nothing the hook wrote committed,
+   * yet this outcome is still answered (a duplicate key read as another
+   * order's merchant-order claim, parked after the abort). The caller must
+   * not report the hook's writes as made.
+   */
+  before_write_rolled_back?: true;
 };
+
+/**
+ * #6358 Part 2 (A1b): the `stale_reason` of a guard `stale`, and the word its
+ * log line starts with.
+ */
+export const CONVERSION_UPDATE_RACED_REASON = 'conversion_update_raced';
 
 /**
  * One status transition as the analytics builder needs it. The journal path
@@ -180,6 +227,15 @@ type LifecycleAnalyticsTransition = {
  * was.
  */
 const STATUS_REGRESSION_IGNORED_REASON = 'status_regression_ignored';
+
+/**
+ * #6358 Part 2 A3: the caller's `beforeWriteInTransaction` refused the notice
+ * (the take-back line stands for it). Nothing of the notice was written and
+ * no quarantine record is kept; the caller answers it from its own verdict.
+ */
+function refusedBeforeWrite(): ConversionLifecycleOutcome {
+  return { outcome: 'ignored_regression' };
+}
 
 /**
  * `ingest_mode` for analytics: 'live' is the ordinary automated path (postback
@@ -385,24 +441,45 @@ const LEGACY_UPDATE_ATTEMPTS = 3;
 const LEGACY_UPDATE_RACED = Symbol('legacy_update_raced');
 
 /**
- * #6358 Part 2 (A1): what the guarded legacy write must still find on the
- * row, as the read saw it. `updatedAt` moves on every write through the
+ * #6358 Part 2 (A1): the fields the guarded legacy write must still find on
+ * the row as the read saw it. `updatedAt` moves on every write through the
  * model; status and payout are compared as well, because some bookkeeping
- * writers pass `timestamps: false`. A value the read did not see matches a
- * missing or null field. The values come from the hydrated read, as the
- * model casts them, so a row whose payout is stored as text, NaN or
- * Decimal128, or whose `updatedAt` is not a date (written outside the
- * model), never matches: it answers `stale` and writes nothing. The
- * kill-switch row lists the production count and the follow-up needed
- * before the switch is turned on.
+ * writers pass `timestamps: false`.
+ */
+const LEGACY_READ_STATE_FIELDS = [
+  'updatedAt',
+  'conversion_status',
+  'payout',
+] as const;
+
+/**
+ * #6358 Part 2 (A1b): the guard's clause, built from the row as stored (a
+ * lean read), never as the model casts it. A1 compared the cast values, so
+ * a row whose payout is stored as text, NaN or Decimal128, or whose
+ * `updatedAt` is not a date (written outside the model), never matched its
+ * own unchanged read and answered `stale` on every write.
+ *
+ * It is an `$expr`, because Mongoose casts a plain equality to the schema
+ * type (text `'40'` becomes the number 40, which never matches). Mongoose also
+ * casts `$expr` comparisons whose left side is a bare `'$path'`, even through
+ * `$literal` (`helpers/query/cast$expr.js`, mongoose 9.11.4); a left side of
+ * `$ifNull` is not cast. `$ifNull` also makes a missing field read as null,
+ * and a value the read did not see is null, so missing and null match each
+ * other as before. `$literal` keeps a stored text that starts with `$` from
+ * reading as a field path.
  */
 function legacyReadState(
-  existing: Record<string, unknown>,
+  storedRow: Record<string, unknown>,
 ): Record<string, unknown> {
   return {
-    updatedAt: existing.updatedAt ?? null,
-    conversion_status: existing.conversion_status ?? null,
-    payout: existing.payout ?? null,
+    $expr: {
+      $and: LEGACY_READ_STATE_FIELDS.map((field) => ({
+        $eq: [
+          { $ifNull: [`$${field}`, null] },
+          { $literal: storedRow[field] ?? null },
+        ],
+      })),
+    },
   };
 }
 
@@ -489,7 +566,14 @@ export class QuestConversionLifecycleService {
     address: Address,
     options: ConversionLifecycleOptions,
   ): Promise<ConversionLifecycleOutcome> {
-    const guardUpdate = this.legacyUpdateGuardOn();
+    // #6358 Part 2 A3: no transaction here, so the hook runs once, before
+    // the first read, right after a check that the run still holds the lock.
+    if (options.beforeWriteInTransaction) {
+      await options.writeFence?.assertHeld();
+      const before = await options.beforeWriteInTransaction(undefined);
+      if (before.refuseNotice) return refusedBeforeWrite();
+    }
+    const guardUpdate = this.legacyUpdateGuardOn(options);
     for (let attempt = 1; ; attempt += 1) {
       const outcome = await this.ingestLegacyOnce(
         conversion,
@@ -506,13 +590,12 @@ export class QuestConversionLifecycleService {
 
   /**
    * #6358 Part 2 (A1): whether the legacy write must still find the row it
-   * read. Today only its own switch turns it on. The seam for A3 (#6358
-   * Part 2 step 4): a write made under the scheduler lock's write fence turns
-   * it on as well, whatever the switch says, and that check belongs here and
-   * nowhere else.
+   * read: when its own switch is on, and (A3, founder decision Q1) for
+   * every write made under the scheduler lock's write fence, whatever the
+   * switch says.
    */
-  private legacyUpdateGuardOn(): boolean {
-    return isConversionUpdateGuardEnabled();
+  private legacyUpdateGuardOn(options: ConversionLifecycleOptions): boolean {
+    return isConversionUpdateGuardEnabled() || options.writeFence !== undefined;
   }
 
   /**
@@ -528,14 +611,14 @@ export class QuestConversionLifecycleService {
   ): ConversionLifecycleOutcome {
     this.logger.warn(
       [
-        'conversion_update_raced',
+        CONVERSION_UPDATE_RACED_REASON,
         `source=${address.source}`,
         `provider_conversion_id=${address.provider_conversion_id}`,
         `attempts=${attempts}`,
         `adapter=${options.adapter ?? 'unspecified'}`,
       ].join(' '),
     );
-    return { outcome: 'stale' };
+    return { outcome: 'stale', stale_reason: CONVERSION_UPDATE_RACED_REASON };
   }
 
   /**
@@ -579,9 +662,30 @@ export class QuestConversionLifecycleService {
       conversion.conversion_id !== null
         ? { conversion_id: conversion.conversion_id }
         : address;
-    const existing = (await this.conversionModel.findOne(
-      legacyCompatibleFilter,
-    )) as unknown as Record<string, unknown> | null;
+    // #6358 Part 2 (A1b): with the update guard on, the row is read as
+    // stored (lean), the guard's clause is built from those stored types, and
+    // the judgement below reads the same row through the model, as before.
+    // Off, the read is main's.
+    let existing: Record<string, unknown> | null;
+    let readState: Record<string, unknown> | undefined;
+    if (guardUpdate) {
+      const storedRow = (await this.conversionModel.findOne(
+        legacyCompatibleFilter,
+        null,
+        { lean: true },
+      )) as unknown as Record<string, unknown> | null;
+      readState = storedRow ? legacyReadState(storedRow) : undefined;
+      existing = storedRow
+        ? (this.conversionModel.hydrate(storedRow) as unknown as Record<
+            string,
+            unknown
+          >)
+        : null;
+    } else {
+      existing = (await this.conversionModel.findOne(
+        legacyCompatibleFilter,
+      )) as unknown as Record<string, unknown> | null;
+    }
     // #5185: a conditional caller checked a row that must still be there;
     // it never inserts one.
     const storedGuard = options.onlyIfStoredMatches;
@@ -617,6 +721,14 @@ export class QuestConversionLifecycleService {
         conversion,
         options,
       );
+    }
+    // #6358 Part 2 A3: the merchant-order claim below is a write.
+    if (
+      options.writeFence &&
+      this.shouldFenceMerchantOrder(conversion, options) &&
+      merchantOrderClaim(conversion, address)
+    ) {
+      await options.writeFence.assertHeld();
     }
     if (
       this.shouldFenceMerchantOrder(conversion, options) &&
@@ -671,8 +783,8 @@ export class QuestConversionLifecycleService {
       // #5185: the caller's guard is a clause of this one write, so two
       // conditional writers cannot both match the row they checked.
       // #6358 Part 2 (A1): with the update guard on, so is the row as it
-      // was read, so a writer that landed since is never overwritten.
-      const readState = guardUpdate ? legacyReadState(existing) : undefined;
+      // was read (`readState`, from the stored types), so a writer that
+      // landed since is never overwritten.
       const writeConditions = [
         ...backfillFields.map((field) => ({
           [field]: { $exists: false },
@@ -680,6 +792,8 @@ export class QuestConversionLifecycleService {
         ...(storedGuard ? [storedGuard] : []),
         ...(readState ? [readState] : []),
       ];
+      // #6358 Part 2 A3: the run still holds the lock, just before it writes.
+      if (options.writeFence) await options.writeFence.assertHeld();
       const updated = await this.conversionModel.findOneAndUpdate(
         {
           ...legacyCompatibleFilter,
@@ -749,6 +863,10 @@ export class QuestConversionLifecycleService {
           [field]: value,
         })),
       };
+      // #6358 Part 2 A3: the run still holds the lock, just before it writes.
+      // A fenced write always takes the guarded insert below, so the
+      // lost-insert overwrite after it is never reached under a fence.
+      if (options.writeFence) await options.writeFence.assertHeld();
       try {
         if (guardUpdate) {
           // #6358 Part 2 (A1): insert only. A row that appeared after the
@@ -893,8 +1011,27 @@ export class QuestConversionLifecycleService {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const session = await this.connection.startSession();
       let outcome: ConversionLifecycleOutcome | undefined;
+      // #6358 Part 2 A3: the duplicate came from the caller's hook (its
+      // take-back line key), not from this ingest's own writes.
+      let hookDuplicate = false;
       try {
         await session.withTransaction(async () => {
+          hookDuplicate = false;
+          // #6358 Part 2 A3: first, on every attempt (its first write is the
+          // fence check), so its writes commit or abort with the notice.
+          if (options.beforeWriteInTransaction) {
+            let before: { refuseNotice: boolean };
+            try {
+              before = await options.beforeWriteInTransaction(session);
+            } catch (error) {
+              hookDuplicate = isDuplicateKeyError(error);
+              throw error;
+            }
+            if (before.refuseNotice) {
+              outcome = refusedBeforeWrite();
+              return;
+            }
+          }
           outcome = await this.ingestInSession(
             conversion,
             address,
@@ -909,6 +1046,14 @@ export class QuestConversionLifecycleService {
           }
         });
       } catch (error) {
+        // #6358 Part 2 A3: a racing writer stored the same line first. The
+        // retry, a new transaction, reads it and answers as a repeat. Never
+        // read as a merchant-order claim, which would park the notice as a
+        // conflict with another order.
+        if (hookDuplicate && isDuplicateKeyError(error)) {
+          if (attempt === 0) continue;
+          throw error;
+        }
         if (isDuplicateKeyError(error)) {
           const owner = await this.merchantOrderClaimOwner(conversion, address);
           if (owner === 'different') {
@@ -918,7 +1063,11 @@ export class QuestConversionLifecycleService {
               conversion,
             );
             this.reportMerchantOrderConflict(conversion, address);
-            return parked;
+            // #6358 Part 2 A3: answered after the abort, so the hook's
+            // writes were rolled back with it.
+            return options.beforeWriteInTransaction
+              ? { ...parked, before_write_rolled_back: true }
+              : parked;
           }
           if (owner === 'same' && attempt === 0) continue;
         }
