@@ -257,7 +257,7 @@ function createStyles(colors: ThemeColors) {
     dismissText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: typography.label,
       fontWeight: "600",
     },
     // The animated wrapper shrinks to the card so `box-none` leaves the rest of

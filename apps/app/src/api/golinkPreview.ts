@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import type { ProductTypeCashbackRow } from "@mobile/api/offerCashbackFormat";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 
@@ -56,6 +57,7 @@ async function postGoLinkPreview(
       },
       method: "POST",
     });
+    reportMaintenancePauseFromResponse(response);
     if (!response.ok) {
       return null;
     }

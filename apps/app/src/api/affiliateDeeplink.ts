@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 
@@ -542,6 +543,7 @@ export async function registerXtraClick({
           method: "POST",
           signal: controller.signal,
         }).then(async (response) => {
+          reportMaintenancePauseFromResponse(response);
           if (!response?.ok) return null;
           const body = (await response.json()) as { deeplink?: unknown };
           return credentialFreeHttpUrl(body?.deeplink);
@@ -664,6 +666,7 @@ export async function activateManualTrackingLink({
           method: "POST",
           signal: controller.signal,
         }).then(async (response) => {
+          reportMaintenancePauseFromResponse(response);
           if (!response.ok) {
             throw Object.assign(
               new Error(
@@ -799,6 +802,7 @@ async function pollMintedTrackingLink({
             method: "POST",
             signal: controller.signal,
           }).then(async (response) => {
+            reportMaintenancePauseFromResponse(response);
             if (!response.ok) {
               throw Object.assign(
                 new Error(
@@ -946,6 +950,7 @@ export async function mintUserTrackingLink({
           method: "POST",
           signal: controller.signal,
         }).then(async (response) => {
+          reportMaintenancePauseFromResponse(response);
           if (!response.ok) {
             throw Object.assign(
               new Error(`Affiliate mint failed with status ${response.status}`),

@@ -141,3 +141,39 @@ export function readRetryAfterFromResponse(response: unknown): string | null {
     return null;
   }
 }
+
+/**
+ * For the direct `fetch` calls to our API that do not go through the API
+ * client (sign-in, token handoff, a few account writes). Call it with the
+ * response as soon as it arrives. It does nothing unless the status is exactly
+ * 503, so every other answer costs one comparison.
+ *
+ * It reads a clone of the response in the background. The caller's body stays
+ * unread and untouched, nothing here is awaited, and nothing can throw, so the
+ * caller's result, error and timing do not change. A response whose body was
+ * already read, a mock without `clone`, a body that is not JSON and a clone
+ * that fails all end quietly with no signal.
+ */
+export function reportMaintenancePauseFromResponse(response: unknown): void {
+  try {
+    if ((response as { status?: unknown } | null)?.status !== 503) return;
+    const source = response as Response;
+    if (source.bodyUsed === true || typeof source.clone !== "function") return;
+    const retryAfter = readRetryAfterFromResponse(source);
+    const copy = source.clone();
+    void copy
+      .text()
+      .then((text) => {
+        let body: unknown;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return;
+        }
+        reportMaintenancePauseIfAny({ status: 503, body, retryAfter });
+      })
+      .catch(() => undefined);
+  } catch {
+    // A response that cannot be cloned is not worth a failure here.
+  }
+}

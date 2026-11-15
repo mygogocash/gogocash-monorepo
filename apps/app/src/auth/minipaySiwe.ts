@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { Platform } from "react-native";
 
 import { readClientBuildHeaders } from "@mobile/api/clientBuildHeader";
@@ -120,6 +121,7 @@ async function fetchSiweNonce({
     headers: { Accept: "application/json" },
     method: "GET",
   });
+  reportMaintenancePauseFromResponse(response);
   const body = (await response.json().catch(() => ({}))) as {
     nonce?: string;
     message?: string;
@@ -199,6 +201,7 @@ export async function exchangeMiniPaySiweAuth({
     method: "POST",
   });
 
+  reportMaintenancePauseFromResponse(response);
   const body = (await response
     .json()
     .catch(() => ({}))) as BackendLoginResponse & {

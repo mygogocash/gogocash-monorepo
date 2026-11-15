@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { readAddRouteStepUp } from "@mobile/auth/addSignInProof";
 
 export type EmailLinkErrorCode =
@@ -124,6 +125,7 @@ export async function requestEmailOtp(input: {
       method: "POST",
     },
   );
+  reportMaintenancePauseFromResponse(response);
   if (!response.ok && response.status !== 201) {
     if (response.status >= 500 || response.status === 429) {
       throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE", response.status);
@@ -168,6 +170,7 @@ export async function verifyEmailOtp(input: {
       method: "POST",
     },
   );
+  reportMaintenancePauseFromResponse(response);
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     // #3664: a rate limit or an outage is not an expired code.
@@ -229,6 +232,7 @@ export async function linkEmailPassword(input: {
       method: "POST",
     },
   );
+  reportMaintenancePauseFromResponse(response);
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     // #4417: the link asks for step 1 or for support (only while a server switch is on).
@@ -388,6 +392,7 @@ async function postEmailChange(input: {
         method: "POST",
       },
     );
+    reportMaintenancePauseFromResponse(response);
     const payload = await response.json().catch(() => null);
     if (!response.ok) {
       throw emailChangeError(response.status, payload);

@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { ApiError } from "@mobile/api/client";
 
 /**
@@ -57,6 +58,7 @@ async function postJson<TResponse>(
     throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
   }
 
+  reportMaintenancePauseFromResponse(response);
   const responseBody = await parseBody(response);
   if (!response.ok) {
     const message =

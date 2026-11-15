@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import type { TelegramAuthPayload } from "@mobile/auth/telegramLogin";
 import { readAddRouteStepUp } from "@mobile/auth/addSignInProof";
 
@@ -165,6 +166,7 @@ async function requestSocialLink({
     throw new SocialLinkError("PROVIDER_UNAVAILABLE");
   }
 
+  reportMaintenancePauseFromResponse(response);
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     throw toSocialLinkError(response.status, payload, stepUpRoute);
