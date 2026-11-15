@@ -32,8 +32,8 @@
  * `nm['InjectModel']` (also inside brackets, `as`, `<T>`, `satisfies` or
  * `!`), `Reflect.get(nm, 'InjectModel')`, and the value of any variable,
  * default, field, enum member, loop or initializer that a key is later read
- * from, so no holder can carry a key past the scan. So an alias is refused
- * where it takes the name, and its own uses are not findings again. A
+ * from, so no value holder can carry a key past the scan. So an alias is
+ * refused where it takes the name, and its own uses are not findings again. A
  * reference that is called, also through brackets, a comma, a cast, `!`,
  * `satisfies`, `.bind(...)`, `.call(` or `.apply(`, is reported as a call
  * (`getModelToken(`, `@InjectModel(`); any other as the bare name. A key that
@@ -44,9 +44,15 @@
  *
  * Not covered: a string token that is not one of the names
  * (`@Inject('XModel')`); a name built at run time (`nm['Inject' + 'Model']`,
- * a template with a substitution, a string read from outside the file); and
- * a barrel file outside the listed modules that re-exports one of the names
- * under another name (only the imported name is seen).
+ * a template with a substitution, a string read from outside the file); a
+ * name taken from a declaration rather than a value, each of which can still
+ * reach `nm[k](tx)`: an object key (plain, quoted or computed) read back
+ * with `Object.keys` or for-in, an enum's reverse mapping
+ * (`enum E { InjectModel }` then `nm[E[0]]`), a method name read with
+ * `Object.getOwnPropertyNames`, a function's `.name`, a regular expression's
+ * `.source`, and JSX text passed as children; and a barrel file outside the
+ * listed modules that re-exports one of the names under another name (only
+ * the imported name is seen).
  *
  * An exception's text is the call with its whitespace and a trailing comma
  * removed (for a reference that is not called, the reference's own text, the

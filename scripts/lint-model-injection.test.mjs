@@ -817,6 +817,8 @@ test('a quoted key that declares something, a module path, a literal type, a lon
     'widget/a.service.ts': [
       "import thing from 'InjectModel';",
       "const o = { 'mongoSessionOf': 1, ['getModelToken']: 2 };",
+      // Review 3, P9: the exemption holds through a cast in a computed key.
+      "const p = { ['mongoSessionOf' as const]: 1 };",
       "export class A { 'InjectModel' = 1; 'getConnectionToken'() { return thing; } }",
       "export interface I { 'InjectConnection': number }",
       "export enum E { 'mongoSessionOf' = 1 }",
