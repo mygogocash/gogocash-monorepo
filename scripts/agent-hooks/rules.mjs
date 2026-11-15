@@ -107,16 +107,16 @@ function splitCommands(text, depth = 0) {
   };
   const isAssignmentPrefix = () => /^[A-Za-z_][A-Za-z0-9_]*=$/.test(word) && words.length === 0;
   // An unquoted heredoc body expands $(...) and backticks: they run.
-  const scanBody = (body, owner) => {
+  const scanBody = (body, owner, captured = false) => {
     for (let k = 0; k < body.length; k += 1) {
       if (body[k] === '\\') k += 1;
       else if (body[k] === '$' && body[k + 1] === '(') {
         const close = matchParen(body, k + 1);
-        nested(splitCommands(body.slice(k + 2, close), depth + 1), false, owner);
+        nested(splitCommands(body.slice(k + 2, close), depth + 1), captured, owner);
         k = close;
       } else if (body[k] === '`') {
         const end = body.indexOf('`', k + 1);
-        nested(splitCommands(end < 0 ? body.slice(k + 1) : body.slice(k + 1, end), depth + 1), false, owner);
+        nested(splitCommands(end < 0 ? body.slice(k + 1) : body.slice(k + 1, end), depth + 1), captured, owner);
         k = end < 0 ? body.length : end;
       }
     }
@@ -156,6 +156,15 @@ function splitCommands(text, depth = 0) {
           j = close + 1;
           continue;
         }
+        if (src[j] === '`') {
+          // A backtick runs its command inside double quotes too.
+          let end = j + 1;
+          while (end < src.length && src[end] !== '`') end += src[end] === '\\' ? 2 : 1;
+          nested(splitCommands(src.slice(j + 1, end), depth + 1), isAssignmentPrefix());
+          word += src.slice(j, end + 1);
+          j = end + 1;
+          continue;
+        }
         word += src[j];
         j += 1;
       }
@@ -177,6 +186,8 @@ function splitCommands(text, depth = 0) {
         if (src[k] === '{') d += 1;
         else if (src[k] === '}' && --d === 0) break;
       }
+      // `${X:-$(cmd)}`: the command in a default value runs.
+      scanBody(src.slice(i + 2, k), words, isAssignmentPrefix());
       word += src.slice(i, k + 1);
       hasWord = true;
       i = k;
@@ -365,6 +376,16 @@ function splitCommands(text, depth = 0) {
       }
       word += ch;
       hasWord = true;
+      continue;
+    }
+    if (ch === '(' && hasWord && src[i + 1] !== ')' && !/^[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(word)) {
+      // Inside a word: a zsh glob qualifier or extglob (`*(.)`, `name(N)`,
+      // `@(a|b)`), not a subshell. An array (`G=(git -c ...)`) still splits:
+      // it often holds a command run later as "${G[@]}".
+      const close = matchParen(src, i);
+      scanBody(src.slice(i + 1, close), words);
+      word += src.slice(i, close + 1);
+      i = close;
       continue;
     }
     if (ch === '(' || ch === ')') {
@@ -619,7 +640,8 @@ function checkPush(args, branch) {
 }
 
 function isEnvFile(arg) {
-  const base = arg.split('/').pop();
+  // A zsh glob qualifier (`.env(N)`) names the same file.
+  const base = arg.split('/').pop().replace(/\([^()]*\)$/, '');
   // `.env`, `.env.local`, and a glob such as `.env*` that would match them.
   if (!/^\.env($|[.*?[])/.test(base)) return false;
   return !/\.example$/.test(base);
