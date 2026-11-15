@@ -7,7 +7,11 @@ import {
   AdminActivityEventSchema,
 } from 'src/admin/activity/schemas/admin-activity-event.schema';
 import { registerSchedulerLockHolder } from 'src/common/legacy-cron-gate';
-import { registerSchedulerFenceSource } from 'src/common/scheduler-lock/scheduler-fence';
+import {
+  type WriteFence,
+  captureSchedulerFence,
+  registerSchedulerFenceSource,
+} from 'src/common/scheduler-lock/scheduler-fence';
 import {
   SchedulerLock,
   SchedulerLockSchema,
@@ -409,6 +413,81 @@ describeLocalMongo(
         statuses: ['rejected', 'rejected'],
       });
       expect(await stateOf(two.member)).toEqual(REJECTED);
+    });
+
+    it('a takeover that commits after the transaction took its snapshot: write conflict, a retry that checks the fence again and is refused, nothing committed', async () => {
+      await takeover.hold();
+      const real = captureSchedulerFence()!;
+      expect(real).not.toBeNull();
+      // The run's fence, with a takeover slipped into the first attempt:
+      // the attempt reads the lock record in its session (its snapshot is
+      // now taken), B takes the lock over and commits, then the real check
+      // runs against a record that changed after the snapshot.
+      const checks: string[] = [];
+      const run: WriteFence = {
+        async assertInSession(session) {
+          if (checks.length === 0) {
+            await lockModel
+              .findById(SCHEDULER_LOCK_KEY)
+              .session(session)
+              .lean();
+            await takeover.takeOver();
+          }
+          try {
+            await real.assertInSession(session);
+            checks.push(`reject ${rejects.length}: passed`);
+          } catch (error) {
+            const failure = error as Error & {
+              code?: number;
+              hasErrorLabel?: (label: string) => boolean;
+            };
+            checks.push(
+              `reject ${rejects.length}: ${failure.name} ${String(
+                failure.code ?? '',
+              )} ${String(
+                failure.hasErrorLabel?.('TransientTransactionError') ?? false,
+              )}`,
+            );
+            throw error;
+          }
+        },
+        assertHeld: () => real.assertHeld(),
+      };
+      registerSchedulerFenceSource(() => run);
+      const one = await file({ withHalf: true });
+      const two = await file();
+      sent.length = 0;
+      const logs = logSpies();
+
+      await userService.purgeDueAccountDeletionsCron();
+
+      // The first reject's attempt 1 conflicts (WriteConflict 112,
+      // transient), withTransaction runs the work again, and attempt 2
+      // checks the fence again and is refused.
+      expect(checks).toEqual([
+        'reject 1: MongoServerError 112 true',
+        'reject 1: WriteFenceLostError  false',
+      ]);
+      expect(rejects).toHaveLength(1);
+      expect(await stateOf(one.member)).toEqual({
+        ...UNTOUCHED,
+        statuses: ['pending', 'pending'],
+      });
+      expect(await stateOf(two.member)).toEqual(UNTOUCHED);
+      expect(await activityModel.countDocuments({})).toBe(0);
+      expect((await lockRecord())?.fenced_writes).toBeUndefined();
+      // Two attempts, and neither sent a write but its fence check.
+      const attempts = transactions().map((commands) =>
+        commands
+          .filter(isWrite)
+          .map((command) => `${command.name} ${command.collection}`),
+      );
+      expect(attempts.length).toBeGreaterThanOrEqual(2);
+      expect([...new Set(attempts.flat())]).toEqual(['update scheduler_locks']);
+      expect(lines(logs.warn)).toEqual([
+        'account_closure_payout sweep scheduler_fence_refused found=2 rejected=0 kept=0 failed=0',
+      ]);
+      expect(lines(logs.error)).toEqual([]);
     });
 
     it('while the run holds the lock, the sweep rejects as today, and the first write of each reject is the fence check', async () => {
