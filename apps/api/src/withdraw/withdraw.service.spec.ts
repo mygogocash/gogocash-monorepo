@@ -50,6 +50,7 @@ import {
   FX_LAST_GOOD_MAX_AGE_MS,
   resetFxRatesCacheForTests,
   thaiBanks,
+  type FxReadOptions,
 } from 'src/utils/helper';
 import { configureFxRatePersistence } from 'src/fx/fx-rate-persistence';
 import {
@@ -1263,6 +1264,36 @@ describe('WithdrawService', () => {
         expect.anything(),
         { cacheOnly: expect.anything() },
       );
+    });
+
+    // #6458 Part 3 (re-review M13): a failed warm-up stops waiting for its
+    // other reads. One that records after the lock opened must not reach the
+    // tables the lock reads, which are sealed when the warm-up returns.
+    it('warmWithdrawRates > a read that records after a failed warm-up does not reach the lock', async () => {
+      let recordLate = () => {};
+      jest.spyOn(mocks.service, 'checkWithdraw').mockImplementation((async (
+        _id: string,
+        _access: unknown,
+        fx: FxReadOptions,
+      ) => {
+        recordLate = () =>
+          fx.warmInto?.tables.set('THB', {
+            rates: { USD: 0.028 },
+            fetchedAt: Date.now(),
+            mode: 'fresh',
+          });
+        throw new ServiceUnavailableException(
+          'Currency conversion temporarily unavailable (USD)',
+        );
+      }) as never);
+      const warm = mocks.service as unknown as {
+        warmWithdrawRates(userId: string): Promise<FxReadOptions>;
+      };
+
+      const lockedFx = await warm.warmWithdrawRates(VALID_USER_ID);
+      recordLate();
+
+      expect(lockedFx.cacheOnly?.tables.has('THB')).toBe(false);
     });
 
     // The per-market launch and brake state governs this USD/stablecoin lane
