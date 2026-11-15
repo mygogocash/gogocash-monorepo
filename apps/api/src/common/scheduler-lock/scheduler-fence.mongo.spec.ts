@@ -98,7 +98,9 @@ suite('scheduler write fence on a real Mongo (#6358 Part 2)', () => {
       if (event.command?.[event.commandName] !== 'scheduler_locks') return;
       lockCommands.push({
         name: event.commandName,
-        inTransaction: event.command.txnNumber !== undefined,
+        // Not `txnNumber`: a retryable write outside a transaction carries one
+        // too. Only a command inside a transaction says `autocommit: false`.
+        inTransaction: event.command.autocommit === false,
         maxTimeMS: event.command.maxTimeMS,
       });
     });
@@ -272,6 +274,40 @@ suite('scheduler write fence on a real Mongo (#6358 Part 2)', () => {
     expect(await rowModel.countDocuments({})).toBe(0);
   });
 
+  it('a fence captured before the record was deleted and made again by the same owner is refused, at the same counter', async () => {
+    const a = await takeover.hold();
+    const before = captureSchedulerFence();
+    await lockModel.deleteOne({ _id: SCHEDULER_LOCK_KEY });
+    expect(await a.tryAcquire()).toBe(true);
+    // The same owner token and the same counter: only the record is new.
+    expect(a.fencingToken).toBe(1);
+    expect(await record()).toMatchObject({
+      owner_token: a.ownerToken,
+      counter: 1,
+    });
+
+    await expect(fencedWrite(before, 'row-1')).rejects.toThrow(
+      WriteFenceLostError,
+    );
+    await expect(before!.assertHeld()).rejects.toThrow(WriteFenceLostError);
+    expect(await rowModel.countDocuments({})).toBe(0);
+
+    // A run that starts now captures the new record, and writes.
+    await fencedWrite(captureSchedulerFence(), 'row-2');
+    expect(await rowModel.countDocuments({})).toBe(1);
+  });
+
+  it('a fence survives its own owner taking the lock again when nobody else took it', async () => {
+    const a = await takeover.hold();
+    const before = captureSchedulerFence();
+    await takeover.expire();
+    expect(await a.tryAcquire()).toBe(true);
+    expect(a.fencingToken).toBe(1);
+
+    await fencedWrite(before, 'row-1');
+    expect(await rowModel.countDocuments({})).toBe(1);
+  });
+
   it('assertHeld() passes while held and refuses after a takeover', async () => {
     await takeover.hold();
     const fence = captureSchedulerFence();
@@ -317,6 +353,24 @@ suite('scheduler write fence on a real Mongo (#6358 Part 2)', () => {
         fencedWrite(captureSchedulerFence(), 'row-1'),
       ).rejects.toThrow(WriteFenceLostError);
       expect(await rowModel.countDocuments({})).toBe(0);
+    });
+
+    it('once the local lock deadline has passed, though the record still names this process', async () => {
+      const a = await takeover.hold({ ttlMs: 300 });
+      // No heartbeat renews it, so this process stops believing it holds it.
+      await sleep(400);
+      expect(a.isHeld()).toBe(false);
+      // Nobody took it over: the record still names A at its counter.
+      expect(await record()).toMatchObject({
+        owner_token: a.ownerToken,
+        counter: 1,
+      });
+
+      await expect(
+        fencedWrite(captureSchedulerFence(), 'row-1'),
+      ).rejects.toThrow(WriteFenceLostError);
+      expect(await rowModel.countDocuments({})).toBe(0);
+      expect((await record())?.fenced_writes).toBeUndefined();
     });
 
     it('after the holder stopped', async () => {

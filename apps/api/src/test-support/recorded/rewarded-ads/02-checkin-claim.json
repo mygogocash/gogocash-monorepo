@@ -1,0 +1,111 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/rewards/daily-checkin/claim",
+    "headers": {
+      "idempotency-key": "checkin-2026-11-15"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-length": "836",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"344-uOIYdD7gWcV6Go6t4Kr2kMJgOtQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "day_key": "2026-11-15",
+      "timezone": "Asia/Bangkok",
+      "next_reset_at": "2026-11-15T17:00:00.000Z",
+      "daily_point_cap": 50,
+      "schedule_version": "10-10-10-10-15-15-25",
+      "cycle": {
+        "current_day": 1,
+        "claimed_today": true,
+        "streak_length": 1,
+        "days": [
+          {
+            "day": 1,
+            "points": 10,
+            "reward": "points",
+            "state": "claimed"
+          },
+          {
+            "day": 2,
+            "points": 10,
+            "reward": "points",
+            "state": "upcoming"
+          },
+          {
+            "day": 3,
+            "points": 10,
+            "reward": "points",
+            "state": "upcoming"
+          },
+          {
+            "day": 4,
+            "points": 10,
+            "reward": "points",
+            "state": "upcoming"
+          },
+          {
+            "day": 5,
+            "points": 15,
+            "reward": "points",
+            "state": "upcoming"
+          },
+          {
+            "day": 6,
+            "points": 15,
+            "reward": "points",
+            "state": "upcoming"
+          },
+          {
+            "day": 7,
+            "points": 25,
+            "reward": "points",
+            "state": "upcoming"
+          }
+        ]
+      },
+      "boost": {
+        "available": true,
+        "points": 10,
+        "claimed": false
+      },
+      "coupon": {
+        "status": "none",
+        "eligible": false
+      },
+      "granted": {
+        "points": 10,
+        "cycle_day": 1,
+        "streak_length": 1,
+        "coupon_issued": false
+      },
+      "replayed": false
+    }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [],
+    "AnalyticsService.capture": [
+      [
+        "points_granted",
+        {
+          "userId": "6550aa000000000000000001",
+          "distinctId": "6550aa000000000000000001",
+          "platform": "api",
+          "surface": "daily_checkin"
+        },
+        {
+          "points": 10,
+          "reason": "daily_checkin",
+          "source": "daily_checkin"
+        }
+      ]
+    ]
+  }
+}
