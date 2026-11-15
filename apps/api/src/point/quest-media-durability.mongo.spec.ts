@@ -6,6 +6,16 @@ import type {
   CommandOwnedStoredMediaAsset,
   PreparedCommandOwnedUpload,
 } from 'src/media/stored-media.service';
+import { QuestRevisionFenceService } from 'src/quest-task-engine/quest-revision-fence.service';
+import { QUEST_TASK_V2_CANONICAL_FENCE_ID } from 'src/quest-task-engine/quest-task-index.contract';
+import { QuestTaskStateInspectorService } from 'src/quest-task-engine/quest-task-state-inspector.service';
+import { QuestAccountTransitionSchema } from 'src/quest-task-engine/schemas/quest-account-transition.schema';
+import { QuestConversionTransitionSchema } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
+import {
+  QuestSourceConfigFence,
+  QuestSourceConfigFenceSchema,
+} from 'src/quest-task-engine/schemas/quest-source-config-fence.schema';
+import { QuestTaskProgressSchema } from 'src/quest-task-engine/schemas/quest-task-progress.schema';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -18,6 +28,8 @@ import {
   QuestMediaWriteInput,
   QuestMediaWriteService,
 } from './quest-media-write.service';
+import type { QuestEconomicCommitFence } from './quest-task.contract';
+import { PointSchema } from './schemas/point.schema';
 import { Quest, QuestSchema } from './schemas/quest.schema';
 import {
   QuestMediaCleanup,
@@ -55,6 +67,8 @@ describeLocalMongo(
     };
     let cleanup: QuestMediaCleanupService;
     let writer: QuestMediaWriteService;
+    let sourceConfigFenceModel: Model<QuestSourceConfigFence>;
+    let inspector: QuestTaskStateInspectorService;
     const originalEnv = process.env;
 
     beforeAll(async () => {
@@ -65,6 +79,55 @@ describeLocalMongo(
         'QuestMediaMongoQuest',
         QuestSchema,
         'quests',
+      );
+      // The task-v2 edit fence (#6563): the real inspector opens the
+      // transaction PointService.taskV2EconomicCommitFence hands the writer.
+      sourceConfigFenceModel = connection.model(
+        'QuestMediaMongoSourceConfigFence',
+        QuestSourceConfigFenceSchema,
+        'quest_source_config_fence',
+      );
+      const fenceReadModels = [
+        connection.model(
+          'QuestMediaMongoProgress',
+          QuestTaskProgressSchema,
+          'quest_task_progress',
+        ),
+        connection.model('QuestMediaMongoPoint', PointSchema, 'points'),
+        connection.model(
+          'QuestMediaMongoAccountTransition',
+          QuestAccountTransitionSchema,
+          'quest_account_transitions',
+        ),
+        connection.model(
+          'QuestMediaMongoConversionTransition',
+          QuestConversionTransitionSchema,
+          'quest_conversion_transitions',
+        ),
+      ];
+      // Let the models' own index builds finish before any transaction runs
+      // (a background build mid-transaction is a catalog WriteConflict).
+      await Promise.all(
+        [questModel, sourceConfigFenceModel, ...fenceReadModels].map((model) =>
+          model.init(),
+        ),
+      );
+      inspector = new QuestTaskStateInspectorService(
+        connection,
+        questModel as never,
+        fenceReadModels[0] as never,
+        fenceReadModels[1] as never,
+        fenceReadModels[2] as never,
+        fenceReadModels[3] as never,
+        {
+          assertEnabledAndReady: jest.fn().mockResolvedValue({
+            supported: true,
+          }),
+        } as never,
+        new QuestRevisionFenceService(
+          questModel as never,
+          sourceConfigFenceModel as never,
+        ),
       );
       commandModel = connection.model(
         'QuestMediaMongoCommand',
@@ -493,6 +556,210 @@ describeLocalMongo(
       await expect(
         cleanupModel.countDocuments({ quest_id: questId }),
       ).resolves.toBe(0);
+    });
+
+    describe('a duplicate in the quest-edit transaction (#6563)', () => {
+      // Before #6563 the swallowed duplicate let the driver commit an aborted
+      // transaction, fail with NoSuchTransaction (TransientTransactionError)
+      // and re-run the callback until its 120 s limit. The fence below stops
+      // that loop after this budget, so a regression fails here with the
+      // count instead of hanging the suite.
+      const RERUN_BUDGET_MS = 2_000;
+      const TEST_TIMEOUT_MS = 15_000;
+      const START = new Date('2099-07-01T00:00:00.000Z');
+      const END = new Date('2099-07-31T00:00:00.000Z');
+      const STALE_EDIT =
+        'This quest changed while you were editing. Reload and try again.';
+
+      type Runs = { count: number; startedAt: number };
+
+      /** PointService.taskV2EconomicCommitFence's transaction, on the real inspector. */
+      function taskV2Fence(
+        questId: Types.ObjectId,
+        runs: Runs,
+      ): QuestEconomicCommitFence {
+        return (commit) =>
+          inspector.withTaskConfigEditFence(
+            String(questId),
+            async (state, session) => {
+              runs.count += 1;
+              const elapsed = Date.now() - runs.startedAt;
+              if (runs.count > 1 && elapsed > RERUN_BUDGET_MS) {
+                throw new Error(
+                  `the quest-edit transaction ran its callback ${runs.count} times in ${elapsed} ms`,
+                );
+              }
+              return commit(state, session);
+            },
+            { start_at: START, end_at: END },
+          );
+      }
+
+      async function seedQuest(
+        questId: Types.ObjectId,
+        rewardModel: 'task_v2' | 'legacy_v1',
+      ) {
+        await sourceConfigFenceModel.create({
+          _id: QUEST_TASK_V2_CANONICAL_FENCE_ID,
+          fence_key: QUEST_TASK_V2_CANONICAL_FENCE_ID,
+          revision: 0,
+        });
+        await questModel.collection.insertOne({
+          _id: questId,
+          reward_model: rewardModel,
+          campaign_revision: 0,
+          config_revision: 0,
+          start_date: START,
+          end_date: END,
+          status: 'scheduled',
+        });
+      }
+
+      /** Another admin's save lands while this one uploads its banner. */
+      function concurrentEditDuringUpload(questId: Types.ObjectId) {
+        media.putCommandOwned.mockImplementationOnce(async () => {
+          await questModel.collection.updateOne(
+            { _id: questId },
+            { $set: { campaign_revision: 1 } },
+          );
+        });
+      }
+
+      async function economicInput(
+        requestKey: string,
+        questId: Types.ObjectId,
+        extra: Partial<QuestMediaWriteInput> = {},
+      ) {
+        return input(requestKey, questId, 0, uploads(['banner_en']), {
+          expectedConfigRevision: 0,
+          economicChange: true,
+          taskV2EconomicChange: true,
+          ...extra,
+        });
+      }
+
+      async function expectNothingCommitted(
+        questId: Types.ObjectId,
+        requestKey: string,
+      ) {
+        const quest = await questModel.collection.findOne({ _id: questId });
+        expect(quest).toMatchObject({
+          campaign_revision: 1,
+          config_revision: 0,
+        });
+        expect(quest).not.toHaveProperty('media_command_key');
+        expect(quest).not.toHaveProperty('banner_en');
+        await expect(questModel.countDocuments({ _id: questId })).resolves.toBe(
+          1,
+        );
+        await expect(
+          commandModel
+            .findOne({ request_key: requestKey })
+            .lean()
+            .then((row) => row?.status),
+        ).resolves.toBe('failed');
+      }
+
+      it(
+        'task-v2 path > given a concurrent edit before the upsert > then the save answers 409 at once and commits nothing',
+        async () => {
+          const questId = new Types.ObjectId();
+          await seedQuest(questId, 'task_v2');
+          concurrentEditDuringUpload(questId);
+          const runs: Runs = { count: 0, startedAt: Date.now() };
+          const editInput = await economicInput(
+            'quest-media:mongo-6563-task-v2',
+            questId,
+            { commitFence: taskV2Fence(questId, runs) },
+          );
+
+          const outcome = await writer.execute(editInput).then(
+            () => 'saved',
+            (error: unknown) => error,
+          );
+          const elapsed = Date.now() - runs.startedAt;
+
+          expect({
+            error: (outcome as Error).constructor.name,
+            message: (outcome as Error).message,
+            callbackRuns: runs.count,
+          }).toEqual({
+            error: 'ConflictException',
+            message: STALE_EDIT,
+            callbackRuns: 1,
+          });
+          expect(outcome).toBeInstanceOf(ConflictException);
+          expect(elapsed).toBeLessThan(RERUN_BUDGET_MS);
+          await expectNothingCommitted(questId, editInput.requestKey);
+          // The fence row the transaction touched first rolled back too.
+          await expect(
+            sourceConfigFenceModel
+              .findById(QUEST_TASK_V2_CANONICAL_FENCE_ID)
+              .lean()
+              .then((row) => row?.revision),
+          ).resolves.toBe(0);
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        'legacy path > given the same concurrent edit and no fence > then the session-less save still answers 409 and commits nothing',
+        async () => {
+          const questId = new Types.ObjectId();
+          await seedQuest(questId, 'legacy_v1');
+          concurrentEditDuringUpload(questId);
+          const editInput = await economicInput(
+            'quest-media:mongo-6563-legacy',
+            questId,
+            { taskV2EconomicChange: false },
+          );
+          const startedAt = Date.now();
+
+          const outcome = await writer.execute(editInput).then(
+            () => 'saved',
+            (error: unknown) => error,
+          );
+
+          expect({
+            error: (outcome as Error).constructor.name,
+            message: (outcome as Error).message,
+          }).toEqual({ error: 'ConflictException', message: STALE_EDIT });
+          expect(outcome).toBeInstanceOf(ConflictException);
+          expect(Date.now() - startedAt).toBeLessThan(RERUN_BUDGET_MS);
+          await expectNothingCommitted(questId, editInput.requestKey);
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        'task-v2 path > given no concurrent edit > then the fenced save commits once',
+        async () => {
+          const questId = new Types.ObjectId();
+          await seedQuest(questId, 'task_v2');
+          const runs: Runs = { count: 0, startedAt: Date.now() };
+          const editInput = await economicInput(
+            'quest-media:mongo-6563-task-v2-clean',
+            questId,
+            { commitFence: taskV2Fence(questId, runs) },
+          );
+
+          const saved = await writer.execute(editInput);
+
+          expect(runs.count).toBe(1);
+          expect(saved).toMatchObject({
+            campaign_revision: 1,
+            config_revision: 1,
+            media_command_key: editInput.requestKey,
+          });
+          await expect(
+            sourceConfigFenceModel
+              .findById(QUEST_TASK_V2_CANONICAL_FENCE_ID)
+              .lean()
+              .then((row) => row?.revision),
+          ).resolves.toBe(1);
+        },
+        TEST_TIMEOUT_MS,
+      );
     });
   },
 );

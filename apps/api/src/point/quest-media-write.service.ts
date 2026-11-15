@@ -398,11 +398,22 @@ export class QuestMediaWriteService implements OnModuleInit {
       );
       if (!committing) throw new Error('Quest media commit fence was lost');
 
-      const saved = input.commitFence
-        ? await input.commitFence((_state, session) =>
+      let saved: Quest | null;
+      if (input.commitFence) {
+        try {
+          saved = await input.commitFence((_state, session) =>
             this.commitQuest(input, attemptToken, planned, session),
-          )
-        : await this.commitQuest(input, attemptToken, planned);
+          );
+        } catch (error) {
+          // commitQuest rethrows a duplicate inside the fence's transaction,
+          // which aborts it with nothing committed. Out here it is the same
+          // stale edit as the session-less null below (#6563).
+          if (!isDuplicateKeyError(error)) throw error;
+          saved = null;
+        }
+      } else {
+        saved = await this.commitQuest(input, attemptToken, planned);
+      }
       if (!saved) {
         throw new ConflictException(
           'This quest changed while you were editing. Reload and try again.',
@@ -575,7 +586,14 @@ export class QuestMediaWriteService implements OnModuleInit {
         },
       );
     } catch (error) {
-      if ((error as { code?: number }).code === 11000) return null;
+      // Without a session the duplicate (the upsert met a quest that no
+      // longer matches) is a stale edit: answer null, and execute answers 409.
+      // With one, MongoDB has already aborted the caller's transaction. A
+      // null here would let withTransaction commit it, fail with
+      // NoSuchTransaction (TransientTransactionError) and re-run the whole
+      // callback for up to 120 s (#6563). Rethrow, so the transaction ends at
+      // once; execute maps the duplicate to the same 409 outside it.
+      if (isDuplicateKeyError(error) && !session) return null;
       throw error;
     }
   }
