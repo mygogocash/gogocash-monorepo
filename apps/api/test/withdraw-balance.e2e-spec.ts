@@ -68,6 +68,7 @@ import {
 } from '../src/admin/membership/schemas/membership.schema';
 import { RevenueCatConfigurationModule } from '../src/customer-billing/revenuecat-configuration.module';
 import { resetFxRatesCacheForTests } from '../src/utils/helper';
+import { configureFxRatePersistence } from '../src/fx/fx-rate-persistence';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -2265,6 +2266,37 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
             ...extra,
           })
           .lean();
+      /**
+       * The last good tables an earlier fetch stored (#3097), an hour old,
+       * priced apart from RATES so a request shows which table priced it:
+       * 99.75 THB is 3.192 USD here and 2.793 USD at RATES.
+       */
+      const OUTAGE_RATES: Record<string, Record<string, number>> = {
+        THB: { THB: 1, USD: 0.032 },
+        USD: { USD: 1, THB: 31.25 },
+      };
+      type StoreLoad = { base: string; inTransaction: boolean };
+      const storedOutageTables = () => {
+        const loads: StoreLoad[] = [];
+        configureFxRatePersistence({
+          loadLastGood: async (base) => {
+            loads.push({ base, inTransaction: transactionsOpen > 0 });
+            const rates = OUTAGE_RATES[base];
+            return rates
+              ? { rates, fetchedAt: new Date(Date.now() - 60 * 60 * 1000) }
+              : null;
+          },
+          saveLastGood: async () => undefined,
+          onColdFetchFailure: () => undefined,
+        });
+        undo.push(() => configureFxRatePersistence(null));
+        return loads;
+      };
+      const siteDown = () => {
+        answerFetch = async () => {
+          throw new Error('the exchange-rate site is down');
+        };
+      };
 
       rsOnly(
         'the bank transfer and its MyCashback half > the same rows, with every rate fetched before the transaction opens',
@@ -2470,13 +2502,15 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
         },
       );
 
-      // Founder decision, 15 Nov 2026 ("Refuse and retry"): a table that ran
-      // out between the warm-up and the lock prices nothing.
+      // Founder decision, 15 Nov 2026 ("Refuse and retry"): a table that was
+      // fresh at the warm-up and ran out before the lock prices nothing, not
+      // even from the last good table an outage would use.
       rsOnly(
         'rates that run out between the warm-up and the lock > a retryable 503, nothing fetched inside and nothing written',
         async () => {
           const member = await thbMember('rates-expired');
           coldRates();
+          const loads = storedOutageTables();
           const realNow = Date.now.bind(Date);
           onTransactionOpen = () => {
             const clock = jest
@@ -2500,6 +2534,143 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
           });
           expect(await lockSeqOf(member.userId)).toBe(0);
           expect(await rowsOf(member.userId)).toBe(0);
+          expect(loads.filter((load) => load.inTransaction)).toEqual([]);
+          expectFetchesOutsideTransactions();
+        },
+      );
+
+      // Founder decision, 15 Nov 2026 ("Keep outage table"): when the fetch
+      // fails before the lock, the last good table the outage path serves
+      // today prices the request inside the lock, as it does on main.
+      rsOnly(
+        'the rate site down with a stored table under a day old > all four requests go through, priced from it, with nothing fetched or loaded inside the lock',
+        async () => {
+          const bank = await thbMember('rates-outage-bank', true);
+          const onChain = await thbMember('rates-outage-onchain', true);
+          const miniPayUser = await userModel.create({
+            id_firebase: 'int-fb-6458-rates-outage-minipay',
+            email: 'int-fb-6458-rates-outage-minipay@gogocash.co',
+          });
+          const miniPayId = miniPayUser._id.toString();
+          await seedApprovedUsd(miniPayId, 105);
+          const loads = storedOutageTables();
+          siteDown();
+          // Its amount is the balance the server reports in the outage.
+          const signer = await signingMember('rates-outage-sign');
+          standInChainRead(() => []);
+          coldRates();
+
+          const bankAnswer = await service.createBankTransfer(
+            bankDto(true) as never,
+            bank.userId,
+            'k6458-rates-outage-bank',
+          );
+          const onChainAnswer = await service.create(
+            {
+              amount_net: 60,
+              amount_total: 60,
+              currency: 'THB',
+              chain: SIGN_CHAIN_ID,
+              conversion_ids: [onChain.conversionId],
+              method: 'metamask',
+              include_mycashback: true,
+            } as never,
+            onChain.userId,
+            'k6458-rates-outage-onchain',
+          );
+          const miniPayAnswer = await service.createManualWithdrawRequest(
+            {
+              address: `0x${'a'.repeat(40)}`,
+              amount: 20,
+              currency: 'USDT',
+            } as never,
+            miniPayId,
+            'k6458-rates-outage-minipay',
+          );
+          const request = signRequest(signer);
+          const signature = await service.getSign(
+            request as never,
+            signer.userId,
+          );
+
+          expect(bankAnswer).toMatchObject({ status: 'success' });
+          expect(await rowOf(bank.userId)).toMatchObject({
+            amount_total: 60,
+            amount_net: 60,
+            mycashback_companion_amount: 40,
+          });
+          expect(onChainAnswer).toMatchObject({ status: 'success' });
+          expect(await rowOf(onChain.userId)).toMatchObject({
+            amount_total: 60,
+            chain_record_state: 'recorded',
+            mycashback_companion_amount: 40,
+          });
+          expect(miniPayAnswer).toMatchObject({ success: true });
+          expect(await rowOf(miniPayId)).toMatchObject({
+            currency: 'USDT',
+            amount_total: 20,
+            amount_net: 20,
+          });
+          // 99.75 THB at the stored 0.032, not at RATES.
+          expect(signer.amount).toBe('3.192');
+          expect(signature).toBe(await expectedSignature(signer, request));
+          expect(loads.map((load) => load.base)).toEqual(
+            expect.arrayContaining(['THB', 'USD']),
+          );
+          expect(loads.filter((load) => load.inTransaction)).toEqual([]);
+          expectFetchesOutsideTransactions();
+        },
+      );
+
+      rsOnly(
+        'the rate site down after the table in memory passed its 10 minutes > the request goes through on that table, with nothing fetched inside the lock',
+        async () => {
+          const member = await thbMember('rates-outage-memory');
+          coldRates();
+          // A fresh table, then the site goes down and the table ages.
+          await service.checkWithdraw(member.userId);
+          const realNow = Date.now.bind(Date);
+          const clock = jest
+            .spyOn(Date, 'now')
+            .mockImplementation(() => realNow() + ELEVEN_MINUTES);
+          undo.push(() => clock.mockRestore());
+          siteDown();
+          fetches = [];
+
+          const answer = await service.createBankTransfer(
+            bankDto() as never,
+            member.userId,
+            'k6458-rates-outage-memory',
+          );
+
+          expect(answer).toMatchObject({ status: 'success', reused: false });
+          expect(await rowOf(member.userId)).toMatchObject({
+            amount_total: 60,
+            amount_net: 60,
+          });
+          expectFetchesOutsideTransactions();
+        },
+      );
+
+      // The tables are handed in, not read from the shared table: another
+      // request emptying it between the warm-up and the lock changes nothing.
+      rsOnly(
+        'the shared rate table emptied between the warm-up and the lock > the request still goes through on what the warm-up read',
+        async () => {
+          const member = await thbMember('rates-shared');
+          coldRates();
+          onTransactionOpen = () => {
+            resetFxRatesCacheForTests();
+            onTransactionOpen = () => undefined;
+          };
+
+          const answer = await service.createBankTransfer(
+            bankDto() as never,
+            member.userId,
+            'k6458-rates-shared',
+          );
+
+          expect(answer).toMatchObject({ status: 'success', reused: false });
           expectFetchesOutsideTransactions();
         },
       );

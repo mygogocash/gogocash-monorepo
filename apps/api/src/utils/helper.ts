@@ -19,10 +19,10 @@
 // on may opt into stale-while-revalidate, so they never wait on the site while
 // a table young enough for a fallback exists.
 //
-// #6458 — the withdrawal lock warms its tables before it opens and reads them
-// inside with `cacheOnly`: a table fetched within FX_TTL_MS, else the null
-// sentinel (never a last good table), so no fetch runs while a withdrawal
-// transaction is open and no withdrawal is priced from a stale table.
+// #6458 — a withdrawal reads its tables before its lock opens (`warmInto`),
+// and inside the lock reads only the tables that read obtained (`cacheOnly`),
+// so no fetch runs while a withdrawal transaction is open. A fresh table must
+// still be fresh inside; an outage's last good table keeps its day.
 //
 // #3097 (founder decision D7): with BOT_FX_ENABLED=1 and BOT_FX_API_KEY set,
 // the Bank of Thailand daily rate (`src/fx/bot-fx-rates.ts`) is asked first for
@@ -78,7 +78,35 @@ const FX_RETRY_AFTER_FAILURE_MS = 60 * 1000;
 type FxTable = {
   readonly rates: Record<string, number>;
   readonly source: FxRateSource;
+  /** When our server fetched the table (epoch ms). */
+  readonly fetchedAt: number;
 };
+
+/**
+ * #6458 Part 3 — one table a withdrawal read before its lock, and how it got
+ * it: `fresh` from a source, or `outage`, the last good table the outage path
+ * serves when the source fails (founder decision, 15 Nov 2026: "Keep outage
+ * table").
+ */
+type WarmedFxTable = {
+  readonly rates: Record<string, number>;
+  readonly fetchedAt: number;
+  readonly mode: 'fresh' | 'outage';
+};
+
+/**
+ * #6458 Part 3 — the tables one withdrawal read before its lock, by base.
+ * Made per request (`createFxWarmup`) and handed into the lock, so nothing
+ * another request does to the shared table between the two can change what
+ * the read inside the lock decides.
+ */
+type FxWarmup = {
+  readonly tables: Map<string, WarmedFxTable>;
+};
+
+function createFxWarmup(): FxWarmup {
+  return { tables: new Map() };
+}
 
 const fxRatesCache = new Map<
   string,
@@ -117,16 +145,25 @@ type FxReadOptions = {
    */
   readonly staleWhileRevalidate?: boolean;
   /**
-   * #6458 Part 3 (founder decision, 15 Nov 2026: "Refuse and retry"): answer
-   * only from a table fetched from a source and still inside FX_TTL_MS. Never
-   * ask the site, never serve a last good table (in memory, or the stored one
-   * an outage cached) and never refresh in the background. For the reads
-   * inside the withdrawal lock, which warms the tables before it opens: a
-   * table that ran out in between, or an outage, gives the null sentinel, so
-   * the caller refuses with its retryable 503 and no amount is computed from
-   * a stale table. Wins over staleWhileRevalidate.
+   * #6458 Part 3 — a read before the withdrawal lock: the usual gate read
+   * (a table under FX_TTL_MS, else a fetch, else the outage's last good
+   * table), which also records each table it answers with into this warm-up.
    */
-  readonly cacheOnly?: boolean;
+  readonly warmInto?: FxWarmup;
+  /**
+   * #6458 Part 3 — a read inside the withdrawal lock: answer only from this
+   * warm-up's tables, and never fetch, read the shared table or the store, or
+   * refresh in the background.
+   * - A `fresh` table answers while it is under FX_TTL_MS. Past that it gives
+   *   the null sentinel, never an older table, so the caller refuses with its
+   *   retryable 503 and computes nothing (founder decision, 15 Nov 2026:
+   *   "Refuse and retry").
+   * - An `outage` table answers while it is under FX_LAST_GOOD_MAX_AGE_MS,
+   *   as the outage path serves it ("Keep outage table").
+   * - A base the warm-up did not read gives the null sentinel.
+   * Wins over staleWhileRevalidate.
+   */
+  readonly cacheOnly?: FxWarmup;
 };
 
 function isYoungEnough(fetchedAt: number, now: number): boolean {
@@ -169,6 +206,7 @@ async function lastGoodExchangeRates(
     return {
       rates: cached.rates,
       source: { ...cached.source, lastGood: true },
+      fetchedAt: cached.fetchedAt,
     };
   }
   const persistence = getFxRatePersistence();
@@ -202,7 +240,7 @@ async function lastGoodExchangeRates(
     expiresAt: Math.min(now + FX_TTL_MS, fetchedAt + FX_LAST_GOOD_MAX_AGE_MS),
     source,
   });
-  return { rates, source };
+  return { rates, source, fetchedAt };
 }
 
 /**
@@ -212,16 +250,15 @@ async function lastGoodExchangeRates(
  */
 async function fetchExchangeRates(
   base: string,
-  { staleWhileRevalidate = false, cacheOnly = false }: FxReadOptions = {},
+  { staleWhileRevalidate = false, warmInto, cacheOnly }: FxReadOptions = {},
 ): Promise<Record<string, number> | null> {
   const now = Date.now();
-  const cached = fxRatesCache.get(base);
   if (cacheOnly) {
-    return cached && cached.expiresAt > now && !cached.source.lastGood
-      ? cached.rates
-      : null;
+    return warmedRates(cacheOnly, base, now);
   }
+  const cached = fxRatesCache.get(base);
   if (cached && cached.expiresAt > now) {
+    if (warmInto) recordWarmedTable(warmInto, base, cached);
     return cached.rates;
   }
   if (staleWhileRevalidate && cached && isYoungEnough(cached.fetchedAt, now)) {
@@ -230,7 +267,37 @@ async function fetchExchangeRates(
     refreshExchangeRates(base).catch(() => undefined);
     return cached.rates;
   }
-  return (await refreshExchangeRates(base))?.rates ?? null;
+  const table = await refreshExchangeRates(base);
+  if (table && warmInto) recordWarmedTable(warmInto, base, table);
+  return table?.rates ?? null;
+}
+
+/** #6458 Part 3 — notes the table a read before the lock answered with. */
+function recordWarmedTable(
+  warmup: FxWarmup,
+  base: string,
+  table: Pick<FxTable, 'rates' | 'source' | 'fetchedAt'>,
+): void {
+  warmup.tables.set(base, {
+    rates: { ...table.rates },
+    fetchedAt: table.fetchedAt,
+    mode: table.source.lastGood ? 'outage' : 'fresh',
+  });
+}
+
+/** #6458 Part 3 — the read inside the lock: see `FxReadOptions.cacheOnly`. */
+function warmedRates(
+  warmup: FxWarmup,
+  base: string,
+  now: number,
+): Record<string, number> | null {
+  const table = warmup.tables.get(base);
+  if (!table) return null;
+  const usable =
+    table.mode === 'fresh'
+      ? table.fetchedAt + FX_TTL_MS > now
+      : isYoungEnough(table.fetchedAt, now);
+  return usable ? table.rates : null;
 }
 
 /**
@@ -241,7 +308,11 @@ async function fetchExchangeRates(
 async function fetchExchangeTable(base: string): Promise<FxTable | null> {
   const cached = fxRatesCache.get(base);
   if (cached && cached.expiresAt > Date.now()) {
-    return { rates: cached.rates, source: cached.source };
+    return {
+      rates: cached.rates,
+      source: cached.source,
+      fetchedAt: cached.fetchedAt,
+    };
   }
   return refreshExchangeRates(base);
 }
@@ -492,7 +563,7 @@ async function loadExchangeRates(base: string): Promise<FxTable | null> {
       // exchangerate-api.com, which other currencies depend on, is still down.
       console.log(`FX rates for ${base}: priced again by ${live.source}`);
     }
-    return { rates: live.rates, source };
+    return { rates: live.rates, source, fetchedAt: now };
   } catch (error) {
     // #3928 — one warning per outage, not one per conversion.
     if (!fxRetryAfter.has(base)) {
@@ -704,9 +775,10 @@ export {
   convertToTHB,
   rateCurrencyUSD,
   fetchExchangeRates,
+  createFxWarmup,
   resetFxRatesCacheForTests,
   settleFxRefreshesForTests,
   FX_LAST_GOOD_MAX_AGE_MS,
   FX_RETRY_AFTER_FAILURE_MS,
 };
-export type { FxReadOptions };
+export type { FxReadOptions, FxWarmup };

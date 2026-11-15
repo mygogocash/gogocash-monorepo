@@ -1248,7 +1248,21 @@ describe('WithdrawService', () => {
       const signature = await mocks.service.getSign(signDto(), VALID_USER_ID);
 
       expect(signature).toMatch(/^0x[0-9a-f]+$/i);
-      expect(entitlement).toHaveBeenCalledWith(VALID_USER_ID);
+      // #6458 Part 3: the member's entitlement is read before the lock, which
+      // reads its exchange rates, and inside the lock on only those rates.
+      expect(entitlement).toHaveBeenCalledTimes(2);
+      expect(entitlement).toHaveBeenNthCalledWith(
+        1,
+        VALID_USER_ID,
+        expect.anything(),
+        { warmInto: expect.anything() },
+      );
+      expect(entitlement).toHaveBeenNthCalledWith(
+        2,
+        VALID_USER_ID,
+        expect.anything(),
+        { cacheOnly: expect.anything() },
+      );
     });
 
     // The per-market launch and brake state governs this USD/stablecoin lane
