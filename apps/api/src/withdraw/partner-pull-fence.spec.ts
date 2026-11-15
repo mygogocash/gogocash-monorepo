@@ -558,7 +558,9 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
           },
         ),
       };
-      const opsAlerts = { dispatch: jest.fn(async () => ({ status: 'sent' })) };
+      const opsAlerts = {
+        dispatch: jest.fn(async (_input: unknown) => ({ status: 'sent' })),
+      };
       const tasks = new TasksService(
         {
           syncConversion: jest.fn(async () => ({

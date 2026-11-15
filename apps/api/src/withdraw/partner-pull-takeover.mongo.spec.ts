@@ -495,7 +495,7 @@ describeLocalMongo(
       // The partner health as production wires it, with the ops email
       // recorded instead of sent.
       const opsAlerts = {
-        dispatch: jest.fn(async () => ({ status: 'sent' })),
+        dispatch: jest.fn(async (_input: unknown) => ({ status: 'sent' })),
       };
       const tasks = new TasksService(
         jobs,
