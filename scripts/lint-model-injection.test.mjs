@@ -686,3 +686,75 @@ test('a member, a qualified name or a destructuring key that only shares a local
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// #6395 Part 4 review 2, second round: destructuring assignments, keys behind
+// brackets or casts, and keys held by variables. Each row is checked for all
+// five names and holds exactly one reference.
+const NS = "import * as da from 'x';";
+const MORE_REFERENCE_SPELLINGS = [
+  // Medium: an object literal that is an assignment target reads its keys.
+  ['a destructuring assignment', (n) => [NS, 'let f;', `({ ${n}: f } = da);`, 'f(arg);'], (n) => `3:${n}`],
+  ['a destructuring assignment with a quoted key', (n) => [NS, 'let f;', `({ '${n}': f } = da);`, 'f(arg);'], (n) => `3:${n}`],
+  ['a destructuring assignment with a computed key', (n) => [NS, 'let f;', `({ ['${n}']: f } = da);`, 'f(arg);'], (n) => `3:${n}`],
+  ['a destructuring assignment in a for-of head', (n) => [NS, 'let f;', `for ({ ${n}: f } of [da]) f(arg);`], (n) => `3:${n}`],
+  ['a destructuring assignment in a for-in head', (n) => [NS, 'let f;', `for ({ ${n}: f } in da) f(arg);`], (n) => `3:${n}`],
+  ['a nested destructuring assignment', (n) => [NS, 'let f;', `({ inner: { ${n}: f } } = holder);`, 'f(arg);'], (n) => `3:${n}`],
+  ['a destructuring assignment inside an array target', (n) => [NS, 'let f;', `[{ ${n}: f }] = [da];`, 'f(arg);'], (n) => `3:${n}`],
+  ['a destructuring assignment with a default', (n) => [NS, 'let f;', `({ ${n}: f = fallback } = da);`, 'f(arg);'], (n) => `3:${n}`],
+  // Low 1: brackets and casts around a key literal.
+  ['a key cast as const', (n) => [NS, `da['${n}' as const](arg);`], (n) => `2:${n}(`],
+  ['a key in brackets', (n) => [NS, `da[('${n}')](arg);`], (n) => `2:${n}(`],
+  ['a key cast as keyof', (n) => [NS, `da['${n}' as keyof typeof da](arg);`], (n) => `2:${n}(`],
+  ['a key under an angle-bracket cast', (n) => [NS, `da[<const>'${n}'](arg);`], (n) => `2:${n}(`],
+  ['a key with satisfies', (n) => [NS, `da['${n}' satisfies string](arg);`], (n) => `2:${n}(`],
+  ['a computed destructuring key cast as const', (n) => [NS, `const { ['${n}' as const]: f } = da;`, 'f(arg);'], (n) => `2:${n}`],
+  // Lows 2 and 3: a key held by a variable.
+  ['an element access by a let string', (n) => [NS, `let K = '${n}';`, 'da[K](arg);'], (n) => `3:${n}(`],
+  ['an element access by a var string', (n) => [NS, `var K = '${n}';`, 'da[K](arg);'], (n) => `3:${n}(`],
+  ['an element access by a const string cast as const', (n) => [NS, `const K = '${n}' as const;`, 'da[K](arg);'], (n) => `3:${n}(`],
+  ['an element access by a const that copies another', (n) => [NS, `const K = '${n}';`, 'const J = K;', 'da[J](arg);'], (n) => `4:${n}(`],
+  [
+    'an element access by a const that another function declares again',
+    (n) => [NS, `function a() { const K = '${n}'; return da[K](arg); }`, "function b() { const K = 'other'; return K; }"],
+    (n) => `2:${n}(`,
+  ],
+  ['an element access by a variable assigned the string later', (n) => [NS, 'let K;', `K = '${n}';`, 'da[K](arg);'], (n) => `4:${n}(`],
+  ['an element access by a string enum member', (n) => [NS, `enum E { K = '${n}' }`, 'da[E.K](arg);'], (n) => `3:${n}(`],
+];
+
+for (const [spelling, lines, expected] of MORE_REFERENCE_SPELLINGS) {
+  test(`${spelling} is a finding, for each of the five names`, () => {
+    for (const name of REFUSED) {
+      const root = fixture({ 'widget/a.service.ts': `${lines(name).join('\n')}\n` });
+      try {
+        assert.deepEqual(
+          findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.file}:${f.line}:${f.token}`),
+          [`widget/a.service.ts:${expected(name)}`],
+          `${spelling}, ${name}`,
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+}
+
+test('an object literal that is assigned or iterated over, not assigned to, declares its keys', () => {
+  const root = fixture({
+    'widget/a.service.ts': [
+      'let o;',
+      'o = { InjectModel: 1, mongoSessionOf: 2 };',
+      "o = { 'getModelToken': 3, ['getConnectionToken']: 4 };",
+      'for (const k of [{ InjectConnection: 5 }]) use(k);',
+      'for (const k in { mongoSessionOf: 6 }) use(k);',
+      'const pair = [{ getModelToken: 7 }];',
+      'call({ InjectModel: 8 });',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
