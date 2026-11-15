@@ -459,7 +459,7 @@ test('a file that does not parse is a finding, with the line of its first error'
   }
 });
 
-test('a const alias and an indirect call are calls; a barrel that keeps the name is caught by its import', () => {
+test('a const alias, an indirect call and a bare reference are findings; a barrel that keeps the name is caught by its import', () => {
   const root = fixture({
     'widget/a.service.ts': [
       "import * as nm from '@nestjs/mongoose';",
@@ -480,7 +480,9 @@ test('a const alias and an indirect call are calls; a barrel that keeps the name
   try {
     assert.deepEqual(
       findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
-      ['6:@InjectModel(', '8:getModelToken(', '9:getModelToken(', '10:getModelToken(', '11:InjectModel('],
+      // #6395 Part 4 review 2: an alias is refused where it takes the name
+      // (lines 3, 4 and 12), so its own calls (6, 9, 11) are not findings.
+      ['3:InjectModel', '4:getModelToken', '8:getModelToken(', '10:getModelToken(', '12:getModelToken'],
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -505,34 +507,63 @@ test('an exception names an indirect call by its arguments, without the this-arg
   }
 });
 
-// #6395 Part 4 review: the other ways to keep one of the five names under
-// another name, each checked for all five. Each row holds exactly one call.
+// #6395 Part 4 reviews 1 and 2: outside an adapter, any reference to one of
+// the five names other than its own import specifier is a finding, reported
+// where the name is taken. Each row is checked for all five names and holds
+// exactly one reference; its finding is `line:token`, where the token ends in
+// `(` when the reference is called.
 const REFUSED = ['InjectModel', 'InjectConnection', 'getModelToken', 'getConnectionToken', 'mongoSessionOf'];
-const ALIAS_SPELLINGS = [
-  ['a destructuring rename of a namespace', (n) => [`import * as da from 'x';`, `const { ${n}: alias } = da;`, 'alias(arg);'], 3],
-  ['a destructuring rename of require(...)', (n) => [`const { ${n}: alias } = require('x');`, 'alias(arg);'], 2],
-  ['a destructuring rename with a quoted key', (n) => [`import * as da from 'x';`, `const { '${n}': alias } = da;`, 'alias(arg);'], 3],
-  ['a string-literal element access', (n) => [`import * as da from 'x';`, `da['${n}'](arg);`], 2],
-  ['a template-literal element access', (n) => [`import * as da from 'x';`, `da[\`${n}\`](arg);`], 2],
-  ['a .bind(...) called at once', (n) => [`import { ${n} } from 'x';`, `${n}.bind(null)(arg);`], 2],
-  ['a .bind(...) kept in a const', (n) => [`import { ${n} } from 'x';`, `const bound = ${n}.bind(null);`, 'bound(arg);'], 3],
-  ['a plain assignment', (n) => [`import { ${n} } from 'x';`, 'let alias;', `alias = ${n};`, 'alias(arg);'], 4],
+const imported = (n) => `import { ${n} } from 'x';`;
+const REFERENCE_SPELLINGS = [
+  // Review 1: aliases. Each is now refused where it takes the name.
+  ['a destructuring rename of a namespace', (n) => [`import * as da from 'x';`, `const { ${n}: alias } = da;`, 'alias(arg);'], (n) => `2:${n}`],
+  ['a destructuring rename of require(...)', (n) => [`const { ${n}: alias } = require('x');`, 'alias(arg);'], (n) => `1:${n}`],
+  ['a destructuring rename with a quoted key', (n) => [`import * as da from 'x';`, `const { '${n}': alias } = da;`, 'alias(arg);'], (n) => `2:${n}`],
+  ['a destructuring rename with a computed key', (n) => [`import * as da from 'x';`, `const { ['${n}']: alias } = da;`, 'alias(arg);'], (n) => `2:${n}`],
+  ['a string-literal element access', (n) => [`import * as da from 'x';`, `da['${n}'](arg);`], (n) => `2:${n}(`],
+  ['a template-literal element access', (n) => [`import * as da from 'x';`, `da[\`${n}\`](arg);`], (n) => `2:${n}(`],
+  ['a .bind(...) called at once', (n) => [imported(n), `${n}.bind(null)(arg);`], (n) => `2:${n}(`],
+  ['a .bind(...) kept in a const', (n) => [imported(n), `const bound = ${n}.bind(null);`, 'bound(arg);'], (n) => `2:${n}`],
+  ['a plain assignment', (n) => [imported(n), 'let alias;', `alias = ${n};`, 'alias(arg);'], (n) => `3:${n}`],
   [
     'an assignment written after the call that uses it',
-    (n) => [`import { ${n} } from 'x';`, 'let alias;', 'export const go = () => alias(arg);', `alias = ${n};`],
-    3,
+    (n) => [imported(n), 'let alias;', 'export const go = () => alias(arg);', `alias = ${n};`],
+    (n) => `4:${n}`,
   ],
-  ['an object property', (n) => [`import { ${n} } from 'x';`, `const o = { f: ${n} };`, 'o.f(arg);'], 3],
-  ['an object property read by element access', (n) => [`import { ${n} } from 'x';`, `const o = { f: ${n} };`, "o['f'](arg);"], 3],
+  ['an object property', (n) => [imported(n), `const o = { f: ${n} };`, 'o.f(arg);'], (n) => `2:${n}`],
+  ['an object property read by element access', (n) => [imported(n), `const o = { f: ${n} };`, "o['f'](arg);"], (n) => `2:${n}`],
   [
     'a property assigned on this',
-    (n) => [`import { ${n} } from 'x';`, 'export class A {', `  constructor() { this.f = ${n}; }`, '  go() { return this.f(arg); }', '}'],
-    4,
+    (n) => [imported(n), 'export class A {', `  constructor() { this.f = ${n}; }`, '  go() { return this.f(arg); }', '}'],
+    (n) => `3:${n}`,
   ],
+  // Review 2: a cast, `!` or `satisfies`, and every other kind of reference.
+  ['an as-cast called at once', (n) => [imported(n), `(${n} as any)(arg);`], (n) => `2:${n}(`],
+  ['a non-null assertion called', (n) => [imported(n), `${n}!(arg);`], (n) => `2:${n}(`],
+  ['an angle-bracket cast called', (n) => [imported(n), `(<any>${n})(arg);`], (n) => `2:${n}(`],
+  ['a satisfies called', (n) => [imported(n), `(${n} satisfies unknown)(arg);`], (n) => `2:${n}(`],
+  ['a cast of a namespace member called', (n) => [`import * as da from 'x';`, `(da.${n} as any)(arg);`], (n) => `2:${n}(`],
+  ['a cast kept in a const', (n) => [imported(n), `const ms = ${n} as F;`, 'ms(arg);'], (n) => `2:${n}`],
+  ['a satisfies kept in a const', (n) => [imported(n), `const ms = ${n} satisfies F;`, 'ms(arg);'], (n) => `2:${n}`],
+  [
+    'a cast assigned on this',
+    (n) => [imported(n), 'export class A {', `  constructor() { this.f = ${n} as any; }`, '  go() { return this.f(arg); }', '}'],
+    (n) => `3:${n}`,
+  ],
+  ['a bare reference', (n) => [imported(n), `export const keep = ${n};`], (n) => `2:${n}`],
+  ['a default value', (n) => [imported(n), `export function go(fn = ${n}) { return fn(arg); }`], (n) => `2:${n}`],
+  ['an array element', (n) => [imported(n), `export const list = [${n}];`], (n) => `2:${n}`],
+  ['a getter', (n) => [imported(n), 'export class A {', `  get f() { return ${n}; }`, '}'], (n) => `3:${n}`],
+  ['new', (n) => [imported(n), `export const made = new ${n}();`], (n) => `2:${n}`],
+  ['an import-equals of a namespace member', (n) => [`import * as da from 'x';`, `import ms = da.${n};`, 'ms(arg);'], (n) => `2:${n}`],
+  ['a shorthand property', (n) => [imported(n), `export const o = { ${n} };`], (n) => `2:${n}`],
+  ['an export', (n) => [imported(n), `export { ${n} };`], (n) => `2:${n}`],
+  ['a typeof in a type', (n) => [imported(n), `export type T = typeof ${n};`], (n) => `2:${n}`],
+  ['an element access by a const string', (n) => [`import * as da from 'x';`, `const K = '${n}';`, 'da[K](arg);'], (n) => `3:${n}(`],
 ];
 
-for (const [spelling, lines, line] of ALIAS_SPELLINGS) {
-  test(`${spelling} is a call, for each of the five names`, () => {
+for (const [spelling, lines, expected] of REFERENCE_SPELLINGS) {
+  test(`${spelling} is a finding, for each of the five names`, () => {
     for (const name of REFUSED) {
       const root = fixture({
         'widget/a.service.ts': `${lines(name).join('\n')}\n`,
@@ -542,7 +573,7 @@ for (const [spelling, lines, line] of ALIAS_SPELLINGS) {
       try {
         assert.deepEqual(
           findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.file}:${f.line}:${f.token}`),
-          [`widget/a.service.ts:${line}:${name}(`],
+          [`widget/a.service.ts:${expected(name)}`],
           `${spelling}, ${name}`,
         );
       } finally {
@@ -551,6 +582,48 @@ for (const [spelling, lines, line] of ALIAS_SPELLINGS) {
     }
   });
 }
+
+// Review 2, Low 3: a key inside [...] is read only from a string or a
+// variable holding one, never from the variable's own name.
+test('an element access by a variable that is not a string, and a method that shares a stored key, are not findings', () => {
+  const root = fixture({
+    'widget/a.service.ts': [
+      "import { mongoSessionOf } from 'x';",
+      'const o = { f: mongoSessionOf, get: mongoSessionOf };',
+      'const f = pick();',
+      'handlers[f](tx);',
+      'const cache = new Map();',
+      "cache.get('a');",
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
+      ['2:mongoSessionOf', '2:mongoSessionOf'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an exception names a reference by its text, and excuses only that reference', () => {
+  const root = fixture({
+    'widget/a.service.ts': ["import { mongoSessionOf } from 'x';", 'const a = mongoSessionOf as F;', 'const b = mongoSessionOf;', ''].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({
+        srcRoot: root,
+        modules: ['widget'],
+        exceptions: [{ file: 'widget/a.service.ts', call: 'mongoSessionOfasF', ticket: '#6402', why: 'test' }],
+      }).map((f) => `${f.line}:${f.token}`),
+      ['3:mongoSessionOf'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('a refused name used only as a property key or a string is not a call', () => {
   const root = fixture({
@@ -572,7 +645,7 @@ test('a refused name used only as a property key or a string is not a call', () 
   }
 });
 
-test('a name assigned two of the names is still one call, and the scan ends', () => {
+test('a name assigned two of the names is refused at each assignment', () => {
   const root = fixture({
     'widget/a.service.ts': [
       "import { InjectModel, getModelToken } from 'x';",
@@ -589,8 +662,26 @@ test('a name assigned two of the names is still one call, and the scan ends', ()
   try {
     assert.deepEqual(
       findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
-      ['7:InjectModel(', '8:getModelToken('],
+      ['3:InjectModel', '4:getModelToken', '5:getModelToken', '6:InjectModel'],
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a member, a qualified name or a destructuring key that only shares a local alias’s name is not a reference', () => {
+  const root = fixture({
+    'widget/a.service.ts': [
+      "import { InjectModel as IM } from 'x';",
+      "import * as cfg from 'y';",
+      'const { IM: picked } = cfg;',
+      'export type T = typeof cfg.IM;',
+      'export const v = cfg.IM;',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), []);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

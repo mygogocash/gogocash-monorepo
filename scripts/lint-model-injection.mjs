@@ -3,35 +3,47 @@
  * The data-access layer rule (Neon move, S1.5, #6395): in a module that has
  * moved behind the layer, only its MongoDB adapter files may reach MongoDB.
  *
- * A file of a listed module may not use `@InjectModel(`, `@InjectConnection(`,
- * `getModelToken(`, `getConnectionToken(` or `mongoSessionOf(` (the MongoDB
- * session inside a transaction token, `apps/api/src/data-access`) unless its
- * name ends in `.mongo.adapter.ts` (the adapter) or it is a test file. A
- * named exception lets one file keep one call (matched on its text, such as
- * `@InjectModel(Point.name)`) until the ticket that moves it; each exception
- * names that ticket, and an exception that no longer matches is a finding.
- * Files are parsed with the TypeScript compiler (the root `typescript`
- * package, as apps/api/src/audit/transaction-inventory.ts does), so comments,
- * strings, template literals and regular expressions cannot hide or fake a
- * call. A call is any call expression whose callee is one of the five names,
- * a namespace member of that name (`nm.InjectModel(`, `nm['InjectModel'](`),
- * or another name for it in the same file: an import alias
- * (`InjectModel as IM`), a `const` (`const IM = InjectModel`), a
- * destructuring rename (`const { InjectModel: IM } = nm`, also of
- * `require(...)`), a plain assignment (`IM = InjectModel`), a bound copy
- * (`InjectModel.bind(null)`), or a property that holds it (`{ f: IM }` or
- * `this.f = IM`, after which `o.f(` and `o['f'](` on any object are calls).
- * Any of these is also a call when wrapped as `(0, IM)(`, `(IM)(`,
- * `IM.call(` / `IM.apply(` or `IM.bind(...)(`. A file that does not parse is
- * a finding: a syntax error could hide a call. An
- * exception's text is the call with its whitespace and a trailing comma
- * removed, so Prettier's line breaks do not change it. Not covered: a string
- * token (`@Inject('XModel')`), a barrel file elsewhere that re-exports one of
- * the names under another name (only the imported name is seen), a name
- * built at run time (`nm['Inject' + 'Model']`), and one passed as a value to
- * another function that calls it (`run(IM)`). The
- * list started empty in Part 1; each module is added in the Part that moves
- * it, so the check only ever holds what has moved.
+ * A file of a listed module may not refer to `InjectModel`,
+ * `InjectConnection`, `getModelToken`, `getConnectionToken` or
+ * `mongoSessionOf` (the MongoDB session inside a transaction token,
+ * `apps/api/src/data-access`) unless its name ends in `.mongo.adapter.ts`
+ * (the adapter) or it is a test file. A named exception lets one file keep
+ * one reference (matched on its text, such as `@InjectModel(Point.name)`)
+ * until the ticket that moves it; each exception names that ticket, and an
+ * exception that no longer matches is a finding. Files are parsed with the
+ * TypeScript compiler (the root `typescript` package, as
+ * apps/api/src/audit/transaction-inventory.ts does), so comments, strings,
+ * template literals and regular expressions cannot hide or fake a reference.
+ * A file that does not parse is a finding: a syntax error could hide one.
+ *
+ * Covered: any reference to one of the five names other than its own import
+ * specifier (#6395 Part 4 review 2). That is the name, or a local name from
+ * `import { InjectModel as IM }`, wherever it appears: a call, a decorator,
+ * a bare value, a cast, `!`, `satisfies`, a default, an array element, a
+ * return, `new`, `typeof`, a shorthand property or an export. A member of
+ * that name is a reference too: `nm.InjectModel`, `nm['InjectModel']`,
+ * `` nm[`InjectModel`] ``, `nm[K]` where `K` is a variable whose initializer
+ * is that string, `import x = nm.InjectModel`, and
+ * `const { InjectModel: x } = nm` with a plain, quoted or computed key (also
+ * of `require(...)`). So an alias is refused where it takes the name, and its
+ * own uses are not findings again. A reference that is called, also through
+ * brackets, a comma, a cast, `!`, `satisfies`, `.bind(...)`, `.call(` or
+ * `.apply(`, is reported as a call (`getModelToken(`, `@InjectModel(`); any
+ * other as the bare name. A key that declares something (`{ InjectModel: 1 }`,
+ * a class or interface member, a JSX attribute) and a local declaration's own
+ * name are not references.
+ *
+ * Not covered: a string token (`@Inject('XModel')`); a key built at run time
+ * (`nm['Inject' + 'Model']`) or held by a variable assigned the string after
+ * its declaration; and a barrel file outside the listed modules that
+ * re-exports one of the names under another name (only the imported name is
+ * seen).
+ *
+ * An exception's text is the call with its whitespace and a trailing comma
+ * removed (for a reference that is not called, the reference's own text, the
+ * same way), so Prettier's line breaks do not change it. The list started
+ * empty in Part 1; each module is added in the Part that moves it, so the
+ * check only ever holds what has moved.
  *
  * Usage:
  *   node scripts/lint-model-injection.mjs              # apps/api/src, the list below
@@ -100,122 +112,179 @@ function scriptKind(file) {
 }
 
 /**
- * Every call of one of the five names in a source file:
- * { line, token, call } where token is `@InjectModel(` for a decorator and
- * `getModelToken(` for a plain call, and call is the call's text without
- * whitespace (what an exception names).
+ * Every reference to one of the five names in a source file, as
+ * { line, token, call }. A reference that is called (directly, or through
+ * brackets, a comma, a cast, `!`, `satisfies`, `.bind(...)`, `.call(` or
+ * `.apply(`) has the token `@InjectModel(` for a decorator or
+ * `getModelToken(` for a plain call, and `call` is the call's text without
+ * whitespace (what an exception names). Any other reference has the bare
+ * name as its token (`mongoSessionOf`) and its own text as `call`.
+ *
+ * A reference is any use of a name other than its own import specifier: an
+ * identifier bound to one of the names (the name itself, or a local name
+ * from `import { InjectModel as IM }`), a member of that name
+ * (`nm.InjectModel`, `nm['InjectModel']`, `nm[K]` where `K` is a variable
+ * whose initializer is that string, `import x = nm.InjectModel`,
+ * `const { InjectModel: x } = nm`), and a shorthand property or export.
+ * Keys that declare something (`{ InjectModel: 1 }`, a class member, an
+ * interface member, a JSX attribute) and a local declaration's own name are
+ * not references.
  */
 export function findCalls(file, source) {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
-  const aliases = new Map(NAMES.map((n) => [n, n]));
-  for (const statement of sf.statements) {
-    if (!ts.isImportDeclaration(statement) || !statement.importClause?.namedBindings) continue;
-    const bindings = statement.importClause.namedBindings;
-    if (!ts.isNamedImports(bindings)) continue;
-    for (const element of bindings.elements) {
-      const imported = (element.propertyName ?? element.name).text;
-      if (NAMES.includes(imported)) aliases.set(element.name.text, imported);
+  const isStringKey = (node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+  // Local names bound to one of the five, and variables whose initializer is
+  // a string (`const K = 'mongoSessionOf'`), for `nm[K]`.
+  const bound = new Map(NAMES.map((n) => [n, n]));
+  const strings = new Map();
+  const learn = (node) => {
+    if (ts.isImportSpecifier(node)) {
+      const imported = (node.propertyName ?? node.name).text;
+      if (NAMES.includes(imported)) bound.set(node.name.text, imported);
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      isStringKey(node.initializer)
+    ) {
+      strings.set(node.name.text, node.initializer.text);
     }
-  }
-  // Property names that hold one of the names in this file (`{ f: IM }`,
-  // `this.f = IM`): `o.f(` and `o['f'](` are calls of it, on any object.
-  const members = new Map(NAMES.map((n) => [n, n]));
-  // `(0, IM)` and `(IM)` are IM.
-  const unwrap = (node) => {
+    ts.forEachChild(node, learn);
+  };
+  learn(sf);
+  // `nm['InjectModel']`, `` nm[`InjectModel`] ``, `nm[K]`, `{ ['InjectModel']: x }`.
+  const keyOf = (node) => {
+    if (!node) return undefined;
+    if (isStringKey(node)) return node.text;
+    if (ts.isIdentifier(node)) return strings.get(node.text);
+    if (ts.isComputedPropertyName(node)) return keyOf(node.expression);
+    return undefined;
+  };
+  const refused = (text) => (text !== undefined && NAMES.includes(text) ? text : undefined);
+  // Positions where an identifier names something instead of using it.
+  const declares = (id) => {
+    const p = id.parent;
+    if (!p || p.name !== id) {
+      return (
+        ts.isImportSpecifier(p) ||
+        ((ts.isLabeledStatement(p) || ts.isBreakStatement(p) || ts.isContinueStatement(p)) && p.label === id)
+      );
+    }
+    return (
+      ts.isPropertyAssignment(p) ||
+      ts.isPropertyDeclaration(p) ||
+      ts.isMethodDeclaration(p) ||
+      ts.isPropertySignature(p) ||
+      ts.isMethodSignature(p) ||
+      ts.isGetAccessorDeclaration(p) ||
+      ts.isSetAccessorDeclaration(p) ||
+      ts.isEnumMember(p) ||
+      ts.isJsxAttribute(p) ||
+      ts.isVariableDeclaration(p) ||
+      ts.isFunctionDeclaration(p) ||
+      ts.isFunctionExpression(p) ||
+      ts.isClassDeclaration(p) ||
+      ts.isClassExpression(p) ||
+      ts.isInterfaceDeclaration(p) ||
+      ts.isTypeAliasDeclaration(p) ||
+      ts.isEnumDeclaration(p) ||
+      ts.isTypeParameterDeclaration(p) ||
+      ts.isParameter(p) ||
+      ts.isImportSpecifier(p) ||
+      ts.isImportClause(p) ||
+      ts.isNamespaceImport(p) ||
+      ts.isImportEqualsDeclaration(p) ||
+      // `{ other: x }` and `[x]` bind a local; `{ x }` also reads x (below).
+      (ts.isBindingElement(p) && (p.propertyName !== undefined || !ts.isObjectBindingPattern(p.parent)))
+    );
+  };
+  // The reference an identifier makes, as [name, expression], or undefined.
+  const referenceOf = (id) => {
+    const p = id.parent;
+    if (ts.isPropertyAccessExpression(p) && p.name === id) return [refused(id.text), p];
+    if (ts.isQualifiedName(p) && p.right === id) return [refused(id.text), p];
+    if (ts.isBindingElement(p) && p.propertyName === id) return [refused(id.text), id];
+    if (ts.isBindingElement(p) && !p.propertyName && p.name === id && ts.isObjectBindingPattern(p.parent)) {
+      return [refused(id.text), id];
+    }
+    if (declares(id)) return [undefined, id];
+    return [bound.get(id.text), id];
+  };
+  // Climb what keeps a reference the same function: brackets, a comma's right
+  // side, a cast, `!`, `satisfies`, `.bind(...)`.
+  const climb = (node) => {
     let at = node;
     for (;;) {
-      if (ts.isParenthesizedExpression(at)) at = at.expression;
-      else if (ts.isBinaryExpression(at) && at.operatorToken.kind === ts.SyntaxKind.CommaToken) at = at.right;
-      else return at;
-    }
-  };
-  // A key written as text: `f`, `'f'`, `` `f` `` or `['f']`.
-  const keyText = (node) => {
-    if (!node) return undefined;
-    if (ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
-    if (ts.isComputedPropertyName(node)) return keyText(node.expression);
-    return undefined;
-  };
-  const nameOf = (node) => {
-    const callee = unwrap(node);
-    if (ts.isIdentifier(callee)) return aliases.get(callee.text);
-    if (ts.isPropertyAccessExpression(callee)) return members.get(callee.name.text);
-    // `nm['InjectModel']`, `o['f']`.
-    if (ts.isElementAccessExpression(callee)) {
-      const key = keyText(callee.argumentExpression);
-      return key === undefined ? undefined : members.get(key);
-    }
-    // `IM.bind(null)` is IM.
-    if (
-      ts.isCallExpression(callee) &&
-      ts.isPropertyAccessExpression(callee.expression) &&
-      callee.expression.name.text === 'bind'
-    ) {
-      return nameOf(callee.expression.expression);
-    }
-    return undefined;
-  };
-  // Other names for one of the names: `const IM = InjectModel` (or
-  // `= nm.InjectModel`, `= InjectModel.bind(null)`), a destructuring rename
-  // (`const { InjectModel: IM } = nm`, also of `require(...)`), a plain
-  // assignment (`IM = InjectModel`), and an object property or a property
-  // assigned on an object (`{ f: IM }`, `this.f = IM`). Repeated until nothing
-  // new is found, so the order they are written in does not matter. The first
-  // name learnt for a key stays, so the maps only grow and the loop ends.
-  const learn = (map, key, name) => {
-    if (key === undefined || !name || map.has(key)) return false;
-    map.set(key, name);
-    return true;
-  };
-  const collectAliases = (node) => {
-    let found = false;
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      found = learn(aliases, node.name.text, nameOf(node.initializer)) || found;
-    } else if (ts.isBindingElement(node) && ts.isIdentifier(node.name) && ts.isObjectBindingPattern(node.parent)) {
-      const key = keyText(node.propertyName ?? node.name);
-      if (key !== undefined && members.has(key)) found = learn(aliases, node.name.text, members.get(key)) || found;
-    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-      const name = nameOf(node.right);
-      const target = unwrap(node.left);
-      if (ts.isIdentifier(target)) found = learn(aliases, target.text, name) || found;
-      else if (ts.isPropertyAccessExpression(target)) found = learn(members, target.name.text, name) || found;
-      else if (ts.isElementAccessExpression(target)) {
-        found = learn(members, keyText(target.argumentExpression), name) || found;
-      }
-    } else if ((ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node)) && node.initializer) {
-      found = learn(members, keyText(node.name), nameOf(node.initializer)) || found;
-    }
-    ts.forEachChild(node, (child) => {
-      found = collectAliases(child) || found;
-    });
-    return found;
-  };
-  while (collectAliases(sf));
-  const calls = [];
-  const visit = (node) => {
-    if (ts.isCallExpression(node)) {
-      let name = nameOf(node.expression);
-      let args = node.arguments;
-      const callee = unwrap(node.expression);
+      const p = at.parent;
       if (
-        !name &&
-        ts.isPropertyAccessExpression(callee) &&
-        (callee.name.text === 'call' || callee.name.text === 'apply')
+        p &&
+        (ts.isParenthesizedExpression(p) ||
+          ts.isAsExpression(p) ||
+          ts.isTypeAssertionExpression(p) ||
+          ts.isNonNullExpression(p) ||
+          ts.isSatisfiesExpression(p) ||
+          (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.CommaToken && p.right === at))
       ) {
-        name = nameOf(callee.expression);
-        args = node.arguments.slice(1);
+        at = p;
+      } else if (
+        p &&
+        ts.isPropertyAccessExpression(p) &&
+        p.expression === at &&
+        p.name.text === 'bind' &&
+        ts.isCallExpression(p.parent) &&
+        p.parent.expression === p
+      ) {
+        at = p.parent;
+      } else {
+        return at;
       }
-      if (name) {
-        const decorator = ts.isDecorator(node.parent);
-        const start = (decorator ? node.parent : node).getStart(sf);
-        const text = (n) => n.getText(sf).replace(/\s+/g, '');
-        calls.push({
-          line: sf.getLineAndCharacterOfPosition(start).line + 1,
-          token: `${decorator ? '@' : ''}${name}(`,
-          // What an exception names: no whitespace, no trailing comma.
-          call: `${decorator ? '@' : ''}${text(node.expression)}(${args.map(text).join(',')})`,
-        });
-      }
+    }
+  };
+  const text = (n) => n.getText(sf).replace(/\s+/g, '');
+  const lineOf = (n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  const calls = [];
+  const report = (name, expression) => {
+    const top = climb(expression);
+    const p = top.parent;
+    let call;
+    let args;
+    if (p && ts.isCallExpression(p) && p.expression === top) {
+      call = p;
+      args = p.arguments;
+    } else if (
+      p &&
+      ts.isPropertyAccessExpression(p) &&
+      p.expression === top &&
+      (p.name.text === 'call' || p.name.text === 'apply') &&
+      ts.isCallExpression(p.parent) &&
+      p.parent.expression === p
+    ) {
+      call = p.parent;
+      args = p.parent.arguments.slice(1);
+    }
+    if (!call) {
+      calls.push({ line: lineOf(expression), token: name, call: text(top) });
+      return;
+    }
+    const decorator = ts.isDecorator(call.parent);
+    calls.push({
+      line: lineOf(decorator ? call.parent : call),
+      token: `${decorator ? '@' : ''}${name}(`,
+      // What an exception names: no whitespace, no trailing comma.
+      call: `${decorator ? '@' : ''}${text(call.expression)}(${args.map(text).join(',')})`,
+    });
+  };
+  const visit = (node) => {
+    if (ts.isIdentifier(node)) {
+      const [name, expression] = referenceOf(node);
+      if (name) report(name, expression);
+    } else if (ts.isElementAccessExpression(node)) {
+      const name = refused(keyOf(node.argumentExpression));
+      if (name) report(name, node);
+    } else if (ts.isBindingElement(node) && node.propertyName && !ts.isIdentifier(node.propertyName)) {
+      // `const { 'InjectModel': x } = nm`, `const { ['InjectModel']: x } = nm`.
+      const name = refused(keyOf(node.propertyName));
+      if (name) report(name, node.propertyName);
     }
     ts.forEachChild(node, visit);
   };
