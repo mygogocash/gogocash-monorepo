@@ -83,12 +83,23 @@ export const ADMIN_SUBNAV_SCROLL_CLASS =
 
 export const ADMIN_SUBNAV_TAB_CLASS = "shrink-0 whitespace-nowrap";
 
-/** Keep the selected tab on-screen in the swipe row. */
+/**
+ * Keep the selected tab on-screen in the swipe row.
+ *
+ * Slides only the row, never the page. `scrollIntoView` also scrolls every
+ * scrollable ancestor up the chain, the window included, and the tabs call
+ * this from a ref that runs on every render — so on a long page (a brand's
+ * Upsize event, far below the tabs) each click dragged the page back up to
+ * the tab row.
+ */
 export function scrollAdminSubnavTabIntoView(el: Element | null): void {
-  if (!el || typeof el.scrollIntoView !== "function") return;
-  el.scrollIntoView({
-    inline: "center",
-    block: "nearest",
-    behavior: "instant",
-  });
+  let row = el?.parentElement ?? null;
+  while (row && !/^(auto|scroll)$/.test(window.getComputedStyle(row).overflowX))
+    row = row.parentElement;
+  if (!el || !row) return;
+  const rowBox = row.getBoundingClientRect();
+  const tabBox = el.getBoundingClientRect();
+  const tabCentre = tabBox.left + tabBox.width / 2;
+  const rowCentre = rowBox.left + rowBox.width / 2;
+  row.scrollLeft += tabCentre - rowCentre;
 }

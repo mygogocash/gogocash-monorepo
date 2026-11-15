@@ -9,11 +9,13 @@ import {
 import {
   convertToTHB,
   convertToUSD,
+  createFxWarmup,
   fetchExchangeRates,
   FX_LAST_GOOD_MAX_AGE_MS,
   FX_RETRY_AFTER_FAILURE_MS,
   rateCurrencyUSD,
   resetFxRatesCacheForTests,
+  sealFxWarmup,
   settleFxRefreshesForTests,
 } from './helper';
 
@@ -349,6 +351,194 @@ describe('FX helpers resilience', () => {
       await convertToUSD('EUR', 1);
       expect(console.warn).toHaveBeenCalledTimes(2);
       expect(clock).toHaveBeenCalled();
+    });
+  });
+
+  // #6458 Part 3: a withdrawal reads its tables before its lock (`warmInto`)
+  // and, inside the lock, only those tables (`cacheOnly`), so nothing runs
+  // outside the database while the lock is held. Founder decisions, 15 Nov
+  // 2026: a fresh table that ran out by the read inside refuses ("Refuse and
+  // retry"); an outage's last good table keeps its day ("Keep outage table").
+  describe('warmInto and cacheOnly, for the withdrawal lock (#6458)', () => {
+    const TEN_MINUTES_AND_A_BIT = 11 * 60 * 1000;
+    let now: number;
+
+    beforeEach(() => {
+      now = Date.now();
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    it('given a fresh table at the warm-up > then the read inside answers from it and never asks the site', async () => {
+      fetchMock.mockResolvedValue(okResponse({ USD: 0.03 }));
+      const warmup = createFxWarmup();
+
+      await expect(
+        fetchExchangeRates('EUR', { warmInto: warmup }),
+      ).resolves.toEqual({ USD: 0.03 });
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: warmup }),
+      ).resolves.toEqual({ USD: 0.03 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a base the warm-up did not read > then the null sentinel, and the site is never asked', async () => {
+      fetchMock.mockResolvedValue(okResponse({ USD: 0.03 }));
+      const warmup = createFxWarmup();
+      await fetchExchangeRates('EUR', { warmInto: warmup });
+
+      await expect(
+        fetchExchangeRates('GBP', { cacheOnly: warmup }),
+      ).resolves.toBeNull();
+      await expect(rateCurrencyUSD({ cacheOnly: warmup })).resolves.toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a fresh table at the warm-up that ran out by the read inside > then the null sentinel: no fetch, no older table from memory or the store, no background refresh', async () => {
+      const { saved, onCold } = memoryStore();
+      fetchMock.mockResolvedValue(okResponse({ USD: 0.03 }));
+      const warmup = createFxWarmup();
+      await fetchExchangeRates('EUR', { warmInto: warmup });
+      await Promise.resolve();
+      expect(saved.get('EUR')?.rates).toEqual({ USD: 0.03 });
+      now += TEN_MINUTES_AND_A_BIT;
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: warmup }),
+      ).resolves.toBeNull();
+      await expect(
+        fetchExchangeRates('EUR', {
+          cacheOnly: warmup,
+          staleWhileRevalidate: true,
+        }),
+      ).resolves.toBeNull();
+      await settleFxRefreshesForTests();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onCold).not.toHaveBeenCalled();
+    });
+
+    it('given an outage at the warm-up, with the last good table in memory > then the read inside answers from it until it is a day old', async () => {
+      fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.03 }));
+      await fetchExchangeRates('EUR');
+      now += TEN_MINUTES_AND_A_BIT;
+      fetchMock.mockRejectedValue(new Error('upstream down'));
+      const warmup = createFxWarmup();
+      // The warm-up: the gate read, which falls back to the last good table.
+      await expect(
+        fetchExchangeRates('EUR', { warmInto: warmup }),
+      ).resolves.toEqual({ USD: 0.03 });
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: warmup }),
+      ).resolves.toEqual({ USD: 0.03 });
+      now += FX_LAST_GOOD_MAX_AGE_MS;
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: warmup }),
+      ).resolves.toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('given an outage after a restart, with the stored table > then the read inside answers from it', async () => {
+      const { saved } = memoryStore();
+      saved.set('EUR', {
+        rates: { USD: 0.03 },
+        fetchedAt: new Date(now - 60 * 60 * 1000),
+      });
+      fetchMock.mockRejectedValue(new Error('upstream down'));
+      const warmup = createFxWarmup();
+      await expect(
+        fetchExchangeRates('EUR', { warmInto: warmup }),
+      ).resolves.toEqual({ USD: 0.03 });
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: warmup }),
+      ).resolves.toEqual({ USD: 0.03 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('given an outage with no usable table > then the null sentinel', async () => {
+      fetchMock.mockRejectedValue(new Error('upstream down'));
+      const warmup = createFxWarmup();
+      await expect(
+        fetchExchangeRates('EUR', { warmInto: warmup }),
+      ).resolves.toBeNull();
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: warmup }),
+      ).resolves.toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    // The fresh-or-outage choice is the warm-up's, never the outage flag the
+    // shared table keeps (`fxRetryAfter`), which another request can set or
+    // clear between the warm-up and the read inside (#6458 Part 3 review).
+    it('given a fresh warm-up and then a failed fetch elsewhere > then the read inside still holds it to its 10 minutes', async () => {
+      fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.03 }));
+      const warmup = createFxWarmup();
+      await fetchExchangeRates('EUR', { warmInto: warmup });
+      now += TEN_MINUTES_AND_A_BIT;
+      // Another request: the site fails, so the shared table is in an outage.
+      fetchMock.mockRejectedValue(new Error('upstream down'));
+      await expect(fetchExchangeRates('EUR')).resolves.toEqual({ USD: 0.03 });
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: warmup }),
+      ).resolves.toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('given an outage warm-up and then the site back elsewhere > then the read inside still answers the outage table', async () => {
+      fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.03 }));
+      await fetchExchangeRates('EUR');
+      now += TEN_MINUTES_AND_A_BIT;
+      fetchMock.mockRejectedValueOnce(new Error('upstream down'));
+      const warmup = createFxWarmup();
+      await expect(
+        fetchExchangeRates('EUR', { warmInto: warmup }),
+      ).resolves.toEqual({ USD: 0.03 });
+      // Another request, past the minute: the site answers again.
+      now += FX_RETRY_AFTER_FAILURE_MS + 1;
+      fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.031 }));
+      await expect(fetchExchangeRates('EUR')).resolves.toEqual({
+        USD: 0.031,
+      });
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: warmup }),
+      ).resolves.toEqual({ USD: 0.03 });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('given a sealed warm-up > then a read that records after the seal does not reach it', async () => {
+      fetchMock.mockResolvedValue(okResponse({ USD: 0.03 }));
+      const warmup = createFxWarmup();
+      const sealed = sealFxWarmup(warmup);
+      await fetchExchangeRates('EUR', { warmInto: warmup });
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: sealed }),
+      ).resolves.toBeNull();
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: warmup }),
+      ).resolves.toEqual({ USD: 0.03 });
+    });
+
+    it('given the shared table changes after the warm-up > then the read inside still answers from what the warm-up read', async () => {
+      fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.03 }));
+      const warmup = createFxWarmup();
+      await fetchExchangeRates('EUR', { warmInto: warmup });
+      // Another request empties the table, then another fetches a new one.
+      resetFxRatesCacheForTests();
+      fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.031 }));
+      await expect(fetchExchangeRates('EUR')).resolves.toEqual({
+        USD: 0.031,
+      });
+
+      await expect(
+        fetchExchangeRates('EUR', { cacheOnly: warmup }),
+      ).resolves.toEqual({ USD: 0.03 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
   });
 

@@ -1,7 +1,7 @@
 ---
 type: Index
 title: Testing
-description: The E2E harness, the advisory preview Playwright lane, the manual local stack, and the dormant CodeQL setup.
+description: The E2E harness, the advisory preview Playwright lane, the manual local stack, mutation testing on changed files, and the dormant CodeQL setup.
 tags: [audience:internal, testing]
 timestamp: 2026-10-22T00:00:00Z
 ---
@@ -134,3 +134,4 @@ because the lane compares only when preview serves that run's commit.
 - [e2e-harness](./e2e-harness.md) — the containerised cross-app suite
 - [local-stack](./local-stack.md) — running the four apps by hand
 - [codeql](./codeql.md) — dormant since the Actions retirement, kept for restore
+- [mutation](./mutation.md) — `npm run mutation:changed`: StrykerJS on the API files a branch changed, and how to read a surviving mutant

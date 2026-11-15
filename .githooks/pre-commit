@@ -13,7 +13,8 @@
 # The local hook still blocks early so a secret never reaches a push. A one-time
 # `brew install gitleaks` is a far smaller cost than a leaked production secret.
 #
-# Bypass once (only for a verified false positive):  git commit --no-verify
+# Bypass once (a person only, for a verified false positive):  git commit --no-verify
+# Agents may not: the agent guard (scripts/agent-hooks/guard-bash.mjs, #6455) refuses it.
 # Disable entirely:                                  git config --unset core.hooksPath
 set -eu
 
@@ -44,5 +45,5 @@ fi
 printf '\033[31m[pre-commit] Potential secret detected in staged changes — commit blocked.\033[0m\n' >&2
 printf '[pre-commit] If it is a REAL secret: unstage it, rotate it, and load it from a secret manager.\n' >&2
 printf '[pre-commit] If it is a verified false positive: add an allowlist entry to .gitleaks.toml,\n' >&2
-printf '[pre-commit] or bypass this one commit with: git commit --no-verify\n' >&2
+printf '[pre-commit] or a person may bypass this one commit with: git commit --no-verify (agents: fix the cause).\n' >&2
 exit 1

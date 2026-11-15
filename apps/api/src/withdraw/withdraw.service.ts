@@ -180,8 +180,10 @@ import { FeeRate } from './schemas/feeRate.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import {
+  createFxWarmup,
   fetchExchangeRates,
   rateCurrencyUSD,
+  sealFxWarmup,
   thaiBanks,
   type FxReadOptions,
 } from 'src/utils/helper';
@@ -592,6 +594,13 @@ type MyCashbackBalanceSnapshot = {
  * wait for a table under 10 minutes old, as they always did.
  */
 export const BALANCE_READ_FX: FxReadOptions = { staleWhileRevalidate: true };
+
+/**
+ * #6458 Part 3 — the FX options for a lock whose request reads no balance
+ * before it: no warmed table, so a rate read inside refuses with the
+ * retryable 503 (the retry warms).
+ */
+const unwarmedLockFx = (): FxReadOptions => ({ cacheOnly: createFxWarmup() });
 
 @Injectable()
 export class WithdrawService {
@@ -1387,6 +1396,8 @@ export class WithdrawService {
     // follows a row committed under the same lock. An exact retry of an
     // issued signature is answered by the replay, which never needed chain
     // state, so it does not wait on the chain.
+    // #6458 Part 3: the exchange rates the entitlement reads are read here
+    // too, beside the chain read, and handed in (`lockedFx`).
     const issuedBefore = await this.withdrawModel
       .findOne(
         {
@@ -1396,9 +1407,12 @@ export class WithdrawService {
         { _id: 1 },
       )
       .lean();
-    const recordedOnChain = issuedBefore
-      ? undefined
-      : await this.readRecordedConversionIds(authenticatedUserId);
+    const [recordedOnChain, lockedFx] = issuedBefore
+      ? [undefined, unwarmedLockFx()]
+      : await Promise.all([
+          this.readRecordedConversionIds(authenticatedUserId),
+          this.warmWithdrawRates(authenticatedUserId),
+        ]);
 
     const reservation = await this.runSerializedWithdraw(
       authenticatedUserId,
@@ -1474,7 +1488,11 @@ export class WithdrawService {
         // Derive the promise from the same authoritative ledger used by bank,
         // manual, and server-recorded withdrawals while holding their shared
         // per-user serialization lock.
-        const entitlement = await this.checkWithdraw(authenticatedUserId);
+        const entitlement = await this.checkWithdraw(
+          authenticatedUserId,
+          HQ_ACCESS,
+          lockedFx,
+        );
         // #6458 Part 1: read before the lock, above. A failed read answers
         // here, where it always did. No read at all means the issued command
         // seen before the lock is gone: fail closed the same way.
@@ -3330,12 +3348,19 @@ export class WithdrawService {
        * lookup could allow if the account moved market mid-transaction.
        */
       market?: string;
+      /** #6458 Part 3: inside the withdraw lock, the request's `lockedFx`. */
+      fx: FxReadOptions;
     },
   ): Promise<{ id: Types.ObjectId; amount: number }> {
-    const myCashback = await this.checkWithdrawMyCashback(userId);
+    const myCashback = await this.checkWithdrawMyCashback(
+      userId,
+      undefined,
+      HQ_ACCESS,
+      options.fx,
+    );
     let availableGgcThb = options.availableGgcThb;
     if (availableGgcThb == null) {
-      const balance = await this.checkWithdraw(userId);
+      const balance = await this.checkWithdraw(userId, HQ_ACCESS, options.fx);
       availableGgcThb = Number(balance.netAmountTHB || 0);
     }
     const built = buildAutoMyCashbackWithdrawFields(
@@ -3787,6 +3812,36 @@ export class WithdrawService {
   // ── FX conversion (P1-FX): cached, timeout-bounded, fail-closed ─────────────
 
   /**
+   * #6458 Part 3: reads, before the per-member lock opens, every rate table
+   * the balance read inside it will need, by running that same read once
+   * (`checkWithdraw`, which also reads the MyCashback balance the companion
+   * reads), and returns the FX options for the reads inside the lock: only
+   * the tables this read obtained, never a fetch (`FxReadOptions.cacheOnly`).
+   * Whether each table is fresh or the outage's last good table is decided
+   * here, once, and carried in:
+   * - fresh: used inside while it is under 10 minutes old, else the request
+   *   refuses with the retryable 503 and computes nothing (founder decision,
+   *   15 Nov 2026: "Refuse and retry");
+   * - the outage's last good table: used inside while it is under a day old,
+   *   as the outage path uses it ("Keep outage table");
+   * - no usable table: the read inside answers the same "Currency conversion
+   *   temporarily unavailable" 503 as before.
+   * The read's answer and errors are dropped here: the read inside the lock
+   * answers them where it always did, so every refusal keeps its order.
+   */
+  private async warmWithdrawRates(userId: string): Promise<FxReadOptions> {
+    const warmup = createFxWarmup();
+    try {
+      await this.checkWithdraw(userId, HQ_ACCESS, { warmInto: warmup });
+    } catch {
+      // Answered inside the lock, see above.
+    }
+    // Sealed: a read still in flight after a failed warm-up records nothing
+    // the lock reads.
+    return { cacheOnly: sealFxWarmup(warmup) };
+  }
+
+  /**
    * The `base -> target` rate, read from the shared per-base table in
    * utils/helper: one fetch of `base` prices both USD and THB, and the
    * MyCashback balance reads the same table.
@@ -3980,8 +4035,9 @@ export class WithdrawService {
     userId: string,
     amount: number | undefined,
     currency: string | undefined,
+    fx: FxReadOptions,
   ) {
-    const balance = await this.checkWithdraw(userId);
+    const balance = await this.checkWithdraw(userId, HQ_ACCESS, fx);
     const normalizedCurrency = currency?.toUpperCase();
     const available =
       normalizedCurrency === 'THB'
@@ -4158,6 +4214,29 @@ export class WithdrawService {
         return completedResponse(spentCommand, true);
       }
     }
+    // #6458 Part 3: the balance below reads only the rates read here. A
+    // signed withdrawal (an active authorization) is promoted without a
+    // balance read, so it reads none unless it asks for its MyCashback half.
+    // If the authorization is gone by the lock, the balance read refuses with
+    // the retryable 503 and the retry reads them.
+    const activeAuthorizationBefore = await this.withdrawModel
+      .findOne(
+        {
+          user_id: new Types.ObjectId(user._id),
+          authorization_slot_active: true,
+          authorization_state: {
+            $in: ['issued', 'expired_unverified', 'executed_unclaimed'],
+          },
+          status: 'pending',
+        },
+        { _id: 1 },
+      )
+      .lean();
+    const lockedFx =
+      !activeAuthorizationBefore ||
+      shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)
+        ? await this.warmWithdrawRates(id)
+        : unwarmedLockFx();
 
     // P1-TX + #41: reserve balance in a per-user serialized transaction BEFORE
     // any on-chain call. Two concurrent on-chain withdraw requests contend on
@@ -4324,6 +4403,7 @@ export class WithdrawService {
               {
                 ggcWithdrawFeeThb: Number(feeRate?.fee_withdraw_thb ?? 0),
                 market: this.denormalisedRowMarket(user),
+                fx: lockedFx,
               },
             );
             autoRecordId = companion.id;
@@ -4348,6 +4428,7 @@ export class WithdrawService {
           id,
           amountNet,
           createWithdrawDto.currency,
+          lockedFx,
         );
         const eligibleConversionIds = new Set(
           (balance.data ?? [])
@@ -4445,6 +4526,7 @@ export class WithdrawService {
             {
               ggcWithdrawFeeThb: Number(feeRate?.fee_withdraw_thb ?? 0),
               market: this.denormalisedRowMarket(user),
+              fx: lockedFx,
             },
           );
           autoRecordId = companion.id;
@@ -5069,6 +5151,8 @@ export class WithdrawService {
       canonicalAddress,
       dto.reauth_proof,
     );
+    // #6458 Part 3: the balance below reads only the rates read here.
+    const lockedFx = await this.warmWithdrawRates(userId);
 
     try {
       const command = await this.runSerializedWithdraw(
@@ -5093,7 +5177,7 @@ export class WithdrawService {
           }
           // USDT/USDC are $1-pegged. This read occurs only after acquiring the
           // shared user lock, so every withdrawal mode sees prior reservations.
-          const balance = await this.checkWithdraw(userId);
+          const balance = await this.checkWithdraw(userId, HQ_ACCESS, lockedFx);
           const availableUsd = Number(balance?.netAmount ?? 0);
           if (
             !Number.isFinite(availableUsd) ||
@@ -6133,6 +6217,8 @@ export class WithdrawService {
       };
     }
     await this.reconcileExpiredSignatureReservations(id);
+    // #6458 Part 3: the balance below reads only the rates read here.
+    const lockedFx = await this.warmWithdrawRates(id);
 
     // V-2 + P1-TX: balance gate, coupon eligibility, inventory, and writes all
     // run inside the per-user serialized transaction so concurrent redeems cannot
@@ -6233,9 +6319,9 @@ export class WithdrawService {
           );
         }
 
-        await this.assertWithinBalance(id, amountNet, currency);
+        await this.assertWithinBalance(id, amountNet, currency, lockedFx);
 
-        const balance = await this.checkWithdraw(id);
+        const balance = await this.checkWithdraw(id, HQ_ACCESS, lockedFx);
         const availableBalance =
           currency === 'THB'
             ? Number(balance.netAmountTHB || 0)
@@ -6464,6 +6550,7 @@ export class WithdrawService {
               ggcWithdrawFeeThb: Number(preview.final_fee ?? 0),
               availableGgcThb: availableBalance,
               market: this.denormalisedRowMarket(user),
+              fx: lockedFx,
             },
           );
           companionAmount = companion.amount;

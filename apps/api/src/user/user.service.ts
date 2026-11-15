@@ -93,6 +93,10 @@ import {
 } from './retired-password-uids-index.migration';
 import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import {
+  captureSchedulerFence,
+  runWithWriteFence,
+} from 'src/common/scheduler-lock/scheduler-fence';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
@@ -2274,11 +2278,21 @@ export class UserService {
    * BY ACCOUNT, not by user: `checkWithdrawMyCashback` sums the withdraws
    * carrying each `mycashback_id`, whoever they were booked under. So money this
    * user already drew is still deducted from whoever is linked next.
+   *
+   * #6358 Part 2 D: the run carries the scheduler write fence, captured once
+   * here, when it starts. Only the closure payout sweep's rejects check it
+   * (the first write of each transaction, account-closure-payout-cancel.ts),
+   * so after a takeover the sweep writes nothing more and ends. The erasure
+   * steps write outside any transaction and check nothing. With
+   * SCHEDULER_LOCK_ENABLED not exactly `1` the fence is null, and the run
+   * writes as before.
    */
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async purgeDueAccountDeletionsCron() {
     if (!isLegacyCronEnabled()) return;
-    const purged = await this.purgeDueAccountDeletions(new Date());
+    const purged = await runWithWriteFence(captureSchedulerFence(), () =>
+      this.purgeDueAccountDeletions(new Date()),
+    );
     if (purged > 0) {
       this.deletionLogger.log(
         `Anonymized ${purged} account(s) past the grace window`,

@@ -205,6 +205,17 @@ export type OutboundRow = {
 export const REACH_DISMISSED: Readonly<Record<string, string>> = {
   'quest-task-engine/quest-outbox-consumer.service.ts|drainOne|quest-task-engine/quest-fx-rate.provider.ts':
     'The quote is fetched before the transaction opens (`prefetchOutboxFx`, #6458 Part 2), and the work inside reads a memo of it. The scan matches the memo to the provider because both are typed by the provider interface.',
+  ...Object.fromEntries(
+    [
+      'getSign',
+      'create',
+      'createBankTransfer',
+      'createManualWithdrawRequest',
+    ].map((request) => [
+      `withdraw/withdraw.service.ts|${request}|utils/helper.ts`,
+      "The rates are read before the lock opens (`warmWithdrawRates`, #6458 Part 3), and every rate read inside passes `cacheOnly` with that request's warm-up: `fetchExchangeRates` answers it from the warm-up's tables and returns before any fetch, store read or shared-table read. The scan follows calls by name and cannot see that early return.",
+    ]),
+  ),
 };
 
 /**
@@ -391,7 +402,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     repeatGuard: 'read only: a repeat changes nothing',
     inTransaction: true,
     inTransactionNote:
-      'Reached through the exchange rate helper (`utils/helper.ts`) from the same transactions: the withdrawal paths and the admin wallet debit. A read: a repeat is safe.',
+      'Reached through the exchange rate helper (`utils/helper.ts`) from the same transaction: the admin wallet debit. A read: a repeat is safe.',
   },
   'golink/golink-preview.service.ts': {
     hits: { sdkImport: 2 },
@@ -598,7 +609,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     repeatGuard: 'read only: a repeat changes nothing',
     inTransaction: true,
     inTransactionNote:
-      'The withdrawal paths, and an admin wallet debit (`WalletsService.adjust`, through its `beforeWrite` hook), compute the balance inside their per-member transaction, and the balance needs an exchange rate. When the cached rates are past their time, the rate is fetched there. A read: a repeat is safe.',
+      'An admin wallet debit (`WalletsService.adjust`, through its `beforeWrite` hook) computes the balance inside its per-member transaction, and the balance needs an exchange rate. When the cached rates are past their time, the rate is fetched there. A read: a repeat is safe. The withdrawal requests read their rates before their lock (#6458 Part 3); see the dismissed paths.',
   },
   'withdraw/cronjob/partner-archive-storage.ts': {
     hits: { storage: 3, sdkImport: 1 },

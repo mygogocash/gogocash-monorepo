@@ -3,6 +3,7 @@ import type { ClientSession, Connection, Model } from 'mongoose';
 import { Types } from 'mongoose';
 
 import type { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { currentWriteFence } from 'src/common/scheduler-lock/scheduler-fence';
 import type { User } from 'src/user/schemas/user.schema';
 import {
   releaseWithdrawReservation,
@@ -59,6 +60,16 @@ import {
  * deletion (one per account, so the new request files none), and the reject
  * writes nothing (`deletion_pending`). The lock meets a new deletion request
  * and a closure filing on the same row, so neither can commit around it.
+ *
+ * #6358 Part 2 D: the daily sweep runs inside the scheduler write fence that
+ * `UserService.purgeDueAccountDeletionsCron` captures when its run starts.
+ * The first write of each reject's transaction, before the member lock, is
+ * `currentWriteFence()?.assertInSession(session)`: after another process
+ * took the scheduler lock over, it throws `WriteFenceLostError`, the
+ * transaction aborts, and nothing is written (no status, no member-lock
+ * bump, no activity row). The member's own cancel runs outside any fence and
+ * writes as before; so does the sweep while SCHEDULER_LOCK_ENABLED is not
+ * exactly `1`, and then nothing reads or writes `scheduler_locks`.
  */
 export const ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID =
   'system:account-closure-payout-cancel';
@@ -144,6 +155,9 @@ export async function rejectPendingAccountClosurePayout(
     await session.withTransaction(async () => {
       // Reset what an aborted attempt captured (gogocash-money-write, 5).
       outcome = { kind: 'absent' };
+      // #6358 Part 2 D: the first write, before the member lock. Only the
+      // daily sweep's run carries a fence; the member's own cancel has none.
+      await currentWriteFence()?.assertInSession(session);
       outcome = await rejectInSession(deps, ownerId, source, session);
     });
   } finally {

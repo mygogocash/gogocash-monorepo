@@ -55,9 +55,9 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
   },
   'admin/payout-details-expiry/payout-details-expiry.cron.ts#run': {
     what: 'Rejects bank-transfer withdrawals still waiting on payout details, which releases their reserved balance.',
-    gate: 'CRON_ENABLED; PAYOUT_DETAILS_EXPIRY_ENABLED (1 writes, dry-run only counts, else off); WITHDRAWALS_ENABLED=false pauses it',
-    tx: 'partly: each ending (reject, companions, release, activity row) is one transaction; the stamp, notice and reminder passes are single-document updates',
-    stop: 'conditional update: withdraws {_id, status awaiting_payout_details, method, payout_correction_requested_at, payout_correction_expires_at} moved to rejected; a rerun matches nothing',
+    gate: 'CRON_ENABLED; PAYOUT_DETAILS_EXPIRY_ENABLED (1 writes, dry-run only counts, else off); WITHDRAWALS_ENABLED=false pauses it; SCHEDULER_LOCK_ENABLED=1 also needs the scheduler lock held, and fences each ending on it',
+    tx: 'partly: each ending (the write fence check with SCHEDULER_LOCK_ENABLED=1, reject, companions, release, activity row) is one transaction; the stamp, notice and reminder passes are single-document updates',
+    stop: 'conditional update + lease: withdraws {_id, status awaiting_payout_details, method, payout_correction_requested_at, payout_correction_expires_at} moved to rejected; a rerun matches nothing. The lease only with SCHEDULER_LOCK_ENABLED=1: the write fence, a compare-and-set on scheduler_locks {_id, owner_token, counter, incarnation} as held when the run started, is the first write of each ending, so a run that lost the lock commits nothing and ends the sweep (no blocked count, no alert); the stamp, notice and reminder updates are not fenced',
   },
   'point/tasksService.ts#scheduledHandleCron': {
     what: 'Credits purchase points and the inviter cash bonus, then settles and claws back referral bonuses.',
@@ -122,9 +122,9 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
     },
   'user/user.service.ts#purgeDueAccountDeletionsCron': {
     what: 'Rejects unsent account-closure withdrawals of cancelled deletions (releases the reserved balance), then anonymizes due accounts.',
-    gate: 'CRON_ENABLED (the closure sweep is not gated on the closure payout switch)',
-    tx: 'partly: each closure reject is one transaction; the erasure steps are separate deletes and updates',
-    stop: 'conditional update: withdraws {_id, status as read} moved to rejected under the member lock (withdraw_lock_seq); a rejected payout leaves the set',
+    gate: 'CRON_ENABLED (the closure sweep is not gated on the closure payout switch); SCHEDULER_LOCK_ENABLED=1 adds the write fence to the closure rejects',
+    tx: 'partly: each closure reject is one transaction, whose first write is the write fence check (with SCHEDULER_LOCK_ENABLED=1); the erasure steps are separate deletes and updates',
+    stop: "conditional update + lease: withdraws {_id, status as read} moved to rejected under the member lock (withdraw_lock_seq); a rejected payout leaves the set; with SCHEDULER_LOCK_ENABLED=1 the first write of each closure reject, before the member lock, is the write fence, scheduler_locks {_id, owner_token, counter, incarnation} as held when the run started, so after a takeover the sweep writes nothing more and ends; the member's own cancel carries no fence",
   },
 };
 
@@ -201,13 +201,19 @@ const PARTNER_PULLS = [
   'withdraw/quest-provisional-score-reconciliation.service.ts#scheduledReconciliation',
 ];
 
+/** Row 2 (#6358 Part 2 B): the job that runs under the scheduler write fence. */
+const PAYOUT_DETAILS_EXPIRY =
+  'admin/payout-details-expiry/payout-details-expiry.cron.ts#run';
+
 /**
  * The jobs whose transactions open with the scheduler write fence (#6358 Part
  * 2): the run captures it once with `runWithWriteFence(captureSchedulerFence(),
  * ...)`, and each transaction's first write is the fence check.
  */
 const FENCED = [
+  PAYOUT_DETAILS_EXPIRY,
   'admin/stuck-reservations/stuck-reservation-autoclear.cron.ts#run',
+  'user/user.service.ts#purgeDueAccountDeletionsCron',
 ];
 
 /** What a decorator is called when the scan finds it but cannot read its method. */
@@ -392,6 +398,40 @@ describe('scheduled job inventory (#6358)', () => {
         /runWithWriteFence\(\s*captureSchedulerFence\(\)/.test(source),
       ]).toEqual([key, true, true, true]);
     }
+  });
+
+  it('row 2: the payout details expiry fences each ending on the scheduler lock, only with SCHEDULER_LOCK_ENABLED=1 (#6358 Part 2 B)', () => {
+    const { gate, tx, stop } = MONEY[PAYOUT_DETAILS_EXPIRY];
+    expect([
+      /SCHEDULER_LOCK_ENABLED=1\b/.test(gate),
+      /write fence check with SCHEDULER_LOCK_ENABLED=1/.test(tx),
+      stop.startsWith('conditional update + lease: '),
+      /only with SCHEDULER_LOCK_ENABLED=1: the write fence/.test(stop),
+      /scheduler_locks \{_id, owner_token, counter, incarnation\}/.test(stop),
+      /first write of each ending/.test(stop),
+      saysNothing(stop),
+    ]).toEqual([true, true, true, true, true, true, false]);
+    // The code says the same: the run captures its fence once, and the fence
+    // check opens each ending's transaction.
+    const dir = path.join(API_SRC, 'admin/payout-details-expiry');
+    const cron = readFileSync(
+      path.join(dir, 'payout-details-expiry.cron.ts'),
+      'utf8',
+    );
+    const service = readFileSync(
+      path.join(dir, 'payout-details-expiry.service.ts'),
+      'utf8',
+    );
+    expect([
+      /runWithWriteFence\(captureSchedulerFence\(\), \(\) =>\s+this\.expiry\.sweep\(/.test(
+        cron,
+      ),
+      // Nothing is awaited in the transaction before the fence check.
+      /session\.withTransaction\(async \(\): Promise<ExpiryWrite> => \{(?:(?!\bawait\b)[\s\S])*?await currentWriteFence\(\)\?\.assertInSession\(session!\);/.test(
+        service,
+      ),
+      /if \(error instanceof WriteFenceLostError\) throw error;/.test(service),
+    ]).toEqual([true, true, true]);
   });
 
   it('is the only way jobs are scheduled: no form the scan cannot read', () => {

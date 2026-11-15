@@ -1,0 +1,5 @@
+# A tab ref that calls `scrollIntoView` drags the whole page up on every click
+
+- Lesson: To keep a selected tab visible in a sideways-scrolling tab row, slide the row itself (`row.scrollLeft += tabCentre - rowCentre`), never `tab.scrollIntoView(...)`. `scrollIntoView` scrolls every scrollable ancestor, the window included, even with `block: "nearest"`, as soon as the tab is off screen. The admin tab bars call the helper from an inline callback ref (`ref={(node) => ...}`), and React re-runs an inline ref on every render, so any click lower on the page re-rendered, re-ran the ref, and pulled the page back up to the tabs. `scrollAdminSubnavTabIntoView` in `apps/admin/src/lib/adminResponsive.ts` now slides only the row; all five tab bars use it.
+- Why: The owner reported that every click in a brand's Upsize event box jumped the page to the top (#6498). Reproduced on the local admin with a scroll trap: one switch click moved the page from y=2158 to y=185, with the stack ending in `scrollAdminSubnavTabIntoView` called from `OffersManagementTabs`'s ref. After the fix the same click left the page at y=2158.
+- Source: #6498
