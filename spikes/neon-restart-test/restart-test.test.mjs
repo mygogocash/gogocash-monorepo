@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import {
   GOGOCASH_PROJECT_ID,
   projectGuard,
+  serverProjectGuard,
+  isNeonHost,
   percentile,
   summarize,
   errorLabel,
@@ -23,6 +25,8 @@ import {
   keyFor,
   amountFor,
   writeKey,
+  prepareRun,
+  writeLoop,
 } from "./writer.mjs";
 import {
   RESTART_TARGET,
@@ -38,6 +42,7 @@ import {
   contiguous,
   pausePerRestart,
   evaluate,
+  readRunFromDb,
 } from "./checker.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -176,6 +181,127 @@ test("the guard refuses the gogocash project and malformed ids, and allows the s
   assert.equal(projectGuard(undefined).ok, false);
   assert.equal(projectGuard("../projects").ok, false);
   assert.equal(projectGuard(SPIKE_PROJECT).ok, true);
+});
+
+/** A client whose server reports `projectId` as `neon.project_id`; it records every statement. */
+function guardClient(projectId) {
+  const statements = [];
+  return {
+    statements,
+    async query(sql) {
+      statements.push(sql);
+      if (/neon\.project_id/.test(sql))
+        return { rows: [{ project_id: projectId }], rowCount: 1 };
+      return { rows: [{ n: 1, count: "0", sum: "0" }], rowCount: 1 };
+    },
+  };
+}
+
+test("a Neon host is recognised from the connection string, without printing it", () => {
+  assert.equal(
+    isNeonHost(
+      "postgresql://u:p@ep-x-pooler.ap-southeast-1.aws.neon.tech/db?sslmode=require",
+    ),
+    true,
+  );
+  assert.equal(
+    isNeonHost("postgresql://u:p@ep-x.ap-southeast-1.aws.neon.tech:5432/db"),
+    true,
+  );
+  assert.equal(isNeonHost("postgresql://u:p@127.0.0.1:5432/db"), false);
+  assert.equal(isNeonHost("postgresql://u:p@neon.tech.example.com/db"), false);
+  assert.equal(isNeonHost("not a url"), false);
+  assert.equal(isNeonHost(undefined), false);
+});
+
+test("the server-side guard reads neon.project_id and refuses gogocash, another project, and a silent Neon host", async () => {
+  const gogocash = await serverProjectGuard(
+    guardClient(GOGOCASH_PROJECT_ID),
+    SPIKE_PROJECT,
+    {
+      neonHost: true,
+    },
+  );
+  assert.equal(gogocash.ok, false);
+  assert.match(gogocash.reason, /gogocash/);
+
+  const other = await serverProjectGuard(
+    guardClient("other-project-123"),
+    SPIKE_PROJECT,
+    {
+      neonHost: true,
+    },
+  );
+  assert.equal(other.ok, false);
+  assert.match(other.reason, /NEON_PROJECT_ID/);
+
+  const spike = await serverProjectGuard(
+    guardClient(SPIKE_PROJECT),
+    SPIKE_PROJECT,
+    {
+      neonHost: true,
+    },
+  );
+  assert.deepEqual([spike.ok, spike.server], [true, "neon_spike"]);
+
+  const silentNeon = await serverProjectGuard(
+    guardClient(null),
+    SPIKE_PROJECT,
+    { neonHost: true },
+  );
+  assert.equal(silentNeon.ok, false);
+  assert.match(silentNeon.reason, /refused/);
+
+  const local = await serverProjectGuard(guardClient(null), SPIKE_PROJECT, {
+    neonHost: false,
+  });
+  assert.deepEqual([local.ok, local.server], [true, "not_neon"]);
+});
+
+test("the writer's setup runs the server-side guard first and creates nothing when it refuses", async () => {
+  const refused = guardClient(GOGOCASH_PROJECT_ID);
+  const out = await prepareRun(refused, {
+    projectId: SPIKE_PROJECT,
+    runId: "r1",
+    neonHost: true,
+  });
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /gogocash/);
+  assert.equal(refused.statements.length, 1, "only the guard's read ran");
+
+  const ok = guardClient(SPIKE_PROJECT);
+  const ran = await prepareRun(ok, {
+    projectId: SPIKE_PROJECT,
+    runId: "r1",
+    neonHost: true,
+  });
+  assert.deepEqual([ran.ok, ran.server], [true, "neon_spike"]);
+  assert.match(ok.statements[0], /neon\.project_id/);
+  assert.ok(
+    ok.statements.some((s) =>
+      /CREATE TABLE IF NOT EXISTS restart_ledger/.test(s),
+    ),
+  );
+  assert.match(ok.statements.at(-1), /INSERT INTO restart_totals/);
+});
+
+test("the checker runs the server-side guard first and reads no ledger row when it refuses", async () => {
+  for (const [projectId, neonHost] of [
+    [GOGOCASH_PROJECT_ID, true],
+    [null, true],
+  ]) {
+    const client = guardClient(projectId);
+    const out = await readRunFromDb(client, {
+      projectId: SPIKE_PROJECT,
+      neonHost,
+      runId: "r1",
+    });
+    assert.equal(out.refused !== undefined, true);
+    assert.match(out.refused, /refused/);
+    assert.ok(
+      !client.statements.some((s) => /restart_ledger|restart_totals/.test(s)),
+    );
+  }
 });
 
 test("nearest-rank percentiles, no reordering of the input", () => {
@@ -349,6 +475,84 @@ test("the writer gives up on a key after the outage limit, and the key is not ac
     (error) => error.gaveUp === true && error.key === "t1:0",
   );
   assert.equal(ledger.db.rows.size, 0);
+});
+
+test("the write loop stops when it gives up on a key: it never skips to the next key", async () => {
+  const ledger = fakeLedger();
+  const clock = fakeClock();
+  const attempted = new Set();
+  let broken = false;
+  let refusedConnects = 0;
+  // The database comes back after 30 refused connects, long after the writer
+  // gives up on key 1 (about 10). A loop that went on to key 2 would then
+  // write it, and the assertions below would see it rather than hang.
+  const connect = async () => {
+    if (broken && refusedConnects < 30) {
+      refusedConnects += 1;
+      throw Object.assign(new Error("x"), { code: "ECONNREFUSED" });
+    }
+    const client = await ledger.connect();
+    const query = client.query.bind(client);
+    client.query = async (sql, params) => {
+      if (/^INSERT INTO restart_ledger/i.test(sql.trim())) {
+        attempted.add(params[1]);
+        if (params[1] === "t1:1" && !broken) {
+          broken = true;
+          throw new Error("Connection terminated unexpectedly");
+        }
+      }
+      return query(sql, params);
+    };
+    return client;
+  };
+  const records = [];
+  const out = await writeLoop({
+    state: { client: null },
+    runId: "t1",
+    connect,
+    sleep: clock.sleep,
+    now: clock.now,
+    maxOutageMs: 5_000,
+    stopRequested: () => (records.length >= 3 ? "test_stop" : null),
+    onRecord: (r) => records.push(r.key),
+  });
+  assert.ok(
+    refusedConnects < 30,
+    "the writer gave up before the database came back",
+  );
+  assert.equal(out.stopReason, "gave_up");
+  assert.equal(out.gaveUp.index, 1);
+  assert.deepEqual(records, ["t1:0"]);
+  assert.deepEqual([...attempted], ["t1:0", "t1:1"]);
+  assert.deepEqual([...ledger.db.rows.keys()], ["t1:0"]);
+});
+
+test("the write loop stops on request or at its deadline, after the key in hand", async () => {
+  const clock = fakeClock();
+  const records = [];
+  const stopped = await writeLoop({
+    state: { client: null },
+    runId: "t1",
+    connect: fakeLedger().connect,
+    sleep: clock.sleep,
+    now: clock.now,
+    maxOutageMs: 5_000,
+    stopRequested: () => (records.length >= 3 ? "sigterm" : null),
+    onRecord: (r) => records.push(r.key),
+  });
+  assert.equal(stopped.stopReason, "sigterm");
+  assert.deepEqual(records, ["t1:0", "t1:1", "t1:2"]);
+
+  const late = await writeLoop({
+    state: { client: null },
+    runId: "t2",
+    connect: fakeLedger().connect,
+    sleep: clock.sleep,
+    now: clock.now,
+    maxOutageMs: 5_000,
+    deadline: clock.now(),
+  });
+  assert.equal(late.stopReason, "max_minutes");
 });
 
 // -------------------------------- restarter --------------------------------
@@ -591,7 +795,7 @@ test("compareKeys counts missing acknowledged keys, extra rows and repeated ackn
 
 test("contiguous: the acknowledged keys are 0..n-1 of the run, in order", () => {
   assert.equal(contiguous(["r:0", "r:1", "r:2"], "r"), true);
-  assert.equal(contiguous([], "r"), true);
+  assert.equal(contiguous([], "r"), false, "an empty run proves nothing");
   assert.equal(contiguous(["r:0", "r:2"], "r"), false);
   assert.equal(contiguous(["r:1", "r:0"], "r"), false);
   assert.equal(contiguous(["x:0"], "r"), false);
@@ -607,6 +811,21 @@ test("pausePerRestart takes the longest commit gap that starts near each accepte
   assert.deepEqual(pausePerRestart(restarts, stalls), [3_000, 0]);
 });
 
+test("the pause window opens 1 s before the restart call and closes 20 s after it", () => {
+  const at = 100_000;
+  const pause = (startAt) =>
+    pausePerRestart([{ at }], [{ startAt, gapMs: 2_000 }])[0];
+  assert.equal(
+    pause(at - 500),
+    2_000,
+    "a gap starting 0.5 s before the call counts",
+  );
+  assert.equal(pause(at - 1_000), 2_000, "1 s before is inside");
+  assert.equal(pause(at - 1_001), 0, "more than 1 s before is outside");
+  assert.equal(pause(at + 19_999), 2_000);
+  assert.equal(pause(at + 20_000), 0, "20 s after is outside");
+});
+
 function goodInputs() {
   return {
     target: 50,
@@ -614,6 +833,7 @@ function goodInputs() {
     writer: { startedAt: 1_000, stoppedAt: 10_000, gaveUp: false },
     keys: { acked: 100, rows: 100, missing: 0, extra: 0, ackedTwice: 0 },
     contiguous: true,
+    outages: 50,
     duplicates: 0,
     uniqueConstraint: true,
     totals: { rowCount: 100n, amountSum: 500n, count: 100n, sum: 500n },
@@ -643,6 +863,13 @@ test("evaluate passes good numbers and fails each pass line on its own", () => {
     ["same_key_retry", (x) => (x.writer.gaveUp = true)],
     ["reconnect_p95", (x) => (x.reconnect.p95_ms = PASS_RECONNECT_P95_MS)],
     ["reconnect_p95", (x) => (x.pause.p95_ms = 10_001)],
+    [
+      "reconnect_p95",
+      (x) =>
+        (x.reconnect = { count: 0, p50_ms: null, p95_ms: null, max_ms: null }),
+    ],
+    ["exercised", (x) => (x.keys.acked = 0)],
+    ["exercised", (x) => (x.outages = 49)],
   ];
   for (const [line, mutate] of cases) {
     const x = structuredClone(goodInputs());
@@ -651,6 +878,28 @@ test("evaluate passes good numbers and fails each pass line on its own", () => {
     assert.equal(out.result, "fail", line);
     assert.equal(out.lines.find((l) => l.line === line).result, "fail", line);
   }
+});
+
+test("an empty run, or one where restarts caused no outage, does not pass", () => {
+  const empty = {
+    ...goodInputs(),
+    keys: { acked: 0, rows: 0, missing: 0, extra: 0, ackedTwice: 0 },
+    contiguous: contiguous([], "r"),
+    outages: 0,
+    totals: { rowCount: 0n, amountSum: 0n, count: 0n, sum: 0n },
+    reconnect: { count: 0, p50_ms: null, p95_ms: null, max_ms: null },
+    pause: { count: 50, p50_ms: 0, p95_ms: 0, max_ms: 0 },
+  };
+  const out = evaluate(empty);
+  assert.equal(out.result, "fail");
+  assert.equal(out.lines.find((l) => l.line === "exercised").result, "fail");
+
+  const noOutage = { ...goodInputs(), outages: 0, reconnect: empty.reconnect };
+  assert.equal(evaluate(noOutage).result, "fail");
+  assert.equal(
+    evaluate(noOutage).lines.find((l) => l.line === "exercised").result,
+    "fail",
+  );
 });
 
 test("reconnect p95 must be under 10 s: 9,999 ms passes, 10,000 ms fails", () => {

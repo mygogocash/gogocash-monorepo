@@ -29,6 +29,7 @@ import {
   OUT_DIR,
   clientConfig,
   errorLabel,
+  isNeonHost,
   outFile,
   preflight,
   print,
@@ -174,6 +175,70 @@ export async function writeKey(
   }
 }
 
+/**
+ * The run's setup on its first connection: the server-side project guard
+ * first, then the tables and the run's totals row. On a refusal nothing is
+ * created. Returns the guard's answer ({ ok, reason, server }).
+ */
+export async function prepareRun(client, { projectId, runId, neonHost }) {
+  const guard = await serverProjectGuard(client, projectId, { neonHost });
+  if (!guard.ok) return guard;
+  for (const sql of DDL) await client.query(sql);
+  await client.query(OPEN_RUN, [runId]);
+  return guard;
+}
+
+/**
+ * Writes keys 0, 1, 2, ... until `stopRequested()` names a reason, the
+ * deadline passes, or a key fails for good. A key is never skipped: when the
+ * writer gives up on one, the loop stops there. `onRecord` gets each
+ * acknowledged key's record, in order.
+ */
+export async function writeLoop({
+  state,
+  runId,
+  connect,
+  sleep,
+  now,
+  maxOutageMs,
+  deadline = Number.POSITIVE_INFINITY,
+  stopRequested = () => null,
+  onRecord = () => {},
+}) {
+  for (let index = 0; ; index += 1) {
+    const requested = stopRequested();
+    if (requested) return { stopReason: requested, gaveUp: null, fatal: null };
+    if (now() >= deadline) {
+      return { stopReason: "max_minutes", gaveUp: null, fatal: null };
+    }
+    let record;
+    try {
+      record = await writeKey(state, {
+        runId,
+        index,
+        connect,
+        sleep,
+        now,
+        maxOutageMs,
+      });
+    } catch (error) {
+      if (error && error.gaveUp) {
+        return {
+          stopReason: "gave_up",
+          gaveUp: {
+            index: error.index,
+            failedAttempts: error.failedAttempts,
+            errorLabels: error.errorLabels,
+          },
+          fatal: null,
+        };
+      }
+      return { stopReason: "fatal", gaveUp: null, fatal: errorLabel(error) };
+    }
+    onRecord(record);
+  }
+}
+
 const now = () => performance.timeOrigin + performance.now();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const round = (v) => Math.round(v * 1000) / 1000;
@@ -217,16 +282,19 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 
   const runId = runIdFor(label);
   const state = { client: null };
+  let guard;
   try {
     state.client = await connect();
-    const guard = await serverProjectGuard(state.client, env.NEON_PROJECT_ID);
+    guard = await prepareRun(state.client, {
+      projectId: env.NEON_PROJECT_ID,
+      runId,
+      neonHost: isNeonHost(env.NEON_DATABASE_URL),
+    });
     if (!guard.ok) {
       console.error(guard.reason);
       discard(state);
       return 2;
     }
-    for (const sql of DDL) await state.client.query(sql);
-    await state.client.query(OPEN_RUN, [runId]);
   } catch (error) {
     print({ label: "setup", error: errorLabel(error) });
     discard(state);
@@ -249,6 +317,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
     label: "start",
     run_id: runId,
     started_at: new Date(startedAt).toISOString(),
+    server: guard.server,
   });
 
   const outcomes = {};
@@ -261,39 +330,10 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   const stalls = [];
   let keysAcked = 0;
   let failedAttempts = 0;
-  let gaveUp = null;
-  let fatal = null;
   let lastCommitAt = startedAt;
   let lastProgressAt = startedAt;
 
-  for (let index = 0; ; index += 1) {
-    if (stopReason) break;
-    if (now() >= deadline) {
-      stopReason = "max_minutes";
-      break;
-    }
-    let record;
-    try {
-      record = await writeKey(state, {
-        runId,
-        index,
-        connect,
-        sleep,
-        now,
-        maxOutageMs,
-      });
-    } catch (error) {
-      if (error && error.gaveUp) {
-        stopReason = "gave_up";
-        gaveUp = { index: error.index, failed_attempts: error.failedAttempts };
-        failedAttempts += error.failedAttempts;
-        for (const l of error.errorLabels) bump(errorsByLabel, l);
-      } else {
-        stopReason = "fatal";
-        fatal = errorLabel(error);
-      }
-      break;
-    }
+  const onRecord = (record) => {
     acked.write(`${record.key}\n`);
     keysAcked += 1;
     const retried = record.failedAttempts > 0;
@@ -335,6 +375,30 @@ async function main(argv = process.argv.slice(2), env = process.env) {
         outages: outages.length,
       });
     }
+  };
+
+  const loop = await writeLoop({
+    state,
+    runId,
+    connect,
+    sleep,
+    now,
+    maxOutageMs,
+    deadline,
+    stopRequested: () => stopReason,
+    onRecord,
+  });
+  stopReason = loop.stopReason;
+  const gaveUp = loop.gaveUp
+    ? {
+        index: loop.gaveUp.index,
+        failed_attempts: loop.gaveUp.failedAttempts,
+      }
+    : null;
+  const fatal = loop.fatal;
+  if (loop.gaveUp) {
+    failedAttempts += loop.gaveUp.failedAttempts;
+    for (const l of loop.gaveUp.errorLabels) bump(errorsByLabel, l);
   }
 
   await new Promise((resolve) => acked.end(resolve));

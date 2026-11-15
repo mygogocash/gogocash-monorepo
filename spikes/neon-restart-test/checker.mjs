@@ -8,13 +8,17 @@
  * Prints, as labels and numbers only, one line per pass line:
  *
  *   restarts        the API accepted 50 restarts, all inside the write loop;
+ *   exercised       the writer acknowledged at least one key, and saw at least
+ *                   one outage per accepted restart (an empty run, or one the
+ *                   restarts did not reach, passes nothing);
  *   duplicates      no key twice in the table (and its UNIQUE constraint is there),
  *                   no key acknowledged twice;
  *   missing         every acknowledged key is in the table;
  *   total           the running total equals the row count and the sum of amounts;
  *   same_key_retry  the acknowledged keys are 0..n-1 of the run, in order, and the
  *                   writer never gave up: no failed key was skipped;
- *   reconnect_p95   reconnect p95 under 10 s (proposed), the maximum reported.
+ *   reconnect_p95   reconnect p95 under 10 s (proposed), the maximum reported;
+ *                   a measure with no samples fails.
  *
  * Exits 0 when every line passes, 1 otherwise.
  */
@@ -24,6 +28,7 @@ import { pathToFileURL } from "node:url";
 import {
   clientConfig,
   errorLabel,
+  isNeonHost,
   outFile,
   preflight,
   print,
@@ -55,9 +60,12 @@ export function compareKeys({ acked, dbKeys }) {
   };
 }
 
-/** The acknowledged keys are exactly `<runId>:0` .. `<runId>:<n-1>`, in that order. */
+/**
+ * The acknowledged keys are exactly `<runId>:0` .. `<runId>:<n-1>`, in that
+ * order, with n at least 1: an empty run proves nothing.
+ */
 export function contiguous(acked, runId) {
-  return acked.every((key, i) => key === `${runId}:${i}`);
+  return acked.length > 0 && acked.every((key, i) => key === `${runId}:${i}`);
 }
 
 /**
@@ -81,7 +89,8 @@ export function pausePerRestart(restarts, stalls, window = PAUSE_WINDOW) {
   });
 }
 
-const under = (summary, limit) => summary.count === 0 || summary.p95_ms < limit;
+/** A measure passes only when it has samples and its p95 is under the limit. */
+const under = (summary, limit) => summary.count > 0 && summary.p95_ms < limit;
 
 export function evaluate(x) {
   const insideLoop =
@@ -95,6 +104,14 @@ export function evaluate(x) {
       accepted: x.restarter.accepted,
       target: x.target,
       inside_write_loop: insideLoop,
+    },
+    {
+      // An empty run, or one where the restarts dropped no connection, tests nothing.
+      line: "exercised",
+      result: x.keys.acked > 0 && x.outages >= x.restarter.accepted,
+      keys_written: x.keys.acked,
+      outages: x.outages,
+      accepted_restarts: x.restarter.accepted,
     },
     {
       line: "duplicates",
@@ -159,6 +176,46 @@ function readRun(label) {
   return { writer, restarter, acked };
 }
 
+/**
+ * The run's rows, read only after the server-side project guard passes. On a
+ * refusal it returns { refused } and has read nothing from the ledger.
+ */
+export async function readRunFromDb(client, { projectId, neonHost, runId }) {
+  const guard = await serverProjectGuard(client, projectId, { neonHost });
+  if (!guard.ok) return { refused: guard.reason };
+  const unique = await client.query(
+    "SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid = 'restart_ledger'::regclass AND conname = 'restart_ledger_key_unique' AND contype = 'u'",
+  );
+  const duplicates = await client.query(
+    "SELECT count(*)::int AS n FROM (SELECT key FROM restart_ledger WHERE run_id = $1 GROUP BY key HAVING count(*) > 1) d",
+    [runId],
+  );
+  const keys = await client.query(
+    "SELECT key FROM restart_ledger WHERE run_id = $1",
+    [runId],
+  );
+  const totals = await client.query(
+    "SELECT row_count::text AS row_count, amount_sum::text AS amount_sum FROM restart_totals WHERE run_id = $1",
+    [runId],
+  );
+  const sums = await client.query(
+    "SELECT count(*)::text AS count, coalesce(sum(amount), 0)::text AS sum FROM restart_ledger WHERE run_id = $1",
+    [runId],
+  );
+  return {
+    server: guard.server,
+    uniqueConstraint: unique.rows[0].n === 1,
+    duplicates: duplicates.rows[0].n,
+    dbKeys: keys.rows.map((r) => r.key),
+    totals: {
+      rowCount: BigInt(totals.rows[0]?.row_count ?? -1),
+      amountSum: BigInt(totals.rows[0]?.amount_sum ?? -1),
+      count: BigInt(sums.rows[0].count),
+      sum: BigInt(sums.rows[0].sum),
+    },
+  };
+}
+
 async function main(argv = process.argv.slice(2), env = process.env) {
   const refused = preflight(
     ["NEON_DATABASE_URL", "NEON_PROJECT_ID"],
@@ -175,48 +232,21 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   let run;
   try {
     await client.connect();
-    const guard = await serverProjectGuard(client, env.NEON_PROJECT_ID);
-    if (!guard.ok) {
-      console.error(guard.reason);
-      return 2;
-    }
     try {
       run = readRun(label);
     } catch {
       print({ label: "checker", error: "run_files_missing", run: label });
       return 1;
     }
-    const runId = run.writer.run_id;
-    const unique = await client.query(
-      "SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid = 'restart_ledger'::regclass AND conname = 'restart_ledger_key_unique' AND contype = 'u'",
-    );
-    const duplicates = await client.query(
-      "SELECT count(*)::int AS n FROM (SELECT key FROM restart_ledger WHERE run_id = $1 GROUP BY key HAVING count(*) > 1) d",
-      [runId],
-    );
-    const keys = await client.query(
-      "SELECT key FROM restart_ledger WHERE run_id = $1",
-      [runId],
-    );
-    const totals = await client.query(
-      "SELECT row_count::text AS row_count, amount_sum::text AS amount_sum FROM restart_totals WHERE run_id = $1",
-      [runId],
-    );
-    const sums = await client.query(
-      "SELECT count(*)::text AS count, coalesce(sum(amount), 0)::text AS sum FROM restart_ledger WHERE run_id = $1",
-      [runId],
-    );
-    db = {
-      uniqueConstraint: unique.rows[0].n === 1,
-      duplicates: duplicates.rows[0].n,
-      dbKeys: keys.rows.map((r) => r.key),
-      totals: {
-        rowCount: BigInt(totals.rows[0]?.row_count ?? -1),
-        amountSum: BigInt(totals.rows[0]?.amount_sum ?? -1),
-        count: BigInt(sums.rows[0].count),
-        sum: BigInt(sums.rows[0].sum),
-      },
-    };
+    db = await readRunFromDb(client, {
+      projectId: env.NEON_PROJECT_ID,
+      neonHost: isNeonHost(env.NEON_DATABASE_URL),
+      runId: run.writer.run_id,
+    });
+    if (db.refused) {
+      console.error(db.refused);
+      return 2;
+    }
   } catch (error) {
     print({ label: "checker", error: errorLabel(error) });
     return 1;
@@ -246,6 +276,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
     },
     keys: compareKeys({ acked, dbKeys: db.dbKeys }),
     contiguous: contiguous(acked, writer.run_id),
+    outages: writer.outages.length,
     duplicates: db.duplicates,
     uniqueConstraint: db.uniqueConstraint,
     totals: db.totals,
@@ -257,6 +288,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   print({
     run: label,
     label: "context",
+    server: db.server,
     keys_acknowledged: writer.keys_acked,
     transactions_per_second: writer.transactions_per_second,
     failed_attempts: writer.failed_attempts,

@@ -25,14 +25,15 @@ The money-write rule (`.claude/skills/gogocash-money-write/SKILL.md`, section 5)
 
 The checker prints each as `pass` or `fail`:
 
-| Line             | Passes when                                                                                                                                          |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `restarts`       | The API accepted 50 restarts, the first after the writer started and the last before it stopped.                                                     |
-| `duplicates`     | No key is in the table twice, the `UNIQUE (key)` constraint is there, and no key was acknowledged twice.                                             |
-| `missing`        | Every acknowledged key is in the table.                                                                                                              |
-| `total`          | The running total's row count equals the number of rows, and its sum equals the sum of the amounts (a retry that raised the total twice fails this). |
-| `same_key_retry` | The acknowledged keys are `<run>:0` to `<run>:<n-1>`, in that order, and the writer never gave up on a key: no failed key was skipped.               |
-| `reconnect_p95`  | Reconnect p95 is under 10 seconds (proposed), and so is the p95 of the write pause per restart. The maxima are printed.                              |
+| Line             | Passes when                                                                                                                                              |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `restarts`       | The API accepted 50 restarts, the first after the writer started and the last before it stopped.                                                         |
+| `exercised`      | The writer acknowledged at least one key and saw at least one outage per accepted restart, so an empty run or one the restarts did not reach fails.      |
+| `duplicates`     | No key is in the table twice, the `UNIQUE (key)` constraint is there, and no key was acknowledged twice.                                                 |
+| `missing`        | Every acknowledged key is in the table.                                                                                                                  |
+| `total`          | The running total's row count equals the number of rows, and its sum equals the sum of the amounts (a retry that raised the total twice fails this).     |
+| `same_key_retry` | The acknowledged keys are `<run>:0` to `<run>:<n-1>`, in that order, and the writer never gave up on a key: no failed key was skipped.                   |
+| `reconnect_p95`  | Reconnect p95 is under 10 seconds (proposed), and so is the p95 of the write pause per restart. The maxima are printed. A measure with no samples fails. |
 
 Two measures of the interruption:
 
@@ -50,7 +51,7 @@ Two measures of the interruption:
 ## Secrets and the guard
 
 - The scripts read `NEON_API_KEY` (restarter), `NEON_DATABASE_URL` (writer, checker), `NEON_PROJECT_ID` and `NEON_ENDPOINT_ID`. Every output line is a label and numbers. An error is printed as a SQLSTATE, a system code or a fixed label, never its message (a driver message can quote a host or a user). No response body is printed.
-- Every script refuses the `gogocash` project (`quiet-wind-76450848`) and any malformed project id before it connects or calls the API. The writer and the checker also read `neon.project_id` from the server, which Neon sets on its computes, and refuse a database that belongs to `gogocash` or to a project other than `NEON_PROJECT_ID`. The restarter checks that the endpoint it is given belongs to that project before the first restart.
+- Every script refuses the `gogocash` project (`quiet-wind-76450848`) and any malformed project id before it connects or calls the API. The writer and the checker also read `neon.project_id` from the server, which Neon sets on its computes, and refuse a database that belongs to `gogocash` or to a project other than `NEON_PROJECT_ID`, and a Neon host (`*.neon.tech`) that does not report it at all. Only a host that is not Neon's (a local Postgres) may leave it unset. The writer prints which case it met (`server`: `neon_spike` or `not_neon`) on its start line. The restarter checks that the endpoint it is given belongs to that project before the first restart.
 - The tests plant a password, a user, a database name, a host and a key, and fail if any of them is printed.
 
 ## Run it

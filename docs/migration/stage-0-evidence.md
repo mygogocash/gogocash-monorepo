@@ -626,7 +626,7 @@ Repeat: `cd spikes/neon-restart-test && npm ci --ignore-scripts && ./run.sh pool
 | Reconnect p95 under 10 s (proposed)                     | pass: p50 916 ms, p95 1,433 ms, max 1,453 ms   | pass: p50 927 ms, p95 1,410 ms, max 1,481 ms   |
 | Write pause per restart, p95 under 10 s                 | pass: p50 1,004 ms, p95 1,996 ms, max 3,375 ms | pass: p50 1,029 ms, p95 1,632 ms, max 2,221 ms |
 
-Reconnect is from the first error to the next successful commit. The write pause is the longest gap between two commits that starts near each restart, so it also counts the time before the error.
+Reconnect is from the first error to the next successful commit. The write pause is the longest gap between two commits that starts near each restart, so it also counts the time before the error. A checker line added after review, `exercised` (keys written, and one outage per accepted restart), holds for both runs when read from their run files: 50 outages for 50 restarts each.
 
 What a restart did:
 
@@ -635,7 +635,7 @@ What a restart did:
 - **The error differs by endpoint.** Direct: `57P01` (terminating connection due to administrator command), 46 of 50. Pooled: the connection closed with no SQLSTATE, 49 of 50. A retry rule must treat both as retryable.
 - **No refusals.** Waiting for the compute to be active with no operation running meant all 100 calls were accepted at the first try (no 423).
 
-One fault came from the test machine: during the pooled run the Mac went into idle sleep for 32 seconds (01:01:35 UTC, in its power log), and the writer's commits stopped for 43.9 seconds. Neon lists no operation in that window. The numbers above include restart 6, which fell in that window; without it the pooled p95 and maximum are unchanged. `run.sh` now keeps a Mac awake for the run.
+One fault came from the test machine: during the pooled run the Mac went into idle sleep for 32 seconds (01:01:35 UTC, in its power log), and the writer's commits stopped for 43.9 seconds. Neon lists no operation in that window. The numbers above include restart 6, which fell in that window; without it the pooled reconnect and write pause p95 and maximum are unchanged, and the pooled write pause p50 is 1,010 ms. Restart 6's write pause is recorded as 0, because the 43.9 s gap began 34.4 s before its call, outside the pause window (1 s before to 20 s after the call). Counting that gap as its pause gives a pooled write pause p95 of 2,350 ms and a maximum of 43,934 ms, still under 10 s on p95. `run.sh` now keeps a Mac awake for the run.
 
 **Verdict: pass on both endpoints.** Across 100 forced restarts no acknowledged write was lost or applied twice, and writes resumed in under 1.5 seconds (p95) of the first error.
 

@@ -32,18 +32,45 @@ export function projectGuard(projectId) {
 }
 
 /**
+ * True when the connection string's host is a Neon host (`*.neon.tech`).
+ * Returns a boolean only; nothing of the string is kept or printed.
+ */
+export function isNeonHost(connectionString) {
+  if (typeof connectionString !== "string") return false;
+  try {
+    const host = new URL(connectionString).hostname.toLowerCase();
+    return host.endsWith(".neon.tech");
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The same guard on the server side: Neon sets `neon.project_id` on its
  * computes, so a connection string that points into the `gogocash` project is
  * refused even when NEON_PROJECT_ID was set to the spike's id. A server that
- * does not set it (a local Postgres) passes.
+ * does not set it passes only when the host is not a Neon host (a local
+ * Postgres); a Neon host that does not say which project it is in is refused.
  */
-export async function serverProjectGuard(client, expectedProjectId) {
+export async function serverProjectGuard(
+  client,
+  expectedProjectId,
+  { neonHost = false } = {},
+) {
   const { rows } = await client.query(
     "SELECT current_setting('neon.project_id', true) AS project_id",
   );
   const actual = rows[0]?.project_id ?? null;
-  if (actual === null || actual === "")
+  if (actual === null || actual === "") {
+    if (neonHost) {
+      return {
+        ok: false,
+        reason: "refused: a Neon host that does not report neon.project_id",
+        server: "neon_unknown",
+      };
+    }
     return { ok: true, reason: null, server: "not_neon" };
+  }
   if (actual === GOGOCASH_PROJECT_ID) {
     return {
       ok: false,

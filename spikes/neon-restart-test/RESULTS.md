@@ -27,6 +27,8 @@ A transaction is four round trips (`BEGIN`, `INSERT`, `UPDATE`, `COMMIT`); the m
 
 Both checkers printed `"verdict","result":"pass"` and exited 0.
 
+After a review the checker gained one more line, `exercised` (at least one key acknowledged, and at least one outage per accepted restart), and a measure with no samples now fails instead of passing. The runs were not repeated for it; read from their run files, both meet it: pooled 15,352 keys and 50 outages for 50 restarts, direct 13,805 keys and 50 outages for 50 restarts.
+
 ## What a restart did
 
 | Measure                                                 | pooled                                         | direct                                                 |
@@ -55,7 +57,7 @@ The six operations of every restart, in Neon's operation list: `start_compute` (
 
 At 01:01:37 UTC the writer's commits stopped for 43.9 seconds. The Mac itself went to sleep: its power log shows "Entering Sleep state due to 'Idle Sleep'" at 08:01:35 Bangkok time (01:01:35 UTC), for 32 seconds, and a wake at 08:02:07. In the same window the restarter's timer fired 21.8 seconds late, and Neon lists no operation between the restarts at 01:00:50 and 01:02:12. So the gap was the test machine, not Neon. The writer came back to a stale connection, its `UPDATE` hit the 15-second query timeout at 01:02:21, and it reconnected in 410 ms and committed the same key once.
 
-Restart 6 (01:02:12) fell in that window, so its numbers (9.2 s from the call to the first error, the 410 ms reconnect) are not a clean measure. Without it the pooled reconnect is p50 916 ms, p95 1,433 ms, max 1,453 ms and the write pause p50 1,010 ms, p95 1,996 ms, max 3,375 ms: the same p95 and maximum. The integrity lines are not affected; the stale connection was one more fault the writer handled. The direct run was made with `caffeinate -is` holding the Mac awake from about 01:35 UTC, and the power log shows no sleep during it. `run.sh` now holds a Mac awake for the whole run.
+Restart 6 (01:02:12) fell in that window, so its numbers (9.2 s from the call to the first error, the 410 ms reconnect) are not a clean measure. Its write pause is recorded as 0: the 43.9 s gap began 34.4 s before its call, outside the pause window (1 s before to 20 s after the call). Counting that gap as restart 6's pause gives a pooled write pause of p50 1,010 ms, p95 2,350 ms and max 43,934 ms, still under 10 s on p95. Without restart 6 the pooled reconnect is p50 916 ms, p95 1,433 ms, max 1,453 ms and the write pause p50 1,010 ms, p95 1,996 ms, max 3,375 ms: the same p95 and maximum as recorded. The integrity lines are not affected; the stale connection was one more fault the writer handled. The direct run was made with `caffeinate -is` holding the Mac awake from about 01:35 UTC, and the power log shows no sleep during it. `run.sh` now holds a Mac awake for the whole run.
 
 ## What this does not show
 
