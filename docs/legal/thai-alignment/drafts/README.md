@@ -18,11 +18,13 @@ baseline in place.
   a redline against 3.3 for the database move (#6351). It lists its open
   placeholders and what each waits for. It also records two places that hold
   the production database today and that 3.3 does not name (the nightly R2
-  backup and the Depot restore drill, #6460).
-- **Source of truth for processors and transfers:** the published notice. The
-  processor list in the code
-  (`apps/api/src/legal-documents/data-processor-registry.ts`) follows it; when
-  the two differ, the notice is corrected first and the list after.
+  backup and the Depot restore drill, #6460) and lists other places that may
+  hold member data.
+- **Source of truth for processors and transfers:** the published notice is
+  what members are told. The processor list in the code
+  (`apps/api/src/legal-documents/data-processor-registry.ts`) is expected to
+  match it. When the two differ, record the difference as a finding and settle
+  which one is wrong before changing either.
 - **Superseded for this purpose, kept as history and not edited:**
   `privacy-notice.filled.md` (version 3.0), `privacy-notice.bilingual.md`
   (version 3.0 with placeholders) and
