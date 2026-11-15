@@ -360,10 +360,215 @@ test("an exact file gets its own headers, and the asset's own value is replaced,
   assert.equal(res.headers.get("x-content-type-options"), "nosniff");
 });
 
-test("hashed assets get the immutable headers", async () => {
-  const { res } = await run(new Request(`${H}/_expo/static/css/a.css`));
+// What the real assets binding does with a missing file under
+// `not_found_handling: "single-page-application"` was not run: the stubs below
+// cover both shapes it may take (the shell with 200, a plain 404).
+function assetsReturning(make: () => Response) {
+  const s = setup();
+  s.env.ASSETS = {
+    async fetch(r) {
+      s.calls.assets.push(r);
+      return make();
+    },
+  };
+  return s;
+}
+const shell = () =>
+  new Response("<!doctype html><html>shell</html>", {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+const names = (res: Response) =>
+  [...res.headers.keys()].filter((n) => n !== "content-type").sort();
+
+// For each `=404` location: a real file (path, its type, the headers it gets),
+// and the headers nginx adds to that location's 404 (the `always` ones only).
+const STATIC_CASES: Array<{
+  path: string;
+  type: string;
+  okHeaders: string[];
+  notFoundHeaders: string[];
+}> = [
+  {
+    path: "/assets/gone.png",
+    type: "image/png",
+    okHeaders: [
+      "cache-control",
+      "expires",
+      "strict-transport-security",
+      "x-content-type-options",
+    ],
+    notFoundHeaders: ["strict-transport-security", "x-content-type-options"],
+  },
+  {
+    path: "/_expo/static/css/a.css",
+    type: "text/css",
+    okHeaders: [
+      "cache-control",
+      "expires",
+      "strict-transport-security",
+      "x-content-type-options",
+    ],
+    notFoundHeaders: ["strict-transport-security", "x-content-type-options"],
+  },
+  {
+    path: "/assets/gone.js",
+    type: "application/javascript",
+    okHeaders: [
+      "cache-control",
+      "expires",
+      "strict-transport-security",
+      "x-content-type-options",
+    ],
+    notFoundHeaders: ["strict-transport-security", "x-content-type-options"],
+  },
+  {
+    path: "/ads.txt",
+    type: "text/plain",
+    okHeaders: ["cache-control", "x-content-type-options"],
+    notFoundHeaders: ["x-content-type-options"],
+  },
+  {
+    path: "/.well-known/assetlinks.json",
+    type: "application/json",
+    okHeaders: ["cache-control", "x-content-type-options"],
+    notFoundHeaders: ["x-content-type-options"],
+  },
+  {
+    path: "/.well-known/other",
+    type: "application/json",
+    okHeaders: ["cache-control", "x-content-type-options"],
+    notFoundHeaders: ["x-content-type-options"],
+  },
+];
+
+test("a real static file gets its location's headers", async () => {
+  for (const c of STATIC_CASES) {
+    const s = assetsReturning(
+      () => new Response("x", { headers: { "content-type": c.type } }),
+    );
+    const res = await handle(new Request(`${H}${c.path}`), s.env, s.fetchStub);
+    assert.equal(res.status, 200, c.path);
+    assert.deepEqual(names(res), c.okHeaders, c.path);
+  }
+  const s = assetsReturning(
+    () =>
+      new Response("x", {
+        headers: { "content-type": "application/javascript" },
+      }),
+  );
+  const res = await handle(
+    new Request(`${H}/assets/gone.js`),
+    s.env,
+    s.fetchStub,
+  );
   assert.match(res.headers.get("cache-control")!, /immutable/);
-  assert.ok(res.headers.get("expires"));
+  assert.match(res.headers.get("cache-control")!, /max-age=31536000/);
+});
+
+test("a missing static file answers 404 with only the `always` headers, whether the binding sends the shell or a 404", async () => {
+  const shapes: Array<[string, () => Response]> = [
+    ["the shell with 200", shell],
+    ["a 404", () => new Response("nf", { status: 404 })],
+    [
+      "an HTML 404",
+      () =>
+        new Response("<html>nf</html>", {
+          status: 404,
+          headers: { "content-type": "text/html" },
+        }),
+    ],
+  ];
+  for (const c of STATIC_CASES) {
+    for (const [label, make] of shapes) {
+      const s = assetsReturning(make);
+      const res = await handle(
+        new Request(`${H}${c.path}`),
+        s.env,
+        s.fetchStub,
+      );
+      const why = `${c.path} (${label})`;
+      assert.equal(res.status, 404, why);
+      assert.deepEqual(names(res), c.notFoundHeaders, why);
+      assert.equal(res.headers.get("cache-control"), null, why);
+      assert.equal(res.headers.get("expires"), null, why);
+      assert.doesNotMatch(res.headers.get("content-type")!, /html/, why);
+      assert.doesNotMatch(await res.text(), /shell|<html/, why);
+    }
+  }
+});
+
+test("the page rule still returns the shell, with the page headers", async () => {
+  for (const p of ["/home", "/quest/1", "/no/such/page"]) {
+    const s = assetsReturning(shell);
+    const res = await handle(new Request(`${H}${p}`), s.env, s.fetchStub);
+    assert.equal(res.status, 200, p);
+    assert.match(await res.text(), /shell/, p);
+    assert.equal(res.headers.get("content-security-policy"), PAGE_CSP, p);
+    assert.equal(res.headers.get("cache-control"), "no-cache", p);
+  }
+});
+
+test("the assets binding is asked for the normalised path and the raw query, with the same method and headers", async () => {
+  const cases: Array<[string, string]> = [
+    ["//assets/x.js?a=1&b=%2F", "/assets/x.js?a=1&b=%2F"],
+    ["/assets%2Fx.js", "/assets/x.js"],
+    ["/assets/./y/../x.js", "/assets/x.js"],
+    ["/assets/x.js?", "/assets/x.js"],
+    ["/assets/caf%C3%A9.js", "/assets/caf%C3%A9.js"],
+  ];
+  for (const [from, to] of cases) {
+    const s = assetsReturning(
+      () =>
+        new Response("x", {
+          headers: { "content-type": "application/javascript" },
+        }),
+    );
+    await handle(
+      new Request(`${H}${from}`, {
+        method: "HEAD",
+        headers: { "accept-encoding": "br", "x-probe": "1" },
+      }),
+      s.env,
+      s.fetchStub,
+    );
+    assert.equal(s.calls.assets.length, 1, from);
+    const r = s.calls.assets[0]!;
+    assert.equal(r.url, `${H}${to}`, from);
+    assert.equal(r.method, "HEAD", from);
+    assert.equal(r.headers.get("x-probe"), "1", from);
+    assert.equal(r.headers.get("accept-encoding"), "br", from);
+  }
+});
+
+test("an unexpected throw is a plain 500 with the matched rule's `always` headers and no detail", async () => {
+  const erroring = () =>
+    new ReadableStream<Uint8Array>({
+      pull(c) {
+        c.error(new Error("boom host=auth.example.test secret=abc"));
+      },
+    });
+  for (const [path, header] of [
+    ["/__/auth/x", "cache-control"],
+    ["/ingest/e/", null],
+    ["/q/a", null],
+  ] as const) {
+    const s = setup();
+    const res = await handle(
+      new Request(`${H}${path}`, {
+        method: "POST",
+        body: erroring(),
+        duplex: "half",
+      } as RequestInit),
+      s.env,
+      s.fetchStub,
+    );
+    assert.equal(res.status, 500, path);
+    const body = await res.text();
+    assert.doesNotMatch(body, /boom|secret|example\.test|posthog|at /, path);
+    if (header) assert.equal(res.headers.get(header), "no-store", path);
+    assert.equal(s.calls.upstream.length, 0, path);
+  }
 });
 
 test("the 404 of a status location carries only what its block adds (nothing for .map)", async () => {

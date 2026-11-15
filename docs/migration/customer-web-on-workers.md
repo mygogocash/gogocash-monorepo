@@ -294,8 +294,10 @@ fails when a proxied location differs from it.
 | `^~ /i/`             | `vars` `SHARE_API_HOST`       | `/i/` becomes `/share/i/`            | `Cookie`, `CF-Connecting-IP` | 1 MiB (default)  |
 | `^~ /share/og/`      | `vars` `SHARE_API_HOST`       | `/share/og/` stays `/share/og/`      | `Cookie`, `CF-Connecting-IP` | 1 MiB (default)  |
 
-Every route sets `X-Forwarded-For` to the incoming value plus the client
-address, and sends the upstream host as `Host`. Response headers are exactly
+Every route sends the upstream host as `Host`. Every route sets
+`X-Forwarded-For` to the incoming value plus the client address, but only when
+`CF-Connecting-IP` holds a valid address. If it is missing or not an address,
+the incoming value goes on unchanged. Response headers are exactly
 the block's `add_header` lines (section 1.1): four on `/__/auth/`, none on the
 other six.
 
@@ -307,11 +309,27 @@ other six.
   higher level. `1m` is 1,048,576 bytes: a body of exactly that size passes.
   nginx answers 413. The Worker answers 413 with the headers the block adds
   with `always`.
+- **Static files that are missing.** The assets block uses
+  `not_found_handling: "single-page-application"`, so the binding answers a
+  missing path with the app shell and status 200. Every template location whose
+  `try_files` ends in `=404` (the `/assets/` and `/_expo/` folders, the
+  `/.well-known/` folders and files, `/ads.txt` and the other exact files) must
+  answer 404 instead, with only the headers its block adds with `always`. The
+  handler does this for every rule except the page rule: it answers that rule's
+  404 when the binding returns a 404 or any `text/html` response. No such
+  location serves an HTML file, so `text/html` there can only be the shell. The
+  page rule keeps the shell and the page headers.
+- **The request to the assets binding.** It is built from the normalised path
+  and the raw query, with the same method and headers, so the file looked up is
+  the file whose location chose the headers. A bare `?` is dropped.
+- **An unexpected error.** Any throw inside the handler (for example a request
+  body stream that fails) answers a plain 500 with the `always` headers of the
+  matched rule, when one is known. The body names nothing: no stack, no host.
 - **A body with no `Content-Length`.** nginx buffers the whole request before it
   calls the upstream, so a refused body never reaches it. The Worker does the
   same: it reads the body into memory up to the limit and answers 413 at the
   first chunk that passes it. A declared length over the limit is refused
-  without reading the body. A length that is not digits is a 400. Holding 1 MiB
+  without reading the body, for every method, GET and HEAD included. A length that is not digits is a 400. Holding 1 MiB
   per request in memory is the price of matching nginx.
 - **Path rewrite.** With a URI on `proxy_pass`, nginx replaces the matched
   prefix of the normalised path and escapes the rest again. The Worker does the
@@ -339,8 +357,11 @@ other six.
   removed from the request and from the response. nginx passes some of them on;
   this is stricter on purpose.
 - **Response headers.** The block's own lines are added next to the upstream's,
-  as `add_header` does. On `/__/auth/` a page with its own policy then carries
-  two `Content-Security-Policy` lines, and the browser applies both.
+  as `add_header` does. A header that has the same name upstream and in the
+  block is not sent as two lines. `Headers.append` joins the two values into one
+  line, separated by a comma. On `/__/auth/` a page with its own
+  `Content-Security-Policy` then carries one line with two policies, and the
+  browser applies both.
 
 **Not modelled, pinned in `notModelled`.** A change to any of this text in the
 template fails `proxy.test.ts`.
@@ -707,6 +728,18 @@ the first Part. None is answered here from memory.
   the test holds their exact current text, and an edit fails it until
   someone reads the Worker's table again. The parser reads a `#` that starts a
   token as a comment and keeps one inside quotes or inside a word, as nginx does.
+- How the real assets binding answers a missing file. The handler treats a 404
+  or a `text/html` answer from a `=404` location as missing. That the binding's
+  fallback is `text/html`, and that it sends a content type on a real file, was
+  not run. W.2 (the deploy step) must check both on a real Worker before any
+  traffic. A request for an existing `.html` file under those locations would
+  also answer 404 here; the template has none.
+- Whether Cloudflare already appends the visitor to an inbound
+  `X-Forwarded-For`. If it does, the Worker adds the address a second time.
+- Whether `wrangler deploy` resets `vars` set in the dashboard back to the
+  `.invalid` placeholders in `wrangler.jsonc`, unless `keep_vars` is set.
+- Methods other than GET and HEAD on static locations. What they get depends on
+  the assets binding. What nginx does there was not verified either.
 - Part 3 (the proxies and the handler): nothing was run against a real nginx or
   a real Workers runtime. The escape set for a path rewritten after a
   `proxy_pass` URI is taken from memory of nginx's source. That nginx decodes

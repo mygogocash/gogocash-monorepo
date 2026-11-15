@@ -28,6 +28,7 @@
 
 import {
   errorResponse,
+  escapePath,
   proxyRequest,
   proxyResponse,
   type ProxyEnv,
@@ -102,10 +103,69 @@ function withRuleHeaders(
   });
 }
 
+/**
+ * True when the assets binding did not find the file. Under
+ * `not_found_handling: "single-page-application"` the binding answers a missing
+ * path with the app shell and status 200, so a 404 status alone is not enough.
+ * No `=404` location of the template serves an HTML file (none holds a page; the
+ * markdown, JSON, JS, CSS, font and image files are not HTML), so `text/html`
+ * from one of them is the fallback shell and counts as missing.
+ * ASSUMPTION, not verified on a real Worker: that the binding's fallback is
+ * `text/html` (it is the shell, `index.html`), and that it sends a content type
+ * on a real file. W.2 must check both before any traffic (doc, "Not verified").
+ */
+function assetMissing(res: Response): boolean {
+  if (res.status === 404) return true;
+  const type = (res.headers.get("content-type") ?? "").toLowerCase();
+  return /^\s*(text\/html|application\/xhtml\+xml)\b/.test(type);
+}
+
+const notFoundBody = (rule: LocationRule): Response =>
+  errorResponse(rule, 404, "Not Found");
+
+/** The request the assets binding gets: the normalised path and the raw query, same method and headers. */
+function assetRequest(
+  request: Request,
+  path: string,
+  rawTarget: string,
+): Request {
+  const q = rawTarget.indexOf("?");
+  const query = q < 0 || q === rawTarget.length - 1 ? "" : rawTarget.slice(q);
+  const url = new URL(request.url);
+  return new Request(`${url.origin}${escapePath(path)}${query}`, {
+    method: request.method,
+    headers: request.headers,
+  });
+}
+
 export async function handle(
   request: Request,
   env: Env,
   send: Fetch = (r) => fetch(r),
+): Promise<Response> {
+  const known: { rule?: LocationRule } = {};
+  try {
+    return await handleRequest(request, env, send, known);
+  } catch {
+    // No stack, no upstream name, no cause: the log of the platform has them.
+    try {
+      if (known.rule)
+        return errorResponse(known.rule, 500, "Internal Server Error");
+    } catch {
+      // fall through to the bare answer
+    }
+    return new Response("Internal Server Error\n", {
+      status: 500,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  }
+}
+
+async function handleRequest(
+  request: Request,
+  env: Env,
+  send: Fetch,
+  known: { rule?: LocationRule },
 ): Promise<Response> {
   const rawTarget = rawTargetOf(request.url);
   if (rawTarget === undefined) return badRequest();
@@ -135,6 +195,7 @@ export async function handle(
   }
   if (resolved.outcome !== "rule") return badRequest();
   const { rule, path } = resolved;
+  known.rule = rule;
 
   // 3. The location.
   if (rule.kind === "proxy") {
@@ -150,11 +211,21 @@ export async function handle(
   }
   if (rule.kind === "status" && rule.returns)
     return errorResponse(rule, rule.returns.status, "Not Found");
+  let asset: Response;
   try {
-    return withRuleHeaders(await env.ASSETS.fetch(request), rule, path);
+    asset = await env.ASSETS.fetch(assetRequest(request, path, rawTarget));
   } catch {
     return errorResponse(rule, 502, "Bad Gateway");
   }
+  // `try_files ... =404`: a missing file is a 404 with only the `always` headers,
+  // never the shell. Only the page rule falls back to `/index.html`.
+  if (
+    rule.kind !== "page" &&
+    rule.tryFiles?.endsWith("=404") &&
+    assetMissing(asset)
+  )
+    return notFoundBody(rule);
+  return withRuleHeaders(asset, rule, path);
 }
 
 export default {

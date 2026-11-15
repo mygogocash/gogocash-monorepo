@@ -401,6 +401,85 @@ test("a streamed body with no Content-Length is counted and refused past the lim
   assert.equal((await r2.arrayBuffer()).byteLength, 4 * chunk.length);
 });
 
+test("the declared-length check is the same for every method", async () => {
+  for (const method of ["GET", "HEAD", "DELETE", "POST"]) {
+    const over = await refused(`${H}/ingest/e/`, {
+      method,
+      headers: { "content-length": String(MIB + 1) },
+    });
+    assert.equal(over.status, 413, method);
+    const bad = await refused(`${H}/ingest/e/`, {
+      method,
+      headers: { "content-length": "abc" },
+    });
+    assert.equal(bad.status, 400, method);
+    const ok = await out(`${H}/ingest/e/`, {
+      method,
+      headers: { "content-length": String(MIB) },
+    });
+    assert.ok(ok instanceof Request, method);
+  }
+});
+
+test("the limit boundary: a declared 1048576 is allowed and 1048577 is refused", async () => {
+  const okReq = await out(`${H}/q/a`, {
+    method: "POST",
+    body: new Uint8Array(MIB),
+    headers: { "content-length": String(MIB) },
+  });
+  assert.equal((await okReq.arrayBuffer()).byteLength, MIB);
+  const over = await refused(`${H}/q/a`, {
+    method: "POST",
+    body: new Uint8Array(4),
+    headers: { "content-length": String(MIB + 1) },
+  });
+  assert.equal(over.status, 413);
+});
+
+test("a declared length smaller than the streamed body is still refused past the limit", async () => {
+  const chunk = new Uint8Array(256 * 1024);
+  let i = 0;
+  const request = new Request(`${H}/ingest/e/`, {
+    method: "POST",
+    body: new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (i++ < 5) c.enqueue(chunk);
+        else c.close();
+      },
+    }),
+    duplex: "half",
+    headers: { "content-length": "10" },
+  } as RequestInit);
+  const t = ruleFor(request);
+  const res = await proxyRequest(request, t.rule, t, ENV);
+  assert.ok(res instanceof Response);
+  assert.equal(res.status, 413);
+});
+
+test("an empty query is dropped when the prefix is rewritten, as nginx does", async () => {
+  // ruleFor reads `u.search`, which is "" for a bare `?`, so the raw target is given here as the handler has it.
+  const via = async (rawTarget: string) => {
+    const request = new Request(`${H}${rawTarget}`);
+    const path = rawTarget.split("?")[0]!;
+    const resolved = resolveRequest(path, rawTarget.split("?")[1] ?? "");
+    if (resolved.outcome !== "rule") throw new Error("no rule");
+    const r = await proxyRequest(
+      request,
+      resolved.rule,
+      { path: resolved.path, rawTarget },
+      ENV,
+    );
+    assert.ok(r instanceof Request);
+    return r.url;
+  };
+  assert.equal(await via("/q/x?"), "https://share.example.test/share/q/x");
+  assert.equal(await via("/ingest/e/?"), "https://us.i.posthog.com/e/");
+  assert.equal(
+    await via("/q/x?a=1"),
+    "https://share.example.test/share/q/x?a=1",
+  );
+});
+
 test("a bad Content-Length is a 400", async () => {
   for (const bad of ["abc", "-1", "1e3", "1, 2"]) {
     const request = new Request(`${H}/ingest/e/`, {
@@ -450,6 +529,7 @@ test("/q/, /s/, /i/ and /share/og/ reach the share API with no cookie and no CF-
   for (const [from, to] of cases) {
     const r = await out(`${H}${from}`, {
       headers: {
+        referer: "https://l.example/x",
         cookie: "a=b",
         "cf-connecting-ip": "203.0.113.9",
         authorization: "Bearer keep",
@@ -462,7 +542,8 @@ test("/q/, /s/, /i/ and /share/og/ reach the share API with no cookie and no CF-
     // The template strips only these two here; the rest is passed on.
     assert.equal(r.headers.get("authorization"), "Bearer keep");
     assert.equal(r.headers.get("accept-language"), "th");
-    assert.equal(r.headers.get("referer"), null);
+    // The share blocks clear Cookie and CF-Connecting-IP only: Referer goes on.
+    assert.equal(r.headers.get("referer"), "https://l.example/x");
   }
 });
 

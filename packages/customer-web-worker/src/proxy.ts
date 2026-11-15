@@ -27,7 +27,7 @@
 //   Railway, the address appended is the visitor's, not the edge's.
 // - `proxy_set_header X "";`: nginx sends no such header. Done by deleting it.
 // - `client_max_body_size`: nginx answers 413 when the declared length is over
-//   the limit, and also while reading a body of unknown length. nginx buffers
+//   the limit (for every method, GET and HEAD included), and also while reading a body of unknown length. nginx buffers
 //   the request body before it contacts the upstream (`proxy_request_buffering`
 //   on), so a refused body never reaches it. The same is done here: the body is
 //   read, counted and held, up to the limit (1 MiB), and refused beyond it.
@@ -209,7 +209,7 @@ const IP_TEXT = /^[0-9a-f:.]{2,45}$/i;
 // server decodes; it only keeps a decoded `?`, `#` or `%` from changing meaning.
 const SAFE = /[A-Za-z0-9\-._~!$&'()*+,;=:@/]/;
 
-function escapePath(decoded: string): string {
+export function escapePath(decoded: string): string {
   const hex = (b: number) =>
     `%${b.toString(16).toUpperCase().padStart(2, "0")}`;
   let out = "";
@@ -239,13 +239,14 @@ async function boundedBody(
   limit: number,
   rule: LocationRule,
 ): Promise<Uint8Array<ArrayBuffer> | Response | undefined> {
-  if (request.method === "GET" || request.method === "HEAD") return undefined;
+  // nginx checks the declared length of every method, a GET included.
   const declared = request.headers.get("content-length");
   if (declared !== null) {
     if (!/^\d+$/.test(declared)) return errorResponse(rule, 400, "Bad Request");
     if (Number(declared) > limit)
       return errorResponse(rule, 413, "Request Entity Too Large");
   }
+  if (request.method === "GET" || request.method === "HEAD") return undefined;
   if (!request.body) return undefined;
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -289,9 +290,11 @@ export async function proxyRequest(
   if (typeof host !== "string" || !HOSTNAME.test(host))
     return errorResponse(rule, 502, "Bad Gateway");
 
-  const query = target.rawTarget.includes("?")
+  // nginx drops an empty query (`/q/x?`) when it rewrites the path.
+  const rawQuery = target.rawTarget.includes("?")
     ? target.rawTarget.slice(target.rawTarget.indexOf("?"))
     : "";
+  const query = rawQuery === "?" ? "" : rawQuery;
   let pathAndQuery: string;
   if (s.replacement === undefined) {
     pathAndQuery = target.rawTarget;
