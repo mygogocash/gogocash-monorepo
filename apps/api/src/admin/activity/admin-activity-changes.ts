@@ -53,6 +53,8 @@ export function diffActivityRecord(
 
 /** A missing, blank or empty value in a summary. */
 const SUMMARY_NONE = '(none)';
+/** A value that threw while being read (a getter, a Proxy, a toString). */
+const SUMMARY_UNREADABLE = '(unreadable)';
 /** Longest a value reads in a summary, in characters. */
 const SUMMARY_VALUE_MAX = 120;
 /** Longest one list entry or object field value reads. */
@@ -60,10 +62,14 @@ const SUMMARY_ITEM_MAX = 40;
 /** Most list entries or object fields a summary names. */
 const SUMMARY_PARTS_MAX = 5;
 
-/** Cuts at a code point, so an emoji is never split in half. */
+/**
+ * One line (every run of whitespace becomes one space), cut at a code point
+ * so an emoji is never split in half.
+ */
 function truncate(text: string, max: number): string {
-  const chars = Array.from(text);
-  return chars.length <= max ? text : `${chars.slice(0, max - 1).join('')}…`;
+  const line = text.replace(/\s+/g, ' ').trim();
+  const chars = Array.from(line);
+  return chars.length <= max ? line : `${chars.slice(0, max - 1).join('')}…`;
 }
 
 function isPlainObject(value: object): boolean {
@@ -71,31 +77,56 @@ function isPlainObject(value: object): boolean {
   return proto === Object.prototype || proto === null;
 }
 
+function isMapOrSet(
+  value: object,
+): value is Map<unknown, unknown> | Set<unknown> {
+  return value instanceof Map || value instanceof Set;
+}
+
+/** A hydrated Mongoose document or subdocument: read as its fields. */
+function hasToObject(value: object): value is { toObject(): unknown } {
+  return typeof (value as { toObject?: unknown }).toObject === 'function';
+}
+
+/** Text that is blank once whitespace is collapsed reads (none). */
+function noneIfBlank(text: string): string {
+  return text.trim() === '' ? SUMMARY_NONE : text;
+}
+
 /**
  * A value that is not a container: a primitive, a Date, or an instance that
  * prints itself (an ObjectId prints its hex, as `String()` did). Undefined for
- * lists and plain objects.
+ * lists, Maps, Sets, plain objects and Mongoose documents. May throw (a
+ * getter, a Proxy, a toString): `readable` catches it.
  */
 function scalarText(value: unknown): string | undefined {
   if (value === null || value === undefined) return SUMMARY_NONE;
-  if (typeof value === 'string') {
-    const text = value.replace(/\s+/g, ' ').trim();
-    return text === '' ? SUMMARY_NONE : text;
-  }
+  if (typeof value === 'string') return noneIfBlank(value);
   if (typeof value !== 'object') return String(value);
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString();
   }
-  if (Array.isArray(value) || isPlainObject(value)) return undefined;
+  if (
+    Array.isArray(value) ||
+    isMapOrSet(value) ||
+    isPlainObject(value) ||
+    hasToObject(value)
+  ) {
+    return undefined;
+  }
   return value.toString === Object.prototype.toString
     ? undefined
-    : String(value);
+    : noneIfBlank(String(value));
+}
+
+function containerSize(value: object): number {
+  if (Array.isArray(value)) return value.length;
+  if (isMapOrSet(value)) return value.size;
+  return Object.keys(value).length;
 }
 
 function isEmptyContainer(value: object): boolean {
-  return Array.isArray(value)
-    ? value.length === 0
-    : Object.keys(value).length === 0;
+  return containerSize(value) === 0;
 }
 
 function countText(count: number): string {
@@ -108,7 +139,9 @@ function itemText(value: unknown): string {
   if (scalar !== undefined) return truncate(scalar, SUMMARY_ITEM_MAX);
   const container = value as object;
   if (isEmptyContainer(container)) return SUMMARY_NONE;
-  return Array.isArray(container) ? countText(container.length) : '{…}';
+  return Array.isArray(container) || isMapOrSet(container)
+    ? countText(containerSize(container))
+    : '{…}';
 }
 
 /**
@@ -148,15 +181,23 @@ function entryId(entry: unknown): string | undefined {
  * objects, their image URLs and links stay out of the summary: the full
  * values are in `metadata.changes`.
  */
-function summaryValue(value: unknown): string {
-  const scalar = scalarText(value);
+function summaryValue(input: unknown): string {
+  const scalar = scalarText(input);
   if (scalar !== undefined) return truncate(scalar, SUMMARY_VALUE_MAX);
-  const container = value as object;
+  const container = input as object;
   if (isEmptyContainer(container)) return SUMMARY_NONE;
+  if (isMapOrSet(container)) return countText(container.size);
   if (!Array.isArray(container)) {
-    const fields = Object.entries(container).map(
-      ([key, field]) => `${key}: ${itemText(field)}`,
+    // A Mongoose document prints its fields, not its internals or toString.
+    const value = hasToObject(container) ? container.toObject() : container;
+    if (value === null || typeof value !== 'object') {
+      return truncate(scalarText(value) ?? SUMMARY_NONE, SUMMARY_VALUE_MAX);
+    }
+    const fields = Object.entries(value).map(
+      ([key, field]) =>
+        `${truncate(key, SUMMARY_ITEM_MAX)}: ${itemText(field)}`,
     );
+    if (fields.length === 0) return SUMMARY_NONE;
     return truncate(boundedList(fields, '{', '}'), SUMMARY_VALUE_MAX);
   }
   const entries: unknown[] = container;
@@ -177,11 +218,29 @@ function summaryValue(value: unknown): string {
   return truncate(boundedList(ids, `${count} (`, ')'), SUMMARY_VALUE_MAX);
 }
 
+/**
+ * A summary is written beside a save that already happened, so it never
+ * throws: a value that throws while being read (an own getter, a Proxy, a
+ * throwing toString) reads (unreadable), and the error text is not printed.
+ */
+function readable(read: () => string): string {
+  try {
+    return read();
+  } catch {
+    return SUMMARY_UNREADABLE;
+  }
+}
+
 export function summarizeActivityChanges(
   changes: readonly AdminActivityFieldChange[],
 ): string {
   if (changes.length === 0) return 'Updated';
   return changes
-    .map((c) => `${c.field} ${summaryValue(c.from)} → ${summaryValue(c.to)}`)
+    .map((c) => {
+      const field = readable(() => String(c.field));
+      const from = readable(() => summaryValue(c.from));
+      const to = readable(() => summaryValue(c.to));
+      return `${field} ${from} → ${to}`;
+    })
     .join('; ');
 }

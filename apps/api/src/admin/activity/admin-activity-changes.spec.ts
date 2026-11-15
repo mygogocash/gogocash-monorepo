@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import { Mongoose, Schema, Types } from 'mongoose';
 
 import {
   auditActivityValue,
@@ -248,5 +248,207 @@ describe('summarizeActivityChanges (#6493)', () => {
     const before = JSON.parse(JSON.stringify(changes));
     summarizeActivityChanges(changes);
     expect(changes).toEqual(before);
+  });
+});
+
+describe('summarizeActivityChanges never throws (#6493 follow-up)', () => {
+  const boom = (): never => {
+    throw new Error('boom-secret');
+  };
+
+  /** An object whose own enumerable field throws when read. */
+  const throwingField = (): Record<string, unknown> => {
+    const row: Record<string, unknown> = { name: 'ok' };
+    Object.defineProperty(row, 'secret', { enumerable: true, get: boom });
+    return row;
+  };
+
+  /** A Proxy that throws on every trap a summary could reach. */
+  const hostileProxy = (): object =>
+    new Proxy(
+      {},
+      {
+        get: boom,
+        getPrototypeOf: boom,
+        ownKeys: boom,
+        getOwnPropertyDescriptor: boom,
+        has: boom,
+      },
+    );
+
+  class ThrowingToString {
+    toString(): string {
+      return boom();
+    }
+  }
+
+  /** Prints itself, but String() reaches the throwing toPrimitive first. */
+  class ThrowingToPrimitive {
+    [Symbol.toPrimitive](): string {
+      return boom();
+    }
+    toString(): string {
+      return 'never read';
+    }
+  }
+
+  it('L1: a field whose getter throws reads (unreadable)', () => {
+    expect(one(null, throwingField(), 'item')).toBe(
+      'item (none) → (unreadable)',
+    );
+  });
+
+  it('L1: a list entry whose id getter throws reads (unreadable)', () => {
+    const entry = {
+      get id(): string {
+        return boom();
+      },
+    };
+    expect(one(null, [entry], 'popups')).toBe('popups (none) → (unreadable)');
+  });
+
+  it('L1: a hostile Proxy reads (unreadable), as a value and as an entry', () => {
+    expect(one(hostileProxy(), 1, 'rows')).toBe('rows (unreadable) → 1');
+    expect(one(null, [hostileProxy()], 'rows')).toBe(
+      'rows (none) → (unreadable)',
+    );
+    expect(one(null, { nested: hostileProxy() }, 'rows')).toBe(
+      'rows (none) → (unreadable)',
+    );
+  });
+
+  it('L1: a value whose toString or toPrimitive throws reads (unreadable)', () => {
+    expect(one(new ThrowingToString(), 'x', 'code')).toBe(
+      'code (unreadable) → x',
+    );
+    expect(one('x', new ThrowingToPrimitive(), 'code')).toBe(
+      'code x → (unreadable)',
+    );
+  });
+
+  it('L1: a change whose from getter throws reads (unreadable) and the next change still reads', () => {
+    const change = {
+      field: 'weird',
+      get from(): unknown {
+        return boom();
+      },
+      to: 2,
+    } as AdminActivityFieldChange;
+    expect(
+      summarizeActivityChanges([change, { field: 'price', from: 1, to: 2 }]),
+    ).toBe('weird (unreadable) → 2; price 1 → 2');
+  });
+
+  it('L1: a cycle reads one level deep and does not loop', () => {
+    const loop: Record<string, unknown> = { name: 'loop' };
+    loop.self = loop;
+    expect(one(null, loop, 'item')).toBe(
+      'item (none) → {name: loop, self: {…}}',
+    );
+    const list: unknown[] = [];
+    list.push(list);
+    expect(one(null, list, 'rows')).toBe('rows (none) → 1 item');
+  });
+
+  it('L1: never throws over every adversarial input at once, and never prints the error', () => {
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    const adversarial: unknown[] = [
+      throwingField(),
+      [throwingField()],
+      [
+        {
+          get id(): string {
+            return boom();
+          },
+        },
+      ],
+      hostileProxy(),
+      [hostileProxy()],
+      new ThrowingToString(),
+      [new ThrowingToString()],
+      new ThrowingToPrimitive(),
+      { nested: new ThrowingToString() },
+      loop,
+    ];
+    const changes = adversarial.flatMap((value, i) => [
+      { field: `from_${i}`, from: value, to: null },
+      { field: `to_${i}`, from: null, to: value },
+    ]);
+    let summary = '';
+    expect(() => {
+      summary = summarizeActivityChanges(changes);
+    }).not.toThrow();
+    expect(summary).not.toContain('boom-secret');
+    expect(summary.split('; ')).toHaveLength(changes.length);
+  });
+});
+
+describe('summarizeActivityChanges hardening (#6493 follow-up)', () => {
+  it('L2: collapses whitespace in object keys', () => {
+    expect(one(null, { 'custom\n  title': 'Shopee' }, 'item')).toBe(
+      'item (none) → {custom title: Shopee}',
+    );
+  });
+
+  it('L2: collapses whitespace in a value that prints itself, and a blank one reads (none)', () => {
+    class Note {
+      constructor(private readonly text: string) {}
+      toString(): string {
+        return this.text;
+      }
+    }
+    expect(one(new Note('line one\n\n  line two'), 'x', 'note')).toBe(
+      'note line one line two → x',
+    );
+    expect(one(new Note(' \n '), 'x', 'note')).toBe('note (none) → x');
+    expect(one(null, [new Note('a\tb')], 'notes')).toBe('notes (none) → [a b]');
+  });
+
+  it('L2: a hydrated Mongoose document reads as its fields, never its whole printout', () => {
+    const mongoose = new Mongoose();
+    const Row = mongoose.model(
+      'SummaryRow6493',
+      new Schema({ offer_id: String, custom_title: String }),
+    );
+    const id = new Types.ObjectId('65a0c0ffee0000000000abcd');
+    const doc = new Row({ _id: id, offer_id: 'o1', custom_title: 'Shopee' });
+    expect(String(doc)).toContain("offer_id: 'o1'");
+
+    const summary = one(null, doc, 'item');
+    expect(summary).toBe(
+      'item (none) → {offer_id: o1, custom_title: Shopee, _id: 65a0c0ffee0000000000abcd}',
+    );
+    expect(one(null, [doc], 'items')).toBe(
+      'items (none) → 1 item (65a0c0ffee0000000000abcd)',
+    );
+    expect(one(null, { row: doc }, 'item')).toBe('item (none) → {row: {…}}');
+  });
+
+  it('L3: a non-empty Map or Set reads N items, an empty one (none)', () => {
+    expect(
+      one(
+        null,
+        new Map([
+          ['a', 1],
+          ['b', 2],
+        ]),
+        'map',
+      ),
+    ).toBe('map (none) → 2 items');
+    expect(one(new Set(['x']), new Set(), 'set')).toBe('set 1 item → (none)');
+    expect(one(null, { tags: new Set(['a', 'b', 'c']) }, 'item')).toBe(
+      'item (none) → {tags: 3 items}',
+    );
+  });
+
+  it('L4: a list where only some objects have ids reads a count only', () => {
+    expect(
+      one(
+        null,
+        [popup('pop-a'), { title: 'no id', link: 'https://example.test' }],
+        'popups',
+      ),
+    ).toBe('popups (none) → 2 items');
   });
 });
