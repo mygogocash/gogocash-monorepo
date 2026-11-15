@@ -69,6 +69,7 @@ import {
   sanitizePostbackQuery,
 } from './involve-postback.mapper';
 import {
+  CONVERSION_UPDATE_RACED_REASON,
   ConversionLifecycleOptions,
   type ConversionLifecycleOutcome,
   QuestConversionLifecycleService,
@@ -4504,6 +4505,18 @@ export class ConversionIngestService {
     // wrote first). Nothing was written here: no receipt, no audit row, no
     // refusal stamp on the row.
     if (outcome.outcome === 'precondition_failed') {
+      return this.releaseLostRaceAnswer(conversionId);
+    }
+    // #6358 Part 2 (A1b): the update guard's `stale`
+    // (CONVERSION_UPDATE_GUARD_ENABLED) means other writes kept landing
+    // between the lifecycle's read and its write. Nothing was written and
+    // nothing judged the row, so it is a lost race too: answered from the row
+    // as it is now and never recorded, so the next press can release. A
+    // `stale` without that reason is still the lifecycle's refusal below.
+    if (
+      outcome.outcome === 'stale' &&
+      outcome.stale_reason === CONVERSION_UPDATE_RACED_REASON
+    ) {
       return this.releaseLostRaceAnswer(conversionId);
     }
     if (outcome.outcome === 'quarantined') {
