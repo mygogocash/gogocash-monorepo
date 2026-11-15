@@ -23,24 +23,46 @@ which collections and modules production uses (the re-plan on #6529).
 A person runs it: the gate machine (#6306) or the founder, on the founder's go
 for that run. An agent never runs it against production.
 
-Use a connection string of a user that holds only the `read` role on the
-database. The string goes in `MONGO_URI`, never in an argument. The run refuses
-to start unless the target is typed back:
+Use a connection string of a user that holds only the `read` role on that one
+database. This is the second line of defence: the script has no write call, but
+it relies on the user being unable to write, and it prints one line at start
+saying so. The string goes in `MONGO_URI`, never in an argument. Use the standard
+`mongodb://` string that lists the hosts (copy it from the provider's console).
+A `mongodb+srv://` string is refused, because its hosts come from DNS and the
+script will not look them up before the check. The run refuses to start unless
+the target is typed back from your own records:
 
 ```bash
-MONGO_URI='<read-only uri naming its database>' \
+MONGO_URI='<read-only mongodb:// uri naming its database>' \
   node scripts/ops/usage-census.mjs --confirm-target=<hosts>/<database>
 ```
 
+How the target is compared: hosts lower-cased, a trailing dot removed, the
+default port 27017 made explicit, and the host list compared as a set (order and
+repeats do not matter); the database is compared exactly. A `directConnection`
+or `replicaSet` parameter does not change the hosts. The check covers the seed
+hosts named in the string, not what a replica set reports later.
+
+A refusal never repeats anything taken from the connection string: not the user,
+the password, the hosts or the database. It says only which rule failed, so type
+the target from your own records.
+
 Add `--dry-run` first to list the collections it would query without counting.
-`--max-time-ms=<n>` changes the per-query limit (default 20000). Run it away from
-the 03:30 ICT re-read. Paste the output on #6529.
+`--max-time-ms=<n>` changes the per-query limit (default 20000).
+`--max-total-ms=<n>` changes the total budget (default 900000, 15 minutes): it is
+checked between collections, and the output names the collections not reached.
+Dates are rounded to the day in UTC. Run it away from the 03:30 ICT re-read.
+Paste the output on #6529.
 
 ## Why it is safe
 
 It reads with `readPreference=secondaryPreferred`, one collection at a time,
-every query with `maxTimeMS`. It has no write call: a test scans its source for
-the driver's write methods and runs it as a user with only the `read` role.
+every query with `maxTimeMS`, and a client socket timeout as a backstop. All
+database access goes through one small wrapper in the script that exposes five
+reads (list collections, estimated count, list indexes, a bounded one-row read,
+a bounded hinted count). A test parses the script and checks that the raw
+handles appear nowhere else and are used only with those read methods. The real
+proof is a test that runs the script as a user with only the `read` role.
 
 ## When this tool ends
 

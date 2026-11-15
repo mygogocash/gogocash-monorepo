@@ -6,17 +6,21 @@
  * be retired, not moved behind the data-access layer.
  *
  * SAFETY
- *  - It issues reads only: listCollections, listIndexes, an estimated count,
- *    one indexed count per window and one indexed single-row read. It has no
- *    write call. A test scans this file's source for the driver's write
- *    methods and runs it as a user that holds only the `read` role.
+ *  - All database access goes through ONE wrapper, readOnlyDb, that exposes
+ *    five reads and nothing else. A test parses this file and checks that the
+ *    raw handles are used only inside it, with only those read methods. The
+ *    real proof is the run as a user that holds only the `read` role, and the
+ *    runbook requires such a user.
  *  - It prints counts, collection names, module folder names and dates
- *    rounded to the day. It never prints a document, an id, a field value, the
- *    connection string, its user or its password.
+ *    rounded to the day (UTC). It never prints a document, an id, a field
+ *    value, the connection string, its user or its password, and no message
+ *    is built from the connection string.
  *  - The connection string comes from MONGO_URI, never argv. The run refuses
- *    to start unless --confirm-target=<hosts>/<database> matches it.
- *  - Every query has maxTimeMS, the loop is sequential, and a question no
- *    index answers is not asked: it prints "not counted (no index)".
+ *    to start unless --confirm-target=<hosts>/<database> matches it. A
+ *    mongodb+srv:// string is refused: its hosts come from DNS.
+ *  - Every query has maxTimeMS, the loop is sequential, a total time budget
+ *    stops it between collections, and a question no index answers is not
+ *    asked: it prints "not counted (no index)".
  *
  * An agent never runs this against production. A person does (the gate
  * machine or the founder), on the founder's go, with a read-only user. See
@@ -26,7 +30,8 @@
  *   MONGO_URI='<read-only uri naming its database>' \
  *     node scripts/ops/usage-census.mjs --confirm-target=<hosts>/<database>
  *   Add --dry-run to list what would be queried. --max-time-ms=<n> changes
- *   the per-query limit (default 20000).
+ *   the per-query limit (default 20000); --max-total-ms=<n> the total budget
+ *   (default 900000).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -34,6 +39,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { MongoClient, ObjectId } from "mongodb";
+
+// The driver's own connection string parser (a dependency of the driver).
+const { ConnectionString } = createRequire(import.meta.url)(
+  "mongodb-connection-string-url",
+);
 
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -43,51 +53,175 @@ const FLAG = "--confirm-target=";
 const DAY_MS = 86_400_000;
 const WINDOWS = [30, 90];
 const DEFAULT_MAX_TIME_MS = 20_000;
+const DEFAULT_MAX_TOTAL_MS = 15 * 60_000;
+const RUNBOOK = "See docs/runbooks/usage-census.md.";
 const ROUTE_NOTE =
   "Requests per route per month cannot be had from the database: no collection holds request logs. The API writes none to MongoDB (admin_activity_events holds admin actions only). They would have to come from the Railway HTTP logs of gogocash-api or from PostHog.";
 
 export class UsageError extends Error {}
 
-/** Hosts and database of a MongoDB URI, without its user or password. */
+/**
+ * Canonical hosts: lower case, no trailing dot, port 27017 made explicit, as a
+ * sorted set (order and repeats do not matter). Returns null on a bad host.
+ */
+export function canonicalHosts(list) {
+  const out = new Set();
+  for (const entry of list) {
+    const m = /^(\[[^\]]+\]|[^:[\]]+)(?::(\d{1,5}))?$/.exec(entry.trim());
+    if (!m) return null;
+    const host = m[1].toLowerCase().replace(/\.$/, "");
+    if (!host) return null;
+    out.add(`${host}:${m[2] ?? "27017"}`);
+  }
+  return out.size ? [...out].sort() : null;
+}
+
+/**
+ * Seed hosts and database of the connection string, by the driver's parser.
+ * Every refusal is a fixed sentence: nothing of the input is ever echoed.
+ */
 export function describeTarget(uri) {
-  const match = /^mongodb(?:\+srv)?:\/\/(?:[^@/]*@)?([^/?]+)\/?([^?]*)/.exec(
-    String(uri ?? ""),
-  );
-  if (!match) return null;
-  return { hosts: match[1].split(","), database: decodeURIComponent(match[2]) };
+  let parsed;
+  try {
+    parsed = new ConnectionString(String(uri ?? ""));
+  } catch {
+    throw new UsageError(
+      `MONGO_URI is not a valid mongodb:// connection string. ${RUNBOOK}`,
+    );
+  }
+  if (parsed.isSRV)
+    throw new UsageError(
+      `mongodb+srv:// is refused because its hosts come from DNS. Use the standard mongodb:// string that lists the hosts. ${RUNBOOK}`,
+    );
+  let database = "";
+  try {
+    database = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
+  } catch {
+    // Left empty: refused below.
+  }
+  const hosts = canonicalHosts(parsed.hosts);
+  if (!hosts)
+    throw new UsageError(
+      `MONGO_URI is not a valid mongodb:// connection string. ${RUNBOOK}`,
+    );
+  if (!database)
+    throw new UsageError(
+      `The connection string does not name its database. ${RUNBOOK}`,
+    );
+  return { hosts, database };
+}
+
+/** The typed target, `host[:port],...[/database]`, in the same canonical form. */
+function describeConfirm(text) {
+  const at = String(text ?? "").indexOf("/");
+  if (at < 0) return null;
+  const hosts = canonicalHosts(text.slice(0, at).split(","));
+  return hosts ? { hosts, database: text.slice(at + 1) } : null;
 }
 
 export function parseArgs(argv) {
-  const out = { dryRun: false, maxTimeMs: DEFAULT_MAX_TIME_MS, confirm: null };
+  const out = {
+    dryRun: false,
+    maxTimeMs: DEFAULT_MAX_TIME_MS,
+    maxTotalMs: DEFAULT_MAX_TOTAL_MS,
+    confirm: null,
+  };
+  const whole = (arg, name) => {
+    const n = Number(arg.slice(name.length));
+    if (!Number.isInteger(n) || n < 1)
+      throw new UsageError(
+        `${name.slice(0, -1)} needs a whole number of at least 1.`,
+      );
+    return n;
+  };
   for (const arg of argv) {
     if (arg === "--dry-run") out.dryRun = true;
     else if (arg.startsWith(FLAG)) out.confirm = arg.slice(FLAG.length).trim();
-    else if (arg.startsWith("--max-time-ms=")) {
-      const n = Number(arg.slice("--max-time-ms=".length));
-      if (!Number.isInteger(n) || n < 1)
-        throw new UsageError(
-          "--max-time-ms needs a whole number of at least 1.",
-        );
-      out.maxTimeMs = n;
-    } else
+    else if (arg.startsWith("--max-time-ms="))
+      out.maxTimeMs = whole(arg, "--max-time-ms=");
+    else if (arg.startsWith("--max-total-ms="))
+      out.maxTotalMs = whole(arg, "--max-total-ms=");
+    else
       throw new UsageError(
-        `Unknown argument ${arg.split("=")[0]}. Allowed: ${FLAG}<hosts>/<database>, --dry-run, --max-time-ms=<n>.`,
+        `Unknown argument. Allowed: ${FLAG}<hosts>/<database>, --dry-run, --max-time-ms=<n>, --max-total-ms=<n>. ${RUNBOOK}`,
       );
   }
   return out;
 }
 
-/** The target to type back, or a refusal. Never echoes the URI. */
+/**
+ * The connection string's target, if --confirm-target names the same seed
+ * hosts (as a set) and the same database. Refusals are fixed sentences.
+ */
 export function requireConfirmedTarget(uri, confirm) {
   const target = describeTarget(uri);
-  if (!target?.database)
+  if (!confirm)
     throw new UsageError(
-      "MONGO_URI must be a mongodb URI that names its database.",
+      `${FLAG}<hosts>/<database> is required. Type it from your own records. ${RUNBOOK}`,
     );
-  const expected = `${target.hosts.join(",")}/${target.database}`;
-  if (confirm !== expected)
-    throw new UsageError(`Run with ${FLAG}${expected}.`);
+  const typed = describeConfirm(confirm);
+  if (
+    !typed ||
+    typed.database !== target.database ||
+    typed.hosts.join(",") !== target.hosts.join(",")
+  )
+    throw new UsageError(
+      `--confirm-target does not match the connection string. Type it from your own records. ${RUNBOOK}`,
+    );
   return target;
+}
+
+/**
+ * The ONLY code that touches the database. It receives the raw database
+ * handle and exposes five reads. Every call carries maxTimeMS, and every
+ * ranged read or sort carries a hint, so no read can scan. The driver accepts
+ * maxTimeMS on listCollections (CommandOperationOptions), on indexes()
+ * (AbstractCursorOptions), find, countDocuments and estimatedDocumentCount.
+ */
+export function readOnlyDb(rawDb, maxTimeMs) {
+  const need = (hint) => {
+    if (!hint) throw new Error("a ranged read needs a hint");
+    return hint;
+  };
+  return {
+    async listCollectionNames() {
+      const listed = await rawDb
+        .listCollections({}, { nameOnly: true, maxTimeMS: maxTimeMs })
+        .toArray();
+      return listed
+        .filter((c) => c.type === "collection" && !c.name.startsWith("system."))
+        .map((c) => c.name)
+        .sort();
+    },
+    collection(name) {
+      const rawColl = rawDb.collection(name);
+      return {
+        estimatedCount: () =>
+          rawColl.estimatedDocumentCount({ maxTimeMS: maxTimeMs }),
+        listIndexes: () => rawColl.indexes({ maxTimeMS: maxTimeMs }),
+        newestOne: async (field, hint) => {
+          const [first] = await rawColl
+            .find(
+              {},
+              {
+                projection: { _id: field === "_id" ? 1 : 0, [field]: 1 },
+                sort: { [field]: -1 },
+                limit: 1,
+                hint: need(hint),
+                maxTimeMS: maxTimeMs,
+              },
+            )
+            .toArray();
+          return first ?? null;
+        },
+        countSince: async (filter, hint) =>
+          rawColl.countDocuments(filter, {
+            hint: need(hint),
+            maxTimeMS: maxTimeMs,
+          }),
+      };
+    },
+  };
 }
 
 const day = (date) => date.toISOString().slice(0, 10);
@@ -109,11 +243,10 @@ const indexOn = (indexes, field) =>
   );
 
 /**
- * Counts for one collection. `coll` needs estimatedDocumentCount, indexes,
- * countDocuments and find (the driver's collection or a fake). Each answer is
- * a number, a day, or a sentence that starts with "not counted".
+ * Counts for one collection. `c` is a collection of readOnlyDb. Each answer is
+ * a number, a day (UTC), or a sentence that starts with "not counted".
  */
-export async function censusCollection(coll, { maxTimeMs, now = new Date() }) {
+export async function censusCollection(c, { now = new Date() } = {}) {
   const row = {
     documents: null,
     created30: null,
@@ -123,7 +256,7 @@ export async function censusCollection(coll, { maxTimeMs, now = new Date() }) {
     basis: null,
   };
   try {
-    row.documents = await coll.estimatedDocumentCount({ maxTimeMS: maxTimeMs });
+    row.documents = await c.estimatedCount();
   } catch (error) {
     row.documents = skipped(error);
   }
@@ -133,25 +266,14 @@ export async function censusCollection(coll, { maxTimeMs, now = new Date() }) {
   }
   let indexes = [];
   try {
-    indexes = await coll.indexes();
+    indexes = await c.listIndexes();
   } catch {
     // Without the index list only the _id plan below can be tried.
   }
   const createdAtIndex = indexOn(indexes, "createdAt");
   const updatedAtIndex = indexOn(indexes, "updatedAt");
-  const newestBy = async (field, hint) => {
-    const [first] = await coll
-      .find(
-        {},
-        {
-          projection: { _id: 0, [field]: 1 },
-          sort: { [field]: -1 },
-          limit: 1,
-          hint,
-          maxTimeMS: maxTimeMs,
-        },
-      )
-      .toArray();
+  const newestDay = async (field, hint) => {
+    const first = await c.newestOne(field, hint);
     return first?.[field] instanceof Date
       ? day(first[field])
       : "not counted (not a date)";
@@ -164,34 +286,23 @@ export async function censusCollection(coll, { maxTimeMs, now = new Date() }) {
     for (const days of WINDOWS) {
       const since = new Date(now.getTime() - days * DAY_MS);
       try {
-        row[`created${days}`] = await coll.countDocuments(
+        row[`created${days}`] = await c.countSince(
           { createdAt: { $gte: since } },
-          { hint: createdAtIndex.name, maxTimeMS: maxTimeMs },
+          createdAtIndex.name,
         );
       } catch (error) {
         row[`created${days}`] = skipped(error);
       }
     }
     try {
-      row.newestCreated = await newestBy("createdAt", createdAtIndex.name);
+      row.newestCreated = await newestDay("createdAt", createdAtIndex.name);
     } catch (error) {
       row.newestCreated = skipped(error);
     }
   } else {
     row.basis = "ObjectId in _id";
     try {
-      const [first] = await coll
-        .find(
-          {},
-          {
-            projection: { _id: 1 },
-            sort: { _id: -1 },
-            limit: 1,
-            hint: { _id: 1 },
-            maxTimeMS: maxTimeMs,
-          },
-        )
-        .toArray();
+      const first = await c.newestOne("_id", { _id: 1 });
       if (!(first?._id instanceof ObjectId)) {
         row.basis = null;
         row.created30 =
@@ -205,9 +316,9 @@ export async function censusCollection(coll, { maxTimeMs, now = new Date() }) {
             Math.floor((now.getTime() - days * DAY_MS) / 1000),
           );
           try {
-            row[`created${days}`] = await coll.countDocuments(
+            row[`created${days}`] = await c.countSince(
               { _id: { $gte: from } },
-              { hint: { _id: 1 }, maxTimeMS: maxTimeMs },
+              { _id: 1 },
             );
           } catch (error) {
             row[`created${days}`] = skipped(error);
@@ -220,7 +331,7 @@ export async function censusCollection(coll, { maxTimeMs, now = new Date() }) {
   }
   if (updatedAtIndex) {
     try {
-      row.lastWrite = await newestBy("updatedAt", updatedAtIndex.name);
+      row.lastWrite = await newestDay("updatedAt", updatedAtIndex.name);
     } catch (error) {
       row.lastWrite = skipped(error);
     }
@@ -293,32 +404,30 @@ export function buildCollectionModules({
     for (const m of text.matchAll(/@Schema\(([^)]*)\)\s*export class (\w+)/g)) {
       const option =
         /collection: *(?:['"]([\w.-]+)['"]|(\w+)\s*(?:[,}]|$))/.exec(m[1]);
-      let collection = null;
-      if (option) collection = option[1] ?? constants.get(option[2]) ?? null;
+      let collName = null;
+      if (option) collName = option[1] ?? constants.get(option[2]) ?? null;
       else if (!/\bcollection\b/.test(m[1]) && pluralize)
-        collection = pluralize(m[2]);
+        collName = pluralize(m[2]);
       // Two classes of one name that disagree are not certain.
       classes.set(
         m[2],
-        classes.has(m[2]) && classes.get(m[2]) !== collection
-          ? null
-          : collection,
+        classes.has(m[2]) && classes.get(m[2]) !== collName ? null : collName,
       );
     }
   }
   const byCollection = new Map();
-  for (const [model, collection] of classes) {
-    if (!collection || !foldersByModel.has(model)) continue;
-    if (!byCollection.has(collection)) byCollection.set(collection, []);
-    byCollection.get(collection).push(...foldersByModel.get(model));
+  for (const [model, collName] of classes) {
+    if (!collName || !foldersByModel.has(model)) continue;
+    if (!byCollection.has(collName)) byCollection.set(collName, []);
+    byCollection.get(collName).push(...foldersByModel.get(model));
   }
   return new Map(
-    [...byCollection].map(([collection, list]) => {
+    [...byCollection].map(([collName, list]) => {
       const merged = new Map();
       for (const { module, calls } of list)
         merged.set(module, (merged.get(module) ?? 0) + calls);
       return [
-        collection,
+        collName,
         [...merged]
           .map(([module, calls]) => ({ module, calls }))
           .sort((a, b) => a.module.localeCompare(b.module)),
@@ -329,11 +438,17 @@ export function buildCollectionModules({
 
 const cell = (value) => String(value ?? "").replace(/\|/g, "/");
 
-function renderReport({ database, rows, now, ROUTES = ROUTE_NOTE }) {
+function renderReport({
+  database,
+  rows,
+  now,
+  notReached = [],
+  ROUTES = ROUTE_NOTE,
+}) {
   const lines = [
     `# Usage census of ${database} on ${day(now)}`,
     "",
-    "Counts only. Created counts come from the createdAt index, else from the ObjectId in _id (an id made by the driver carries its creation time). Dates are rounded to the day. Storage size is not collected.",
+    "Counts only. Created counts come from the createdAt index, else from the ObjectId in _id (an id made by the driver carries its creation time). Dates are rounded to the day, in UTC. Storage size is not collected.",
     "",
     "| Collection | Documents (estimate) | Created 30 days | Created 90 days | Newest created | Last write | Modules (calls) |",
     "| --- | --- | --- | --- | --- | --- | --- |",
@@ -350,11 +465,16 @@ function renderReport({ database, rows, now, ROUTES = ROUTE_NOTE }) {
     database,
     date: day(now),
     collections: rows.map((r) => ({ ...r, modules: r.modules ?? "unmapped" })),
+    notReached,
     routeCounts: { available: false, note: ROUTES },
   };
+  const skippedLine = notReached.length
+    ? [`Not reached (total time budget): ${notReached.join(", ")}`, ""]
+    : [];
   return [
     ...lines,
     "",
+    ...skippedLine,
     ROUTES,
     "",
     "```json",
@@ -364,23 +484,20 @@ function renderReport({ database, rows, now, ROUTES = ROUTE_NOTE }) {
   ].join("\n");
 }
 
-/** The whole run against an open client. Sequential, bounded, read only. */
+/** The whole run on a readOnlyDb. Sequential, bounded, read only. */
 export async function runCensus(
-  client,
+  ro,
   {
     database,
-    maxTimeMs,
-    dryRun,
+    maxTimeMs = DEFAULT_MAX_TIME_MS,
+    maxTotalMs = DEFAULT_MAX_TOTAL_MS,
+    dryRun = false,
     now = new Date(),
+    clock = Date.now,
     modulesByCollection = new Map(),
   },
 ) {
-  const db = client.db(database);
-  const listed = await db.listCollections({}, { nameOnly: true }).toArray();
-  const names = listed
-    .filter((c) => c.type === "collection" && !c.name.startsWith("system."))
-    .map((c) => c.name)
-    .sort();
+  const names = await ro.listCollectionNames();
   if (dryRun) {
     return [
       `Dry run on ${database}: ${names.length} collections, nothing counted. For each, up to ${maxTimeMs} ms per query:`,
@@ -390,16 +507,26 @@ export async function runCensus(
       "",
     ].join("\n");
   }
+  const started = clock();
   const rows = [];
+  const notReached = [];
   for (const name of names) {
+    // Checked between collections only: one collection is bounded by maxTimeMs.
+    if (clock() - started > maxTotalMs) {
+      notReached.push(name);
+      continue;
+    }
     rows.push({
       collection: name,
-      ...(await censusCollection(db.collection(name), { maxTimeMs, now })),
+      ...(await censusCollection(ro.collection(name), { now })),
       modules: modulesByCollection.get(name) ?? null,
     });
   }
-  return renderReport({ database, rows, now });
+  return renderReport({ database, rows, now, notReached });
 }
+
+const RELIES_ON =
+  "This script has no write call, and it relies on the connection user holding only the read role on this one database.";
 
 export async function main(
   argv,
@@ -407,20 +534,23 @@ export async function main(
   out = (text) => process.stdout.write(text),
 ) {
   const args = parseArgs(argv);
-  const uri = env.MONGO_URI ?? "";
-  const target = requireConfirmedTarget(uri, args.confirm);
+  const target = requireConfirmedTarget(env.MONGO_URI ?? "", args.confirm);
   const modulesByCollection = buildCollectionModules();
-  const client = new MongoClient(uri, {
+  out(`${RELIES_ON}\n\n`);
+  const client = new MongoClient(env.MONGO_URI, {
     readPreference: "secondaryPreferred",
     serverSelectionTimeoutMS: 15_000,
+    // Backstop above the server-side limit, so a stuck socket still ends.
+    socketTimeoutMS: args.maxTimeMs + 30_000,
     appName: "usage-census",
   });
   try {
     await client.connect();
     out(
-      await runCensus(client, {
+      await runCensus(readOnlyDb(client.db(target.database), args.maxTimeMs), {
         database: target.database,
         maxTimeMs: args.maxTimeMs,
+        maxTotalMs: args.maxTotalMs,
         dryRun: args.dryRun,
         modulesByCollection,
       }),
@@ -434,13 +564,18 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  main(process.argv.slice(2)).catch((error) => {
+  let code = 0;
+  try {
+    await main(process.argv.slice(2));
+  } catch (error) {
     // Never the message: a driver error can carry the host or the user name.
     console.error(
       error instanceof UsageError
         ? error.message
         : `usage-census failed (${error?.codeName ?? error?.name ?? "error"}).`,
     );
-    process.exitCode = error instanceof UsageError ? 2 : 1;
-  });
+    code = error instanceof UsageError ? 2 : 1;
+  }
+  // Exit at once: nothing may keep a failed run alive.
+  process.exit(code);
 }

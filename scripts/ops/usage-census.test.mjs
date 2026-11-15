@@ -8,7 +8,6 @@ import {
   readFileSync,
   rmSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +15,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { MongoClient, ObjectId } from "mongodb";
+import ts from "typescript";
 
 import {
   MONGODB_VERSION,
@@ -28,10 +28,12 @@ import {
 import {
   UsageError,
   buildCollectionModules,
+  canonicalHosts,
   censusCollection,
   describeTarget,
   main,
   parseArgs,
+  readOnlyDb,
   requireConfirmedTarget,
   runCensus,
 } from "./usage-census.mjs";
@@ -46,121 +48,484 @@ const daysAgo = (n) => new Date(NOW.getTime() - n * 86_400_000);
 
 // Needs no database.
 
-test("describeTarget keeps hosts and database, never the user or password", () => {
-  const t = describeTarget("mongodb://bob:pw%40x@a:1,b:2/prod?replicaSet=rs0");
-  assert.deepEqual(t, { hosts: ["a:1", "b:2"], database: "prod" });
-  assert.ok(
-    !JSON.stringify(t).includes("bob") && !JSON.stringify(t).includes("pw"),
+test("the target is canonical: case, trailing dot, default port, host order, exact database", () => {
+  const a = describeTarget("mongodb://u:p@B.Example.:27017,a.example/Prod");
+  assert.deepEqual(a, {
+    hosts: ["a.example:27017", "b.example:27017"],
+    database: "Prod",
+  });
+  // Order and repeats do not matter; the user, options and replica set do not change the hosts.
+  const b = describeTarget(
+    "mongodb://x:y@a.example:27017,b.example,a.example/Prod?replicaSet=rs0&directConnection=true",
+  );
+  assert.deepEqual(b, a);
+  assert.deepEqual(canonicalHosts(["H:1", "h.:1"]), ["h:1"]);
+  assert.notEqual(describeTarget("mongodb://h/prod").database, "PROD");
+  assert.notEqual(
+    describeTarget("mongodb://h1/prod").hosts.join(),
+    describeTarget("mongodb://h1:27018/prod").hosts.join(),
   );
 });
 
-test("a run is refused unless the typed target matches, and the refusal never shows the user or password", () => {
-  const uri = "mongodb://bob:hunter2@h1:27017/shop";
-  assert.throws(() => requireConfirmedTarget(uri, undefined), UsageError);
-  assert.throws(
-    () => requireConfirmedTarget(uri, "h1:27017/other"),
-    /--confirm-target=h1:27017\/shop/,
-  );
-  assert.throws(
-    () => requireConfirmedTarget("mongodb://h1:27017", "h1:27017/"),
-    /names its database/,
-  );
-  assert.equal(requireConfirmedTarget(uri, "h1:27017/shop").database, "shop");
-  try {
-    requireConfirmedTarget(uri, "wrong");
-  } catch (error) {
-    assert.ok(!/bob|hunter2/.test(error.message));
-  }
-});
-
-test("the script refuses before it connects, and prints no secret", () => {
-  const run = (args) =>
-    spawnSync(process.execPath, [SCRIPT, ...args], {
-      encoding: "utf8",
-      env: {
-        PATH: process.env.PATH,
-        MONGO_URI: "mongodb://bob:hunter2@127.0.0.1:1/shop",
-      },
-    });
-  for (const result of [
-    run([]),
-    run(["--confirm-target=nope"]),
-    run(["--apply"]),
+test("--confirm-target is compared by those rules, and a different host or database is refused", () => {
+  const uri = "mongodb://u:p@B.Example.,a.example:27017/Prod";
+  for (const ok of [
+    "a.example/Prod,b.example",
+    "a.example:27017,B.EXAMPLE.:27017/Prod",
+    "b.example,a.example,a.example/Prod",
   ]) {
-    assert.equal(result.status, 2);
-    assert.ok(!/bob|hunter2/.test(result.stdout + result.stderr));
+    if (ok === "a.example/Prod,b.example") continue; // database part follows the first slash only
+    assert.equal(requireConfirmedTarget(uri, ok).database, "Prod");
+  }
+  for (const bad of [
+    "a.example,b.example/prod",
+    "a.example/Prod",
+    "a.example,b.example,c.example/Prod",
+    "a.example,b.example:27018/Prod",
+    "a.example,b.example",
+    "",
+    undefined,
+  ])
+    assert.throws(() => requireConfirmedTarget(uri, bad), UsageError);
+});
+
+test("mongodb+srv:// is refused even when the typed target matches its name", () => {
+  const uri = "mongodb+srv://u:p@cluster.example.net/prod";
+  assert.throws(
+    () => requireConfirmedTarget(uri, "cluster.example.net/prod"),
+    /mongodb\+srv:\/\/ is refused.*standard mongodb:\/\/ string/,
+  );
+});
+
+const REFUSAL_INPUTS = [
+  { uri: "mongodb://bob:pa/ss@h1:1/prod", confirm: "h1:1/prod" },
+  { uri: "mongodb://bob:pa@ss@h1:1/prod", confirm: "h1:1/prod" },
+  { uri: "mongodb://bob:p%40ss@h1:1/prod", confirm: "h1:1/other" },
+  { uri: "mongodb://h1:1/prod", confirm: "h1:1/other" },
+  { uri: "mongodb://bob:Zq99@h1:1", confirm: "h1:1/prod" },
+  { uri: "mongodb+srv://bob:Zq77@clu.net/prod", confirm: "clu.net/prod" },
+  { uri: "this is not a uri bob:Zq7vKm@h9", confirm: "h9/prod" },
+  { uri: "", confirm: "h1:1/prod" },
+];
+
+/** The user, every fragment (2 or more) of the password, and the host. */
+function forbiddenFragments(uri) {
+  const rest = uri.replace(/^[a-z+]+:\/\//, "");
+  const at = rest.lastIndexOf("@");
+  const credentials = at >= 0 ? rest.slice(0, at) : "";
+  const hostPart = (at >= 0 ? rest.slice(at + 1) : rest).split(/[/?]/)[0];
+  const colon = credentials.indexOf(":");
+  const user = colon < 0 ? credentials : credentials.slice(0, colon);
+  const password = colon < 0 ? "" : credentials.slice(colon + 1);
+  const out = new Set([credentials, user]);
+  const passwords = [password];
+  try {
+    passwords.push(decodeURIComponent(password));
+  } catch {
+    // Not decodable: the raw text is still checked.
+  }
+  // The whole user, and every fragment of the password of length 2 or more.
+  for (const text of passwords)
+    for (let i = 0; i < text.length; i++)
+      for (let j = i + 2; j <= text.length; j++) out.add(text.slice(i, j));
+  for (const host of [hostPart, hostPart.split(":")[0]])
+    if (host.length >= 2 && uri) out.add(host);
+  return [...out].filter(Boolean);
+}
+
+test("no refusal prints any part of the credential or the host", () => {
+  for (const { uri, confirm } of REFUSAL_INPUTS) {
+    const forbidden = forbiddenFragments(uri);
+    const messages = [];
+    try {
+      requireConfirmedTarget(uri, confirm);
+      assert.fail(`${uri} was accepted`);
+    } catch (error) {
+      assert.ok(error instanceof UsageError, "a refusal, not a crash");
+      messages.push(error.message);
+    }
+    const run = spawnSync(
+      process.execPath,
+      [SCRIPT, `--confirm-target=${confirm}`],
+      {
+        encoding: "utf8",
+        timeout: 60_000,
+        env: { PATH: process.env.PATH, MONGO_URI: uri },
+      },
+    );
+    assert.equal(run.status, 2, `${uri}: ${run.stderr}`);
+    messages.push(run.stdout, run.stderr);
+    for (const message of messages)
+      for (const fragment of forbidden)
+        assert.ok(
+          !message.includes(fragment),
+          `a refusal for "${uri}" holds "${fragment}"`,
+        );
   }
 });
 
-test("parseArgs takes only the three flags", () => {
+test("parseArgs takes only its flags and never echoes an argument", () => {
   assert.deepEqual(
-    parseArgs(["--dry-run", "--max-time-ms=5", "--confirm-target=a/b"]),
-    { dryRun: true, maxTimeMs: 5, confirm: "a/b" },
+    parseArgs([
+      "--dry-run",
+      "--max-time-ms=5",
+      "--max-total-ms=9",
+      "--confirm-target=a/b",
+    ]),
+    { dryRun: true, maxTimeMs: 5, maxTotalMs: 9, confirm: "a/b" },
   );
   assert.throws(() => parseArgs(["--max-time-ms=0"]), UsageError);
-  assert.throws(() => parseArgs(["--drop"]), /Unknown argument/);
+  assert.throws(() => parseArgs(["--max-total-ms=x"]), UsageError);
+  assert.throws(
+    () => parseArgs(["--drop=secret-arg"]),
+    (e) => e instanceof UsageError && !e.message.includes("secret-arg"),
+  );
 });
 
-test("the source holds no write method of the driver", () => {
-  const source = readFileSync(SCRIPT, "utf8");
-  const writes = [
-    "insertOne",
-    "insertMany",
-    "updateOne",
-    "updateMany",
-    "replaceOne",
-    "deleteOne",
-    "deleteMany",
-    "bulkWrite",
-    "drop",
-    "dropDatabase",
-    "dropCollection",
-    "createIndex",
-    "createIndexes",
-    "dropIndex",
-    "dropIndexes",
-    "rename",
-    "renameCollection",
-    "createCollection",
-    "findOneAndUpdate",
-    "findOneAndReplace",
-    "findOneAndDelete",
-    "findAndModify",
-    "save",
-    "remove",
-  ];
-  for (const method of writes)
-    assert.ok(
-      !new RegExp(`\\.${method}\\s*\\(`).test(source),
-      `${method} is called`,
+// A fake driver that records every call with its filter and options.
+function fakeRawDb(calls, spec) {
+  const record = (method, filter, options) =>
+    calls.push({ method, filter, options });
+  return {
+    listCollections: (filter, options) => {
+      record("listCollections", filter, options);
+      return { toArray: async () => [{ name: "c", type: "collection" }] };
+    },
+    collection: () => ({
+      estimatedDocumentCount: async (options) => {
+        record("estimatedDocumentCount", undefined, options);
+        return spec.count;
+      },
+      indexes: async (options) => {
+        record("indexes", undefined, options);
+        return spec.indexes;
+      },
+      countDocuments: async (filter, options) => {
+        record("countDocuments", filter, options);
+        return 1;
+      },
+      find: (filter, options) => {
+        record("find", filter, options);
+        const field = Object.keys(options.sort)[0];
+        return {
+          toArray: async () => [
+            field === "_id"
+              ? {
+                  _id: ObjectId.createFromTime(
+                    Math.floor(NOW.getTime() / 1000),
+                  ),
+                }
+              : { [field]: NOW },
+          ],
+        };
+      },
+    }),
+  };
+}
+
+const ALLOWED_DRIVER_CALLS = new Set([
+  "listCollections",
+  "estimatedDocumentCount",
+  "indexes",
+  "countDocuments",
+  "find",
+]);
+
+async function recordedCalls(spec) {
+  const calls = [];
+  const ro = readOnlyDb(fakeRawDb(calls, spec), 7777);
+  for (const name of await ro.listCollectionNames())
+    await censusCollection(ro.collection(name), { now: NOW });
+  return calls;
+}
+
+function assertBounded(calls) {
+  for (const call of calls) {
+    assert.ok(ALLOWED_DRIVER_CALLS.has(call.method), call.method);
+    assert.equal(
+      call.options?.maxTimeMS,
+      7777,
+      `${call.method} has no maxTimeMS`,
     );
-  assert.ok(!/\$out|\$merge/.test(source), "an aggregate write stage appears");
-  assert.ok(
-    !/\.(aggregate|command|watch|bulkWrite)\s*\(/.test(source),
-    "an open-ended call appears",
+    if (call.method === "find" || call.method === "countDocuments")
+      assert.ok(call.options.hint, `${call.method} has no hint`);
+    if (call.method === "find") assert.equal(call.options.limit, 1);
+  }
+}
+
+test("every driver call carries maxTimeMS, and every ranged read or sort a hint (createdAt, updatedAt, _id, empty)", async () => {
+  const indexed = await recordedCalls({
+    count: 5,
+    indexes: [
+      { name: "createdAt_1", key: { createdAt: 1 } },
+      { name: "updatedAt_-1", key: { updatedAt: -1 } },
+    ],
+  });
+  assert.deepEqual(
+    indexed.map((c) => c.method),
+    [
+      "listCollections",
+      "estimatedDocumentCount",
+      "indexes",
+      "countDocuments",
+      "countDocuments",
+      "find",
+      "find",
+    ],
   );
-  assert.match(source, /readPreference: "secondaryPreferred"/);
+  assertBounded(indexed);
+  assert.deepEqual(
+    indexed.filter((c) => c.method === "find").map((c) => c.options.hint),
+    ["createdAt_1", "updatedAt_-1"],
+  );
+
+  const byId = await recordedCalls({ count: 5, indexes: [] });
+  assert.deepEqual(
+    byId.map((c) => c.method),
+    [
+      "listCollections",
+      "estimatedDocumentCount",
+      "indexes",
+      "find",
+      "countDocuments",
+      "countDocuments",
+    ],
+  );
+  assertBounded(byId);
+  assert.deepEqual(byId.at(-1).options.hint, { _id: 1 });
+
+  const empty = await recordedCalls({ count: 0, indexes: [] });
+  assert.deepEqual(
+    empty.map((c) => c.method),
+    ["listCollections", "estimatedDocumentCount"],
+  );
+  assertBounded(empty);
+});
+
+test("a ranged read without a hint is refused by the wrapper", async () => {
+  const ro = readOnlyDb(fakeRawDb([], { count: 1, indexes: [] }), 1);
+  await assert.rejects(ro.collection("c").countSince({}, undefined));
+  await assert.rejects(ro.collection("c").newestOne("_id", undefined));
 });
 
 test("a question that outlives its time limit is reported as a time limit, with no message", async () => {
   const limit = Object.assign(new Error("host db.internal exceeded"), {
     codeName: "MaxTimeMSExpired",
   });
-  const seen = [];
-  const coll = {
-    estimatedDocumentCount: async (o) => (seen.push(o.maxTimeMS), 5),
-    indexes: async () => [{ name: "createdAt_1", key: { createdAt: 1 } }],
-    countDocuments: async (_q, o) => (
-      seen.push(o.maxTimeMS),
-      Promise.reject(limit)
-    ),
-    find: () => ({ toArray: async () => Promise.reject(limit) }),
+  const c = {
+    estimatedCount: async () => 5,
+    listIndexes: async () => [{ name: "createdAt_1", key: { createdAt: 1 } }],
+    countSince: async () => Promise.reject(limit),
+    newestOne: async () => Promise.reject(limit),
   };
-  const row = await censusCollection(coll, { maxTimeMs: 7, now: NOW });
+  const row = await censusCollection(c, { now: NOW });
   assert.equal(row.created90, "not counted (time limit)");
   assert.equal(row.newestCreated, "not counted (time limit)");
-  assert.ok(seen.length >= 3 && seen.every((ms) => ms === 7));
   assert.ok(!JSON.stringify(row).includes("db.internal"));
+});
+
+test("a total time budget stops between collections and names what was not reached", async () => {
+  let t = 0;
+  const ro = {
+    listCollectionNames: async () => ["a", "b", "c"],
+    collection: () => ({
+      estimatedCount: async () => 0,
+      listIndexes: async () => [],
+    }),
+  };
+  const text = await runCensus(ro, {
+    database: "d",
+    maxTotalMs: 150,
+    now: NOW,
+    clock: () => (t += 100),
+  });
+  assert.match(text, /Not reached \(total time budget\): b, c\n/);
+  assert.deepEqual(
+    JSON.parse(/```json\n([\s\S]*?)\n```/.exec(text)[1]).notReached,
+    ["b", "c"],
+  );
+  assert.match(text, /in UTC/);
+});
+
+// The structural guard: raw handles live only inside readOnlyDb.
+
+const WRAPPER_DB_CALLS = new Set(["listCollections", "collection"]);
+const WRAPPER_COLL_CALLS = new Set([
+  "estimatedDocumentCount",
+  "indexes",
+  "find",
+  "countDocuments",
+]);
+const WRAPPER_MEMBER_CALLS = new Set([
+  ...WRAPPER_DB_CALLS,
+  ...WRAPPER_COLL_CALLS,
+  "toArray",
+  "filter",
+  "map",
+  "sort",
+  "startsWith",
+]);
+
+/** What breaks the rule that only readOnlyDb touches the database. */
+function guardViolations(source) {
+  const sf = ts.createSourceFile(
+    "usage-census.mjs",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.JS,
+  );
+  const found = [];
+  const fn = (name) =>
+    sf.statements.find(
+      (n) => ts.isFunctionDeclaration(n) && n.name?.text === name,
+    );
+  const wrapper = fn("readOnlyDb");
+  const mainFn = fn("main");
+  if (!wrapper || !mainFn) return ["readOnlyDb or main is missing"];
+  const inside = (node, outer) =>
+    node.pos >= outer.pos && node.end <= outer.end;
+  const isDeclName = (n) =>
+    (ts.isParameter(n.parent) || ts.isVariableDeclaration(n.parent)) &&
+    n.parent.name === n;
+  const visit = (node) => {
+    const here = `at ${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+    if (ts.isIdentifier(node)) {
+      const t = node.text;
+      const member = ts.isPropertyAccessExpression(node.parent);
+      const isProp = member && node.parent.name === node;
+      const isKey =
+        (ts.isPropertyAssignment(node.parent) ||
+          ts.isMethodDeclaration(node.parent)) &&
+        node.parent.name === node;
+      if (!isProp && !isKey) {
+        if (/^(rawDb|rawColl)$/.test(t)) {
+          if (!inside(node, wrapper))
+            found.push(`${t} outside the wrapper ${here}`);
+          else if (
+            !isDeclName(node) &&
+            !(member && node.parent.expression === node)
+          )
+            found.push(`${t} used other than as a receiver ${here}`);
+          else if (member) {
+            const allowed =
+              t === "rawDb" ? WRAPPER_DB_CALLS : WRAPPER_COLL_CALLS;
+            if (!allowed.has(node.parent.name.text))
+              found.push(`${t}.${node.parent.name.text} ${here}`);
+          }
+        }
+        if (
+          /^(db|coll|collection|raw\w*)$/.test(t) &&
+          !/^(rawDb|rawColl)$/.test(t)
+        )
+          found.push(`raw-looking name ${t} ${here}`);
+        if (/^(db|coll)$/.test(t)) found.push(`${t} ${here}`);
+        if (t === "client") {
+          if (!inside(node, mainFn)) found.push(`client outside main ${here}`);
+          else if (
+            !isDeclName(node) &&
+            !(member && node.parent.expression === node)
+          )
+            found.push(`client used other than as a receiver ${here}`);
+          else if (
+            member &&
+            !["connect", "db", "close"].includes(node.parent.name.text)
+          )
+            found.push(`client.${node.parent.name.text} ${here}`);
+        }
+        if (/^(Reflect|eval|Function|Proxy|globalThis)$/.test(t))
+          found.push(`${t} ${here}`);
+      }
+    }
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword
+    )
+      found.push(`dynamic import ${here}`);
+    if (ts.isElementAccessExpression(node)) {
+      const e = node.expression;
+      if (inside(node, wrapper))
+        found.push(`computed access in the wrapper ${here}`);
+      if (ts.isIdentifier(e) && /^(db|coll|client|raw\w*)$/.test(e.text))
+        found.push(`computed access on ${e.text} ${here}`);
+    }
+    if (
+      inside(node, wrapper) &&
+      (ts.isObjectBindingPattern(node) || ts.isArrayBindingPattern(node))
+    ) {
+      // Destructuring the awaited find result (const [first]) is the one use.
+      const init = node.parent.initializer;
+      if (!(
+        ts.isArrayBindingPattern(node) &&
+        init &&
+        ts.isAwaitExpression(init)
+      ))
+        found.push(`destructuring in the wrapper ${here}`);
+    }
+    if (
+      inside(node, wrapper) &&
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      !WRAPPER_MEMBER_CALLS.has(node.expression.name.text)
+    )
+      found.push(`call .${node.expression.name.text} in the wrapper ${here}`);
+    // The client.db(...) handle goes straight into readOnlyDb.
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "db" &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === "client"
+    ) {
+      const p = node.parent;
+      if (!(
+        ts.isCallExpression(p) &&
+        ts.isIdentifier(p.expression) &&
+        p.expression.text === "readOnlyDb"
+      ))
+        found.push(`client.db() result not passed to readOnlyDb ${here}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+test("the script touches the database only through readOnlyDb, with only read methods", () => {
+  const source = readFileSync(SCRIPT, "utf8");
+  assert.deepEqual(guardViolations(source), []);
+  assert.match(source, /readPreference: "secondaryPreferred"/);
+});
+
+test("the structural guard catches an evasion", () => {
+  const source = readFileSync(SCRIPT, "utf8");
+  const mutants = [
+    [/rawColl\.countDocuments\(/, "rawColl.deleteMany("],
+    [/rawColl\.indexes\(/, 'rawColl["dropIndexes"]('],
+    [
+      /return \{\s*async listCollectionNames/,
+      "rawDb.dropDatabase();\nreturn { async listCollectionNames",
+    ],
+    [
+      /const target = requireConfirmedTarget/,
+      'db["dropDatabase"]();\nconst target = requireConfirmedTarget',
+    ],
+    [
+      /await client\.connect\(\);/,
+      "await client.connect();\nawait client.db('x').dropDatabase();",
+    ],
+    [/const need =/, "const { insertOne } = rawDb;\nconst need ="],
+    [/const need =/, "Reflect.apply(rawColl.find, rawColl, []);\nconst need ="],
+    [/const need =/, "rawColl.insertOne({});\nconst need ="],
+  ];
+  for (const [from, to] of mutants) {
+    assert.ok(from.test(source), `mutant anchor missing: ${from}`);
+    assert.notDeepEqual(
+      guardViolations(source.replace(from, to)),
+      [],
+      `not caught: ${to}`,
+    );
+  }
 });
 
 test("the module join maps a certain collection and leaves the rest out", () => {
@@ -301,37 +666,45 @@ after(async () => {
   await root?.close().catch(() => {});
   if (child && child.exitCode === null) {
     child.kill("SIGTERM");
-    await waitForExit(child);
+    const stopped = await Promise.race([
+      waitForExit(child).then(() => true),
+      new Promise((r) => setTimeout(() => r(false), 5000)),
+    ]);
+    if (!stopped) child.kill("SIGKILL");
   }
   if (tmp) rmSync(tmp, { recursive: true, force: true });
 });
 
 const runScript = (args) =>
   spawnSync(process.execPath, [SCRIPT, ...args], {
+    timeout: 60_000,
     encoding: "utf8",
     env: { PATH: process.env.PATH, MONGO_URI: readerUri },
   });
 
 test(
   "the read-only user cannot write, so a clean run proves the script wrote nothing",
-  { skip },
+  { skip, timeout: 60_000 },
   async () => {
     const reader = new MongoClient(readerUri);
-    await reader.connect();
-    await assert.rejects(
-      reader.db(DB).collection("offers").insertOne({ x: 1 }),
-      { codeName: "Unauthorized" },
-    );
-    await assert.rejects(reader.db(DB).collection("offers").drop(), {
-      codeName: "Unauthorized",
-    });
-    await reader.close();
+    try {
+      await reader.connect();
+      await assert.rejects(
+        reader.db(DB).collection("offers").insertOne({ x: 1 }),
+        { codeName: "Unauthorized" },
+      );
+      await assert.rejects(reader.db(DB).collection("offers").drop(), {
+        codeName: "Unauthorized",
+      });
+    } finally {
+      await reader.close();
+    }
   },
 );
 
 test(
   "counts are right on a seeded database and nothing from a document is printed",
-  { skip },
+  { skip, timeout: 60_000 },
   async () => {
     const before = await root.db(DB).command({ dbStats: 1 });
     const result = runScript([`--confirm-target=127.0.0.1:${port}/${DB}`]);
@@ -359,20 +732,25 @@ test(
 
 test(
   "windows count only documents inside them, through runCensus with a fixed clock",
-  { skip },
+  { skip, timeout: 60_000 },
   async () => {
     const client = new MongoClient(readerUri, {
       readPreference: "secondaryPreferred",
     });
-    await client.connect();
-    const text = await runCensus(client, {
-      database: DB,
-      maxTimeMs: 5000,
-      now: NOW,
-      dryRun: false,
-      modulesByCollection: buildCollectionModules({ repoRoot: REPO_ROOT }),
-    });
-    await client.close();
+    let text;
+    try {
+      await client.connect();
+      text = await runCensus(readOnlyDb(client.db(DB), 5000), {
+        database: DB,
+        maxTimeMs: 5000,
+        now: NOW,
+        dryRun: false,
+        modulesByCollection: buildCollectionModules({ repoRoot: REPO_ROOT }),
+      });
+    } finally {
+      // Every failure path closes the client: an open one keeps the run alive.
+      await client.close();
+    }
     const json = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(text)[1]);
     const offers = json.collections.find((c) => c.collection === "offers");
     assert.equal(offers.created30, 2);
@@ -393,19 +771,23 @@ test(
   },
 );
 
-test("--dry-run lists the collections and counts nothing", { skip }, () => {
-  const result = runScript([
-    `--confirm-target=127.0.0.1:${port}/${DB}`,
-    "--dry-run",
-  ]);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /- offers\n/);
-  assert.ok(!result.stdout.includes("```json"));
-});
+test(
+  "--dry-run lists the collections and counts nothing",
+  { skip, timeout: 60_000 },
+  () => {
+    const result = runScript([
+      `--confirm-target=127.0.0.1:${port}/${DB}`,
+      "--dry-run",
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /- offers\n/);
+    assert.ok(!result.stdout.includes("```json"));
+  },
+);
 
 test(
   "main refuses a mismatched target before it opens a connection",
-  { skip },
+  { skip, timeout: 60_000 },
   async () => {
     await assert.rejects(
       main(["--confirm-target=x/y"], { MONGO_URI: readerUri }, () => {}),
