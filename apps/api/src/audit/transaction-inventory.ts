@@ -14,7 +14,8 @@ import path from 'node:path';
  *
  * It finds three kinds of site:
  *
- * - `opening`: a call that opens a transaction itself.
+ * - `opening`: a call that opens a transaction itself, including `.run(` on a
+ *   receiver typed `TransactionPort` (#6551).
  * - `wrapper`: a function that opens one for its callers. It takes the work as
  *   a function argument and calls it inside the transaction.
  * - `wrapper-caller`: a call to such a wrapper. The caller's work runs in the
@@ -110,13 +111,13 @@ export type TransactionInventory = {
 
 const TRANSACTION_SITE_DEFINITIONS: TransactionInventory['definitions'] = {
   opening:
-    'A call that opens a transaction itself, outside a wrapper: `.withTransaction(`, `.transaction(` on a store, or `runInTransaction(`.',
+    'A call that opens a transaction itself, outside a wrapper: `.withTransaction(`, `.transaction(` on a store, `runInTransaction(`, or `.run(` on a receiver that the file types as `TransactionPort` (#6551): the callback gets a token, and the models are read from the model calls in it and from the same method of the MongoDB adapter of each port it calls with the token.',
   wrapper:
     "A call inside a function that runs the work of its callers in a transaction. The function contains an opening call, or a call to another wrapper, and inside it the caller's work is run: one of its own parameters is called, a member of a parameter is called with the session (a hook such as `input.beforeWrite(session)`), or a parameter is handed on (a function, or the object that carries the hooks). The function can be a method, a function, a `const` arrow, an arrow on an object property, or an arrow that a method returns.",
   'wrapper-caller':
     'A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper or the class it extends (a data-access port such as `TransactionPort`), or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee.',
   unresolved:
-    "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself.",
+    "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (a `*.mongo.adapter.ts` class that extends the port); `Port.method (no adapter found)` and `Port.method (no adapter method found)` say why one is not.",
 };
 
 /** Names that open a transaction when called. */
@@ -210,10 +211,50 @@ function calleeReceiver(scan: Scan, call: TsNode): string {
   return isNode(callee.expression) ? callee.expression.getText() : '';
 }
 
-function isOpeningCall(scan: Scan, node: TsNode): string | null {
+/** The last name of a receiver: `this.transactions` gives `transactions`. */
+function receiverName(scan: Scan, call: TsNode): string {
+  const callee = call.expression;
+  if (!isNode(callee) || callee.kind !== scan.kinds.PropertyAccessExpression) {
+    return '';
+  }
+  const receiver = isNode(callee.expression)
+    ? unwrap(scan, callee.expression)
+    : null;
+  if (receiver?.kind === scan.kinds.PropertyAccessExpression) {
+    return textOf(receiver.name);
+  }
+  return receiver?.kind === scan.kinds.Identifier ? textOf(receiver) : '';
+}
+
+/**
+ * Whether a call is `<port>.run(...)` on a receiver the file types as
+ * `TransactionPort` (#6551): a constructor parameter, a property, a
+ * parameter, or a member of a deps object. A receiver the file gives no such
+ * type (a call result, `h.port()`) is not followed.
+ */
+function isTransactionPortRun(
+  scan: Scan,
+  node: TsNode,
+  file: ParsedFile | undefined,
+): boolean {
+  return (
+    !!file &&
+    calleeName(scan, node) === 'run' &&
+    /\bTransactionPort\b/.test(
+      file.declaredTypes.get(receiverName(scan, node)) ?? '',
+    )
+  );
+}
+
+function isOpeningCall(
+  scan: Scan,
+  node: TsNode,
+  file?: ParsedFile,
+): string | null {
   if (node.kind !== scan.kinds.CallExpression) return null;
   const name = calleeName(scan, node);
   if (OPENER_NAMES.has(name)) return name;
+  if (isTransactionPortRun(scan, node, file)) return 'TransactionPort.run';
   // `ctx.store.transaction(async (session) => ...)`: a store's own opener.
   if (name === 'transaction') {
     const receiver = calleeReceiver(scan, node);
@@ -488,6 +529,17 @@ function callsOwnParameterWithin(
   return found;
 }
 
+/**
+ * What a `TransactionPort.run` site needs to follow its token (#6551): the
+ * file's declared types, to tell a port from another receiver, and the classes
+ * that extend each port in a `*.mongo.adapter.ts` file, to read the models of
+ * the method a port call reaches.
+ */
+type PortContext = {
+  file: ParsedFile;
+  adapters: Map<string, TsNode[]>;
+};
+
 type Work = {
   models: string[];
   collections: string[];
@@ -600,6 +652,84 @@ function storesIn(
   });
 }
 
+/** Names in a function that are set from `mongoSessionOf(...)`: sessions under another name. */
+function sessionVariablesIn(scan: Scan, fn: TsNode): string[] {
+  const names: string[] = [];
+  walk(scan, fn, (n) => {
+    if (
+      n.kind === scan.kinds.VariableDeclaration &&
+      isNode(n.initializer) &&
+      /\bmongoSessionOf\(/.test(n.initializer.getText())
+    ) {
+      names.push(textOf(n.name));
+    }
+  });
+  return names.filter(Boolean);
+}
+
+/**
+ * A call to a method of a data-access port (`this.rows.save(id, tx)`): the
+ * receiver is typed as a class whose name ends in `Port`, other than the
+ * transaction port. With `tokenNames`, the call must also be given the token
+ * or the session; with `null`, any such call counts (a helper that was handed
+ * the token).
+ */
+function portMethodCalled(
+  scan: Scan,
+  call: TsNode,
+  file: ParsedFile,
+  tokenNames: Set<string> | null,
+): { port: string; method: string } | null {
+  if (call.kind !== scan.kinds.CallExpression) return null;
+  const type = file.declaredTypes.get(receiverName(scan, call)) ?? '';
+  const port = (type.match(/[A-Za-z_]\w*/g) ?? []).find(
+    (name) => name.endsWith('Port') && name !== 'TransactionPort',
+  );
+  if (!port) return null;
+  const args = (Array.isArray(call.arguments) ? call.arguments : []).filter(
+    isNode,
+  );
+  if (tokenNames && !args.some((a) => mentionsSession(scan, a, tokenNames))) {
+    return null;
+  }
+  return { port, method: calleeName(scan, call) };
+}
+
+/**
+ * Records a port method the work reaches, and the models of the same method of
+ * the port's MongoDB adapter when one is in the repo: a class in a
+ * `*.mongo.adapter.ts` file that extends the port. A port with no such class,
+ * or an adapter without the method, is said so in the destination.
+ */
+function followPortMethod(
+  scan: Scan,
+  reached: { port: string; method: string },
+  context: PortContext,
+  models: Set<string>,
+  collections: Set<string>,
+  passedTo: Set<string>,
+): void {
+  const label = `${reached.port}.${reached.method}`;
+  const classes = context.adapters.get(reached.port) ?? [];
+  const methods = classes.flatMap((cls) => {
+    const found: TsNode[] = [];
+    walk(scan, cls, (n) => {
+      if (
+        n.kind === scan.kinds.MethodDeclaration &&
+        textOf(n.name) === reached.method
+      ) {
+        found.push(n);
+      }
+    });
+    return found;
+  });
+  if (classes.length === 0) passedTo.add(`${label} (no adapter found)`);
+  else if (methods.length === 0)
+    passedTo.add(`${label} (no adapter method found)`);
+  else passedTo.add(label);
+  for (const method of methods) storesIn(scan, method, models, collections);
+}
+
 /**
  * What the work inside a transaction touches, as far as this file shows: the
  * callback itself, and one step on, a method or function of the same file
@@ -609,6 +739,7 @@ function describeWork(
   scan: Scan,
   call: TsNode,
   localFunctions: Map<string, TsNode[]>,
+  port?: PortContext,
 ): Work {
   const k = scan.kinds;
   const models = new Set<string>();
@@ -695,6 +826,10 @@ function describeWork(
     const sessionNames = new Set([
       'session',
       ...parameterNames(fn).filter((name) => /session|^tx$|^trx$/i.test(name)),
+      // The callback of `TransactionPort.run` gets the token, named as the
+      // author likes. A name set from `mongoSessionOf(...)` is a session too.
+      ...(port ? parameterNames(fn).slice(0, 1) : []),
+      ...sessionVariablesIn(scan, fn),
     ]);
     let usesSession = false;
     const calls: string[] = [];
@@ -723,6 +858,12 @@ function describeWork(
         collections.add(literal ? textOf(first) : '(dynamic)');
         return;
       }
+      const reached =
+        port && portMethodCalled(scan, n, port.file, sessionNames);
+      if (port && reached) {
+        followPortMethod(scan, reached, port, models, collections, passedTo);
+        return;
+      }
       const callee = isNode(n.expression)
         ? n.expression.getText().replace(/\s+/g, '').slice(0, 80)
         : '';
@@ -731,6 +872,9 @@ function describeWork(
       if (
         /Model\b/.test(callee) ||
         callee === 'session' ||
+        // `mongoSessionOf(tx)` turns a token into a session: a conversion, not
+        // a place the session goes.
+        callee === 'mongoSessionOf' ||
         !callee ||
         store ||
         BUILT_INS.has(callee.split('.')[0]) ||
@@ -758,18 +902,32 @@ function describeWork(
       for (const callee of calls) passedTo.add(`${callee} (no session)`);
     }
   }
-  for (const callee of passedTo) {
+  // A copy: following a helper adds port methods to `passedTo`.
+  const handedOn = [...passedTo];
+  for (const callee of handedOn) {
     const local = /^(?:this\.)?([A-Za-z_$][\w$]*)(?: \(no session\))?$/.exec(
       callee,
     )?.[1];
     for (const fn of (local && localFunctions.get(local)) || []) {
       storesIn(scan, fn, models, collections);
+      if (!port) continue;
+      // A helper that was given the token calls port methods with it.
+      walk(scan, fn, (n) => {
+        const reached = portMethodCalled(scan, n, port.file, null);
+        if (reached) {
+          followPortMethod(scan, reached, port, models, collections, passedTo);
+        }
+      });
     }
   }
   if (models.size === 0 && collections.size === 0 && passedTo.size === 0) {
     // Nothing the call passes touches a store or hands the session on: what
     // runs in the transaction is the wrapper's own work, in its file.
-    passedTo.add("(the wrapper's own work)");
+    passedTo.add(
+      port
+        ? '(no model or port method reached in the callback)'
+        : "(the wrapper's own work)",
+    );
   }
   return {
     models: [...models].sort(),
@@ -1012,6 +1170,24 @@ export function scanTransactionSites(
     };
   });
 
+  // The MongoDB adapter classes by the port they extend (#6551), found by the
+  // naming convention: a class that extends `<Name>Port` in `*.mongo.adapter.ts`.
+  const adapters = new Map<string, TsNode[]>();
+  for (const file of files) {
+    if (!file.relative.endsWith('.mongo.adapter.ts')) continue;
+    walk(scan, file.source, (n) => {
+      if (n.kind !== scan.kinds.ClassDeclaration) return;
+      const clauses = Array.isArray(n.heritageClauses) ? n.heritageClauses : [];
+      for (const clause of clauses.filter(isNode)) {
+        if (clause.token !== scan.kinds.ExtendsKeyword) continue;
+        for (const type of Array.isArray(clause.types) ? clause.types : []) {
+          const base = isNode(type) ? textOf(type.expression) : '';
+          if (base) adapters.set(base, [...(adapters.get(base) ?? []), n]);
+        }
+      }
+    });
+  }
+
   const wrappers = new Map<TsNode, WrapperFound>();
 
   /** The wrapper this call reaches, by the rules in the definitions, or null. */
@@ -1187,7 +1363,9 @@ export function scanTransactionSites(
     for (const file of files) {
       walk(scan, file.source, (node) => {
         if (node.kind !== scan.kinds.CallExpression) return;
-        if (!isOpeningCall(scan, node) && !wrapperCalled(file, node)) return;
+        if (!isOpeningCall(scan, node, file) && !wrapperCalled(file, node)) {
+          return;
+        }
         for (const declaration of enclosingDeclarations(scan, node)) {
           if (wrappers.has(declaration)) return;
           const calls = callsOwnParameterWithin(scan, declaration, node);
@@ -1254,7 +1432,7 @@ export function scanTransactionSites(
   for (const file of files) {
     walk(scan, file.source, (node) => {
       if (node.kind !== scan.kinds.CallExpression) return;
-      const opener = isOpeningCall(scan, node);
+      const opener = isOpeningCall(scan, node, file);
       const wrapper = opener ? null : wrapperCalled(file, node);
       // Work that takes a `session`, handed to something this scan cannot
       // name as a wrapper (a fence passed in as `input.commitFence`): the
@@ -1280,7 +1458,12 @@ export function scanTransactionSites(
       const key = `${file.relative}\0${enclosing}\0${via}`;
       const ordinal = (seen.get(key) ?? 0) + 1;
       seen.set(key, ordinal);
-      const work = describeWork(scan, node, file.localFunctions);
+      const work = describeWork(
+        scan,
+        node,
+        file.localFunctions,
+        opener === 'TransactionPort.run' ? { file, adapters } : undefined,
+      );
       sites.push({
         kind,
         file: file.relative,
