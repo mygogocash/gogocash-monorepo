@@ -20,7 +20,8 @@
 # root change (#6456, knowledge/delivery/check-map.md). PRE_PUSH_FULL=1 runs
 # every test here too. See fanOutLocal and fanOutLocalChecksOnly in the manifest.
 #
-# Bypass once (be sure):  git push --no-verify
+# Bypass once (a person only, be sure):  git push --no-verify
+# Agents may not: the agent guard (scripts/agent-hooks/guard-bash.mjs, #6455) refuses it.
 # Disable entirely:       git config --unset core.hooksPath
 set -eu
 
@@ -121,7 +122,7 @@ run() {
   shift
   # shellcheck disable=SC2068
   $@ >/dev/null 2>&1 || fail "FAILED: $*
-Run it directly to see the output, or push with --no-verify if you are certain."
+Run it directly to see the output and fix the cause. (A person who is certain may push with --no-verify; agents may not.)"
 }
 
 # Hidden code FIRST and unconditionally (#2785). Every gate below loads config

@@ -73,11 +73,12 @@ describe('outbound call inventory', () => {
   });
 
   // A scan that silently found nothing would agree with an empty table.
+  // #6458 Part 1: no chain call of this file runs inside a transaction now.
   it('finds the on-chain record of a withdrawal', () => {
     expect(found['withdraw/withdraw.service.ts']?.chain).toBeGreaterThan(0);
     expect(OUTBOUND_CALL_TABLE['withdraw/withdraw.service.ts']).toMatchObject({
       kind: 'chain write',
-      inTransaction: true,
+      inTransaction: false,
     });
     expect(
       OUTBOUND_CALL_TABLE['withdraw/withdraw.service.ts'].repeatGuard,
@@ -181,16 +182,18 @@ describe('outbound call inventory', () => {
     expect(renderOutboundCallsMarkdown(reach)).toContain(MONEY_STATEMENT[0]);
   });
 
-  it('finds the withdrawal signature paths', () => {
+  // #6458 Part 1: the signature request reads the chain before its
+  // transaction opens, so the scan no longer reaches the chain read from it.
+  it('finds the withdrawal signature paths, and no chain read inside them', () => {
     const paths = reach.map(
       (path) =>
         `${path.transactionFile} ${path.enclosing} > ${path.outboundFile}`,
     );
-    expect(paths).toEqual(
-      expect.arrayContaining([
-        'withdraw/withdraw.service.ts getSign > withdraw/withdraw.service.ts',
-        'withdraw/withdraw.service.ts getSign > utils/helper.ts',
-      ]),
+    expect(paths).toContain(
+      'withdraw/withdraw.service.ts getSign > utils/helper.ts',
+    );
+    expect(paths).not.toContain(
+      'withdraw/withdraw.service.ts getSign > withdraw/withdraw.service.ts',
     );
   });
 
