@@ -1735,12 +1735,15 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
   describe('#6458: no outbound call while the withdrawal transaction is open', () => {
     let transactionsOpen = 0;
     let transactionsRun = 0;
+    /** Runs as each transaction attempt opens, before its work. */
+    let onTransactionOpen: () => void | Promise<void> = () => undefined;
     /** Spies and environment changes a case made, undone after it. */
     let undo: Array<() => void> = [];
 
     beforeEach(() => {
       transactionsOpen = 0;
       transactionsRun = 0;
+      onTransactionOpen = () => undefined;
       const startSession = connection.startSession.bind(connection);
       const spy = jest
         .spyOn(connection, 'startSession')
@@ -1755,6 +1758,7 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
               transactionsOpen += 1;
               transactionsRun += 1;
               try {
+                await onTransactionOpen();
                 return await fn(inner);
               } finally {
                 transactionsOpen -= 1;
@@ -2101,6 +2105,52 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
           expect(retry).toBe(signature);
           expect(retryReads).toEqual([]);
           expect(await rowsOf(member.userId)).toBe(1);
+        },
+      );
+
+      // The read before the lock found the issued command, so the chain was
+      // not read. If that command is gone by the lock (here: given another
+      // key and its slot released), the work reaches the point that needs
+      // chain state with none, and fails closed with the same 503.
+      rsOnly(
+        'an issued signature that is gone by the lock > the same 503, no new row and no lock bump',
+        async () => {
+          const member = await signingMember('sign-replay-gone');
+          const request = signRequest(member);
+          standInChainRead(() => []);
+          await service.getSign(request as never, member.userId);
+          undo.pop()?.();
+          const retryReads = standInChainRead(() => {
+            throw new Error('a retry must not need the chain');
+          });
+          const issued = await withdrawModel
+            .findOne({ user_id: new Types.ObjectId(member.userId) })
+            .lean();
+          expect(issued).not.toBeNull();
+          onTransactionOpen = async () => {
+            onTransactionOpen = () => undefined;
+            await withdrawModel.collection.updateOne(
+              { _id: issued!._id },
+              {
+                $set: {
+                  idempotency_key: 'k6458-sign-replay-gone-rekeyed',
+                  authorization_slot_active: false,
+                },
+              },
+            );
+          };
+
+          const refused = await refusalOf(
+            service.getSign(request as never, member.userId),
+          );
+
+          expect(refused).toMatchObject({
+            status: 503,
+            body: { message: CHAIN_UNAVAILABLE },
+          });
+          expect(retryReads).toEqual([]);
+          expect(await rowsOf(member.userId)).toBe(1);
+          expect(await lockSeqOf(member.userId)).toBe(1);
         },
       );
 

@@ -622,9 +622,10 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
       'Celo: records the conversion ids of a withdrawal on a contract; reads ids and receipts',
     repeatGuard:
       'claimed first: the withdrawal row is claimed from reserved to processing before the send, and an expired claim is never sent again',
-    inTransaction: true,
-    inTransactionNote:
-      'The signature request reads the recorded conversion ids from the chain inside its per-member transaction (`getSign`), with no timeout of its own. A read: a repeat is safe. The on-chain write is made outside any transaction. The same request signs the withdrawal authorization the member redeems on chain; signing makes no network call, and its reservation row is written in that transaction.',
+    // #6458 Part 1: the signature request reads the recorded conversion ids
+    // before its per-member transaction opens and hands them in; the on-chain
+    // write and the other chain reads run outside any transaction.
+    inTransaction: false,
   },
 };
 
