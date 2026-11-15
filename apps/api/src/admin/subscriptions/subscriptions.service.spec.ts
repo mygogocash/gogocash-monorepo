@@ -86,7 +86,7 @@ describe('SubscriptionsService plan saves, with their event (#3960)', () => {
           entity_type: 'subscription_plan',
           entity_id: planId.toHexString(),
           summary:
-            'name null → Plus; price null → 790; billing_cycle null → yearly',
+            'name (none) → Plus; price (none) → 790; billing_cycle (none) → yearly',
           metadata: {
             changes: [
               { field: 'name', from: null, to: 'Plus' },
@@ -262,7 +262,7 @@ describe('SubscriptionsService plan saves, with their event (#3960)', () => {
           entity_type: 'subscription_plan',
           entity_id: planId.toHexString(),
           summary:
-            'name Plus → null; price 790 → null; billing_cycle yearly → null',
+            'name Plus → (none); price 790 → (none); billing_cycle yearly → (none)',
           metadata: {
             changes: [
               { field: 'name', from: 'Plus', to: null },
