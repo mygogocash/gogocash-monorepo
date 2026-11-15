@@ -1,4 +1,4 @@
-import type { ClientSession, Connection } from 'mongoose';
+import mongoose, { type ClientSession, type Connection } from 'mongoose';
 
 import { DuplicateKeyError } from './duplicate-key.error';
 import {
@@ -236,26 +236,40 @@ describe('MongoTransactionAdapter and a duplicate key (#6557)', () => {
   // #6557 Q2 review L1: fn swallowed the duplicate, then a write through a
   // session it took earlier failed as transient. The driver retries a
   // transient error, so without this rule fn ran again.
-  it('rejects with the duplicate whatever fn throws after it, even a transient error, so fn never runs again', async () => {
-    // Retries the work on a transient label, as withTransaction does.
-    const { adapter } = adapterWithSession(async (work) => {
+  // Retries the work on a MongoError labelled transient, as withTransaction
+  // does (and only on one: any other error is rethrown).
+  const retryingSession = () =>
+    adapterWithSession(async (work) => {
       for (;;) {
         try {
           return await work();
         } catch (error) {
-          const labels = (error as { errorLabels?: string[] }).errorLabels;
-          if (labels?.includes('TransientTransactionError')) continue;
+          if (
+            error instanceof mongoose.mongo.MongoError &&
+            error.hasErrorLabel('TransientTransactionError')
+          ) {
+            continue;
+          }
           throw error;
         }
       }
     });
+  const storeError = (code: number, transient: boolean) => {
+    const error = new mongoose.mongo.MongoServerError({
+      message: `planned store error ${code}`,
+      code,
+    });
+    if (transient) error.addErrorLabel('TransientTransactionError');
+    return error;
+  };
+
+  it('rejects with the duplicate when a store error follows it, even a transient one, so fn never runs again', async () => {
+    const { adapter } = retryingSession();
+    // 251 is what a write through a session fn took earlier answers on the
+    // aborted transaction; 121 a store error the driver would not retry.
     for (const after of [
-      () =>
-        Object.assign(new Error('NoSuchTransaction'), {
-          code: 251,
-          errorLabels: ['TransientTransactionError'],
-        }),
-      () => new Error('fn’s own error'),
+      () => storeError(251, true),
+      () => storeError(121, false),
     ]) {
       let runs = 0;
       let thrown: DuplicateKeyError | undefined;
@@ -269,6 +283,29 @@ describe('MongoTransactionAdapter and a duplicate key (#6557)', () => {
         .catch((error: unknown) => error);
       expect(thrown).toBeInstanceOf(DuplicateKeyError);
       expect(rejected).toBe(thrown);
+      expect(runs).toBe(1);
+    }
+  });
+
+  // #6569 review L-a: fn's own error after a duplicate (a bug, a refused
+  // input) is the more important failure; the caller must see and log it,
+  // not turn it into its "duplicate" answer.
+  it('lets fn’s own error after a duplicate reach the caller unchanged, after one attempt', async () => {
+    const { adapter } = retryingSession();
+    for (const own of [
+      new Error('fn’s own error'),
+      new TypeError('cannot read properties of undefined'),
+    ]) {
+      let runs = 0;
+      const rejected = await adapter
+        .run(async (tx) => {
+          runs += 1;
+          if (runs > 1) throw new Error('the function ran again');
+          duplicateIn(tx, duplicate());
+          throw own;
+        })
+        .catch((error: unknown) => error);
+      expect(rejected).toBe(own);
       expect(runs).toBe(1);
     }
   });

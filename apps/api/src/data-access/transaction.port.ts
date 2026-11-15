@@ -15,7 +15,8 @@
  *   - `fn` may run more than once. A database may retry the whole transaction
  *     after a transient error, so `fn` must be safe to run again: no counter
  *     outside the database, no message sent, no call to another service.
- *   - A throw from `fn` rolls everything back and reaches the caller.
+ *   - A throw from `fn` rolls everything back and reaches the caller (after a
+ *     duplicate key, a store error reaches it as the duplicate: below).
  *   - The value `fn` returns on its last, committed run is what `run` returns.
  *   - `fn` never catches a database error: it lets it reach `run` unchanged.
  *     A swallowed error commits a half-done write or makes the retry loop
@@ -27,7 +28,10 @@
  *     with nothing committed. A caller that wants a "duplicate" answer
  *     catches it outside `run`. The token is dead after a duplicate: any
  *     further use of it throws the same error at once, and `run` still
- *     rejects if `fn` swallowed the error and returned. A raw duplicate
+ *     rejects if `fn` swallowed the error and returned. After a duplicate,
+ *     a store error from a later write ends the run with the duplicate (on
+ *     MongoDB it is transient and would run `fn` again), while `fn`'s own
+ *     errors reach the caller unchanged. A raw duplicate
  *     that leaves `fn` (a write a named exception still makes) reaches the
  *     caller as `DuplicateKeyError` too. An insert-if-absent that raises
  *     nothing for an existing key (an upsert on exactly the unique key with

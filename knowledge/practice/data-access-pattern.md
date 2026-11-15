@@ -117,8 +117,10 @@ result. The adapter throws `DuplicateKeyError` (from
 with it after one attempt, with nothing committed, and a caller that wants a
 "duplicate" answer catches it outside `run`. `duplicateIn` poisons the token:
 any further use of it throws the same error at once, and `run` rejects with
-it whatever `fn` then returns or throws, even a transient error from a
-session `fn` took before the duplicate. Without that, MongoDB answers every
+it when `fn` then returns, or when a store error follows, such as a
+transient error from a session `fn` took before the duplicate. An error of
+`fn`'s own (a bug, a refused input) reaches the caller unchanged, since it is
+the more important failure. Without that, MongoDB answers every
 later write and the commit with a transient error, and the driver runs `fn`
 again for up to 120 seconds. A raw 11000 that leaves `fn` also reaches the
 caller as `DuplicateKeyError`. Not covered: a raw duplicate that `fn` catches

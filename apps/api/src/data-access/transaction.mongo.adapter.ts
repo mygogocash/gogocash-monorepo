@@ -1,6 +1,6 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
-import type { ClientSession, Connection } from 'mongoose';
+import { mongo, type ClientSession, type Connection } from 'mongoose';
 
 import { DuplicateKeyError } from './duplicate-key.error';
 import { TransactionPort, type TransactionToken } from './transaction.port';
@@ -100,10 +100,11 @@ export function duplicateIn(
  * commit result. The session always ends.
  *
  * A duplicate key ends the run at once (#6557): `run` rejects with
- * `DuplicateKeyError` when an adapter poisoned the token, whatever `fn` then
- * returns or throws (a swallowed duplicate is never committed, and a later
- * transient error is never retried), and when a raw MongoDB duplicate leaves
- * `fn` unchanged. `DuplicateKeyError` is
+ * `DuplicateKeyError` when an adapter poisoned the token and `fn` then
+ * returns or a store error follows (a swallowed duplicate is never committed,
+ * and a later transient error is never retried), and when a raw MongoDB
+ * duplicate leaves `fn` unchanged. An error of `fn`'s own after the duplicate
+ * reaches the caller unchanged. `DuplicateKeyError` is
  * not a `MongoError`, so `withTransaction` aborts and does not retry. Not
  * covered: a raw duplicate that `fn` catches and does not rethrow. Only
  * `duplicateIn` poisons a token, so the adapter cannot see that one, and the
@@ -130,11 +131,17 @@ export class MongoTransactionAdapter extends TransactionPort {
           const poisoned = POISONED.get(tx);
           if (poisoned) throw poisoned;
         } catch (error) {
-          // After a duplicate, whatever fn throws ends the run with the
-          // duplicate. A write fn made through a session it took earlier
+          // After a duplicate, a store error ends the run with the
+          // duplicate: a write fn made through a session it took earlier
           // fails as transient (251) on the aborted transaction, and the
-          // driver would run fn again (#6557 Q2 review).
-          throw POISONED.get(tx) ?? error;
+          // driver would run fn again (#6557 Q2 review). The driver retries
+          // only a MongoError, so fn's own error (a bug, a refused input) is
+          // the more important failure and reaches the caller unchanged.
+          const poisoned = POISONED.get(tx);
+          throw poisoned &&
+            (error instanceof mongo.MongoError || error === poisoned)
+            ? poisoned
+            : error;
         } finally {
           SESSIONS.delete(tx);
           POISONED.delete(tx);
