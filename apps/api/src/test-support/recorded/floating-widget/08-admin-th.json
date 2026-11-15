@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/floating-widget/TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1043",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"413-sN4ZwIB9zpM45t0Hs4Rink73Zhc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "market": "TH",
+      "widgets": [
+        {
+          "widgetId": "fw-00000000-0000-4000-8000-000000000001",
+          "enabled": true,
+          "priority": 90,
+          "label": "Next week",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/later.png",
+          "imageAnimatedUrl": null,
+          "motion": "pulse",
+          "link": {
+            "kind": "external",
+            "url": "https://gogocash.co/promo"
+          },
+          "startsAt": "2026-11-22T00:00:00.000Z",
+          "endsAt": "2026-11-29T00:00:00.000Z"
+        },
+        {
+          "widgetId": "fw-quest",
+          "enabled": true,
+          "priority": 10,
+          "label": "Daily quest",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/quest.webp",
+          "imageAnimatedUrl": "https://media.gogocash.co/floating-widget-animated/quest.gif",
+          "motion": "bob",
+          "link": {
+            "kind": "app",
+            "destination": "quest"
+          },
+          "startsAt": "2026-11-14T17:00:00.000Z",
+          "endsAt": "2026-11-15T17:00:00.000Z"
+        },
+        {
+          "widgetId": "fw-off",
+          "enabled": false,
+          "priority": 99,
+          "label": "Switched off",
+          "imageStaticUrl": "https://media.gogocash.co/floating-widget/off.webp",
+          "imageAnimatedUrl": null,
+          "motion": "none",
+          "link": {
+            "kind": "app",
+            "destination": "quest"
+          },
+          "startsAt": "2026-11-01T00:00:00.000Z",
+          "endsAt": "2026-12-01T00:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}

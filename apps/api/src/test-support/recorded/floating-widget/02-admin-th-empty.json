@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/floating-widget/TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "28",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1c-JwO6Hz7XGq5vJgTexquMkyWy9E0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "market": "TH",
+      "widgets": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}

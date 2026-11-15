@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/floating-widget/ZZ"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-ZSKGiwGsbMhDSoJEHXirX3QssSM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must be TH or a registered country",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/floating-widget/ZZ"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}
