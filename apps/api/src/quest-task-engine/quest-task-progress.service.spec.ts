@@ -11,9 +11,11 @@ import {
   customerOffer,
   deltaForNonConversionEvent,
   matchesBrandPurchaseTask,
-  memoizeQuestFxRateProviderForEvent,
   membershipQualifiesAt,
+  prefetchQuestFxQuotesForEvent,
   questEventSelectionDate,
+  QuestEventFxQuotes,
+  questFxQuoteNeededForEvent,
   requalificationCanAward,
   QuestFxUnavailableError,
   QuestTaskProgressService,
@@ -372,26 +374,191 @@ describe('QuestTaskProgressService pure contracts', () => {
     ).resolves.toMatchObject({ active_thb_minor: 100_000 });
   });
 
-  it('memoizes one immutable FX snapshot per currency and reference date', async () => {
+  describe('#6458 Part 2: quotes fetched before the outbox transaction', () => {
+    const at = new Date('2026-07-17T06:00:00.000Z');
+    const earning = {
+      conversion_status: 'approved',
+      sale_amount: 4,
+      payout: 1,
+    };
+    const usdEvent = {
+      event_type: 'approved',
+      occurred_at: at,
+      current: { ...earning, currency: 'USD' },
+    };
     const quote = {
       rate: 35,
       as_of: new Date('2026-07-16T00:00:00.000Z'),
       source: 'test-fx',
     };
-    const provider = {
-      quoteToThb: jest.fn().mockResolvedValue(quote),
-    };
-    const eventFx = memoizeQuestFxRateProviderForEvent(provider);
-    const at = new Date('2026-07-17T06:00:00.000Z');
 
-    const [first, second] = await Promise.all([
-      eventFx.quoteToThb('usd', at),
-      eventFx.quoteToThb('USD', at),
-    ]);
+    it('asks for a quote in exactly the cases contributionFromConversion asks for one', async () => {
+      const events: Array<Record<string, unknown>> = [
+        usdEvent,
+        {
+          event_type: 'correction',
+          occurred_at: at,
+          current: { ...earning, currency: 'usd' },
+        },
+        {
+          event_type: 'requalified',
+          occurred_at: at,
+          current: { ...earning, currency: ' jpy ' },
+        },
+        {
+          event_type: 'approved',
+          occurred_at: at,
+          current: { ...earning, currency: ' thb ' },
+        },
+        {
+          event_type: 'approved',
+          occurred_at: at,
+          current: { ...earning, currency: 'thb' },
+        },
+        { event_type: 'approved', occurred_at: at, current: { ...earning } },
+        {
+          event_type: 'reversed',
+          occurred_at: at,
+          current: { ...earning, currency: 'USD' },
+        },
+        {
+          event_type: 'pending',
+          occurred_at: at,
+          current: {
+            ...earning,
+            conversion_status: 'pending',
+            currency: 'USD',
+          },
+        },
+        {
+          event_type: 'correction',
+          occurred_at: at,
+          current: { ...earning, payout: 0, currency: 'USD' },
+        },
+        {
+          event_type: 'correction',
+          occurred_at: at,
+          current: { ...earning, sale_amount: 0, currency: 'USD' },
+        },
+        {
+          event_type: 'approved',
+          occurred_at: 'not a date',
+          current: { ...earning, currency: 'USD' },
+        },
+        { event_type: 'approved', current: { ...earning, currency: 'USD' } },
+      ];
+      const asked: Array<unknown> = [];
+      for (const event of events) {
+        const quoteToThb = jest.fn().mockResolvedValue(quote);
+        await contributionFromConversion(
+          event as never,
+          { quoteToThb },
+          0,
+        ).catch(() => undefined);
+        expect(quoteToThb.mock.calls.length).toBeLessThanOrEqual(1);
+        const [call] = quoteToThb.mock.calls;
+        expect(
+          questFxQuoteNeededForEvent('affiliate_conversion', event),
+        ).toEqual(call ? { currency: call[0], at: call[1] } : null);
+        asked.push(call?.[0] ?? null);
+      }
+      // The matrix covers both answers.
+      expect(asked).toEqual([
+        'USD',
+        'USD',
+        ' JPY ',
+        ' THB ',
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+      ]);
+      // Only an affiliate conversion carries a conversion to quote.
+      expect(
+        questFxQuoteNeededForEvent('account_registration', usdEvent),
+      ).toBeNull();
+      expect(questFxQuoteNeededForEvent('partner_action', usdEvent)).toBeNull();
+    });
 
-    expect(provider.quoteToThb).toHaveBeenCalledTimes(1);
-    expect(first).toBe(quote);
-    expect(second).toBe(quote);
+    it('fetches one immutable snapshot per event, and every read of the same currency and reference date shares it', async () => {
+      const provider = { quoteToThb: jest.fn().mockResolvedValue(quote) };
+      const eventFx = await prefetchQuestFxQuotesForEvent(
+        provider,
+        'affiliate_conversion',
+        { ...usdEvent, current: { ...earning, currency: 'usd' } },
+      );
+      expect(provider.quoteToThb).toHaveBeenCalledTimes(1);
+      expect(provider.quoteToThb).toHaveBeenCalledWith('USD', at);
+
+      const [first, second, laterSameDay] = await Promise.all([
+        eventFx.quoteToThb('usd', at),
+        eventFx.quoteToThb('USD', at),
+        eventFx.quoteToThb('USD', new Date('2026-07-17T23:00:00.000Z')),
+      ]);
+      expect(first).toBe(quote);
+      expect(second).toBe(quote);
+      expect(laterSameDay).toBe(quote);
+      expect(provider.quoteToThb).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers "no quote" for a pair it was not seeded with, and never calls a provider', async () => {
+      const provider = { quoteToThb: jest.fn().mockResolvedValue(quote) };
+      const thbFx = await prefetchQuestFxQuotesForEvent(
+        provider,
+        'affiliate_conversion',
+        { ...usdEvent, current: { ...earning, currency: 'THB' } },
+      );
+      expect(provider.quoteToThb).not.toHaveBeenCalled();
+      await expect(thbFx.quoteToThb('USD', at)).resolves.toBeNull();
+
+      const usdFx = await prefetchQuestFxQuotesForEvent(
+        provider,
+        'affiliate_conversion',
+        usdEvent,
+      );
+      // Another currency, or another reference date, was not seeded.
+      await expect(usdFx.quoteToThb('JPY', at)).resolves.toBeNull();
+      await expect(
+        usdFx.quoteToThb('USD', new Date('2026-07-19T06:00:00.000Z')),
+      ).resolves.toBeNull();
+      expect(provider.quoteToThb).toHaveBeenCalledTimes(1);
+
+      // Unseeded, a spend contribution fails as a missing quote always has.
+      await expect(
+        contributionFromConversion(usdEvent, new QuestEventFxQuotes(), 0),
+      ).rejects.toBeInstanceOf(QuestFxUnavailableError);
+    });
+
+    it('seeds a failed fetch instead of throwing, and every read answers it the same way', async () => {
+      const outage = new Error('rate source down');
+      const throwing = { quoteToThb: jest.fn().mockRejectedValue(outage) };
+      const failedFx = await prefetchQuestFxQuotesForEvent(
+        throwing,
+        'affiliate_conversion',
+        usdEvent,
+      );
+      await expect(failedFx.quoteToThb('USD', at)).rejects.toBe(outage);
+      await expect(failedFx.quoteToThb('USD', at)).rejects.toBe(outage);
+      expect(throwing.quoteToThb).toHaveBeenCalledTimes(1);
+
+      const unavailable = { quoteToThb: jest.fn().mockResolvedValue(null) };
+      const noQuote = await prefetchQuestFxQuotesForEvent(
+        unavailable,
+        'affiliate_conversion',
+        usdEvent,
+      );
+      await expect(
+        contributionFromConversion(usdEvent, noQuote, 0),
+      ).rejects.toBeInstanceOf(QuestFxUnavailableError);
+      await expect(
+        contributionFromConversion(usdEvent, noQuote, 0),
+      ).rejects.toBeInstanceOf(QuestFxUnavailableError);
+      expect(unavailable.quoteToThb).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('reversal reuses the prior immutable amount and never fetches current FX', async () => {
