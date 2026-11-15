@@ -5,6 +5,7 @@ import {
   buildStage1Modules,
   loadStage1Inputs,
   PER_UNIT_BAND,
+  PER_UNIT_BAND_WITH_MONEY,
   renderStage1ModulesMarkdown,
   serializeStage1Modules,
   STAGE_1_MODULES_JSON_PATH,
@@ -244,17 +245,19 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       });
     });
 
-    it('counts remaining (folder, model) pairs and remaining model names, not moved ones', () => {
+    it('counts remaining (folder, model) pairs and remaining model names, not moved ones, in two bands', () => {
       // Remaining pairs: (a,Offer) (a,User) (a,conversionModel) (b,Offer) (c,Offer). (d,Offer) is only moved.
       expect(
         table.options.units.map((u) => [u.unit.slice(0, 3), u.units]),
       ).toEqual([
         ['d1.', 5],
         ['d2.', 3],
+        ['d3.', 5],
+        ['d4.', 3],
       ]);
     });
 
-    it('turns units into a range of Parts with the measured per-model band, and marks it weak', () => {
+    it('turns units into a range of Parts with the four-point band, and marks it weak', () => {
       const [lo, hi] = PER_UNIT_BAND.without;
       const [loWith, hiWith] = PER_UNIT_BAND.with;
       const p = (n: number, lines: number) => ((n * lines) / 400).toFixed(1);
@@ -263,8 +266,41 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
         partsWithout: [p(5, lo), p(5, hi)],
         partsWith: [p(5, loWith), p(5, hiWith)],
       });
-      expect(table.options.units[0].evidence).toMatch(/weak/);
-      expect(table.options.units[1].evidence).toMatch(/weak/);
+      for (const u of table.options.units) expect(u.evidence).toMatch(/weak/);
+    });
+
+    it('gives a second pair of rows with the money module in the band', () => {
+      const [lo, hi] = PER_UNIT_BAND_WITH_MONEY.without;
+      const [loWith, hiWith] = PER_UNIT_BAND_WITH_MONEY.with;
+      const p = (n: number, lines: number) => ((n * lines) / 400).toFixed(1);
+      expect(table.options.units[3]).toMatchObject({
+        units: 3,
+        partsWithout: [p(3, lo), p(3, hi)],
+        partsWith: [p(3, loWith), p(3, hiWith)],
+      });
+      expect(table.options.units[2].partsWithout[1]).not.toBe(
+        table.options.units[0].partsWithout[1],
+      );
+    });
+
+    it('gives calls per model for the largest folders, remaining calls over remaining models', () => {
+      // a: 5 calls on 3 models; b: 1 on 1; c: 1 remaining on 1; d has none remaining and is left out.
+      expect(table.options.callsPerModel).toEqual([
+        { folder: 'a', calls: 5, models: 3, ratio: '1.7' },
+        { folder: 'b', calls: 1, models: 1, ratio: '1.0' },
+        { folder: 'c', calls: 1, models: 1, ratio: '1.0' },
+      ]);
+    });
+
+    it('says in the generated note what the band leaves out', () => {
+      const md = renderStage1ModulesMarkdown(table, inputs);
+      expect(md).toMatch(/excludes the one money module/);
+      expect(md).toMatch(/more calls per model than any of the four points/);
+      expect(md).toMatch(/never built/);
+      expect(md).toMatch(/not a credible size/);
+      expect(md).toMatch(
+        /^\| Folder \| Remaining calls \| Remaining models \| Calls per model \|$/m,
+      );
     });
 
     it('does not change the existing rates, totals or per-folder rows', () => {
@@ -319,11 +355,70 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       expect(mask(block(after))).toBe(mask(block(table)));
     });
 
-    it('holds the same band as the hand-written page', () => {
+    it('holds the same bands as the hand-written page', () => {
       const page = readFileSync(STAGE_1_REPLAN_PATH, 'utf8');
       const [a, b] = PER_UNIT_BAND.without;
       const [c, d] = PER_UNIT_BAND.with;
       expect(page).toContain(`(${a} to ${b}, and ${c} to ${d})`);
+      // The five-point table: the money point is the high end of the second band.
+      const [, money] = PER_UNIT_BAND_WITH_MONEY.without;
+      const [, moneyWith] = PER_UNIT_BAND_WITH_MONEY.with;
+      expect(PER_UNIT_BAND_WITH_MONEY.without[0]).toBe(a);
+      expect(PER_UNIT_BAND_WITH_MONEY.with[0]).toBe(PER_UNIT_BAND.with[0]);
+      expect(page).toMatch(
+        new RegExp(`\\| ${money}\\s*/\\s*${moneyWith}\\s*\\|\\s*$`, 'm'),
+      );
+      expect(page).toMatch(
+        new RegExp(`\\| ${a}\\s*/\\s*${c}\\s*\\|\\s*$`, 'm'),
+      );
+    });
+
+    describe('the options section of the hand-written page', () => {
+      const page = readFileSync(STAGE_1_REPLAN_PATH, 'utf8');
+      const section = page.slice(
+        page.indexOf('## The options (for the founder)'),
+      );
+
+      it('exists', () => {
+        expect(section.length).toBeGreaterThan(1000);
+      });
+
+      it('holds digits only in ticket numbers, option and row labels, dates and a list of fixed measured figures', () => {
+        const allowed = [
+          /#\d+/g,
+          /\b\d{1,2} Nov 2026/g,
+          /^\| \d\. /gm,
+          /\boptions? \d(?:, \d)*(?: and \d)?/gi,
+          /\b\d(?:, \d)+ and \d\b/g,
+          /\b[12] and [12]\b/g,
+          /\b[36] is against\b/g,
+          /\brows? [a-d]\d?(?: to row [a-d]\d?)?/g,
+          /\brows [a-d]\d? and [a-d]\d?\b/g,
+          // Fixed measured figures of the two measured sections (not moving).
+          /\b25 to 90\b|\b53 to 183\b|\b1\.46\b|\b1\.34\b|about 53 lines/g,
+          /\b1\.7\b|\b3\.1\b|\b143 to 243\b|\b335 to 550\b/g,
+          /\b450\b|\b892\b|\b243\b|\b550\b/g,
+          /\b2 to 8\b|\b8 calls\b|\bmore than 8\b|\babove 8\b|\b2\.5 hours\b|\b10 minutes\b/g,
+          /\b[abcd]\d?\./g,
+          // Names of stages and of the generated files, and row labels.
+          /\bStage \d\b|\bstage-\d-[a-z]+/gi,
+          /\b[a-d]\d\b/g,
+          // Last: an option number, a bare digit from 1 to 6 (counts of modules or calls are caught by the next test).
+          /(?<![\d.,])\b[1-6]\b(?![.,]?\d)/g,
+        ];
+        const rest = allowed.reduce((t, re) => t.replace(re, ' '), section);
+        expect(rest.match(/.{0,25}\d+.{0,15}/g) ?? []).toEqual([]);
+      });
+
+      it('does not state a count of modules or calls', () => {
+        // The measured sample is fixed history, not a moving total.
+        const text = section
+          .replace(/\bfour (small )?plain modules\b/g, 'the sample')
+          .replace(/\bthree small modules of #6511\b/g, 'the sample');
+        expect(text).not.toMatch(
+          /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(plain\s+|small\s+|real\s+)?(modules|model calls)\b/i,
+        );
+      });
     });
 
     it('is, in the committed files, the same totals as the Totals section', () => {

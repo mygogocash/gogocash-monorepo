@@ -4161,7 +4161,7 @@
     ],
     "units": [
       {
-        "unit": "d1. One port per (folder, model) pair still to move",
+        "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
         "units": 509,
         "partsWithout": [
           "182.0",
@@ -4174,7 +4174,7 @@
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
-        "unit": "d2. One port per model name across the API, still to move",
+        "unit": "d2. One port per model name across the API, four plain modules",
         "units": 205,
         "partsWithout": [
           "73.3",
@@ -4185,6 +4185,94 @@
           "281.9"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
+      },
+      {
+        "unit": "d3. One port per (folder, model) pair, money module in the band",
+        "units": 509,
+        "partsWithout": [
+          "182.0",
+          "572.6"
+        ],
+        "partsWith": [
+          "426.3",
+          "1135.1"
+        ],
+        "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
+      },
+      {
+        "unit": "d4. One port per model name across the API, money module in the band",
+        "units": 205,
+        "partsWithout": [
+          "73.3",
+          "230.6"
+        ],
+        "partsWith": [
+          "171.7",
+          "457.1"
+        ],
+        "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
+      }
+    ],
+    "callsPerModel": [
+      {
+        "folder": "withdraw",
+        "calls": 199,
+        "models": 20,
+        "ratio": "9.9"
+      },
+      {
+        "folder": "point",
+        "calls": 186,
+        "models": 16,
+        "ratio": "11.6"
+      },
+      {
+        "folder": "admin",
+        "calls": 149,
+        "models": 23,
+        "ratio": "6.5"
+      },
+      {
+        "folder": "policy",
+        "calls": 128,
+        "models": 10,
+        "ratio": "12.8"
+      },
+      {
+        "folder": "involve",
+        "calls": 126,
+        "models": 14,
+        "ratio": "9.0"
+      },
+      {
+        "folder": "user",
+        "calls": 123,
+        "models": 25,
+        "ratio": "4.9"
+      },
+      {
+        "folder": "quest-task-engine",
+        "calls": 107,
+        "models": 18,
+        "ratio": "5.9"
+      },
+      {
+        "folder": "offer",
+        "calls": 106,
+        "models": 25,
+        "ratio": "4.2"
+      },
+      {
+        "folder": "support-inbox",
+        "calls": 106,
+        "models": 9,
+        "ratio": "11.8"
+      },
+      {
+        "folder": "brand",
+        "calls": 100,
+        "models": 11,
+        "ratio": "9.1"
       }
     ]
   }
