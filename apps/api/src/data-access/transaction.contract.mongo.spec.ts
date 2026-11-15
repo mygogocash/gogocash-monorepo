@@ -173,6 +173,42 @@ describeLocalMongo('MongoTransactionAdapter on a real MongoDB (#6395)', () => {
     expect(await rows().countDocuments({ key: 'conflict-race' })).toBe(1);
   });
 
+  // #6557 Q2 review L1 (the reviewer's PROBE1 answered { runs: 2 }): fn
+  // swallows the duplicate, then writes through a session it took before
+  // it. The server has aborted the transaction, so that write fails with
+  // 251 NoSuchTransaction, labelled transient, and the driver would run fn
+  // again.
+  it('runs fn once when it swallows a duplicate and then writes through a session it took earlier (#6557 review)', async () => {
+    const port = new MongoTransactionAdapter(connection);
+    await port.run((tx) => insertGuarded(tx, 'dup-earlier-session'));
+    let runs = 0;
+    let after: unknown;
+    const started = Date.now();
+    const outcome = port.run(async (tx) => {
+      runs += 1;
+      if (runs > 1)
+        throw new Error('the function ran again after a duplicate key');
+      const session = mongoSessionOf(tx);
+      await insertGuarded(tx, 'dup-earlier-session').catch(() => undefined);
+      try {
+        await rows().insertOne({ key: 'dup-earlier-after' }, { session });
+      } catch (error) {
+        after = error;
+        throw error;
+      }
+    });
+    await expect(outcome).rejects.toThrow(DuplicateKeyError);
+    expect(runs).toBe(1);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect((after as { code?: number }).code).toBe(251);
+    expect(
+      (
+        after as InstanceType<typeof mongoose.mongo.MongoServerError>
+      ).hasErrorLabel('TransientTransactionError'),
+    ).toBe(true);
+    expect(await rows().countDocuments({ key: 'dup-earlier-after' })).toBe(0);
+  });
+
   it('reads the duplicates MongoDB and Mongoose actually raise, and nothing else (#6557)', async () => {
     const Row = connection.model(
       'TxContractRow',

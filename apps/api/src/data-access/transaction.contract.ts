@@ -228,6 +228,48 @@ export function describeTransactionContract(
         expect(await h.committed('dup-c-before')).toBe(0);
       });
 
+      // #6557 Q2 review: on MongoDB a later write through a session fn took
+      // earlier fails as transient, and the driver would run fn again.
+      it('ends with the duplicate, after one attempt, when a store error the database would retry follows it', async () => {
+        await h.port().run((tx) => h.insertGuarded(tx, 'dup-d'));
+        let runs = 0;
+        const started = Date.now();
+        const outcome = h.port().run(async (tx) => {
+          runs += 1;
+          if (runs > 1) throw new Error(RAN_AGAIN);
+          await h.insert(tx, 'dup-d-before');
+          // Against the rules on the port: fn swallows the duplicate.
+          await h.insertGuarded(tx, 'dup-d').catch(() => undefined);
+          throw h.transientError();
+        });
+        await expect(outcome).rejects.toThrow(DuplicateKeyError);
+        expect(Date.now() - started).toBeLessThan(AT_ONCE_MS);
+        expect(runs).toBe(1);
+        expect(await h.committed('dup-d')).toBe(1);
+        expect(await h.committed('dup-d-before')).toBe(0);
+      });
+
+      // #6569 review: fn's own error after a duplicate (a bug, a refused
+      // input) is the more important failure, so it is not hidden behind
+      // the duplicate.
+      it('lets fn’s own error after a swallowed duplicate reach the caller unchanged, after one attempt', async () => {
+        await h.port().run((tx) => h.insertGuarded(tx, 'dup-e'));
+        const own = new Error('own');
+        let runs = 0;
+        const outcome = h.port().run(async (tx) => {
+          runs += 1;
+          if (runs > 1) throw new Error(RAN_AGAIN);
+          await h.insert(tx, 'dup-e-before');
+          // Against the rules on the port: fn swallows the duplicate.
+          await h.insertGuarded(tx, 'dup-e').catch(() => undefined);
+          throw own;
+        });
+        await expect(outcome).rejects.toBe(own);
+        expect(runs).toBe(1);
+        expect(await h.committed('dup-e')).toBe(1);
+        expect(await h.committed('dup-e-before')).toBe(0);
+      });
+
       it('lets an insert-if-absent of an existing key answer exists inside a run, which goes on and commits', async () => {
         await h.port().run((tx) => h.insertGuarded(tx, 'absent-a'));
         let runs = 0;

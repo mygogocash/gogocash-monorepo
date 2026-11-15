@@ -304,13 +304,12 @@ export class DailyCheckinService implements OnModuleInit {
     await this.ensureStorageReady();
     await this.requireExistingMember(userOid);
 
-    // A holder, not a `let`: the transaction body may run more than once
-    // (the driver retries transient errors) and TypeScript cannot see
-    // assignments made inside the callback.
+    // The transaction body may run more than once (the driver retries
+    // transient errors). The value kept is the one the committed run returned.
     let outcome: ClaimOutcome | null = null;
     try {
       outcome = await this.transactions.run((tx) =>
-        this.claimInTransaction(config, userOid, dayKey, tx),
+        this.claimInSession(config, userOid, dayKey, tx),
       );
     } catch (error) {
       // A concurrent claim for the same day committed first and won the
@@ -318,7 +317,6 @@ export class DailyCheckinService implements OnModuleInit {
       if (!isDuplicateKeyError(error)) {
         throw this.translate(error);
       }
-      outcome = null;
     }
 
     // Read back through this request's day only: a day-D+1 claim may have
@@ -347,7 +345,7 @@ export class DailyCheckinService implements OnModuleInit {
     return { ...status, granted: grantOf(after.last), replayed: false };
   }
 
-  private async claimInTransaction(
+  private async claimInSession(
     config: DailyCheckinConfig,
     userOid: Types.ObjectId,
     dayKey: string,

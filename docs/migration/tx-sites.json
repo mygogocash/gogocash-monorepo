@@ -1595,7 +1595,7 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.claimInTransaction"
+        "this.claimInSession"
       ],
       "unresolved": false
     },
