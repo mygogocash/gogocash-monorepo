@@ -173,10 +173,14 @@ export function advancePartnerRereadHealth(
  * fails (a notice held because its cashback lock could not be written, or
  * any other persistent error) no longer stops the rows after it. Each run
  * names the orders that failed (`failedOrders`, partner ids only), and so
- * does the nightly Involve re-read (#6358 Q3 legacy review); an order
- * that has failed on `PARTNER_REREAD_ORDER_ALERT_AFTER` runs or more is
- * named on every run it fails again (the service sends at most one email a
- * Bangkok day, so a send that failed is retried the next day). An order not
+ * does the nightly re-read of every partner (#6358 Q3 legacy review and
+ * the review of #6550). A run in which an order that has failed on
+ * `PARTNER_REREAD_ORDER_ALERT_AFTER` runs or more fails again asks for the
+ * email. The email names every kept order at or past that threshold
+ * (`stuck`), not only this run's: the pull and the re-read share one email
+ * a partner a Bangkok day, and the ops alert keeps the first send of the
+ * day, so whichever job asks first names the other job's orders too. A
+ * send that failed is retried the next day. An order not
  * seen failing for `PARTNER_REREAD_ORDER_FORGET_AFTER_MS` (longer than two
  * 12-hour pulls) is forgotten, so a later failure starts again at 1. At most
  * `PARTNER_REREAD_ORDERS_KEPT` orders are kept, those failing now first, and
@@ -197,13 +201,16 @@ export type FailedOrderStreak = Readonly<{
 
 /**
  * Folds one run's failed orders into the stored ones. `alertFor` lists the
- * kept orders that failed this run and have reached the threshold, each once.
+ * kept orders that failed this run and have reached the threshold, each once:
+ * when it is not empty, the run asks for the email. `stuck` lists every kept
+ * order that has reached the threshold, failing now first: the orders the
+ * email names. Every kept order failed within the forget window.
  */
 export function foldFailedOrders(
   previous: readonly FailedOrderStreak[],
   failedNow: readonly string[],
   now: Date,
-): { streaks: FailedOrderStreak[]; alertFor: string[] } {
+): { streaks: FailedOrderStreak[]; alertFor: string[]; stuck: string[] } {
   const known = new Map<string, FailedOrderStreak>();
   for (const streak of previous) {
     if (
@@ -223,12 +230,12 @@ export function foldFailedOrders(
   const streaks = [...known.values()]
     .sort((a, b) => b.lastFailedAt.getTime() - a.lastFailedAt.getTime())
     .slice(0, PARTNER_REREAD_ORDERS_KEPT);
-  const alertFor = streaks
-    .filter(
-      (streak) =>
-        failed.has(streak.conversionId) &&
-        streak.runs >= PARTNER_REREAD_ORDER_ALERT_AFTER,
-    )
+  const stuckStreaks = streaks.filter(
+    (streak) => streak.runs >= PARTNER_REREAD_ORDER_ALERT_AFTER,
+  );
+  const alertFor = stuckStreaks
+    .filter((streak) => failed.has(streak.conversionId))
     .map((streak) => streak.conversionId);
-  return { streaks, alertFor };
+  const stuck = stuckStreaks.map((streak) => streak.conversionId);
+  return { streaks, alertFor, stuck };
 }

@@ -33,7 +33,11 @@ const MONTHS_NAMED = 6;
 /** Orders named in the stuck-orders email before the rest are only counted. */
 const ORDERS_NAMED = 20;
 
-/** Orders this run found stuck: at or past the failed-runs threshold. */
+/**
+ * The stored orders at or past the failed-runs threshold, asked for by a run
+ * in which one of them failed again (#6358 review of #6550: every one, not
+ * only this run's).
+ */
 type StuckOrders = {
   ids: string[];
   /** The fewest runs any of them failed in, so "at least" this many. */
@@ -110,7 +114,7 @@ export class PartnerRereadHealthService {
       // orders that keep failing stay as they were.
       const orders =
         outcome.kind === 'skipped'
-          ? { streaks: previous.failedOrders, alertFor: [] }
+          ? { streaks: previous.failedOrders, alertFor: [], stuck: [] }
           : foldFailedOrders(
               previous.failedOrders,
               outcome.failedOrders ?? [],
@@ -125,9 +129,12 @@ export class PartnerRereadHealthService {
       );
       alert = next.alert;
       if (orders.alertFor.length > 0 && outcome.kind !== 'skipped') {
-        const named = new Set(orders.alertFor);
+        // #6358 review of #6550: the email names every stuck order, so the
+        // first send of the day (the ops alert drops the rest) names the
+        // other job's stuck orders as well as this run's.
+        const named = new Set(orders.stuck);
         stuckOrders = {
-          ids: orders.alertFor,
+          ids: orders.stuck,
           runsAtLeast: Math.min(
             ...orders.streaks
               .filter((streak) => named.has(streak.conversionId))
@@ -225,13 +232,15 @@ export class PartnerRereadHealthService {
   }
 
   /**
-   * #6358 Part 2 A4 (A3 review M1, A4 review M2 and L1): the orders this run
-   * found at or past the failed-runs threshold, by partner id only, with
-   * every order that failed this run counted, kept or not. Asked on every
-   * run they fail again, under one occurrence per partner per Bangkok day:
-   * the ops alert sends it at most once a day, and a day whose send failed
-   * is followed by another try the next day. One warn line per run names
-   * the same ids and counts, for the log.
+   * #6358 Part 2 A4 (A3 review M1, A4 review M2 and L1): the stored orders
+   * at or past the failed-runs threshold, by partner id only, with every
+   * order that failed this run counted, kept or not. #6358 review of #6550:
+   * all of them, whichever job's run asks, since the first send of the day
+   * is the only one. Asked on every run in which one of them fails again,
+   * under one occurrence per partner per Bangkok day: the ops alert sends it
+   * at most once a day, and a day whose send failed is followed by another
+   * try the next day. One warn line per run names the same ids and counts,
+   * for the log.
    */
   private async dispatchStuckOrders(
     partner: PartnerRereadPartner,

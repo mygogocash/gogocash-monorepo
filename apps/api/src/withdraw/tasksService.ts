@@ -306,10 +306,15 @@ export class TasksService {
           continue;
         }
         const failed = await this.recordReread(network.network, {
-          ingested: network.ingested,
+          // #6358 review of #6550: as for Involve, a row that failed to save
+          // was still sent back, and is named in this partner's own record
+          // and stuck-orders email.
+          ingested:
+            network.ingested + (network.failedConversionIds?.length ?? 0),
           failedMonths: network.failedMonths,
           ...(network.failureReason ? { reason: network.failureReason } : {}),
           droppedNoCurrency: network.droppedNoCurrency,
+          failedOrders: network.failedConversionIds,
         });
         if (failed) {
           failures.push(

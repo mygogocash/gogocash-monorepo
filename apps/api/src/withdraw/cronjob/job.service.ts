@@ -179,6 +179,13 @@ export type OtherNetworkReRead = {
   /** Months whose partner read failed; nothing was written for them. */
   failedMonths: string[];
   /**
+   * #6358 review of #6550: the partner ids of the rows the ingest threw on
+   * (`failedRows`), also in a month that failed later. Present only when a
+   * row failed. The nightly cron hands them to this partner's health, so an
+   * order that keeps failing is named in this partner's stuck-orders email.
+   */
+  failedConversionIds?: string[];
+  /**
    * The closed causes of the failed months (#3111), distinct, joined by `; `.
    * Set only when a failure carried a code, such as Impact's upstream status.
    */
@@ -1506,8 +1513,13 @@ export class JobService {
         if (err instanceof WriteFenceLostError) throw err;
         result.failedRows += 1;
         consecutiveRowFailures += 1;
+        // #6358 review of #6550: named for this partner's health, and logged
+        // as the Involve re-read logs it: the id and the error's type and
+        // code, never its message.
+        const id = String(row.conversion_id ?? '').trim() || '(no id)';
+        (result.failedConversionIds ??= []).push(id);
         this.logger.error(
-          `partner_reread_row_failed network=${network} month=${month} conversion_id=${String(row.conversion_id)} reason=${errorMessage(err)}`,
+          `partner_reread_row_failed network=${network} month=${month} conversion_id=${id} reason=${rowFailureReason(err)}`,
         );
         if (
           consecutiveRowFailures >=

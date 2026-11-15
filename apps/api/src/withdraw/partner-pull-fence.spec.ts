@@ -350,6 +350,130 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
       });
     });
 
+    // #6358 review of #6550: the Optimise, AccessTrade and Impact re-read
+    // names its failed rows and logs them as the Involve re-read does.
+    function otherNetwork(outcomes: Array<Error | null>) {
+      const rows = outcomes.map((_, i) => ({ conversion_id: `o-${i + 1}` }));
+      const optimise = {
+        getConversions: jest
+          .fn()
+          .mockResolvedValueOnce(rows)
+          .mockResolvedValue([]),
+      };
+      let call = 0;
+      const ingest = {
+        upsertFromAuthoritativePull: jest.fn(async () => {
+          const outcome = outcomes[call++];
+          if (outcome) throw outcome;
+          return {};
+        }),
+      };
+      const service = new JobService(
+        {} as never,
+        ingest as never,
+        {} as never,
+        optimise as never,
+      );
+      return { service, ingest };
+    }
+
+    it('the other networks: a failed row is named by its partner id, logged with its error type and code only, and the month goes on', async () => {
+      process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION = 'true';
+      try {
+        const { service, ingest } = otherNetwork([
+          new mongoose.mongo.MongoServerError({
+            message:
+              'Document failed validation: user_id 5f0000000000000000000001',
+            code: 121,
+            codeName: 'DocumentValidationFailure',
+          }),
+          null,
+        ]);
+        const error = Logger.prototype.error as unknown as jest.SpyInstance;
+
+        const [optimise] = await service.reconcileOtherNetworkCohorts();
+
+        expect(ingest.upsertFromAuthoritativePull).toHaveBeenCalledTimes(2);
+        expect(optimise).toMatchObject({
+          network: 'optimise',
+          ingested: 1,
+          failedRows: 1,
+          failedConversionIds: ['o-1'],
+        });
+        const lines = error.mock.calls
+          .map(([line]) => String(line))
+          .filter((line) => line.startsWith('partner_reread_row_failed'));
+        expect(lines).toEqual([
+          expect.stringMatching(
+            /^partner_reread_row_failed network=optimise month=\d{4}-\d{2} conversion_id=o-1 reason=MongoServerError code=121 codeName=DocumentValidationFailure$/,
+          ),
+        ]);
+      } finally {
+        delete process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION;
+      }
+    });
+
+    it('the other networks: a network with no failed row names none', async () => {
+      process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION = 'true';
+      try {
+        const { service } = otherNetwork([null]);
+
+        const [optimise] = await service.reconcileOtherNetworkCohorts();
+
+        expect(optimise.ingested).toBe(1);
+        expect(optimise).not.toHaveProperty('failedConversionIds');
+      } finally {
+        delete process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION;
+      }
+    });
+
+    it('the other networks hand their failed orders to their own partner health record, counted among the orders sent back', async () => {
+      process.env.PARTNER_REREAD_OTHER_NETWORKS_ENABLED = '1';
+      const recordRun = jest.fn(async () => ({ alert: null }));
+      const network = (
+        name: 'optimise' | 'accesstrade',
+        failedConversionIds?: string[],
+      ) => ({
+        network: name,
+        ran: true,
+        months: [],
+        ingested: 2,
+        failedRows: failedConversionIds?.length ?? 0,
+        failedMonths: [],
+        deferredMonths: [],
+        droppedNoCurrency: 0,
+        ...(failedConversionIds ? { failedConversionIds } : {}),
+      });
+      const tasks = new TasksService(
+        {
+          reconcileInvolveHistoricalCohorts: jest.fn(async () => ({
+            cohorts: [],
+            totalIngested: 1,
+            failedCohorts: [],
+          })),
+          reconcileOtherNetworkCohorts: jest.fn(async () => [
+            network('optimise', ['o-1', 'o-2']),
+            network('accesstrade'),
+          ]),
+        } as never,
+        {} as never,
+        undefined,
+        { recordRun } as never,
+      );
+
+      await tasks.handleHistoricalReconciliation();
+
+      expect(recordRun).toHaveBeenCalledWith('optimise', {
+        kind: 'ok',
+        ingested: 4,
+        failedOrders: ['o-1', 'o-2'],
+      });
+      expect(recordRun).toHaveBeenCalledWith('accesstrade', {
+        kind: 'ok',
+        ingested: 2,
+      });
+    });
+
     it('the other networks: a refused row ends the run instead of failing the month', async () => {
       process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION = 'true';
       try {
@@ -755,6 +879,18 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
       expect(second.streaks).toHaveLength(50);
       expect(second.streaks.map((s) => s.conversionId)).toEqual(ids(0, 50));
       expect(second.alertFor).toEqual(ids(0, 50));
+    });
+
+    it('lists every kept order at or past the threshold as stuck, not only the ones failing now, so the first email of a day names the other job’s orders too (#6358 review of #6550)', () => {
+      const first = foldFailedOrders([], ['B'], t0);
+      const second = foldFailedOrders(first.streaks, ['B', 'A'], at(12));
+      // A pull run where only A fails: B, stuck from the re-read, is listed.
+      const third = foldFailedOrders(second.streaks, ['A'], at(24));
+      expect(third.alertFor).toEqual(['A']);
+      expect(third.stuck).toEqual(['A', 'B']);
+      // Past the window, B is no longer listed.
+      const fourth = foldFailedOrders(third.streaks, ['A'], at(12 + 36));
+      expect(fourth.stuck).toEqual(['A']);
     });
 
     it('forgets an order not seen failing for more than two pulls, so a later failure starts again at 1', () => {
