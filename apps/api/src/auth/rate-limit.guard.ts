@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
+import { isMaintenanceWritesFrozen } from '../common/maintenance-gate';
 import { presentsAdminForwarderSecret } from './admin-forwarder.guard';
 import { resolveClientIp } from './client-ip';
 import {
@@ -82,6 +83,12 @@ const MAX_SUBJECT_LENGTH = 320;
 /** Client keys that stand for many callers at once (see rateLimitClientKey). */
 const SHARED_CLIENT_KEYS = new Set(['edge-unverified', 'forwarded-unknown']);
 
+/** GET and HEAD only: the methods the freeze lets through without a count. */
+export function isReadMethod(method: string | undefined): boolean {
+  const upper = String(method).toUpperCase();
+  return upper === 'GET' || upper === 'HEAD';
+}
+
 @Injectable()
 export class RateLimitGuard implements CanActivate {
   private readonly logger = new Logger(RateLimitGuard.name);
@@ -113,7 +120,14 @@ export class RateLimitGuard implements CanActivate {
       socket?: { remoteAddress?: string };
       user?: { sub?: unknown };
       body?: unknown;
+      method?: string;
     }>();
+
+    // #6406 decision 3A: while the write freeze is on, a read is not counted.
+    // The counter is a database write, and the freeze must not write on a
+    // read. This fails open for GET and HEAD only: every other method is
+    // refused by the maintenance gate before a guard runs.
+    if (isMaintenanceWritesFrozen() && isReadMethod(req.method)) return true;
 
     // Handler metadata wins over class metadata. A class-level budget still
     // buckets per route below (routeKey), unless it sets an explicit `key`.
