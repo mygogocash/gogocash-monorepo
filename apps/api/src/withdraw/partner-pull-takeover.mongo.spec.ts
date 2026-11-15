@@ -801,108 +801,101 @@ describeLocalMongo(
           expect(opsAlerts.dispatch).not.toHaveBeenCalled();
         });
 
-        // Founder decision Q3 holds a notice only inside the lifecycle
-        // transaction, so only on the task-v2 path.
-        const onTaskV2 = durableJournal ? it : null;
-        onTaskV2?.(
-          'an order whose first lock keeps failing (its notice held, Q3): every later order is written, it is tried again on each run, and ops get one email when it fails a second time',
-          async () => {
-            await takeover.hold();
-            await seedOrders();
-            await seedLater();
-            const { involve, ingest, tasks, opsAlerts } = build(durableJournal);
-            const rows = () => page([rejection(), approval(), laterApproval()]);
-            involve.getConversionRange
-              .mockResolvedValueOnce(rows())
-              .mockResolvedValueOnce(rows())
-              .mockResolvedValueOnce(rows());
-            const passedOn = jest.spyOn(ingest, 'upsertFromAuthoritativePull');
-            // A persistent, non-transient store error on the Confirmed
-            // order's lock write, as an oversized or invalid document gives.
-            const updateOrder = conversions.updateOne.bind(conversions);
-            jest.spyOn(conversions, 'updateOne').mockImplementation(((
-              filter: Doc,
-              update: Doc,
-              options?: Doc,
-            ) =>
-              'locked_cashback' in ((update?.$set as Doc) ?? {}) &&
-              String(filter?._id) === String(CONFIRMED._id)
-                ? Promise.reject(
-                    new mongoose.mongo.MongoServerError({
-                      message: 'document failed validation',
-                      code: 121,
-                      codeName: 'DocumentValidationFailure',
-                    }),
-                  )
-                : updateOrder(filter, update, options)) as never);
-            const stuck = () =>
-              messages(logs.error).filter((line) =>
-                line.startsWith('involve_pull_row_failed'),
-              );
-
-            await expect(tasks.handleCron()).resolves.toBeUndefined();
-
-            // Run 1: the held order wrote nothing; the two after it were
-            // written.
-            expect(await orderState(CONFIRMED._id)).toEqual(
-              CONFIRMED_UNTOUCHED,
+        // Founder decision Q3 holds the notice on both paths: inside the
+        // lifecycle transaction on task-v2, and before any write on the
+        // legacy path ("Q3 legacy: A", 15 Nov 2026).
+        it('an order whose first lock keeps failing (its notice held, Q3): every later order is written, it is tried again on each run, and ops get one email when it fails a second time', async () => {
+          await takeover.hold();
+          await seedOrders();
+          await seedLater();
+          const { involve, ingest, tasks, opsAlerts } = build(durableJournal);
+          const rows = () => page([rejection(), approval(), laterApproval()]);
+          involve.getConversionRange
+            .mockResolvedValueOnce(rows())
+            .mockResolvedValueOnce(rows())
+            .mockResolvedValueOnce(rows());
+          const passedOn = jest.spyOn(ingest, 'upsertFromAuthoritativePull');
+          // A persistent, non-transient store error on the Confirmed
+          // order's lock write, as an oversized or invalid document gives.
+          const updateOrder = conversions.updateOne.bind(conversions);
+          jest.spyOn(conversions, 'updateOne').mockImplementation(((
+            filter: Doc,
+            update: Doc,
+            options?: Doc,
+          ) =>
+            'locked_cashback' in ((update?.$set as Doc) ?? {}) &&
+            String(filter?._id) === String(CONFIRMED._id)
+              ? Promise.reject(
+                  new mongoose.mongo.MongoServerError({
+                    message: 'document failed validation',
+                    code: 121,
+                    codeName: 'DocumentValidationFailure',
+                  }),
+                )
+              : updateOrder(filter, update, options)) as never);
+          const stuck = () =>
+            messages(logs.error).filter((line) =>
+              line.startsWith('involve_pull_row_failed'),
             );
-            expect(await orderState(PENDING._id)).toEqual(PENDING_APPROVED);
-            expect(await orderState(LATER._id)).toEqual(PENDING_APPROVED);
-            expect(passedOn).toHaveBeenCalledTimes(3);
-            expect(stuck()).toEqual([
-              `involve_pull_row_failed conversion_id=${CONFIRMED.conversion_id} reason=MongoServerError code=121 codeName=DocumentValidationFailure`,
-            ]);
-            expect(
-              messages(logs.warn).filter((line) =>
-                line.endsWith('notice=delayed'),
-              ),
-            ).toEqual([
-              `cashback_lock_failed conversion_id=${CONFIRMED.conversion_id} stage=before_write reason=MongoServerError notice=delayed`,
-            ]);
-            expect(opsAlerts.dispatch).not.toHaveBeenCalled();
 
-            // Run 2: tried again, held again; the email goes out, naming
-            // the order by its partner id only.
-            await expect(tasks.handleCron()).resolves.toBeUndefined();
-            expect(await orderState(CONFIRMED._id)).toEqual(
-              CONFIRMED_UNTOUCHED,
-            );
-            expect(passedOn).toHaveBeenCalledTimes(6);
-            expect(stuck()).toHaveLength(2);
-            expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
-            const today = `partner-reread-stuck-orders:involve:${bangkokDayKey(new Date())}`;
-            expect(opsAlerts.dispatch).toHaveBeenCalledWith({
-              event: 'ops.conversion.partner_reread_unhealthy',
-              occurrenceId: today,
-              vars: {
-                partner: 'Involve Asia',
-                stuckOrders: String(CONFIRMED.conversion_id),
-                stuckRuns: '2',
-                failedThisRun: '1',
-                occurredAt: expect.any(String),
-              },
-            });
+          await expect(tasks.handleCron()).resolves.toBeUndefined();
 
-            // Run 3: still held. It asks again under the same Bangkok-day
-            // occurrence, which the ops alert sends at most once.
-            await expect(tasks.handleCron()).resolves.toBeUndefined();
-            expect(stuck()).toHaveLength(3);
-            expect(
-              opsAlerts.dispatch.mock.calls.map(
-                ([input]) => (input as { occurrenceId: string }).occurrenceId,
-              ),
-            ).toEqual([today, today]);
-            expect(
-              await health.collection.findOne({ _id: 'involve' } as never),
-            ).toMatchObject({
-              last_outcome: 'ok',
-              failed_orders: [
-                { conversion_id: String(CONFIRMED.conversion_id), runs: 3 },
-              ],
-            });
-          },
-        );
+          // Run 1: the held order wrote nothing; the two after it were
+          // written.
+          expect(await orderState(CONFIRMED._id)).toEqual(CONFIRMED_UNTOUCHED);
+          expect(await orderState(PENDING._id)).toEqual(PENDING_APPROVED);
+          expect(await orderState(LATER._id)).toEqual(PENDING_APPROVED);
+          expect(passedOn).toHaveBeenCalledTimes(3);
+          expect(stuck()).toEqual([
+            `involve_pull_row_failed conversion_id=${CONFIRMED.conversion_id} reason=MongoServerError code=121 codeName=DocumentValidationFailure`,
+          ]);
+          expect(
+            messages(logs.warn).filter((line) =>
+              line.endsWith('notice=delayed'),
+            ),
+          ).toEqual([
+            `cashback_lock_failed conversion_id=${CONFIRMED.conversion_id} stage=before_write reason=MongoServerError notice=delayed`,
+          ]);
+          expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+
+          // Run 2: tried again, held again; the email goes out, naming
+          // the order by its partner id only.
+          await expect(tasks.handleCron()).resolves.toBeUndefined();
+          expect(await orderState(CONFIRMED._id)).toEqual(CONFIRMED_UNTOUCHED);
+          expect(passedOn).toHaveBeenCalledTimes(6);
+          expect(stuck()).toHaveLength(2);
+          expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+          const today = `partner-reread-stuck-orders:involve:${bangkokDayKey(new Date())}`;
+          expect(opsAlerts.dispatch).toHaveBeenCalledWith({
+            event: 'ops.conversion.partner_reread_unhealthy',
+            occurrenceId: today,
+            vars: {
+              partner: 'Involve Asia',
+              stuckOrders: String(CONFIRMED.conversion_id),
+              stuckRuns: '2',
+              failedThisRun: '1',
+              occurredAt: expect.any(String),
+            },
+          });
+
+          // Run 3: still held. It asks again under the same Bangkok-day
+          // occurrence, which the ops alert sends at most once.
+          await expect(tasks.handleCron()).resolves.toBeUndefined();
+          expect(stuck()).toHaveLength(3);
+          expect(
+            opsAlerts.dispatch.mock.calls.map(
+              ([input]) => (input as { occurrenceId: string }).occurrenceId,
+            ),
+          ).toEqual([today, today]);
+          expect(
+            await health.collection.findOne({ _id: 'involve' } as never),
+          ).toMatchObject({
+            last_outcome: 'ok',
+            failed_orders: [
+              { conversion_id: String(CONFIRMED.conversion_id), runs: 3 },
+            ],
+          });
+        });
       });
 
       describe('row 5, the nightly re-read (handleHistoricalReconciliation)', () => {
