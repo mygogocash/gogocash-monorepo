@@ -7,8 +7,8 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2693,
-    "model calls that pass a session": 464,
+    "model calls": 2695,
+    "model calls that pass a session": 465,
     "module folders": 100,
     "distinct models": 211,
     "files with a model call": 294
@@ -16,10 +16,10 @@
   "modules": [
     {
       "module": "withdraw",
-      "calls": 197,
-      "passingSession": 65,
-      "lockedCalls": 197,
-      "lockedPassingSession": 65,
+      "calls": 199,
+      "passingSession": 66,
+      "lockedCalls": 199,
+      "lockedPassingSession": 66,
       "distinctModels": 20,
       "files": 13,
       "models": [
@@ -49,14 +49,14 @@
           "passingSession": 0
         },
         {
+          "model": "QuestProvisionalScoreLease",
+          "calls": 10,
+          "passingSession": 1
+        },
+        {
           "model": "conversionModel",
           "calls": 10,
           "passingSession": 4
-        },
-        {
-          "model": "QuestProvisionalScoreLease",
-          "calls": 8,
-          "passingSession": 0
         },
         {
           "model": "UserContactOtp",

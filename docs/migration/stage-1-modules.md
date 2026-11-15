@@ -26,13 +26,13 @@ Parts of a folder at a rate r: ((calls - calls passing a session) x r + calls pa
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All | 2693 | 464 | 570.0 | 464.3 | 1001.5 |
-| In locked files | 716 | 152 | 155.2 | 126.4 | 272.8 |
+| All | 2695 | 465 | 570.5 | 464.7 | 1002.4 |
+| In locked files | 718 | 153 | 155.8 | 126.9 | 273.7 |
 | Not in locked files | 1977 | 312 | 414.7 | 337.8 | 728.7 |
 | In folders already behind the layer | 39 | 2 | 7.6 | 6.2 | 13.4 |
-| In folders not yet behind the layer | 2654 | 462 | 562.4 | 458.0 | 988.1 |
+| In folders not yet behind the layer | 2656 | 463 | 562.9 | 458.4 | 989.0 |
 
-Totals: 2693 model calls in 100 folders, 464 passing a session, 716 in locked files, 39 in folders already behind the layer; Parts of 400 lines at the three rates: 570.0, 464.3, 1001.5.
+Totals: 2695 model calls in 100 folders, 465 passing a session, 718 in locked files, 39 in folders already behind the layer; Parts of 400 lines at the three rates: 570.5, 464.7, 1002.4.
 
 Also: 211 distinct model names in 294 files.
 
@@ -40,7 +40,7 @@ Also: 211 distinct model names in 294 files.
 
 | Folder | Calls | Passing a session | Models | Files | Locked | Behind the layer | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 | Ticket |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| withdraw | 197 | 65 | 20 | 13 | yes | no | 45.7 | 37.2 | 80.3 |  |
+| withdraw | 199 | 66 | 20 | 13 | yes | no | 46.2 | 37.6 | 81.2 |  |
 | point | 186 | 12 | 16 | 15 | yes | no | 36.8 | 30.0 | 64.6 |  |
 | admin | 149 | 31 | 23 | 5 | no | no | 32.2 | 26.2 | 56.6 |  |
 | policy | 128 | 95 | 10 | 7 | no | no | 36.5 | 29.7 | 64.2 |  |
@@ -152,8 +152,8 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | withdraw | Conversion | 13 | 3 |
 | withdraw | WithdrawMethod | 13 | 4 |
 | withdraw | FeeRate | 11 | 0 |
+| withdraw | QuestProvisionalScoreLease | 10 | 1 |
 | withdraw | conversionModel | 10 | 4 |
-| withdraw | QuestProvisionalScoreLease | 8 | 0 |
 | withdraw | UserContactOtp | 5 | 0 |
 | withdraw | WithdrawFeeCoupon | 5 | 3 |
 | withdraw | feeRateModel | 5 | 2 |
