@@ -33,7 +33,7 @@
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
-    "increment": 105,
+    "increment": 106,
     "find-and-update": 331,
     "upsert": 255,
     "bulk-write": 14,
@@ -6263,6 +6263,12 @@
       "file": "apps/api/src/catalog/commerce.service.ts",
       "enclosing": "CommerceService.restoreCommittedInventory",
       "count": 2
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-fence.ts",
+      "enclosing": "assertInSession",
+      "count": 1
     },
     {
       "kind": "increment",

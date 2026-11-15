@@ -56,6 +56,7 @@ import { canonicalConversionIdentity } from './conversion-provider-identity';
 import {
   completedFxReferenceDate,
   QUEST_FX_RATE_PROVIDER,
+  QuestFxQuote,
   QuestFxRateProvider,
 } from './quest-fx-rate.provider';
 import {
@@ -421,26 +422,87 @@ export async function contributionFromConversion(
   };
 }
 
-export function memoizeQuestFxRateProviderForEvent(
+/**
+ * #6458 Part 2: the THB quote a conversion event can need, or null when it
+ * needs none. It asks in exactly the cases where `contributionFromConversion`
+ * asks the rate provider: an affiliate conversion that is not reversed, is
+ * earning-eligible, is not in THB and has a valid `occurred_at`. Whether a
+ * spend task will read the quote is only known inside the transaction, so an
+ * eligible non-THB conversion always asks.
+ */
+export function questFxQuoteNeededForEvent(
+  sourceType: string,
+  payload: Record<string, unknown>,
+): { currency: string; at: Date } | null {
+  if (sourceType !== 'affiliate_conversion') return null;
+  const event = payload as ConversionEventPayload;
+  if (event.event_type === 'reversed') return null;
+  if (!isEarningEligible(event.current)) return null;
+  const currency = String(event.current?.currency ?? 'THB').toUpperCase();
+  if (currency === 'THB') return null;
+  const at = new Date(String(event.occurred_at ?? ''));
+  if (Number.isNaN(at.getTime())) return null;
+  return { currency, at };
+}
+
+type SeededQuestFxQuote = { quote: QuestFxQuote | null } | { error: unknown };
+
+/** One quote per currency and completed reference date. */
+function questFxQuoteKey(currency: string, at: Date): string {
+  const referenceDate = completedFxReferenceDate(at) ?? 'invalid';
+  return `${currency.trim().toUpperCase()}:${referenceDate}`;
+}
+
+/**
+ * #6458 Part 2: the per-event memo of THB quotes that the outbox transaction
+ * reads. It never calls a rate provider. A currency and reference date it was
+ * not seeded with answers "no quote", which a spend task turns into the
+ * retryable QuestFxUnavailableError, as any missing quote always has. A seeded
+ * answer, a failed one included, is the same on every read, so each attempt of
+ * the transaction sees the same quote.
+ */
+export class QuestEventFxQuotes implements QuestFxRateProvider {
+  constructor(
+    private readonly seeded: ReadonlyMap<
+      string,
+      SeededQuestFxQuote
+    > = new Map(),
+  ) {}
+
+  async quoteToThb(currency: string, at: Date): Promise<QuestFxQuote | null> {
+    const entry = this.seeded.get(questFxQuoteKey(currency, at));
+    if (!entry) return null;
+    if ('error' in entry) throw entry.error;
+    return entry.quote;
+  }
+}
+
+/**
+ * #6458 Part 2: fetches the one THB quote this event can need
+ * (`questFxQuoteNeededForEvent`) and seeds the per-event memo with the answer.
+ * The outbox consumer calls it after the lease and before the transaction
+ * opens. It never throws: a failed fetch is seeded too, and is only read when
+ * a task needs the quote.
+ */
+export async function prefetchQuestFxQuotesForEvent(
   provider: QuestFxRateProvider,
-): QuestFxRateProvider {
-  const quotes = new Map<
-    string,
-    ReturnType<QuestFxRateProvider['quoteToThb']>
-  >();
-  return {
-    quoteToThb(currency: string, at: Date) {
-      const normalized = currency.trim().toUpperCase();
-      const referenceDate = completedFxReferenceDate(at) ?? 'invalid';
-      const key = `${normalized}:${referenceDate}`;
-      let quote = quotes.get(key);
-      if (!quote) {
-        quote = provider.quoteToThb(normalized, at);
-        quotes.set(key, quote);
-      }
-      return quote;
-    },
-  };
+  sourceType: string,
+  payload: Record<string, unknown>,
+): Promise<QuestEventFxQuotes> {
+  const seeded = new Map<string, SeededQuestFxQuote>();
+  const needed = questFxQuoteNeededForEvent(sourceType, payload);
+  if (needed) {
+    const currency = needed.currency.trim().toUpperCase();
+    const key = questFxQuoteKey(currency, needed.at);
+    try {
+      seeded.set(key, {
+        quote: await provider.quoteToThb(currency, needed.at),
+      });
+    } catch (error) {
+      seeded.set(key, { error });
+    }
+  }
+  return new QuestEventFxQuotes(seeded);
 }
 
 export function matchesBrandPurchaseTask(
@@ -808,9 +870,27 @@ export class QuestTaskProgressService {
     return (await this.referralV2Applies(joinedAt)) ? joinedAt : null;
   }
 
+  /**
+   * #6458 Part 2: the outbox consumer calls this after it leases a row and
+   * before its transaction opens, and hands the quotes to
+   * `applyOutboxInSession`. Nothing inside the transaction fetches a quote.
+   */
+  prefetchOutboxFx(
+    outbox: QuestOutboxDocument | Record<string, unknown>,
+  ): Promise<QuestEventFxQuotes> {
+    return prefetchQuestFxQuotesForEvent(
+      this.fx,
+      String(outbox.source_type),
+      (outbox.payload ?? {}) as Record<string, unknown>,
+    );
+  }
+
   async applyOutboxInSession(
     outbox: QuestOutboxDocument | Record<string, unknown>,
     session: ClientSession,
+    // #6458 Part 2: the quotes `prefetchOutboxFx` fetched before the
+    // transaction opened. Unseeded, every quote answers "no quote".
+    eventFx: QuestEventFxQuotes = new QuestEventFxQuotes(),
   ): Promise<Record<string, unknown>> {
     const sourceType = String(outbox.source_type);
     const sourceEventId = String(outbox.source_event_id);
@@ -884,7 +964,6 @@ export class QuestTaskProgressService {
       null,
       { session },
     );
-    const eventFx = memoizeQuestFxRateProviderForEvent(this.fx);
     const outcomes: Array<Record<string, unknown>> = [];
     for (const candidate of candidates) {
       const quest = await this.adoptQuestRevision(candidate, session);
@@ -1653,7 +1732,7 @@ export class QuestTaskProgressService {
     transitionVersion: number,
     audienceEligible: boolean,
     session: ClientSession,
-    eventFx: QuestFxRateProvider,
+    eventFx: QuestEventFxQuotes,
     benefitAt: Date,
   ): Promise<Record<string, unknown> | null> {
     const {
