@@ -437,6 +437,30 @@ describe('transaction inventory', () => {
       );
       expect(scanCallers()).toEqual(['a/uses-port.ts run']);
     });
+
+    // #6395 Part 4 review: a port is an abstract class the adapter extends.
+    // An interface a class implements (`OnModuleInit`) is not its port, so a
+    // receiver of that type calling a method of the same name is not a caller.
+    it('does not take a receiver typed as an interface the wrapper class implements for a caller', () => {
+      write(
+        'a/role.ts',
+        `export class RoleService implements OnModuleInit {
+           onModuleInit() {}
+           async update(id, work) {
+             const session = await this.connection.startSession();
+             return session.withTransaction(() => work(session));
+           }
+         }`,
+      );
+      write(
+        'a/decoy.ts',
+        `export class Decoy {
+           constructor(private readonly hook: OnModuleInit) {}
+           go() { return this.hook.update('role-1', { name: 'ops' }); }
+         }`,
+      );
+      expect(scanCallers()).toEqual([]);
+    });
   });
 
   it('carries no line number, so moved code does not make the list stale', () => {

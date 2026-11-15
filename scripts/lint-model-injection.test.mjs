@@ -504,3 +504,94 @@ test('an exception names an indirect call by its arguments, without the this-arg
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// #6395 Part 4 review: the other ways to keep one of the five names under
+// another name, each checked for all five. Each row holds exactly one call.
+const REFUSED = ['InjectModel', 'InjectConnection', 'getModelToken', 'getConnectionToken', 'mongoSessionOf'];
+const ALIAS_SPELLINGS = [
+  ['a destructuring rename of a namespace', (n) => [`import * as da from 'x';`, `const { ${n}: alias } = da;`, 'alias(arg);'], 3],
+  ['a destructuring rename of require(...)', (n) => [`const { ${n}: alias } = require('x');`, 'alias(arg);'], 2],
+  ['a destructuring rename with a quoted key', (n) => [`import * as da from 'x';`, `const { '${n}': alias } = da;`, 'alias(arg);'], 3],
+  ['a string-literal element access', (n) => [`import * as da from 'x';`, `da['${n}'](arg);`], 2],
+  ['a template-literal element access', (n) => [`import * as da from 'x';`, `da[\`${n}\`](arg);`], 2],
+  ['a .bind(...) called at once', (n) => [`import { ${n} } from 'x';`, `${n}.bind(null)(arg);`], 2],
+  ['a .bind(...) kept in a const', (n) => [`import { ${n} } from 'x';`, `const bound = ${n}.bind(null);`, 'bound(arg);'], 3],
+  ['a plain assignment', (n) => [`import { ${n} } from 'x';`, 'let alias;', `alias = ${n};`, 'alias(arg);'], 4],
+  [
+    'an assignment written after the call that uses it',
+    (n) => [`import { ${n} } from 'x';`, 'let alias;', 'export const go = () => alias(arg);', `alias = ${n};`],
+    3,
+  ],
+  ['an object property', (n) => [`import { ${n} } from 'x';`, `const o = { f: ${n} };`, 'o.f(arg);'], 3],
+  ['an object property read by element access', (n) => [`import { ${n} } from 'x';`, `const o = { f: ${n} };`, "o['f'](arg);"], 3],
+  [
+    'a property assigned on this',
+    (n) => [`import { ${n} } from 'x';`, 'export class A {', `  constructor() { this.f = ${n}; }`, '  go() { return this.f(arg); }', '}'],
+    4,
+  ],
+];
+
+for (const [spelling, lines, line] of ALIAS_SPELLINGS) {
+  test(`${spelling} is a call, for each of the five names`, () => {
+    for (const name of REFUSED) {
+      const root = fixture({
+        'widget/a.service.ts': `${lines(name).join('\n')}\n`,
+        // The same property name with nothing refused behind it, in another file.
+        'widget/b.service.ts': "const o = { f: () => 1 };\no.f(arg);\no['f'](arg);\n",
+      });
+      try {
+        assert.deepEqual(
+          findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.file}:${f.line}:${f.token}`),
+          [`widget/a.service.ts:${line}:${name}(`],
+          `${spelling}, ${name}`,
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+}
+
+test('a refused name used only as a property key or a string is not a call', () => {
+  const root = fixture({
+    'widget/a.service.ts': [
+      "const config = { InjectModel: 'text', mongoSessionOf: 1 };",
+      'const { other: renamed } = config;',
+      'renamed();',
+      "config['notRefused']();",
+      "const label = 'mongoSessionOf';",
+      'const unrelated = (() => 1).bind(null);',
+      'unrelated();',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a name assigned two of the names is still one call, and the scan ends', () => {
+  const root = fixture({
+    'widget/a.service.ts': [
+      "import { InjectModel, getModelToken } from 'x';",
+      'let x;',
+      'x = InjectModel;',
+      'x = getModelToken;',
+      'const o = { f: getModelToken };',
+      'o.f = InjectModel;',
+      'x(a);',
+      'o.f(a);',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
+      ['7:InjectModel(', '8:getModelToken('],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
