@@ -9,6 +9,7 @@ import {
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
+import { COUNTRIES_PORT_PROVIDER } from './countries.mongo.adapter';
 import { COUNTRY_SEED_ACTOR, CountriesService } from './countries.service';
 import { CountryEntry } from './schemas/country.schema';
 
@@ -53,6 +54,7 @@ describe('CountriesService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         CountriesService,
+        COUNTRIES_PORT_PROVIDER,
         { provide: getModelToken(CountryEntry.name), useValue: entryModel },
         {
           provide: getModelToken(AdminRegion.name),

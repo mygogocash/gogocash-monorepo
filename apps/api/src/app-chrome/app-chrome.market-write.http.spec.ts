@@ -22,6 +22,7 @@ import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
 import { CountriesService } from '../countries/countries.service';
 import { AdminAppChromeController } from './admin-app-chrome.controller';
+import { APP_CHROME_PORT_PROVIDER } from './app-chrome.mongo.adapter';
 import { AppChromeService } from './app-chrome.service';
 import { AppChromeEntry } from './schemas/app-chrome.schema';
 
@@ -156,6 +157,7 @@ async function buildApp(
             },
           ]
         : []),
+      APP_CHROME_PORT_PROVIDER,
       { provide: getModelToken(AppChromeEntry.name), useValue: db.entries },
       { provide: AdminActivityService, useValue: db.activity },
       { provide: CountriesService, useValue: db.countries },

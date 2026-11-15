@@ -147,17 +147,53 @@ describe("publishAdminHeaderBottom", () => {
 });
 
 describe("scrollAdminSubnavTabIntoView", () => {
-  it("given a tab element > then it scrolls that tab into the row without throwing", () => {
-    const el = document.createElement("a");
-    const calls: unknown[] = [];
-    el.scrollIntoView = ((opts?: unknown) => {
-      calls.push(opts);
-    }) as typeof el.scrollIntoView;
-    scrollAdminSubnavTabIntoView(el);
-    scrollAdminSubnavTabIntoView(null);
-    expect(calls).toEqual([
-      { inline: "center", block: "nearest", behavior: "instant" },
-    ]);
+  function rect(left: number, width: number): DOMRect {
+    return {
+      left,
+      right: left + width,
+      width,
+      top: 0,
+      bottom: 40,
+      height: 40,
+      x: left,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect;
+  }
+
+  function tabInRow() {
+    const row = document.createElement("nav");
+    row.style.overflowX = "auto";
+    row.getBoundingClientRect = () => rect(0, 400);
+    row.scrollLeft = 0;
+    const tab = document.createElement("a");
+    tab.getBoundingClientRect = () => rect(600, 100);
+    const pageScrolls: unknown[] = [];
+    tab.scrollIntoView = ((opts?: unknown) => {
+      pageScrolls.push(opts);
+    }) as typeof tab.scrollIntoView;
+    row.appendChild(tab);
+    document.body.appendChild(row);
+    return { row, tab, pageScrolls };
+  }
+
+  it("given a tab off to the side of its row > then it centres the tab by sliding only the row", () => {
+    const { row, tab } = tabInRow();
+    scrollAdminSubnavTabIntoView(tab);
+    // tab centre 650, row centre 200 → slide the row 450px
+    expect(row.scrollLeft).toBe(450);
+    row.remove();
+  });
+
+  it("given the page is scrolled down to a form > then centring the tab never moves the page", () => {
+    const { row, tab, pageScrolls } = tabInRow();
+    scrollAdminSubnavTabIntoView(tab);
+    expect(pageScrolls).toEqual([]);
+    row.remove();
+  });
+
+  it("given no element > then it does nothing", () => {
+    expect(() => scrollAdminSubnavTabIntoView(null)).not.toThrow();
   });
 });
 

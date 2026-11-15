@@ -212,6 +212,41 @@ describe('outbound call inventory', () => {
     ).toMatch(/before the transaction/);
   });
 
+  // #6458 Part 3: the four withdrawal requests read their rates before the
+  // lock, and inside it only from that read (`cacheOnly`). The scan still
+  // reports them, because it follows calls by name: dismissed, with why. The
+  // admin wallet debit still fetches inside its transaction.
+  it('dismisses the withdrawal rate paths, and keeps the admin wallet debit marked', () => {
+    for (const request of [
+      'getSign',
+      'create',
+      'createBankTransfer',
+      'createManualWithdrawRequest',
+    ]) {
+      expect(
+        REACH_DISMISSED[
+          `withdraw/withdraw.service.ts|${request}|utils/helper.ts`
+        ],
+      ).toMatch(/before the lock opens.*cacheOnly/);
+    }
+    expect(OUTBOUND_CALL_TABLE['utils/helper.ts']).toMatchObject({
+      inTransaction: true,
+    });
+    expect(OUTBOUND_CALL_TABLE['utils/helper.ts'].inTransactionNote).toMatch(
+      /^An admin wallet debit \(`WalletsService.adjust`/,
+    );
+    expect(
+      reach.some(
+        (found) =>
+          found.enclosing === 'adjust' &&
+          found.outboundFile === 'utils/helper.ts' &&
+          !REACH_DISMISSED[
+            `${found.transactionFile}|${found.enclosing}|${found.outboundFile}`
+          ],
+      ),
+    ).toBe(true);
+  });
+
   it('no dismissed path is left when the scan no longer reports it', () => {
     const reported = new Set(
       reach.map(

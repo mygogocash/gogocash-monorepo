@@ -894,7 +894,8 @@ describe('MembershipService tier create and edit, with their event (#3960)', () 
           action: 'membership_tier.created',
           entity_type: 'membership_tier',
           entity_id: tierId.toHexString(),
-          summary: 'name null → Gold; price null → 99; currency null → THB',
+          summary:
+            'name (none) → Gold; price (none) → 99; currency (none) → THB',
           metadata: {
             changes: [
               { field: 'name', from: null, to: 'Gold' },

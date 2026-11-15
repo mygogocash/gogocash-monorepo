@@ -22,6 +22,7 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
 import { UserAdmin } from '../admin/user-admin/schemas/user-admin.schema';
+import { MongoAppChromeAdapter } from '../app-chrome/app-chrome.mongo.adapter';
 import { AppChromeService } from '../app-chrome/app-chrome.service';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
@@ -505,7 +506,7 @@ describe('The product reach for every kind of admin, through the real scope serv
         {
           provide: AppChromeService,
           useValue: new AppChromeService(
-            chromeModel as never,
+            new MongoAppChromeAdapter(chromeModel as never),
             {} as never,
             countries as never,
           ),

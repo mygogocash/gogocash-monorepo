@@ -78,12 +78,7 @@ describe("sumByCurrency — mixed currencies never collapse", () => {
   });
 
   it("property: for any same-currency bag, sum equals arithmetic total", () => {
-    const bags = [
-      [10, 20, 30],
-      [0],
-      [1, 1, 1, 1],
-      [-5, 5, 100],
-    ];
+    const bags = [[10, 20, 30], [0], [1, 1, 1, 1], [-5, 5, 100]];
     for (const amounts of bags) {
       const rows = amounts.map((amount) => ({ amount, currency: "THB" }));
       const [only] = sumByCurrency(rows);

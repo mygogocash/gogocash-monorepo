@@ -100,6 +100,7 @@ import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from '../src/admin/activity/schemas/admin-activity-event.schema';
+import { COUNTRIES_PORT_PROVIDER } from '../src/countries/countries.mongo.adapter';
 import { CountriesService } from '../src/countries/countries.service';
 import {
   CountryEntry,
@@ -635,6 +636,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         MembershipService,
         AdminActivityService,
         CountriesService,
+        COUNTRIES_PORT_PROVIDER,
         MarketAvailabilityService,
         { provide: AnalyticsService, useValue: new TestAnalytics() },
         // QuestTaskProgressService reads the GoGoPass options. An empty

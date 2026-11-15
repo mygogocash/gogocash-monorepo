@@ -20,7 +20,8 @@
 # root change (#6456, knowledge/delivery/check-map.md). PRE_PUSH_FULL=1 runs
 # every test here too. See fanOutLocal and fanOutLocalChecksOnly in the manifest.
 #
-# Bypass once (be sure):  git push --no-verify
+# Bypass once (a person only, be sure):  git push --no-verify
+# Agents may not: the agent guard (scripts/agent-hooks/guard-bash.mjs, #6455) refuses it.
 # Disable entirely:       git config --unset core.hooksPath
 set -eu
 
@@ -121,7 +122,7 @@ run() {
   shift
   # shellcheck disable=SC2068
   $@ >/dev/null 2>&1 || fail "FAILED: $*
-Run it directly to see the output, or push with --no-verify if you are certain."
+Run it directly to see the output and fix the cause. (A person who is certain may push with --no-verify; agents may not.)"
 }
 
 # Hidden code FIRST and unconditionally (#2785). Every gate below loads config
@@ -176,6 +177,10 @@ if [ "$PACKAGES" = 1 ]; then
   run 'pkg  · analytics-schema tests'     npm run test -w @gogocash/analytics-schema
   run 'pkg  · brand-shell typecheck'      npm run typecheck -w @gogocash/brand-shell
   run 'pkg  · brand-shell tests'          npm run test -w @gogocash/brand-shell
+  # The money vectors live here (#6350). CI's packages job does not run
+  # them yet: that is a change under .depot/, which the founder merges.
+  run 'pkg  · contracts typecheck'        npm run typecheck -w @gogocash/contracts
+  run 'pkg  · contracts tests'            npm run test -w @gogocash/contracts
 fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then

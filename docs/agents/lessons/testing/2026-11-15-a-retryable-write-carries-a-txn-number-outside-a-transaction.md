@@ -1,0 +1,5 @@
+# A command monitor tells a transaction's commands by `autocommit: false`, not by `txnNumber`
+
+- Lesson: When a real-Mongo spec uses a command monitor (`monitorCommands: true`, `commandStarted`) to prove what a transaction sent, such as "the fence check is the first write" or "the refused transaction sent no member lock", select the transaction's commands with `event.command.autocommit === false` and group them by `lsid.id` plus `txnNumber`. Do not treat "has a `txnNumber`" as "inside a transaction".
+- Why: With retryable writes on (the driver's default), every plain write outside a transaction also carries `lsid` and `txnNumber`. In #6358 Part 2 D the first draft counted the test's own inserts and the takeover's `findAndModify` on `scheduler_locks` as transaction writes, and the assertion failed for that reason, not for the code under test. A check of the form `inTransaction: txnNumber !== undefined` also passes for a write made outside any transaction.
+- Source: #6358 Part 2 D (`apps/api/src/withdraw/account-closure-sweep-takeover.mongo.spec.ts`)

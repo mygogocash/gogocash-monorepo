@@ -79,6 +79,11 @@ apps/app/public/_md/
 # (scripts/mongo-test-replset.mjs). Binaries; never commit.
 .cache/
 
+# Mutation testing (scripts/mutation-changed.mjs, #6454): Stryker's sandbox
+# copies of apps/api, and its incremental file and reports. Local per machine.
+/.stryker-tmp/
+/.stryker-reports/
+
 # misc
 .worktrees/
 .superpowers/

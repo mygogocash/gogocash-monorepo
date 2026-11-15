@@ -9,10 +9,10 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2513,
+    "model calls": 2514,
     "model calls that pass a session": 420,
     "injected models": 769,
-    "files that inject models": 246,
+    "files that inject models": 247,
     "raw driver rows": 244,
     "aggregation rows": 119,
     "populate calls": 30
@@ -20,7 +20,7 @@
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 537,
+      "calls": 538,
       "inTransaction": 103
     },
     {
@@ -117,7 +117,7 @@
   "byModule": [
     {
       "module": "withdraw",
-      "calls": 169,
+      "calls": 170,
       "inTransaction": 52
     },
     {
