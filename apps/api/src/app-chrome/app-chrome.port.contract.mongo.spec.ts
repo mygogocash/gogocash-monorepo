@@ -25,9 +25,12 @@ import {
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
-/** Four rows at 250 ms each: an unbounded read takes at least a second. */
-const SLOW_ROWS = 4;
-const SLOW_MS_PER_ROW = 250;
+/**
+ * Twenty rows at 50 ms each: an unbounded read takes at least a second, and a
+ * bounded one stops within 50 ms of its limit.
+ */
+const SLOW_ROWS = 20;
+const SLOW_MS_PER_ROW = 50;
 
 describeLocalMongo('MongoAppChromeAdapter on a real MongoDB (#6395)', () => {
   jest.setTimeout(60_000);
@@ -99,6 +102,7 @@ describeLocalMongo('MongoAppChromeAdapter on a real MongoDB (#6395)', () => {
     stored: () => storedRows(connection, entries.collection.name),
     brokenPort: () => new MongoAppChromeAdapter(broken),
     slowPort: () => new MongoAppChromeAdapter(slow),
+    msPerRow: SLOW_MS_PER_ROW,
     slowReadMs: SLOW_ROWS * SLOW_MS_PER_ROW,
     isTimeLimitError: isMaxTimeMSExpired,
   }));
