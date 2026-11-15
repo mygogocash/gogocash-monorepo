@@ -56,10 +56,15 @@ function splitCommands(text, depth = 0) {
   let hasWord = false;
   let dropNext = false;
   let dupNext = false;
+  let inputNext = false;
   const heredocs = [];
   const pushWord = () => {
     if (hasWord) {
-      if (dropNext) {
+      if (inputNext) {
+        // The source of `<file`: not an argument, but a reader prints it.
+        inputNext = false;
+        (words.inputs ??= []).push(word);
+      } else if (dropNext) {
         dropNext = false;
         // Output sent to a terminal or a standard stream is still printed.
         if (/\/dev\/(stderr|stdout|tty)|\/(dev|proc\/self)\/fd\/0*[12]/.test(word) || (dupNext && /^0*2$/.test(word))) words.copiesOut = true;
@@ -73,6 +78,8 @@ function splitCommands(text, depth = 0) {
   const pushCommand = (pipeNext = false) => {
     pushWord();
     dropNext = false;
+    dupNext = false;
+    inputNext = false;
     if (words.length > 0) {
       words.depth = depth;
       words.pipeNext = pipeNext;
@@ -181,6 +188,18 @@ function splitCommands(text, depth = 0) {
         while (/[\d-]/.test(src[j + 1] ?? '')) j += 1;
       } else dropNext = true;
       i = j;
+      continue;
+    }
+    if (ch === '<' && src[i + 1] !== '(') {
+      // An input redirect (`<file`, `0<file`, `<>file`): drop a bare fd
+      // number before it; the source is kept apart from the arguments.
+      if (hasWord && /^\d+$/.test(word)) {
+        word = '';
+        hasWord = false;
+      }
+      pushWord();
+      if (src[i + 1] === '>') i += 1;
+      inputNext = true;
       continue;
     }
     if (ch === '>' || (ch === '&' && src[i + 1] === '>')) {
@@ -686,7 +705,7 @@ function checkWords(raw, branch) {
   if ((cmd === 'export' || cmd === 'declare' || cmd === 'typeset') && rest.every((a) => /^-[a-zA-Z]*$/.test(a)) && (rest.length === 0 || rest.some((a) => /[px]/.test(a)))) {
     return 'no-secret-print';
   }
-  if (READERS.has(cmd) && !printsNoValues(cmd, rest) && readerFiles(cmd, rest).some(isEnvFile)) return 'no-secret-print';
+  if (READERS.has(cmd) && !printsNoValues(cmd, rest) && [...readerFiles(cmd, rest), ...(raw.inputs ?? [])].some(isEnvFile)) return 'no-secret-print';
   return null;
 }
 

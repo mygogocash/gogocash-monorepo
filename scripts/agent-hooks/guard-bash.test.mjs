@@ -283,6 +283,25 @@ const TABLE = [
   { cmd: 'read -r line <&3', rule: null },
   { cmd: 'git push <&- -u origin feat/x', rule: null },
 
+  // Part 2 review, round 4: plain input redirects (`<file`, `0<file`, `<>file`)
+  { cmd: 'cat <.env', rule: 'no-secret-print' },
+  { cmd: 'head -5 <.env.local', rule: 'no-secret-print' },
+  { cmd: 'sort 0<.env', rule: 'no-secret-print' },
+  { cmd: 'cat <>.env', rule: 'no-secret-print' },
+  { cmd: 'cat 0<> .env', rule: 'no-secret-print' },
+  { cmd: 'X=$(cat <.env >&2)', rule: 'no-secret-print' },
+  { cmd: 'git push --force-with-lease origin </dev/null', branch: 'main', rule: 'no-force-push-protected' },
+  { cmd: 'git push --force-with-lease origin <>/dev/null', branch: 'main', rule: 'no-force-push-protected' },
+  { cmd: 'git push --force-with-lease origin 0<&-', branch: 'main', rule: 'no-force-push-protected' },
+  { cmd: 'git push --force-with-lease origin <&$fd', branch: 'main', rule: 'no-force-push-protected' },
+  { cmd: 'wc -l <.env', rule: null },
+  { cmd: 'grep -c KEY <.env', rule: null },
+  { cmd: 'npm test </dev/null', rule: null },
+  { cmd: 'jq . < package.json', rule: null },
+  { cmd: 'git commit -F - <msg.txt', rule: null },
+  { cmd: 'X=$(env >& log > 2)', rule: null },
+  { cmd: 'diff <(sort a.txt) <(sort b.txt)', rule: null },
+
   // Ordinary work
   { cmd: 'git status', rule: null },
   { cmd: 'npm test', rule: null },
