@@ -29,7 +29,7 @@ Every library passes every case, so no case decides between them by passing or f
 - **Who writes the transaction** (the adapters). With `pg` alone the transaction is hand-written: `adapters/pg.mjs` needs about 20 lines for one client, `BEGIN` at the level, `COMMIT`, `ROLLBACK`, and a release that destroys a client whose rollback failed. That helper is written once and shared, so the cost is one helper to get right and to keep right, not one per site. Kysely and Drizzle take the isolation level as an argument.
 - **What happens when the work fails** (the rollback case, added after review). All three leave nothing written, hand back the very error the work threw, refuse the next statement of an aborted transaction with SQLSTATE 25P02, and leave the connection outside any transaction. The difference is in a failure the suite does not produce: a `ROLLBACK` that itself fails, for example on a dead connection. Read in the source, not tested: Kysely (`node_modules/kysely/dist/kysely.js:746-755`) and Drizzle (`node_modules/drizzle-orm/node-postgres/session.js:189-193`) then hand back the rollback's error in place of the work's error. Kysely marks the connection for discard and destroys it on release (`node_modules/kysely/dist/dialect/postgres/postgres-driver.js:70-77`, `:185-186`). Drizzle releases the connection to the pool as it is, and its `BEGIN` runs before its `try`, so a `BEGIN` that fails never releases the pooled client (`session.js:184-193`). The hand-written `pg` adapter here keeps the work's error and destroys the client. So on this point Kysely and the `pg` adapter are safe and Drizzle is not. A case that kills the connection inside a transaction would settle it. The Neon run of 15 Nov 2026 did not include one, so this is still open.
 - **Named prepared statements.** The `pg` adapter uses one. The Kysely and Drizzle adapters do not: this suite sends raw SQL, and it did not look for a named-statement API for raw SQL in either, nor test Drizzle's prepared queries, which need a declared schema.
-- **Channel binding** (the same for all three, because they share one `pg` pool). `pg` has no "require" setting. With `enableChannelBinding: true` it uses SCRAM-SHA-256-PLUS when the server offers it, and falls back without an error when it does not (`node_modules/pg/lib/crypto/sasl.js`, lines 36 to 40). The suite reads the mechanism a fresh connection used and fails if it is not the PLUS one. `pg` and `pg-connection-string` do not read a `channel_binding` parameter.
+- **Channel binding** (the same for all three, because they share one `pg` pool). `pg` has no "require" setting. With `enableChannelBinding: true` it uses SCRAM-SHA-256-PLUS when the server offers it, and falls back without an error when it does not (`node_modules/pg/lib/crypto/sasl.js`, lines 36 to 40). The suite reads the mechanism once, from a separate standalone `pg.Client` opened with the same options, before the cases run, and the case fails if that one value is not the PLUS one. The three identical cells in the table come from that one value. The suite does not read the mechanism from a pool connection of Kysely or Drizzle; they use the same `pg` pool options. `pg` and `pg-connection-string` do not read a `channel_binding` parameter.
 
 The SQL-level `PREPARE` case used to run `DEALLOCATE` in a `finally` without a guard: after a failed `EXECUTE` the transaction is aborted, the `DEALLOCATE` fails too, and its error would have replaced the first one. It now lets the first error through.
 
@@ -48,9 +48,9 @@ The suite was run on 15 Nov 2026 against the hosted Neon `preview` branch, once 
 What was run and what was checked:
 
 - The connection string came from the founder through the secret channel, as the `preview` branch. Its value was never printed. The output of both runs was checked for the host, the user and the password, and held none.
-- Before the suite wrote anything, a read-only check showed the database had no table in any schema and an estimated row count of 0, and that the role may create a schema.
+- Before the suite wrote anything, a read-only check, run by the operator outside the suite (no log of it is in the repo), showed the database had no table in any schema and an estimated row count of 0, and that the role may create a schema.
 - Server: PostgreSQL 18.7. Node 26.12.0. `pg` 8.23.1, Kysely 0.29.9, Drizzle 0.45.4.
-- After both runs a second read-only check showed no schema left behind.
+- After both runs a second read-only check, also run by the operator outside the suite with no log in the repo, showed no schema left behind.
 
 The table below is the pooled run. The direct run's table is identical to it, cell for cell. Both tables are also identical, cell for cell, to the local PostgreSQL 18 table above, so no cell differs between the three runs.
 
@@ -66,22 +66,27 @@ The table below is the pooled run. The direct run's table is identical to it, ce
 | Which statement styles work                                                                                   | pass (plain: works; parameterised: works; named prepared: works; SQL-level PREPARE: works) | pass (plain: works; parameterised: works; named prepared: not used by this adapter; SQL-level PREPARE: works) | pass (plain: works; parameterised: works; named prepared: not used by this adapter; SQL-level PREPARE: works) |
 | The connection opens with channel binding                                                                     | pass (mechanism: SCRAM-SHA-256-PLUS)                                                       | pass (mechanism: SCRAM-SHA-256-PLUS)                                                                          | pass (mechanism: SCRAM-SHA-256-PLUS)                                                                          |
 
-What the run settles:
+What the run shows:
 
-- SQL-level `PREPARE` works on the pooled endpoint and on the direct endpoint, for all three libraries. The Plan expected the pooled endpoint (PgBouncer in transaction mode) to be the place where "Which statement styles work" and "No statement outside a transaction changes session state" might fail. Neither failed. Both cells read pass on both endpoints. This shows it works in the form the suite uses, not in every form.
-- Channel binding is in force on Neon. All three libraries opened their connection with SCRAM-SHA-256-PLUS on both endpoints, so Neon offers the mechanism to `pg`, and the suite would have failed otherwise.
+- The Neon run reproduced the local table and found no difference in any cell, on either endpoint. The two pooler questions the Plan raised (does SQL-level `PREPARE` work through the pooler, does a pooler leak session state) are not settled by this suite. They are only not contradicted. The reasons are in the next three points.
+- SQL-level `PREPARE`. The case runs `PREPARE`, `EXECUTE` and `DEALLOCATE` inside one transaction, on one connection (a pool of size 1). A transaction-mode pooler keeps one backend for a whole transaction, so this passes by construction. It shows nothing about a prepared statement surviving across separate statements or across pool checkouts, which is where a pooler would break.
+- Session state. The case runs on a pool of size 1 and sets nothing. It compares the `pg_settings` rows with source `session` before and after. What it shows: the adapters send no `SET` outside a transaction on these paths, and the isolation level outside a transaction stays `read committed`. What it cannot show: that a pooler leaks no state. Through a pooler that handed out a different backend the list would be empty both times.
+- Channel binding. One fresh `pg` connection with the suite's options signed in with SCRAM-SHA-256-PLUS on each endpoint. The suite did not read the mechanism from a pool connection of Kysely or Drizzle (they use the same `pg` pool options). On the pooled endpoint the suite cannot tell whether the pooler or the database negotiated it.
 - The 40001 retry behaves as it does locally. On both endpoints each library saw one serialization failure and the retry of the whole function succeeded. The SQLSTATE is on `error.code` for `pg` and Kysely and on `error.cause.code` for Drizzle, as in the local run.
 - The timestamp note is the same as locally: a `Date` from `pg` and Kysely, text from Drizzle with raw SQL.
 
 Limits:
 
 - That the endpoint is the `preview` branch rests on what was supplied. The suite cannot check a branch name, and its host check was filled from the string itself, not typed again by a person, so it did not guard against a wrong string here.
-- The direct host was derived from the pooled one by the provider's naming rule (the `-pooler` part of the host name removed). It connected and ran.
+- The direct host was derived from the pooled one by the provider's naming rule (the `-pooler` part of the host name removed), by the operator outside the suite, with no log in the repo. It connected and ran.
+- The pooled endpoint's mode and limits were not read from the provider. "PgBouncer in transaction mode" is the Plan's statement, not a reading.
+- No test used more concurrent connections than the pooler allows. The suite uses pools of 4 and 1.
+- No long-running transaction was run.
 - Named prepared statements were exercised by `pg` only. The Kysely and Drizzle adapters do not use one.
 - One run per endpoint. None under load. None after a compute restart; that is #6342.
 - The retry-off variant (`NEON_LIBRARY_TEST_NO_RETRY=1`) was not run on Neon.
 - The case that kills a connection inside a transaction, which would settle the `ROLLBACK`-fails difference in the section above, was not written and was not run. That point is still read from source only.
-- Speed is not measured here (#6340).
+- No latency was measured (#6340). Nothing here is about speed.
 
 ## D6, for the #6306 list
 
