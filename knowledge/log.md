@@ -8,6 +8,12 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-11-14**: added [neon](./platform/neon.md) (#6353): the founder's
+  decision of 14 Nov 2026 to move the database to Neon Postgres in Singapore,
+  the state of the Neon project and the rules for touching it. Nothing has
+  moved: production still runs on Railway MongoDB `rs0`. The same edit rewords
+  the rule in [legacy-gcp](./delivery/legacy-gcp.md) that forbade planning a
+  Postgres move.
 - **2026-11-11**: added the browser-only WebMCP tool `admin_recent_problems`
   (#5710 E6) to [webmcp](./admin/webmcp.md): a row in the tool-to-page map (no
   route, floor `viewer`, pinned by `toolPageMap.doc.test.ts` and

@@ -1,0 +1,5 @@
+# A new save field waits until the write accepts it
+
+- Lesson: Do not send a new field from an admin client until the API DTO decorates it and the save treats it as a precondition, not as one of the settings. The global pipe uses forbidNonWhitelisted, so an unknown field is a 400 on every save of that form. On the referral programme, a Pause may carry only referral_bonus_paused, hold_reason and the version (HOLD_SAVE_FIELDS in referral-programme.service.ts); any other field makes it a mixed save and refuses it, so a new precondition field has to be added to that set. Leave the field out until the write compares it and answers 409. An omitted or null value stays last-write-wins, which is how an older admin keeps saving.
+- Why: Sending expected_updated_at from the referral pages before SaveReferralProgrammeDto allows it turns every programme save into a 400. A Pause that carries the field is refused as a mixed save before any version check can run, so the emergency brake stops working on the new admin while a stale save from an old admin can still land.
+- Source: #5263

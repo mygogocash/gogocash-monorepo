@@ -38,6 +38,8 @@ export const PROGRAMME_PATH = "/point/admin-referral-programme";
 export type ProgrammeResponse = {
   reward?: Record<string, unknown> | null;
   errors?: unknown;
+  /** The record's version, sent back on every save as `expected_updated_at` (#5263). */
+  updated_at?: unknown;
 };
 
 /** A special bonus period as stored: both dates or none. */
@@ -66,6 +68,12 @@ export type Programme = {
    * alone still goes through (#5241 review M1).
    */
   wordingRefused: boolean;
+  /**
+   * The version the server read at, sent back as `expected_updated_at` so a
+   * save made after another admin's is refused, not written over it (#5263).
+   * null: the server sent none, and the save is then not checked.
+   */
+  updatedAt: string | null;
 };
 
 function finite(value: unknown): number | null {
@@ -109,6 +117,7 @@ export function toProgramme(
       maxCap: finite(reward.bonus_period_max_cap),
     },
     wordingRefused: Array.isArray(errors) && errors.length > 0,
+    updatedAt: instant(response?.updated_at),
   };
 }
 

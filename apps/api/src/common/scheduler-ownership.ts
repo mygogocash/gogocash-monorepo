@@ -33,6 +33,22 @@
  * `reward_schedule` (#3504 S2) is the later-payout switch together with the
  * reward record switch, read the same way; to pay, the worker also needs
  * `legacy_crons=on` and the idempotency index.
+ *
+ * The six money switches (#6356) are `legacy_crons`, `quest_v2`, `telegram`
+ * (its poller variable), `withdrawals`, `withdrawal_requests` and
+ * `withdrawal_settlements`. Each prints the state its gate resolves and adds
+ * `(invalid)` when the variable is set to anything but `true` or `false`, so
+ * `CRON_ENABLED=0` shows `legacy_crons=on(invalid)` instead of passing for a
+ * switch that was turned off. Blank counts as a value here, not as unset. The
+ * last key, `unset=`, lists the variable NAMES (never a value) of those six
+ * that are absent, or `none`. The words match the read-only script of #6348:
+ * unset, `true`, `false`, and anything else.
+ *
+ * The final key, `scheduler_lock=` (#6357), is the job-lock switch as its
+ * literal-`1`-only gate reads it: `on`, `off`, or `off(invalid)` for any other
+ * set value (the gate treats it as off). It says only that the switch is on,
+ * not that this process holds the lock. It is not one of the six, so it never
+ * appears under `unset=`.
  */
 import { isBotFxEnabled } from '../fx/bot-fx-rates';
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
@@ -47,7 +63,10 @@ import {
   isRewardScheduleEnabled,
 } from '../admin/rewards/reward-schedule-switch';
 import { resolvePaidOnlyWithdrawFrom } from './confirmed-conversion';
-import { isLegacyCronEnabled } from './legacy-cron-gate';
+import {
+  isLegacyCronConfigured,
+  isSchedulerLockEnabled,
+} from './legacy-cron-gate';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
   isWithdrawalRequestsEnabled,
@@ -67,8 +86,41 @@ const PURCHASE_PAYOUT_REPAIR_SPELLINGS = ['apply', 'dry', 'report'];
 const BOT_FX_SPELLINGS = ['1', '0'];
 /** `REWARD_BATCH_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
 const REWARD_LIST_SPELLINGS = ['1', '0'];
+/** `SCHEDULER_LOCK_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
+const SCHEDULER_LOCK_SPELLINGS = ['1', '0'];
 /** `REWARD_SCHEDULE_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
 const REWARD_SCHEDULE_SPELLINGS = ['1', '0'];
+
+/**
+ * The six money switches and the variable behind each, in the order the keys
+ * appear on the line. `unset=` lists the names of those absent from the env.
+ */
+const MONEY_SWITCH_VARIABLES = [
+  'CRON_ENABLED',
+  'QUEST_TASK_V2_ENABLED',
+  'TELEGRAM_POLLER_ENABLED',
+  'WITHDRAWALS_ENABLED',
+  'WITHDRAWAL_REQUESTS_ENABLED',
+  'WITHDRAWAL_SETTLEMENTS_ENABLED',
+] as const;
+
+/**
+ * A money switch's resolved state, suffixed `(invalid)` when the variable is
+ * set to anything but `true` or `false`, blank and whitespace included (unlike
+ * `withValidity`, where blank passes for unset). `exact` is for the gates that
+ * compare the literal string, where `FALSE` or ` false ` changes nothing and
+ * must say so; the quest-v2 gate trims and lowercases, so it passes
+ * `exact: false`. Absent means unset: no suffix, listed under `unset=`.
+ */
+function withSwitchValidity(
+  state: string,
+  raw: string | undefined,
+  exact: boolean,
+): string {
+  if (raw === undefined) return state;
+  const value = exact ? raw : raw.trim().toLowerCase();
+  return BOOLEAN_SPELLINGS.includes(value) ? state : `${state}(invalid)`;
+}
 
 /**
  * A resolved state, suffixed `(invalid)` when the raw value was set to
@@ -93,7 +145,9 @@ export function describeSchedulerOwnership(
   // `?? ''`, never bare: an undefined argument triggers the gate's default
   // parameter and reads ambient process.env, and the referral and repair modes
   // below are derived from this. Blank and absent both mean on.
-  const legacyCrons = isLegacyCronEnabled(env.CRON_ENABLED ?? '');
+  // `isLegacyCronConfigured`, not the gate: the line says what is configured,
+  // while the gate also asks the lock, which is not held yet at boot.
+  const legacyCrons = isLegacyCronConfigured(env.CRON_ENABLED ?? '');
   // Same semantics as quest-task-transaction.service.ts (trim + lowercase).
   const questV2 = env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true';
   const questProvisionalMode = ['shadow', 'live'].includes(
@@ -185,15 +239,32 @@ export function describeSchedulerOwnership(
     REWARD_SCHEDULE_SPELLINGS.includes(rewardScheduleRaw)
       ? rewardScheduleState
       : `${rewardScheduleState}(invalid)`;
+  // Names only, never a value. Absent means not in the env at all; a blank
+  // value is set, and shows as (invalid) on its own key instead.
+  const unsetNames = MONEY_SWITCH_VARIABLES.filter(
+    (name) => env[name] === undefined,
+  );
+  const unsetSwitches = unsetNames.length > 0 ? unsetNames.join(',') : 'none';
+  const schedulerLockRaw = env.SCHEDULER_LOCK_ENABLED;
+  // `?? ''`, never bare: an undefined argument reads ambient process.env.
+  const schedulerLockState = onOff(
+    isSchedulerLockEnabled(schedulerLockRaw ?? ''),
+  );
+  const schedulerLock =
+    schedulerLockRaw === undefined ||
+    schedulerLockRaw === '' ||
+    SCHEDULER_LOCK_SPELLINGS.includes(schedulerLockRaw)
+      ? schedulerLockState
+      : `${schedulerLockState}(invalid)`;
   return (
-    `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
-    `quest_v2=${onOff(questV2)} ` +
+    `scheduler-ownership legacy_crons=${withSwitchValidity(onOff(legacyCrons), env.CRON_ENABLED, true)} ` +
+    `quest_v2=${withSwitchValidity(onOff(questV2), env.QUEST_TASK_V2_ENABLED, false)} ` +
     `quest_provisional=${questProvisionalMode} ` +
     `quest_provisional_consumer=${onOff(questProvisionalConsumer)} ` +
-    `telegram=${onOff(telegram)} ` +
-    `withdrawals=${onOff(withdrawals)} ` +
-    `withdrawal_requests=${onOff(withdrawalRequests)} ` +
-    `withdrawal_settlements=${onOff(withdrawalSettlements)} ` +
+    `telegram=${withSwitchValidity(onOff(telegram), env.TELEGRAM_POLLER_ENABLED, true)} ` +
+    `withdrawals=${withSwitchValidity(onOff(withdrawals), env.WITHDRAWALS_ENABLED, true)} ` +
+    `withdrawal_requests=${withSwitchValidity(onOff(withdrawalRequests), env.WITHDRAWAL_REQUESTS_ENABLED, true)} ` +
+    `withdrawal_settlements=${withSwitchValidity(onOff(withdrawalSettlements), env.WITHDRAWAL_SETTLEMENTS_ENABLED, true)} ` +
     `person_profile_sync=${onOff(personProfileSync)} ` +
     `revenuecat_refresh=${onOff(revenueCatRefresh)} ` +
     `tracking_liveness_probes=${onOff(isTrackingLivenessProbesEnabled(env.TRACKING_LIVENESS_PROBES_ENABLED))} ` +
@@ -205,6 +276,8 @@ export function describeSchedulerOwnership(
     `bot_fx=${botFx} ` +
     `bot_fx_key=${botFxKey} ` +
     `reward_list=${rewardList} ` +
-    `reward_schedule=${rewardSchedule}`
+    `reward_schedule=${rewardSchedule} ` +
+    `unset=${unsetSwitches} ` +
+    `scheduler_lock=${schedulerLock}`
   );
 }

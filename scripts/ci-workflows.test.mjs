@@ -1803,6 +1803,49 @@ test('pre-deploy verifies production backup deployments without inventing a prev
   assert.doesNotMatch(previewContracts, /mongo-backup/, 'preview lane must not invent a mongo-backup service');
 });
 
+test('pre-deploy verifies the production worker deployment, with no preview worker (#6355)', () => {
+  const v = stripComments(read(VERIFY));
+  // The production branch of the lane split: from `else` after the preview
+  // contracts to the `fi` that closes the lane split.
+  const productionContracts =
+    v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n([\s\S]*?)\n {10}fi\n/)?.[1] ?? '';
+  assert.match(productionContracts, /gogocash-api\|gogocash-api\|github/, 'span must cover the production contracts');
+  // The worker runs the API image, so it is waited for when the API filter
+  // reports a change, and compares its deployed commit with the release SHA.
+  assert.match(
+    productionContracts,
+    /\[\s*"\$API_CHANGED"\s*=\s*"true"\s*\]\s*&&\s*contracts\+=\("gogocash-worker\|gogocash-worker\|github"\)/,
+    'a production release whose API filter changed must wait for the worker at the release commit',
+  );
+  assert.doesNotMatch(
+    v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n/)?.[0] ?? '',
+    /gogocash-worker/,
+    'no preview worker exists, so the preview lane must not wait for one',
+  );
+  // The api filter must cover every path the worker watches, or a worker-only
+  // change would deploy the worker without Pre-deploy verify waiting for it.
+  const worker = JSON.parse(read('apps/api/railway.worker.json'));
+  const apiFilter = v.match(/api:\n((?:\s+-\s+'[^']+'\n)+)/)?.[1] ?? '';
+  const apiPatterns = [...apiFilter.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const covers = (glob, path) => glob === path || (glob.endsWith('/**') && path.startsWith(glob.slice(0, -2)));
+  for (const pattern of worker.build.watchPatterns) {
+    assert.ok(
+      apiPatterns.some((filter) => covers(filter, pattern)),
+      `the api filter must cover the worker watch pattern ${pattern}`,
+    );
+  }
+  // The reverse: every path that sets API_CHANGED must also redeploy the worker.
+  // Otherwise a release changing only that path leaves the worker on its old
+  // commit and Pre-deploy verify red until someone redeploys it by hand.
+  assert.ok(apiPatterns.length > 0, 'span must cover the api filter entries');
+  for (const filter of apiPatterns) {
+    assert.ok(
+      worker.build.watchPatterns.some((pattern) => covers(pattern, filter)),
+      `the worker must watch the api filter path ${filter}, or a change to it leaves the worker on an old commit`,
+    );
+  }
+});
+
 test('pre-deploy preview lane waits on dedicated -preview Railway services', () => {
   // Shared service IDs across environments cannot do exact-SHA isolation
   // (issue #1087). The preview wait list must name the dedicated services.
