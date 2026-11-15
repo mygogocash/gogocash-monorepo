@@ -14,14 +14,22 @@
  * package, as apps/api/src/audit/transaction-inventory.ts does), so comments,
  * strings, template literals and regular expressions cannot hide or fake a
  * call. A call is any call expression whose callee is one of the five names,
- * a namespace member of that name (`nm.InjectModel(`), a local alias from an
- * import (`InjectModel as IM`) or a `const` (`const IM = InjectModel`), also
- * when wrapped as `(0, IM)(`, `(IM)(` or `IM.call(` / `IM.apply(`. A file
- * that does not parse is a finding: a syntax error could hide a call. An
+ * a namespace member of that name (`nm.InjectModel(`, `nm['InjectModel'](`),
+ * or another name for it in the same file: an import alias
+ * (`InjectModel as IM`), a `const` (`const IM = InjectModel`), a
+ * destructuring rename (`const { InjectModel: IM } = nm`, also of
+ * `require(...)`), a plain assignment (`IM = InjectModel`), a bound copy
+ * (`InjectModel.bind(null)`), or a property that holds it (`{ f: IM }` or
+ * `this.f = IM`, after which `o.f(` and `o['f'](` on any object are calls).
+ * Any of these is also a call when wrapped as `(0, IM)(`, `(IM)(`,
+ * `IM.call(` / `IM.apply(` or `IM.bind(...)(`. A file that does not parse is
+ * a finding: a syntax error could hide a call. An
  * exception's text is the call with its whitespace and a trailing comma
  * removed, so Prettier's line breaks do not change it. Not covered: a string
- * token (`@Inject('XModel')`), and a barrel file elsewhere that re-exports
- * one of the names under another name (only the imported name is seen). The
+ * token (`@Inject('XModel')`), a barrel file elsewhere that re-exports one of
+ * the names under another name (only the imported name is seen), a name
+ * built at run time (`nm['Inject' + 'Model']`), and one passed as a value to
+ * another function that calls it (`run(IM)`). The
  * list started empty in Part 1; each module is added in the Part that moves
  * it, so the check only ever holds what has moved.
  *
@@ -109,6 +117,9 @@ export function findCalls(file, source) {
       if (NAMES.includes(imported)) aliases.set(element.name.text, imported);
     }
   }
+  // Property names that hold one of the names in this file (`{ f: IM }`,
+  // `this.f = IM`): `o.f(` and `o['f'](` are calls of it, on any object.
+  const members = new Map(NAMES.map((n) => [n, n]));
   // `(0, IM)` and `(IM)` are IM.
   const unwrap = (node) => {
     let at = node;
@@ -118,21 +129,68 @@ export function findCalls(file, source) {
       else return at;
     }
   };
+  // A key written as text: `f`, `'f'`, `` `f` `` or `['f']`.
+  const keyText = (node) => {
+    if (!node) return undefined;
+    if (ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+    if (ts.isComputedPropertyName(node)) return keyText(node.expression);
+    return undefined;
+  };
   const nameOf = (node) => {
     const callee = unwrap(node);
     if (ts.isIdentifier(callee)) return aliases.get(callee.text);
-    if (ts.isPropertyAccessExpression(callee) && NAMES.includes(callee.name.text)) return callee.name.text;
+    if (ts.isPropertyAccessExpression(callee)) return members.get(callee.name.text);
+    // `nm['InjectModel']`, `o['f']`.
+    if (ts.isElementAccessExpression(callee)) {
+      const key = keyText(callee.argumentExpression);
+      return key === undefined ? undefined : members.get(key);
+    }
+    // `IM.bind(null)` is IM.
+    if (
+      ts.isCallExpression(callee) &&
+      ts.isPropertyAccessExpression(callee.expression) &&
+      callee.expression.name.text === 'bind'
+    ) {
+      return nameOf(callee.expression.expression);
+    }
     return undefined;
   };
-  // A `const IM = InjectModel` (or `= nm.InjectModel`) is an alias too.
-  const collectValueAliases = (node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      const name = nameOf(node.initializer);
-      if (name) aliases.set(node.name.text, name);
-    }
-    ts.forEachChild(node, collectValueAliases);
+  // Other names for one of the names: `const IM = InjectModel` (or
+  // `= nm.InjectModel`, `= InjectModel.bind(null)`), a destructuring rename
+  // (`const { InjectModel: IM } = nm`, also of `require(...)`), a plain
+  // assignment (`IM = InjectModel`), and an object property or a property
+  // assigned on an object (`{ f: IM }`, `this.f = IM`). Repeated until nothing
+  // new is found, so the order they are written in does not matter. The first
+  // name learnt for a key stays, so the maps only grow and the loop ends.
+  const learn = (map, key, name) => {
+    if (key === undefined || !name || map.has(key)) return false;
+    map.set(key, name);
+    return true;
   };
-  collectValueAliases(sf);
+  const collectAliases = (node) => {
+    let found = false;
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      found = learn(aliases, node.name.text, nameOf(node.initializer)) || found;
+    } else if (ts.isBindingElement(node) && ts.isIdentifier(node.name) && ts.isObjectBindingPattern(node.parent)) {
+      const key = keyText(node.propertyName ?? node.name);
+      if (key !== undefined && members.has(key)) found = learn(aliases, node.name.text, members.get(key)) || found;
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const name = nameOf(node.right);
+      const target = unwrap(node.left);
+      if (ts.isIdentifier(target)) found = learn(aliases, target.text, name) || found;
+      else if (ts.isPropertyAccessExpression(target)) found = learn(members, target.name.text, name) || found;
+      else if (ts.isElementAccessExpression(target)) {
+        found = learn(members, keyText(target.argumentExpression), name) || found;
+      }
+    } else if ((ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node)) && node.initializer) {
+      found = learn(members, keyText(node.name), nameOf(node.initializer)) || found;
+    }
+    ts.forEachChild(node, (child) => {
+      found = collectAliases(child) || found;
+    });
+    return found;
+  };
+  while (collectAliases(sf));
   const calls = [];
   const visit = (node) => {
     if (ts.isCallExpression(node)) {
