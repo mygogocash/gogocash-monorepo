@@ -1,7 +1,10 @@
 import type { ClientSession, Connection } from 'mongoose';
 
+import { DuplicateKeyError } from './duplicate-key.error';
 import {
   MongoTransactionAdapter,
+  duplicateIn,
+  isMongoDuplicateKey,
   mongoSessionOf,
 } from './transaction.mongo.adapter';
 import type { TransactionToken } from './transaction.port';
@@ -99,5 +102,178 @@ describe('MongoTransactionAdapter token', () => {
     expect(() => mongoSessionOf(lookalike)).toThrow(
       'not a MongoDB transaction token',
     );
+  });
+});
+
+/**
+ * #6557 Q2: a duplicate key ends a run at once. The real-MongoDB contract is
+ * in `transaction.contract.mongo.spec.ts`; these pin the same rules where CI
+ * runs them, with a session that runs the work once and reports its throw.
+ */
+describe('MongoTransactionAdapter and a duplicate key (#6557)', () => {
+  const duplicate = () =>
+    Object.assign(new Error('E11000 duplicate key error'), { code: 11000 });
+
+  function adapterWithSession(
+    withTransaction: (work: () => Promise<unknown>) => Promise<unknown> = (
+      work,
+    ) => work(),
+  ) {
+    const session = {
+      withTransaction: jest.fn(withTransaction),
+      endSession: jest.fn(async () => undefined),
+    } as unknown as ClientSession;
+    const connection = {
+      startSession: jest.fn(async () => session),
+    } as unknown as Connection;
+    return { adapter: new MongoTransactionAdapter(connection), session };
+  }
+
+  it('reads 11000 and 11001, at the top or in writeErrors (the driver’s and Mongoose’s shapes), and nothing else', () => {
+    const yes = [
+      { code: 11000 },
+      { code: 11001 },
+      duplicate(),
+      // The driver's MongoBulkWriteError: its WriteError has a code getter.
+      { code: 65, writeErrors: [{ code: 121 }, { code: 11000 }] },
+      // Mongoose's insertMany: plain { err, index } entries.
+      {
+        code: 65,
+        writeErrors: [{ err: { code: 121 } }, { err: { code: 11001 } }],
+      },
+      // One write error, not in an array.
+      { writeErrors: { code: 11000 } },
+    ];
+    const no = [
+      undefined,
+      null,
+      'E11000 duplicate key error',
+      11000,
+      new Error('E11000 duplicate key error'),
+      { code: '11000' },
+      { code: 112, errorLabels: ['TransientTransactionError'] },
+      { code: 251 },
+      { writeErrors: [{ code: 121 }] },
+      { writeErrors: [{ err: { code: 112 } }] },
+      { cause: { code: 11000 } },
+      new DuplicateKeyError(),
+    ];
+    expect(yes.map(isMongoDuplicateKey)).toEqual(yes.map(() => true));
+    expect(no.map(isMongoDuplicateKey)).toEqual(no.map(() => false));
+  });
+
+  it('is a plain Error with a fixed message, its cause kept, and no store code', () => {
+    const cause = duplicate();
+    const error = new DuplicateKeyError(undefined, { cause });
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe('DuplicateKeyError');
+    expect(error.message).toBe(
+      'A unique key refused the write, so the transaction is over.',
+    );
+    expect(error.cause).toBe(cause);
+    // As a native cause: kept, but not serialised with the error.
+    expect(Object.keys(error)).not.toContain('cause');
+    expect(JSON.stringify(error)).not.toContain('E11000');
+    expect('cause' in new DuplicateKeyError()).toBe(false);
+    expect(error).not.toHaveProperty('code');
+    expect(String(error)).not.toContain('11000');
+  });
+
+  it('poisons the token: duplicateIn answers DuplicateKeyError, and any later use of the token throws it at once', async () => {
+    const { adapter } = adapterWithSession();
+    const cause = duplicate();
+    let thrown: DuplicateKeyError | undefined;
+    let later: unknown;
+    const rejected = await adapter
+      .run(async (tx) => {
+        thrown = duplicateIn(tx, cause);
+        try {
+          mongoSessionOf(tx);
+        } catch (error) {
+          later = error;
+        }
+        throw thrown;
+      })
+      .catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(DuplicateKeyError);
+    expect(rejected).toBe(thrown);
+    expect(thrown!.cause).toBe(cause);
+    expect(later).toBe(thrown);
+  });
+
+  it('keeps the first duplicate when a token meets a second one', async () => {
+    const { adapter } = adapterWithSession();
+    let first: DuplicateKeyError | undefined;
+    let second: DuplicateKeyError | undefined;
+    await adapter
+      .run(async (tx) => {
+        first = duplicateIn(tx, duplicate());
+        second = duplicateIn(tx, duplicate());
+      })
+      .catch(() => undefined);
+    expect(first).toBeInstanceOf(DuplicateKeyError);
+    expect(second).toBe(first);
+  });
+
+  it('rejects with the duplicate when fn swallowed it and returned, so it never commits', async () => {
+    let committed = false;
+    const { adapter } = adapterWithSession(async (work) => {
+      await work();
+      committed = true;
+    });
+    let thrown: DuplicateKeyError | undefined;
+    const rejected = await adapter
+      .run(async (tx) => {
+        thrown = duplicateIn(tx, duplicate());
+        return 'swallowed';
+      })
+      .catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(DuplicateKeyError);
+    expect(rejected).toBe(thrown);
+    expect(committed).toBe(false);
+  });
+
+  it('turns a raw duplicate that leaves the transaction into DuplicateKeyError, with the raw error as its cause', async () => {
+    const raw = duplicate();
+    const { adapter, session } = adapterWithSession(async () => {
+      throw raw;
+    });
+    const error = await adapter.run(async () => 'never').catch((e) => e);
+    expect(error).toBeInstanceOf(DuplicateKeyError);
+    expect((error as DuplicateKeyError).cause).toBe(raw);
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves every other error unchanged', async () => {
+    for (const other of [
+      Object.assign(new Error('write conflict'), { code: 112 }),
+      new Error('planned'),
+      new DuplicateKeyError(),
+    ]) {
+      const { adapter } = adapterWithSession(async () => {
+        throw other;
+      });
+      await expect(adapter.run(async () => 'never')).rejects.toBe(other);
+    }
+  });
+
+  it('refuses a poisoned token after its run like any other spent token, and starts the next run clean', async () => {
+    const { adapter } = adapterWithSession();
+    let spent: TransactionToken | undefined;
+    await adapter
+      .run(async (tx) => {
+        spent = tx;
+        throw duplicateIn(tx, duplicate());
+      })
+      .catch(() => undefined);
+    expect(() => mongoSessionOf(spent!)).toThrow(
+      'not a MongoDB transaction token',
+    );
+    await expect(
+      adapter.run(async (tx) => {
+        mongoSessionOf(tx);
+        return 'next';
+      }),
+    ).resolves.toBe('next');
   });
 });

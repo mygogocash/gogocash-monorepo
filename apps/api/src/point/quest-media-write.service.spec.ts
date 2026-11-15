@@ -303,6 +303,131 @@ describe('QuestMediaWriteService', () => {
     );
   });
 
+  describe('a duplicate at the quest upsert (#6563)', () => {
+    const STALE_EDIT =
+      'This quest changed while you were editing. Reload and try again.';
+    const NO_TASK_STATE = {
+      has_outbox: false,
+      has_progress: false,
+      has_award: false,
+    };
+    const duplicate = Object.assign(
+      new Error('E11000 duplicate key error collection: quests index: _id_'),
+      { code: 11000 },
+    );
+
+    beforeEach(() => {
+      media.prepareCommandOwned.mockImplementation(
+        async (
+          file: Express.Multer.File,
+          _folder: string,
+          requestKey: string,
+          attemptToken: string,
+        ) => {
+          const role = file.originalname.replace('.png', '') as QuestBannerKey;
+          return {
+            asset: asset(requestKey, attemptToken, role),
+            file,
+            access: 'public',
+          };
+        },
+      );
+    });
+
+    function edit(requestKey: string, commitFence?: jest.Mock) {
+      return {
+        requestKey,
+        payloadHash: '7'.repeat(64),
+        questId: new Types.ObjectId(),
+        expectedRevision: 0,
+        expectedConfigRevision: 0,
+        economicChange: true,
+        taskV2EconomicChange: Boolean(commitFence),
+        questPatch: { status: 'scheduled' },
+        uploads: [upload('banner_en')],
+        ...(commitFence ? { commitFence } : {}),
+      };
+    }
+
+    it('inside the fence session > given the upsert meets a duplicate > then it leaves the commit callback and the save answers 409', async () => {
+      questModel.findOneAndUpdate.mockRejectedValue(duplicate);
+      const session = { id: 'config-session' };
+      const leftCallback: unknown[] = [];
+      const commitFence = jest.fn(async (commit) => {
+        try {
+          return await commit(NO_TASK_STATE, session);
+        } catch (error) {
+          leftCallback.push(error);
+          throw error;
+        }
+      });
+
+      const outcome = await service
+        .execute(edit('quest-media:test-6563-in-session', commitFence))
+        .catch((error: unknown) => error);
+
+      expect(leftCallback).toEqual([duplicate]);
+      expect(outcome).toBeInstanceOf(ConflictException);
+      expect((outcome as ConflictException).message).toBe(STALE_EDIT);
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ session, upsert: true }),
+      );
+      expect(cleanup.journal).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'precommit-failure' }),
+      );
+    });
+
+    it('inside the fence session > given another error > then it reaches the caller unchanged, not as 409', async () => {
+      const writeConflict = Object.assign(new Error('WriteConflict'), {
+        code: 112,
+      });
+      questModel.findOneAndUpdate.mockRejectedValue(writeConflict);
+      const commitFence = jest.fn(async (commit) =>
+        commit(NO_TASK_STATE, { id: 'config-session' }),
+      );
+
+      await expect(
+        service.execute(edit('quest-media:test-6563-other-error', commitFence)),
+      ).rejects.toBe(writeConflict);
+    });
+
+    it('no session > given a fence that commits without one and a duplicate > then commit answers null and the save answers 409', async () => {
+      questModel.findOneAndUpdate.mockRejectedValue(duplicate);
+      const answers: unknown[] = [];
+      const commitFence = jest.fn(async (commit) => {
+        const saved = await commit(NO_TASK_STATE, undefined);
+        answers.push(saved);
+        return saved;
+      });
+
+      const outcome = await service
+        .execute(edit('quest-media:test-6563-no-session', commitFence))
+        .catch((error: unknown) => error);
+
+      expect(answers).toEqual([null]);
+      expect(outcome).toBeInstanceOf(ConflictException);
+      expect((outcome as ConflictException).message).toBe(STALE_EDIT);
+    });
+
+    it('legacy path > given no fence and a duplicate > then the session-less save answers 409 and the duplicate never escapes', async () => {
+      questModel.findOneAndUpdate.mockRejectedValue(duplicate);
+
+      const outcome = await service
+        .execute(edit('quest-media:test-6563-legacy'))
+        .catch((error: unknown) => error);
+
+      expect(outcome).toBeInstanceOf(ConflictException);
+      expect((outcome as ConflictException).message).toBe(STALE_EDIT);
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.not.objectContaining({ session: expect.anything() }),
+      );
+    });
+  });
+
   it('does not journal, put, or persist when preparation of any selected file fails', async () => {
     media.prepareCommandOwned
       .mockResolvedValueOnce({

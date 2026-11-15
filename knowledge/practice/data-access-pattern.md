@@ -68,7 +68,8 @@ Copy `app-open-popup` for a module without a transaction, and
 - **Transactions:**
   [transaction.port.ts](../../apps/api/src/data-access/transaction.port.ts),
   [transaction.mongo.adapter.ts](../../apps/api/src/data-access/transaction.mongo.adapter.ts),
-  [transaction.contract.ts](../../apps/api/src/data-access/transaction.contract.ts).
+  [transaction.contract.ts](../../apps/api/src/data-access/transaction.contract.ts),
+  [duplicate-key.error.ts](../../apps/api/src/data-access/duplicate-key.error.ts).
 
 ## Rules
 
@@ -79,9 +80,12 @@ the same use of `.exec()`. A move changes where a query lives, never what it
 sends. The reviewer compares every adapter call with main.
 
 **Named results, not error codes.** Outside an adapter, no code reads a
-store's error code. The one exception is Point-ledger code under the #6403
-lint exception: `ads/ad-double-reversal.ts:163` still reads 11000. A write
-that a unique index refuses comes back as a named result:
+store's error code; the lint refuses 11000 and 11001 there. The one exception
+is Point-ledger code under the #6403 lint exception:
+`ads/ad-double-reversal.ts:163` still reads 11000. Test support under a
+`testing/` folder may use the codes, since an in-memory stand-in for MongoDB
+raises MongoDB's own error. Outside a transaction, a write that a unique index
+refuses comes back as a named result:
 - `CountriesPort.insert` answers `'inserted' | 'duplicate'`;
 - `RewardedAdPermitPort.issue` answers `'issued' | 'duplicate'`;
 - `consumeDouble` answers `{ outcome: 'duplicate' }`.
@@ -105,15 +109,33 @@ inside the transaction takes the token and reads the session with
 After a move, the service must still be a wrapper-caller row in tx-sites
 ([lesson](../../docs/agents/lessons/api/2026-11-15-a-service-on-the-transaction-port-must-stay-in-tx-sites.md)).
 
+**A duplicate key inside a run ends it (#6557).** MongoDB and Postgres both
+abort the whole transaction on a duplicate, so inside a run it is not a named
+result. The adapter throws `DuplicateKeyError` (from
+`data-access/duplicate-key.error.ts`):
+`if (isMongoDuplicateKey(e)) throw duplicateIn(tx, e)`. `run` then rejects
+with it after one attempt, with nothing committed, and a caller that wants a
+"duplicate" answer catches it outside `run`. `duplicateIn` poisons the token:
+any further use of it throws the same error at once, and `run` rejects even
+when `fn` swallowed the error and returned. Without that, MongoDB answers
+every later write and the commit with a transient error, and the driver runs
+`fn` again for up to 120 seconds. A raw 11000 that leaves `fn` also reaches
+the caller as `DuplicateKeyError`. An insert-if-absent method (an upsert on
+exactly the unique key with `$setOnInsert`; `ON CONFLICT DO NOTHING` on
+Postgres) raises nothing, so it may answer `'exists'` inside a run. The
+transaction contract pins all of this on real MongoDB.
+
 **The lint list and named exceptions.**
 [lint-model-injection.mjs](../../scripts/lint-model-injection.mjs) runs in
 `npm run lint:ci -w gogocash-api`.
 - **What it refuses:** any reference to `InjectModel`, `InjectConnection`,
-  `getModelToken`, `getConnectionToken` or `mongoSessionOf` other than its
-  own import, in any non-test file of a listed module except
-  `*.mongo.adapter.ts`. A call counts, and so do an alias, a cast
-  (`(mongoSessionOf as any)(tx)`), a bare value and a destructured key
-  (#6525). The script's header lists what it does not cover, such as a string
+  `getModelToken`, `getConnectionToken`, `mongoSessionOf`,
+  `isMongoDuplicateKey` or `duplicateIn` other than its own import, in any
+  non-test file of a listed module except `*.mongo.adapter.ts`. A call
+  counts, and so do an alias, a cast (`(mongoSessionOf as any)(tx)`), a bare
+  value and a destructured key (#6525). It also refuses a numeric literal
+  11000 or 11001 in those files, except test support under `testing/`
+  (#6557). The script's header lists what it does not cover, such as a string
   token (`@Inject('XModel')`).
 - **Listing a module:** add it to `MODULES_BEHIND_THE_LAYER` in the Part that
   moves it.
@@ -122,7 +144,8 @@ After a move, the service must still be a wrapper-caller row in tx-sites
   `{ file, call, ticket, why }`. It excuses exactly one reference, and an
   exception nothing uses is a finding.
 - **Exceptions today:** `countries` `AdminRegion` (#6402), `floating-widget`
-  `mongoSessionOf(tx)` for its audit row (#6402), and `ads` `Point` (#6403).
+  `mongoSessionOf(tx)` for its audit row (#6402), `ads` `Point` (#6403), and
+  the 11000 in `ads/ad-double-reversal.ts` (#6403).
 
 The lint's tests are in
 [lint-model-injection.test.mjs](../../scripts/lint-model-injection.test.mjs).

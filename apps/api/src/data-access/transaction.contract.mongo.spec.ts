@@ -4,9 +4,12 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import { DuplicateKeyError } from './duplicate-key.error';
 import { describeTransactionContract } from './transaction.contract';
 import {
   MongoTransactionAdapter,
+  duplicateIn,
+  isMongoDuplicateKey,
   mongoSessionOf,
 } from './transaction.mongo.adapter';
 import type { TransactionToken } from './transaction.port';
@@ -29,6 +32,10 @@ describeLocalMongo('MongoTransactionAdapter on a real MongoDB (#6395)', () => {
       .asPromise();
     // A collection must exist before a transaction writes to it on older servers.
     await connection.createCollection('tx_contract_rows');
+    // The contract's table has a unique key (#6557): the server's own fence.
+    await connection
+      .collection('tx_contract_rows')
+      .createIndex({ key: 1 }, { unique: true, name: 'uniq_key' });
   });
 
   afterAll(async () => {
@@ -83,18 +90,136 @@ describeLocalMongo('MongoTransactionAdapter on a real MongoDB (#6395)', () => {
     jest.restoreAllMocks();
   });
 
+  // An adapter method's insert (#6557): a duplicate ends the run.
+  const insertGuarded = async (tx: TransactionToken, key: string) => {
+    try {
+      await rows().insertOne({ key }, { session: mongoSessionOf(tx) });
+    } catch (error) {
+      if (isMongoDuplicateKey(error)) throw duplicateIn(tx, error);
+      throw error;
+    }
+  };
+
   describeTransactionContract('MongoDB', () => ({
     port: () => new MongoTransactionAdapter(connection),
     insert: async (tx: TransactionToken, key: string) => {
       await rows().insertOne({ key }, { session: mongoSessionOf(tx) });
     },
+    insertGuarded,
+    insertIfAbsent: async (tx: TransactionToken, key: string) => {
+      // An upsert whose filter is exactly the unique key, with $setOnInsert:
+      // an existing key matches and raises nothing.
+      const result = await rows().updateOne(
+        { key },
+        { $setOnInsert: { key } },
+        { upsert: true, session: mongoSessionOf(tx) },
+      );
+      return result.upsertedCount === 1 ? 'inserted' : 'exists';
+    },
     committed: (key: string) => rows().countDocuments({ key }),
     transientError: () => serverError('planned write conflict', 112, true),
-    nonTransientError: () => serverError('planned duplicate key', 11000, false),
+    nonTransientError: () =>
+      serverError('planned validation failure', 121, false),
     failNextCommit: () => {
       commitFailures = 1;
     },
   }));
+
+  it('still retries a real write conflict on a unique key, and the loser then meets the duplicate (#6557)', async () => {
+    const port = new MongoTransactionAdapter(connection);
+    let aWrote!: () => void;
+    const aHasWritten = new Promise<void>((resolve) => (aWrote = resolve));
+    let bTried!: () => void;
+    const bHasTried = new Promise<void>((resolve) => (bTried = resolve));
+    // A inserts the key and holds its transaction open until B has tried.
+    const a = port.run(async (tx) => {
+      await insertGuarded(tx, 'conflict-race');
+      aWrote();
+      await bHasTried;
+      return 'a';
+    });
+    let bRuns = 0;
+    let firstBError: unknown;
+    const b = port.run(async (tx) => {
+      bRuns += 1;
+      if (bRuns === 1) {
+        await aHasWritten;
+        try {
+          // A holds the key uncommitted: a WriteConflict, labelled transient.
+          await insertGuarded(tx, 'conflict-race');
+        } catch (error) {
+          firstBError = error;
+          throw error;
+        } finally {
+          bTried();
+        }
+        return 'b';
+      }
+      await a;
+      // A has committed: now the duplicate.
+      await insertGuarded(tx, 'conflict-race');
+      return 'b';
+    });
+    expect(await a).toBe('a');
+    await expect(b).rejects.toThrow(DuplicateKeyError);
+    expect(firstBError).toBeInstanceOf(mongoose.mongo.MongoServerError);
+    expect((firstBError as { code?: number }).code).toBe(112);
+    expect(
+      (
+        firstBError as InstanceType<typeof mongoose.mongo.MongoServerError>
+      ).hasErrorLabel('TransientTransactionError'),
+    ).toBe(true);
+    expect(bRuns).toBe(2);
+    expect(await rows().countDocuments({ key: 'conflict-race' })).toBe(1);
+  });
+
+  it('reads the duplicates MongoDB and Mongoose actually raise, and nothing else (#6557)', async () => {
+    const Row = connection.model(
+      'TxContractRow',
+      new mongoose.Schema({ key: String }, { autoIndex: false }),
+      'tx_contract_rows',
+    );
+    await rows().insertOne({ key: 'shape' });
+    const errorOf = (work: () => Promise<unknown>) =>
+      work().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    const duplicates = {
+      'driver insertOne': await errorOf(() =>
+        rows().insertOne({ key: 'shape' }),
+      ),
+      'mongoose create([doc])': await errorOf(() =>
+        Row.create([{ key: 'shape' }]),
+      ),
+      'mongoose insertMany, unordered': await errorOf(() =>
+        Row.insertMany([{ key: 'shape-new' }, { key: 'shape' }], {
+          ordered: false,
+        }),
+      ),
+      'driver bulkWrite': await errorOf(() =>
+        rows().bulkWrite([{ insertOne: { document: { key: 'shape' } } }]),
+      ),
+      'updateOne onto a key that exists': await errorOf(async () => {
+        await rows().insertOne({ key: 'shape-other' });
+        await rows().updateOne(
+          { key: 'shape-other' },
+          { $set: { key: 'shape' } },
+        );
+      }),
+    };
+    for (const [shape, error] of Object.entries(duplicates)) {
+      expect([shape, isMongoDuplicateKey(error)]).toEqual([shape, true]);
+    }
+    const others = {
+      'a write conflict': serverError('planned write conflict', 112, true),
+      'a failed validation': serverError('planned validation', 121, false),
+      'DuplicateKeyError itself': new DuplicateKeyError(),
+    };
+    for (const [shape, error] of Object.entries(others)) {
+      expect([shape, isMongoDuplicateKey(error)]).toEqual([shape, false]);
+    }
+  });
 
   it('refuses a token that did not come from this adapter, even one that carries a session', async () => {
     expect(() => mongoSessionOf({ kind: 'transaction-token' })).toThrow(

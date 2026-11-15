@@ -8,6 +8,7 @@ import {
   scanCallSites,
   serializeCallSiteInventory,
 } from './call-site-inventory';
+import { buildStage1Modules } from './stage-1-modules';
 
 const scanText = (
   text: string,
@@ -299,6 +300,233 @@ describe('call site inventory (#6344)', () => {
       expect(inTx('await this.xModel.findOne({ sessionless: true });')).toBe(
         false,
       );
+    });
+  });
+
+  // #6551: a module behind the data-access layer gets its session from
+  // `mongoSessionOf(<token>)`, not from a `session` parameter.
+  describe('inside a transaction, through the transaction port (#6551)', () => {
+    const inTx = (call: string, extra = '') =>
+      scanText(`
+        class A {
+          constructor(@InjectModel(X.name) private readonly xModel: Model<X>) {}
+          async run(tx: TransactionToken, id) { ${extra} ${call} }
+        }`).sites.map((s) => s.inTransaction);
+
+    it('is true when the session argument is mongoSessionOf(token), as an argument or an option', () => {
+      expect(
+        inTx('await this.xModel.updateOne({ id }, {}, mongoSessionOf(tx));'),
+      ).toEqual([true]);
+      expect(
+        inTx(
+          'await this.xModel.create([{ a: 1 }], { session: mongoSessionOf(tx) });',
+        ),
+      ).toEqual([true]);
+    });
+
+    it('is true when the query chain sets mongoSessionOf(token)', () => {
+      expect(
+        inTx('await this.xModel.findOne({ id }).session(mongoSessionOf(tx));'),
+      ).toEqual([true]);
+    });
+
+    it('is true through a variable set from mongoSessionOf, whatever its name', () => {
+      expect(
+        inTx(
+          'await this.xModel.find({}, null, { session: s });',
+          'const s = mongoSessionOf(tx);',
+        ),
+      ).toEqual([true]);
+      expect(
+        inTx(
+          'await this.xModel.find({}, null, { session });',
+          'const session = await mongoSessionOf(tx) as ClientSession;',
+        ),
+      ).toEqual([true]);
+      expect(
+        inTx(
+          'await this.xModel.find({}, null, { session: s });',
+          'const s = (mongoSessionOf(tx))!;',
+        ),
+      ).toEqual([true]);
+    });
+
+    // Review of #6562, High: a name is a session only when its initializer IS
+    // the call, and only inside the block that declares it.
+    it('does not take a name set from a call that merely contains mongoSessionOf for a session', () => {
+      const calls = scanText(`
+        class A {
+          constructor(
+            @InjectModel(X.name) private readonly model: Model<X>,
+            private readonly tx: TransactionPort,
+          ) {}
+          async f(id) {
+            await this.tx.run(async (tx) => {
+              const saved = await this.activity.appendRequired({}, mongoSessionOf(tx));
+            });
+            await this.model.findOne({ id: saved });
+          }
+          async g(saved) { return this.model.find({ saved }); }
+          async h(id) {
+            const opts = { session: mongoSessionOf(id) };
+            return this.model.find({}, null, opts);
+          }
+        }`).sites.map((c) => [c.enclosing, c.inTransaction]);
+      expect(calls).toEqual([
+        ['A.f', false],
+        ['A.g', false],
+        ['A.h', false],
+      ]);
+    });
+
+    it('limits a name set from mongoSessionOf to the block that declares it', () => {
+      const calls = scanText(`
+        class A {
+          constructor(@InjectModel(X.name) private readonly model: Model<X>) {}
+          async f(tx: TransactionToken) {
+            const s = mongoSessionOf(tx);
+            return this.model.find({}, null, { session: s });
+          }
+          async g(s) { return this.model.find({}, null, { s }); }
+          async h(tx: TransactionToken) {
+            { const s = mongoSessionOf(tx); void s; }
+            return this.model.findOne({ id: s });
+          }
+        }`).sites.map((c) => [c.enclosing, c.inTransaction]);
+      expect(calls).toEqual([
+        ['A.f', true],
+        ['A.g', false],
+        ['A.h', false],
+      ]);
+    });
+
+    it('is true when the query is kept in a variable and the session is set on it', () => {
+      expect(
+        inTx(
+          'const q = this.xModel.findOne({ id }); if (tx) q.session(mongoSessionOf(tx)); await q.lean();',
+        ),
+      ).toEqual([true]);
+    });
+
+    it('is false when a token is only in scope, or passed to something that is not a session', () => {
+      expect(inTx('await this.xModel.findOne({ id }).lean();')).toEqual([
+        false,
+      ]);
+      expect(inTx('await this.xModel.find({ token: tx, id });')).toEqual([
+        false,
+      ]);
+      expect(
+        inTx(
+          'await this.xModel.find({ id }, null, opts);',
+          'const opts = { lean: true }; const unused = mongoSessionOf(tx);',
+        ),
+      ).toEqual([false]);
+    });
+
+    it('counts a port method called with the token as no model call, and the same service in both shapes gives the same count for its direct calls', () => {
+      const direct = scanText(`
+        class A {
+          constructor(@InjectModel(X.name) private readonly xModel: Model<X>) {}
+          async go(session, id) {
+            await this.xModel.updateOne({ id }, {}, { session });
+            await this.xModel.findOne({ id });
+          }
+        }`);
+      const port = scanText(`
+        class A {
+          constructor(
+            @InjectModel(X.name) private readonly xModel: Model<X>,
+            private readonly rows: RowPort,
+            private readonly transactions: TransactionPort,
+          ) {}
+          async go(id) {
+            await this.transactions.run(async (tx) => {
+              await this.rows.save(id, tx);
+              await this.xModel.updateOne({ id }, {}, { session: mongoSessionOf(tx) });
+            });
+            await this.xModel.findOne({ id });
+          }
+        }`);
+      expect(port.counts['model calls']).toBe(direct.counts['model calls']);
+      expect(port.counts['model calls that pass a session']).toBe(
+        direct.counts['model calls that pass a session'],
+      );
+    });
+
+    it('counts an adapter method that takes a token as a moved call that passes a session', () => {
+      const adapter = `
+        class RowAdapter {
+          constructor(@InjectModel(X.name) private readonly xModel: Model<X>) {}
+          save(id: string, tx: TransactionToken) {
+            return this.xModel.updateOne({ id }, {}, { session: mongoSessionOf(tx) });
+          }
+          find(id: string) { return this.xModel.findOne({ id }); }
+        }`;
+      const file = 'apps/api/src/row/row.mongo.adapter.ts';
+      const table = buildStage1Modules(
+        scanCallSites([{ file, text: adapter }]).sites,
+        () => false,
+      );
+      expect(table.modules[0]).toMatchObject({
+        calls: 2,
+        passingSession: 1,
+        movedCalls: 2,
+        movedPassingSession: 1,
+      });
+    });
+
+    it('keeps the session count of a folder (moved plus remaining) equal across the move', () => {
+      const before = `
+        class A {
+          constructor(@InjectModel(X.name) private readonly xModel: Model<X>) {}
+          async go(session, id) {
+            await this.xModel.updateOne({ id }, {}, { session });
+            await this.xModel.findOne({ id }).session(session);
+            await this.xModel.find({});
+          }
+        }`;
+      const afterService = `
+        class A {
+          constructor(
+            private readonly rows: RowPort,
+            private readonly transactions: TransactionPort,
+          ) {}
+          async go(id) {
+            await this.transactions.run(async (tx) => {
+              await this.rows.save(id, tx);
+              await this.rows.read(id, tx);
+            });
+            await this.rows.all();
+          }
+        }`;
+      const afterAdapter = `
+        class RowAdapter {
+          constructor(@InjectModel(X.name) private readonly xModel: Model<X>) {}
+          save(id, tx: TransactionToken) {
+            return this.xModel.updateOne({ id }, {}, { session: mongoSessionOf(tx) });
+          }
+          read(id, tx: TransactionToken) {
+            return this.xModel.findOne({ id }).session(mongoSessionOf(tx));
+          }
+          all() { return this.xModel.find({}); }
+        }`;
+      const folder = (files: { file: string; text: string }[]) =>
+        buildStage1Modules(scanCallSites(files).sites, () => false).modules;
+      const [was] = folder([
+        { file: 'apps/api/src/row/row.service.ts', text: before },
+      ]);
+      const [now] = folder([
+        { file: 'apps/api/src/row/row.service.ts', text: afterService },
+        { file: 'apps/api/src/row/row.mongo.adapter.ts', text: afterAdapter },
+      ]);
+      expect(was).toMatchObject({ calls: 3, passingSession: 2 });
+      expect(now).toMatchObject({
+        calls: 3,
+        passingSession: 2,
+        movedCalls: 3,
+        movedPassingSession: 2,
+      });
+      expect(now.passingSession - now.movedPassingSession).toBe(0);
     });
   });
 

@@ -56,6 +56,18 @@ describe('transaction inventory', () => {
     ).toBe(true);
   });
 
+  it('finds the floating widget set replace as a port run with its adapter model (#6551)', () => {
+    const site = inventory.sites.find(
+      (s) => s.file === 'floating-widget/floating-widget.service.ts',
+    );
+    expect(site).toMatchObject({
+      kind: 'opening',
+      via: 'TransactionPort.run',
+      unresolved: false,
+    });
+    expect(site?.models).toContain('setModel');
+  });
+
   it('finds a store transaction and a runInTransaction site', () => {
     expect(
       inventory.sites.filter(
@@ -412,7 +424,7 @@ describe('transaction inventory', () => {
 
     // #6395 Part 4: a service holds the port (`TransactionPort`), not the
     // adapter that extends it, and its work takes an opaque token.
-    it('finds a public wrapper called on a receiver typed as the port its class extends', () => {
+    it('reads a run on a receiver typed as the port its class extends as an opening site', () => {
       write(
         'a/port.ts',
         `export abstract class TransactionPort { abstract run(fn: unknown): Promise<unknown> }
@@ -435,7 +447,14 @@ describe('transaction inventory', () => {
            go() { return this.runner.run(async (tx) => tx); }
          }`,
       );
-      expect(scanCallers()).toEqual(['a/uses-port.ts run']);
+      // Since #6551 the port's own `run` is an opening site, not a caller of
+      // the adapter's wrapper.
+      expect(scanCallers()).toEqual([]);
+      expect(
+        scanTransactionSites(dir)
+          .sites.filter((s) => s.file === 'a/uses-port.ts')
+          .map((s) => `${s.kind} ${s.via} ${s.enclosing}`),
+      ).toEqual(['opening TransactionPort.run Uses.go']);
     });
 
     // #6395 Part 4 review: a port is an abstract class the adapter extends.
@@ -460,6 +479,380 @@ describe('transaction inventory', () => {
          }`,
       );
       expect(scanCallers()).toEqual([]);
+    });
+  });
+
+  // #6551: a module behind the data-access layer opens its transaction with
+  // `TransactionPort.run` and hands a token to port methods.
+  describe('the transaction port (#6551)', () => {
+    let dir: string;
+    const write = (name: string, text: string) => {
+      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      writeFileSync(path.join(dir, name), text);
+    };
+    const sitesIn = (file: string) =>
+      scanTransactionSites(dir).sites.filter((s) => s.file === file);
+
+    beforeEach(() => {
+      dir = mkdtempSync(path.join(os.tmpdir(), 'tx-port-'));
+      write(
+        'data-access/transaction.port.ts',
+        `export abstract class TransactionPort { abstract run<T>(fn: (tx: unknown) => Promise<T>): Promise<T>; }`,
+      );
+      write(
+        'data-access/transaction.mongo.adapter.ts',
+        `export class MongoTransactionAdapter extends TransactionPort {
+           async run(fn) {
+             const session = await this.connection.startSession();
+             return session.withTransaction(() => fn(makeToken(session)));
+           }
+         }`,
+      );
+      write(
+        'row/row.port.ts',
+        `export abstract class RowPort {
+           abstract save(id: string, tx: unknown): Promise<void>;
+           abstract orphan(tx: unknown): Promise<void>;
+         }`,
+      );
+      write(
+        'row/row.mongo.adapter.ts',
+        `import { RowPort } from './row.port';
+         export class MongoRowAdapter extends RowPort {
+           constructor(@InjectModel(Row.name) private readonly rowModel: Model<Row>) { super(); }
+           async save(id, tx) {
+             await this.rowModel.updateOne({ id }, {}, { session: mongoSessionOf(tx) });
+           }
+           async orphan(tx) {}
+         }`,
+      );
+      write(
+        'ghost/ghost.port.ts',
+        `export abstract class GhostPort { abstract save(tx: unknown): Promise<void>; }`,
+      );
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it('opens a site where an injected TransactionPort runs a callback, and reads the models of the adapter method it calls', () => {
+      write(
+        'row/row.service.ts',
+        `import { RowPort } from './row.port';
+         export class RowService {
+           constructor(private readonly rows: RowPort, private readonly transactions: TransactionPort) {}
+           go(id) {
+             return this.transactions.run(async (tx) => {
+               await this.rows.save(id, tx);
+             });
+           }
+         }`,
+      );
+      const [site] = sitesIn('row/row.service.ts');
+      expect(site).toMatchObject({
+        kind: 'opening',
+        via: 'TransactionPort.run',
+        enclosing: 'RowService.go',
+        models: ['rowModel'],
+        unresolved: false,
+      });
+      expect(site.sessionPassedTo).toEqual(['RowPort.save']);
+    });
+
+    it('lists the same models for a withTransaction site and the same logic on the port', () => {
+      write(
+        'row/direct.service.ts',
+        `export class RowService {
+           constructor(@InjectModel(Row.name) private readonly rowModel: Model<Row>, private readonly connection: Connection) {}
+           async go(id) {
+             const session = await this.connection.startSession();
+             await session.withTransaction(async () => {
+               await this.rowModel.updateOne({ id }, {}, { session });
+             });
+           }
+         }`,
+      );
+      write(
+        'row/row.service.ts',
+        `import { RowPort } from './row.port';
+         export class RowService {
+           constructor(private readonly rows: RowPort, private readonly transactions: TransactionPort) {}
+           go(id) { return this.transactions.run(async (tx) => this.rows.save(id, tx)); }
+         }`,
+      );
+      expect(sitesIn('row/row.service.ts')[0].models).toEqual(
+        sitesIn('row/direct.service.ts')[0].models,
+      );
+      expect(sitesIn('row/direct.service.ts')[0]).toMatchObject({
+        kind: 'opening',
+        via: 'withTransaction',
+      });
+    });
+
+    it('reads direct model calls, a deps member, a parameter and a helper that gets the token', () => {
+      write(
+        'row/forms.ts',
+        `import { RowPort } from './row.port';
+         type Deps = { transactions: TransactionPort; rowModel: Model<Row> };
+         export async function viaDeps(deps: Deps, id) {
+           return deps.transactions.run(async (tx) =>
+             deps.rowModel.updateOne({ id }, {}, { session: mongoSessionOf(tx) }));
+         }
+         export async function viaParameter(port: TransactionPort, rows: RowPort) {
+           return port.run(async (token) => helper(rows, token));
+         }
+         async function helper(rows: RowPort, token) { return rows.save('1', token); }
+         export async function viaVariable(port: TransactionPort, noteModel: Model<Note>) {
+           return port.run(async (token) => {
+             const s = mongoSessionOf(token);
+             return noteModel.find({}, null, { session: s });
+           });
+         }`,
+      );
+      const sites = sitesIn('row/forms.ts');
+      expect(sites.map((s) => [s.enclosing, s.via, s.models])).toEqual([
+        ['viaDeps', 'TransactionPort.run', ['rowModel']],
+        ['viaParameter', 'TransactionPort.run', ['rowModel']],
+        ['viaVariable', 'TransactionPort.run', ['noteModel']],
+      ]);
+    });
+
+    it('keeps a site unresolved, and says why, when the port has no adapter in the repo', () => {
+      write(
+        'ghost/ghost.service.ts',
+        `import { GhostPort } from './ghost.port';
+         export class GhostService {
+           constructor(private readonly ghosts: GhostPort, private readonly transactions: TransactionPort) {}
+           go() { return this.transactions.run(async (tx) => this.ghosts.save(tx)); }
+         }`,
+      );
+      const [site] = sitesIn('ghost/ghost.service.ts');
+      expect(site.unresolved).toBe(true);
+      expect(site.sessionPassedTo).toEqual([
+        'GhostPort.save (no adapter found)',
+      ]);
+    });
+
+    it('keeps a site unresolved when the adapter method calls no model, and when the callback calls nothing', () => {
+      write(
+        'row/empty.service.ts',
+        `import { RowPort } from './row.port';
+         export class Empty {
+           constructor(private readonly rows: RowPort, private readonly transactions: TransactionPort) {}
+           a() { return this.transactions.run(async (tx) => this.rows.orphan(tx)); }
+           b() { return this.transactions.run(async () => 1); }
+         }`,
+      );
+      const sites = sitesIn('row/empty.service.ts');
+      expect(sites.map((s) => s.unresolved)).toEqual([true, true]);
+      expect(sites.map((s) => s.sessionPassedTo.length > 0)).toEqual([
+        true,
+        true,
+      ]);
+    });
+
+    it('does not take run on another receiver for the port', () => {
+      write(
+        'row/other.service.ts',
+        `export class Other {
+           constructor(private readonly runner: OtherRunner, private readonly jobs: JobQueue) {}
+           go() { this.jobs.run(async (tx) => tx); return this.runner.run(async (tx) => tx); }
+         }`,
+      );
+      expect(sitesIn('row/other.service.ts')).toEqual([]);
+    });
+
+    // Review of #6562, High: a name set from a call that only contains
+    // `mongoSessionOf(...)` is not a session.
+    it('does not take a name set from a call that contains mongoSessionOf for the session', () => {
+      write(
+        'row/saved.service.ts',
+        `export class Saved {
+           constructor(private readonly transactions: TransactionPort) {}
+           go() {
+             return this.transactions.run(async (tx) => {
+               const saved = await this.activity.appendRequired({}, mongoSessionOf(tx));
+               return this.other.read(saved);
+             });
+           }
+         }`,
+      );
+      const [site] = sitesIn('row/saved.service.ts');
+      expect(site.sessionPassedTo).toEqual(['this.activity.appendRequired']);
+    });
+
+    // Review of #6562, Medium: the receiver's type is the one declared in its
+    // own class or function, not any type the file gives the same name.
+    it('reads the receiver type in its own class and function, not by name across the file', () => {
+      write(
+        'row/two.service.ts',
+        `export class A {
+           constructor(private readonly runner: TransactionPort) {}
+           go() { return this.runner.run(async (tx) => tx); }
+         }
+         export class B {
+           constructor(private readonly runner: JobRunner) {}
+           go() { return this.runner.run(async (tx) => tx); }
+         }
+         export function f(runner: TransactionPort) { return runner.run(async (tx) => tx); }
+         export function g(runner: JobRunner) { return runner.run(async (tx) => tx); }
+         export function h(deps: { runner: JobRunner }) { return deps.runner.run(async (tx) => tx); }`,
+      );
+      expect(sitesIn('row/two.service.ts').map((s) => s.enclosing)).toEqual([
+        'A.go',
+        'f',
+      ]);
+    });
+
+    // Review of #6551: an untyped receiver has no declared type, so text
+    // elsewhere in its function (a local, a comment) does not type it.
+    it('does not take an untyped receiver for the port because its function mentions the type', () => {
+      write(
+        'row/untyped.service.ts',
+        `export function f(runner) {
+           const note: TransactionPort | null = null;
+           return runner.run(async (tx) => tx);
+         }
+         export function g(job) {
+           // Not a TransactionPort: a plain job.
+           return job.run(async (tx) => tx);
+         }
+         export function h(t: TransactionPort) { return t.run(async (tx) => tx); }`,
+      );
+      expect(sitesIn('row/untyped.service.ts').map((s) => s.enclosing)).toEqual(
+        ['h'],
+      );
+    });
+
+    // Review of #6551: the outermost type name decides, not a name inside it.
+    it('takes the port only by its own type name, with null or undefined allowed', () => {
+      write(
+        'row/wrapped.service.ts',
+        `export function a(p: Mock<TransactionPort>) { return p.run(async (tx) => tx); }
+         export function b(p: TransactionPort[]) { return p.run(async (tx) => tx); }
+         export function c(p: Foo<TransactionPort>) { return p.run(async (tx) => tx); }
+         export function d(p: TransactionPort | undefined) { return p.run(async (tx) => tx); }
+         export function e(p: TransactionPort | null) { return p.run(async (tx) => tx); }`,
+      );
+      expect(
+        sitesIn('row/wrapped.service.ts')
+          .filter((s) => s.via === 'TransactionPort.run')
+          .map((s) => s.enclosing),
+      ).toEqual(['d', 'e']);
+    });
+
+    // Second review of #6551: a destructured parameter is typed through its
+    // member, an untyped local hides an outer typed name, and the type may be
+    // written in parentheses or as a union that starts with a bar.
+    it('reads a destructured port, stops at an untyped local, and reads a parenthesised or leading-bar type', () => {
+      write(
+        'row/shapes.service.ts',
+        `export function a({ transactions }: { transactions: TransactionPort }) {
+           return transactions.run(async (tx) => tx);
+         }
+         export function b(r: TransactionPort) {
+           return function inner() {
+             const r = makeJob();
+             return r.run(async (tx) => tx);
+           };
+         }
+         export function c(p: (TransactionPort)) { return p.run(async (tx) => tx); }
+         export function d(
+           p:
+             | TransactionPort
+             | null,
+         ) { return p.run(async (tx) => tx); }
+         export function e({ job }: { job: JobRunner }) { return job.run(async (tx) => tx); }`,
+      );
+      expect(
+        sitesIn('row/shapes.service.ts')
+          .filter((s) => s.via === 'TransactionPort.run')
+          .map((s) => s.enclosing),
+      ).toEqual(['a', 'c', 'd']);
+    });
+
+    // Review of #6562, Medium: the adapter is the one that extends the port
+    // the service imports, and two of them are not guessed between.
+    it('resolves the adapter by the port the service imports, and says so when two adapters match', () => {
+      write(
+        'row/second.mongo.adapter.ts',
+        `import { RowPort } from './row.port';
+         export class SecondRowAdapter extends RowPort {
+           constructor(@InjectModel(Other.name) private readonly otherModel: Model<Other>) { super(); }
+           async save(id, tx) { await this.otherModel.updateOne({ id }, {}, { session: mongoSessionOf(tx) }); }
+         }`,
+      );
+      write(
+        'row/row.service.ts',
+        `import { RowPort } from './row.port';
+         export class RowService {
+           constructor(private readonly rows: RowPort, private readonly transactions: TransactionPort) {}
+           go(id) { return this.transactions.run(async (tx) => this.rows.save(id, tx)); }
+         }`,
+      );
+      const [site] = sitesIn('row/row.service.ts');
+      expect(site.models).toEqual([]);
+      expect(site.unresolved).toBe(true);
+      expect(site.sessionPassedTo).toEqual([
+        'RowPort.save (more than one adapter)',
+      ]);
+    });
+
+    it('never takes the models of a port with the same name in another folder', () => {
+      for (const [folder, model] of [
+        ['alpha', 'alphaModel'],
+        ['beta', 'betaModel'],
+      ]) {
+        write(
+          `${folder}/thing.port.ts`,
+          `export abstract class ThingPort { abstract save(tx: unknown): Promise<void>; }`,
+        );
+        write(
+          `${folder}/thing.mongo.adapter.ts`,
+          `import { ThingPort } from './thing.port';
+           export class MongoThingAdapter extends ThingPort {
+             async save(tx) { await this.${model}.updateOne({}, {}, { session: mongoSessionOf(tx) }); }
+           }`,
+        );
+        write(
+          `${folder}/thing.service.ts`,
+          `import { ThingPort } from './thing.port';
+           export class ThingService {
+             constructor(private readonly things: ThingPort, private readonly transactions: TransactionPort) {}
+             go() { return this.transactions.run(async (tx) => this.things.save(tx)); }
+           }`,
+        );
+      }
+      write(
+        'gamma/thing.service.ts',
+        `import { ThingPort } from '../alpha/thing.port';
+         export class GammaService {
+           constructor(private readonly things: ThingPort, private readonly transactions: TransactionPort) {}
+           go() { return this.transactions.run(async (tx) => this.things.save(tx)); }
+         }`,
+      );
+      expect(sitesIn('alpha/thing.service.ts')[0].models).toEqual([
+        'alphaModel',
+      ]);
+      expect(sitesIn('beta/thing.service.ts')[0].models).toEqual(['betaModel']);
+      expect(sitesIn('gamma/thing.service.ts')[0].models).toEqual([
+        'alphaModel',
+      ]);
+    });
+
+    it('lists a port run once, as an opening site, not also as a caller of the adapter wrapper', () => {
+      write(
+        'row/row.service.ts',
+        `import { RowPort } from './row.port';
+         export class RowService {
+           constructor(private readonly rows: RowPort, private readonly transactions: TransactionPort) {}
+           go(id) { return this.transactions.run(async (tx) => this.rows.save(id, tx)); }
+         }`,
+      );
+      expect(sitesIn('row/row.service.ts').map((s) => s.kind)).toEqual([
+        'opening',
+      ]);
+      expect(scanTransactionSites(dir).wrappers.map((w) => w.name)).toContain(
+        'run',
+      );
     });
   });
 
