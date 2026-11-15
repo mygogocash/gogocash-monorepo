@@ -16,7 +16,7 @@ baseline in place.
 - **Working copy for the next version:**
   [`privacy-notice-v3.4-neon-move.bilingual.md`](./privacy-notice-v3.4-neon-move.bilingual.md),
   a redline against 3.3 for the database move (#6351). It lists its open
-  placeholders and what each waits for. It also records two places set up to hold the production database that 3.3 does not name (the nightly R2 backup, where an archive existed on 28 Jul 2026, and the Depot restore drill, which holds a copy during a run; whether either has run is not verified), and lists other places that may hold member data.
+  placeholders and what each waits for. It also records two places set up to hold the production database that 3.3 does not name (the nightly R2 backup, where an archive existed on 28 Jul 2026, and the Depot restore drill, which holds a copy during a run; whether either has run is not verified), and lists other places that may hold member data. Marks in this README and in the other drafts are not part of the gate of that file.
 - **Source of truth for processors and transfers:** the published notice is
   what members are told. The processor list in the code
   (`apps/api/src/legal-documents/data-processor-registry.ts`) is expected to
