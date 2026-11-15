@@ -64,6 +64,7 @@ import { shouldShowLaunchReveal } from "@mobile/launch/launchRevealModel";
 import { preventNativeSplashAutoHide } from "@mobile/launch/nativeSplash";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { LegalReacceptanceGate } from "@mobile/legal/LegalReacceptanceGate";
+import { MaintenanceNotice } from "@mobile/maintenance/MaintenanceNotice";
 import { ConsentAccountLinkBridge } from "@mobile/pdpa/ConsentAccountLinkBridge";
 import { PushNotificationBridge } from "@mobile/push/PushNotificationBridge";
 import { PushSubscriptionChangeBridge } from "@mobile/push/PushSubscriptionChangeBridge";
@@ -223,6 +224,9 @@ export function AppProviders({ children }: PropsWithChildren) {
       <ClickoutLiveActivityLifecycle />
       <TrackingPromptOnLaunch />
       <NativeConsentAlertPrompt />
+      {/* #6406 — a dismissible banner while the server pauses writes. Shown only
+          when the API sends the maintenance code; reads keep working. */}
+      <MaintenanceNotice />
       <ToastProvider>
         <FavoriteBrandsProvider key={accountTreeKey}>
           {children}
