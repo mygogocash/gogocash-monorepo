@@ -147,10 +147,20 @@ function baseForm(overrides: Partial<OfferRequestForm> = {}): OfferRequestForm {
   };
 }
 
-function Harness({ loadedForm }: { loadedForm: OfferRequestForm }) {
+function Harness({
+  loadedForm,
+  canEdit,
+  canEditUpsize,
+}: {
+  loadedForm: OfferRequestForm;
+  canEdit?: boolean;
+  canEditUpsize?: boolean;
+}) {
   const [currentForm, setCurrentForm] = useState(loadedForm);
   return (
     <FormOffer
+      canEdit={canEdit}
+      canEditUpsize={canEditUpsize}
       fetchOffers={mocks.fetchOffers}
       openModal={offer()}
       setOpenModal={vi.fn()}
@@ -456,8 +466,9 @@ describe("FormOffer upsize cash line (#3129)", () => {
     );
 
     expect(await within(section).findByText(refused)).toBeTruthy();
+    // #6498: the upsize saves through the upsize-only save.
     expect(mocks.patch).toHaveBeenCalledWith(
-      "/admin/update-offer/offer-1",
+      "/admin/offer/offer-1/upsize",
       expect.any(FormData),
       expect.any(Object),
     );
@@ -593,6 +604,46 @@ describe("FormOffer upsize schedule (#6498)", () => {
       ),
     ).toBeTruthy();
     expect(within(section).getByText(/Ended on 14\/11\/2026/)).toBeTruthy();
+  });
+
+  it("S8: given a brand manager who is not a Super Admin > then only the upsize box offers Edit, and it saves through the upsize-only save", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Harness
+          loadedForm={baseForm(ENDED_1_TO_14_NOV)}
+          canEdit={false}
+          canEditUpsize
+        />
+      </QueryClientProvider>,
+    );
+    const section = document.getElementById("offer-section-upsize")!;
+    const brand = document.getElementById("offer-section-brand")!;
+    expect(within(section).getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(within(brand).queryByRole("button", { name: "Edit" })).toBeNull();
+
+    await user.click(
+      within(section).getByRole("button", { name: "Remove upsize" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    expect(mocks.patch.mock.calls[0][0]).toBe("/admin/offer/offer-1/upsize");
+  });
+
+  it("S9: given an admin who cannot manage brands > then the upsize box offers no Edit or Remove", () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Harness
+          loadedForm={baseForm(ENDED_1_TO_14_NOV)}
+          canEdit={false}
+          canEditUpsize={false}
+        />
+      </QueryClientProvider>,
+    );
+    const section = document.getElementById("offer-section-upsize")!;
+    expect(within(section).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(
+      within(section).queryByRole("button", { name: "Remove upsize" }),
+    ).toBeNull();
   });
 
   it("S3: given an upsize still running > then it shows no ended note and no Remove button", () => {

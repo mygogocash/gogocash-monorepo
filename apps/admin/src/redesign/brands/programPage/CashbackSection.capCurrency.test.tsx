@@ -93,20 +93,26 @@ function renderSection(
 /** The multipart body of the one PATCH the save sent. */
 async function savedBody(): Promise<FormData> {
   await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+  // #6498: the upsize saves through the upsize-only save.
   expect(mocks.patch.mock.calls[0]?.[0]).toBe(
-    "/admin/update-offer/66f1c2a9e4b07d3a1c5e8f99",
+    "/admin/offer/66f1c2a9e4b07d3a1c5e8f99/upsize",
   );
   return mocks.patch.mock.calls[0]?.[1] as FormData;
 }
 
 describe("CashbackSection > the Max cap currency is the one the payout counts the cap in (#4365)", () => {
   beforeEach(() => {
+    // #6498: the sample upsize runs 10–20 Nov 2026, so "today" is pinned
+    // inside it; past the end its draft would open with no dates.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 15, 10, 0));
     mocks.fetcher.mockReset();
     mocks.patch.mockReset().mockResolvedValue({ data: {} });
   });
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.clearAllMocks();
   });
 

@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { ExecutionContext, ForbiddenException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ROLES_KEY } from './roles.decorator';
 import { RolesGuard } from './roles.guard';
@@ -476,6 +478,44 @@ describe('Admin Phase-2 RBAC gap closures', () => {
       rolesOnMethod(AdminController, 'patchOfferCountryMembership'),
     ).toContain('superadmin');
   });
+
+  // #6498: any admin who manages brands sets up an upsize. The upsize-only save
+  // takes the brand-manage bar; base commission, max cap and tracking link stay
+  // on update-offer's superadmin bar.
+  it('upsize-only save is open to brand managers (support + brands:manage)', () => {
+    expect(methodGuards(AdminController, 'updateOfferUpsize')).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnMethod(AdminController, 'updateOfferUpsize')).toEqual([
+      'support',
+    ]);
+    expect(permissionsOnMethod(AdminController, 'updateOfferUpsize')).toEqual([
+      'brands:manage',
+    ]);
+  });
+
+  it.each([
+    ['super_admin', true],
+    ['admin', true],
+    ['editor', true],
+    ['accountant', false],
+    ['viewer', false],
+  ])(
+    'upsize-only save > given the %s role > then the guard lets it through: %p',
+    (role, allowed) => {
+      const guard = new RolesGuard(new Reflector());
+      const context = {
+        switchToHttp: () => ({ getRequest: () => ({ user: { role } }) }),
+        getHandler: () => AdminController.prototype.updateOfferUpsize,
+        getClass: () => AdminController,
+      } as unknown as ExecutionContext;
+      if (allowed) {
+        expect(guard.canActivate(context)).toBe(true);
+      } else {
+        expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+      }
+    },
+  );
 
   it('update-offer is raised to superadmin (edits commission_store/max_cap)', () => {
     expect(rolesOnMethod(AdminController, 'updateOffer')).toContain(

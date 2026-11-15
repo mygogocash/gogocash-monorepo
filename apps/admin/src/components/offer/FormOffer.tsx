@@ -544,6 +544,13 @@ interface FormOfferProps {
    * the API refuses the save either way.
    */
   canEdit?: boolean;
+  /**
+   * #6498: whether this admin may set up the upsize. The Upsize event saves
+   * through `PATCH /admin/offer/:id/upsize`, which any admin who manages
+   * brands may call, so callers pass `can("brands:manage")`. Defaults to
+   * `canEdit`.
+   */
+  canEditUpsize?: boolean;
 }
 const FormOffer = ({
   fetchOffers,
@@ -555,6 +562,7 @@ const FormOffer = ({
   brandContext,
   pageLayout = false,
   canEdit = true,
+  canEditUpsize = canEdit,
 }: FormOfferProps) => {
   const inBrand = Boolean(brandContext);
   // Platform fee % from Fee Structure (falls back to 30 while loading / on error).
@@ -2106,7 +2114,8 @@ const FormOffer = ({
     // #4365: a positive upsize Max cap goes with the currency this form
     // shows, so the API refuses it if the program's currency has changed.
     appendUpsizePatchFields(fd, fields, capCurrency);
-    await client.patch(`/admin/update-offer/${form.id}`, fd, {
+    // #6498: the upsize-only save, open to every admin who manages brands.
+    await client.patch(`/admin/offer/${form.id}/upsize`, fd, {
       headers: {
         "Content-Type": "multipart/form-data",
       },
@@ -2604,7 +2613,9 @@ const FormOffer = ({
 
         {canEdit ? null : (
           <p className="text-head-sm text-gray-600 dark:text-gray-400">
-            Only a Super Admin can change this brand&apos;s details.
+            {canEditUpsize
+              ? "Only a Super Admin can change this brand's details. You can set up its upsize."
+              : "Only a Super Admin can change this brand's details."}
           </p>
         )}
 
@@ -4042,7 +4053,7 @@ const FormOffer = ({
           {/* Section actions — Edit unlocks; Save persists via PATCH (#471). */}
           <div className="absolute top-4 right-4 z-10">
             {!editingUpsize ? (
-              canEdit ? (
+              canEditUpsize ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {upsizeEndedReadOnly ? (
                     <button

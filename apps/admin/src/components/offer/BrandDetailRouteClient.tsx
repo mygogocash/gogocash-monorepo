@@ -193,6 +193,9 @@ export default function BrandDetailRouteClient({
         // Every section saves through `PATCH /admin/update-offer/:id`, which
         // the API allows for superadmin only (#2890 role check).
         canEdit={isSuperadminApiRole(apiRole)}
+        // #6498: except the Upsize event, which saves through
+        // `PATCH /admin/offer/:id/upsize` — any admin who manages brands.
+        canEditUpsize={can("brands:manage")}
         brandContext={
           inBrand && brandPage
             ? {
