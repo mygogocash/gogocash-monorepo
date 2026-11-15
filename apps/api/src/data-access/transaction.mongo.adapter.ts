@@ -2,6 +2,7 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { ClientSession, Connection } from 'mongoose';
 
+import { DuplicateKeyError } from './duplicate-key.error';
 import { TransactionPort, type TransactionToken } from './transaction.port';
 
 /**
@@ -13,6 +14,14 @@ import { TransactionPort, type TransactionToken } from './transaction.port';
  * refused.
  */
 const SESSIONS = new WeakMap<TransactionToken, ClientSession>();
+
+/**
+ * The duplicate that ended each poisoned token's transaction (#6557). The
+ * server aborted that transaction, so a further write and the commit would
+ * fail as transient and `withTransaction` would run `fn` again, for up to
+ * 120 s. A poisoned token refuses every further use with the duplicate.
+ */
+const POISONED = new WeakMap<TransactionToken, DuplicateKeyError>();
 
 /** The MongoDB token: opaque, its session kept in `SESSIONS`. */
 class MongoTransactionToken implements TransactionToken {
@@ -27,9 +36,12 @@ class MongoTransactionToken implements TransactionToken {
  * this adapter did not make (another adapter's, or a lookalike that carries a
  * session of its own) and on one whose run of `fn` has settled, so a mixed-up
  * wiring or a write after the transaction fails loud instead of writing
- * outside it.
+ * outside it. Throws the duplicate on a token a duplicate poisoned
+ * (`duplicateIn`), at once, without reaching the database.
  */
 export function mongoSessionOf(tx: TransactionToken): ClientSession {
+  const poisoned = POISONED.get(tx);
+  if (poisoned) throw poisoned;
   const session = SESSIONS.get(tx);
   if (!session) {
     throw new TypeError('not a MongoDB transaction token');
@@ -37,10 +49,65 @@ export function mongoSessionOf(tx: TransactionToken): ClientSession {
   return session;
 }
 
+/** A MongoDB duplicate-key code: 11000, or 11001 from older servers. */
+function isDuplicateKeyCode(value: unknown): boolean {
+  const code = (value as { code?: unknown } | null | undefined)?.code;
+  return code === 11000 || code === 11001;
+}
+
+/**
+ * Whether a MongoDB error is a duplicate key, for MongoDB adapters only
+ * (services catch `DuplicateKeyError`, or read a port's named result). True
+ * for code 11000 or 11001 on the error itself (`MongoServerError`, and
+ * `MongoBulkWriteError` whose first write error is one), or on any of its
+ * `writeErrors`: the driver's `WriteError` (`code`) or Mongoose's
+ * `insertMany` entry (`err.code`), in an array or alone.
+ */
+export function isMongoDuplicateKey(error: unknown): boolean {
+  if (isDuplicateKeyCode(error)) return true;
+  const writeErrors = (error as { writeErrors?: unknown } | null | undefined)
+    ?.writeErrors;
+  if (writeErrors === undefined || writeErrors === null) return false;
+  const list: unknown[] = Array.isArray(writeErrors)
+    ? writeErrors
+    : [writeErrors];
+  return list.some(
+    (entry) =>
+      isDuplicateKeyCode(entry) ||
+      isDuplicateKeyCode((entry as { err?: unknown } | null | undefined)?.err),
+  );
+}
+
+/**
+ * For MongoDB adapters: the error to throw when a write inside `tx` meets a
+ * duplicate key (`if (isMongoDuplicateKey(e)) throw duplicateIn(tx, e)`). It
+ * poisons the token, so any further use of `tx` throws the same error at
+ * once and `run` rejects with it even when `fn` swallowed it and returned.
+ * The first duplicate a token meets is the one kept.
+ */
+export function duplicateIn(
+  tx: TransactionToken,
+  cause: unknown,
+): DuplicateKeyError {
+  const error = POISONED.get(tx) ?? new DuplicateKeyError(undefined, { cause });
+  POISONED.set(tx, error);
+  return error;
+}
+
 /**
  * `TransactionPort` on MongoDB: one session, `withTransaction`, which retries
  * the whole function on a transient error and retries the commit on an unknown
  * commit result. The session always ends.
+ *
+ * A duplicate key ends the run at once (#6557): `run` rejects with
+ * `DuplicateKeyError` when an adapter poisoned the token (even if `fn`
+ * swallowed the error and returned: the transaction is never committed), and
+ * when a raw MongoDB duplicate leaves `fn` unchanged. `DuplicateKeyError` is
+ * not a `MongoError`, so `withTransaction` aborts and does not retry. Not
+ * covered: a raw duplicate that `fn` catches and does not rethrow. Only
+ * `duplicateIn` poisons a token, so the adapter cannot see that one, and the
+ * driver runs `fn` again until its 120 s limit; that is why `fn` never
+ * catches a database error (the port's rules).
  */
 @Injectable()
 export class MongoTransactionAdapter extends TransactionPort {
@@ -56,11 +123,25 @@ export class MongoTransactionAdapter extends TransactionPort {
         const tx = new MongoTransactionToken(session);
         try {
           result = await fn(tx);
+          // fn swallowed a duplicate and returned. The server has aborted
+          // the transaction: refuse to commit, or the commit fails as
+          // transient and the driver runs fn again.
+          const poisoned = POISONED.get(tx);
+          if (poisoned) throw poisoned;
         } finally {
           SESSIONS.delete(tx);
+          POISONED.delete(tx);
         }
       });
       return result as T;
+    } catch (error) {
+      // A duplicate fn let through unchanged, such as a write a named
+      // exception still makes: the same error as an adapter's, so no
+      // service reads 11000.
+      if (isMongoDuplicateKey(error)) {
+        throw new DuplicateKeyError(undefined, { cause: error });
+      }
+      throw error;
     } finally {
       await session.endSession();
     }

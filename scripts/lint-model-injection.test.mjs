@@ -508,11 +508,20 @@ test('an exception names an indirect call by its arguments, without the this-arg
 });
 
 // #6395 Part 4 reviews 1 and 2: outside an adapter, any reference to one of
-// the five names other than its own import specifier is a finding, reported
-// where the name is taken. Each row is checked for all five names and holds
+// the refused names other than its own import specifier is a finding, reported
+// where the name is taken. Each row is checked for every refused name and holds
 // exactly one reference; its finding is `line:token`, where the token ends in
 // `(` when the reference is called.
-const REFUSED = ['InjectModel', 'InjectConnection', 'getModelToken', 'getConnectionToken', 'mongoSessionOf'];
+const REFUSED = [
+  'InjectModel',
+  'InjectConnection',
+  'getModelToken',
+  'getConnectionToken',
+  'mongoSessionOf',
+  // #6557 Q2: the duplicate-key helpers are for adapters only, as the session is.
+  'isMongoDuplicateKey',
+  'duplicateIn',
+];
 const imported = (n) => `import { ${n} } from 'x';`;
 const REFERENCE_SPELLINGS = [
   // Review 1: aliases. Each is now refused where it takes the name.
@@ -563,7 +572,7 @@ const REFERENCE_SPELLINGS = [
 ];
 
 for (const [spelling, lines, expected] of REFERENCE_SPELLINGS) {
-  test(`${spelling} is a finding, for each of the five names`, () => {
+  test(`${spelling} is a finding, for each refused name`, () => {
     for (const name of REFUSED) {
       const root = fixture({
         'widget/a.service.ts': `${lines(name).join('\n')}\n`,
@@ -693,7 +702,7 @@ test('a member, a qualified name or a destructuring key that only shares a local
 
 // #6395 Part 4 review 2, second round: destructuring assignments, keys behind
 // brackets or casts, and keys held by variables. Each row is checked for all
-// five names and holds exactly one reference.
+// refused names and holds exactly one reference.
 const NS = "import * as da from 'x';";
 const MORE_REFERENCE_SPELLINGS = [
   // Medium: an object literal that is an assignment target reads its keys.
@@ -727,7 +736,7 @@ const MORE_REFERENCE_SPELLINGS = [
 ];
 
 for (const [spelling, lines, expected] of MORE_REFERENCE_SPELLINGS) {
-  test(`${spelling} is a finding, for each of the five names`, () => {
+  test(`${spelling} is a finding, for each refused name`, () => {
     for (const name of REFUSED) {
       const root = fixture({ 'widget/a.service.ts': `${lines(name).join('\n')}\n` });
       try {
@@ -764,9 +773,9 @@ test('an object literal that is assigned or iterated over, not assigned to, decl
 });
 
 // #6395 Part 4 review 3: a string or template literal that is exactly one of
-// the five names is a finding wherever a value can be, so no holder, default,
+// the refused names is a finding wherever a value can be, so no holder, default,
 // loop or initializer form can carry a key past the scan. Each row is checked
-// for all five names and holds exactly one such literal.
+// for every refused name and holds exactly one such literal.
 const STRING_SPELLINGS = [
   ['a string passed to Reflect.get', (n) => [NS, `Reflect.get(da, '${n}')(arg);`], (n) => `2:${n}`],
   ['a parameter default', (n) => [NS, `function g(K = '${n}') { return da[K](arg); }`], (n) => `2:${n}`],
@@ -796,7 +805,7 @@ const STRING_SPELLINGS = [
 ];
 
 for (const [spelling, lines, expected] of STRING_SPELLINGS) {
-  test(`${spelling} is a finding, for each of the five names`, () => {
+  test(`${spelling} is a finding, for each refused name`, () => {
     for (const name of REFUSED) {
       const root = fixture({ 'widget/a.service.ts': `${lines(name).join('\n')}\n` });
       try {
@@ -848,4 +857,127 @@ test('a string key read in an element access is one finding, reported as the cal
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+// #6557 Q2: only adapters read MongoDB's duplicate-key codes. Outside a
+// `.mongo.adapter.ts` file of a listed module, a numeric literal 11000 or
+// 11001 is a finding: a service catches `DuplicateKeyError` inside a run, or
+// reads a port's named result (`'duplicate'`) outside one.
+test('a numeric literal 11000 or 11001 outside an adapter in a listed module is a finding, in any spelling', () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      'export function isDup(e) {',
+      '  return e?.code === 11000;',
+      '}',
+      'const legacy = 11001;',
+      'const separated = 11_000;',
+      'const hex = 0x2af8;',
+      'type DupError = { code: 11000 };',
+      "const message = 'E11000 duplicate key';",
+      "const asText = '11000';",
+      'const other = 11002;',
+      'const big = 11000n;',
+      '// a comment that names 11000',
+      '',
+    ].join('\n'),
+    'widget/widget.mongo.adapter.ts': 'export const isDup = (e) => e?.code === 11000 || e?.code === 11001;\n',
+    'widget/widget.service.spec.ts': 'expect(error).toEqual({ code: 11000 });\n',
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 2, token: '11000' },
+      { file: 'widget/widget.service.ts', line: 4, token: '11001' },
+      { file: 'widget/widget.service.ts', line: 5, token: '11000' },
+      { file: 'widget/widget.service.ts', line: 6, token: '11000' },
+      { file: 'widget/widget.service.ts', line: 7, token: '11000' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a duplicate-key code in a module that is not listed is not a finding', () => {
+  const root = fixture({ 'other/other.service.ts': 'export const isDup = (e) => e?.code === 11000;\n' });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: [] }), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('test support in a testing/ folder may use the codes, as a stand-in for MongoDB; the refused names are still refused there', () => {
+  const root = fixture({
+    'widget/testing/fake-widget-store.ts': [
+      "export const duplicate = () => Object.assign(new Error('E11000'), { code: 11000 });",
+      'export class Fake {',
+      '  constructor(@InjectModel(Widget.name) private readonly model: Model<Widget>) {}',
+      '}',
+      '',
+    ].join('\n'),
+    'widget/testing/nested/fidelity.ts': 'export const read = (e) => e?.code === 11000;\n',
+    'widget/testing-helpers.ts': 'export const read = (e) => e?.code === 11000;\n',
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] })
+        .map((f) => `${f.file}:${f.line}:${f.token}`)
+        .sort(),
+      ['widget/testing-helpers.ts:1:11000', 'widget/testing/fake-widget-store.ts:3:@InjectModel('],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a named exception excuses one duplicate-key code in its file, and an unused one is a finding', () => {
+  const root = fixture({
+    'ads/ad-double-reversal.ts': [
+      'export function go(error, session) {',
+      '  if (session || error.code !== 11000) throw error;',
+      '  return error.code === 11000;',
+      '}',
+      '',
+    ].join('\n'),
+    'ads/other.service.ts': 'export const isDup = (e) => e?.code === 11000;\n',
+  });
+  const exception = { file: 'ads/ad-double-reversal.ts', call: '11000', ticket: '#6403', why: 'test' };
+  const found = (exceptions) =>
+    findViolations({ srcRoot: root, modules: ['ads'], exceptions })
+      .map((f) => `${f.file}:${f.line}:${f.token}`)
+      .sort();
+  try {
+    assert.deepEqual(found([exception]), ['ads/ad-double-reversal.ts:3:11000', 'ads/other.service.ts:1:11000']);
+    assert.deepEqual(
+      found([exception, { file: 'ads/other.service.ts', call: '11001', ticket: '#6403', why: 'test' }]),
+      [
+        'ads/ad-double-reversal.ts:3:11000',
+        'ads/other.service.ts:0:unused exception 11001',
+        'ads/other.service.ts:1:11000',
+      ],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the command line names a duplicate-key code and the rule it breaks', () => {
+  const root = fixture({ 'widget/widget.service.ts': 'export const isDup = (e) => e?.code === 11000;\n' });
+  try {
+    const run = spawnSync(process.execPath, [script, '--root', root, '--module', 'widget'], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.equal(
+      run.stderr.trim(),
+      'lint-model-injection: widget/widget.service.ts:1 uses the duplicate-key code 11000 outside a .mongo.adapter.ts file (an adapter reads it; a service catches DuplicateKeyError or reads a named result)',
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the repository’s one duplicate-key exception is the Point ledger reversal, named by its ticket', () => {
+  const codes = EXCEPTIONS.filter((e) => /^\d+$/.test(e.call));
+  assert.deepEqual(
+    codes.map((e) => `${e.file} ${e.call} ${e.ticket}`),
+    ['ads/ad-double-reversal.ts 11000 #6403'],
+  );
 });

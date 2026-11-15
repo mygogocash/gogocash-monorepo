@@ -4,21 +4,28 @@
  * moved behind the layer, only its MongoDB adapter files may reach MongoDB.
  *
  * A file of a listed module may not refer to `InjectModel`,
- * `InjectConnection`, `getModelToken`, `getConnectionToken` or
+ * `InjectConnection`, `getModelToken`, `getConnectionToken`,
  * `mongoSessionOf` (the MongoDB session inside a transaction token,
- * `apps/api/src/data-access`) unless its name ends in `.mongo.adapter.ts`
- * (the adapter) or it is a test file. A named exception lets one file keep
- * one reference (matched on its text, such as `@InjectModel(Point.name)`)
- * until the ticket that moves it; each exception names that ticket, and an
- * exception that no longer matches is a finding. Files are parsed with the
- * TypeScript compiler (the root `typescript` package, as
- * apps/api/src/audit/transaction-inventory.ts does), so comments, strings,
- * template literals and regular expressions cannot hide or fake a reference.
- * A file that does not parse is a finding: a syntax error could hide one.
+ * `apps/api/src/data-access`), `isMongoDuplicateKey` or `duplicateIn` (the
+ * duplicate-key helpers there, #6557) unless its name ends in
+ * `.mongo.adapter.ts` (the adapter) or it is a test file. Nor may it hold
+ * MongoDB's duplicate-key code as a numeric literal, 11000 or 11001 in any
+ * spelling (#6557): an adapter reads it, and a service catches
+ * `DuplicateKeyError` inside a transaction or reads a port's named result
+ * outside one. Test support under a `testing/` folder may hold the codes (an
+ * in-memory stand-in for MongoDB raises MongoDB's own error), not the names.
+ * A named exception lets one file keep one reference (matched on its text,
+ * such as `@InjectModel(Point.name)`, or the code, `11000`) until the ticket
+ * that moves it; each exception names that ticket, and an exception that no
+ * longer matches is a finding. Files are parsed with the TypeScript compiler
+ * (the root `typescript` package, as apps/api/src/audit/transaction-inventory.ts
+ * does), so comments, strings, template literals and regular expressions
+ * cannot hide or fake a reference. A file that does not parse is a finding: a
+ * syntax error could hide one.
  *
- * Covered: any reference to one of the five names other than its own import
- * specifier (#6395 Part 4 review 2). That is the name, or a local name from
- * `import { InjectModel as IM }`, wherever it appears: a call, a decorator,
+ * Covered: any reference to one of the refused names other than its own
+ * import specifier (#6395 Part 4 review 2). That is the name, or a local
+ * name from `import { InjectModel as IM }`, wherever it appears: a call, a decorator,
  * a bare value, a cast, `!`, `satisfies`, a default, an array element, a
  * return, `new`, `typeof`, a shorthand property or an export. A member of
  * that name on any object is a reference too, since the scan cannot tell a
@@ -52,7 +59,10 @@
  * `Object.getOwnPropertyNames`, a function's `.name`, a regular expression's
  * `.source`, and JSX text passed as children; and a barrel file outside the
  * listed modules that re-exports one of the names under another name (only
- * the imported name is seen).
+ * the imported name is seen). For the duplicate-key codes: a code built at
+ * run time (`10999 + 1`, `Number('11000')`), a string or bigint, and a read
+ * of the error by another field (`codeName === 'DuplicateKey'`, a match on
+ * `E11000` in its message).
  *
  * An exception's text is the call with its whitespace and a trailing comma
  * removed (for a reference that is not called, the reference's own text, the
@@ -110,9 +120,27 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6403',
     why: 'The rewarded-ad double reads the Point ledger (the grant it doubles, an earlier double, a reversal) and hands the model to ad-double-reversal.ts. The Point ledger and apps/api/src/point/** move behind the layer in #6403 (#6395 decision 1: Part 5 moves only the permit collection).',
   },
+  {
+    file: 'ads/ad-double-reversal.ts',
+    call: '11000',
+    ticket: '#6403',
+    why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
+  },
 ]);
 
-const NAMES = ['InjectModel', 'InjectConnection', 'getModelToken', 'getConnectionToken', 'mongoSessionOf'];
+const NAMES = [
+  'InjectModel',
+  'InjectConnection',
+  'getModelToken',
+  'getConnectionToken',
+  'mongoSessionOf',
+  // #6557 Q2: the duplicate-key helpers of apps/api/src/data-access, for
+  // adapters only, as the session is.
+  'isMongoDuplicateKey',
+  'duplicateIn',
+];
+/** MongoDB's duplicate-key codes (#6557 Q2): only an adapter reads them. */
+const DUPLICATE_KEY_CODES = new Set([11000, 11001]);
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const ADAPTER = /\.mongo\.adapter\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const TEST_FILE = /\.(spec|test|e2e-spec)\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
@@ -135,7 +163,7 @@ function scriptKind(file) {
 }
 
 /**
- * Every reference to one of the five names in a source file, as
+ * Every reference to one of the refused names in a source file, as
  * { line, token, call }. A reference that is called (directly, or through
  * brackets, a comma, a cast, `!`, `satisfies`, `.bind(...)`, `.call(` or
  * `.apply(`) has the token `@InjectModel(` for a decorator or
@@ -156,9 +184,9 @@ function scriptKind(file) {
 export function findCalls(file, source) {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
   const isStringKey = (node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
-  // Local names bound to one of the five: the names, and local names from
-  // `import { InjectModel as IM }`. A key held by a variable, a field, an
-  // enum member or any other holder needs no tracking: the string literal
+  // Local names bound to one of the refused names: the names, and local
+  // names from `import { InjectModel as IM }`. A key held by a variable, a
+  // field, an enum member or any other holder needs no tracking: the string literal
   // that gives it its value is itself a finding (below).
   const bound = new Map(NAMES.map((n) => [n, n]));
   const learn = (node) => {
@@ -195,7 +223,7 @@ export function findCalls(file, source) {
   // reported again as a bare string.
   const read = new Set();
   const refused = (text) => (text !== undefined && NAMES.includes(text) ? text : undefined);
-  // A key written as one of the five names, marked as read.
+  // A key written as one of the refused names, marked as read.
   const refusedKey = (node) => {
     const literal = literalOf(node);
     if (!literal || !NAMES.includes(literal.text)) return undefined;
@@ -400,13 +428,44 @@ export function findCalls(file, source) {
       if (name) report(name, node.name);
     } else if (isStringKey(node) && NAMES.includes(node.text) && !read.has(node) && !declaresLiteral(node)) {
       // `const K = 'mongoSessionOf'`, `Reflect.get(nm, 'mongoSessionOf')`: a
-      // value that names one of the five, whatever later holds or reads it.
+      // value that names one of the refused names, whatever later holds or reads it.
       report(node.text, node);
     }
     ts.forEachChild(node, visit);
   };
   visit(sf);
   return calls;
+}
+
+/**
+ * Every numeric literal that is one of MongoDB's duplicate-key codes (11000,
+ * 11001) in a source file, as { line, token, call } with the code as both
+ * token and call (what an exception names) (#6557 Q2). Any spelling counts
+ * (`11_000`, `0x2af8`, `1.1e4`), in a value or a type; a string, a bigint, a
+ * comment and a code built at run time (`10999 + 1`) do not.
+ */
+export function findDuplicateKeyCodes(file, source) {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const codes = [];
+  const visit = (node) => {
+    if (ts.isNumericLiteral(node) && DUPLICATE_KEY_CODES.has(Number(node.text))) {
+      const code = String(Number(node.text));
+      codes.push({ line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, token: code, call: code });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return codes;
+}
+
+/**
+ * Test support: a file under a `testing/` folder of a module, such as an
+ * in-memory stand-in for MongoDB that must raise MongoDB's own errors, or a
+ * table that checks one against MongoDB's answers. It may use the
+ * duplicate-key codes; the refused names are refused there as anywhere.
+ */
+function isTestSupport(rel) {
+  return rel.split('/').slice(1, -1).includes('testing');
 }
 
 /** The first syntax error in a source file, as { line, message }, or null. */
@@ -446,8 +505,10 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
           message: `does not parse (${broken.message}), so a call could hide in it`,
         });
       }
-      for (const { line, token, call } of findCalls(rel, source)) {
-        // Each exception excuses exactly one call.
+      const references = findCalls(rel, source);
+      if (!isTestSupport(rel)) references.push(...findDuplicateKeyCodes(rel, source));
+      for (const { line, token, call } of references) {
+        // Each exception excuses exactly one call or code.
         const exception = exceptions.find((e) => !used.has(e) && e.file === rel && e.call === call);
         if (exception) used.add(exception);
         else findings.push({ file: rel, line, token });
@@ -474,11 +535,12 @@ function main(argv) {
     exceptions: modules.length > 0 ? [] : EXCEPTIONS,
   });
   for (const f of findings) {
-    console.error(
-      f.message
-        ? `lint-model-injection: ${f.file}:${f.line} ${f.message}`
-        : `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .mongo.adapter.ts file`,
-    );
+    let line = `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .mongo.adapter.ts file`;
+    if (f.message) line = `lint-model-injection: ${f.file}:${f.line} ${f.message}`;
+    else if (DUPLICATE_KEY_CODES.has(Number(f.token))) {
+      line = `lint-model-injection: ${f.file}:${f.line} uses the duplicate-key code ${f.token} outside a .mongo.adapter.ts file (an adapter reads it; a service catches DuplicateKeyError or reads a named result)`;
+    }
+    console.error(line);
   }
   if (findings.length === 0) {
     console.log(`lint-model-injection: ok (${listed.length} module(s) behind the layer)`);

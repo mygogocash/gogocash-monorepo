@@ -20,6 +20,19 @@
  *   - `fn` never catches a database error: it lets it reach `run` unchanged.
  *     A swallowed error commits a half-done write or makes the retry loop
  *     spin; a wrapped error loses the label that marks it transient.
+ *   - A duplicate key ends the run (#6557). Both databases abort the whole
+ *     transaction on one, so an adapter method that meets a unique key
+ *     inside a run throws `DuplicateKeyError` (`duplicate-key.error.ts`),
+ *     never a named result, and `run` rejects with it after one attempt,
+ *     with nothing committed. A caller that wants a "duplicate" answer
+ *     catches it outside `run`. The token is dead after a duplicate: any
+ *     further use of it throws the same error at once, and `run` still
+ *     rejects if `fn` swallowed the error and returned. A raw duplicate
+ *     that leaves `fn` (a write a named exception still makes) reaches the
+ *     caller as `DuplicateKeyError` too. An insert-if-absent that raises
+ *     nothing for an existing key (an upsert on exactly the unique key with
+ *     `$setOnInsert`; `ON CONFLICT DO NOTHING`) does not end the run, and
+ *     may answer `'exists'`. No savepoints: MongoDB has none.
  *   - Every write inside `fn` goes through the token (for MongoDB, the session
  *     from `mongoSessionOf`), and any Mongoose document `fn` saves is created
  *     inside `fn`, so a retry starts from a clean document. Mongoose's
