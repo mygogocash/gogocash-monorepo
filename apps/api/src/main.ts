@@ -27,6 +27,7 @@ import {
   DEPLOYMENT_REVISION_HEADER,
   getDeploymentProofIfAvailable,
 } from './offer/deployment-proof';
+import { registerMaintenanceWritesGate } from './common/maintenance-gate';
 import { registerApiBodyParsers } from './common/register-api-body-parsers';
 import { DrainingExpressAdapter } from './common/shutdown/draining-express-adapter';
 import { GracefulDrainService } from './common/shutdown/graceful-drain.service';
@@ -76,6 +77,22 @@ async function bootstrap() {
       },
     })(req, res, next);
   });
+  // The CORS allow-set is built here so the freeze gate below can use it.
+  const CORS_ALLOWLIST = apiBaseCorsOrigins(process.env);
+  // Extra origins supplied at deploy time via CORS_EXTRA_ORIGINS (comma-separated,
+  // exact-match only — no wildcards): the Railway preview hosts during migration
+  // testing and the production custom domains, without a per-environment code
+  // change. Empty env reproduces the prior behavior exactly. See common/cors-origins.
+  const corsAllowSet = buildCorsAllowSet(
+    CORS_ALLOWLIST,
+    process.env.CORS_EXTRA_ORIGINS,
+  );
+  // #6406: the write freeze. Off unless MAINTENANCE_WRITES_FROZEN_ENABLED is
+  // exactly `1`; then every write is answered 503 here, before the body
+  // parsers, the guards and the handlers, so a frozen write is never read,
+  // never rate limited and never reaches the database. It sets the CORS
+  // headers itself because enableCors runs later. See common/maintenance-gate.
+  registerMaintenanceWritesGate(app, corsAllowSet);
   // Body size limits — defends against memory-exhaustion DoS via huge JSON.
   // File uploads use Multer (multipart) which is unaffected by these caps.
   registerApiBodyParsers(app);
@@ -104,17 +121,9 @@ async function bootstrap() {
     });
   }
   // Browsers reject `origin: '*'` when `credentials: true`. Use an explicit
-  // allow-list and fall through to reflect the origin for non-credentialed
-  // requests (useful for public GETs, curl, Swagger UI, etc.).
-  const CORS_ALLOWLIST = apiBaseCorsOrigins(process.env);
-  // Extra origins supplied at deploy time via CORS_EXTRA_ORIGINS (comma-separated,
-  // exact-match only — no wildcards): the Railway preview hosts during migration
-  // testing and the production custom domains, without a per-environment code
-  // change. Empty env reproduces the prior behavior exactly. See common/cors-origins.
-  const corsAllowSet = buildCorsAllowSet(
-    CORS_ALLOWLIST,
-    process.env.CORS_EXTRA_ORIGINS,
-  );
+  // allow-list (corsAllowSet, built above) and fall through to reflect the
+  // origin for non-credentialed requests (useful for public GETs, curl,
+  // Swagger UI, etc.).
   app.enableCors({
     origin: (origin, callback) =>
       callback(null, isCorsOriginAllowed(corsAllowSet, origin)),

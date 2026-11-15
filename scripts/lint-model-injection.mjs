@@ -23,26 +23,34 @@
  * return, `new`, `typeof`, a shorthand property or an export. A member of
  * that name on any object is a reference too, since the scan cannot tell a
  * namespace from another object (`counters.getModelToken` is a finding):
- * `nm.InjectModel`, `import x = nm.InjectModel`, `nm[key]`, and the key of a
+ * `nm.InjectModel`, `import x = nm.InjectModel`, and the key of a
  * destructuring, whether a declaration (`const { InjectModel: x } = nm`,
  * also of `require(...)`) or an assignment (`({ InjectModel: x } = nm)`, a
- * for-of or for-in head, or a target nested in one). A key is a string or
- * template literal, also inside brackets, `as`, `<T>`, `satisfies` or `!`; a
- * variable, which is refused when any value the file gives that name (an
- * initializer or a later assignment, in any function, followed through
- * copies such as `const J = K`) is one of the names; or a string enum member
- * (`E.K`). So an alias is refused where it takes the name, and its own uses
- * are not findings again. A reference that is called, also through brackets,
- * a comma, a cast, `!`, `satisfies`, `.bind(...)`, `.call(` or `.apply(`, is
- * reported as a call (`getModelToken(`, `@InjectModel(`); any other as the
- * bare name. A key that declares something (`{ InjectModel: 1 }` that is not
- * an assignment target, a class or interface member, a JSX attribute) and a
- * local declaration's own name are not references.
+ * for-of or for-in head, or a target nested in one), with a plain, quoted or
+ * computed key. And a string or template literal that is exactly one of the
+ * names is a finding wherever it is a value (#6395 Part 4 review 3):
+ * `nm['InjectModel']` (also inside brackets, `as`, `<T>`, `satisfies` or
+ * `!`), `Reflect.get(nm, 'InjectModel')`, and the value of any variable,
+ * default, field, enum member, loop or initializer that a key is later read
+ * from, so no value holder can carry a key past the scan. So an alias is
+ * refused where it takes the name, and its own uses are not findings again. A
+ * reference that is called, also through brackets, a comma, a cast, `!`,
+ * `satisfies`, `.bind(...)`, `.call(` or `.apply(`, is reported as a call
+ * (`getModelToken(`, `@InjectModel(`); any other as the bare name. A key that
+ * declares something (`{ InjectModel: 1 }` or `{ 'InjectModel': 1 }` that is
+ * not an assignment target, a class or interface member, an enum member, a
+ * JSX attribute), a module path, a literal type (`Pick<T, 'InjectModel'>`),
+ * and a local declaration's own name are not references.
  *
- * Not covered: a string token (`@Inject('XModel')`); a name passed as a
- * string to a function that reads it (`Reflect.get(nm, 'InjectModel')`); a
- * key built at run time (`nm['Inject' + 'Model']`, a template with a
- * substitution, a function's return value); and a barrel file outside the
+ * Not covered: a string token that is not one of the names
+ * (`@Inject('XModel')`); a name built at run time (`nm['Inject' + 'Model']`,
+ * a template with a substitution, a string read from outside the file); a
+ * name taken from a declaration rather than a value, each of which can still
+ * reach `nm[k](tx)`: an object key (plain, quoted or computed) read back
+ * with `Object.keys` or for-in, an enum's reverse mapping
+ * (`enum E { InjectModel }` then `nm[E[0]]`), a method name read with
+ * `Object.getOwnPropertyNames`, a function's `.name`, a regular expression's
+ * `.source`, and JSX text passed as children; and a barrel file outside the
  * listed modules that re-exports one of the names under another name (only
  * the imported name is seen).
  *
@@ -148,31 +156,15 @@ function scriptKind(file) {
 export function findCalls(file, source) {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
   const isStringKey = (node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
-  // Local names bound to one of the five. For `nm[K]`: every value each
-  // variable name is given anywhere in the file (an initializer or a later
-  // `K = ...`; the same name in two functions keeps both), and the
-  // initializer of each enum member (`E.K`).
+  // Local names bound to one of the five: the names, and local names from
+  // `import { InjectModel as IM }`. A key held by a variable, a field, an
+  // enum member or any other holder needs no tracking: the string literal
+  // that gives it its value is itself a finding (below).
   const bound = new Map(NAMES.map((n) => [n, n]));
-  const values = new Map();
-  const remember = (key, value) => {
-    if (!values.has(key)) values.set(key, []);
-    values.get(key).push(value);
-  };
   const learn = (node) => {
     if (ts.isImportSpecifier(node)) {
       const imported = (node.propertyName ?? node.name).text;
       if (NAMES.includes(imported)) bound.set(node.name.text, imported);
-    } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      remember(node.name.text, node.initializer);
-    } else if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      ts.isIdentifier(node.left)
-    ) {
-      remember(node.left.text, node.right);
-    } else if (ts.isEnumMember(node) && node.initializer && ts.isIdentifier(node.parent.name)) {
-      const member = ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : undefined;
-      if (member !== undefined) remember(`${node.parent.name.text}.${member}`, node.initializer);
     }
     ts.forEachChild(node, learn);
   };
@@ -192,26 +184,68 @@ export function findCalls(file, source) {
     }
     return at;
   };
-  // Every string a key can be: `nm['InjectModel']`, `` nm[`InjectModel`] ``,
-  // `{ ['InjectModel']: x }`, or every value of `K` in `nm[K]` (followed
-  // through copies such as `const J = K`) or of `E.K` in `nm[E.K]`.
-  const keysOf = (node, seen = new Set()) => {
+  // The literal a key is written as, through brackets and casts:
+  // `nm['InjectModel']`, `` nm[`InjectModel`] ``, `{ ['InjectModel']: x }`.
+  const literalOf = (node) => {
     const at = bare(node);
-    if (!at) return [];
-    if (isStringKey(at)) return [at.text];
-    if (ts.isComputedPropertyName(at)) return keysOf(at.expression, seen);
-    const holder = ts.isIdentifier(at)
-      ? at.text
-      : ts.isPropertyAccessExpression(at) && ts.isIdentifier(at.expression)
-        ? `${at.expression.text}.${at.name.text}`
-        : undefined;
-    if (holder === undefined || seen.has(holder)) return [];
-    seen.add(holder);
-    return (values.get(holder) ?? []).flatMap((value) => keysOf(value, seen));
+    if (at && ts.isComputedPropertyName(at)) return literalOf(at.expression);
+    return at && isStringKey(at) ? at : undefined;
   };
+  // Literals already reported as the key of a member read, so they are not
+  // reported again as a bare string.
+  const read = new Set();
   const refused = (text) => (text !== undefined && NAMES.includes(text) ? text : undefined);
-  // A key is refused when any string it can be is one of the five.
-  const refusedKey = (node) => keysOf(node).find((key) => NAMES.includes(key));
+  // A key written as one of the five names, marked as read.
+  const refusedKey = (node) => {
+    const literal = literalOf(node);
+    if (!literal || !NAMES.includes(literal.text)) return undefined;
+    read.add(literal);
+    return literal.text;
+  };
+  // Where a literal names something instead of being a value: a module path,
+  // a literal type, or a key that declares a property, a class or interface
+  // member or an enum member (also when computed, `{ ['InjectModel']: 1 }`).
+  // The key of an assignment target is a read instead, handled with the
+  // member reads.
+  const declaresLiteral = (literal) => {
+    let at = literal;
+    while (
+      at.parent &&
+      (ts.isParenthesizedExpression(at.parent) ||
+        ts.isAsExpression(at.parent) ||
+        ts.isTypeAssertionExpression(at.parent) ||
+        ts.isSatisfiesExpression(at.parent) ||
+        ts.isNonNullExpression(at.parent))
+    ) {
+      at = at.parent;
+    }
+    const p = at.parent;
+    if (!p) return false;
+    if (
+      ts.isImportDeclaration(p) ||
+      ts.isExportDeclaration(p) ||
+      ts.isExternalModuleReference(p) ||
+      ts.isModuleDeclaration(p) ||
+      // A literal type (`Pick<T, 'InjectModel'>`, `` `${'InjectModel'}` ``)
+      // has no value at run time.
+      ts.isLiteralTypeNode(p)
+    ) {
+      return true;
+    }
+    const key = ts.isComputedPropertyName(p) ? p : at;
+    const member = key.parent;
+    return (
+      member.name === key &&
+      (ts.isPropertyAssignment(member) ||
+        ts.isPropertyDeclaration(member) ||
+        ts.isMethodDeclaration(member) ||
+        ts.isPropertySignature(member) ||
+        ts.isMethodSignature(member) ||
+        ts.isGetAccessorDeclaration(member) ||
+        ts.isSetAccessorDeclaration(member) ||
+        ts.isEnumMember(member))
+    );
+  };
   // An object literal written to, not read: the left of `=`, the head of a
   // for-of or for-in, or nested inside one (`({ InjectModel: f } = nm)`). Its
   // keys read the object on the right, so they are references.
@@ -364,6 +398,10 @@ export function findCalls(file, source) {
       // `({ 'InjectModel': x } = nm)`, `({ ['InjectModel']: x } = nm)`.
       const name = refusedKey(node.name);
       if (name) report(name, node.name);
+    } else if (isStringKey(node) && NAMES.includes(node.text) && !read.has(node) && !declaresLiteral(node)) {
+      // `const K = 'mongoSessionOf'`, `Reflect.get(nm, 'mongoSessionOf')`: a
+      // value that names one of the five, whatever later holds or reads it.
+      report(node.text, node);
     }
     ts.forEachChild(node, visit);
   };

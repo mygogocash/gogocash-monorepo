@@ -67,6 +67,7 @@ import {
   isLegacyCronConfigured,
   isSchedulerLockEnabled,
 } from './legacy-cron-gate';
+import { maintenanceWritesState } from './maintenance-gate';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
   isWithdrawalRequestsEnabled,
@@ -277,6 +278,7 @@ export function describeSchedulerOwnership(
     `bot_fx_key=${botFxKey} ` +
     `reward_list=${rewardList} ` +
     `reward_schedule=${rewardSchedule} ` +
+    `maintenance_writes=${maintenanceWritesState(env.MAINTENANCE_WRITES_FROZEN_ENABLED)} ` +
     `unset=${unsetSwitches} ` +
     `scheduler_lock=${schedulerLock}`
   );
