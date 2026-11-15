@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/ads/rewarded/permit",
+    "body": {
+      "placementId": "daily_bonus",
+      "grant": {
+        "source": "daily_checkin"
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "141",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8d-PTBCtc3GAXI8vhIlxdu041QfPto\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The daily bonus does not double a reward.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/ads/rewarded/permit"
+    }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [],
+    "AnalyticsService.capture": []
+  }
+}
