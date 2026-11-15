@@ -9,7 +9,7 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2693,
+    "model calls": 2695,
     "model calls that pass a session": 464,
     "injected models": 769,
     "files that inject models": 247,
@@ -20,7 +20,7 @@
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 571,
+      "calls": 572,
       "inTransaction": 116
     },
     {
@@ -40,7 +40,7 @@
     },
     {
       "method": "findOneAndUpdate",
-      "calls": 260,
+      "calls": 261,
       "inTransaction": 112
     },
     {
@@ -151,14 +151,14 @@
       "inTransaction": 12
     },
     {
+      "module": "quest-task-engine",
+      "calls": 106,
+      "inTransaction": 66
+    },
+    {
       "module": "support-inbox",
       "calls": 106,
       "inTransaction": 0
-    },
-    {
-      "module": "quest-task-engine",
-      "calls": 104,
-      "inTransaction": 66
     },
     {
       "module": "brand",
@@ -738,10 +738,10 @@
       "inTransaction": false
     },
     {
-      "file": "apps/api/src/quest-task-engine/quest-task-progress.service.ts",
+      "file": "apps/api/src/quest-task-engine/account-registration.service.ts",
       "module": "quest-task-engine",
-      "enclosing": "QuestTaskProgressService.adoptQuestRevision",
-      "method": "findById",
+      "enclosing": "AccountRegistrationService.registerLegacyCompatible",
+      "method": "findOne",
       "ordinal": 1,
       "inTransaction": true
     },
@@ -754,10 +754,10 @@
       "inTransaction": false
     },
     {
-      "file": "apps/api/src/support-inbox/support-chat-context.service.ts",
+      "file": "apps/api/src/support-inbox/support-chat.service.ts",
       "module": "support-inbox",
-      "enclosing": "SupportChatContextService.resolve",
-      "method": "findOne",
+      "enclosing": "SupportChatService.resolveLocale",
+      "method": "findById",
       "ordinal": 1,
       "inTransaction": false
     },
