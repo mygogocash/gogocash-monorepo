@@ -50,5 +50,8 @@
       },
       "market": "VN"
     }
+  },
+  "effects": {
+    "admin_activity_events": []
   }
 }

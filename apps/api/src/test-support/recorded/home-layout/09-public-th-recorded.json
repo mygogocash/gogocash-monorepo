@@ -37,5 +37,8 @@
       ],
       "source": "recorded"
     }
+  },
+  "effects": {
+    "admin_activity_events": []
   }
 }

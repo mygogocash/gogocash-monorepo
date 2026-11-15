@@ -15,5 +15,8 @@
       "market": "TH",
       "widgets": []
     }
+  },
+  "effects": {
+    "admin_activity_events": []
   }
 }

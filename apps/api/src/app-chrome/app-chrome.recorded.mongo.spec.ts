@@ -77,7 +77,8 @@ const STEPS: Array<[string, RecordedRequest]> = [
 
 describeLocalMongo('app chrome, recorded responses (#6395)', () => {
   const { replay } = useRecordedApp('app-chrome', baseMongoUri!, {
-    module: AppChromeModule,
+    modules: [AppChromeModule],
+    newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,
     bootstrapWork: [

@@ -15,5 +15,17 @@
       "ok": true,
       "minted": true
     }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [
+      [
+        "6550aa000000000000000001",
+        10,
+        0,
+        "daily_checkin_boost",
+        "ad_double:v1:daily_checkin:6550aa000000000000000001:2026-11-15"
+      ]
+    ],
+    "AnalyticsService.capture": []
   }
 }

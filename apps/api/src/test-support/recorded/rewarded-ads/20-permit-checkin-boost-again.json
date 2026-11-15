@@ -3,23 +3,27 @@
     "method": "POST",
     "path": "/ads/rewarded/permit",
     "body": {
-      "placementId": "daily_bonus"
+      "placementId": "daily_checkin_boost"
     }
   },
   "response": {
     "status": 403,
     "headers": {
-      "content-length": "162",
+      "content-length": "171",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"a2-kDhwAf6jzzAapVWCdFeAY+AAQ2I\"",
+      "etag": "W/\"ab-garkziG1yr+1ff1MHyPOLssa8Hg\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 403,
-      "message": "Daily rewarded-ad cap reached.",
-      "code": "REWARDED_ADS_DAILY_CAP",
+      "message": "This reward cannot be doubled.",
+      "code": "DAILY_CHECKIN_BOOST_UNAVAILABLE",
       "timestamp": "2026-11-15T05:00:00.000Z",
       "path": "/ads/rewarded/permit"
     }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [],
+    "AnalyticsService.capture": []
   }
 }

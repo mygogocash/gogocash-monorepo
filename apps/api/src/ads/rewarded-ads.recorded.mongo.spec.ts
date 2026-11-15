@@ -1,13 +1,17 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { DailyCheckinModule } from 'src/daily-checkin/daily-checkin.module';
+import { DailyCheckinService } from 'src/daily-checkin/daily-checkin.service';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { PointModule } from 'src/point/point.module';
 import { PointService } from 'src/point/point.service';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import {
+  callLog,
   useRecordedApp,
   type RecordedRequest,
 } from 'src/test-support/recorded-response';
@@ -30,23 +34,41 @@ jest.mock('node:crypto', () => {
 });
 
 /**
- * The Point ledger stays where it is (#6395 decision 1, until #6403): the
- * earned-points read and the mint are a stand-in, and the ledger row the
- * double reads is written straight to its collection below.
+ * The Point ledger stays where it is (#6395 decision 1, until #6403), so the
+ * ads module's PointService is a stand-in. Every mint it is asked for is
+ * logged and recorded with the step (member, points, conversion id, action,
+ * idempotency key), so a changed amount or key fails the replay.
  */
+const mints = callLog();
+
 @Module({
   providers: [
     {
       provide: PointService,
       useValue: {
         netPointsForAction: async () => 7,
-        addPointsToUser: async () => undefined,
+        addPointsToUser: async (...args: unknown[]) => mints.record(...args),
       },
     },
   ],
   exports: [PointService],
 })
 class PointLedgerStandInModule {}
+
+/** The check-in's product events (PostHog), logged and recorded the same way. */
+const events = callLog();
+
+@Global()
+@Module({
+  providers: [
+    {
+      provide: AnalyticsService,
+      useValue: { capture: (...args: unknown[]) => events.record(...args) },
+    },
+  ],
+  exports: [AnalyticsService],
+})
+class AnalyticsStandInModule {}
 
 /**
  * The real verifier checks Google's signature with keys it fetches. The
@@ -67,23 +89,24 @@ const unsignedSsv = {
 
 /**
  * #6395 Part 2: what members (and AdMob's callback) see from the rewarded-ad
- * permit routes, recorded on the code before the permit collection moves
- * behind the data-access layer (Part 5). The real module on a real MongoDB
+ * permit routes, and the daily check-in status that counts consumed permits
+ * for its ad boost, recorded on the code before the permit collection moves
+ * behind the data-access layer (Part 5). The real modules on a real MongoDB
  * (`npm run test:mongo`; skipped unless QA_LOCAL_MONGO_URI is a loopback
- * URI), a frozen clock (12:00 on 15/11/2026 in Bangkok), stubbed sign-in,
- * terms and rate-limit guards, an unsigned callback check, ads and the double
- * on, a cap of three a day. The member has one ad already paid today and
- * today's check-in to double. The steps run in order: refused and issued
- * permits, then callbacks that consume the check-in boost and a daily bonus
- * up to the cap.
+ * URI), a frozen clock (12:00 on 15/11/2026 in Bangkok, then 16 minutes
+ * later), stubbed sign-in, terms and rate-limit guards, an unsigned callback
+ * check, ads, the double and the check-in on, a cap of four ads a day.
+ *
+ * The member has one ad paid today and three yesterday (only today's count
+ * toward the cap). The steps run in order: the check-in claim, refused and
+ * issued permits, callbacks that consume the check-in boost and daily
+ * bonuses, then, after the clock passes a permit's 15 minutes, its expiry.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 const MEMBER = new Types.ObjectId('6550aa000000000000000001');
 const OTHER_MEMBER = '6550aa000000000000000002';
-const TODAY = '2026-11-15';
-const AT = new Date('2026-11-15T03:30:00.000Z');
 const PERMIT = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -93,24 +116,39 @@ const permit = (body: Record<string, unknown>): RecordedRequest => ({
   body,
 });
 const status: RecordedRequest = { method: 'GET', path: '/ads/rewarded/status' };
+const checkin: RecordedRequest = {
+  method: 'GET',
+  path: '/rewards/daily-checkin',
+};
 const ssv = (
+  method: 'GET' | 'POST',
   customData: string,
   transactionId: string,
   userId = MEMBER.toHexString(),
 ): RecordedRequest => ({
-  method: 'GET',
+  method,
   path: `/ads/rewarded/ssv?ad_unit=ca-app-pub-1%2F2&custom_data=${customData}&transaction_id=${transactionId}&user_id=${userId}&signature=unsigned&key_id=1`,
 });
 
 const STEPS: Array<[string, RecordedRequest]> = [
-  ['01-status-fresh', status],
-  ['02-permit-unknown-placement', permit({ placementId: 'banner' })],
+  ['01-checkin-status-unclaimed', checkin],
   [
-    '03-permit-daily-bonus-with-grant',
+    '02-checkin-claim',
+    {
+      method: 'POST',
+      path: '/rewards/daily-checkin/claim',
+      headers: { 'idempotency-key': 'checkin-2026-11-15' },
+      body: {},
+    },
+  ],
+  ['03-status-fresh', status],
+  ['04-permit-unknown-placement', permit({ placementId: 'banner' })],
+  [
+    '05-permit-daily-bonus-with-grant',
     permit({ placementId: 'daily_bonus', grant: { source: 'daily_checkin' } }),
   ],
   [
-    '04-permit-double-quest-not-granted',
+    '06-permit-double-quest-not-granted',
     permit({
       placementId: 'double_reward',
       grant: {
@@ -120,71 +158,102 @@ const STEPS: Array<[string, RecordedRequest]> = [
       },
     }),
   ],
-  ['05-permit-daily-bonus', permit({ placementId: 'daily_bonus' })],
-  ['06-permit-daily-bonus-again', permit({ placementId: 'daily_bonus' })],
-  ['07-status-outstanding', status],
-  ['08-permit-checkin-boost', permit({ placementId: 'daily_checkin_boost' })],
-  ['09-status-boost-outstanding', status],
-  ['10-ssv-unknown-permit', ssv('recorded-unknown', 'tx-unknown')],
-  ['11-ssv-other-member', ssv(PERMIT(2), 'tx-boost-1', OTHER_MEMBER)],
-  ['12-ssv-replaced-permit', ssv(PERMIT(1), 'tx-bonus-0')],
-  ['13-ssv-checkin-boost', ssv(PERMIT(2), 'tx-boost-1')],
-  ['14-ssv-checkin-boost-replay', ssv(PERMIT(2), 'tx-boost-1')],
-  ['15-ssv-checkin-boost-other-transaction', ssv(PERMIT(2), 'tx-boost-2')],
-  ['16-status-boost-paid', status],
+  ['07-permit-daily-bonus', permit({ placementId: 'daily_bonus' })],
+  ['08-permit-daily-bonus-again', permit({ placementId: 'daily_bonus' })],
+  ['09-status-outstanding', status],
+  ['10-permit-checkin-boost', permit({ placementId: 'daily_checkin_boost' })],
+  ['11-status-boost-outstanding', status],
+  ['12-ssv-unknown-permit', ssv('GET', 'recorded-unknown', 'tx-unknown')],
+  ['13-ssv-other-member', ssv('GET', PERMIT(2), 'tx-boost-1', OTHER_MEMBER)],
+  ['14-ssv-replaced-permit', ssv('GET', PERMIT(1), 'tx-bonus-0')],
+  ['15-ssv-checkin-boost', ssv('GET', PERMIT(2), 'tx-boost-1')],
+  ['16-ssv-checkin-boost-replay', ssv('POST', PERMIT(2), 'tx-boost-1')],
   [
-    '17-permit-checkin-boost-again',
+    '17-ssv-checkin-boost-other-transaction',
+    ssv('POST', PERMIT(2), 'tx-boost-2'),
+  ],
+  ['18-checkin-status-boosted', checkin],
+  ['19-status-boost-paid', status],
+  [
+    '20-permit-checkin-boost-again',
     permit({ placementId: 'daily_checkin_boost' }),
   ],
-  ['18-permit-daily-bonus-last', permit({ placementId: 'daily_bonus' })],
-  ['19-ssv-daily-bonus', ssv(PERMIT(3), 'tx-bonus-1')],
-  ['20-ssv-daily-bonus-replay', ssv(PERMIT(3), 'tx-bonus-1')],
-  ['21-status-at-cap', status],
-  ['22-permit-daily-bonus-at-cap', permit({ placementId: 'daily_bonus' })],
+  ['21-permit-daily-bonus-second', permit({ placementId: 'daily_bonus' })],
+  ['22-ssv-daily-bonus', ssv('POST', PERMIT(3), 'tx-bonus-1')],
+  ['23-ssv-daily-bonus-replay', ssv('GET', PERMIT(3), 'tx-bonus-1')],
+  ['24-permit-daily-bonus-third', permit({ placementId: 'daily_bonus' })],
+];
+
+/** After 12:16, the permit issued at 12:00 (step 24) has expired. */
+const AFTER_EXPIRY: Array<[string, RecordedRequest]> = [
+  ['25-status-permit-expired', status],
+  ['26-ssv-expired-permit', ssv('GET', PERMIT(4), 'tx-bonus-2')],
+  [
+    '27-permit-daily-bonus-after-expiry',
+    permit({ placementId: 'daily_bonus' }),
+  ],
+  ['28-ssv-daily-bonus-last', ssv('GET', PERMIT(5), 'tx-bonus-3')],
+  ['29-status-at-cap', status],
+  ['30-permit-daily-bonus-at-cap', permit({ placementId: 'daily_bonus' })],
+  ['31-checkin-status-at-cap', checkin],
 ];
 
 describeLocalMongo('rewarded-ad permits, recorded responses (#6395)', () => {
   const { replay, connection } = useRecordedApp('rewarded-ads', baseMongoUri!, {
-    module: RewardedAdsModule,
+    modules: [RewardedAdsModule, DailyCheckinModule, AnalyticsStandInModule],
     guards: [FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard],
     user: { sub: MEMBER.toHexString() },
     standIns: [[PointModule, PointLedgerStandInModule]],
     providers: [[RewardedAdsSsvVerifier, unsignedSsv]],
+    bootstrapWork: [[DailyCheckinService.prototype, 'ensureStorageReady']],
+    effects: {
+      'PointService.addPointsToUser': mints.source,
+      'AnalyticsService.capture': events.source,
+    },
     env: {
       REWARDED_ADS_ENABLED: '1',
       REWARDED_ADS_POINTS: '3',
-      REWARDED_ADS_DAILY_CAP: '3',
+      REWARDED_ADS_DAILY_CAP: '4',
       REWARDED_ADS_DOUBLE_ENABLED: '1',
       REWARDED_ADS_DOUBLE_MAX_POINTS: undefined,
       ADMOB_REWARDED_AD_UNIT_IDS: undefined,
+      DAILY_CHECKIN_ENABLED: '1',
+      DAILY_CHECKIN_SCHEDULE: '10,10,10,10,15,15,25',
     },
   });
 
   beforeAll(async () => {
+    await connection().models.User.collection.insertOne({ _id: MEMBER });
     // By collection name: Part 5 moves the model, not the stored rows.
-    await connection()
-      .collection('rewarded_ad_permits')
-      .insertOne({
-        permit_id: 'recorded-paid-1',
+    const paid = (n: number, day: string, at: string) => {
+      const paidAt = new Date(at);
+      return {
+        permit_id: `recorded-paid-${n}`,
         user_id: MEMBER,
         placement_id: 'daily_bonus',
         status: 'consumed',
-        day_key: TODAY,
-        expires_at: new Date('2026-11-15T03:45:00.000Z'),
-        ssv_transaction_id: 'recorded-ssv-1',
-        createdAt: AT,
-        updatedAt: AT,
-      });
-    await connection().models.Point.collection.insertOne({
-      user_id: MEMBER,
-      point: 10,
-      type: 'add',
-      action: 'daily_checkin',
-      idempotency_key: `daily_checkin:${MEMBER.toHexString()}:${TODAY}`,
-      createdAt: AT,
-      updatedAt: AT,
-    });
+        day_key: day,
+        expires_at: new Date(paidAt.getTime() + 15 * 60_000),
+        ssv_transaction_id: `recorded-ssv-${n}`,
+        createdAt: paidAt,
+        updatedAt: paidAt,
+      };
+    };
+    await connection()
+      .collection('rewarded_ad_permits')
+      .insertMany([
+        paid(1, '2026-11-14', '2026-11-14T02:00:00.000Z'),
+        paid(2, '2026-11-14', '2026-11-14T03:00:00.000Z'),
+        paid(3, '2026-11-14', '2026-11-14T04:00:00.000Z'),
+        paid(4, '2026-11-15', '2026-11-15T03:30:00.000Z'),
+      ]);
   });
 
   it.each(STEPS)('%s', (name, req) => replay(name, req));
+
+  it('16 minutes pass', () => {
+    jest.setSystemTime(new Date('2026-11-15T05:16:00.000Z'));
+  });
+
+  it.each(AFTER_EXPIRY)('%s', (name, req) => replay(name, req));
 });

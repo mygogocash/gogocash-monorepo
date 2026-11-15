@@ -8,13 +8,13 @@
     "headers": {
       "content-length": "183",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"b7-nsvRGlXJ2exReWH2PjBXC9BODwA\"",
+      "etag": "W/\"b7-i6VRK9vivASipaaJ4ldZc3VrZlQ\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "remainingToday": 1,
+      "remainingToday": 2,
       "lastGrantAt": "2026-11-15T03:30:00.000Z",
-      "dailyCap": 3,
+      "dailyCap": 4,
       "pointsPerAd": 3,
       "earnedPoints": 7,
       "double": {
@@ -27,5 +27,9 @@
         ]
       }
     }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [],
+    "AnalyticsService.capture": []
   }
 }

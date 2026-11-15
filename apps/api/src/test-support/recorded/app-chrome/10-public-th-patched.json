@@ -50,5 +50,8 @@
       },
       "market": "TH"
     }
+  },
+  "effects": {
+    "admin_activity_events": []
   }
 }

@@ -50,5 +50,34 @@
         }
       ]
     }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "floating_widget.replaced",
+        "entity_type": "floating_widget_set",
+        "entity_id": "VN",
+        "summary": "Replaced the VN floating widget set: 1 widget(s), 1 enabled.",
+        "metadata": {
+          "market": "VN",
+          "widget_count": 1,
+          "enabled_count": 1,
+          "widget_ids": [
+            "fw-vn"
+          ],
+          "previous_widget_ids": [],
+          "link_kinds": [
+            "app"
+          ],
+          "motions": [
+            "none"
+          ]
+        }
+      }
+    ]
   }
 }

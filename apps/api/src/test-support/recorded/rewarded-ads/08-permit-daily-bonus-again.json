@@ -11,13 +11,17 @@
     "headers": {
       "content-length": "109",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"6d-RegFYUXMZL1iF13GX3NucDgY0t8\"",
+      "etag": "W/\"6d-RJ0l0wvO0yQkiI9LXgoPAcSTSGA\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "permitId": "00000000-0000-4000-8000-000000000003",
-      "remainingToday": 0,
+      "permitId": "00000000-0000-4000-8000-000000000001",
+      "remainingToday": 2,
       "expiresAt": "2026-11-15T05:15:00.000Z"
     }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [],
+    "AnalyticsService.capture": []
   }
 }

@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/ads/rewarded/ssv?ad_unit=ca-app-pub-1%2F2&custom_data=00000000-0000-4000-8000-000000000002&transaction_id=tx-boost-1&user_id=6550aa000000000000000002&signature=unsigned&key_id=1"
+    "path": "/ads/rewarded/ssv?ad_unit=ca-app-pub-1%2F2&custom_data=recorded-unknown&transaction_id=tx-unknown&user_id=6550aa000000000000000001&signature=unsigned&key_id=1"
   },
   "response": {
     "status": 400,
@@ -17,5 +17,9 @@
       "timestamp": "2026-11-15T05:00:00.000Z",
       "path": "/ads/rewarded/ssv?ad_unit=[redacted]&custom_data=[redacted]&transaction_id=[redacted]&user_id=[redacted]&signature=[redacted]&key_id=[redacted]"
     }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [],
+    "AnalyticsService.capture": []
   }
 }

@@ -122,7 +122,8 @@ const STEPS: Array<[string, RecordedRequest]> = [
 
 describeLocalMongo('floating widget, recorded responses (#6395)', () => {
   const { replay } = useRecordedApp('floating-widget', baseMongoUri!, {
-    module: FloatingWidgetModule,
+    modules: [FloatingWidgetModule],
+    newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard, RateLimitGuard],
     user: RECORDED_HQ_ADMIN,
     bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],

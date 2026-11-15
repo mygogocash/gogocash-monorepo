@@ -53,5 +53,8 @@
       "timestamp": "2026-11-15T05:00:00.000Z",
       "path": "/admin/app-open-popups"
     }
+  },
+  "effects": {
+    "admin_activity_events": []
   }
 }

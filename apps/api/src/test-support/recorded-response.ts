@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 import {
@@ -30,8 +36,11 @@ import { localMongoDatabaseUri } from './local-mongo-uri';
  *
  * A replay compares the request, the status, every header but the
  * transport's own, the parsed body and the body's bytes (key order and number
- * spelling included). A missing file fails. `RECORD_RESPONSES=1` writes a
- * missing file and never overwrites one: to record again, delete it first.
+ * spelling included), and the step's effects: what each effect source saw
+ * during the request (new audit rows, calls to a ledger stand-in), so a write
+ * a client never reads back is pinned too. A missing file fails, and so does
+ * a file no step replayed. `RECORD_RESPONSES=1` writes a missing file and
+ * never overwrites one: to record again, delete it first.
  *
  * The app is the module itself with the global pipe and filter of main.ts;
  * main.ts's middleware (request id, helmet, CORS) is not part of a module and
@@ -52,14 +61,32 @@ export type RecordedRequest = {
 type Recording = {
   request: RecordedRequest;
   response: { status: number; headers: Record<string, unknown>; body: unknown };
+  effects?: Record<string, unknown>;
+};
+
+/** Something a step does besides answering, read around each request. */
+export type EffectSource = {
+  begin(): unknown;
+  /** What happened since `begin`, as values JSON keeps exactly. */
+  end(): unknown;
+};
+
+type ReplayOptions = {
+  record?: boolean;
+  effects?: Record<string, EffectSource>;
 };
 
 export function recordedResponses(
   server: () => Parameters<typeof request>[0],
   dir: string,
-  options = { record: process.env.RECORD_RESPONSES === '1' },
+  options: ReplayOptions = {},
 ) {
-  return async (name: string, req: RecordedRequest): Promise<void> => {
+  const record = options.record ?? process.env.RECORD_RESPONSES === '1';
+  const sources = Object.entries(options.effects ?? {});
+  const replayed = new Set<string>();
+  const replay = async (name: string, req: RecordedRequest): Promise<void> => {
+    replayed.add(`${name}.json`);
+    for (const [, source] of sources) await source.begin();
     const call = request(server())[req.method.toLowerCase() as 'get'](req.path);
     for (const [header, value] of Object.entries(req.headers ?? {})) {
       call.set(header, value);
@@ -81,9 +108,15 @@ export function recordedResponses(
         body: json ? JSON.parse(res.text) : res.text,
       },
     };
+    if (sources.length > 0) {
+      const effects: Record<string, unknown> = {};
+      for (const [key, source] of sources) effects[key] = await source.end();
+      // Dates become ISO strings and ObjectIds hex, as in the file.
+      live.effects = JSON.parse(JSON.stringify(effects));
+    }
     const file = path.join(dir, `${name}.json`);
     if (!existsSync(file)) {
-      if (!options.record) {
+      if (!record) {
         throw new Error(
           `No recording at ${file}. Make it on the unchanged code: RECORD_RESPONSES=1 npm run test:mongo -w gogocash-api -- <this spec>`,
         );
@@ -96,6 +129,60 @@ export function recordedResponses(
     expect(live).toStrictEqual(recorded);
     const body = recorded.response.body;
     expect(res.text).toBe(json ? JSON.stringify(body) : body);
+  };
+  /** The recordings in `dir` that no call replayed. */
+  const unreplayed = (): string[] =>
+    existsSync(dir)
+      ? readdirSync(dir)
+          .filter((file) => file.endsWith('.json') && !replayed.has(file))
+          .sort()
+      : [];
+  return Object.assign(replay, { unreplayed });
+}
+
+/** Calls to a stand-in, logged so each step records the ones it made. */
+export function callLog(): {
+  record: (...args: unknown[]) => void;
+  source: EffectSource;
+} {
+  const calls: unknown[][] = [];
+  return {
+    record: (...args) => {
+      calls.push(args);
+    },
+    source: {
+      begin: () => {
+        calls.length = 0;
+      },
+      end: () => calls.splice(0),
+    },
+  };
+}
+
+/** The rows a step added to `collection`, in insertion order, without `_id`. */
+function newRowsIn(
+  connection: () => Connection,
+  collection: string,
+): EffectSource {
+  let before = new Set<string>();
+  const rows = () =>
+    connection()
+      .collection(collection)
+      .find({}, { sort: { $natural: 1 } })
+      .toArray();
+  return {
+    begin: async () => {
+      before = new Set((await rows()).map((row) => String(row._id)));
+    },
+    end: async () =>
+      (await rows())
+        .filter((row) => !before.has(String(row._id)))
+        .map((row) => {
+          const copy: Record<string, unknown> = { ...row };
+          delete copy._id;
+          delete copy.__v;
+          return copy;
+        }),
   };
 }
 
@@ -111,8 +198,8 @@ export const RECORDED_HQ_ADMIN = {
 };
 
 type RecordedAppOptions = {
-  /** The real module whose routes are recorded. */
-  module: Type;
+  /** The real modules whose routes are recorded. */
+  modules: Type[];
   /** Each guard is replaced by one that lets the request in as `user`. */
   guards: Type[];
   /** Copied at each request, so a spec can change who calls between requests. */
@@ -125,14 +212,20 @@ type RecordedAppOptions = {
   bootstrapWork?: Array<[object, string]>;
   /** Variables the routes read, pinned (undefined unsets) and then restored. */
   env?: Record<string, string | undefined>;
+  /** Collections whose new rows each step records (the admin audit log). */
+  newRowsIn?: string[];
+  /** Other effect sources each step records (a ledger stand-in's calls). */
+  effects?: Record<string, EffectSource>;
 };
 
 type StartedApp = { app: INestApplication; connection: Connection };
 
 /**
- * Starts `options.module` for the file's tests, on a database of its own at
- * `mongoUri`, with every Date frozen at RECORDED_NOW, and replays into
- * `src/test-support/recorded/<name>/`. Drops the database after the tests.
+ * Starts `options.modules` for the file's tests, on a database of its own at
+ * `mongoUri`, with every Date frozen at RECORDED_NOW (a spec may move it with
+ * `jest.setSystemTime`), and replays into `src/test-support/recorded/<name>/`.
+ * After the tests it drops the database, then fails if a recording in the
+ * folder was not replayed (a dropped step leaves its file behind).
  */
 export function useRecordedApp(
   name: string,
@@ -153,20 +246,33 @@ export function useRecordedApp(
       options,
     );
   }, 60_000);
+  const connection = () => started.connection;
+  const dir = path.join(RECORDINGS_ROOT, name);
+  const replay = recordedResponses(() => started.app.getHttpServer(), dir, {
+    effects: {
+      ...Object.fromEntries(
+        (options.newRowsIn ?? []).map((collection) => [
+          collection,
+          newRowsIn(connection, collection),
+        ]),
+      ),
+      ...options.effects,
+    },
+  });
   afterAll(async () => {
     await started?.connection.dropDatabase().catch(() => undefined);
     await started?.app.close();
     jest.restoreAllMocks();
     jest.useRealTimers();
     for (const [key, value] of savedEnv) setEnv(key, value);
+    const orphans = replay.unreplayed();
+    if (orphans.length > 0) {
+      throw new Error(
+        `No step replayed ${orphans.join(', ')} in ${dir}. A step was dropped or renamed: restore it, or delete the file in the same change.`,
+      );
+    }
   });
-  return {
-    replay: recordedResponses(
-      () => started.app.getHttpServer(),
-      path.join(RECORDINGS_ROOT, name),
-    ),
-    connection: () => started.connection,
-  };
+  return { replay, connection };
 }
 
 function setEnv(key: string, value: string | undefined): void {
@@ -198,7 +304,7 @@ async function startRecordedApp(
   options: RecordedAppOptions,
 ): Promise<StartedApp> {
   const builder = Test.createTestingModule({
-    imports: [MongooseModule.forRoot(uri), options.module],
+    imports: [MongooseModule.forRoot(uri), ...options.modules],
   });
   const letIn: CanActivate = {
     canActivate: (context: ExecutionContext) => {

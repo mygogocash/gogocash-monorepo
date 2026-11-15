@@ -385,5 +385,94 @@
         }
       ]
     }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "app_chrome.updated",
+        "entity_type": "market_app_chrome",
+        "entity_id": "TH.bottom_nav_4",
+        "summary": "TH 4th tab is now favorites",
+        "metadata": {
+          "market": "TH",
+          "slot": "bottom_nav_4",
+          "from": "quest",
+          "to": "favorites",
+          "badge": "none"
+        }
+      },
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "app_chrome.updated",
+        "entity_type": "market_app_chrome",
+        "entity_id": "TH.feature.golink",
+        "summary": "TH GoGoLink is now coming_soon",
+        "metadata": {
+          "market": "TH",
+          "slot": "feature.golink",
+          "from": "live",
+          "to": "coming_soon",
+          "badge": "none"
+        }
+      },
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "app_chrome.updated",
+        "entity_type": "market_app_chrome",
+        "entity_id": "TH.feature.quest",
+        "summary": "TH GoGoQuest is now hidden",
+        "metadata": {
+          "market": "TH",
+          "slot": "feature.quest",
+          "from": "live",
+          "to": "hidden",
+          "badge": "none"
+        }
+      },
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "app_chrome.updated",
+        "entity_type": "market_app_chrome",
+        "entity_id": "TH.feature.spend",
+        "summary": "TH GoGoSpend is now live (Beta)",
+        "metadata": {
+          "market": "TH",
+          "slot": "feature.spend",
+          "from": "hidden",
+          "to": "live",
+          "badge": "beta"
+        }
+      },
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "app_chrome.updated",
+        "entity_type": "market_app_chrome",
+        "entity_id": "TH.mobile.density",
+        "summary": "TH nav density is now 5",
+        "metadata": {
+          "market": "TH",
+          "slot": "mobile.density",
+          "from": "5",
+          "to": "5",
+          "badge": "none"
+        }
+      }
+    ]
   }
 }

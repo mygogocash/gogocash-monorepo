@@ -126,7 +126,8 @@ const STEPS: Array<[string, RecordedRequest]> = [
 
 describeLocalMongo('app-open popups, recorded responses (#6395)', () => {
   const { replay } = useRecordedApp('app-open-popup', baseMongoUri!, {
-    module: AppOpenPopupModule,
+    modules: [AppOpenPopupModule],
+    newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,
     bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],

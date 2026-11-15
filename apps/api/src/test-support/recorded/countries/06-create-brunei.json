@@ -161,5 +161,23 @@
         }
       ]
     }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "country.created",
+        "entity_type": "countries",
+        "entity_id": "BN",
+        "summary": "Created country BN (Brunei)",
+        "metadata": {
+          "iso2": "BN",
+          "fee_lane": "USD"
+        }
+      }
+    ]
   }
 }

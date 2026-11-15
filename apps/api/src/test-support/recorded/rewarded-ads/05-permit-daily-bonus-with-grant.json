@@ -23,5 +23,9 @@
       "timestamp": "2026-11-15T05:00:00.000Z",
       "path": "/ads/rewarded/permit"
     }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [],
+    "AnalyticsService.capture": []
   }
 }

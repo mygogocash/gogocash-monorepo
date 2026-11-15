@@ -37,5 +37,8 @@
       ],
       "source": "compiled"
     }
+  },
+  "effects": {
+    "admin_activity_events": []
   }
 }

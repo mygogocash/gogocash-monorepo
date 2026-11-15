@@ -16,5 +16,9 @@
       "minted": false,
       "reason": "expired"
     }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [],
+    "AnalyticsService.capture": []
   }
 }

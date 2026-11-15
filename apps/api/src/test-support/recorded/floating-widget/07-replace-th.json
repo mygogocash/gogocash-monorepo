@@ -109,5 +109,40 @@
         }
       ]
     }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "floating_widget.replaced",
+        "entity_type": "floating_widget_set",
+        "entity_id": "TH",
+        "summary": "Replaced the TH floating widget set: 3 widget(s), 2 enabled.",
+        "metadata": {
+          "market": "TH",
+          "widget_count": 3,
+          "enabled_count": 2,
+          "widget_ids": [
+            "fw-00000000-0000-4000-8000-000000000001",
+            "fw-quest",
+            "fw-off"
+          ],
+          "previous_widget_ids": [],
+          "link_kinds": [
+            "external",
+            "app",
+            "app"
+          ],
+          "motions": [
+            "pulse",
+            "bob",
+            "none"
+          ]
+        }
+      }
+    ]
   }
 }

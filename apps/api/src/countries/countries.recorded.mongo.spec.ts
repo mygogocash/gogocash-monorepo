@@ -11,11 +11,16 @@ import { CountriesModule } from './countries.module';
 import { CountriesService } from './countries.service';
 
 /**
- * The boot seed is every ISO-3166 code, and all but the launch rows take
- * their name from the host's ICU data, which differs between Node builds.
- * The recorded seed is the launch rows only (authored names); the seed's own
- * code, its bulk upsert, runs unchanged.
+ * The boot seed is every ISO-3166 code (249), and all but the launch rows
+ * take their name from the host's ICU data, which differs between Node
+ * builds. The first app keeps every row and names the non-launch ones
+ * `Country <iso2>` (their timezone and lanes come from committed maps), so a
+ * read that stops short of the whole registry fails. The second app seeds
+ * the launch rows only, to keep the write steps short. The seed's own code,
+ * its bulk upsert, runs unchanged in both.
  */
+const mockSeed = { everyRow: false };
+
 jest.mock('@gogocash/contracts', () => {
   const actual = jest.requireActual<typeof import('@gogocash/contracts')>(
     '@gogocash/contracts',
@@ -23,8 +28,16 @@ jest.mock('@gogocash/contracts', () => {
   const launch = new Set(actual.SEEDED_COUNTRY_CODES);
   return {
     ...actual,
-    buildIso3166CountrySeed: () =>
-      actual.buildIso3166CountrySeed().filter((row) => launch.has(row.iso2)),
+    buildIso3166CountrySeed: () => {
+      const rows = actual.buildIso3166CountrySeed();
+      return mockSeed.everyRow
+        ? rows.map((row) =>
+            launch.has(row.iso2)
+              ? row
+              : { ...row, name: `Country ${row.iso2}` },
+          )
+        : rows.filter((row) => launch.has(row.iso2));
+    },
   };
 });
 
@@ -88,12 +101,31 @@ const STEPS: Array<[string, RecordedRequest]> = [
   ],
 ];
 
-describeLocalMongo('countries, recorded responses (#6395)', () => {
-  const { replay } = useRecordedApp('countries', baseMongoUri!, {
-    module: CountriesModule,
+describeLocalMongo('countries, every ISO-3166 row (#6395)', () => {
+  beforeAll(() => {
+    mockSeed.everyRow = true;
+  });
+  afterAll(() => {
+    mockSeed.everyRow = false;
+  });
+  const { replay } = useRecordedApp('countries-iso-seed', baseMongoUri!, {
+    modules: [CountriesModule],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,
     bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],
+  });
+
+  it('01-public-list-every-row', () =>
+    replay('01-public-list-every-row', { method: 'GET', path: '/countries' }));
+});
+
+describeLocalMongo('countries, recorded responses (#6395)', () => {
+  const { replay } = useRecordedApp('countries', baseMongoUri!, {
+    modules: [CountriesModule],
+    guards: [AuthAdminGuard, RolesGuard],
+    user: RECORDED_HQ_ADMIN,
+    bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],
+    newRowsIn: ['admin_activity_events'],
   });
 
   it.each(STEPS)('%s', (name, req) => replay(name, req));

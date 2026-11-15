@@ -78,7 +78,8 @@ const STEPS: Array<[string, RecordedRequest]> = [
 
 describeLocalMongo('home layout, recorded responses (#6395)', () => {
   const { replay } = useRecordedApp('home-layout', baseMongoUri!, {
-    module: HomeLayoutModule,
+    modules: [HomeLayoutModule],
+    newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,
     bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],

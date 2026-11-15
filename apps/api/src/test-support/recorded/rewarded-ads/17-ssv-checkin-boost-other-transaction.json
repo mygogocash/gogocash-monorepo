@@ -1,6 +1,6 @@
 {
   "request": {
-    "method": "GET",
+    "method": "POST",
     "path": "/ads/rewarded/ssv?ad_unit=ca-app-pub-1%2F2&custom_data=00000000-0000-4000-8000-000000000002&transaction_id=tx-boost-2&user_id=6550aa000000000000000001&signature=unsigned&key_id=1"
   },
   "response": {
@@ -16,5 +16,9 @@
       "minted": false,
       "reason": "permit_consumed"
     }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [],
+    "AnalyticsService.capture": []
   }
 }

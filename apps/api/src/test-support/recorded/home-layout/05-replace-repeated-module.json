@@ -42,5 +42,8 @@
       "timestamp": "2026-11-15T05:00:00.000Z",
       "path": "/admin/home-layout"
     }
+  },
+  "effects": {
+    "admin_activity_events": []
   }
 }

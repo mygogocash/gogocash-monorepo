@@ -17,5 +17,8 @@
     "body": {
       "popups": []
     }
+  },
+  "effects": {
+    "admin_activity_events": []
   }
 }
