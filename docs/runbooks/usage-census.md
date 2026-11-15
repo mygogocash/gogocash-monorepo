@@ -41,3 +41,7 @@ the 03:30 ICT re-read. Paste the output on #6529.
 It reads with `readPreference=secondaryPreferred`, one collection at a time,
 every query with `maxTimeMS`. It has no write call: a test scans its source for
 the driver's write methods and runs it as a user with only the `read` role.
+
+## When this tool ends
+
+It is a one-off for the Stage 1 re-plan (#6529). It is retired in the pull request that closes #6529 and is not ported to Postgres. The script inventory lists it as kept because this page names it; that listing ends with the tool.
