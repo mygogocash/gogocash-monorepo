@@ -355,6 +355,54 @@ function isDuplicateKeyError(error: unknown): boolean {
   );
 }
 
+/**
+ * #6358 Part 2 (A1): the guard on the legacy update path has its own switch
+ * (founder decision, 15 Nov 2026). Fail-closed: only the literal `1` turns it
+ * on; unset, `0`, `true` and ` 1 ` keep it off, and then every legacy read,
+ * filter and write is exactly as before. Read on every ingest, never at
+ * module load. Written as `env.CONVERSION_UPDATE_GUARD_ENABLED`, so
+ * audit/kill-switch-inventory.spec.ts sees the read.
+ */
+function isConversionUpdateGuardEnabled(
+  env: NodeJS.Dict<string> = process.env,
+): boolean {
+  return env.CONVERSION_UPDATE_GUARD_ENABLED === '1';
+}
+
+/**
+ * #6358 Part 2 (A1): how often one notice may try the guarded legacy write
+ * while other writers keep moving the row: the first try and at most two
+ * re-runs, each from a fresh read. After that it writes nothing and answers
+ * `stale`.
+ */
+const LEGACY_UPDATE_ATTEMPTS = 3;
+
+/**
+ * What one guarded legacy try returns when its write found the row moved on
+ * since its read (or a row that appeared after it read none). Nothing was
+ * written. Never leaves `ingestLegacy`.
+ */
+const LEGACY_UPDATE_RACED = Symbol('legacy_update_raced');
+
+/**
+ * #6358 Part 2 (A1): what the guarded legacy write must still find on the
+ * row, as the read saw it. `updatedAt` moves on every write through the
+ * model; status and payout are compared as well, because some bookkeeping
+ * writers pass `timestamps: false`. A value the read did not see matches a
+ * missing or null field. The values come from the hydrated read, so a row
+ * whose payout is stored as text (outside the model) never matches: it
+ * answers `stale` and writes nothing.
+ */
+function legacyReadState(
+  existing: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    updatedAt: existing.updatedAt ?? null,
+    conversion_status: existing.conversion_status ?? null,
+    payout: existing.payout ?? null,
+  };
+}
+
 function immutableAttributionConflict(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
@@ -427,6 +475,396 @@ export class QuestConversionLifecycleService {
     return conversionLifecyclePayloadHash(conversion);
   }
 
+  /**
+   * The pre-task-v2 path. #6358 Part 2 (A1): with the update guard on, a
+   * write that finds the row moved on since its read writes nothing, and the
+   * notice is judged again from a fresh read (backwards moves included), at
+   * most `LEGACY_UPDATE_ATTEMPTS` tries in all. Off, one try, as before.
+   */
+  private async ingestLegacy(
+    conversion: Record<string, unknown>,
+    address: Address,
+    options: ConversionLifecycleOptions,
+  ): Promise<ConversionLifecycleOutcome> {
+    const guardUpdate = this.legacyUpdateGuardOn();
+    for (let attempt = 1; ; attempt += 1) {
+      const outcome = await this.ingestLegacyOnce(
+        conversion,
+        address,
+        options,
+        guardUpdate,
+      );
+      if (outcome !== LEGACY_UPDATE_RACED) return outcome;
+      if (attempt >= LEGACY_UPDATE_ATTEMPTS) {
+        return this.reportLegacyUpdateRaced(address, options, attempt);
+      }
+    }
+  }
+
+  /**
+   * #6358 Part 2 (A1): whether the legacy write must still find the row it
+   * read. Today only its own switch turns it on. The seam for A3 (#6358
+   * Part 2 step 4): a write made under the scheduler lock's write fence turns
+   * it on as well, whatever the switch says, and that check belongs here and
+   * nowhere else.
+   */
+  private legacyUpdateGuardOn(): boolean {
+    return isConversionUpdateGuardEnabled();
+  }
+
+  /**
+   * #6358 Part 2 (A1): every try found the row moved on since its read.
+   * Nothing was written; the notice waits for the next one (the pull reads
+   * the order again). The log carries ids only: no member, amount or order
+   * number.
+   */
+  private reportLegacyUpdateRaced(
+    address: Address,
+    options: ConversionLifecycleOptions,
+    attempts: number,
+  ): ConversionLifecycleOutcome {
+    this.logger.warn(
+      [
+        'conversion_update_raced',
+        `source=${address.source}`,
+        `provider_conversion_id=${address.provider_conversion_id}`,
+        `attempts=${attempts}`,
+        `adapter=${options.adapter ?? 'unspecified'}`,
+      ].join(' '),
+    );
+    return { outcome: 'stale' };
+  }
+
+  /**
+   * #6358 Part 2 (A1): the guarded first write of the legacy path inserts
+   * only. On a row that is already there (one that appeared after the read)
+   * it changes nothing, not even `updatedAt`, and answers false. An answer
+   * that does not say which happened is uncertain storage state, not
+   * permission to go on with a money write.
+   */
+  private async insertLegacyConversionIfAbsent(
+    filter: Record<string, unknown>,
+    fields: Record<string, unknown>,
+  ): Promise<boolean> {
+    const now = new Date();
+    const result = await this.conversionModel.findOneAndUpdate(
+      filter,
+      { $setOnInsert: { ...fields, createdAt: now, updatedAt: now } },
+      { upsert: true, includeResultMetadata: true, timestamps: false },
+    );
+    const updatedExisting = result?.lastErrorObject?.updatedExisting;
+    if (typeof updatedExisting !== 'boolean') {
+      throw new Error('Conversion first write could not be verified.');
+    }
+    return !updatedExisting;
+  }
+
+  /** One try of the pre-task-v2 path, from its own read of the row. */
+  private async ingestLegacyOnce(
+    conversion: Record<string, unknown>,
+    address: Address,
+    options: ConversionLifecycleOptions,
+    guardUpdate: boolean,
+  ): Promise<ConversionLifecycleOutcome | typeof LEGACY_UPDATE_RACED> {
+    // Keep the pre-task-v2 Involve identity contract while the rollout flag
+    // is off and its migration fence has not been created. Existing rows
+    // have only conversion_id, so matching on the new provider tuple here
+    // would insert a second balance-bearing conversion.
+    const legacyCompatibleFilter =
+      address.source === 'involve' &&
+      conversion.conversion_id !== undefined &&
+      conversion.conversion_id !== null
+        ? { conversion_id: conversion.conversion_id }
+        : address;
+    const existing = (await this.conversionModel.findOne(
+      legacyCompatibleFilter,
+    )) as unknown as Record<string, unknown> | null;
+    // #5185: a conditional caller checked a row that must still be there;
+    // it never inserts one.
+    const storedGuard = options.onlyIfStoredMatches;
+    if (storedGuard && !existing) {
+      return { outcome: 'precondition_failed' };
+    }
+    if (
+      existing &&
+      (immutableAttributionConflict(existing, conversion) ||
+        immutableFinancialIdentityConflict(existing, conversion))
+    ) {
+      return this.quarantineImmutableTimestamp(
+        address,
+        0,
+        conversion,
+        'immutable_attribution_conflict',
+      );
+    }
+    // #3107 — production still writes through this path, which used to save
+    // whichever notice arrived last: a late or repeated "pending" after
+    // "approved" moved the order back and pulled the money out of Available.
+    // The same last-write-wins let a stale "approved" re-approve a rejected
+    // order, so that move is refused here too unless it is authoritative.
+    if (
+      existing &&
+      (this.refusesBackwardsMove(existing, conversion, options) ||
+        this.refusesUnconfirmedReapproval(existing, conversion, options))
+    ) {
+      return this.recordIgnoredRegression(
+        address,
+        0,
+        existing,
+        conversion,
+        options,
+      );
+    }
+    if (
+      this.shouldFenceMerchantOrder(conversion, options) &&
+      !(await this.claimMerchantOrder(conversion, address))
+    ) {
+      // No transaction on this path: the quarantine row is already written.
+      const parked = await this.quarantineMerchantOrderConflict(
+        address,
+        0,
+        conversion,
+      );
+      this.reportMerchantOrderConflict(conversion, address);
+      return parked;
+    }
+    const canonicalConversion = preserveImmutableAttribution(
+      existing,
+      enrichConversionWithUserId({
+        ...conversion,
+        ...address,
+        conversion_status: status(conversion.conversion_status),
+      } as never),
+    );
+    const immutableBundle = immutableAttributionBundle(canonicalConversion);
+    const immutableFinancialBundle =
+      immutableFinancialIdentityBundle(canonicalConversion);
+    const immutableInsertBundle = {
+      ...immutableFinancialBundle,
+      ...immutableBundle,
+    };
+    const mutableProjection = { ...canonicalConversion };
+    for (const field of [
+      ...IMMUTABLE_ATTRIBUTION_FIELDS,
+      ...IMMUTABLE_FINANCIAL_IDENTITY_FIELDS,
+    ]) {
+      delete mutableProjection[field];
+    }
+    if (existing) {
+      const attributionBackfillFields = IMMUTABLE_ATTRIBUTION_FIELDS.filter(
+        (field) =>
+          existing[field] === undefined && immutableBundle[field] !== undefined,
+      );
+      const financialIdentityBackfillFields =
+        IMMUTABLE_FINANCIAL_IDENTITY_FIELDS.filter(
+          (field) =>
+            existing[field] === undefined &&
+            canonicalConversion[field] !== undefined,
+        );
+      const backfillFields = [
+        ...attributionBackfillFields,
+        ...financialIdentityBackfillFields,
+      ];
+      // #5185: the caller's guard is a clause of this one write, so two
+      // conditional writers cannot both match the row they checked.
+      // #6358 Part 2 (A1): with the update guard on, so is the row as it
+      // was read, so a writer that landed since is never overwritten.
+      const readState = guardUpdate ? legacyReadState(existing) : undefined;
+      const writeConditions = [
+        ...backfillFields.map((field) => ({
+          [field]: { $exists: false },
+        })),
+        ...(storedGuard ? [storedGuard] : []),
+        ...(readState ? [readState] : []),
+      ];
+      const updated = await this.conversionModel.findOneAndUpdate(
+        {
+          ...legacyCompatibleFilter,
+          ...(writeConditions.length > 0 ? { $and: writeConditions } : {}),
+        },
+        {
+          $set: {
+            ...mutableProjection,
+            ...Object.fromEntries(
+              attributionBackfillFields.map((field) => [
+                field,
+                immutableBundle[field],
+              ]),
+            ),
+            ...Object.fromEntries(
+              financialIdentityBackfillFields.map((field) => [
+                field,
+                immutableFinancialBundle[field],
+              ]),
+            ),
+          },
+        },
+        { upsert: false, returnDocument: 'after' },
+      );
+      // #5185: the row moved on since the caller checked it (another
+      // writer won). Nothing was written; the backfill fence answers
+      // only when the guard still matches. With the update guard on, a
+      // miss can also be the row moving on, so the caller's guard is read
+      // again even when nothing was backfilled.
+      if (
+        !updated &&
+        storedGuard &&
+        ((backfillFields.length === 0 && !readState) ||
+          !(await this.conversionModel.findOne(
+            { ...legacyCompatibleFilter, $and: [storedGuard] },
+            { _id: 1 },
+          )))
+      ) {
+        return { outcome: 'precondition_failed' };
+      }
+      // #6358 Part 2 (A1): the row is no longer the one read above.
+      // Nothing was written; judge the notice again on the row as it is
+      // now. A row still as read means the backfill fence missed, which
+      // keeps its answer below.
+      if (
+        !updated &&
+        readState &&
+        !(await this.conversionModel.findOne(
+          { ...legacyCompatibleFilter, $and: [readState] },
+          { _id: 1 },
+        ))
+      ) {
+        return LEGACY_UPDATE_RACED;
+      }
+      if (!updated && backfillFields.length > 0) {
+        return this.quarantineImmutableTimestamp(
+          address,
+          0,
+          conversion,
+          'immutable_attribution_conflict',
+        );
+      }
+    } else {
+      const firstWriteFilter = {
+        ...legacyCompatibleFilter,
+        $and: Object.entries(immutableInsertBundle).map(([field, value]) => ({
+          [field]: value,
+        })),
+      };
+      try {
+        if (guardUpdate) {
+          // #6358 Part 2 (A1): insert only. A row that appeared after the
+          // read above is never written over; the notice is judged again
+          // on that row.
+          if (
+            !(await this.insertLegacyConversionIfAbsent(
+              legacyCompatibleFilter,
+              { ...mutableProjection, ...immutableInsertBundle },
+            ))
+          ) {
+            return LEGACY_UPDATE_RACED;
+          }
+        } else {
+          await this.conversionModel.findOneAndUpdate(
+            firstWriteFilter,
+            {
+              $set: mutableProjection,
+              ...(Object.keys(immutableInsertBundle).length > 0
+                ? { $setOnInsert: immutableInsertBundle }
+                : {}),
+            },
+            { upsert: true, returnDocument: 'after' },
+          );
+        }
+      } catch (error) {
+        if (!isDuplicateKeyError(error)) throw error;
+        const winner = (await this.conversionModel.findOne(
+          legacyCompatibleFilter,
+        )) as unknown as Record<string, unknown> | null;
+        if (
+          !winner ||
+          immutableAttributionConflict(winner, canonicalConversion) ||
+          immutableFinancialIdentityConflict(winner, canonicalConversion)
+        ) {
+          return this.quarantineImmutableTimestamp(
+            address,
+            0,
+            conversion,
+            'immutable_attribution_conflict',
+          );
+        }
+        // #6358 Part 2 (A1): with the update guard on, the loser never
+        // writes over the winner: it runs again from the winner's row, so
+        // a backwards move is refused there.
+        if (guardUpdate) return LEGACY_UPDATE_RACED;
+        const retried = await this.conversionModel.findOneAndUpdate(
+          firstWriteFilter,
+          { $set: mutableProjection },
+          { upsert: false, returnDocument: 'after' },
+        );
+        if (!retried) {
+          return this.quarantineImmutableTimestamp(
+            address,
+            0,
+            conversion,
+            'immutable_attribution_conflict',
+          );
+        }
+      }
+    }
+    // #2066 — production is still this pre-v2 path. An identical provider
+    // retry finds `existing` and $sets the same status; that must not look
+    // like a first write to ingest (quest-score enqueue keys off
+    // `legacy_applied`). A real status change (pending → approved) is still
+    // `legacy_applied` so the one transition can credit once.
+    const fromStatus = existing
+      ? status(existing.conversion_status)
+      : undefined;
+    const toStatus = status(canonicalConversion.conversion_status);
+    const legacyOutcome: ConversionLifecycleOutcome =
+      existing && fromStatus === toStatus
+        ? { outcome: 'duplicate' }
+        : { outcome: 'legacy_applied' };
+    if (legacyOutcome.outcome === 'legacy_applied') {
+      // #3923: emitted before the audit callback below. The row has already
+      // moved, so a throwing callback must not also lose the analytics event.
+      try {
+        this.emitConversionLifecycleEvent(
+          conversion,
+          {
+            fromStatus,
+            toStatus,
+            insertKey: `legacy:${canonicalConversionIdentity(conversion)}:${toStatus}`,
+            // Same rule as the v2 path: the stored purchase time wins, then the
+            // incoming one. Pull rows send datetime_conversion as a string.
+            occurredAt:
+              immutableConversionDate(existing?.datetime_conversion) ??
+              immutableConversionDate(conversion.datetime_conversion),
+          },
+          options,
+        );
+      } catch (error) {
+        // Analytics must never break the money write or skip the audit
+        // callback below.
+        this.logger.error(
+          `Analytics emit failed on the legacy lifecycle path: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
+        );
+      }
+    }
+    if (
+      options.afterApplyInTransaction &&
+      legacyOutcome.outcome === 'legacy_applied'
+    ) {
+      // Only reachable with allowNonTransactionalAudit, and deliberately
+      // AFTER the row moved: on a database with no transaction there is no
+      // rollback, so the choice is which record can be missing. A status
+      // change with no audit mirror is recoverable (the row carries
+      // released_at/released_by); an audit row claiming a release that never
+      // applied is a false record. A throwing callback therefore propagates —
+      // the operator must hear that the mirror is missing rather than read a
+      // clean success.
+      await options.afterApplyInTransaction(undefined, legacyOutcome);
+    }
+    return legacyOutcome;
+  }
+
   async ingest(
     conversion: Record<string, unknown>,
     options: ConversionLifecycleOptions = {},
@@ -441,266 +879,7 @@ export class QuestConversionLifecycleService {
           'Transactional conversion auditing is not ready in this environment.',
         );
       }
-      // Keep the pre-task-v2 Involve identity contract while the rollout flag
-      // is off and its migration fence has not been created. Existing rows
-      // have only conversion_id, so matching on the new provider tuple here
-      // would insert a second balance-bearing conversion.
-      const legacyCompatibleFilter =
-        address.source === 'involve' &&
-        conversion.conversion_id !== undefined &&
-        conversion.conversion_id !== null
-          ? { conversion_id: conversion.conversion_id }
-          : address;
-      const existing = (await this.conversionModel.findOne(
-        legacyCompatibleFilter,
-      )) as unknown as Record<string, unknown> | null;
-      // #5185: a conditional caller checked a row that must still be there;
-      // it never inserts one.
-      const storedGuard = options.onlyIfStoredMatches;
-      if (storedGuard && !existing) {
-        return { outcome: 'precondition_failed' };
-      }
-      if (
-        existing &&
-        (immutableAttributionConflict(existing, conversion) ||
-          immutableFinancialIdentityConflict(existing, conversion))
-      ) {
-        return this.quarantineImmutableTimestamp(
-          address,
-          0,
-          conversion,
-          'immutable_attribution_conflict',
-        );
-      }
-      // #3107 — production still writes through this path, which used to save
-      // whichever notice arrived last: a late or repeated "pending" after
-      // "approved" moved the order back and pulled the money out of Available.
-      // The same last-write-wins let a stale "approved" re-approve a rejected
-      // order, so that move is refused here too unless it is authoritative.
-      if (
-        existing &&
-        (this.refusesBackwardsMove(existing, conversion, options) ||
-          this.refusesUnconfirmedReapproval(existing, conversion, options))
-      ) {
-        return this.recordIgnoredRegression(
-          address,
-          0,
-          existing,
-          conversion,
-          options,
-        );
-      }
-      if (
-        this.shouldFenceMerchantOrder(conversion, options) &&
-        !(await this.claimMerchantOrder(conversion, address))
-      ) {
-        // No transaction on this path: the quarantine row is already written.
-        const parked = await this.quarantineMerchantOrderConflict(
-          address,
-          0,
-          conversion,
-        );
-        this.reportMerchantOrderConflict(conversion, address);
-        return parked;
-      }
-      const canonicalConversion = preserveImmutableAttribution(
-        existing,
-        enrichConversionWithUserId({
-          ...conversion,
-          ...address,
-          conversion_status: status(conversion.conversion_status),
-        } as never),
-      );
-      const immutableBundle = immutableAttributionBundle(canonicalConversion);
-      const immutableFinancialBundle =
-        immutableFinancialIdentityBundle(canonicalConversion);
-      const immutableInsertBundle = {
-        ...immutableFinancialBundle,
-        ...immutableBundle,
-      };
-      const mutableProjection = { ...canonicalConversion };
-      for (const field of [
-        ...IMMUTABLE_ATTRIBUTION_FIELDS,
-        ...IMMUTABLE_FINANCIAL_IDENTITY_FIELDS,
-      ]) {
-        delete mutableProjection[field];
-      }
-      if (existing) {
-        const attributionBackfillFields = IMMUTABLE_ATTRIBUTION_FIELDS.filter(
-          (field) =>
-            existing[field] === undefined &&
-            immutableBundle[field] !== undefined,
-        );
-        const financialIdentityBackfillFields =
-          IMMUTABLE_FINANCIAL_IDENTITY_FIELDS.filter(
-            (field) =>
-              existing[field] === undefined &&
-              canonicalConversion[field] !== undefined,
-          );
-        const backfillFields = [
-          ...attributionBackfillFields,
-          ...financialIdentityBackfillFields,
-        ];
-        // #5185: the caller's guard is a clause of this one write, so two
-        // conditional writers cannot both match the row they checked.
-        const writeConditions = [
-          ...backfillFields.map((field) => ({
-            [field]: { $exists: false },
-          })),
-          ...(storedGuard ? [storedGuard] : []),
-        ];
-        const updated = await this.conversionModel.findOneAndUpdate(
-          {
-            ...legacyCompatibleFilter,
-            ...(writeConditions.length > 0 ? { $and: writeConditions } : {}),
-          },
-          {
-            $set: {
-              ...mutableProjection,
-              ...Object.fromEntries(
-                attributionBackfillFields.map((field) => [
-                  field,
-                  immutableBundle[field],
-                ]),
-              ),
-              ...Object.fromEntries(
-                financialIdentityBackfillFields.map((field) => [
-                  field,
-                  immutableFinancialBundle[field],
-                ]),
-              ),
-            },
-          },
-          { upsert: false, returnDocument: 'after' },
-        );
-        // #5185: the row moved on since the caller checked it (another
-        // writer won). Nothing was written; the backfill fence answers
-        // only when the guard still matches.
-        if (
-          !updated &&
-          storedGuard &&
-          (backfillFields.length === 0 ||
-            !(await this.conversionModel.findOne(
-              { ...legacyCompatibleFilter, $and: [storedGuard] },
-              { _id: 1 },
-            )))
-        ) {
-          return { outcome: 'precondition_failed' };
-        }
-        if (!updated && backfillFields.length > 0) {
-          return this.quarantineImmutableTimestamp(
-            address,
-            0,
-            conversion,
-            'immutable_attribution_conflict',
-          );
-        }
-      } else {
-        const firstWriteFilter = {
-          ...legacyCompatibleFilter,
-          $and: Object.entries(immutableInsertBundle).map(([field, value]) => ({
-            [field]: value,
-          })),
-        };
-        try {
-          await this.conversionModel.findOneAndUpdate(
-            firstWriteFilter,
-            {
-              $set: mutableProjection,
-              ...(Object.keys(immutableInsertBundle).length > 0
-                ? { $setOnInsert: immutableInsertBundle }
-                : {}),
-            },
-            { upsert: true, returnDocument: 'after' },
-          );
-        } catch (error) {
-          if (!isDuplicateKeyError(error)) throw error;
-          const winner = (await this.conversionModel.findOne(
-            legacyCompatibleFilter,
-          )) as unknown as Record<string, unknown> | null;
-          if (
-            !winner ||
-            immutableAttributionConflict(winner, canonicalConversion) ||
-            immutableFinancialIdentityConflict(winner, canonicalConversion)
-          ) {
-            return this.quarantineImmutableTimestamp(
-              address,
-              0,
-              conversion,
-              'immutable_attribution_conflict',
-            );
-          }
-          const retried = await this.conversionModel.findOneAndUpdate(
-            firstWriteFilter,
-            { $set: mutableProjection },
-            { upsert: false, returnDocument: 'after' },
-          );
-          if (!retried) {
-            return this.quarantineImmutableTimestamp(
-              address,
-              0,
-              conversion,
-              'immutable_attribution_conflict',
-            );
-          }
-        }
-      }
-      // #2066 — production is still this pre-v2 path. An identical provider
-      // retry finds `existing` and $sets the same status; that must not look
-      // like a first write to ingest (quest-score enqueue keys off
-      // `legacy_applied`). A real status change (pending → approved) is still
-      // `legacy_applied` so the one transition can credit once.
-      const fromStatus = existing
-        ? status(existing.conversion_status)
-        : undefined;
-      const toStatus = status(canonicalConversion.conversion_status);
-      const legacyOutcome: ConversionLifecycleOutcome =
-        existing && fromStatus === toStatus
-          ? { outcome: 'duplicate' }
-          : { outcome: 'legacy_applied' };
-      if (legacyOutcome.outcome === 'legacy_applied') {
-        // #3923: emitted before the audit callback below. The row has already
-        // moved, so a throwing callback must not also lose the analytics event.
-        try {
-          this.emitConversionLifecycleEvent(
-            conversion,
-            {
-              fromStatus,
-              toStatus,
-              insertKey: `legacy:${canonicalConversionIdentity(conversion)}:${toStatus}`,
-              // Same rule as the v2 path: the stored purchase time wins, then the
-              // incoming one. Pull rows send datetime_conversion as a string.
-              occurredAt:
-                immutableConversionDate(existing?.datetime_conversion) ??
-                immutableConversionDate(conversion.datetime_conversion),
-            },
-            options,
-          );
-        } catch (error) {
-          // Analytics must never break the money write or skip the audit
-          // callback below.
-          this.logger.error(
-            `Analytics emit failed on the legacy lifecycle path: ${
-              error instanceof Error ? error.name : 'unknown error'
-            }`,
-          );
-        }
-      }
-      if (
-        options.afterApplyInTransaction &&
-        legacyOutcome.outcome === 'legacy_applied'
-      ) {
-        // Only reachable with allowNonTransactionalAudit, and deliberately
-        // AFTER the row moved: on a database with no transaction there is no
-        // rollback, so the choice is which record can be missing. A status
-        // change with no audit mirror is recoverable (the row carries
-        // released_at/released_by); an audit row claiming a release that never
-        // applied is a false record. A throwing callback therefore propagates —
-        // the operator must hear that the mirror is missing rather than read a
-        // clean success.
-        await options.afterApplyInTransaction(undefined, legacyOutcome);
-      }
-      return legacyOutcome;
+      return this.ingestLegacy(conversion, address, options);
     }
 
     await this.transactions.assertReady();
