@@ -591,7 +591,7 @@
     {
       "name": "6 decimals: a real fraction that today's guard carries",
       "scale": 6,
-      "what": "Today's 6-decimal guard counts 0.9995 of a millionth or more as the next millionth. These values are not binary dust: they are written with their own digits. Whether the rule carries them is the founder's 6-decimal decision; the vectors hold the cut.",
+      "what": "Today's 6-decimal guard counts 0.9995 of a millionth or more as the next millionth. These values are not binary dust: they are written with their own digits. The founder chose to keep today's guards inside their ceilings (15 Nov 2026), so today's answer on the first one is the rule's answer; the vector holds the cut and lists the helper's answer beside it, so the difference stays visible.",
       "vectors": [
         {
           "input": "0.0000019996",
@@ -601,7 +601,7 @@
             {
               "helper": "cutMoneyToMicro",
               "got": "2",
-              "reason": "Today's guard settles at a thousandth of a millionth, so 0.9996 of a millionth is carried. Open until the founder decides the 6-decimal guard."
+              "reason": "Today's guard settles at a thousandth of a millionth, so 0.9996 of a millionth is carried. Kept by the founder's decision of 15 Nov 2026 (today's guards inside their ceilings)."
             },
             {
               "helper": "toMinorUnits",

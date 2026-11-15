@@ -1,7 +1,10 @@
 # The money rule for the database move
 
 **Status:** a draft for the founder's signature (D11 in the Plan on #2137).
-No claim that the two databases agree is made before he signs it.
+No claim that the two databases agree is made before he signs it. One point
+is already decided: the guard (option A below; his words "#6350: A" on 15
+Nov 2026, recorded on #6350). The four rules as a whole still wait for his
+signature.
 
 The vectors that put this rule in numbers are in
 `packages/contracts/src/money-vectors.json`, and
@@ -20,7 +23,7 @@ The vectors that put this rule in numbers are in
    needs zero differences. A stored value that is not exact at its scale is
    listed, never adjusted.
 
-## One point he must decide when he signs
+## The guard: decided on 15 Nov 2026 (option A)
 
 Today's code is not a pure cut. It has a guard for binary dust, so that
 `9.1 x 0.7` does not lose a satang. Rule 1 still holds: the stored value is
@@ -75,9 +78,9 @@ Two more facts:
   counted as two millionths. Such a value has ten decimals written out, so it
   is not dust. The most it adds is one millionth of a dollar.
 
-### The options
+### The options he chose from
 
-- **A, recommended: today's guards, each inside its ceiling.** The rule is
+- **A, chosen: today's guards, each inside its ceiling.** The rule is
   defined for a single amount below 10,000,000 at 2 decimals and below
   4,000,000 at 6 decimals. Inside the ceiling, balances on Postgres equal
   today's to the last unit, and the measurement found no loss. At or above
