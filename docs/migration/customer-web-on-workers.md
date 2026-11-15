@@ -48,7 +48,7 @@ Workers. Each has a pass condition and a way to test it.
 | `/i/` (`:373`)             | The share API, `/share/i/`                       | The same                                                                                                                                                                           | An invite link opens.                                                                                |
 | `/share/og/` (`:383`)      | The share API, `/share/og/`                      | The same                                                                                                                                                                           | The preview image loads.                                                                             |
 
-Three points cover all seven:
+These points apply across the seven routes:
 
 - **What nginx does with the client address today.** It adds the visitor's
   address to `X-Forwarded-For` on every proxy. On the four share routes it
@@ -75,6 +75,18 @@ Three points cover all seven:
   redirect, and it passes the client's other headers on. A Worker's `fetch`
   must choose its redirect handling (follow or return) and which client headers
   it forwards. Part 2 states both for each route.
+- **Burst and path handling.** Both PostHog routes use `burst=40 nodelay`
+  (`:311`, `:323`): a burst is served at once, not queued, and only the excess
+  is refused. `proxy_pass` with a trailing URI strips the matched prefix:
+  `/ingest/` and `/ingest/static/` lose their prefix, and the four share routes
+  swap theirs for `/share/q/`, `/share/s/`, `/share/i/` and `/share/og/`.
+  `/__/auth/` has no URI on its `proxy_pass`, so its path is kept (`:274`).
+  A Worker must rewrite each path the same way.
+- **Headers the proxies add.** The four share routes and the two PostHog routes
+  add no response headers. For the share routes this is on purpose: the API
+  sends its own page policy, and a copy from nginx would sit on top of it
+  (`:351-352`). A Worker must not apply the app's page headers to these
+  routes. Only `/__/auth/` adds headers (the first row of the table).
 - **Logs.** The Worker proxies personal data in transit, so where its logs are
   stored is set and verified before the switch.
 
@@ -110,29 +122,46 @@ base image would otherwise serve them as `application/octet-stream` (`:195`,
 `:234-235`). A Worker serving static assets must set each of these types
 itself or confirm that Cloudflare's own types match.
 
+Four rows do not clear the types table: `/site.webmanifest`, `/sw.js`,
+`/favicon.ico` and the generic `/.well-known/` block. In them a known
+extension overrides `default_type`. For example `/.well-known/x.txt` gets
+`text/plain`, not `application/json`. nginx's table also decides the type of
+`/ads.txt` and `/app-ads.txt`. The Worker's types for these rows are checked
+against a real file, not only against the table above.
+
+The `Cache-Control` of every exact-file block has no `always` flag, so it is
+not sent on error statuses. The `nosniff` header has `always`. A Worker's
+404 for a missing file therefore carries `nosniff` and no `Cache-Control`
+(the `always` behaviour of `add_header` is nginx's documented one, not tested
+here).
+
 Pass condition: each present file answers 200 with the type above, `nosniff`
-and its cache header; each missing one answers a 404 that is not HTML. The
+and its cache header; each missing one answers a 404 that is not the app's page. The
 Apple and Android app-link files are served with no redirect.
 
 ### 1.3 Content negotiation
 
-| Behaviour                                                | Where                            | Pass condition on Workers                                                                                                                                                                                                                                                                                                                          |
-| -------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A markdown twin when the client asks for `text/markdown` | `:18-32`, `:460-469`, `:525-531` | The same page answers the `_md/` file for `Accept: text/markdown`, with `Vary: Accept`. Only `/` and one segment matching `[a-z0-9-]+` have a twin (`:23-27`); any other path, or a page without a twin, keeps the HTML. `/_md/` is `internal` (`:461`): the Worker must not serve `/_md/index.md` or any `/_md/` path as a public URL of its own. |
-| A Brotli twin of each JavaScript bundle                  | `:34-44`, `:421-437`             | `Accept-Encoding: br` gets the `.br` file with `Content-Encoding: br` and `Vary: Accept-Encoding`; other clients get the plain file.                                                                                                                                                                                                               |
-| gzip for text types                                      | `:244-246`                       | `gzip on`, for the types listed at `:245` (`text/plain`, `text/css`, `text/markdown`, `application/javascript`, `application/json`, `application/manifest+json`, `application/xml`, `application/rss+xml`, `image/svg+xml`), and only for bodies of 1024 bytes or more (`:246`). Fonts are their own row in section 1.5.                           |
+| Behaviour                                                | Where                            | Pass condition on Workers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A markdown twin when the client asks for `text/markdown` | `:18-32`, `:460-469`, `:525-531` | The same page answers the `_md/` file for `Accept: text/markdown`, with `Vary: Accept`. The match on `Accept` is `~*text/markdown` (`:20`): a case-insensitive substring match that ignores q-values, so `text/markdown;q=0` still matches. `/faqs/` with a trailing slash also maps (`/?$`, `:26`). The twin response carries only `Cache-Control: no-cache`, `Vary: Accept` and `nosniff` (`:466-468`): no `Strict-Transport-Security`, no content security policy, no `Link` and no `Referrer-Policy`. Only `/` and one segment matching `[a-z0-9-]+` have a twin (`:23-27`); any other path, or a page without a twin, keeps the HTML. `/_md/` is `internal` (`:461`): the Worker must not serve `/_md/index.md` or any `/_md/` path as a public URL of its own. |
+| A Brotli twin of each JavaScript bundle                  | `:34-44`, `:421-437`             | `Accept-Encoding: br` gets the `.br` file with `Content-Encoding: br` and `Vary: Accept-Encoding`; other clients get the plain file.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| gzip for text types                                      | `:244-246`                       | `gzip on`, for the types listed at `:245` (`text/plain`, `text/css`, `text/markdown`, `application/javascript`, `application/json`, `application/manifest+json`, `application/xml`, `application/rss+xml`, `image/svg+xml`), and only for bodies of 1024 bytes or more (`:246`). Fonts are their own row in section 1.5.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ### 1.4 Redirects
 
 - `/privacy-policy` to `/privacy-notice`, `/term-of-use` and `/terms` to
   `/terms-of-service`, each a 301 (`:397-408`).
-- The old host `beta.gogocash.co` answers 308 to `app.gogocash.co`, with the
-  path kept (`:543-547`).
+- The old host `beta.gogocash.co` answers 308 with the absolute `Location`
+  `https://app.gogocash.co` followed by `$request_uri`, so the path and query
+  are kept (`:547`). It is a separate `server` block (`:542-548`).
 
-The `server` block sets `absolute_redirect off` and `port_in_redirect off`
-(`:52-53`), so every `Location` nginx sends is relative, with no host and no
-port. A Worker builds each redirect itself and must not produce an absolute
-`Location` or one with a port.
+The main `server` block sets `absolute_redirect off` and `port_in_redirect off`
+(`:52-53`). So the three 301s above and the redirects of the routing fallback
+(section 1.6) have a relative `Location`, with no host and no port. A Worker
+builds each of these itself and must not produce an absolute `Location` or one
+with a port. The beta redirect is the one absolute case: the `Location` names
+`https://app.gogocash.co`. The two `absolute_redirect` settings do not apply to
+the beta block.
 
 Pass condition: the same status and `Location` for each.
 
@@ -158,19 +187,32 @@ max-age=31536000; includeSubDomains`. Each is repeated per location because
   `Cache-Control: public, immutable` with a one-year expiry, plus
   `X-Content-Type-Options` and `Strict-Transport-Security`. A missing font
   answers 404 (`try_files $uri =404`).
-- Source maps: any path ending in `.map` answers 404 (`:415-416`).
+- Source maps: `location ~* \.map$` (`:415-416`) answers 404. It is a regex
+  location, and nginx tries a `^~` prefix before any regex. So the 404 applies
+  to `/_expo/`, `/assets/` and every path served from the export by
+  `location /`. It does not apply under the `^~` prefixes `/__/auth/` (`:275`),
+  `/ingest/static/` (`:310`), `/ingest/` (`:322`), `/q/`, `/s/`, `/i/`,
+  `/share/og/` (`:353-383`) and `/.well-known/` (`:236`). A `.map` path under a
+  proxy prefix is proxied (`/ingest/static/x.js.map` goes to PostHog), and an
+  existing file `/.well-known/x.map` is served. `/_md/` is internal (`:460`).
+- Pages answer with `Cache-Control: no-cache` that has no `always` flag
+  (`:473`), so it is not sent on error statuses. The security headers of
+  `location /` have `always`.
 
 Pass condition: the content security policy tests pass against the Worker's
 responses. A file under `/_expo/` or `/assets/` carries the full header set
 above. A font answers with `Content-Type: font/ttf`, compression and the
-immutable cache header. A `.map` path answers 404 under every prefix. The
+immutable cache header. A `.map` path answers 404 where the paragraph above
+says it does, and is proxied or served under the prefixes where it does not.
+The
 headers are compared on a live response, since this page reads them from the
 template and not from a running server.
 
 ### 1.6 Fallbacks
 
 Today: `try_files $uri $uri/ $uri.html /index.html` (`:534`), so every unknown
-path answers the home page.
+path answers the home page. The server sets `index index.html` (`:56`), so
+`$uri/` in that `try_files` serves a directory's `index.html`.
 
 After #4020 the fallback is `apps/app/nginx.static-routes.conf` (merged in
 #6336). Its cases are in `apps/app/scripts/check-static-routes.mjs:59-128` and
@@ -363,6 +405,10 @@ by one. Each entry below is changed or retired with the template.
     Railway web service is stale, a rollback would land on an old build.
     Before step 1, confirm Railway's latest deployment of the web service is
     healthy and current, and redeploy it first if it is not.
+  - The Railway custom domain and certificate for each host are still
+    attached to the Railway web service. Whether Railway keeps them while DNS
+    points at the Worker is not verified (section 10). Check it on preview
+    before the switch.
   - The rollback target answers Railway's health check
     (`apps/app/railway.json`: `healthcheckPath` `/`, `healthcheckTimeout` 120
     seconds).
@@ -477,4 +523,10 @@ the first Part. None is answered here from memory.
   the repo or a running server: the 503 status of `limit_req`, the headers that
   `expires 1y` adds, no following of upstream redirects, and the use of
   `default_type` against the extension table.
+- Whether Railway keeps a custom domain and its certificate attached while the
+  host's DNS points at the Worker.
+- The type nginx gives `/sw.js` (its block does not clear the types table),
+  and the other rows that do not, on a newer `nginx:alpine`. All three
+  Dockerfiles use the floating tag `nginx:alpine` (`Dockerfile.web:14`,
+  `Dockerfile.web.railway:231`, `Dockerfile.web.depot:290`).
 - That behind Railway's edge `$binary_remote_addr` is the edge's address.
