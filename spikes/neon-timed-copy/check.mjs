@@ -14,7 +14,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
 
-import { connect, options, readRun } from "./load.mjs";
+import { connect, options, readRun, serverFacts } from "./load.mjs";
 import { BUDGET_MS, SCHEMA, assertTarget, errorCode, pool, print } from "./model.mjs";
 
 async function main() {
@@ -28,12 +28,13 @@ async function main() {
   const { manifest, plans } = readRun(values.out);
   const clients = await connect(url, Number(values.concurrency));
   try {
+    print({ step: "check-start", target, ...(await serverFacts(clients[0])) });
     const started = performance.now();
     const results = [];
     await pool(plans, clients.length, async (plan, slot) => {
       const { rows: [got] } = await clients[slot].query(plan.checksumSql);
       const want = manifest.collections.find((c) => c.name === plan.name);
-      results.push({ table: plan.name, rows: Number(got.n), match: Number(got.n) === want.rows && got.s === want.checksum });
+      results.push({ table: plan.name, rows: Number(got.n), checksum: got.s, match: Number(got.n) === want.rows && got.s === want.checksum });
     });
     const { rows: [ix] } = await clients[0].query(
       `SELECT count(*)::int AS total, (count(*) FILTER (WHERE i.indisunique))::int AS uniq
@@ -44,7 +45,9 @@ async function main() {
     const checkMs = Math.round(performance.now() - started);
     const sql = plans.flatMap((p) => p.indexSql);
     const wantIndexes = { total: sql.length, uniq: sql.filter((s) => s.startsWith("CREATE UNIQUE")).length };
-    for (const r of results.filter((x) => !x.match)) print({ step: "check", table: r.table, rows: r.rows, match: false });
+    const order = new Map(plans.map((p, i) => [p.name, i]));
+    results.sort((a, b) => order.get(a.table) - order.get(b.table));
+    for (const r of results) print({ step: "check", table: r.table, rows: r.rows, checksum: r.checksum, match: r.match });
     const matched = results.filter((r) => r.match).length;
     const ok = matched === plans.length && ix.total === wantIndexes.total && ix.uniq === wantIndexes.uniq;
     print({
@@ -59,6 +62,7 @@ async function main() {
       unique_expected: wantIndexes.uniq,
       ms: checkMs,
       result: ok ? "pass" : "fail",
+      ...(await serverFacts(clients[0])),
     });
     let times = null;
     try {

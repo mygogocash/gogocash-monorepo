@@ -12,6 +12,7 @@
  * in the database is touched.
  */
 import { createReadStream, readFileSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { pipeline } from "node:stream/promises";
@@ -46,6 +47,20 @@ export function readRun(outDir) {
   return { manifest, plans: inputs.map((input, ordinal) => planCollection(input, ordinal)) };
 }
 
+/**
+ * The compute's size-dependent settings and uptime (a restart resets it), the
+ * time, and this machine's load averages: labels and numbers only.
+ */
+export async function serverFacts(client) {
+  const { rows: [s] } = await client.query(
+    `SELECT current_setting('server_version') AS version, current_setting('shared_buffers') AS shared_buffers,
+            current_setting('maintenance_work_mem') AS maintenance_work_mem,
+            current_setting('max_parallel_maintenance_workers') AS parallel_maintenance_workers,
+            round(extract(epoch FROM now() - pg_postmaster_start_time()))::int AS compute_uptime_s`,
+  );
+  return { ...s, at: new Date().toISOString(), loadavg: os.loadavg().map((v) => Math.round(v * 100) / 100) };
+}
+
 export const options = {
   out: { type: "string", default: "out" },
   concurrency: { type: "string", default: "4" },
@@ -65,8 +80,8 @@ async function main() {
   const { manifest, plans } = readRun(values.out);
   const clients = await connect(url, concurrency);
   try {
-    const { rows: [server] } = await clients[0].query("SELECT current_setting('server_version') AS version");
-    print({ step: "start", target, server: server.version, concurrency, seed: manifest.seed });
+    const server = await serverFacts(clients[0]);
+    print({ step: "start", target, concurrency, seed: manifest.seed, ...server });
 
     const loadStarted = performance.now();
     await clients[0].query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE; CREATE SCHEMA ${SCHEMA}; ${plans.map((p) => p.createSql).join("; ")}`);
@@ -86,7 +101,7 @@ async function main() {
     for (const [ordinal, c] of manifest.collections.entries()) {
       if (c.rows >= 10_000) print({ step: "load", table: c.name, rows: c.rows, bytes: c.bytes, copy_ms: files.filter((f) => f.ordinal === ordinal).reduce((s, f) => s + f.ms, 0) });
     }
-    print({ step: "load", schema_ms: schemaMs, files: files.length, bytes, ms: loadMs, mb_per_s: Math.round(bytes / 1e6 / (loadMs / 1000)) });
+    print({ step: "load", schema_ms: schemaMs, files: files.length, bytes, ms: loadMs, mb_per_s: Math.round(bytes / 1e6 / (loadMs / 1000)), ...(await serverFacts(clients[0])) });
 
     const indexes = plans.flatMap((p) => p.indexSql.map((sql) => ({ name: p.name, rows: p.rows, sql })));
     indexes.sort((a, b) => b.rows - a.rows);
@@ -101,7 +116,7 @@ async function main() {
       const mine = indexes.filter((i) => i.name === p.name);
       print({ step: "index", table: p.name, indexes: mine.length, build_ms: mine.reduce((s, i) => s + i.ms, 0) });
     }
-    print({ step: "index", indexes: indexes.length, ms: indexMs });
+    print({ step: "index", indexes: indexes.length, ms: indexMs, ...(await serverFacts(clients[0])) });
     writeFileSync(path.join(values.out, "load-times.json"), `${JSON.stringify({ target, server: server.version, concurrency, load_ms: loadMs, schema_ms: schemaMs, index_ms: indexMs })}\n`);
     return 0;
   } finally {

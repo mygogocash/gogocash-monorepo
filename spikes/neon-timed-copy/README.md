@@ -50,8 +50,8 @@ pg_ctl -D <tmp>/pgdata -m fast stop
 On the throwaway Neon project, from the owner-only file, with the variable set inside the one command so it never reaches the shell history or a file in this repo:
 
 ```sh
-NEON_DIRECT_URL="$(cat <owner-only file>)" node load.mjs --out <dir>
-NEON_DIRECT_URL="$(cat <owner-only file>)" node check.mjs --out <dir>
+NEON_DIRECT_URL="$(cat <owner-only file>)" caffeinate -dimsu node load.mjs --out <dir>
+NEON_DIRECT_URL="$(cat <owner-only file>)" caffeinate -dimsu node check.mjs --out <dir>
 ```
 
-Nothing else may run on that compute during the copy (the restart test of #6342 shares it).
+`caffeinate` keeps a Mac from idle-sleeping mid-run (#6342 lost 32 s to one). Nothing else may run on that compute during the copy. Each step prints the compute's uptime (a restart resets it) and this machine's load averages; `check.mjs` prints every table's rows and checksum.
