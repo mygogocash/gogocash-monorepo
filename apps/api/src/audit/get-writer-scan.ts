@@ -35,6 +35,25 @@ import {
  * call on a receiver with no written type, a dynamic `model[method](`, or a
  * raw driver call that is not one of the names below. The classification
  * table in the spec decides: every route found here must be in it.
+ *
+ * Named sinks. Two writes happen through objects the scan cannot follow, so
+ * they are named instead of followed. A named sink is a function name (or a
+ * method name) that the scan counts as a write wherever it is called, with a
+ * fixed kind:
+ *
+ * - The FX seam (`FX_SEAM_SINKS`, kind `fx snapshot`): the exchange-rate
+ *   functions of `utils/helper.ts`, which can save a rate snapshot, record rate
+ *   source health and raise an ops alert through hooks registered at start-up
+ *   (`configureFxRatePersistence`, `configureBotFxOutcomeSink`,
+ *   `configureFallbackFxScreenSink`).
+ * - The rate-limit counter (`.tryConsume(`): the one method of the counter
+ *   store that writes. Every guard that calls it is found, not only
+ *   `RateLimitGuard`.
+ *
+ * The spec pins both against the code: the exported functions of `helper.ts`
+ * that reach a hook must equal the sink list, and the functions that invoke a
+ * hook by its variable name are pinned, so a new one fails. Any other callback
+ * registered at start-up and held in a module variable is still a gap.
  */
 
 const API_SRC = path.resolve(__dirname, '..');
@@ -69,10 +88,47 @@ const AUDIT_APPEND_METHODS = ['appendRead', 'appendRequired'] as const;
 
 const AUDIT_APPENDERS: ReadonlySet<string> = new Set(AUDIT_APPEND_METHODS);
 
+/**
+ * Named sinks: functions that end in a write through a callback the scan
+ * cannot follow, because the callback is registered at start-up and held in a
+ * module variable. A call to one of these names is counted as a write of the
+ * kind in `SINK_KIND`. The spec pins each list against the code.
+ *
+ * FX seam. `configureFxRatePersistence`, `configureBotFxOutcomeSink` and
+ * `configureFallbackFxScreenSink` register hooks that save an `fx_rate_snapshot`
+ * row, record the health of the rate sources, and raise an ops alert (a ledger
+ * row and an email). `utils/helper.ts` invokes them from `refreshExchangeRates`
+ * (via `loadExchangeRates`), which every exported rate function below can
+ * reach when its cached table is not fresh. `fetchExchangeTable` and
+ * `refreshExchangeRates` are the two internal entry points.
+ */
+export const FX_SEAM_SINKS = [
+  'convertToUSD',
+  'convertToUSDWithSource',
+  'convertToTHB',
+  'rateCurrencyUSD',
+  'fetchExchangeRates',
+  'fetchExchangeTable',
+  'refreshExchangeRates',
+] as const;
+export const FX_SNAPSHOT_KIND = 'fx snapshot';
+
 const WRITE_PATTERN_ALL = new RegExp(
-  `\\.(?:${[...MODEL_WRITE_METHODS, ...AUDIT_APPEND_METHODS].join('|')})\\(|\\b(?:${TRANSACTION_OPENER_NAMES.join('|')})\\(|\\bstore\\.transaction\\(|\\$merge\\b|\\$out\\b`,
+  `\\.(?:${[...MODEL_WRITE_METHODS, ...AUDIT_APPEND_METHODS, 'tryConsume'].join('|')})\\(|\\b(?:${TRANSACTION_OPENER_NAMES.join('|')})\\(|\\bstore\\.transaction\\(|\\$merge\\b|\\$out\\b|(?<![.\\w])(?:${FX_SEAM_SINKS.join('|')})\\(`,
   'g',
 );
+
+/**
+ * The hook variables of the FX seam, by name, as `utils/helper.ts` and `fx/`
+ * invoke them. The spec uses this to pin which functions call the hooks.
+ */
+export const FX_HOOK_PATTERN =
+  /\bgetFxRatePersistence\(|\bfxRatePersistence\b|\boutcomeSink\b|\btellSink\(|\bscreenSink\b|\breportFallbackFxScreen\(/g;
+
+const labelOf = (text: string): string =>
+  (FX_SEAM_SINKS as readonly string[]).includes(text.replace(/\($/, ''))
+    ? FX_SNAPSHOT_KIND
+    : text;
 
 type TsNode = {
   kind: number;
@@ -115,11 +171,25 @@ type Call = { name: string; via: 'this' | 'bare' | 'member'; receiver: string };
 type Fn = {
   file: string;
   name: string;
+  className: string;
+  classDecorators: string[];
+  decorators: string[];
   isMethod: boolean;
   typeNames: string[];
   /** The writes the function's own text holds. */
   writes: string[];
   calls: Call[];
+};
+
+export type PickInfo = {
+  file: string;
+  /** The class the function is a method of, or '' for a free function. */
+  className: string;
+  classDecorators: string[];
+  decorators: string[];
+  name: string;
+  /** Exported by name from its file, by `export` or by `export { ... }`. */
+  exported: boolean;
 };
 
 export type GetWriter = {
@@ -138,12 +208,12 @@ export type GetWriter = {
 
 /** `apiSrc` lets a test scan its own small tree. */
 export function scanGetWriters(apiSrc: string = API_SRC): GetWriter[] {
-  return scanWriters(apiSrc, (cls, own) => {
-    return (
-      cls.includes('Controller') &&
-      (own.includes('Get') || own.includes('Head'))
-    );
-  });
+  return scanWriters(
+    apiSrc,
+    (i) =>
+      i.classDecorators.includes('Controller') &&
+      (i.decorators.includes('Get') || i.decorators.includes('Head')),
+  );
 }
 
 /**
@@ -152,14 +222,30 @@ export function scanGetWriters(apiSrc: string = API_SRC): GetWriter[] {
  * and a middleware's `use`. A write there happens on a GET as well.
  */
 export function scanRequestPathWriters(apiSrc: string = API_SRC): GetWriter[] {
-  return scanWriters(apiSrc, (_cls, _own, name) =>
-    ['canActivate', 'intercept', 'use'].includes(name),
+  return scanWriters(
+    apiSrc,
+    (i) =>
+      i.className !== '' &&
+      ['canActivate', 'intercept', 'use'].includes(i.name),
   );
+}
+
+/**
+ * For the spec that pins the FX seam: every function (free or a method) of the
+ * files picked, flagged when it reaches `pattern`.
+ */
+export function scanFunctionsReaching(
+  pattern: RegExp,
+  pick: (info: PickInfo) => boolean,
+  apiSrc: string = API_SRC,
+): GetWriter[] {
+  return scanWriters(apiSrc, pick, pattern);
 }
 
 function scanWriters(
   apiSrc: string,
-  pick: (classDecorators: string[], own: string[], name: string) => boolean,
+  pick: (info: PickInfo) => boolean,
+  pattern: RegExp = WRITE_PATTERN_ALL,
 ): GetWriter[] {
   const ts = loadTypeScript();
   const k = ts.SyntaxKind;
@@ -241,6 +327,8 @@ function scanWriters(
   };
 
   type Handler = { file: string; controller: string; fn: Fn };
+  /** Names exported from each file, by `export` or by `export { ... }`. */
+  const exportsOf = new Map<string, Set<string>>();
   const functions: Fn[] = [];
   const handlers: Handler[] = [];
   const importsOf = new Map<string, Map<string, string>>();
@@ -257,6 +345,8 @@ function scanWriters(
     );
     const imports = new Map<string, string>();
     const types = new Map<string, string>();
+    const exports = new Set<string>();
+    exportsOf.set(file, exports);
     importsOf.set(file, imports);
     typesOf.set(file, types);
     const visit = (node: TsNode) => {
@@ -299,30 +389,48 @@ function scanWriters(
                   ),
               ].filter(Boolean)
             : [];
-          const found = withoutComments(node.getText()).match(
-            WRITE_PATTERN_ALL,
-          );
+          const found = withoutComments(node.getText()).match(pattern);
           const fn: Fn = {
             file,
             name,
+            className: cls ? textOf(cls.name) : '',
+            classDecorators: cls ? decoratorNames(cls) : [],
+            decorators: decoratorNames(node),
             isMethod: node.kind === k.MethodDeclaration,
             typeNames,
-            writes: found ? [...new Set(found)] : [],
+            writes: found ? [...new Set(found.map(labelOf))] : [],
             calls: callsIn(node),
           };
           functions.push(fn);
-          if (
-            cls &&
-            node.kind === k.MethodDeclaration &&
-            pick(decoratorNames(cls), decoratorNames(node), name)
-          ) {
-            handlers.push({ file, controller: textOf(cls.name), fn });
-          }
         }
+      }
+      if (node.kind === k.ExportSpecifier) {
+        exports.add(textOf(node.propertyName) || textOf(node.name));
+      }
+      if (
+        node.kind === k.FunctionDeclaration &&
+        Array.isArray(node.modifiers) &&
+        node.modifiers.filter(isNode).some((m) => m.kind === k.ExportKeyword)
+      ) {
+        exports.add(textOf(node.name));
       }
       ts.forEachChild(node, visit);
     };
     visit(source);
+  }
+
+  for (const fn of functions) {
+    const info: PickInfo = {
+      file: fn.file,
+      className: fn.className,
+      classDecorators: fn.classDecorators,
+      decorators: fn.decorators,
+      name: fn.name,
+      exported: exportsOf.get(fn.file)?.has(fn.name) ?? false,
+    };
+    if (pick(info)) {
+      handlers.push({ file: fn.file, controller: fn.className, fn });
+    }
   }
 
   const byName = new Map<string, Fn[]>();

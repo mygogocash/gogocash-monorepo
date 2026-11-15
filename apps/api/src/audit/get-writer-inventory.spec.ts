@@ -8,7 +8,11 @@ import {
   type ApiRouteInventory,
 } from './api-route-inventory';
 import {
+  FX_HOOK_PATTERN,
+  FX_SEAM_SINKS,
+  FX_SNAPSHOT_KIND,
   GET_WRITER_MAX_DEPTH,
+  scanFunctionsReaching,
   scanGetWriters,
   scanRequestPathWriters,
 } from './get-writer-scan';
@@ -29,17 +33,41 @@ import {
  *   on its write is not made: the read-audit row goes to the structured log,
  *   and the rate limiter does not count reads. The diversion lands in its own
  *   branch of #6406; this table is what it must cover.
+ * - `writes through the FX store (#6406, undecided)`: stays open for now. The
+ *   handler reads a balance or an amount in another currency, and the exchange
+ *   rate read can save an `fx_rate_snapshot` row, record the health of the rate
+ *   sources and raise an ops alert, through hooks registered at start-up. The
+ *   founder has not decided what the freeze does with these.
  * - `allowed, because <reason>`: nothing is done to it.
  */
 type GetWriterClass =
   | 'refused'
   | 'held elsewhere (#6428)'
   | 'diverted while frozen (#6406 3A)'
+  | 'writes through the FX store (#6406, undecided)'
   | `allowed, because ${string}`;
 
 const REFUSED: GetWriterClass = 'refused';
 const HELD: GetWriterClass = 'held elsewhere (#6428)';
 const DIVERTED: GetWriterClass = 'diverted while frozen (#6406 3A)';
+const FX_STORE: GetWriterClass =
+  'writes through the FX store (#6406, undecided)';
+
+/**
+ * GET handlers whose only writes are the FX seam, and for admin routes the
+ * read-audit row. Admin unless marked. `MemberMergeController.preview` has both
+ * the audit row and the FX write (its wallet balances are priced), so it is
+ * here and not with the read-audit routes.
+ */
+const FX_STORE_ROUTES = [
+  // Member-facing: the signed-in member's closure payout, in THB. It reads the
+  // withdraw gate's balance (`checkWithdraw`) with the default FX policy.
+  'AccountClosurePayoutController.answer',
+  'AdminController.withdrawSummary',
+  'MemberMergeController.preview',
+  'PointController.getQuestRankList',
+  'WalletsController.findOne',
+] as const;
 
 /** Admin GET reads whose only write is `appendRead` (the scan checks that). */
 const READ_AUDIT_ROUTES = [
@@ -70,7 +98,6 @@ const READ_AUDIT_ROUTES = [
   'MemberActivityController.messages',
   'MemberActivityController.signIns',
   'MemberLookupController.lookup',
-  'MemberMergeController.preview',
   'MemberSummaryController.getOne',
   'MissingOrdersController.findAll',
   'MissingOrdersController.findOne',
@@ -118,6 +145,7 @@ const CLASSIFICATION: Readonly<Record<string, GetWriterClass>> = {
   'ReferralAttributionRepairController.history':
     'allowed, because it only reads: `history` calls `listForFriend` on the object `store()` builds, and the scan sees every function of that object literal, including its writes',
   ...Object.fromEntries(READ_AUDIT_ROUTES.map((name) => [name, DIVERTED])),
+  ...Object.fromEntries(FX_STORE_ROUTES.map((name) => [name, FX_STORE])),
 };
 
 /**
@@ -135,13 +163,41 @@ const GUARD_WRITERS: Readonly<Record<string, GetWriterClass>> = {
   // One expiring counter row (one hour) per client and route. Refusing it
   // would refuse every rate-limited read, so while frozen it skips reads.
   RateLimitGuard: DIVERTED,
+  // Consumes from the same counter store for a browser agent's requests, on
+  // admin GET routes. The founder's 3A answer named the rate limiter; this guard
+  // uses the same store, so the same decision covers it in substance, but it
+  // was not named to him (the planner will confirm).
+  WebMcpBudgetGuard: DIVERTED,
   PartnerCredentialGuard:
     'allowed, because it only bumps last_used_at, best effort, and no GET route uses it',
   PlayIntegrityGuard:
     'allowed, because it consumes a challenge nonce on money routes only, and no GET route uses it',
 };
-/** The scan misses this one: the store is chosen at run time behind an interface. */
-const GUARDS_MISSED_BY_SCAN = ['RateLimitGuard'];
+
+/**
+ * Functions that invoke a start-up hook by its variable name, each read by
+ * hand. Writers: `persistLastGood` (saves the table), `loadExchangeRates`
+ * (the cold-failure ops alert), `tellSink`, `loadDays` and `fetchBotFxRates`
+ * (Bank of Thailand health rows and alert), `reportFallbackFxScreen` and
+ * `screenedExchangerateApiTable` (fallback screening rows and alert). Readers:
+ * `lastGoodExchangeRates`, `jumpReferenceTable` (load the stored table) and
+ * `getFxRatePersistence`. Setters: the three `configure*` functions.
+ */
+const DIRECT_HOOK_FUNCTIONS: string[] = [
+  'fx/bot-fx-rates.ts#configureBotFxOutcomeSink',
+  'fx/bot-fx-rates.ts#fetchBotFxRates',
+  'fx/bot-fx-rates.ts#loadDays',
+  'fx/bot-fx-rates.ts#tellSink',
+  'fx/fallback-fx-sanity.ts#configureFallbackFxScreenSink',
+  'fx/fallback-fx-sanity.ts#reportFallbackFxScreen',
+  'fx/fx-rate-persistence.ts#configureFxRatePersistence',
+  'fx/fx-rate-persistence.ts#getFxRatePersistence',
+  'utils/helper.ts#jumpReferenceTable',
+  'utils/helper.ts#lastGoodExchangeRates',
+  'utils/helper.ts#loadExchangeRates',
+  'utils/helper.ts#persistLastGood',
+  'utils/helper.ts#screenedExchangerateApiTable',
+];
 
 const handlersOf = (cls: string) =>
   Object.entries(CLASSIFICATION)
@@ -262,7 +318,8 @@ describe('GET handlers that can write', () => {
     expect(count('diverted while frozen (#6406 3A)')).toBe(
       READ_AUDIT_ROUTES.length,
     );
-    expect(READ_AUDIT_ROUTES.length).toBe(43);
+    expect(READ_AUDIT_ROUTES.length).toBe(42);
+    expect(count('writes through the FX store (#6406, undecided)')).toBe(5);
     expect(
       Object.values(CLASSIFICATION).filter((c) => c.startsWith('allowed'))
         .length,
@@ -276,22 +333,84 @@ describe('GET handlers that can write', () => {
       '/offer',
       '/user/profile',
       '/brand',
-      '/point/quest-list/:startDate/:endDate',
+      '/point/quests-live',
     ]) {
       const route = reads.find((r) => asGatePath(r.path) === path);
       expect(route).toBeDefined();
-      expect(`${route!.controller}.${route!.handler}` in CLASSIFICATION).toBe(
-        false,
-      );
+      const key = `${route!.controller}.${route!.handler}`;
+      // Unclassified because the scan does not flag it: it reaches no write,
+      // no named sink and no counter.
+      expect(foundByHandler.has(key)).toBe(false);
+      expect(key in CLASSIFICATION).toBe(false);
     }
+  });
+
+  describe('the FX seam, a named sink', () => {
+    it('classes every GET handler that reaches it as refused, held or FX store', () => {
+      const reaching = found.filter((w) => w.writes.includes(FX_SNAPSHOT_KIND));
+      expect(reaching.length).toBeGreaterThan(4);
+      const wrong = reaching
+        .map((w) => `${w.controller}.${w.handler}`)
+        .filter(
+          (key) =>
+            ![
+              'refused',
+              'held elsewhere (#6428)',
+              'writes through the FX store (#6406, undecided)',
+            ].includes(CLASSIFICATION[key]),
+        );
+      expect(wrong).toEqual([]);
+    });
+
+    it('lets the FX store class hold FX and the audit row only', () => {
+      for (const key of FX_STORE_ROUTES) {
+        const writes = foundByHandler.get(key)?.writes ?? [];
+        expect(writes).toContain(FX_SNAPSHOT_KIND);
+        expect(
+          writes.filter((w) => w !== FX_SNAPSHOT_KIND && w !== '.appendRead('),
+        ).toEqual([]);
+      }
+    });
+
+    it('keeps the sink list equal to the exported functions that reach the hooks', () => {
+      const hookFiles = (file: string) =>
+        file === 'utils/helper.ts' || file.startsWith('fx/');
+      const exportedReachers = scanFunctionsReaching(
+        FX_HOOK_PATTERN,
+        (i) => i.file === 'utils/helper.ts' && i.exported,
+      )
+        .map((w) => w.handler)
+        .sort();
+      // The exported rate functions of helper.ts: each is a named sink.
+      expect(exportedReachers).toEqual([
+        'convertToTHB',
+        'convertToUSD',
+        'convertToUSDWithSource',
+        'fetchExchangeRates',
+        'rateCurrencyUSD',
+      ]);
+      for (const name of exportedReachers) {
+        expect(FX_SEAM_SINKS as readonly string[]).toContain(name);
+      }
+      // The two internal entry points are named too.
+      expect(FX_SEAM_SINKS).toContain('fetchExchangeTable');
+      expect(FX_SEAM_SINKS).toContain('refreshExchangeRates');
+      // Every function that invokes a hook itself, by variable name, anywhere
+      // in the API: all of them are in helper.ts or fx/, and the list is
+      // pinned, so a new caller shows here.
+      const direct = scanFunctionsReaching(FX_HOOK_PATTERN, () => true).filter(
+        (w) => w.chain.length === 1,
+      );
+      expect(direct.filter((w) => !hookFiles(w.file))).toEqual([]);
+      expect(direct.map((w) => `${w.file}#${w.handler}`).sort()).toEqual(
+        DIRECT_HOOK_FUNCTIONS,
+      );
+    });
   });
 
   describe('the guards that write on every request', () => {
     it('classifies every guard, interceptor or middleware the scan flags', () => {
-      const names = new Set([
-        ...scanRequestPathWriters().map((w) => w.controller),
-        ...GUARDS_MISSED_BY_SCAN,
-      ]);
+      const names = new Set(scanRequestPathWriters().map((w) => w.controller));
       expect([...names].sort()).toEqual(Object.keys(GUARD_WRITERS).sort());
     });
 
@@ -305,11 +424,13 @@ describe('GET handlers that can write', () => {
       }
     });
 
-    it('counts the GET routes the rate limit counter touches', () => {
-      const counted = inventory.routes.filter(
-        (r) => r.method === 'GET' && r.guards.includes('RateLimitGuard'),
-      );
-      expect(counted.length).toBeGreaterThan(50);
+    it('counts the GET routes each counter guard sits on', () => {
+      const onGet = (guard: string) =>
+        inventory.routes.filter(
+          (r) => r.method === 'GET' && r.guards.includes(guard),
+        ).length;
+      expect(onGet('RateLimitGuard')).toBeGreaterThan(50);
+      expect(onGet('WebMcpBudgetGuard')).toBeGreaterThan(5);
     });
   });
 
@@ -344,10 +465,22 @@ export class AController {
   @Get('deep') deep() { return this.svc.hop0(); }
   @Get('beyond') beyond() { return this.svc.far0(); }
   @Get('audit') audit() { return this.svc.log(); }
+  @Get('fx') fx() { return this.svc.price(); }
 }
 export class NotAController {
   @Get('nope') nope() { return this.save(); }
   save() { return this.model.create({}); }
+}
+`,
+    );
+    write(
+      'g.guard.ts',
+      `
+export class GGuard {
+  canActivate() { return this.store.tryConsume('k', 1, 1, 1); }
+}
+export class QuietGuard {
+  canActivate() { return this.store.peek('k', 1, 1); }
 }
 `,
     );
@@ -365,6 +498,7 @@ export class AService {
   find1() { return this.model.find({}); }
   inTx() { return this.withTransaction(async () => 1); }
   log() { return this.activity.appendRead({}); }
+  price() { return convertToTHB('USD', 1); }
   ${hops('hop', 3)}
   ${hops('far', GET_WRITER_MAX_DEPTH + 3)}
 }
@@ -387,6 +521,15 @@ export class AService {
     const found = byHandler();
     expect(found.get('tx')?.writes).toEqual(['withTransaction(']);
     expect(found.get('audit')?.writes).toEqual(['.appendRead(']);
+  });
+
+  it('counts a call to a named FX sink and to the counter store as writes', () => {
+    expect(byHandler().get('fx')?.writes).toEqual(['fx snapshot']);
+    const guards = new Map(
+      scanRequestPathWriters(dir).map((w) => [w.controller, w.writes]),
+    );
+    expect(guards.get('GGuard')).toEqual(['.tryConsume(']);
+    expect(guards.has('QuietGuard')).toBe(false);
   });
 
   it('does not flag a read, a POST, or a method of a class that is not a controller', () => {
