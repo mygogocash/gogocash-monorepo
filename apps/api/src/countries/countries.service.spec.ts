@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 
@@ -9,6 +10,8 @@ import {
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
+import { COUNTRIES_PORT_PROVIDER } from './countries.mongo.adapter';
+import type { CountriesPort } from './countries.port';
 import { COUNTRY_SEED_ACTOR, CountriesService } from './countries.service';
 import { CountryEntry } from './schemas/country.schema';
 
@@ -53,6 +56,7 @@ describe('CountriesService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         CountriesService,
+        COUNTRIES_PORT_PROVIDER,
         { provide: getModelToken(CountryEntry.name), useValue: entryModel },
         {
           provide: getModelToken(AdminRegion.name),
@@ -229,5 +233,44 @@ describe('CountriesService', () => {
         fee_lane: 'USD',
       }),
     );
+  });
+});
+
+describe('CountriesService on its port (#6395 Part 3 review)', () => {
+  it('create > given a create that wins the race past the read (the store answers duplicate) > then 409, no region write and no audit row', async () => {
+    const registry = {
+      listByIso2: jest.fn().mockResolvedValue([]),
+      findByIso2: jest.fn().mockResolvedValue(null),
+      insert: jest.fn().mockResolvedValue('duplicate'),
+      insertMissing: jest.fn(),
+    } satisfies Record<keyof CountriesPort, jest.Mock>;
+    const regionModel = {
+      updateOne: jest.fn().mockReturnValue({ exec: jest.fn() }),
+    };
+    const activity = { append: jest.fn().mockResolvedValue(undefined) };
+    const service = new CountriesService(
+      registry,
+      regionModel as never,
+      activity as never,
+    );
+
+    const created = service.create(
+      {
+        iso2: 'bn',
+        name: 'Brunei',
+        timezone: 'Asia/Brunei',
+        locale_ids: ['en'],
+        payout_rails: ['crypto'],
+        fee_lane: 'USD',
+      },
+      ACTOR,
+    );
+
+    await expect(created).rejects.toBeInstanceOf(ConflictException);
+    await expect(created).rejects.toThrow(COUNTRY_ALREADY_EXISTS_MESSAGE);
+    expect(registry.findByIso2).toHaveBeenCalledWith('BN');
+    expect(registry.insert).toHaveBeenCalledTimes(1);
+    expect(regionModel.updateOne).not.toHaveBeenCalled();
+    expect(activity.append).not.toHaveBeenCalled();
   });
 });

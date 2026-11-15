@@ -140,7 +140,8 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
           action: 'brand_coupon.created',
           entity_type: 'brand_coupon',
           entity_id: couponId.toHexString(),
-          summary: 'discount null → 15; name null → TENOFF; code null → TEN',
+          summary:
+            'discount (none) → 15; name (none) → TENOFF; code (none) → TEN',
           metadata: {
             changes: [
               { field: 'discount', from: null, to: 15 },

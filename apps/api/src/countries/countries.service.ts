@@ -28,8 +28,8 @@ import {
   type AdminRegionRecord,
 } from '../admin/scope/admin-geo-scope';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
+import { CountriesPort } from './countries.port';
 import { CreateCountryDto } from './dto/create-country.dto';
-import { CountryEntry, type CountryDocument } from './schemas/country.schema';
 
 export const COUNTRY_SEED_ACTOR = 'seed:countries';
 
@@ -43,8 +43,9 @@ export class CountriesService implements OnApplicationBootstrap {
   private readonly logger = new Logger(CountriesService.name);
 
   constructor(
-    @InjectModel(CountryEntry.name)
-    private readonly entryModel: Model<CountryDocument>,
+    private readonly registry: CountriesPort,
+    // The admin scope module owns AdminRegion (#6402 moves it); a named
+    // exception in scripts/lint-model-injection.mjs.
     @InjectModel(AdminRegion.name)
     private readonly regionModel: Model<AdminRegion>,
     private readonly activity: AdminActivityService,
@@ -75,29 +76,20 @@ export class CountriesService implements OnApplicationBootstrap {
   }
 
   /**
-   * Insert every ISO-3166 identity row that is still absent. One `bulkWrite` of
-   * `$setOnInsert` upserts so boot is a single round trip and an operator rename
-   * is not undone. Does not launch accounts or unpause payouts.
+   * Insert every ISO-3166 identity row that is still absent, in one round trip
+   * (`CountriesPort.insertMissing`), so an operator rename is not undone. Does
+   * not launch accounts or unpause payouts.
    */
   async seedCompiledCountries(): Promise<void> {
     try {
       const updatedAt = new Date();
       const seed = buildIso3166CountrySeed();
-      await this.entryModel.bulkWrite(
+      await this.registry.insertMissing(
         seed.map((country) => ({
-          updateOne: {
-            filter: { iso2: country.iso2 },
-            update: {
-              $setOnInsert: {
-                ...country,
-                updated_at: updatedAt,
-                updated_by: COUNTRY_SEED_ACTOR,
-              },
-            },
-            upsert: true,
-          },
+          ...country,
+          updated_at: updatedAt,
+          updated_by: COUNTRY_SEED_ACTOR,
         })),
-        { ordered: false },
       );
       this.logger.log(`countries_seed_ready count=${seed.length}`);
     } catch (error) {
@@ -107,13 +99,7 @@ export class CountriesService implements OnApplicationBootstrap {
   }
 
   async list(): Promise<{ countries: CountryView[] }> {
-    const rows = (await this.entryModel
-      .find()
-      .sort({ iso2: 1 })
-      .lean()
-      .exec()) as Array<
-      CountryRecord & { updated_at?: Date; updated_by?: string }
-    >;
+    const rows = await this.registry.listByIso2();
     if (rows.length === 0) {
       return {
         countries: SEEDED_COUNTRIES.map((country) => ({ ...country })),
@@ -212,33 +198,25 @@ export class CountriesService implements OnApplicationBootstrap {
     if (!iso2) {
       throw new ConflictException('iso2 must be a two-letter country code.');
     }
-    const existing = await this.entryModel.findOne({ iso2 }).lean().exec();
+    const existing = await this.registry.findByIso2(iso2);
     if (existing) {
       throw new ConflictException(COUNTRY_ALREADY_EXISTS_MESSAGE);
     }
 
     const updatedAt = new Date();
-    try {
-      await this.entryModel.create({
-        iso2,
-        name: dto.name.trim(),
-        timezone: dto.timezone.trim(),
-        locale_ids: dto.locale_ids,
-        payout_rails: dto.payout_rails,
-        fee_lane: dto.fee_lane,
-        updated_at: updatedAt,
-        updated_by: actor.id,
-      });
-    } catch (error) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === 11000
-      ) {
-        throw new ConflictException(COUNTRY_ALREADY_EXISTS_MESSAGE);
-      }
-      throw error;
+    // A create racing this one past the read above lands as a duplicate.
+    const inserted = await this.registry.insert({
+      iso2,
+      name: dto.name.trim(),
+      timezone: dto.timezone.trim(),
+      locale_ids: dto.locale_ids,
+      payout_rails: dto.payout_rails,
+      fee_lane: dto.fee_lane,
+      updated_at: updatedAt,
+      updated_by: actor.id,
+    });
+    if (inserted === 'duplicate') {
+      throw new ConflictException(COUNTRY_ALREADY_EXISTS_MESSAGE);
     }
 
     await this.regionModel

@@ -2,12 +2,12 @@
   "definitions": {
     "opening": "A call that opens a transaction itself, outside a wrapper: `.withTransaction(`, `.transaction(` on a store, or `runInTransaction(`.",
     "wrapper": "A call inside a function that runs the work of its callers in a transaction. The function contains an opening call, or a call to another wrapper, and inside it the caller's work is run: one of its own parameters is called, a member of a parameter is called with the session (a hook such as `input.beforeWrite(session)`), or a parameter is handed on (a function, or the object that carries the hooks). The function can be a method, a function, a `const` arrow, an arrow on an object property, or an arrow that a method returns.",
-    "wrapper-caller": "A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper, or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee.",
+    "wrapper-caller": "A call to a wrapper from outside a wrapper. A private method is matched as `this.name(` in its own file; a public method also on another object whose declared type in that file names the class of the wrapper or a class it extends or implements (a data-access port such as `TransactionPort`), or to which the call passes work that takes a `session`; a plain function by its name, under any import alias or namespace, in its own file or in a file that imports it. A call that hands work taking a `session` to something the scan cannot name (`input.commitFence(...)`) is listed too, with `(session work)` before the callee.",
     "unresolved": "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself."
   },
   "counts": {
     "opening": 54,
-    "wrapper": 41,
+    "wrapper": 40,
     "wrapper-caller": 93,
     "unresolved": 42
   },
@@ -100,11 +100,6 @@
     {
       "name": "inTransaction",
       "file": "flash-sale/flash-sale-admin.service.ts",
-      "reach": "private"
-    },
-    {
-      "name": "inTransaction",
-      "file": "floating-widget/floating-widget.service.ts",
       "reach": "private"
     },
     {
@@ -805,6 +800,7 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "currentWriteFence()?.assertInSession",
         "releaseWithdrawReservation",
         "this.adminActivity.appendRequired"
       ],
@@ -1675,28 +1671,15 @@
       "kind": "wrapper-caller",
       "file": "floating-widget/floating-widget.service.ts",
       "enclosing": "FloatingWidgetService.replaceSet",
-      "via": "inTransaction",
-      "ordinal": 1,
-      "models": [
-        "setModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [
-        "this.activity.appendRequired",
-        "this.findSet"
-      ],
-      "unresolved": false
-    },
-    {
-      "kind": "wrapper",
-      "file": "floating-widget/floating-widget.service.ts",
-      "enclosing": "FloatingWidgetService.inTransaction",
-      "via": "withTransaction",
+      "via": "run",
       "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "work"
+        "mongoSessionOf",
+        "this.activity.appendRequired",
+        "this.sets.findSet",
+        "this.sets.replaceWidgets"
       ],
       "unresolved": true
     },
@@ -2912,6 +2895,7 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "currentWriteFence()?.assertInSession",
         "rejectInSession"
       ],
       "unresolved": false

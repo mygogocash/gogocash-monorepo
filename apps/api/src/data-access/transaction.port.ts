@@ -5,6 +5,10 @@
  * function in one transaction. It never sees a database session: the function
  * receives an opaque token, and only adapters can turn that token back into
  * what their database needs (`mongoSessionOf` for the MongoDB adapter).
+ * Outside an adapter, `mongoSessionOf` is refused by
+ * `scripts/lint-model-injection.mjs` unless a named exception allows it: the
+ * floating widget hands the session to `AdminActivityService.appendRequired`
+ * until that service moves behind the layer (#6402).
  *
  * The rules for `fn`, which every adapter keeps (the contract suite checks
  * them):

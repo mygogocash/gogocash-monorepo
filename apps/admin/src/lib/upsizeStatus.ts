@@ -59,3 +59,20 @@ export function isUpsizeActiveNow(
   if (end != null && nowMs > end) return false;
   return true;
 }
+
+/**
+ * Whether a configured upsize is over: it has an end bound and `now` is past
+ * it. Members stop seeing it then (the app and the payout use the same
+ * window), so the admin shows it as ended rather than as a live promo.
+ */
+export function isUpsizeEnded(
+  offer: UpsizeWindowFields,
+  nowMs: number,
+): boolean {
+  const end = parseBound(
+    offer.upsize_end_date,
+    offer.upsize_end_time,
+    "23:59:59",
+  );
+  return end != null && nowMs > end;
+}

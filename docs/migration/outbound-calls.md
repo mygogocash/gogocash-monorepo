@@ -33,9 +33,8 @@ waited for: it cannot be rolled back with the transaction.
 | File | What it calls | How a transaction reaches it |
 | --- | --- | --- |
 | `email/email.service.ts` | Resend: sends an email | Three hooks registered at start-up run inside the transaction whenever it reads an exchange rate, on a successful fetch as well as a failed one. The scan cannot see them. `configureFxRatePersistence` reads the last good rates from the database and the transaction waits for that read; it saves the rates after every live fetch; and when a fetch fails with no recent rates kept, it emails the operators, once per currency per Bangkok day. `configureBotFxOutcomeSink` (only when `BOT_FX_ENABLED` is 1) records every answer and failure of the Bank of Thailand, and emails once an outage is a day old, once per Bangkok day. `configureFallbackFxScreenSink` records every screening of the fallback rates, and emails once a refusal has lasted six hours, once per episode. Apart from that one read, none of this is waited for. Each alert has an occurrence id that the ops alert ledger claims before the send, so it goes out at most once across every server. This is not a read only: the hooks read and write the database outside the transaction session (the last good rates, the health rows of the rate sources, the alert ledger row), so those writes and the email stay when the transaction is rolled back. |
-| `fx/bot-fx-rates.ts` | Bank of Thailand: reads exchange rates | Reached through the exchange rate helper (`utils/helper.ts`) from the same transactions: the withdrawal paths and the admin wallet debit. A read: a repeat is safe. |
-| `utils/helper.ts` | Exchange rate sources: reads rates | The withdrawal paths, and an admin wallet debit (`WalletsService.adjust`, through its `beforeWrite` hook), compute the balance inside their per-member transaction, and the balance needs an exchange rate. When the cached rates are past their time, the rate is fetched there. A read: a repeat is safe. |
-| `withdraw/withdraw.service.ts` | Celo: records the conversion ids of a withdrawal on a contract; reads ids and receipts | The signature request reads the recorded conversion ids from the chain inside its per-member transaction (`getSign`), with no timeout of its own. A read: a repeat is safe. The on-chain write is made outside any transaction. The same request signs the withdrawal authorization the member redeems on chain; signing makes no network call, and its reservation row is written in that transaction. |
+| `fx/bot-fx-rates.ts` | Bank of Thailand: reads exchange rates | Reached through the exchange rate helper (`utils/helper.ts`) from the same transaction: the admin wallet debit. A read: a repeat is safe. |
+| `utils/helper.ts` | Exchange rate sources: reads rates | An admin wallet debit (`WalletsService.adjust`, through its `beforeWrite` hook) computes the balance inside its per-member transaction, and the balance needs an exchange rate. When the cached rates are past their time, the rate is fetched there. A read: a repeat is safe. The withdrawal requests read their rates before their lock (#6458 Part 3); see the dismissed paths. |
 
 ### Paths found by the scan
 
@@ -52,11 +51,6 @@ interface is matched to every class of that interface.
 | Transaction in | Function | Reaches | Through |
 | --- | --- | --- | --- |
 | `admin/wallets/wallets.service.ts` | `adjust` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
-| `withdraw/withdraw.service.ts` | `createBankTransfer` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
-| `withdraw/withdraw.service.ts` | `createManualWithdrawRequest` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
-| `withdraw/withdraw.service.ts` | `create` | `utils/helper.ts` (fetch) | `createGatedMyCashbackCompanion` > `checkWithdrawMyCashback` > `rateCurrencyUSD` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
-| `withdraw/withdraw.service.ts` | `getSign` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
-| `withdraw/withdraw.service.ts` | `getSign` | `withdraw/withdraw.service.ts` (chain) | `getConversionIdsWithdrawedByUserId` |
 
 ### Paths the scan reports that do not happen
 
@@ -67,6 +61,10 @@ counted above.
 | Transaction in | Function | Reported to reach | Why it does not |
 | --- | --- | --- | --- |
 | `quest-task-engine/quest-outbox-consumer.service.ts` | `drainOne` | `quest-task-engine/quest-fx-rate.provider.ts` | The quote is fetched before the transaction opens (`prefetchOutboxFx`, #6458 Part 2), and the work inside reads a memo of it. The scan matches the memo to the provider because both are typed by the provider interface. |
+| `withdraw/withdraw.service.ts` | `createBankTransfer` | `utils/helper.ts` | The rates are read before the lock opens (`warmWithdrawRates`, #6458 Part 3), and every rate read inside passes `cacheOnly` with that request's warm-up: `fetchExchangeRates` answers it from the warm-up's tables and returns before any fetch, store read or shared-table read. The scan follows calls by name and cannot see that early return. |
+| `withdraw/withdraw.service.ts` | `createManualWithdrawRequest` | `utils/helper.ts` | The rates are read before the lock opens (`warmWithdrawRates`, #6458 Part 3), and every rate read inside passes `cacheOnly` with that request's warm-up: `fetchExchangeRates` answers it from the warm-up's tables and returns before any fetch, store read or shared-table read. The scan follows calls by name and cannot see that early return. |
+| `withdraw/withdraw.service.ts` | `create` | `utils/helper.ts` | The rates are read before the lock opens (`warmWithdrawRates`, #6458 Part 3), and every rate read inside passes `cacheOnly` with that request's warm-up: `fetchExchangeRates` answers it from the warm-up's tables and returns before any fetch, store read or shared-table read. The scan follows calls by name and cannot see that early return. |
+| `withdraw/withdraw.service.ts` | `getSign` | `utils/helper.ts` | The rates are read before the lock opens (`warmWithdrawRates`, #6458 Part 3), and every rate read inside passes `cacheOnly` with that request's warm-up: `fetchExchangeRates` answers it from the warm-up's tables and returns before any fetch, store read or shared-table read. The scan follows calls by name and cannot see that early return. |
 
 ## No key (12)
 

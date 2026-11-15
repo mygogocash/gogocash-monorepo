@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type Provider } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { ClientSession, Connection } from 'mongoose';
 
@@ -46,3 +46,9 @@ export class MongoTransactionAdapter extends TransactionPort {
     }
   }
 }
+
+/** The transaction port, on MongoDB, for a module's providers. */
+export const TRANSACTION_PORT_PROVIDER: Provider = {
+  provide: TransactionPort,
+  useClass: MongoTransactionAdapter,
+};

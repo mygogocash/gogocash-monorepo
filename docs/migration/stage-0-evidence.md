@@ -607,3 +607,138 @@ Not verified:
 - The lines per aggregation and per expiry index. They are assumptions until #6344 measures them.
 - That each expiry time matches the privacy notice. #6351 compares them.
 - Which tables are large enough to need a trigram index for a pattern match. That needs row counts from production.
+
+## S0.6 The Postgres library test (#6341)
+
+Run on 15 Nov 2026 against a throwaway local PostgreSQL 18.7 (`spikes/neon-library-test`, `npm run test:local`). The Neon run on the `preview` pooled and direct endpoints is not done. Fronk recorded the #3663 reset as done on 15 Nov 2026 (not verified by this session); the run now waits for the `preview` connection string, which he hands over through the secret channel.
+
+Candidates, pinned exactly: `pg` 8.23.1 alone, Kysely 0.29.9 on `pg`, Drizzle 0.45.4 on `pg`. All three pass all nine cases (27 of 27): the isolation level in force, a row lock that makes a second transaction wait, a serializable conflict that fails with 40001 and succeeds on a retry of the whole function, work that fails leaving nothing written and handing back its own error, a 20-digit amount with 6 decimals returned as the same text and summed exactly over 10,000 rows, a timestamp with its milliseconds, no session state changed outside a transaction, the statement styles, and channel binding. With the retry switched off the conflict case fails for all three.
+
+What differs, in full in [RESULTS.md](../../spikes/neon-library-test/RESULTS.md):
+
+- Drizzle wraps the driver's error, so the SQLSTATE is on `error.cause.code`; `pg` and Kysely leave it on `error.code`.
+- With raw SQL, Drizzle returns a timestamp as text; `pg` and Kysely return a `Date`.
+- `pg` alone needs a transaction helper that we write and keep (about 20 lines in the spike).
+- `pg` cannot require channel binding. It uses it when the server offers it; the suite checks the mechanism that was used. This is the same for all three, because the other two sit on the `pg` pool.
+
+All three pass, so no case decides D6 by failing. The suite gives two concrete reasons against Drizzle and only a small one between Kysely and `pg` alone. D6 (which library): the recommendation on the local run is Kysely on `pg`, the Plan's default. The line goes on the #6306 list when the Neon columns are in, and changes first if that run shows a difference.
+
+Not verified:
+
+- Anything on Neon: the pooled endpoint (PgBouncer in transaction mode), the direct endpoint, and whether Neon offers the channel binding mechanism to `pg`.
+- Speed. That is #6340.
+- Drizzle's typed columns and prepared queries. The suite uses raw SQL through every library, so it compares the transaction and error behaviour, not the query builders.
+
+## S0.3 Restart test (#6342)
+
+Run on 15 Nov 2026, 00:57 to 02:04 UTC (07:57 to 09:04 Bangkok time), from the Mac Studio, against the throwaway Neon project `gogocash-spike` (`summer-wildflower-08153938`, AWS `ap-southeast-1`, PostgreSQL 18.7), its one read-write compute `ep-broad-frost-a1bjfgbw` (0.25 to 8 CU), with an API key scoped to that project. The `gogocash` project was not touched; every script refuses its id. Synthetic data only. Code and full numbers: `spikes/neon-restart-test/` ([README](../../spikes/neon-restart-test/README.md), [RESULTS](../../spikes/neon-restart-test/RESULTS.md)).
+
+How: a writer loops one-row transactions on a synthetic ledger table (`INSERT` under a fresh unique key, `UPDATE` of a running total, `COMMIT`); a key counts as acknowledged only when `COMMIT` returns, and on any error the writer reconnects and retries the same key, with `ON CONFLICT (key) DO NOTHING` so a retry after an unknown commit cannot apply the key twice. Meanwhile a restarter calls Neon's restart API (`POST /api/v2/projects/{project_id}/endpoints/{endpoint_id}/restart`) 50 times at random points 20 to 60 seconds apart, each only once the compute is `active` and no operation is running. A checker then compares the acknowledged keys with the table. One run on the pooled endpoint, then one on the direct endpoint.
+
+Repeat: `cd spikes/neon-restart-test && npm ci --ignore-scripts && ./run.sh pooled` with `NEON_PROJECT_ID`, `NEON_ENDPOINT_ID`, `NEON_API_KEY_FILE` and `NEON_DATABASE_URL_FILE` set (the last two name owner-only files), then the same with the direct connection string and `./run.sh direct`.
+
+| Pass line                                               | pooled                                         | direct                                         |
+| ------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------- |
+| The API answered 50 restarts during the write loop      | pass: 50 of 50 requests accepted (200)         | pass: 50 of 50 requests accepted (200)         |
+| Zero duplicate keys                                     | pass: 0                                        | pass: 0                                        |
+| Zero acknowledged keys missing                          | pass: 0 of 15,352                              | pass: 0 of 13,805                              |
+| The total equals the row count (and the sum of amounts) | pass                                           | pass                                           |
+| Every failed transaction retried with the same key      | pass                                           | pass                                           |
+| Reconnect p95 under 10 s (proposed)                     | pass: p50 916 ms, p95 1,433 ms, max 1,453 ms   | pass: p50 927 ms, p95 1,410 ms, max 1,481 ms   |
+| Write pause per restart, p95 under 10 s                 | pass: p50 1,004 ms, p95 1,996 ms, max 3,375 ms | pass: p50 1,029 ms, p95 1,632 ms, max 2,221 ms |
+
+Reconnect is from the first error to the next successful commit. The write pause is the longest gap between two commits that starts near each restart, so it also counts the time before the error. A checker line added after review, `exercised` (keys written, and one outage per accepted restart), holds for both runs when read from their run files: 50 outages for 50 restarts each.
+
+What a restart did:
+
+- **Each restart is a swap, not a stop and start.** Every one of the 100 restarts started the same six operations: start a compute, prewarm it, suspend the old one, promote the new one (plus a skipped start and a second suspend). They all ended within 8.4 seconds of the call. The writer's connection dropped about 2.8 seconds (median) after the call, and a new connection committed about 0.9 seconds after that.
+- **The unknown commit happened for real.** 26 times the connection dropped while `COMMIT` was in flight. In 4 of them (all on the direct endpoint) the commit had landed: the retry found the row, did not raise the total, and the key was acknowledged once. In the other 22 the commit had not landed and the retry inserted the row. The totals match on both runs.
+- **The error differs by endpoint.** Direct: `57P01` (terminating connection due to administrator command), 46 of 50. Pooled: the connection closed with no SQLSTATE, 49 of 50. A retry rule must treat both as retryable.
+- **No refusals.** Waiting for the compute to be active with no operation running meant all 100 calls were accepted at the first try (no 423).
+
+One fault came from the test machine: during the pooled run the Mac went into idle sleep for 32 seconds (01:01:35 UTC, in its power log), and the writer's commits stopped for 43.9 seconds. Neon lists no operation in that window. The numbers above include restart 6, which fell in that window; without it the pooled reconnect and write pause p95 and maximum are unchanged, and the pooled write pause p50 is 1,010 ms. Restart 6's write pause is recorded as 0, because the 43.9 s gap began 34.4 s before its call, outside the pause window (1 s before to 20 s after the call). Counting that gap as its pause gives a pooled write pause p95 of 2,350 ms and a maximum of 43,934 ms, still under 10 s on p95. `run.sh` now keeps a Mac awake for the run.
+
+**Verdict: pass on both endpoints.** Across 100 forced restarts no acknowledged write was lost or applied twice, and writes resumed in under 1.5 seconds (p95) of the first error.
+
+Not verified:
+
+- Reconnect from Railway. The client was about 30 ms from Singapore; from Railway (3.7 ms, S0.2a) it was not measured.
+- The API's own pool, timeouts and error mapping across a restart. The writer is one `pg` client with its own retry.
+- Restarts Neon starts on its own (scale to zero, compute updates, maintenance, failures). Only the restart API was tested.
+- Load: one writer at about 7 transactions per second.
+
+## S0.21 follow-up: six one-off scripts retired (#6461)
+
+On 15 Nov 2026 the six scripts the founder chose to retire were deleted: `migrate-missing-orders.ts`, `seed-app-review-demo.ts`, `seed-missing-orders.ts` and the three `seed-staging-feerate` copies (`.cjs`, `.mjs`, `.ts`), all in `apps/api/scripts`. They are in git history. None had a package script or any other caller. `migrate-missing-orders-unsent-to-new.ts` is a different script with package scripts, and it is kept.
+
+The list was regenerated with `npm run audit:script-inventory -w gogocash-api`:
+
+| What                    | Before | After |
+| ----------------------- | ------ | ----- |
+| Files that name MongoDB | 180    | 174   |
+| Keep and port           | 171    | 174   |
+| Retire (proposed)       | 6      | 0     |
+| Ask                     | 3      | 0     |
+
+The three ask rows are kept by rule, because a runbook now names each one. `census-legacy-quarantine.ts` is named in `docs/involve-conversion-reconciliation-runbook.md` and ends when #4157 closes. `mongo-compare.mjs` and its test are named in `docs/railway-mongo-replica-set.md` and are kept until #3037 closes. Both lines say when the script ends.
+
+## S0.4 Timed copy at real size (#6343)
+
+**Verdict: inside the budget.** Load plus index build plus check took **95,738 ms (1 min 36 s)**, against 10 minutes. All 193 tables matched the generator's counts and checksums, and all 653 indexes were built, 358 of them unique. This was one run, on the throwaway Neon project `gogocash-spike`.
+
+**When and where.** Run once on 15 Nov 2026, 02:20:19 to 02:22:01 UTC (09:20 to 09:22 Bangkok time), on the coordinator's go after #6342 had finished (PR #6499). Nothing else was using the compute. It ran from the Mac Studio in Bangkok, over the internet, to the project's direct endpoint in AWS `ap-southeast-1` (Singapore), on PostgreSQL 18.7. It did not run from Railway, so the upload path differs from the real one. Both commands were wrapped in `caffeinate -dimsu`. Four connections, server defaults, nothing tuned after the local proof run. TLS was verified: `pg` treats `sslmode=require` as `verify-full`.
+
+**The compute.** It woke from scale-to-zero while the scripts connected. Its uptime read 2 s at the first query, before the load timer started, so the cold start is outside the load time. What falls inside the load is the autoscale ramp from 0.25 CU. The uptime kept rising through the run, so it did not restart. Its autoscaling range is 0.25 to 8 CU. The size it reached was not read. `shared_buffers` was 233MB, `maintenance_work_mem` 64MB and `max_parallel_maintenance_workers` 2 throughout.
+
+**The tool.** [`spikes/neon-timed-copy`](../../spikes/neon-timed-copy/README.md). Its only inputs are the S0.10 table above: per collection the count, the average size and the index names with their flags.
+
+- **Data.** It writes synthetic, seeded rows (seed 6343) at those counts and sizes: 193 tables, 1,669,597 rows, 1,627,014,625 bytes of COPY text. S0.10's count times average is 1,625,254,934; the 0.11% extra comes from small collections whose fixed fields are longer than their average.
+- **Shape.** `usermycashbacks`, `conversions` and `withdraws` have typed columns from their Mongoose schemas. Every other collection is one jsonb column, so the times are a floor.
+- **Load.** `COPY` into empty tables, then all 653 indexes.
+- **Check.** Per table, the row count and a checksum computed in Postgres, against the generator's; then the index counts. After the review, it also compares every planned index by name, table, uniqueness, partial filter and access method, and it prints a verdict only when the check passes. Both were proved locally, not on Neon, and they do not change the timings.
+- **Safety.** Each run prints labels and numbers only. It refuses any target other than localhost and the throwaway project's direct endpoint, and the `gogocash` project is refused by its id.
+
+| Step                                                  |            Neon `gogocash-spike` | Local PostgreSQL 16.15, run 1 (not evidence) |
+| ----------------------------------------------------- | -------------------------------: | -------------------------------------------: |
+| Load: schema and 193 tables, then `COPY` of 102 files |              63,844 ms (26 MB/s) |                                     6,595 ms |
+| Index build: 653 indexes                              |                        26,098 ms |                                     4,957 ms |
+| Check                                                 |                         5,796 ms |                                     2,792 ms |
+| **Load + index build + check**                        | **95,738 ms: inside 600,000 ms** |                                    14,344 ms |
+| Counts and checksums                                  |                 193 of 193 match |                             193 of 193 match |
+
+Every collection's rows and checksum are listed in [RESULTS.md](../../spikes/neon-timed-copy/RESULTS.md), and they are identical to the local run's. The largest table, `usermycashbacks` (1,410,613 rows, 1.43 GB), took 212.6 s of COPY and 70.2 s of index build, each summed over the four connections.
+
+**This Mac's load average** (1, 5 and 15 minutes, from `uptime`; other builders' test suites were running on its 18 cores):
+
+| When                               | Load average        |
+| ---------------------------------- | ------------------- |
+| Before the load                    | 21.36, 24.65, 23.98 |
+| After the load and the index build | 28.12, 25.92, 24.54 |
+| After the check                    | 29.30, 26.24, 24.67 |
+
+The run was under budget, so it was not repeated on a quieter machine.
+
+**The checker catches faults (local proof run).** With one row changed and one row deleted, it reported 191 of 193 and exited 1. With one index dropped, it reported 652 of 653. Generating the data took 18.7 s, which is outside the freeze.
+
+**Dump side, as a rough figure.** The newest Mongo Restore Drill (Depot run `92sdd1hs6h`, 9 Nov 2026 05:00 UTC) restored the nightly archive in 35.4 s: 1,659,449 documents with their indexes. The whole job took about 48 s.
+
+**Repeat.** In `spikes/neon-timed-copy`:
+
+1. `npm ci --ignore-scripts`
+2. `node generate.mjs --out <dir>`
+3. `node load.mjs --out <dir>`, with `NEON_DIRECT_URL` set inside the command, under `caffeinate -dimsu`.
+4. `node check.mjs --out <dir>`, the same way.
+
+The synthetic tables are left in the schema `timed_copy`. The project is deleted at teardown.
+
+**Not measured:**
+
+- the final schema;
+- `ANALYZE` after the load;
+- how well real data compresses;
+- the upload path from Railway;
+- the compute's size during the run;
+- the autoscale ramp from 0.25 CU inside the load time;
+- what limited the upload at 26 MB/s.
+
+The Plan sends the freeze length (D9) back to Fronk if the total is over 10 minutes. At 1 min 36 s, that condition is not met.

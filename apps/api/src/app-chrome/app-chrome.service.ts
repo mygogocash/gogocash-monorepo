@@ -5,8 +5,6 @@ import {
   Logger,
   OnApplicationBootstrap,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   APP_CHROME_LAUNCH_SEED,
@@ -19,7 +17,6 @@ import {
   type AppChromeFeatureBadge,
   type AppChromeFeatureKey,
   type AppChromeMatrix,
-  type AppChromeRowLike,
   type AppChromeSlot,
   type ResolvedAppChrome,
 } from '@gogocash/contracts';
@@ -32,11 +29,8 @@ import {
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
+import { AppChromePort, type StoredAppChromeCell } from './app-chrome.port';
 import { UpdateAppChromeDto } from './dto/update-app-chrome.dto';
-import {
-  AppChromeEntry,
-  type AppChromeEntryDocument,
-} from './schemas/app-chrome.schema';
 
 export const APP_CHROME_SEED_ACTOR = 'seed:app-chrome';
 
@@ -62,18 +56,12 @@ export type PublicAppChrome = ResolvedAppChrome & {
   market: string | null;
 };
 
-type StoredRow = AppChromeRowLike & {
-  updated_at?: unknown;
-  updated_by?: unknown;
-};
-
 @Injectable()
 export class AppChromeService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AppChromeService.name);
 
   constructor(
-    @InjectModel(AppChromeEntry.name)
-    private readonly entryModel: Model<AppChromeEntryDocument>,
+    private readonly cells: AppChromePort,
     private readonly activity: AdminActivityService,
     private readonly countries: CountriesService,
   ) {}
@@ -88,12 +76,9 @@ export class AppChromeService implements OnApplicationBootstrap {
 
   /**
    * Write the launch overlay for markets that must not lead with Quest, but
-   * only when that cell is still absent. An operator who later switches PH
-   * back to Quest must not have the next boot undo them.
-   *
-   * `$setOnInsert` rather than a find-then-create: two boots racing on an
-   * empty collection converge on the same row, and a unique index collision
-   * cannot overwrite a recorded opinion.
+   * only when that cell is still absent (`AppChromePort.insertCellIfAbsent`).
+   * An operator who later switches PH back to Quest must not have the next
+   * boot undo them, and two boots racing converge on the same row.
    */
   async seedLaunchFavorites(): Promise<void> {
     try {
@@ -101,19 +86,13 @@ export class AppChromeService implements OnApplicationBootstrap {
       for (const [market, destination] of Object.entries(
         APP_CHROME_LAUNCH_SEED,
       )) {
-        await this.entryModel.updateOne(
-          { market, slot: 'bottom_nav_4' },
-          {
-            $setOnInsert: {
-              market,
-              slot: 'bottom_nav_4',
-              destination,
-              updated_at: updatedAt,
-              updated_by: APP_CHROME_SEED_ACTOR,
-            },
-          },
-          { upsert: true },
-        );
+        await this.cells.insertCellIfAbsent({
+          market,
+          slot: 'bottom_nav_4',
+          destination,
+          updated_at: updatedAt,
+          updated_by: APP_CHROME_SEED_ACTOR,
+        });
       }
       this.logger.log('app_chrome_launch_seed_ready');
     } catch (error) {
@@ -134,7 +113,7 @@ export class AppChromeService implements OnApplicationBootstrap {
    * the home market's overlay.
    */
   async getPublicChrome(market?: string): Promise<PublicAppChrome> {
-    return publicChromeOf(await this.readRows(), market);
+    return publicChromeOf(await this.cells.listCells(), market);
   }
 
   /**
@@ -146,13 +125,13 @@ export class AppChromeService implements OnApplicationBootstrap {
   async readPublicChrome(options: {
     maxTimeMS: number;
   }): Promise<(market?: string) => PublicAppChrome> {
-    const rows = await this.readRows(options.maxTimeMS);
+    const rows = await this.cells.listCells({ maxTimeMS: options.maxTimeMS });
     return (market) => publicChromeOf(rows, market);
   }
 
   /** Resolved chrome plus recorded rows — the admin panel's view. */
   async getView(): Promise<AppChromeView> {
-    const rows = await this.readRows();
+    const rows = await this.cells.listCells();
     const { countries } = await this.countries.list();
     return {
       chrome: resolveAppChromeMatrix(
@@ -208,7 +187,7 @@ export class AppChromeService implements OnApplicationBootstrap {
     requireAdminGeoAccess(access);
     assertInScope([dto.market], access.countrySet);
     await this.countries.assertRegistered(dto.market);
-    const previous = resolveAppChrome(await this.readRows(), dto.market);
+    const previous = resolveAppChrome(await this.cells.listCells(), dto.market);
     const cells = patchedCells(dto, previous);
     if (cells.length === 0) {
       throw new BadRequestException(
@@ -224,20 +203,14 @@ export class AppChromeService implements OnApplicationBootstrap {
 
     const updatedAt = new Date();
     for (const cell of cells) {
-      await this.entryModel.updateOne(
-        { market: dto.market, slot: cell.slot },
-        {
-          $set: {
-            market: dto.market,
-            slot: cell.slot,
-            destination: cell.destination,
-            badge: cell.badge,
-            updated_at: updatedAt,
-            updated_by: actor.id,
-          },
-        },
-        { upsert: true },
-      );
+      await this.cells.upsertCell({
+        market: dto.market,
+        slot: cell.slot,
+        destination: cell.destination,
+        badge: cell.badge,
+        updated_at: updatedAt,
+        updated_by: actor.id,
+      });
     }
 
     for (const cell of cells) {
@@ -266,17 +239,10 @@ export class AppChromeService implements OnApplicationBootstrap {
 
     return this.getView();
   }
-
-  private async readRows(maxTimeMS?: number): Promise<StoredRow[]> {
-    const query = this.entryModel.find();
-    const bounded =
-      maxTimeMS === undefined ? query : query.maxTimeMS(maxTimeMS);
-    return (await bounded.lean().exec()) as StoredRow[];
-  }
 }
 
 function publicChromeOf(
-  rows: readonly StoredRow[],
+  rows: readonly StoredAppChromeCell[],
   market: string | undefined,
 ): PublicAppChrome {
   const code = knownQueryMarket(market);
