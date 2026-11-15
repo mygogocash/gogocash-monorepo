@@ -13,6 +13,7 @@ import {
   OUTBOUND_CALL_TABLE,
   OUTBOUND_KINDS,
   REPEAT_GUARD_OPENINGS,
+  MONEY_STATEMENT,
   renderOutboundCallsMarkdown,
   scanOutboundCalls,
   REACH_DISMISSED,
@@ -158,6 +159,28 @@ describe('outbound call inventory', () => {
   });
 
   // The three paths a cross-review found by hand, and the scan must find.
+  it('finds the admin wallet debit, which reaches a rate fetch through its hook', () => {
+    expect(
+      reach.some(
+        (found) =>
+          found.transactionFile === 'admin/wallets/wallets.service.ts' &&
+          found.enclosing === 'adjust' &&
+          found.outboundFile === 'utils/helper.ts',
+      ),
+    ).toBe(true);
+  });
+
+  // A fresh review found the page saying members are not paid by this code.
+  // The stablecoin lane pays by a signed authorization: the page must say so.
+  it('says how members are paid, the signed authorization included', () => {
+    const text = MONEY_STATEMENT.join(' ');
+    expect(text).toMatch(
+      /signs an authorization that the member redeems on chain/,
+    );
+    expect(text).not.toMatch(/Members are not paid by this code/);
+    expect(renderOutboundCallsMarkdown(reach)).toContain(MONEY_STATEMENT[0]);
+  });
+
   it('finds the withdrawal signature and the quest outbox paths', () => {
     const paths = reach.map(
       (path) =>
@@ -238,6 +261,52 @@ describe('outbound call inventory', () => {
       expect(paths()).toEqual([
         'a/a.ts one > lib/send.ts via sendLogo',
         'a/a.ts two > a/a.ts via ',
+      ]);
+    });
+
+    // Fresh review: an admin wallet debit reaches a rate fetch through a hook
+    // it hands to the function that opens the transaction.
+    it('follows a hook on an object handed to a function that runs its callers work in a transaction', () => {
+      write(
+        'unit/commit.ts',
+        `export async function commitUnit(deps, input) {
+           const session = await deps.conn.startSession();
+           return session.withTransaction(async () => {
+             await input.beforeWrite?.(session);
+           });
+         }`,
+      );
+      write(
+        'rates/rates.service.ts',
+        `export class RatesService {
+           async quote(code: string) { return fetch('https://rates.example/' + code); }
+         }`,
+      );
+      write(
+        'wallets/wallets.service.ts',
+        `import { commitUnit } from '../unit/commit';
+         import { RatesService } from '../rates/rates.service';
+         export class WalletsService {
+           constructor(private readonly rates: RatesService) {}
+           async adjust(type: string) {
+             return commitUnit(
+               { conn: this.conn },
+               {
+                 beforeWrite:
+                   type === 'debit'
+                     ? async () => { await this.rates.quote('THB'); }
+                     : undefined,
+               },
+             );
+           }
+           async plain() {
+             await this.rates.quote('THB');
+             return commitUnit({ conn: this.conn }, { note: 'no hook' });
+           }
+         }`,
+      );
+      expect(paths()).toEqual([
+        'wallets/wallets.service.ts adjust > rates/rates.service.ts via quote',
       ]);
     });
 

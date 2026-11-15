@@ -8,6 +8,7 @@ import {
   listProductionFiles,
   withoutComments,
 } from './outbound-call-inventory';
+import { scanTransactionSites } from './transaction-inventory';
 
 /**
  * Which outbound calls can run while a database transaction is open (#6345).
@@ -28,6 +29,14 @@ import {
  *   type written for `other` in that file names, or that implements an
  *   interface it names. A receiver with no written type is not followed, so
  *   `rows.find(` never becomes a call to some service's `find`.
+ *
+ * The work of a transaction is not only what is written between the brackets
+ * of the call that opens it. A function that runs its callers' work in a
+ * transaction (a wrapper: the transaction inventory of #6347 finds them)
+ * takes that work as a function, or as a function on an object it is given
+ * (`commitWalletAdjustment({ beforeWrite: () => ... })`). Each call to a
+ * wrapper is read the same way as an opening call, and the functions on an
+ * object it is handed count as work too.
  *
  * So it can report a path that cannot happen (two methods share a name), and
  * it can miss one (a call through a common name, a callback stored in a
@@ -124,6 +133,11 @@ export function scanOutboundReachInTransactions(
   const ts = loadTypeScript();
   const k = ts.SyntaxKind;
   const openers = new Set<string>(TRANSACTION_OPENER_NAMES);
+  // `file|name` of every function that runs its callers' work in a
+  // transaction, as the transaction inventory finds them.
+  const wrappers = new Set(
+    scanTransactionSites(apiSrc).wrappers.map((w) => `${w.file}|${w.name}`),
+  );
 
   const isFunctionLike = (node: TsNode) =>
     node.kind === k.ArrowFunction ||
@@ -131,7 +145,13 @@ export function scanOutboundReachInTransactions(
     node.kind === k.FunctionDeclaration ||
     node.kind === k.MethodDeclaration;
 
-  const callsIn = (body: TsNode): CallSeen[] => {
+  /** How one call is made, or null when it has no name to look up. */
+  const callSeen = (node: TsNode): CallSeen | null => {
+    const found = callsIn(node, true);
+    return found[0] ?? null;
+  };
+
+  const callsIn = (body: TsNode, onlyThisCall = false): CallSeen[] => {
     const calls: CallSeen[] = [];
     const visit = (node: TsNode) => {
       if (node.kind === k.CallExpression && isNode(node.expression)) {
@@ -161,7 +181,7 @@ export function scanOutboundReachInTransactions(
           }
         }
       }
-      ts.forEachChild(node, visit);
+      if (!onlyThisCall) ts.forEachChild(node, visit);
     };
     visit(body);
     return calls;
@@ -332,6 +352,23 @@ export function scanOutboundReachInTransactions(
     return '(module)';
   };
 
+  /**
+   * The functions a value can be: itself, or either arm of a conditional
+   * (`debit ? async () => check() : undefined`).
+   */
+  const functionsOffered = (value: TsNode): TsNode[] => {
+    if (isFunctionLike(value)) return [value];
+    if (value.kind === k.ParenthesizedExpression && isNode(value.expression)) {
+      return functionsOffered(value.expression);
+    }
+    if (value.kind === k.ConditionalExpression) {
+      return [value.whenTrue, value.whenFalse]
+        .filter(isNode)
+        .flatMap(functionsOffered);
+    }
+    return [];
+  };
+
   const found = new Map<string, OutboundReach>();
   for (const { file, source } of parsed) {
     const visit = (node: TsNode) => {
@@ -348,10 +385,37 @@ export function scanOutboundReachInTransactions(
           callee.kind === k.PropertyAccessExpression &&
           isNode(callee.expression) &&
           /(^|\.)store$/.test(callee.expression.getText());
-        if (openers.has(name) || onStore) {
+        const opens = openers.has(name) || onStore;
+        // A call to a function that runs its callers' work in a transaction.
+        const seen = opens ? null : callSeen(node);
+        const wraps =
+          !!seen &&
+          resolve(file, seen).some((fn) =>
+            wrappers.has(`${fn.file}|${fn.name}`),
+          );
+        if (opens || wraps) {
           const enclosing = enclosingName(node);
-          const args = Array.isArray(node.arguments) ? node.arguments : [];
-          for (const work of args.filter(isNode).filter(isFunctionLike)) {
+          const args = (
+            Array.isArray(node.arguments) ? node.arguments : []
+          ).filter(isNode);
+          // The work: a function passed in, or a function on an object
+          // passed in (`{ beforeWrite: () => ... }`, `{ audit(change) {} }`).
+          const works = args.flatMap((arg) => {
+            const direct = functionsOffered(arg);
+            if (direct.length > 0) return direct;
+            if (arg.kind !== k.ObjectLiteralExpression) return [];
+            const properties = Array.isArray(arg.properties)
+              ? arg.properties.filter(isNode)
+              : [];
+            return properties.flatMap((property) =>
+              isFunctionLike(property)
+                ? [property]
+                : isNode(property.initializer)
+                  ? functionsOffered(property.initializer)
+                  : [],
+            );
+          });
+          for (const work of works) {
             const add = (chain: FunctionSeen[], primitive: string) => {
               const last = chain[chain.length - 1];
               const outboundFile = last ? last.file : file;
