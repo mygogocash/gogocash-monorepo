@@ -1,5 +1,6 @@
 import type { AppChromeRowLike } from '@gogocash/contracts';
 
+import { MongoAppChromeAdapter } from '../app-chrome/app-chrome.mongo.adapter';
 import { AppChromeService } from '../app-chrome/app-chrome.service';
 import type {
   ProductAccessMode,
@@ -117,7 +118,7 @@ export function productAccessGateOver(seed: ProductAccessGateSeed) {
     {} as never,
   );
   const appChrome = new AppChromeService(
-    entryModel as never,
+    new MongoAppChromeAdapter(entryModel as never),
     {} as never,
     {} as never,
   );

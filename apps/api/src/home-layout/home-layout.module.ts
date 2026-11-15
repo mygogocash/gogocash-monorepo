@@ -9,6 +9,7 @@ import { RolesGuard } from '../admin/roles.guard';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AdminHomeLayoutController } from './admin-home-layout.controller';
 import { HomeLayoutController } from './home-layout.controller';
+import { HOME_LAYOUT_PORT_PROVIDER } from './home-layout.mongo.adapter';
 import { HomeLayoutService } from './home-layout.service';
 import {
   HomeLayoutEntry,
@@ -34,7 +35,12 @@ import {
     CountriesModule,
   ],
   controllers: [AdminHomeLayoutController, HomeLayoutController],
-  providers: [HomeLayoutService, AuthAdminGuard, RolesGuard],
+  providers: [
+    HomeLayoutService,
+    HOME_LAYOUT_PORT_PROVIDER,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
   exports: [HomeLayoutService],
 })
 export class HomeLayoutModule {}

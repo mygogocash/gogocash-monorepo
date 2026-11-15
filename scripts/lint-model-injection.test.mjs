@@ -45,7 +45,7 @@ test('a model injected outside an adapter in a listed module is refused, with it
 
 test('every way to reach MongoDB is caught: connection and model tokens too', () => {
   const root = fixture({
-    'widget/a.service.ts': 'constructor(@InjectConnection() c: Connection) {}\n',
+    'widget/a.service.ts': 'export class A {\n  constructor(@InjectConnection() c: Connection) {}\n}\n',
     'widget/b.module.ts': 'providers: [{ provide: getModelToken(Widget.name), useValue: {} }]\n',
     'widget/c.provider.ts': 'inject: [getConnectionToken()]\n',
   });
@@ -306,6 +306,165 @@ test('only the .mongo.adapter suffix and real test files are exempt', () => {
     assert.deepEqual(
       findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => f.file).sort(),
       ['widget/latest-widget.service.ts', 'widget/mongo.helpers.ts', 'widget/widget.adapter.ts'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an exception for a call placed second excuses only that call, and not the same call in another file', () => {
+  const root = fixture({
+    'countries/countries.service.ts': [
+      'export class CountriesService {',
+      '  constructor(',
+      '    @InjectModel(CountryEntry.name) private readonly entries: Model<CountryEntry>,',
+      '    @InjectModel(AdminRegion.name) private readonly regions: Model<AdminRegion>,',
+      '  ) {}',
+      '}',
+      '',
+    ].join('\n'),
+    'countries/other.service.ts': [
+      'export class Other {',
+      '  constructor(@InjectModel(AdminRegion.name) private readonly regions: Model<AdminRegion>) {}',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({
+        srcRoot: root,
+        modules: ['countries'],
+        exceptions: [
+          { file: 'countries/countries.service.ts', call: '@InjectModel(AdminRegion.name)', ticket: '#6402', why: 'test' },
+        ],
+      })
+        .map((f) => `${f.file}:${f.line}:${f.token}`)
+        .sort(),
+      ['countries/countries.service.ts:3:@InjectModel(', 'countries/other.service.ts:2:@InjectModel('],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an exception still matches after Prettier breaks the call and adds a trailing comma', () => {
+  const root = fixture({
+    'countries/countries.service.ts': [
+      'export class CountriesService {',
+      '  constructor(',
+      '    @InjectModel(',
+      '      AdminRegion.name,',
+      '    )',
+      '    private readonly regions: Model<AdminRegion>,',
+      '  ) {}',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({
+        srcRoot: root,
+        modules: ['countries'],
+        exceptions: [
+          { file: 'countries/countries.service.ts', call: '@InjectModel(AdminRegion.name)', ticket: '#6402', why: 'test' },
+        ],
+      }),
+      [],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('JSX text in a .tsx file is not a call; a call in its code is', () => {
+  const root = fixture({
+    'widget/help.tsx': [
+      'export const Help = () => (',
+      '  <p>Use @InjectModel(Widget.name) or getModelToken(x) only in adapters.</p>',
+      ');',
+      'const t = getModelToken(Widget.name);',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
+      ['4:getModelToken('],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a file that does not parse is a finding, with the line of its first error', () => {
+  const root = fixture({
+    'widget/broken.service.ts': [
+      'export class Broken {',
+      '  constructor(@InjectModel(Widget.name) private readonly m: Model<Widget>) {}',
+      '  method() { const = ; }',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    const found = findViolations({ srcRoot: root, modules: ['widget'] });
+    assert.deepEqual(
+      found.map((f) => `${f.line}:${f.token}`),
+      ['3:syntax error', '2:@InjectModel('],
+    );
+    const run = spawnSync(process.execPath, [script, '--root', root, '--module', 'widget'], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.deepEqual(run.stderr.trim().split('\n'), [
+      'lint-model-injection: widget/broken.service.ts:3 does not parse (Variable declaration expected.), so a call could hide in it',
+      'lint-model-injection: widget/broken.service.ts:2 uses @InjectModel( outside a .mongo.adapter.ts file',
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a const alias and an indirect call are calls; a barrel that keeps the name is caught by its import', () => {
+  const root = fixture({
+    'widget/a.service.ts': [
+      "import * as nm from '@nestjs/mongoose';",
+      "import { InjectModel, getModelToken } from '../shared/mongo-barrel';",
+      'const IM = InjectModel;',
+      'const token = nm.getModelToken;',
+      'export class A {',
+      '  constructor(@IM(Widget.name) private readonly a: Model<Widget>) {}',
+      '}',
+      'const t1 = (0, getModelToken)(Widget.name);',
+      'const t2 = (token)(Widget.name);',
+      'const t3 = getModelToken.call(undefined, Widget.name);',
+      'const t4 = IM.apply(undefined, [Widget.name]);',
+      'const notACall = getModelToken;',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map((f) => `${f.line}:${f.token}`),
+      ['6:@InjectModel(', '8:getModelToken(', '9:getModelToken(', '10:getModelToken(', '11:InjectModel('],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an exception names an indirect call by its arguments, without the this-argument', () => {
+  const root = fixture({
+    'ads/ads.service.ts': 'const t = getModelToken.call(undefined, Point.name);\n',
+  });
+  try {
+    assert.deepEqual(
+      findViolations({
+        srcRoot: root,
+        modules: ['ads'],
+        exceptions: [{ file: 'ads/ads.service.ts', call: 'getModelToken.call(Point.name)', ticket: '#6403', why: 'test' }],
+      }),
+      [],
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

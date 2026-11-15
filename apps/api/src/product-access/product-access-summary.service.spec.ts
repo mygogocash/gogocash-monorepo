@@ -3,6 +3,7 @@ import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from '@gogocash/contracts';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
+import { MongoAppChromeAdapter } from '../app-chrome/app-chrome.mongo.adapter';
 import { AppChromeService } from '../app-chrome/app-chrome.service';
 import { ProductAccessSummaryService } from './product-access-summary.service';
 
@@ -247,7 +248,7 @@ function makeService(switches: Row[] = SWITCHES, users: Row[] = USERS) {
     })),
   };
   const appChrome = new AppChromeService(
-    chromeModel as never,
+    new MongoAppChromeAdapter(chromeModel as never),
     {} as never,
     countries as never,
   );

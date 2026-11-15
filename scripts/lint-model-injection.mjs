@@ -13,10 +13,16 @@
  * package, as apps/api/src/audit/transaction-inventory.ts does), so comments,
  * strings, template literals and regular expressions cannot hide or fake a
  * call. A call is any call expression whose callee is one of the four names,
- * a namespace member of that name (`nm.InjectModel(`), or a local alias from
- * an import (`InjectModel as IM`). Not covered: a string token
- * (`@Inject('XModel')`). The list starts empty in Part 1; each module is added in
- * the Part that moves it, so the check only ever holds what has moved.
+ * a namespace member of that name (`nm.InjectModel(`), a local alias from an
+ * import (`InjectModel as IM`) or a `const` (`const IM = InjectModel`), also
+ * when wrapped as `(0, IM)(`, `(IM)(` or `IM.call(` / `IM.apply(`. A file
+ * that does not parse is a finding: a syntax error could hide a call. An
+ * exception's text is the call with its whitespace and a trailing comma
+ * removed, so Prettier's line breaks do not change it. Not covered: a string
+ * token (`@Inject('XModel')`), and a barrel file elsewhere that re-exports
+ * one of the names under another name (only the imported name is seen). The
+ * list started empty in Part 1; each module is added in the Part that moves
+ * it, so the check only ever holds what has moved.
  *
  * Usage:
  *   node scripts/lint-model-injection.mjs              # apps/api/src, the list below
@@ -32,14 +38,26 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const ts = createRequire(import.meta.url)('typescript');
 
 /** Modules (folders under apps/api/src) that are behind the layer. */
-export const MODULES_BEHIND_THE_LAYER = Object.freeze([]);
+export const MODULES_BEHIND_THE_LAYER = Object.freeze([
+  // #6395 Part 3
+  'countries',
+  'app-chrome',
+  'home-layout',
+]);
 
 /**
  * Calls allowed outside an adapter until a named ticket moves them:
  * { file: path under apps/api/src, call: the call's text up to its closing
  * parenthesis, such as '@InjectModel(Point.name)', ticket: '#N', why }.
  */
-export const EXCEPTIONS = Object.freeze([]);
+export const EXCEPTIONS = Object.freeze([
+  {
+    file: 'countries/countries.service.ts',
+    call: '@InjectModel(AdminRegion.name)',
+    ticket: '#6402',
+    why: 'A new country joins the Southeast Asia admin region. AdminRegion belongs to the admin scope module, which moves behind the layer in #6402.',
+  },
+]);
 
 const NAMES = ['InjectModel', 'InjectConnection', 'getModelToken', 'getConnectionToken'];
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
@@ -81,22 +99,53 @@ export function findCalls(file, source) {
       if (NAMES.includes(imported)) aliases.set(element.name.text, imported);
     }
   }
+  // `(0, IM)` and `(IM)` are IM.
+  const unwrap = (node) => {
+    let at = node;
+    for (;;) {
+      if (ts.isParenthesizedExpression(at)) at = at.expression;
+      else if (ts.isBinaryExpression(at) && at.operatorToken.kind === ts.SyntaxKind.CommaToken) at = at.right;
+      else return at;
+    }
+  };
+  const nameOf = (node) => {
+    const callee = unwrap(node);
+    if (ts.isIdentifier(callee)) return aliases.get(callee.text);
+    if (ts.isPropertyAccessExpression(callee) && NAMES.includes(callee.name.text)) return callee.name.text;
+    return undefined;
+  };
+  // A `const IM = InjectModel` (or `= nm.InjectModel`) is an alias too.
+  const collectValueAliases = (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const name = nameOf(node.initializer);
+      if (name) aliases.set(node.name.text, name);
+    }
+    ts.forEachChild(node, collectValueAliases);
+  };
+  collectValueAliases(sf);
   const calls = [];
   const visit = (node) => {
     if (ts.isCallExpression(node)) {
-      const callee = node.expression;
-      const name = ts.isIdentifier(callee)
-        ? aliases.get(callee.text)
-        : ts.isPropertyAccessExpression(callee) && NAMES.includes(callee.name.text)
-          ? callee.name.text
-          : undefined;
+      let name = nameOf(node.expression);
+      let args = node.arguments;
+      const callee = unwrap(node.expression);
+      if (
+        !name &&
+        ts.isPropertyAccessExpression(callee) &&
+        (callee.name.text === 'call' || callee.name.text === 'apply')
+      ) {
+        name = nameOf(callee.expression);
+        args = node.arguments.slice(1);
+      }
       if (name) {
         const decorator = ts.isDecorator(node.parent);
         const start = (decorator ? node.parent : node).getStart(sf);
+        const text = (n) => n.getText(sf).replace(/\s+/g, '');
         calls.push({
           line: sf.getLineAndCharacterOfPosition(start).line + 1,
           token: `${decorator ? '@' : ''}${name}(`,
-          call: (decorator ? node.parent : node).getText(sf).replace(/\s+/g, ''),
+          // What an exception names: no whitespace, no trailing comma.
+          call: `${decorator ? '@' : ''}${text(node.expression)}(${args.map(text).join(',')})`,
         });
       }
     }
@@ -104,6 +153,17 @@ export function findCalls(file, source) {
   };
   visit(sf);
   return calls;
+}
+
+/** The first syntax error in a source file, as { line, message }, or null. */
+export function parseError(file, source) {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const [first] = sf.parseDiagnostics ?? [];
+  if (!first) return null;
+  return {
+    line: sf.getLineAndCharacterOfPosition(first.start ?? 0).line + 1,
+    message: ts.flattenDiagnosticMessageText(first.messageText, ' '),
+  };
 }
 
 /**
@@ -122,7 +182,17 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
     for (const full of listFiles(dir)) {
       const rel = path.relative(srcRoot, full).split(path.sep).join('/');
       if (ADAPTER.test(rel) || TEST_FILE.test(rel)) continue;
-      for (const { line, token, call } of findCalls(rel, fs.readFileSync(full, 'utf8'))) {
+      const source = fs.readFileSync(full, 'utf8');
+      const broken = parseError(rel, source);
+      if (broken) {
+        findings.push({
+          file: rel,
+          line: broken.line,
+          token: 'syntax error',
+          message: `does not parse (${broken.message}), so a call could hide in it`,
+        });
+      }
+      for (const { line, token, call } of findCalls(rel, source)) {
         // Each exception excuses exactly one call.
         const exception = exceptions.find((e) => !used.has(e) && e.file === rel && e.call === call);
         if (exception) used.add(exception);
@@ -150,7 +220,11 @@ function main(argv) {
     exceptions: modules.length > 0 ? [] : EXCEPTIONS,
   });
   for (const f of findings) {
-    console.error(`lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .mongo.adapter.ts file`);
+    console.error(
+      f.message
+        ? `lint-model-injection: ${f.file}:${f.line} ${f.message}`
+        : `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .mongo.adapter.ts file`,
+    );
   }
   if (findings.length === 0) {
     console.log(`lint-model-injection: ok (${listed.length} module(s) behind the layer)`);

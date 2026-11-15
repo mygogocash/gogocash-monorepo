@@ -67,6 +67,7 @@ import {
   RewardKeyRelease,
   RewardKeyReleaseSchema,
 } from '../src/admin/rewards/schemas/reward-key.schema';
+import { MongoCountriesAdapter } from '../src/countries/countries.mongo.adapter';
 import { CountriesService } from '../src/countries/countries.service';
 import {
   CountryEntry,
@@ -507,7 +508,7 @@ export function closureCountModule(uri: string): DynamicModule {
           activity: AdminActivityService,
         ): CountriesService => {
           const countries = new CountriesService(
-            entryModel,
+            new MongoCountriesAdapter(entryModel),
             regionModel,
             activity,
           );

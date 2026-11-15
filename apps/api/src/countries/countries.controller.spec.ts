@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
 
 import { CountriesController } from './countries.controller';
+import { MongoCountriesAdapter } from './countries.mongo.adapter';
 import { CountriesService } from './countries.service';
 
 const GUARDS_METADATA = '__guards__';
@@ -64,7 +65,7 @@ describe('CountriesController', () => {
       }),
     };
     const service = new CountriesService(
-      entryModel as never,
+      new MongoCountriesAdapter(entryModel as never),
       {} as never,
       {} as never,
     );

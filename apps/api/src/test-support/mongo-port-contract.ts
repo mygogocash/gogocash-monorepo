@@ -1,0 +1,73 @@
+import type { Connection } from 'mongoose';
+
+/**
+ * Stores for the MongoDB side of the data-access port contracts (#6395
+ * Part 3), on a real server. Each is a view over the port's collection, so
+ * the adapter under test runs its real queries against it.
+ */
+
+/**
+ * A view every read of which fails on the server (the pipeline divides by
+ * zero) and which refuses every write (a view takes none), for "a database
+ * failure throws, never an empty answer".
+ */
+export async function createFailingView(
+  connection: Connection,
+  viewOn: string,
+  name: string,
+): Promise<void> {
+  await connection.db!.createCollection(name, {
+    viewOn,
+    pipeline: [{ $project: { failed: { $divide: [1, 0] } } }],
+  });
+}
+
+/**
+ * A view that takes `msPerRow` of server time for each row it reads (a
+ * server-side `sleep`, which `maxTimeMS` interrupts between rows), for "a
+ * read with a time limit stops at it".
+ */
+export async function createSlowView(
+  connection: Connection,
+  viewOn: string,
+  name: string,
+  msPerRow: number,
+): Promise<void> {
+  await connection.db!.createCollection(name, {
+    viewOn,
+    pipeline: [
+      {
+        $match: {
+          $expr: {
+            $function: {
+              body: `function () { sleep(${msPerRow}); return true; }`,
+              args: [],
+              lang: 'js',
+            },
+          },
+        },
+      },
+    ],
+  });
+}
+
+/** Every row of a collection as stored, without `_id` and `__v`. */
+export async function storedRows(
+  connection: Connection,
+  collection: string,
+): Promise<Array<Record<string, unknown>>> {
+  return connection
+    .collection(collection)
+    .find({}, { projection: { _id: 0, __v: 0 } })
+    .toArray();
+}
+
+/** MongoDB's MaxTimeMSExpired: a read passed its `maxTimeMS`. */
+export function isMaxTimeMSExpired(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 50
+  );
+}
