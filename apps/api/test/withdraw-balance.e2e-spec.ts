@@ -6,6 +6,7 @@ import {
   getModelToken,
 } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
+import { ethers } from 'ethers';
 import { resolveMarketAvailability } from '@gogocash/contracts';
 
 import { MarketAvailabilityService } from '../src/market-availability/market-availability.service';
@@ -1723,6 +1724,454 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
           expect(retry).toMatchObject({ success: true, reused: true });
           expect(String(retry.data._id)).toBe(String(first.data._id));
           expect(consume).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+  });
+
+  // #6458: nothing reaches another system while a withdrawal transaction is
+  // open. Every transaction this connection runs is wrapped, so a stand-in
+  // for an outbound call can note whether one was open when it was called.
+  describe('#6458: no outbound call while the withdrawal transaction is open', () => {
+    let transactionsOpen = 0;
+    let transactionsRun = 0;
+    /** Runs as each transaction attempt opens, before its work. */
+    let onTransactionOpen: () => void | Promise<void> = () => undefined;
+    /** Spies and environment changes a case made, undone after it. */
+    let undo: Array<() => void> = [];
+
+    beforeEach(() => {
+      transactionsOpen = 0;
+      transactionsRun = 0;
+      onTransactionOpen = () => undefined;
+      const startSession = connection.startSession.bind(connection);
+      const spy = jest
+        .spyOn(connection, 'startSession')
+        .mockImplementation(async (...args: unknown[]) => {
+          const session = await startSession(...args);
+          const withTransaction = session.withTransaction.bind(session);
+          session.withTransaction = ((
+            fn: (inner: unknown) => Promise<unknown>,
+            options?: unknown,
+          ) =>
+            withTransaction(async (inner: unknown) => {
+              transactionsOpen += 1;
+              transactionsRun += 1;
+              try {
+                await onTransactionOpen();
+                return await fn(inner);
+              } finally {
+                transactionsOpen -= 1;
+              }
+            }, options)) as typeof session.withTransaction;
+          return session;
+        });
+      undo = [() => spy.mockRestore()];
+    });
+
+    afterEach(() => {
+      for (const step of undo.reverse()) step();
+      undo = [];
+    });
+
+    /** Sets environment variables for one case. */
+    const withEnv = (values: Record<string, string>) => {
+      const before = Object.fromEntries(
+        Object.keys(values).map((key) => [key, process.env[key]]),
+      );
+      Object.assign(process.env, values);
+      undo.push(() => {
+        for (const [key, value] of Object.entries(before)) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      });
+    };
+    /** The HTTP refusal a request ends in; fails the case when it resolves. */
+    const refusalOf = async (request: Promise<unknown>) => {
+      const error: unknown = await request.then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      expect(error).toBeInstanceOf(HttpException);
+      const http = error as HttpException;
+      return {
+        status: http.getStatus(),
+        body: http.getResponse() as Record<string, unknown>,
+      };
+    };
+    const lockSeqOf = async (userId: string) =>
+      (
+        await userModel
+          .findById(userId)
+          .select('withdraw_lock_seq')
+          .lean<{ withdraw_lock_seq?: number }>()
+      )?.withdraw_lock_seq ?? 0;
+    const rowsOf = (userId: string) =>
+      withdrawModel.countDocuments({ user_id: new Types.ObjectId(userId) });
+
+    describe('the signature reservation reads the chain first (Part 1)', () => {
+      const SIGN_CHAIN_ID = 137;
+      const CHAIN_UNAVAILABLE =
+        'Withdrawal authorization is temporarily unavailable while chain state is being verified.';
+      const CONVERSIONS_CHANGED =
+        'The requested conversions no longer match your available cashback.';
+      const ALREADY_ACTIVE =
+        'A withdrawal authorization is already active for this account.';
+
+      type SigningMember = {
+        userId: string;
+        wallet: string;
+        conversionId: number;
+        amount: string;
+      };
+      /**
+       * A member who signs in with its MiniPay wallet (the only wallet a
+       * signature pays, #4655) and has one approved order of 105 THB. The
+       * amount it asks for is the balance the server reports.
+       */
+      const signingMember = async (name: string): Promise<SigningMember> => {
+        const wallet = ethers.Wallet.createRandom().address.toLowerCase();
+        const user = await userModel.create({
+          id_firebase: `minipay:${wallet}`,
+          address: wallet,
+          email: `int-fb-6458-${name}@gogocash.co`,
+        });
+        const userId = user._id.toString();
+        const [conversionId] = await seedApprovedThb(userId, 105, 1);
+        const balance = await service.checkWithdraw(userId);
+        return {
+          userId,
+          wallet,
+          conversionId,
+          amount: String(balance.netAmount),
+        };
+      };
+      const signRequest = (member: SigningMember) => ({
+        userid: member.userId,
+        userAddress: member.wallet,
+        chain: SIGN_CHAIN_ID,
+        expireAt: String(Math.floor(Date.now() / 1000) + 300),
+        conversionIdHashes: [String(member.conversionId)],
+        totalCashbackAmount: member.amount,
+      });
+      /** The signature the server's key gives this request, worked out here. */
+      const expectedSignature = (
+        member: SigningMember,
+        request: ReturnType<typeof signRequest>,
+      ) => {
+        let conversionIdsHash = ethers.ZeroHash;
+        for (const id of request.conversionIdHashes) {
+          conversionIdsHash = ethers.keccak256(
+            ethers.solidityPacked(
+              ['bytes32', 'uint256'],
+              [conversionIdsHash, id],
+            ),
+          );
+        }
+        return new ethers.Wallet(chainEnv.PRIVATE_KEY_WITHDRAW).signTypedData(
+          {
+            name: 'CashbackLedger',
+            version: '1',
+            chainId: SIGN_CHAIN_ID,
+            verifyingContract: chainEnv.CONTRACT_WITHDRAW_ADDRESS_POLYGON,
+          },
+          {
+            WithdrawAuthBatch: [
+              { name: 'userid', type: 'string' },
+              { name: 'userAddress', type: 'address' },
+              { name: 'amount', type: 'uint256' },
+              { name: 'expireAt', type: 'uint64' },
+              { name: 'conversionIdsHash', type: 'bytes32' },
+            ],
+          },
+          {
+            userid: member.userId,
+            userAddress: ethers.getAddress(member.wallet),
+            amount: ethers.parseUnits(member.amount, 6).toString(),
+            expireAt: BigInt(request.expireAt),
+            conversionIdsHash,
+          },
+        );
+      };
+      /** A signature reservation still in force, as getSign stores one. */
+      const activeSignatureRow = (member: SigningMember, key: string) =>
+        withdrawModel.create({
+          user_id: new Types.ObjectId(member.userId),
+          status: 'pending',
+          method: 'on_chain_signature',
+          currency: 'USD',
+          address: ethers.getAddress(member.wallet),
+          amount_total: 1,
+          amount_net: 1,
+          percent_fee: 0,
+          mycashback_id: [],
+          conversion_id: [member.conversionId],
+          chain: String(SIGN_CHAIN_ID),
+          idempotency_key: key,
+          authorization_state: 'issued',
+          authorization_slot_active: true,
+          authorization_expires_at: new Date(Date.now() + 5 * 60 * 1000),
+        });
+
+      type ChainRead = { chainId: number; inTransaction: boolean };
+      /**
+       * Stands in for every chain read (the real one calls an RPC) and notes
+       * whether a transaction was open when it was made.
+       */
+      const standInChainRead = (
+        answer: (
+          chainId: number,
+          userId: string,
+          failClosed: boolean,
+        ) => string[] | Promise<string[]>,
+      ) => {
+        const reads: ChainRead[] = [];
+        const spy = jest
+          .spyOn(service, 'getConversionIdsWithdrawedByUserId')
+          .mockImplementation(async (userId, chainId, failClosed = false) => {
+            reads.push({ chainId, inTransaction: transactionsOpen > 0 });
+            return answer(chainId, userId, failClosed);
+          });
+        undo.push(() => spy.mockRestore());
+        return reads;
+      };
+
+      rsOnly(
+        'issues the same signature as before, and reads the chain before the transaction opens',
+        async () => {
+          const member = await signingMember('sign-order');
+          const request = signRequest(member);
+          const reads = standInChainRead(() => []);
+
+          const signature = await service.getSign(
+            request as never,
+            member.userId,
+          );
+
+          expect(signature).toBe(await expectedSignature(member, request));
+          expect(reads.map((read) => read.chainId)).toContain(SIGN_CHAIN_ID);
+          expect(reads.filter((read) => read.inTransaction)).toEqual([]);
+          expect(transactionsRun).toBeGreaterThan(0);
+          const row = await withdrawModel
+            .findOne({ user_id: new Types.ObjectId(member.userId) })
+            .lean();
+          expect(row).toMatchObject({
+            method: 'on_chain_signature',
+            status: 'pending',
+            authorization_slot_active: true,
+            authorization_signature: signature,
+            authorization_amount_atomic: ethers
+              .parseUnits(member.amount, 6)
+              .toString(),
+            conversion_id: [member.conversionId],
+          });
+          expect(await lockSeqOf(member.userId)).toBe(1);
+        },
+      );
+
+      rsOnly(
+        'a chain that cannot be read > the same 503 before the transaction opens, with no lock bump and no row',
+        async () => {
+          const member = await signingMember('sign-chain-down');
+          const realRead =
+            service.getConversionIdsWithdrawedByUserId.bind(service);
+          // A second configured chain with no RPC: its real read fails closed.
+          withEnv({
+            CHAIN_ID_WITHDRAW_BNB: '56',
+            RPC_URL_BNB: '',
+            CONTRACT_WITHDRAW_ADDRESS_BNB: '',
+          });
+          const reads = standInChainRead((chainId, userId, failClosed) =>
+            chainId === 56 ? realRead(userId, chainId, failClosed) : [],
+          );
+
+          const refused = await refusalOf(
+            service.getSign(signRequest(member) as never, member.userId),
+          );
+
+          expect(refused).toMatchObject({
+            status: 503,
+            body: { message: CHAIN_UNAVAILABLE },
+          });
+          expect(reads.map((read) => read.chainId)).toContain(56);
+          expect(reads.filter((read) => read.inTransaction)).toEqual([]);
+          expect(await lockSeqOf(member.userId)).toBe(0);
+          expect(await rowsOf(member.userId)).toBe(0);
+        },
+      );
+
+      rsOnly(
+        'an id already recorded on chain > the same 409, read before the transaction opens, with no lock bump and no row',
+        async () => {
+          const member = await signingMember('sign-on-chain');
+          const reads = standInChainRead((chainId) =>
+            chainId === SIGN_CHAIN_ID ? [String(member.conversionId)] : [],
+          );
+
+          const refused = await refusalOf(
+            service.getSign(signRequest(member) as never, member.userId),
+          );
+
+          expect(refused).toMatchObject({
+            status: 409,
+            body: { message: CONVERSIONS_CHANGED },
+          });
+          expect(reads.filter((read) => read.inTransaction)).toEqual([]);
+          expect(await lockSeqOf(member.userId)).toBe(0);
+          expect(await rowsOf(member.userId)).toBe(0);
+        },
+      );
+
+      // Every chain record this server makes, or signs for, is preceded by a
+      // row committed under the same member lock: the server's record
+      // (`create`) by its reservation, a member's own record by the signature
+      // reservation. So a record that lands after the early read still meets
+      // that row inside the lock.
+      rsOnly(
+        'a conversion recorded on chain after the early read > still refused inside the lock',
+        async () => {
+          const byServer = await signingMember('sign-race-server');
+          const byMember = await signingMember('sign-race-member');
+          const recorded = new Set<string>();
+          standInChainRead(async (_chainId, userId) => {
+            if (recorded.has(userId)) return [];
+            recorded.add(userId);
+            if (userId === byServer.userId) {
+              // The server's on-chain request, reserved and recorded.
+              await withdrawModel.create({
+                user_id: new Types.ObjectId(byServer.userId),
+                status: 'pending',
+                method: 'metamask',
+                currency: 'THB',
+                amount_total: 60,
+                amount_net: 60,
+                percent_fee: 0,
+                mycashback_id: [],
+                conversion_id: [byServer.conversionId],
+                idempotency_key: 'k6458-race-server',
+                chain_record_state: 'recorded',
+                chain_record_chain_id: SIGN_CHAIN_ID,
+                tx_hash_record: `0x${'e'.repeat(64)}`,
+              });
+            } else {
+              // Another signature for the member, issued and then executed.
+              await activeSignatureRow(byMember, 'k6458-race-member');
+            }
+            return [];
+          });
+
+          expect(
+            await refusalOf(
+              service.getSign(signRequest(byServer) as never, byServer.userId),
+            ),
+          ).toMatchObject({
+            status: 409,
+            body: { message: CONVERSIONS_CHANGED },
+          });
+          // Refused by the active authorization; main, which read the chain
+          // after that check, met the row in the reserved rows instead.
+          expect(
+            await refusalOf(
+              service.getSign(signRequest(byMember) as never, byMember.userId),
+            ),
+          ).toMatchObject({ status: 409 });
+          // Only the row the other request wrote: no signature, no lock bump.
+          for (const member of [byServer, byMember]) {
+            expect(await rowsOf(member.userId)).toBe(1);
+            expect(await lockSeqOf(member.userId)).toBe(0);
+          }
+        },
+      );
+
+      rsOnly(
+        'an exact retry of an issued signature > answers it without reading the chain, as before',
+        async () => {
+          const member = await signingMember('sign-replay');
+          const request = signRequest(member);
+          const firstReads = standInChainRead(() => []);
+          const signature = await service.getSign(
+            request as never,
+            member.userId,
+          );
+          expect(firstReads.length).toBeGreaterThan(0);
+          undo.pop()?.();
+          const retryReads = standInChainRead(() => {
+            throw new Error('a retry must not need the chain');
+          });
+
+          const retry = await service.getSign(request as never, member.userId);
+
+          expect(retry).toBe(signature);
+          expect(retryReads).toEqual([]);
+          expect(await rowsOf(member.userId)).toBe(1);
+        },
+      );
+
+      // The read before the lock found the issued command, so the chain was
+      // not read. If that command is gone by the lock (here: given another
+      // key and its slot released), the work reaches the point that needs
+      // chain state with none, and fails closed with the same 503.
+      rsOnly(
+        'an issued signature that is gone by the lock > the same 503, no new row and no lock bump',
+        async () => {
+          const member = await signingMember('sign-replay-gone');
+          const request = signRequest(member);
+          standInChainRead(() => []);
+          await service.getSign(request as never, member.userId);
+          undo.pop()?.();
+          const retryReads = standInChainRead(() => {
+            throw new Error('a retry must not need the chain');
+          });
+          const issued = await withdrawModel
+            .findOne({ user_id: new Types.ObjectId(member.userId) })
+            .lean();
+          expect(issued).not.toBeNull();
+          onTransactionOpen = async () => {
+            onTransactionOpen = () => undefined;
+            await withdrawModel.collection.updateOne(
+              { _id: issued!._id },
+              {
+                $set: {
+                  idempotency_key: 'k6458-sign-replay-gone-rekeyed',
+                  authorization_slot_active: false,
+                },
+              },
+            );
+          };
+
+          const refused = await refusalOf(
+            service.getSign(request as never, member.userId),
+          );
+
+          expect(refused).toMatchObject({
+            status: 503,
+            body: { message: CHAIN_UNAVAILABLE },
+          });
+          expect(retryReads).toEqual([]);
+          expect(await rowsOf(member.userId)).toBe(1);
+          expect(await lockSeqOf(member.userId)).toBe(1);
+        },
+      );
+
+      rsOnly(
+        'with the chain unreadable > a refusal decided before the chain read still answers first, as before',
+        async () => {
+          const member = await signingMember('sign-active-chain-down');
+          await activeSignatureRow(member, 'k6458-active-chain-down');
+          standInChainRead(() => {
+            throw new HttpException({ message: CHAIN_UNAVAILABLE }, 503);
+          });
+
+          const refused = await refusalOf(
+            service.getSign(signRequest(member) as never, member.userId),
+          );
+
+          expect(refused).toMatchObject({
+            status: 409,
+            body: { message: ALREADY_ACTIVE },
+          });
+          expect(await rowsOf(member.userId)).toBe(1);
         },
       );
     });

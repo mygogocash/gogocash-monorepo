@@ -538,6 +538,12 @@ materially changes the outcome or risk.
   focused and review every changed file.
 - Never run destructive git commands, force push, history rewrite, broad
   checkout, or `git add .` without explicit scope and approval.
+- The agent guard enforces part of this and of Section 8: a PreToolUse hook in
+  `.claude/settings.json` runs `scripts/agent-hooks/guard-bash.mjs` before
+  every Bash command. It refuses `--no-verify` and other hook bypasses, a plain
+  force push, a force push or delete of `main`, `preview` or `production`, and
+  printing an env file or the whole environment. A refusal is one line naming
+  the rule: fix the cause; do not work around the guard.
 - Stage only intended paths. Keep commits atomic and Conventional. Do not amend
   user commits or squash verification evidence without approval.
 - Never commit secrets, local environment files, debug dumps, generated
