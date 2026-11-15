@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
 import { RewardedAdsDoubleService } from './rewarded-ads-double.service';
 import {
   createFakeAdsStore,
@@ -16,7 +17,7 @@ function setup() {
   const store = createFakeAdsStore(() => NOW);
   const service = new RewardedAdsDoubleService(
     store.pointModel as never,
-    store.permitModel as never,
+    new MongoRewardedAdPermitAdapter(store.permitModel as never),
   );
   return { store, service };
 }

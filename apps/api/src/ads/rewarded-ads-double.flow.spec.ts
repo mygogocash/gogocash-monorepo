@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
 import { RewardedAdsDoubleService } from './rewarded-ads-double.service';
 import { RewardedAdsSsvError } from './rewarded-ads-ssv';
 import { RewardedAdsService } from './rewarded-ads.service';
@@ -56,12 +57,13 @@ function makeHarness(): Harness {
   const verify = jest.fn(async (queryString: string) =>
     JSON.parse(queryString),
   );
+  const permits = new MongoRewardedAdPermitAdapter(store.permitModel as never);
   const double = new RewardedAdsDoubleService(
     store.pointModel as never,
-    store.permitModel as never,
+    permits,
   );
   const service = new RewardedAdsService(
-    store.permitModel as never,
+    permits,
     store.pointService as never,
     { verify } as never,
     double,
