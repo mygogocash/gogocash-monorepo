@@ -153,7 +153,7 @@ Friction worth recording:
 
 - Folder specs (`NODE_OPTIONS=--experimental-vm-modules npx jest src/admin/search --maxWorkers=100%`): 49 passed; the three real-MongoDB specs skip without a server.
 - Contract suites on real MongoDB (`npm run test:mongo -w gogocash-api -- <the three specs>`): 3 suites, 28 tests, all passed. The runner started its own throwaway single-node replica set on loopback and removed it. It used the cached `mongod` 8.3.7 of another checkout through `MONGO_TEST_CACHE_DIR`, so nothing was downloaded.
-- `npm run typecheck -w gogocash-api`: passed. `npm run lint:ci -w gogocash-api`: passed (seven modules behind the layer).
+- `npm run typecheck -w gogocash-api`: passed. `npm run lint:ci -w gogocash-api`: passed.
 - Not run on the throwaway: `src/audit` (the generated inventories were deliberately restored, so a fresh scan would differ), recorded responses, mutants, `knip`.
 
 ### What this adds to the reading of the generated table
@@ -280,12 +280,12 @@ Five data points, all **D** (derived from the commits named above), per call mov
 
 | Unit            | Four points (the three merged and `admin/search`) | Five points (adding `daily-checkin` without money tests) |
 | --------------- | ------------------------------------------------- | -------------------------------------------------------- |
-| Per call        | 3.2 / 3.5                                         | 3.6 / 3.5                                                |
+| Per call        | 3.2 / 3.4                                         | 3.6 / 3.4                                                |
 | Per port method | 2.6 / 2.7                                         | 2.6 / 2.7                                                |
 | Per model       | 1.7 / 1.6                                         | 3.1 / 2.7                                                |
 
 **Cost tracks models: weak evidence only.** On the four points per model is the tightest unit, but all three merged modules have exactly one model, so "per model" cannot be told apart from "per module" on them, and models per folder and port methods per model are confounded in `admin/search`. `daily-checkin` has one model and costs 450 and 892 lines per model without its money tests (717 and 1,159 with them), far outside the per-model band of the others (143 to 243, and 335 to 550). That weakens the claim further. No implication is drawn for the whole layer from it.
 
-**The range per call.** Across the five points, lines per call moved run from 25 (a plain folder with many calls on few models) to 90 (a money module, without its money tests) without contract suites, and from 53 to 178 with. The generated table's single rate is neither a floor nor a ceiling for a folder. What moves the cost is the number of models and port methods, and whether money tests are needed.
+**The range per call.** Across the five points, lines per call moved run from 25 (a plain folder with many calls on few models) to 90 (a money module, without its money tests) without contract suites, and from 53 (the same plain folder) to 183 (`app-chrome`, a small merged module) with them. The two ends with contract suites are not the money module: at 178 it sits just below the dearest plain module. The generated table's single rate is neither a floor nor a ceiling for a folder. On these five points the cost per call falls as more calls share a model and a port method, and rises when a contract suite or money tests are added; with five points that is a description of them, not a rule for the rest.
 
 **An uncertainty the re-plan has to resolve (arithmetic, not a forecast).** The per-call and per-model readings of a folder differ by its calls per model divided by the calls per model of the merged modules (about 3, pooled). A folder with 12 or more calls on one model is priced about four times higher by a per-call rate than by a per-model rate. For `admin/search`, 24 calls on 3 models, the factor is about 2.7 (24 x 67.0 over 3 x 201).
