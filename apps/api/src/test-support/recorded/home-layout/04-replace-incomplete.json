@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/home-layout",
+    "body": {
+      "market": "TH",
+      "modules": [
+        {
+          "id": "hero_banners",
+          "state": "live"
+        },
+        {
+          "id": "categories",
+          "state": "hidden"
+        },
+        {
+          "id": "top_brands",
+          "state": "live"
+        },
+        {
+          "id": "landing_rails",
+          "state": "live"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-y5ga73Ej/1037tnkgWuFgC98u00\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "modules must contain at least 5 elements",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/home-layout"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}

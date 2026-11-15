@@ -17,6 +17,11 @@ import {
   isSchedulerLockEnabled,
   registerSchedulerLockHolder,
 } from '../legacy-cron-gate';
+import {
+  type WriteFence,
+  registerSchedulerFenceSource,
+  schedulerLockFence,
+} from './scheduler-fence';
 import { SchedulerLock } from './scheduler-lock.schema';
 
 export const SCHEDULER_LOCK_KEY = 'legacy-scheduler:v1';
@@ -53,8 +58,10 @@ export type SchedulerLockOptions = {
  * `onLost` are advisory. A process that checks once and then stalls (a GC
  * pause, a blocked event loop, a long job) can still write for as long as the
  * stall lasts after another owner has taken over. Only a write that checks
- * `fencingToken` against the record (#6358) closes that window; until then a
- * stale process is stopped from STARTING work, not from finishing it.
+ * `fencingToken` against the record closes that window: `scheduler-fence.ts`
+ * (#6358) is that check, and a job is covered only once its transactions run
+ * it first. Until then a stale process is stopped from STARTING work, not
+ * from finishing it.
  *
  * It starts only when SCHEDULER_LOCK_ENABLED is exactly `1` and CRON_ENABLED
  * is not `false`; otherwise it never writes (#6357 part 2). While running it
@@ -79,7 +86,10 @@ export class SchedulerLockService
   private readonly callTimeoutMs: number;
   private stopped = false;
   private unregisterHolder: (() => void) | null = null;
+  private unregisterFenceSource: (() => void) | null = null;
   private counter: number | null = null;
+  /** The record's `incarnation` when this process took it (#6358). */
+  private incarnation: string | null = null;
   /** Monotonic ms (performance.now): a renew that failed to answer must not extend this. */
   private localExpiresAt = 0;
   private timer: NodeJS.Timeout | null = null;
@@ -217,6 +227,9 @@ export class SchedulerLockService
     }
     this.stopped = false;
     this.unregisterHolder = registerSchedulerLockHolder(() => this.isHeld());
+    this.unregisterFenceSource = registerSchedulerFenceSource(() =>
+      this.heldFence(),
+    );
     this.timer = setInterval(() => void this.beat(), this.heartbeatMs);
     this.timer.unref?.();
     await this.beat();
@@ -231,6 +244,8 @@ export class SchedulerLockService
     this.stopped = true;
     this.unregisterHolder?.();
     this.unregisterHolder = null;
+    this.unregisterFenceSource?.();
+    this.unregisterFenceSource = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     // A beat in flight may still take or renew the lock: let it land first, or
@@ -294,6 +309,23 @@ export class SchedulerLockService
     }
   }
 
+  /**
+   * The fence of the counter held now, or null when none is held (#6358).
+   * Its values are copied at this call, so a fence a run captured stays
+   * bound to that counter even after this process loses and retakes the lock.
+   */
+  private heldFence(): WriteFence | null {
+    const counter = this.fencingToken;
+    if (counter === null || this.incarnation === null) return null;
+    return schedulerLockFence(this.lockModel, {
+      lockKey: this.lockKey,
+      ownerToken: this.ownerToken,
+      counter,
+      incarnation: this.incarnation,
+      callTimeoutMs: this.callTimeoutMs,
+    });
+  }
+
   /** Same owner keeps the counter; a different owner raises it by one. */
   private takePipeline() {
     return [
@@ -308,6 +340,10 @@ export class SchedulerLockService
           },
           owner_token: this.ownerToken,
           expires_at: { $add: ['$$NOW', this.ttlMs] },
+          // Set once, when the record is made; every later take keeps it.
+          incarnation: {
+            $ifNull: ['$incarnation', { $literal: randomUUID() }],
+          },
         },
       },
     ];
@@ -325,6 +361,7 @@ export class SchedulerLockService
   private holdsAs(record: SchedulerLock, askedAt: number): boolean {
     if (record.owner_token !== this.ownerToken) return false;
     this.counter = record.counter;
+    this.incarnation = record.incarnation ?? null;
     this.localExpiresAt = askedAt + this.ttlMs;
     return true;
   }

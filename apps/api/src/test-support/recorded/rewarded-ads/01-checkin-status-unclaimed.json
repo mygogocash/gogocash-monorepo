@@ -1,0 +1,85 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/rewards/daily-checkin"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-length": "741",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2e5-g1RjhVSRNKkWkZyCbSfD836as04\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "day_key": "2026-11-15",
+      "timezone": "Asia/Bangkok",
+      "next_reset_at": "2026-11-15T17:00:00.000Z",
+      "daily_point_cap": 50,
+      "schedule_version": "10-10-10-10-15-15-25",
+      "cycle": {
+        "current_day": 1,
+        "claimed_today": false,
+        "streak_length": 0,
+        "days": [
+          {
+            "day": 1,
+            "points": 10,
+            "reward": "points",
+            "state": "today"
+          },
+          {
+            "day": 2,
+            "points": 10,
+            "reward": "points",
+            "state": "upcoming"
+          },
+          {
+            "day": 3,
+            "points": 10,
+            "reward": "points",
+            "state": "upcoming"
+          },
+          {
+            "day": 4,
+            "points": 10,
+            "reward": "points",
+            "state": "upcoming"
+          },
+          {
+            "day": 5,
+            "points": 15,
+            "reward": "points",
+            "state": "upcoming"
+          },
+          {
+            "day": 6,
+            "points": 15,
+            "reward": "points",
+            "state": "upcoming"
+          },
+          {
+            "day": 7,
+            "points": 25,
+            "reward": "points",
+            "state": "upcoming"
+          }
+        ]
+      },
+      "boost": {
+        "available": false,
+        "points": 10,
+        "claimed": false
+      },
+      "coupon": {
+        "status": "none",
+        "eligible": false
+      }
+    }
+  },
+  "effects": {
+    "PointService.addPointsToUser": [],
+    "AnalyticsService.capture": []
+  }
+}

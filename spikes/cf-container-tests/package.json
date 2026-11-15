@@ -1,0 +1,18 @@
+{
+  "name": "cf-container-tests",
+  "private": true,
+  "type": "module",
+  "description": "Stage 0 of the Neon move (#6354, S0.20): one Cloudflare Worker and one container, to test the round trip to Neon and whether a container stays up. Not part of the product; nothing here is imported by apps/ or packages/.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "probe:copy": "node copy-probe.mjs",
+    "test": "node copy-probe.mjs && node --test test/*.test.mjs",
+    "dev": "node copy-probe.mjs && wrangler dev",
+    "deploy:dry-run": "node copy-probe.mjs && wrangler deploy --dry-run --outdir .wrangler/dry-run"
+  },
+  "devDependencies": {
+    "wrangler": "4.158.0"
+  }
+}
