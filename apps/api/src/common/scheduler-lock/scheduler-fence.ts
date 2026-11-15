@@ -18,11 +18,11 @@ import type { SchedulerLock } from './scheduler-lock.schema';
  *   // as the FIRST write of each transaction the run opens:
  *   await currentWriteFence()?.assertInSession(session);
  *
- * The check is a compare-and-set on the lock record, matching the owner token
- * and the counter held when the run started, that changes the record
- * (`$inc: { fenced_writes: 1 }`). It has to be a write: a read in a
- * transaction never conflicts with a takeover (money-write skill, section 1,
- * "A read is not a lock"). Being a write:
+ * The check is a compare-and-set on the lock record, matching the owner token,
+ * the counter and the record's `incarnation` held when the run started, that
+ * changes the record (`$inc: { fenced_writes: 1 }`). It has to be a write: a
+ * read in a transaction never conflicts with a takeover (money-write skill,
+ * section 1, "A read is not a lock"). Being a write:
  * - a takeover that commits before it fails the filter, or, when this
  *   transaction already has its snapshot, makes the write conflict: the
  *   driver retries the transaction and the retry fails the filter;
@@ -30,6 +30,18 @@ import type { SchedulerLock } from './scheduler-lock.schema';
  *   was this run's when its writes committed.
  * A miss throws `WriteFenceLostError`, a plain error, so `withTransaction`
  * aborts at once and the run's writes are not committed.
+ *
+ * `incarnation` is a random id set when the record is created and never
+ * changed. A record deleted and made again, even by the same owner at the
+ * same counter, refuses every fence captured before. Hand the lock over with
+ * `release()`; never delete the record.
+ *
+ * Keep fenced transactions short and one at a time: the check holds the lock
+ * record from the first write to the commit. A renew sent meanwhile waits,
+ * and fails when that is longer than `callTimeoutMs` (5 s); a takeover waits
+ * within its own 5 s limit and can fail the same way; and two fenced
+ * transactions open at once conflict on the record and retry against each
+ * other.
  *
  * The fence travels in AsyncLocalStorage, not as a parameter: the jobs share
  * their functions with admin routes and with the member's own cancel, and a
@@ -67,6 +79,7 @@ export type HeldSchedulerLock = Readonly<{
   lockKey: string;
   ownerToken: string;
   counter: number;
+  incarnation: string;
   callTimeoutMs: number;
 }>;
 
@@ -85,6 +98,7 @@ export function schedulerLockFence(
     _id: held.lockKey,
     owner_token: held.ownerToken,
     counter: held.counter,
+    incarnation: held.incarnation,
   });
   const callTimeoutMs = held.callTimeoutMs;
   return Object.freeze({
