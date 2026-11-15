@@ -2,7 +2,11 @@
 
 Stage 0 of the Neon move (the Plan on #2137, epic #6338). It times a bulk load of synthetic data, at production's size, into an empty Postgres: the load with `COPY`, the index build, and a check of every table. October's budget was 10 minutes for load plus check; the verdict line uses load plus index build plus check. Results are in [RESULTS.md](RESULTS.md).
 
-This folder is not part of the product. It has its own `package.json` and lockfile, sits outside the root workspaces, and nothing under `apps/` or `packages/` imports it. Dependencies, pinned exactly: `pg` 8.23.1 (the version the other spikes use) and `pg-copy-streams` 7.0.0 (no dependencies of its own; it gives `pg` the `COPY ... FROM STDIN` stream).
+This folder is not part of the product. It has its own `package.json` and lockfile, sits outside the root workspaces, and nothing under `apps/` or `packages/` imports it. Dependencies, pinned exactly:
+
+- `pg` 8.23.1, the version the other spikes use.
+- `pg-copy-streams` 7.0.0, which gives `pg` the `COPY ... FROM STDIN` stream. It has no dependencies of its own.
+- `pg-connection-string` 2.14.1, the parser `pg` itself uses. It was already in the lockfile under `pg`; it is declared so the guard can read the host the way `pg` does.
 
 ## What the data is
 
@@ -17,7 +21,7 @@ This folder is not part of the product. It has its own `package.json` and lockfi
 - `model.mjs`: the S0.10 parser, the table and index plan, the row generator, the checksum, and the target guard.
 - `generate.mjs`: writes COPY text files (at most 200,000 rows each) and `manifest.json` (rows, bytes and checksum per collection). It connects to nothing.
 - `load.mjs`: drops and creates the schema `timed_copy`, creates the 193 tables, loads every file with `COPY`, then builds the 653 indexes. Four connections at once, largest work first. Writes `load-times.json`.
-- `check.mjs`: per table, the row count and the checksum computed in Postgres, against the manifest; the number of indexes and unique indexes; then the verdict against 10 minutes.
+- `check.mjs`: per table, the row count and the checksum computed in Postgres, against the manifest. Then every planned index, by name, table, uniqueness, partial filter and access method. Only when all of that passes, the verdict against 10 minutes. The comparisons are the pure `compareTables`, `compareIndexes` and `verdict` in `model.mjs`, and they are unit-tested.
 - `timed-copy.test.mjs`: `npm test`, no database.
 
 The checksum of a table is the sum, over its rows, of the first 8 bytes of md5 of the row's COPY text, read as a signed 64-bit integer. The generator sums it as it writes; the checker computes the same sum in SQL from the stored columns.
@@ -25,7 +29,14 @@ The checksum of a table is the sum, over its rows, of the first 8 bytes of md5 o
 ## Safety
 
 - The scripts read one variable, `NEON_DIRECT_URL`, and print no part of it. Every output line is a label and numbers, and an error is its code only.
-- `model.mjs` refuses any target that is not localhost or the direct endpoint of the throwaway project `gogocash-spike` (endpoint `ep-broad-frost-a1bjfgbw`, #6343 comment 6886755666). It refuses the pooled endpoint, any other Neon endpoint, and any URL that names the `gogocash` project (`quiet-wind-76450848`), before connecting.
+- `model.mjs` refuses any target that is not localhost or the direct endpoint of the throwaway project `gogocash-spike` (endpoint `ep-broad-frost-a1bjfgbw`, #6343 comment 6886755666). It refuses, before connecting:
+
+- the pooled endpoint;
+- any other Neon endpoint;
+- any URL that names the `gogocash` project (`quiet-wind-76450848`);
+- any `host` or `hostaddr` query parameter, which `pg-connection-string` would let replace the URL's host.
+
+It checks the host that `pg-connection-string` returns, which is the host `pg` connects to.
 - `load.mjs` drops and recreates only the schema `timed_copy`. The tables stay after the run; the throwaway project is deleted at teardown (#6343).
 
 ## Run it

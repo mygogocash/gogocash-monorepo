@@ -22,16 +22,18 @@
 
 **How it ran.** Both commands were wrapped in `caffeinate -dimsu`. The connection string came from the owner-only file and went into each command's environment only. `pg` 8.23.1 treats the URL's `sslmode=require` as `verify-full`, as its own startup notice says, so TLS was verified. Settings: four connections, server defaults, nothing changed after the local runs. No other process used the compute (#6342 had finished, PR #6499).
 
-**The server.** PostgreSQL 18.7. Throughout the run: `shared_buffers` 233MB, `maintenance_work_mem` 64MB, `max_parallel_maintenance_workers` 2. The compute's uptime was 2 s when the load started, so it woke from scale-to-zero for this run, and the wake-up is inside the load time. The uptime then read 66 s after the load, 92 s after the index build and 101 s after the check, so the compute did not restart during the run. Its autoscaling range is 0.25 to 8 CU (#6343 comment 6886755666). The size it reached during the run was not read.
+**The server.** PostgreSQL 18.7. Throughout the run: `shared_buffers` 233MB, `maintenance_work_mem` 64MB, `max_parallel_maintenance_workers` 2. The compute woke from scale-to-zero while the scripts connected: its uptime read 2 s at the first query, before the load timer started, so the cold start is outside the 63,844 ms. What falls inside the load is the autoscale ramp from 0.25 CU. The uptime then read 66 s after the load, 92 s after the index build and 101 s after the check, so the compute did not restart during the run. Its autoscaling range is 0.25 to 8 CU (#6343 comment 6886755666). The size it reached during the run was not read.
 
 | Step | Time |
 | --- | ---: |
 | Load: drop and create the schema and 193 tables (361 ms), then `COPY` 102 files, 1,628,684,222 bytes | 63,844 ms (26 MB/s) |
 | Index build: 653 indexes | 26,098 ms |
-| Check: 193 counts and checksums computed in Postgres, index counts | 5,796 ms |
+| Check: 193 counts and checksums computed in Postgres, index counts (see below) | 5,796 ms |
 | **Load + index build + check** | **95,738 ms**, against a budget of 600,000 ms: **inside** |
 | Counts and checksums | 193 of 193 match |
 | Indexes, unique | 653 of 653, 358 of 358 |
+
+The Neon check compared index counts (all 653, and the 358 unique ones). After the review, `check.mjs` gained a per-index comparison: each planned index by name, table, uniqueness, partial filter and access method. It also stopped printing a verdict when the check fails. Both changes were proved locally, not on Neon (see "The checker catches a difference"). They change nothing in the load, the index build or the timings.
 
 The largest tables, summed over the connections that worked on them:
 
@@ -53,7 +55,7 @@ The largest tables, summed over the connections that worked on them:
 | Before the check | | 28.19, 25.97, 24.57 |
 | After the check | 29.30, 26.24, 24.67 | 29.30, 26.24, 24.67 |
 
-The run was under budget, so it was not repeated on a quieter machine. Two things were not measured: what limited the load at 26 MB/s (this Mac's upload, the busy machine, the compute's size, or Neon's write path), and how much of the 63.8 s was the wake-up.
+The run was under budget, so it was not repeated on a quieter machine. Two things were not measured: what limited the load at 26 MB/s (this Mac's upload, the busy machine, the compute's size, or Neon's write path), and the autoscale ramp from 0.25 CU inside the 63.8 s.
 
 <details><summary>Every collection on Neon: rows and checksum (95 with rows; the other 98 have 0 rows, checksum 0, and match)</summary>
 
@@ -178,13 +180,24 @@ Run 1 was on a fresh cluster. Run 2 first dropped run 1's schema on the same clu
 
 On run 1's tables, one row of `points` was changed and one row of `usermycashbacks` deleted. `check.mjs` then reported both tables as not matching, `matched: 191`, `result: fail`, and exited 1. With one index dropped as well it printed `indexes: 652` against 653 and `unique_indexes: 357` against 358. Run 2 then reloaded from scratch.
 
+After the review, with the per-index comparison, on run 2's tables:
+
+- `withdraws`' unique partial `t192_1` was rebuilt as a plain index under the same name.
+- `conversions`' `t33_1` was rebuilt as a hash index, so the total stayed at 653.
+
+`check.mjs` listed both by name, printed `indexes_matched: 651`, `result: fail` and `verdict: none: the check failed`, and exited 1. A count-only check would have missed `t33_1`. An extra index was reported too (654 found against 653). The cluster was then reloaded: 193 of 193 tables, 653 of 653 indexes matched, and the verdict printed (load 14,368 ms, index build 3,873 ms, check 1,945 ms).
+
 ### The guard refuses before connecting
 
 Each of these URLs, with a made-up password, was refused with `refused: ...` and exit 1, and no part of the URL was printed:
 
 - the throwaway project's pooled endpoint;
 - another endpoint with the `gogocash` project id in its options;
-- a host that is not Neon.
+- a host that is not Neon;
+- after the review, localhost with `?host=<another Neon endpoint>`;
+- after the review, the throwaway endpoint with `&host=<another Neon endpoint>`.
+
+`pg-connection-string` 2.14.1 lets a `host` query parameter replace the URL's host. The guard now refuses any `host` or `hostaddr` parameter, then checks the host that `pg-connection-string` returns, the one `pg` connects to. The real URL still passes the guard.
 
 ## The dump side, as a rough figure
 
@@ -196,4 +209,4 @@ The newest Mongo Restore Drill (Depot run `92sdd1hs6h`, scheduled, 9 Nov 2026 05
 - `ANALYZE` after the load, and any constraint other than the unique indexes.
 - Real data: how well it compresses and how its key values spread differ from the seeded values.
 - The upload path from Railway. The Neon run went from the Mac Studio in Bangkok.
-- The compute's size during the run, and the share of the load time spent waking it.
+- The compute's size during the run, and the autoscale ramp from 0.25 CU.

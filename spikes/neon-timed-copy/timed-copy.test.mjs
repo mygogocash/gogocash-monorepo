@@ -8,14 +8,19 @@ import { test } from "node:test";
 
 import { generate } from "./generate.mjs";
 import {
+  BUDGET_MS,
   assertTarget,
+  compareIndexes,
+  compareTables,
   indexKeys,
+  indexShape,
   jsonbText,
   parseCollections,
   planCollection,
   readInputs,
   rowHash,
   rowLines,
+  verdict,
 } from "./model.mjs";
 
 const FIXTURE = [
@@ -209,6 +214,11 @@ test("assertTarget: localhost and the throwaway direct endpoint only, and no ref
     neon("ep-broad-frost-a1bjfgbw.ap-southeast-1.aws.neon.tech", "&project=quiet-wind-76450848"),
     "postgres://u:pw-123@db.example.com:5432/x",
     "not a url pw-123",
+    // pg-connection-string lets a `host` parameter replace the URL's host.
+    "postgres://u:pw-123@localhost/neondb?host=ep-other-thing-a1b2c3d4.ap-southeast-1.aws.neon.tech",
+    neon("ep-broad-frost-a1bjfgbw.ap-southeast-1.aws.neon.tech", "&host=ep-other-thing-a1b2c3d4.ap-southeast-1.aws.neon.tech"),
+    "postgres://u:pw-123@localhost/postgres?hostaddr=10.0.0.1",
+    "postgres://u:pw-123@localhost/postgres?HOST=db.example.com",
   ];
   for (const url of refused) {
     assert.throws(
@@ -216,4 +226,68 @@ test("assertTarget: localhost and the throwaway direct endpoint only, and no ref
       (error) => error.name === "Refused" && !error.message.includes("pw-123") && !error.message.includes("neon.tech"),
     );
   }
+});
+
+test("compareTables: a table matches only when both its row count and its checksum match", () => {
+  const want = [
+    { name: "a", rows: 2, checksum: "10" },
+    { name: "b", rows: 3, checksum: "20" },
+  ];
+  const same = compareTables(want, [
+    { table: "a", rows: 2, checksum: "10" },
+    { table: "b", rows: 3, checksum: "20" },
+  ]);
+  assert.deepEqual([same.matched, same.ok], [2, true]);
+  const badChecksum = compareTables(want, [
+    { table: "a", rows: 2, checksum: "11" },
+    { table: "b", rows: 3, checksum: "20" },
+  ]);
+  assert.deepEqual([badChecksum.matched, badChecksum.ok, badChecksum.tables[0].match], [1, false, false]);
+  const badCount = compareTables(want, [
+    { table: "a", rows: 1, checksum: "10" },
+    { table: "b", rows: 3, checksum: "20" },
+  ]);
+  assert.deepEqual([badCount.matched, badCount.ok], [1, false]);
+  const missing = compareTables(want, [{ table: "a", rows: 2, checksum: "10" }]);
+  assert.equal(missing.ok, false);
+});
+
+test("indexShape and compareIndexes: every planned index by name, table, uniqueness, partial filter and method", () => {
+  const plan = planCollection(readInputs().find((c) => c.name === "withdraws"), 192);
+  const planned = plan.indexSql.map((sql) => indexShape(sql, plan.name));
+  assert.equal(planned.length, 13);
+  assert.deepEqual(planned[0], { name: "t192_0", table: "withdraws", unique: true, partial: false, method: "btree" });
+  assert.equal(planned.filter((p) => p.unique).length, 7);
+  assert.equal(planned.filter((p) => p.partial).length, 6);
+  const conversions = planCollection(readInputs().find((c) => c.name === "conversions"), 0);
+  assert.equal(indexShape(conversions.indexSql.at(-1), "conversions").method, "gin");
+
+  assert.equal(compareIndexes(planned, planned.map((p) => ({ ...p }))).ok, true);
+  const flip = (k, f) => planned.map((p, i) => (i === k ? { ...p, ...f } : { ...p }));
+  for (const found of [
+    planned.slice(1),
+    flip(1, { unique: !planned[1].unique }),
+    flip(2, { partial: !planned[2].partial }),
+    flip(3, { method: "hash" }),
+    flip(4, { table: "conversions" }),
+    [...planned, { name: "extra", table: "withdraws", unique: false, partial: false, method: "btree" }],
+  ]) {
+    assert.equal(compareIndexes(planned, found).ok, false);
+  }
+});
+
+test("verdict: load plus index build plus check, inside the budget up to and including it", () => {
+  assert.equal(BUDGET_MS, 600_000);
+  const times = { load_ms: 100, index_ms: 200 };
+  assert.deepEqual(verdict(times, 300, 600), {
+    load_ms: 100,
+    index_ms: 200,
+    check_ms: 300,
+    total_ms: 600,
+    budget_ms: 600,
+    result: "inside the budget",
+  });
+  assert.equal(verdict(times, 300, 599).result, "over the budget");
+  assert.equal(verdict({ load_ms: 300_000, index_ms: 300_000 }, 1).result, "over the budget");
+  assert.equal(verdict({ load_ms: 63_844, index_ms: 26_098 }, 5_796).total_ms, 95_738);
 });

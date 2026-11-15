@@ -635,14 +635,14 @@ Not verified:
 
 **When and where.** Run once on 15 Nov 2026, 02:20:19 to 02:22:01 UTC (09:20 to 09:22 Bangkok time), on the coordinator's go after #6342 had finished (PR #6499). Nothing else was using the compute. It ran from the Mac Studio in Bangkok, over the internet, to the project's direct endpoint in AWS `ap-southeast-1` (Singapore), on PostgreSQL 18.7. It did not run from Railway, so the upload path differs from the real one. Both commands were wrapped in `caffeinate -dimsu`. Four connections, server defaults, nothing tuned after the local proof run. TLS was verified: `pg` treats `sslmode=require` as `verify-full`.
 
-**The compute.** It woke from scale-to-zero for the run: its uptime was 2 s when the load started. The uptime kept rising through the run, so it did not restart. Its autoscaling range is 0.25 to 8 CU. The size it reached was not read. `shared_buffers` was 233MB, `maintenance_work_mem` 64MB and `max_parallel_maintenance_workers` 2 throughout.
+**The compute.** It woke from scale-to-zero while the scripts connected. Its uptime read 2 s at the first query, before the load timer started, so the cold start is outside the load time. What falls inside the load is the autoscale ramp from 0.25 CU. The uptime kept rising through the run, so it did not restart. Its autoscaling range is 0.25 to 8 CU. The size it reached was not read. `shared_buffers` was 233MB, `maintenance_work_mem` 64MB and `max_parallel_maintenance_workers` 2 throughout.
 
 **The tool.** [`spikes/neon-timed-copy`](../../spikes/neon-timed-copy/README.md). Its only inputs are the S0.10 table above: per collection the count, the average size and the index names with their flags.
 
 - **Data.** It writes synthetic, seeded rows (seed 6343) at those counts and sizes: 193 tables, 1,669,597 rows, 1,627,014,625 bytes of COPY text. S0.10's count times average is 1,625,254,934; the 0.11% extra comes from small collections whose fixed fields are longer than their average.
 - **Shape.** `usermycashbacks`, `conversions` and `withdraws` have typed columns from their Mongoose schemas. Every other collection is one jsonb column, so the times are a floor.
 - **Load.** `COPY` into empty tables, then all 653 indexes.
-- **Check.** Per table, the row count and a checksum computed in Postgres, against the generator's; then the index counts.
+- **Check.** Per table, the row count and a checksum computed in Postgres, against the generator's; then the index counts. After the review, it also compares every planned index by name, table, uniqueness, partial filter and access method, and it prints a verdict only when the check passes. Both were proved locally, not on Neon, and they do not change the timings.
 - **Safety.** Each run prints labels and numbers only. It refuses any target other than localhost and the throwaway project's direct endpoint, and the `gogocash` project is refused by its id.
 
 | Step | Neon `gogocash-spike` | Local PostgreSQL 16.15, run 1 (not evidence) |
@@ -685,7 +685,7 @@ The synthetic tables are left in the schema `timed_copy`. The project is deleted
 - how well real data compresses;
 - the upload path from Railway;
 - the compute's size during the run;
-- how much of the load time was the wake-up;
+- the autoscale ramp from 0.25 CU inside the load time;
 - what limited the upload at 26 MB/s.
 
 The Plan sends the freeze length (D9) back to Fronk if the total is over 10 minutes. At 1 min 36 s, that condition is not met.

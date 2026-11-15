@@ -11,6 +11,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+import { parse as parseConnection } from "pg-connection-string";
+
 export const SCHEMA = "timed_copy";
 export const BUDGET_MS = 10 * 60 * 1000;
 // `gogocash-spike` (summer-wildflower-08153938) has one compute, and its id is
@@ -37,10 +39,20 @@ export function assertTarget(raw) {
   if (!["postgres:", "postgresql:"].includes(url.protocol))
     throw new Refused("not a postgres URL");
   if (raw.includes(REFUSED_PROJECT)) throw new Refused("the gogocash project");
-  if (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return "local";
-  const endpoint = url.hostname.endsWith(".neon.tech")
-    ? url.hostname.split(".")[0]
-    : null;
+  // pg-connection-string lets a `host` parameter replace the URL's host, so
+  // refuse host parameters, then check the host pg itself would connect to.
+  for (const key of url.searchParams.keys())
+    if (["host", "hostaddr"].includes(key.toLowerCase())) throw new Refused("a host parameter in the URL");
+  let host;
+  try {
+    host = parseConnection(raw).host;
+  } catch {
+    throw new Refused("not a connection URL");
+  }
+  if (host !== url.hostname.replace(/^\[(.+)\]$/, "$1"))
+    throw new Refused("the host pg would use is not the URL's host");
+  if (["localhost", "127.0.0.1", "::1"].includes(host)) return "local";
+  const endpoint = host.endsWith(".neon.tech") ? host.split(".")[0] : null;
   if (endpoint === null)
     throw new Refused("neither localhost nor the throwaway Neon endpoint");
   if (endpoint === `${THROWAWAY_ENDPOINT}-pooler`)
@@ -307,3 +319,40 @@ export const errorCode = (error) =>
   error instanceof Refused ? `refused: ${error.message}` : typeof error?.code === "string" ? error.code : error?.name ?? "error";
 
 export const print = (line) => console.log(JSON.stringify(line));
+
+/** Per table, the rows and checksum read back against the manifest: both must agree. */
+export function compareTables(collections, results) {
+  const want = new Map(collections.map((c) => [c.name, c]));
+  const tables = results.map((r) => {
+    const w = want.get(r.table);
+    return { ...r, match: w !== undefined && r.rows === w.rows && r.checksum === w.checksum };
+  });
+  const matched = tables.filter((t) => t.match).length;
+  return { tables, matched, ok: matched === collections.length && tables.length === collections.length };
+}
+
+/** What check.mjs reads back of a planned index: name, table, unique, partial, method. */
+export const indexShape = (sql, table) => ({
+  name: /INDEX "([^"]+)"/.exec(sql)[1],
+  table,
+  unique: sql.startsWith("CREATE UNIQUE"),
+  partial: / WHERE /.test(sql),
+  method: /USING gin /.test(sql) ? "gin" : "btree",
+});
+
+export function compareIndexes(planned, found) {
+  const byName = new Map(found.map((f) => [f.name, f]));
+  const wrong = planned
+    .filter((p) => {
+      const f = byName.get(p.name);
+      return !f || f.table !== p.table || f.unique !== p.unique || f.partial !== p.partial || f.method !== p.method;
+    })
+    .map((p) => p.name);
+  return { matched: planned.length - wrong.length, wrong, ok: wrong.length === 0 && found.length === planned.length };
+}
+
+/** Load plus index build plus check against the budget. */
+export function verdict({ load_ms, index_ms }, check_ms, budget_ms = BUDGET_MS) {
+  const total_ms = load_ms + index_ms + check_ms;
+  return { load_ms, index_ms, check_ms, total_ms, budget_ms, result: total_ms <= budget_ms ? "inside the budget" : "over the budget" };
+}

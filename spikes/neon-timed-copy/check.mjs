@@ -2,8 +2,9 @@
 /**
  * Compares every table with the generator's manifest: row count and checksum
  * (the sum, over rows, of the first 8 bytes of md5 of the row's COPY text,
- * computed in Postgres), and the number of indexes and unique indexes (#6343).
- * Then the verdict: load plus index build plus check against 10 minutes.
+ * computed in Postgres), and every planned index by name, table, uniqueness,
+ * partial filter and access method (#6343). Then, only when all of that
+ * passes, the verdict: load plus index build plus check against 10 minutes.
  *
  *   NEON_DIRECT_URL=... node check.mjs [--out <dir>] [--concurrency <n>]
  *
@@ -15,7 +16,7 @@ import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
 
 import { connect, options, readRun, serverFacts } from "./load.mjs";
-import { BUDGET_MS, SCHEMA, assertTarget, errorCode, pool, print } from "./model.mjs";
+import { SCHEMA, assertTarget, compareIndexes, compareTables, errorCode, indexShape, pool, print, verdict } from "./model.mjs";
 
 async function main() {
   const { values } = parseArgs({ options });
@@ -33,49 +34,55 @@ async function main() {
     const results = [];
     await pool(plans, clients.length, async (plan, slot) => {
       const { rows: [got] } = await clients[slot].query(plan.checksumSql);
-      const want = manifest.collections.find((c) => c.name === plan.name);
-      results.push({ table: plan.name, rows: Number(got.n), checksum: got.s, match: Number(got.n) === want.rows && got.s === want.checksum });
+      results.push({ table: plan.name, rows: Number(got.n), checksum: got.s });
     });
-    const { rows: [ix] } = await clients[0].query(
-      `SELECT count(*)::int AS total, (count(*) FILTER (WHERE i.indisunique))::int AS uniq
-         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    const { rows: found } = await clients[0].query(
+      `SELECT c.relname AS name, t.relname AS "table", i.indisunique AS "unique", i.indpred IS NOT NULL AS partial, am.amname AS method
+         FROM pg_index i
+         JOIN pg_class c ON c.oid = i.indexrelid
+         JOIN pg_class t ON t.oid = i.indrelid
+         JOIN pg_am am ON am.oid = c.relam
+         JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = $1`,
       [SCHEMA],
     );
     const checkMs = Math.round(performance.now() - started);
-    const sql = plans.flatMap((p) => p.indexSql);
-    const wantIndexes = { total: sql.length, uniq: sql.filter((s) => s.startsWith("CREATE UNIQUE")).length };
     const order = new Map(plans.map((p, i) => [p.name, i]));
     results.sort((a, b) => order.get(a.table) - order.get(b.table));
-    for (const r of results) print({ step: "check", table: r.table, rows: r.rows, checksum: r.checksum, match: r.match });
-    const matched = results.filter((r) => r.match).length;
-    const ok = matched === plans.length && ix.total === wantIndexes.total && ix.uniq === wantIndexes.uniq;
+    const tables = compareTables(manifest.collections, results);
+    const planned = plans.flatMap((p) => p.indexSql.map((sql) => indexShape(sql, p.name)));
+    const indexes = compareIndexes(planned, found);
+    for (const r of tables.tables) print({ step: "check", table: r.table, rows: r.rows, checksum: r.checksum, match: r.match });
+    for (const name of indexes.wrong) print({ step: "check", index: name, match: false });
+    const ok = tables.ok && indexes.ok;
     print({
       step: "check",
       target,
       tables: plans.length,
-      matched,
+      matched: tables.matched,
       rows: results.reduce((s, r) => s + r.rows, 0),
-      indexes: ix.total,
-      indexes_expected: wantIndexes.total,
-      unique_indexes: ix.uniq,
-      unique_expected: wantIndexes.uniq,
+      indexes: found.length,
+      indexes_expected: planned.length,
+      indexes_matched: indexes.matched,
+      unique_indexes: found.filter((f) => f.unique).length,
+      unique_expected: planned.filter((p) => p.unique).length,
       ms: checkMs,
       result: ok ? "pass" : "fail",
       ...(await serverFacts(clients[0])),
     });
+    if (!ok) {
+      print({ step: "verdict", result: "none: the check failed" });
+      return 1;
+    }
     let times = null;
     try {
       times = JSON.parse(readFileSync(path.join(values.out, "load-times.json"), "utf8"));
     } catch {
-      print({ step: "verdict", result: "no load-times.json: run load.mjs first" });
+      print({ step: "verdict", result: "none: no load-times.json, run load.mjs first" });
     }
-    if (times && times.target !== target) print({ step: "verdict", result: "load-times.json is from another target" });
-    if (times && times.target === target) {
-      const total = times.load_ms + times.index_ms + checkMs;
-      print({ step: "verdict", load_ms: times.load_ms, index_ms: times.index_ms, check_ms: checkMs, total_ms: total, budget_ms: BUDGET_MS, result: total <= BUDGET_MS ? "inside the budget" : "over the budget" });
-    }
-    return ok ? 0 : 1;
+    if (times && times.target !== target) print({ step: "verdict", result: "none: load-times.json is from another target" });
+    if (times && times.target === target) print({ step: "verdict", ...verdict(times, checkMs) });
+    return 0;
   } finally {
     await Promise.all(clients.map((c) => c.end().catch(() => {})));
   }

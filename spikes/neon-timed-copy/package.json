@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "pg": "8.23.1",
+    "pg-connection-string": "2.14.1",
     "pg-copy-streams": "7.0.0"
   }
 }
