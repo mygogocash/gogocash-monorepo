@@ -2,10 +2,10 @@
 
 **Status:** a draft for the founder's signature (D11 in the Plan on #2137).
 No claim that the two databases agree is made before he signs it. On the
-guard he chose option A ("#6350: A" on 15 Nov 2026, recorded on #6350); a
-review has since corrected four points of what he was told, marked below,
-and he has not yet confirmed the choice with them. The four rules as a whole
-still wait for his signature.
+guard he chose option A ("#6350: A" on 15 Nov 2026). A review then corrected
+four points of what he had been told, marked below, and he confirmed the
+choice with them the same day ("#6350: A stands"; both recorded on #6350).
+The four rules as a whole still wait for his signature.
 
 The vectors that put this rule in numbers are in
 `packages/contracts/src/money-vectors.json`, and
@@ -24,13 +24,13 @@ The vectors that put this rule in numbers are in
    needs zero differences. A stored value that is not exact at its scale is
    listed, never adjusted.
 
-## The guard: option A, chosen on 15 Nov 2026, with four corrections he has not seen yet
+## The guard: option A, chosen and confirmed on 15 Nov 2026
 
 He chose option A ("#6350: A", recorded on #6350) on the description that
 stood here that day. A fresh review of this PR then found four things that
 description got wrong or left out. They are marked **Correction** below. They
-do not change what option A is; they change what it promises. The choice is
-his to confirm.
+do not change what option A is; they change what it promises. He read them
+and confirmed: "#6350: A stands".
 
 Today's code is not a pure cut. It has a guard for binary dust, so that
 `9.1 x 0.7` does not lose a satang. Rule 1 still holds: the stored value is
@@ -124,7 +124,7 @@ Two more facts:
   counts as itself, and today's 6-decimal cut gets some of those wrong from
   8,388,608 (#6377). So either #6377 is fixed before the switch (a change in
   `packages/contracts`, his merge), or a balance that holds such an amount
-  differs by one millionth on Postgres. The 2-decimal cut has no such defect
+  differs by one millionth on Postgres. That choice is still open (#6377). The 2-decimal cut has no such defect
   on exact amounts.
   Cost: the 6-decimal guard keeps carrying a real fraction above 0.9995 of a
   millionth, and Postgres has to reproduce both guards.
