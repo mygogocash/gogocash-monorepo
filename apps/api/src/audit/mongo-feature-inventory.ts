@@ -1012,12 +1012,18 @@ export function scanMongoFeatures(
       return true;
     };
 
-    /** The names of the functions of this file that run a pipeline they are given. */
-    let runnerNamesCache: Set<string> | undefined;
-    const runnerNames = (): Set<string> => {
-      if (runnerNamesCache) return runnerNamesCache;
-      const names = new Set<string>();
-      runnerNamesCache = names;
+    /**
+     * The functions of this file that run a pipeline they are given, by name:
+     * which parameter it is, and whether the function only runs it. One that
+     * also changes it (`p.push(...)` before `.aggregate(p)`) is not `plain`,
+     * and neither its row nor its callers' rows can be trusted.
+     */
+    type Runner = { fn: TsNode; index: number; plain: boolean };
+    let runnerCache: Map<string, Runner> | undefined;
+    const runnerInfo = (): Map<string, Runner> => {
+      if (runnerCache) return runnerCache;
+      const found = new Map<string, Runner>();
+      runnerCache = found;
       const walkRunners = (at: TsNode) => {
         if (at.kind === K.CallExpression) {
           const callee = nodeProp(at, 'expression');
@@ -1028,7 +1034,8 @@ export function scanMongoFeatures(
             nameText(nodeProp(callee, 'name')) === 'aggregate' &&
             passed?.kind === K.Identifier
           ) {
-            const declared = declarationOf(nameText(passed), passed);
+            const parameter = nameText(passed);
+            const declared = declarationOf(parameter, passed);
             if (declared && 'parameter' in declared) {
               const fn = declared.parameter.fn;
               const holder = fn.parent;
@@ -1038,14 +1045,82 @@ export function scanMongoFeatures(
                 holder?.kind === K.PropertyDeclaration
                   ? nameText(nodeProp(holder, 'name'))
                   : '');
-              if (name) names.add(name);
+              if (name && !found.has(name)) {
+                // Plain: every use of the parameter is the argument of an
+                // `.aggregate(` call, and it has no default value.
+                let plain = !nodeProp(
+                  nodeList(fn, 'parameters')[declared.parameter.index],
+                  'initializer',
+                );
+                const walkParameter = (use: TsNode) => {
+                  if (
+                    use.kind === K.Identifier &&
+                    nameText(use) === parameter &&
+                    isUseOfVariable(use)
+                  ) {
+                    const again = declarationOf(parameter, use);
+                    if (
+                      again &&
+                      'parameter' in again &&
+                      again.parameter.fn === fn
+                    ) {
+                      let top = use;
+                      while (
+                        top.parent?.kind === K.ParenthesizedExpression ||
+                        top.parent?.kind === K.AsExpression ||
+                        top.parent?.kind === K.NonNullExpression
+                      ) {
+                        top = top.parent;
+                      }
+                      const call = top.parent;
+                      const called = call && nodeProp(call, 'expression');
+                      if (!(
+                        call?.kind === K.CallExpression &&
+                        nodeList(call, 'arguments')[0] === top &&
+                        called?.kind === K.PropertyAccessExpression &&
+                        nameText(nodeProp(called, 'name')) === 'aggregate'
+                      )) {
+                        plain = false;
+                      }
+                    }
+                  }
+                  ts.forEachChild(use, walkParameter);
+                };
+                const body = nodeProp(fn, 'body');
+                if (body) walkParameter(body);
+                found.set(name, { fn, index: declared.parameter.index, plain });
+              }
             }
           }
         }
         ts.forEachChild(at, walkRunners);
       };
       walkRunners(source);
-      return names;
+      return found;
+    };
+
+    /** The runner a call is made to: `run(...)` or `this.run(...)`, else ''. */
+    const calledRunner = (call: TsNode): string => {
+      const callee = nodeProp(call, 'expression');
+      const receiver = callee && nodeProp(callee, 'expression');
+      const name =
+        callee?.kind === K.Identifier
+          ? nameText(callee)
+          : callee?.kind === K.PropertyAccessExpression &&
+              receiver?.kind === K.ThisKeyword
+            ? nameText(nodeProp(callee, 'name'))
+            : '';
+      return runnerInfo().has(name) ? name : '';
+    };
+
+    /** True for `.aggregate(...)` and for a call to a runner of this file. */
+    const runsPipelines = (call: TsNode): boolean => {
+      const callee = nodeProp(call, 'expression');
+      return (
+        (callee?.kind === K.PropertyAccessExpression &&
+          nameText(nodeProp(callee, 'name')) === 'aggregate') ||
+        calledRunner(call) !== ''
+      );
     };
 
     /**
@@ -1055,8 +1130,9 @@ export function scanMongoFeatures(
      * object, `push`/`unshift`/`concat`/`slice` called on it, its `length`
      * read, or one element read. An assignment to it is judged elsewhere.
      */
-    const understoodUse = (id: TsNode): boolean => {
+    const understoodUse = (id: TsNode, scope: TsNode): boolean => {
       let top = id;
+      let throughConditional = false;
       for (
         let up = top.parent;
         up &&
@@ -1069,21 +1145,54 @@ export function scanMongoFeatures(
           up.kind === K.ConditionalExpression);
         up = top.parent
       ) {
+        if (up.kind === K.ConditionalExpression) throughConditional = true;
         top = up;
       }
       const parent = top.parent;
       if (!parent) return false;
-      if (parent.kind === K.ShorthandPropertyAssignment) return true;
-      if (
-        parent.kind === K.PropertyAssignment &&
-        nodeProp(parent, 'initializer') === top
-      ) {
-        return true;
+      // An arm of a conditional is understood only where the conditional is
+      // handed over whole: `(c ? p : q).push(...)` is not read.
+      const handedOver =
+        parent.kind === K.CallExpression &&
+        nodeList(parent, 'arguments').includes(top);
+      if (throughConditional && !handedOver) return false;
+      const asValue =
+        parent.kind === K.ShorthandPropertyAssignment ||
+        (parent.kind === K.PropertyAssignment &&
+          nodeProp(parent, 'initializer') === top);
+      if (asValue) {
+        // A value in an object is read where the object is part of a
+        // pipeline (a join's `pipeline`, a `$facet` or one of its members),
+        // or is itself handed to `.aggregate(` or to a runner. An object
+        // kept elsewhere can be changed through that object.
+        const key = nameText(nodeProp(parent, 'name'));
+        const object = parent.parent;
+        const holder = object?.parent;
+        const holderName =
+          holder?.kind === K.PropertyAssignment
+            ? nameText(nodeProp(holder, 'name'))
+            : '';
+        if (
+          key === '$facet' ||
+          holderName === '$facet' ||
+          (key === 'pipeline' &&
+            (holderName === '$lookup' || holderName === '$unionWith'))
+        ) {
+          return true;
+        }
+        return (
+          holder?.kind === K.CallExpression &&
+          nodeList(holder, 'arguments').includes(object as TsNode) &&
+          runsPipelines(holder)
+        );
       }
-      if (parent.kind === K.ReturnStatement) return true;
-      if (parent.kind === K.ArrowFunction && nodeProp(parent, 'body') === top) {
-        return true;
-      }
+      // Returned by the function that builds it. A `return p` in a function
+      // nested inside that one is a getter: what is done with the result is
+      // not seen.
+      const returned =
+        parent.kind === K.ReturnStatement ||
+        (parent.kind === K.ArrowFunction && nodeProp(parent, 'body') === top);
+      if (returned) return enclosingFunction(id) === scope;
       if (parent.kind === K.BinaryExpression) {
         // The left side of an assignment is judged by the change walk.
         return nodeProp(parent, 'left') === top;
@@ -1106,15 +1215,16 @@ export function scanMongoFeatures(
       ) {
         const callee = nodeProp(parent, 'expression');
         const called =
-          callee?.kind === K.Identifier
-            ? nameText(callee)
-            : callee?.kind === K.PropertyAccessExpression
-              ? nameText(nodeProp(callee, 'name'))
-              : '';
+          callee?.kind === K.PropertyAccessExpression
+            ? nameText(nodeProp(callee, 'name'))
+            : '';
+        if (called === 'concat') return true;
         return (
-          called === 'aggregate' ||
-          called === 'concat' ||
-          runnerNames().has(called)
+          runsPipelines(parent) &&
+          (called === 'aggregate' ||
+            nodeList(parent, 'arguments')[
+              runnerInfo().get(calledRunner(parent))?.index ?? -1
+            ] === top)
         );
       }
       if (
@@ -1296,6 +1406,21 @@ export function scanMongoFeatures(
         // Anything else (an alias, a loop over it, a helper it is handed to,
         // a method the scan does not read) can change it out of sight.
         const declaredName = nodeProp(declared.variable, 'name');
+        // Two variables of one name in one function (in two blocks) are not
+        // told apart: neither is followed.
+        let sameName = 0;
+        const walkDeclarations = (at: TsNode) => {
+          if (at !== declared.scope && isFunctionLike(at)) return;
+          if (
+            at.kind === K.VariableDeclaration &&
+            nameText(nodeProp(at, 'name')) === name
+          ) {
+            sameName += 1;
+          }
+          ts.forEachChild(at, walkDeclarations);
+        };
+        walkDeclarations(declared.scope);
+        if (sameName > 1) built.complete = false;
         const walkUses = (at: TsNode) => {
           if (
             at.kind === K.Identifier &&
@@ -1304,7 +1429,7 @@ export function scanMongoFeatures(
             nameText(at) === name &&
             isUseOfVariable(at) &&
             sameVariable(at) &&
-            !understoodUse(at)
+            !understoodUse(at, declared.scope)
           ) {
             built.complete = false;
           }
@@ -1413,7 +1538,12 @@ export function scanMongoFeatures(
     };
 
     /** Functions of this file that run a pipeline they are given. */
-    const runners: { name: string; fn: TsNode; index: number }[] = [];
+    const runners: {
+      name: string;
+      fn: TsNode;
+      index: number;
+      plain: boolean;
+    }[] = [];
 
     const visit = (node: TsNode) => {
       if (node.kind === K.CallExpression) {
@@ -1433,8 +1563,13 @@ export function scanMongoFeatures(
                 holder?.kind === K.PropertyDeclaration
                   ? nameText(nodeProp(holder, 'name'))
                   : '');
+              const plain = runnerInfo().get(name)?.plain ?? false;
+              // A runner that also changes what it is given: its row cannot
+              // say `passed in` as if the callers' rows told the whole story.
+              const row = aggregations[aggregations.length - 1];
+              if (!plain && row) row.pipeline = 'not followed';
               if (name && !runners.some((runner) => runner.fn === fn)) {
-                runners.push({ name, fn, index: read.parameter.index });
+                runners.push({ name, fn, index: read.parameter.index, plain });
               }
             }
           } else if (method === 'collection') {
@@ -1618,6 +1753,8 @@ export function scanMongoFeatures(
               nodeList(node, 'arguments')[runner.index],
               runner.name,
             );
+            const row = aggregations[aggregations.length - 1];
+            if (!runner.plain && row) row.pipeline = 'not followed';
           }
         }
         ts.forEachChild(node, visitCallers);

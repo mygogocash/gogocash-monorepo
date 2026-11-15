@@ -544,13 +544,99 @@ describe('mongo feature inventory (#6362)', () => {
       }
     });
 
+    // Fresh review, round 8: uses the list let through that could still
+    // change the pipeline out of sight.
+    it('does not take an object value, a getter, a conditional receiver or a second same-named variable for understood', () => {
+      const body: Record<string, string> = {
+        objectValue: `const o = { p }; o.p.push({ $lookup: { from: 'x' } });`,
+        namedValue: `mutate({ pipeline: p });`,
+        getter: `const get = () => p; get().push({ $lookup: { from: 'x' } });`,
+        conditionalReceiver: `(model ? p : other).push({ $lookup: { from: 'x' } });`,
+        otherObjectRunner: `this.dep.run(p);`,
+      };
+      for (const [name, statement] of Object.entries(body)) {
+        const [site] = scanText(`
+          class S {
+            run(given) { return this.m.aggregate(given); }
+            async f(model, other) {
+              const p = [{ $match: {} }];
+              ${statement}
+              return model.aggregate(p);
+            }
+          }`).aggregations.filter((row) => row.enclosing === 'S.f');
+        expect({ name, pipeline: site.pipeline }).toEqual({
+          name,
+          pipeline: 'not followed',
+        });
+      }
+      const blocks = scanText(`
+        async function f(model, c) {
+          if (c) {
+            const p = [{ $sort: { n: 1 } }];
+            p.push({ $lookup: { from: 'x' } });
+            return model.aggregate(p);
+          } else {
+            const p = [{ $group: { _id: 1 } }];
+            return model.aggregate(p);
+          }
+        }`).aggregations;
+      expect(blocks.map((row) => row.pipeline)).toEqual([
+        'not followed',
+        'not followed',
+      ]);
+    });
+
+    it('says not followed for a function that changes the pipeline it is given before running it, and for its callers', () => {
+      const { aggregations } = scanText(`
+        class S {
+          run(given) {
+            given.push({ $lookup: { from: 'x' } });
+            return this.m.aggregate(given);
+          }
+          go() { return this.run([{ $match: {} }]); }
+        }`);
+      expect(aggregations.map((row) => [row.enclosing, row.pipeline])).toEqual([
+        ['S.run', 'not followed'],
+        ['S.go', 'not followed'],
+      ]);
+    });
+
+    it('still follows a pipeline handed to a plain runner, nested as a join pipeline, or returned by its builder', () => {
+      const { aggregations } = scanText(`
+        function build() {
+          const p = [{ $match: {} }];
+          p.push({ $limit: 1 });
+          return p;
+        }
+        class S {
+          run(given) { return this.m.aggregate(given, { maxTimeMS: 5 }); }
+          a() {
+            const p = [{ $sort: { n: 1 } }];
+            return this.run(p);
+          }
+          b() {
+            const sub = [{ $group: { _id: 1 } }];
+            const p = [{ $lookup: { from: 'x', pipeline: sub } }];
+            return this.m.aggregate(p);
+          }
+          c() { return this.m.aggregate(build()); }
+        }`);
+      expect(
+        aggregations.map((row) => [row.enclosing, row.pipeline, row.stages]),
+      ).toEqual([
+        ['S.run', 'passed in', []],
+        ['S.b', 'followed', ['$lookup']],
+        ['S.c', 'followed', ['$match', '$limit']],
+        ['S.a', 'followed', ['$sort']],
+      ]);
+    });
+
     it('follows the uses it understands', () => {
       const body: Record<string, string> = {
         push: `p.push({ $limit: 1 });`,
         lengthRead: `if (p.length > 9) throw new Error('too long');`,
         elementRead: `const first = p[0]; void first;`,
         spreadCopy: `const copy = [...p, { $count: 'n' }]; void copy;`,
-        asOption: `log({ pipeline: p });`,
         guardedPush: `if (model) p.push({ $limit: 1 });`,
       };
       for (const [name, statement] of Object.entries(body)) {
