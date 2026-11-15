@@ -45,7 +45,10 @@ npm run mutation:changed -- --files apps/api/src/audit/script-inventory.ts
 - In `withdraw/` and `point/`, where a module is often tested from a spec named
   after another one, the specs in the same folder that import `./<name>` (with
   `import`, `require`, `import()` or `jest.mock`) are paired too, at most 8 per
-  file; the output says how many more were left out.
+  file: those named most like the file first (the longest shared start of the
+  name), then alphabetical. The output says how many more were left out. There,
+  a changed spec with no source of its own brings in the sources beside it that
+  it imports (`withdraw.wallet-ledger.spec.ts` brings in `withdraw.service.ts`).
 - Nothing in scope is dropped silently. The output names a source with no spec
   (`has no spec file of its own`), a changed spec with no source of its own
   (`is a spec with no source file of its own`), and a name with characters
@@ -175,8 +178,10 @@ does not block, and it is a `.depot/` change for Fronk's merge.
   `apps/api/src/`; in Stryker's copy the path is `.stryker-tmp/sandbox-xxxx/src/`,
   the runtime check finds no `@Prop`, and Stryker stops with "There were failed
   tests in the initial test run" before any mutant runs.
-- Only a file's own specs count. A file tested from a spec elsewhere is either
-  named as having no spec, or shows survivors that the other spec would kill.
+- Only specs in the same folder count: a file's own specs, and in `withdraw/`
+  and `point/` up to 8 more that import it. A file tested only from a spec in
+  another folder, or past the bound, is either named as having no spec, or shows
+  survivors that the other spec would kill.
 - Each sandbox (`.stryker-tmp/sandbox-xxxx`) sits two levels below the repo
   root, as `apps/api` does, so a scanner that finds the repo root as
   `<api root>/../..` still reads the real repo. Do not move `tempDirName`
@@ -190,7 +195,8 @@ does not block, and it is a `.depot/` change for Fronk's merge.
 ## Files
 
 - `scripts/mutation-changed.mjs`, with its tests in
-  `scripts/mutation-changed.test.mjs` (part of `npm run test:delivery-scripts`).
+  `scripts/mutation-changed.test.mjs` (part of `npm run test:delivery-scripts`,
+  which runs when `scripts/**` or the root `package.json` changes).
 - `scripts/mutation/stryker.config.mjs`: the Jest runner, the API's Jest config
   (`apps/api/package.json`), `--experimental-vm-modules` for the test runner
   processes, the sandbox and report folders.
@@ -199,6 +205,10 @@ does not block, and it is a `.depot/` change for Fronk's merge.
 - `apps/api/Dockerfile` deletes every folder only Stryker needs in its build
   stage, so the API image does not carry them (the image installs dev
   dependencies and copies `node_modules` into the runtime, which Trivy scans
-  before a promote). The test in `scripts/mutation-changed.test.mjs` derives
-  that list from `package-lock.json` and fails when it drifts: after a Stryker
-  bump, update the `RUN rm -rf` list to what the test prints.
+  before a promote). `scripts/dependency-hygiene.test.mjs` derives that list
+  from `package-lock.json` and fails when it drifts, in both directions: a
+  Stryker bump that adds a package, and a production dependency that comes to
+  need one of the deleted folders (which would otherwise be deleted from the
+  image and break the API on boot). It runs on every pull request and every
+  push, because such a change touches only `apps/api/package.json` and the
+  lockfile. After either, set the `RUN rm -rf` list to what the test expects.

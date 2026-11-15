@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -420,6 +419,49 @@ test('importing specs are bounded, and the rest are named', async () => {
   );
 });
 
+test('withdraw and point: a changed spec with no source of its own brings in the sources it imports', () => {
+  const { listDir } = fakeListDir(IMPORT_TREE);
+  const readFile = fakeReadFile(IMPORT_FILES);
+  const one = planRun([`${POINT}/payout-flow.spec.ts`], { listDir, readFile });
+  assert.deepEqual(one.mutate, ['src/point/cut-points.ts']);
+  assert.deepEqual(one.orphanSpecs, []);
+  const two = planRun([`${POINT}/payout-flow-x.spec.ts`], { listDir, readFile });
+  assert.deepEqual(two.mutate, ['src/point/cut-points.ts', 'src/point/ledger.ts']);
+  assert.ok(two.specs.includes('src/point/payout-flow-x.spec.ts'));
+  // other.spec.ts imports only './cut-points-extra' and '../cut-points'.
+  const none = planRun([`${POINT}/other.spec.ts`], { listDir, readFile });
+  assert.deepEqual([none.mutate, none.orphanSpecs], [[], [`${POINT}/other.spec.ts`]]);
+  // Outside withdraw and point a spec stands only for the source it is named after.
+  const audit = planRun([`${AUDIT}/scanner-flow.spec.ts`], { listDir, readFile });
+  assert.deepEqual([audit.mutate, audit.orphanSpecs], [[], [`${AUDIT}/scanner-flow.spec.ts`]]);
+});
+
+test('the importing specs kept are those named most like the file, then alphabetical', () => {
+  const names = ['hub.ts', 'hub-flow.spec.ts', 'hu-zz.spec.ts'];
+  const files = {
+    [`${POINT}/hub-flow.spec.ts`]: "import { hub } from './hub';\n",
+    [`${POINT}/hu-zz.spec.ts`]: "import { hub } from './hub';\n",
+  };
+  for (let i = 0; i < 11; i += 1) {
+    const spec = `a-${String(i).padStart(2, '0')}.spec.ts`;
+    names.push(spec);
+    files[`${POINT}/${spec}`] = "import { hub } from './hub';\n";
+  }
+  const { listDir } = fakeListDir({ [POINT]: names });
+  const plan = planRun([`${POINT}/hub.ts`], { listDir, readFile: fakeReadFile(files) });
+  assert.deepEqual(plan.specs, [
+    'src/point/a-00.spec.ts',
+    'src/point/a-01.spec.ts',
+    'src/point/a-02.spec.ts',
+    'src/point/a-03.spec.ts',
+    'src/point/a-04.spec.ts',
+    'src/point/a-05.spec.ts',
+    'src/point/hu-zz.spec.ts',
+    'src/point/hub-flow.spec.ts',
+  ]);
+  assert.deepEqual(plan.unpairedImporters, [{ file: `${POINT}/hub.ts`, count: 13 - MAX_IMPORTING_SPECS }]);
+});
+
 test('a changed spec with no source of its own is named as such, not as out of scope', async () => {
   const { spawn, out, options } = baseRun({
     changedFiles: [`${WITHDRAW}/account-closure-payout-answer.spec.ts`],
@@ -708,126 +750,4 @@ test('CLI: no in-scope change exits 0 at once', () => {
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /nothing in scope/);
   assert.ok(Date.now() - started < 10_000, 'it must not start Stryker');
-});
-
-// ── The API image must not carry Stryker (#6454 review) ─────────────────────
-// apps/api/Dockerfile installs with --include=dev and copies node_modules into
-// the runtime image, which Trivy scans before a promote. Every package that only
-// Stryker needs is deleted in the build stage. The list there is checked here
-// against the lockfile, so a Stryker bump that adds or drops a package fails.
-
-const STRYKER_ROOTS = ['@stryker-mutator/core', '@stryker-mutator/jest-runner'];
-
-/** Node's lookup over lockfile paths: own node_modules, each ancestor's, then the root. */
-function resolveInLock(lock, fromPath, name) {
-  let base = fromPath;
-  for (;;) {
-    const candidate = base ? `${base}/node_modules/${name}` : `node_modules/${name}`;
-    if (lock[candidate]) return candidate;
-    if (!base) return null;
-    const at = base.lastIndexOf('/node_modules/');
-    base = at === -1 ? '' : base.slice(0, at);
-  }
-}
-
-/** Every lockfile path reachable from the starting paths (dependencies, optional and peer). */
-function reachable(lock, starts, { skipRootDeps = new Set() } = {}) {
-  const seen = new Set();
-  const queue = [...starts];
-  while (queue.length > 0) {
-    let current = queue.shift();
-    if (seen.has(current)) continue;
-    seen.add(current);
-    let meta = lock[current];
-    if (meta?.link) {
-      current = meta.resolved;
-      meta = lock[current];
-      if (!seen.has(current)) seen.add(current);
-    }
-    if (!meta) continue;
-    const isProject = !current.startsWith('node_modules/') && !current.includes('/node_modules/');
-    const names = new Set([
-      ...Object.keys(meta.dependencies ?? {}),
-      ...Object.keys(meta.optionalDependencies ?? {}),
-      ...Object.keys(meta.peerDependencies ?? {}),
-      ...(isProject ? Object.keys(meta.devDependencies ?? {}) : []),
-    ]);
-    for (const name of names) {
-      if (current === '' && skipRootDeps.has(name)) continue;
-      const resolved = resolveInLock(lock, current, name);
-      if (resolved && !seen.has(resolved)) queue.push(resolved);
-    }
-  }
-  return seen;
-}
-
-/** The node_modules folders that hold only what Stryker needs, as the Dockerfile names them. */
-function strykerOnlyFolders(lock) {
-  const projects = Object.keys(lock).filter(
-    (key) => !key.startsWith('node_modules/') && !key.includes('/node_modules/'),
-  );
-  const others = reachable(lock, projects, { skipRootDeps: new Set(STRYKER_ROOTS) });
-  const stryker = reachable(
-    lock,
-    STRYKER_ROOTS.map((name) => `node_modules/${name}`),
-  );
-  const only = [...stryker].filter((key) => !others.has(key));
-  const outside = only.filter((key) => !key.startsWith('node_modules/'));
-  assert.deepEqual(outside, [], 'a Stryker-only package outside the root node_modules');
-  const folderOf = (key) => /^node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(key)[1];
-  const folders = new Set(only.map(folderOf));
-  for (const key of only) {
-    assert.ok(folders.has(folderOf(key)), key);
-  }
-  // A nested package is gone with its folder; it must not sit inside a shared one.
-  for (const key of [...stryker]) {
-    if (!others.has(key)) continue;
-    assert.ok(!folders.has(folderOf(key)), `${key} is shared but its folder would be deleted`);
-  }
-  // A scope whose every top-level package is Stryker-only is deleted whole.
-  const scopes = new Map();
-  for (const key of Object.keys(lock)) {
-    const match = /^node_modules\/(@[^/]+)\/[^/]+$/.exec(key);
-    if (!match) continue;
-    const list = scopes.get(match[1]) ?? [];
-    list.push(folderOf(key));
-    scopes.set(match[1], list);
-  }
-  const result = new Set();
-  for (const folder of folders) {
-    const scope = folder.startsWith('@') ? folder.split('/')[0] : null;
-    if (scope && scopes.get(scope).every((name) => folders.has(name))) result.add(scope);
-    else result.add(folder);
-  }
-  return [...result].sort();
-}
-
-/** The folders the Dockerfile's Stryker prune deletes. */
-function prunedByDockerfile(dockerfile) {
-  const joined = dockerfile.replace(/\\\n/g, ' ');
-  const run = joined
-    .split('\n')
-    .find((line) => /^RUN rm -rf /.test(line) && line.includes('/app/node_modules/@stryker-mutator'));
-  assert.ok(run, 'apps/api/Dockerfile has no RUN rm -rf line for @stryker-mutator');
-  return [...run.matchAll(/\/app\/node_modules\/(\S+)/g)].map((m) => m[1]).sort();
-}
-
-test('the API image drops every package that only Stryker needs, and nothing else', () => {
-  const lock = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8')).packages;
-  const expected = strykerOnlyFolders(lock);
-  assert.ok(expected.includes('@stryker-mutator'));
-  assert.ok(expected.length > 10, 'the walk must find the Stryker subtree');
-  const dockerfile = readFileSync(path.join(REPO_ROOT, 'apps', 'api', 'Dockerfile'), 'utf8');
-  assert.deepEqual(prunedByDockerfile(dockerfile), expected);
-});
-
-test('the Stryker prune runs in the build stage, which the runtime copies from', () => {
-  // A runtime-stage delete is lost on Railway (whiteouts dropped, #3872); the
-  // build stage is pruned before `COPY --from=build /app/node_modules`.
-  const dockerfile = readFileSync(path.join(REPO_ROOT, 'apps', 'api', 'Dockerfile'), 'utf8');
-  const prune = dockerfile.indexOf('/app/node_modules/@stryker-mutator');
-  const runtimeStage = dockerfile.indexOf('# ── Stage 2');
-  const build = dockerfile.indexOf('RUN npm run build -w gogocash-api');
-  assert.ok(prune > build, 'after the build, which needs nothing from Stryker');
-  assert.ok(prune < runtimeStage, 'in the build stage');
 });

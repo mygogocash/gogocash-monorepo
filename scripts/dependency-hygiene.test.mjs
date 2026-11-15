@@ -1453,3 +1453,130 @@ test("lockfile > typescript > the hoisted copy satisfies every root @typescript-
     `@typescript-eslint now peer-accepts the native TypeScript ${nativeVersion} (see typescript-eslint#10940). That is the signal to re-check whether its parser still throws on TS major >= 7 — once it does not, the root alias pair can finally be collapsed back to a plain \`typescript\` entry and these tests deleted`,
   );
 });
+
+// THE API IMAGE MUST NOT CARRY STRYKER, AND MUST NOT LOSE A PRODUCTION PACKAGE
+// (#6454). apps/api/Dockerfile installs with --include=dev and copies the whole
+// node_modules into the runtime image, which Trivy scans before every promote.
+// Its build stage therefore deletes the folders that only the Stryker
+// devDependencies need. That list is checked here, against this lockfile, on
+// every pull request and every push (the repo-wide job and the pre-push gate run
+// this file with no path filter). Both directions matter:
+//   - a Stryker bump that adds a package and leaves it out of the list ships it;
+//   - a production dependency that comes to need one of the listed folders
+//     (an API package that requires `tunnel`, `underscore` or `tree-kill`, say)
+//     would be deleted from the image, and gogocash-api would die on boot with
+//     MODULE_NOT_FOUND. That change touches only apps/api/package.json and the
+//     lockfile, so the check has to live in a file that always runs.
+// After either kind of change, set the Dockerfile's `RUN rm -rf` list to what
+// the first test expects.
+
+const STRYKER_DEV_ROOTS = ["@stryker-mutator/core", "@stryker-mutator/jest-runner"];
+
+// Every lockfile path reachable from the starting paths through dependencies,
+// optionalDependencies and peerDependencies (and devDependencies of the root
+// and of each workspace).
+function reachableLockPaths(starts, { skipRootDeps = new Set() } = {}) {
+  const packages = lock.packages ?? {};
+  const seen = new Set();
+  const queue = [...starts];
+  while (queue.length > 0) {
+    let current = queue.shift();
+    if (seen.has(current)) continue;
+    seen.add(current);
+    let meta = packages[current];
+    if (meta?.link) {
+      current = meta.resolved;
+      meta = packages[current];
+      seen.add(current);
+    }
+    if (!meta) continue;
+    const isProject = !current.startsWith("node_modules/") && !current.includes("/node_modules/");
+    const names = new Set([
+      ...Object.keys(meta.dependencies ?? {}),
+      ...Object.keys(meta.optionalDependencies ?? {}),
+      ...Object.keys(meta.peerDependencies ?? {}),
+      ...(isProject ? Object.keys(meta.devDependencies ?? {}) : []),
+    ]);
+    for (const name of names) {
+      if (current === "" && skipRootDeps.has(name)) continue;
+      const resolved = resolveLockDependency(current, name);
+      if (resolved && !seen.has(resolved.path)) queue.push(resolved.path);
+    }
+  }
+  return seen;
+}
+
+// The node_modules folders that hold only what Stryker needs, as the Dockerfile
+// names them: a scope whose every top-level package is Stryker's is one folder.
+function strykerOnlyFolders() {
+  const packages = lock.packages ?? {};
+  const projects = Object.keys(packages).filter(
+    (key) => !key.startsWith("node_modules/") && !key.includes("/node_modules/"),
+  );
+  const everythingElse = reachableLockPaths(projects, {
+    skipRootDeps: new Set(STRYKER_DEV_ROOTS),
+  });
+  const stryker = reachableLockPaths(STRYKER_DEV_ROOTS.map((name) => `node_modules/${name}`));
+  const only = [...stryker].filter((key) => !everythingElse.has(key));
+  assert.deepEqual(
+    only.filter((key) => !key.startsWith("node_modules/")),
+    [],
+    "a Stryker-only package outside the root node_modules: the Dockerfile prune only covers /app/node_modules",
+  );
+  const folderOf = (key) => /^node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(key)[1];
+  const folders = new Set(only.map(folderOf));
+  // A nested package goes with its folder, so a folder that also holds something
+  // the rest of the tree needs must not be deleted.
+  for (const key of stryker) {
+    if (everythingElse.has(key)) {
+      assert.ok(!folders.has(folderOf(key)), `${key} is needed outside Stryker but sits in a folder the prune deletes`);
+    }
+  }
+  const scopes = new Map();
+  for (const key of Object.keys(packages)) {
+    const match = /^node_modules\/(@[^/]+)\/[^/]+$/.exec(key);
+    if (!match) continue;
+    scopes.set(match[1], [...(scopes.get(match[1]) ?? []), folderOf(key)]);
+  }
+  const result = new Set();
+  for (const folder of folders) {
+    const scope = folder.startsWith("@") ? folder.split("/")[0] : null;
+    if (scope && scopes.get(scope).every((name) => folders.has(name))) result.add(scope);
+    else result.add(folder);
+  }
+  return [...result].sort();
+}
+
+function apiDockerfile() {
+  return readFileSync(resolve(repoRoot, "apps/api/Dockerfile"), "utf8");
+}
+
+// The folders the Dockerfile's Stryker prune deletes.
+function strykerPruneInDockerfile() {
+  const run = apiDockerfile()
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .find((line) => /^RUN rm -rf /.test(line) && line.includes("/app/node_modules/@stryker-mutator"));
+  assert.ok(run, "apps/api/Dockerfile has no RUN rm -rf line for @stryker-mutator");
+  return [...run.matchAll(/\/app\/node_modules\/(\S+)/g)].map((match) => match[1]).sort();
+}
+
+test("Dockerfile > api > the build stage deletes exactly the folders only Stryker needs (#6454)", () => {
+  const expected = strykerOnlyFolders();
+  assert.ok(expected.includes("@stryker-mutator"), "the walk must reach the Stryker packages");
+  assert.ok(expected.length > 10, "the walk must find the Stryker subtree");
+  assert.deepEqual(
+    strykerPruneInDockerfile(),
+    expected,
+    "apps/api/Dockerfile deletes a folder that something other than Stryker needs (production would lose it), or misses one that only Stryker needs (the image would ship it). Set the RUN rm -rf list to the expected value",
+  );
+});
+
+test("Dockerfile > api > the Stryker prune runs in the build stage, after the build (#6454)", () => {
+  // A runtime-stage delete is a whiteout, which Railway drops (#3872); the build
+  // stage is pruned before `COPY --from=build /app/node_modules`.
+  const dockerfile = apiDockerfile();
+  const prune = dockerfile.indexOf("/app/node_modules/@stryker-mutator");
+  assert.ok(prune > dockerfile.indexOf("RUN npm run build -w gogocash-api"), "after the build");
+  assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
+});

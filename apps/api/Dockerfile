@@ -69,9 +69,11 @@ RUN rm -rf /app/node_modules/braces /app/apps/api/node_modules/braces
 # above brings its whole subtree (about 27 MB, 100 lockfile entries), which
 # Trivy then scans before every promote. These are exactly the folders that
 # only Stryker requires: nothing else in package-lock.json depends on any of
-# them. scripts/mutation-changed.test.mjs derives this list from the lockfile
-# and fails when it drifts, so a Stryker bump moves both together. After the
-# build, so nothing that runs in this stage needs them.
+# them. scripts/dependency-hygiene.test.mjs derives this list from the
+# lockfile on every pull request and push, and fails when it drifts: a Stryker
+# bump that adds a package, or a production dependency that comes to need one
+# of these folders (deleting it would break the API on boot). After the build,
+# so nothing that runs in this stage needs them.
 RUN rm -rf /app/node_modules/@stryker-mutator \
            /app/node_modules/@types/gensync \
            /app/node_modules/@types/jsesc \

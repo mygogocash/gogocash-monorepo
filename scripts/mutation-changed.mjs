@@ -114,6 +114,16 @@ function importsSibling(source, stem) {
   return new RegExp(`${lead}['"]${target}(?:\\.[cm]?[jt]s)?['"]`).test(source);
 }
 
+function isImportPaired(file) {
+  return IMPORT_PAIRED_DIRS.some((prefix) => file.startsWith(prefix));
+}
+
+function commonPrefixLength(a, b) {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  return i;
+}
+
 /** A name in an in-scope folder that cannot be passed to Stryker as it is (git quotes odd names). */
 function isUnsafeInScope(file) {
   const unquoted = file.replace(/^"(.*)"$/, '$1');
@@ -139,12 +149,22 @@ export function planRun(changedFiles, { listDir, readFile = () => '' }) {
     if (isUnsafeInScope(file)) {
       unsafe.push(file);
     } else if (inScopeDir(file) && isUsableSpecName(file)) {
-      // A changed spec stands for the source file it belongs to.
+      // A changed spec stands for the source file it belongs to; in withdraw/
+      // and point/, failing that, for the sources beside it that it imports.
       const dir = path.posix.dirname(file);
       const names = listDir(dir);
       const owner = ownerOf(path.posix.basename(file), names);
-      if (owner) candidates.add(`${dir}/${owner}.ts`);
-      else if (names.includes(path.posix.basename(file))) orphanSpecs.push(file);
+      if (owner) {
+        candidates.add(`${dir}/${owner}.ts`);
+      } else if (names.includes(path.posix.basename(file))) {
+        const imported = isImportPaired(file)
+          ? names
+              .filter(isSourceName)
+              .filter((name) => importsSibling(readFile(file), name.slice(0, -'.ts'.length)))
+          : [];
+        if (imported.length === 0) orphanSpecs.push(file);
+        for (const name of imported) candidates.add(`${dir}/${name}`);
+      }
     } else {
       candidates.add(file);
     }
@@ -156,12 +176,16 @@ export function planRun(changedFiles, { listDir, readFile = () => '' }) {
     if (!names.includes(name)) continue; // deleted on this branch
     const owned = specsOwnedBy(name, names);
     let importers = [];
-    if (IMPORT_PAIRED_DIRS.some((prefix) => file.startsWith(prefix))) {
+    if (isImportPaired(file)) {
       const stem = name.slice(0, -'.ts'.length);
+      // Past the bound, keep the specs named most like the file.
       importers = names
         .filter((spec) => isUsableSpecName(spec) && !owned.includes(spec))
         .filter((spec) => importsSibling(readFile(`${dir}/${spec}`), stem))
-        .sort();
+        .sort(
+          (a, b) =>
+            commonPrefixLength(b, stem) - commonPrefixLength(a, stem) || (a < b ? -1 : a > b ? 1 : 0),
+        );
       if (importers.length > MAX_IMPORTING_SPECS) {
         unpairedImporters.push({ file, count: importers.length - MAX_IMPORTING_SPECS });
         importers = importers.slice(0, MAX_IMPORTING_SPECS);
