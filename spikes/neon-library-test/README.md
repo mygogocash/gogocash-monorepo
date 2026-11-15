@@ -27,9 +27,11 @@ The suite reads two variables:
 - `NEON_LIBRARY_TEST_URL`: the connection string.
 - `NEON_LIBRARY_TEST_CONFIRM_HOST`: the host name in that string, typed again. The suite refuses to start when the two do not match, so a string pasted by mistake (another project, another endpoint) is stopped before any statement runs.
 
-Put the connection string in the variable through a secret channel, never on a command line, in the shell history or in a file in this repo. In a shell, read it without an echo and export it: `read -rs NEON_LIBRARY_TEST_URL && export NEON_LIBRARY_TEST_URL`, then set the host the same way or by typing it, then run `npm test`.
+Put the connection string in the variable through a secret channel, never on a command line, in the shell history or in a file in this repo. In a shell, read it without an echo and export it: `read -rs NEON_LIBRARY_TEST_URL && export NEON_LIBRARY_TEST_URL`, then set the host the same way or by typing it, then run `npm test`. The string must not carry a `host` or `hostaddr` parameter: the suite refuses it, because the driver would connect to that host instead of the one compared.
 
-What the suite prints: never the user or the password. A failure is reported as the error's class and its SQLSTATE only, so a driver error that names the host does not reach the output. The host check compares the host and does not print it.
+The role in the connection string needs the CREATE privilege on the database. Without it the suite stops before any case with `could not create the schema (42501)`, and every cell of the table reads "not run".
+
+What the suite prints: never the user or the password. A failure is reported as the error's class, its SQLSTATE and its message, with the host, the user and the password of the connection string replaced by `[redacted]`, so a driver error that names the host does not reach the output. The host check compares the host and does not print it.
 
 What the suite writes: one schema of its own, named `neon_library_test_` plus twelve random characters, with one table per library inside it. It drops that schema at the end. It never drops or changes anything it did not create. If a run is killed, the schema is left behind: look for schemas whose name starts with `neon_library_test_` and drop them.
 

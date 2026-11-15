@@ -7,7 +7,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "test": "node --test run.test.mjs",
+    "test": "node --test --test-isolation=none run.test.mjs",
     "test:local": "node local-postgres.mjs"
   },
   "dependencies": {

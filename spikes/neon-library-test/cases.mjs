@@ -214,6 +214,9 @@ export const CASES = [
       // moment it began, so it differs from the statement's own time; outside
       // one they are equal. (An id is only assigned to a transaction that
       // wrote, so asking for the id would miss an empty open transaction.)
+      // The statement must stay without parameters: with one, the driver uses
+      // the extended protocol, where now() is taken at Parse and the other
+      // at Execute, and the two differ outside a transaction as well.
       const state = await adapter.run(
         "SELECT now() = statement_timestamp() AS idle",
       );

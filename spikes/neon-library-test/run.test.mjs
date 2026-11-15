@@ -35,12 +35,27 @@ if (!connectionString) {
 // host it is allowed to do that on, so a connection string pasted by mistake
 // (another project, another branch's endpoint) is refused before any
 // statement runs. The host is compared, never printed.
+/** The parts of the connection string that must never reach the output. */
+const SECRET_PARTS = [];
 {
   let host = "";
   try {
-    host = new URL(connectionString).hostname;
-  } catch {
-    throw new Error("NEON_LIBRARY_TEST_URL is not a URL.");
+    const url = new URL(connectionString);
+    host = url.hostname;
+    // The driver lets a `host` or `hostaddr` parameter replace the host of
+    // the URL, which would walk around the comparison below.
+    if (url.searchParams.has("host") || url.searchParams.has("hostaddr")) {
+      throw new Error("parameter");
+    }
+    for (const part of [url.hostname, url.username, url.password]) {
+      if (part) SECRET_PARTS.push(part, decodeURIComponent(part));
+    }
+  } catch (error) {
+    throw new Error(
+      error?.message === "parameter"
+        ? "NEON_LIBRARY_TEST_URL must not carry a host or hostaddr parameter."
+        : "NEON_LIBRARY_TEST_URL is not a URL.",
+    );
   }
   if (!host || process.env.NEON_LIBRARY_TEST_CONFIRM_HOST !== host) {
     throw new Error(
@@ -56,13 +71,27 @@ if (!connectionString) {
  */
 const SCHEMA = `neon_library_test_${randomBytes(6).toString("hex")}`;
 
-/** A driver error can carry the host name: hand on its class and SQLSTATE only. */
+/** A text with every part of the connection string replaced. */
+function redacted(text) {
+  let out = String(text ?? "");
+  // Longest first, so a part that contains another is replaced whole.
+  for (const part of [...SECRET_PARTS].sort((a, b) => b.length - a.length)) {
+    out = out.split(part).join("[redacted]");
+  }
+  return out;
+}
+
+/**
+ * A driver error can carry the host name. Hand on its class, its SQLSTATE
+ * and its message with every part of the connection string replaced.
+ */
 function withoutHost(error) {
-  const code = error?.code ?? error?.cause?.code;
-  const safe = new Error(
-    `${error?.constructor?.name ?? "Error"}${code ? ` (${code})` : ""}`,
-  );
   if (error instanceof assert.AssertionError) return error;
+  const code = error?.code ?? error?.cause?.code;
+  const message = redacted(error?.message);
+  const safe = new Error(
+    `${error?.constructor?.name ?? "Error"}${code ? ` (${code})` : ""}${message ? `: ${message}` : ""}`,
+  );
   safe.code = code;
   return safe;
 }
@@ -85,20 +114,32 @@ async function readMechanism() {
   client.connection.on("authenticationSASLContinue", () => {
     used = client.saslSession?.mechanism ?? used;
   });
-  await client.connect();
-  const version = (await client.query("SHOW server_version")).rows[0];
-  await client.end();
-  return { used, version: version.server_version };
+  try {
+    await client.connect();
+    const version = (await client.query("SHOW server_version")).rows[0];
+    return { used, version: version.server_version };
+  } finally {
+    // An open connection keeps the process alive: close it on failure too.
+    await client.end().catch(() => {});
+  }
 }
 
 before(async () => {
   try {
     ({ used: mechanism, version: serverVersion } = await readMechanism());
     const client = new pg.Client(poolOptions);
-    await client.connect();
-    await client.query(`CREATE SCHEMA ${SCHEMA}`);
-    await client.end();
+    try {
+      await client.connect();
+      await client.query(`CREATE SCHEMA ${SCHEMA}`);
+    } finally {
+      await client.end().catch(() => {});
+    }
   } catch (error) {
+    if (error?.code === "42501") {
+      throw new Error(
+        "could not create the schema (42501): the role needs CREATE on the database. See README.md.",
+      );
+    }
     throw withoutHost(error);
   }
 });
@@ -107,6 +148,9 @@ after(async () => {
   const client = new pg.Client(poolOptions);
   try {
     await client.connect();
+    // A case that timed out can leave a transaction holding a lock: do not
+    // wait for it for ever.
+    await client.query("SET lock_timeout = '15s'");
     await client.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
   } catch (error) {
     throw withoutHost(error);
