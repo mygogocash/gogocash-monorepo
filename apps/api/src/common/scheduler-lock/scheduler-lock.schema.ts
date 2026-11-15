@@ -31,6 +31,14 @@ export class SchedulerLock {
   /** Database clock. From this instant on, any other owner may take it. */
   @Prop({ type: Date, required: true })
   expires_at: Date;
+
+  /**
+   * How many fenced transactions checked this lock (#6358, scheduler-fence.ts).
+   * The check raises it so that it is a write a takeover conflicts with; the
+   * number itself decides nothing. Absent until the first check.
+   */
+  @Prop({ type: Number, min: 0 })
+  fenced_writes?: number;
 }
 
 export const SchedulerLockSchema = SchemaFactory.createForClass(SchedulerLock);
