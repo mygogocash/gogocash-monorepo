@@ -467,6 +467,9 @@ const WRAPPERS = new Set(['command', 'time', 'nohup', 'exec', 'builtin', 'sudo',
  */
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', 'time']);
 
+/** util-linux script's long options that take the next word as their value. */
+const SCRIPT_LONG_VALUE_OPTS = new Set(['--echo', '--log-in', '--log-out', '--log-io', '--log-timing', '--logging-format', '--output-limit']);
+
 /** Drop leading options; those `takesValue` names take the next word; `--` ends them. */
 function dropOptions(w, takesValue) {
   let k = 0;
@@ -498,8 +501,9 @@ function unwrap(words, seen) {
       continue;
     }
     if (w[0] === 'timeout' || w[0] === 'gtimeout') {
-      // -k and -s take a value, also at the end of a flag group (`-vk 5`).
-      w = dropOptions(w.slice(1), (o) => /^-[A-Za-z]*[ks]$/.test(o) || ['--signal', '--kill-after'].includes(o));
+      // -k and -s take a value, also after value-less flags (`-vk 5`); in
+      // `-sbus` the signal is attached.
+      w = dropOptions(w.slice(1), (o) => /^-[vfp]*[ks]$/.test(o) || ['--signal', '--kill-after'].includes(o));
       w = w.slice(1); // the duration
       continue;
     }
@@ -571,29 +575,43 @@ function unwrap(words, seen) {
     }
     if (w[0] === 'script') {
       // macOS: `script -q /dev/null cmd...` runs cmd after the typescript file;
-      // util-linux: `script -c 'cmd' file` runs it through a shell.
+      // util-linux: `script [options] [file] [-- cmd...]`, options also after
+      // the file, and `-c 'cmd'` runs it through a shell.
       seen?.add('script');
       w = w.slice(1);
-      while (w.length && w[0].startsWith('-')) {
+      let file = false;
+      while (w.length) {
         const o = w[0];
         if (o === '--') {
-          w = w.slice(1);
+          w = w.slice(file ? 1 : 2);
           break;
+        }
+        if (!o.startsWith('-')) {
+          if (file) break; // the command
+          file = true;
+          w = w.slice(1);
+          continue;
         }
         if (o === '--command') return ['sh', '-c', ...w.slice(1, 2)];
         if (o.startsWith('--command=')) return ['sh', '-c', o.slice('--command='.length)];
+        if (o.startsWith('--')) {
+          w = w.slice(SCRIPT_LONG_VALUE_OPTS.has(o) ? 2 : 1);
+          continue;
+        }
         // A flag group: flags up to the first that takes a value, which is the
         // rest of the word (`-c'cmd'`, `-t0`) or the next word (`-qt 0`).
-        const at = o.startsWith('--') ? -1 : o.slice(1).search(/[ctTEIOBmo]/);
+        const at = o.slice(1).search(/[ctTEIOBmo]/);
         if (at < 0) {
           w = w.slice(1);
           continue;
         }
         const attached = o.slice(at + 2);
         if (o[at + 1] === 'c') return ['sh', '-c', ...(attached ? [attached] : w.slice(1, 2))];
-        w = w.slice(attached ? 1 : 2);
+        // macOS -t takes the next word, a number; util-linux -t takes a file
+        // only attached, so an option after it is not its value.
+        const ownWord = attached || (o[at + 1] === 't' && (w[1] ?? '').startsWith('-'));
+        w = w.slice(ownWord ? 1 : 2);
       }
-      w = w.slice(1); // the typescript file
       continue;
     }
     if (WRAPPERS.has(w[0])) {

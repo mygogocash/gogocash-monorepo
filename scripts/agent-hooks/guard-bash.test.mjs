@@ -513,6 +513,25 @@ const TABLE = [
   { cmd: 'script -qt 0 /dev/null npm test', rule: null },
   { cmd: 'flock -xw 10 /tmp/push.lock npm test', rule: null },
 
+  // #6503 follow-up: an attached signal is not a flag group; util-linux script forms
+  { cmd: 'timeout -sbus 10 git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'timeout -ssys 10 git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'gtimeout -sbus 10 git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'timeout -fpk 5 10 git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'script -qt0 /dev/null git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'gtimeout --signal KILL 10 git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'script --quiet /dev/null git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'script -q /dev/null -c "git push --no-verify"', rule: 'no-hook-bypass' },
+  { cmd: 'script --log-out f -c "git push --no-verify"', rule: 'no-hook-bypass' },
+  { cmd: 'script --log-out f.log log -- git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: "script -t -c 'git push --no-verify' log", rule: 'no-hook-bypass' },
+  { cmd: 'script -q log -- git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'script -- /dev/null git push --no-verify', rule: 'no-hook-bypass' },
+  { cmd: 'timeout -sKILL 10 npm test', rule: null },
+  { cmd: 'script -t 0 /dev/null npm test', rule: null },
+  { cmd: 'script -q /dev/null -c "npm test"', rule: null },
+  { cmd: "script --log-out f.log -c 'npm test'", rule: null },
+
   // Ordinary work
   { cmd: 'git status', rule: null },
   { cmd: 'npm test', rule: null },
