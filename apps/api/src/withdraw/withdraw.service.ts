@@ -341,6 +341,17 @@ const WITHDRAW_METHOD_DUPLICATE_MESSAGE =
 const REWARD_IDEMPOTENCY_CONFLICT_MESSAGE =
   'This Idempotency-Key is already bound to a different reward grant.';
 
+/** The 503 a fail-closed chain read answers when chain state is unknown. */
+function chainStateUnavailable(): HttpException {
+  return new HttpException(
+    {
+      message:
+        'Withdrawal authorization is temporarily unavailable while chain state is being verified.',
+    },
+    503,
+  );
+}
+
 type NormalizedRewardCommand = {
   rewardType: string;
   rewardAmount: number;
@@ -1365,6 +1376,30 @@ export class WithdrawService {
     // Reconcile it against chain state before making another spendable promise.
     await this.reconcileExpiredSignatureReservations(authenticatedUserId);
 
+    // #6458 Part 1: the chain is read here, before the per-member lock, so an
+    // RPC answer (it has no time limit of its own) never holds the member's
+    // withdrawal transaction open. The result, or the failure, is handed to
+    // the work below and used where the read used to be, after the replay,
+    // the expiry, the active authorization and the entitlement, so every
+    // answer comes in the same order as before. A record that lands on chain
+    // after this read is refused inside the lock by the reserved rows or the
+    // active authorization: every record this server makes or signs for
+    // follows a row committed under the same lock. An exact retry of an
+    // issued signature is answered by the replay, which never needed chain
+    // state, so it does not wait on the chain.
+    const issuedBefore = await this.withdrawModel
+      .findOne(
+        {
+          user_id: new Types.ObjectId(authenticatedUserId),
+          idempotency_key: { $eq: authorizationKey, $type: 'string' },
+        },
+        { _id: 1 },
+      )
+      .lean();
+    const recordedOnChain = issuedBefore
+      ? undefined
+      : await this.readRecordedConversionIds(authenticatedUserId);
+
     const reservation = await this.runSerializedWithdraw(
       authenticatedUserId,
       async (session, lockedUser) => {
@@ -1440,28 +1475,21 @@ export class WithdrawService {
         // manual, and server-recorded withdrawals while holding their shared
         // per-user serialization lock.
         const entitlement = await this.checkWithdraw(authenticatedUserId);
-        const chainIds = configuredWithdrawChainIds();
-        const [withdrawnByChain, reservedWithdrawals] = await Promise.all([
-          Promise.all(
-            chainIds.map((chainId) =>
-              this.getConversionIdsWithdrawedByUserId(
-                authenticatedUserId,
-                chainId,
-                true,
-              ),
-            ),
-          ),
-          this.withdrawModel
-            .find({
-              user_id: new Types.ObjectId(authenticatedUserId),
-              status: reservedWithdrawStatusMongoMatch(),
-              conversion_id: { $ne: [] },
-            })
-            .select('conversion_id')
-            .lean(),
-        ]);
+        // #6458 Part 1: read before the lock, above. A failed read answers
+        // here, where it always did. No read at all means the issued command
+        // seen before the lock is gone: fail closed the same way.
+        if (!recordedOnChain) throw chainStateUnavailable();
+        if ('failure' in recordedOnChain) throw recordedOnChain.failure;
+        const reservedWithdrawals = await this.withdrawModel
+          .find({
+            user_id: new Types.ObjectId(authenticatedUserId),
+            status: reservedWithdrawStatusMongoMatch(),
+            conversion_id: { $ne: [] },
+          })
+          .select('conversion_id')
+          .lean();
         const unavailableConversionIds = new Set([
-          ...withdrawnByChain.flat(),
+          ...recordedOnChain.ids,
           ...reservedWithdrawals.flatMap((withdrawal) =>
             (withdrawal.conversion_id ?? [])
               .map(canonicalUint256)
@@ -1724,15 +1752,29 @@ export class WithdrawService {
         }`,
       );
       if (failClosed) {
-        throw new HttpException(
-          {
-            message:
-              'Withdrawal authorization is temporarily unavailable while chain state is being verified.',
-          },
-          503,
-        );
+        throw chainStateUnavailable();
       }
       return [];
+    }
+  }
+
+  /**
+   * #6458 Part 1: the conversion ids recorded on every configured chain, read
+   * fail-closed, for getSign to hand to the work inside its lock. A failed
+   * read is kept, not thrown, so the lock answers it where it always did.
+   */
+  private async readRecordedConversionIds(
+    userId: string,
+  ): Promise<{ ids: string[] } | { failure: unknown }> {
+    try {
+      const withdrawnByChain = await Promise.all(
+        configuredWithdrawChainIds().map((chainId) =>
+          this.getConversionIdsWithdrawedByUserId(userId, chainId, true),
+        ),
+      );
+      return { ids: withdrawnByChain.flat() };
+    } catch (failure) {
+      return { failure };
     }
   }
   async checkWithdraw2(id: string, requireChainState = false) {
