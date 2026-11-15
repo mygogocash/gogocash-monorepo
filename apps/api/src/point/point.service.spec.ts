@@ -6286,6 +6286,47 @@ describe('PointService', () => {
       expect(replay.payloadHash).toBe(initial.payloadHash);
     });
 
+    it('legacy quest > given a schedule edit > then the writer gets no commit fence, so its duplicate stays on the session-less 409 path (#6563)', async () => {
+      const questId = new Types.ObjectId();
+      const previousQuest = {
+        _id: questId,
+        campaign_revision: 3,
+        config_revision: 5,
+        reward_model: 'legacy_v1',
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+      };
+      questModel.findById.mockResolvedValue(previousQuest);
+      questMediaWrite.execute.mockResolvedValue({
+        ...previousQuest,
+        campaign_revision: 4,
+        config_revision: 6,
+      });
+
+      await service.createQuest(
+        dto({
+          _id: String(questId),
+          campaign_revision: 3,
+          expected_config_revision: 5,
+          start_date: new Date('2099-07-01'),
+          end_date: new Date('2099-07-31'),
+        }),
+        { banner_en: [image('banner_en')] },
+      );
+
+      const input = questMediaWrite.execute.mock.calls[0][0];
+      expect(input).toEqual(
+        expect.objectContaining({
+          economicChange: true,
+          taskV2EconomicChange: false,
+        }),
+      );
+      expect(input).not.toHaveProperty('commitFence');
+      expect(
+        questTaskStateInspector.withTaskConfigEditFence,
+      ).not.toHaveBeenCalled();
+    });
+
     it('binds guarded QA marker and cleanup nonce identity into the durable command', async () => {
       const previousEnabled = process.env.QUEST_MEDIA_QA_ENABLED;
       const previousNodeEnv = process.env.NODE_ENV;
