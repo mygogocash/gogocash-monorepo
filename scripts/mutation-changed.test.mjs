@@ -34,6 +34,7 @@ import {
 import {
   buildStrykerConfig,
   JSON_REPORT_FILE,
+  MUTANT_TIMEOUT_MS,
   specFilesFromEnv,
 } from './mutation/stryker.config.mjs';
 
@@ -716,6 +717,20 @@ test('config: the Jest runner, the API Jest config, NODE_OPTIONS carried, nothin
   assert.equal(config.thresholds.break, null);
 });
 
+test("config: a mutant's timeout leaves room for a Jest reload on a busy CI runner (#6454 review)", () => {
+  // Stryker's timer is 1.5 x the covering tests' net time + timeoutMS + the
+  // dry run's overhead. With its default 5,000 ms, on depot-ubuntu-24.04-8 at 8
+  // runners, 16 of the 21 withdraw sample mutants and 8 of 8 point sample
+  // mutants timed out at 17.2 s and 13.0 s; with no practical timeout they
+  // ran to the Mac's statuses exactly. Real hangs end sooner by other means:
+  // Stryker's hit limit (an infinite loop, in under 0.5 s) and Jest's 5 s test
+  // timeout (a promise that never settles).
+  const config = buildStrykerConfig({ specFiles: [] });
+  assert.equal(config.timeoutMS, MUTANT_TIMEOUT_MS);
+  assert.equal(MUTANT_TIMEOUT_MS, 60_000);
+  assert.equal(config.timeoutFactor, undefined, "Stryker's own factor (1.5) stays");
+});
+
 test('config: the sandbox copies of the sources stay byte for byte', () => {
   // swc does not type-check, so the `// @ts-nocheck` line Stryker would add
   // atop every file buys nothing. It would move every line by one and strip
@@ -877,7 +892,7 @@ test('summary: a finished run shows the score table, repo-relative, and the unde
   const text = formatSummary({ result: DONE, report: REPORT, budgetMinutes: 35, concurrency: '100%' });
   assert.match(text, /^## Mutation report \(advisory\)$/m);
   assert.match(text, /1 file mutated in 1 min 30 s \(budget 35 min, concurrency 100%\)/);
-  assert.match(text, /^\| File \| Score \| Killed \| Timeout \| Survived \| No coverage \| Errors \|$/m);
+  assert.match(text, /^\| File \| Score \| Killed \| Timed out \| Survived \| No coverage \| Errors \|$/m);
   assert.match(text, /^\| `apps\/api\/src\/audit\/a\.ts` \| 75\.0% \| 3 \| 0 \| 1 \| 0 \| 0 \|$/m);
   assert.match(text, /^\| `apps\/api\/src\/audit\/b\.ts` \| 50\.0% \| 1 \| 1 \| 1 \| 1 \| 2 \|$/m);
   assert.match(text, /^\| All files \| 62\.5% \| 4 \| 1 \| 2 \| 1 \| 2 \|$/m);
@@ -887,6 +902,20 @@ test('summary: a finished run shows the score table, repo-relative, and the unde
   assert.match(text, /Report only/);
   assert.match(text, /#6454/);
   assert.match(text, /knowledge\/testing\/mutation\.md/);
+});
+
+test('summary: timeouts are counted apart from kills, and the score says it counts them as Stryker does', () => {
+  // REPORT: 4 killed and 1 timed out are the 5 detected mutants.
+  const text = formatSummary({ result: DONE, report: REPORT, budgetMinutes: 30, concurrency: '100%' });
+  assert.match(
+    text,
+    /^The score counts a timed-out mutant as detected, as Stryker does: killed 4, timed out 1, of 8 valid mutants\.$/m,
+  );
+  const none = formatSummary({
+    result: DONE,
+    report: { files: { 'src/audit/a.ts': { mutants: [mutant('1', 'Killed'), mutant('2', 'Survived')] } } },
+  });
+  assert.match(none, /: killed 1, timed out 0, of 2 valid mutants\.$/m);
 });
 
 test('summary: the undetected list is bounded, and says how many more there are', () => {
@@ -1173,14 +1202,16 @@ test('--files takes a line range, and refuses a malformed one', () => {
 
 test('fit check: the capacity is the measured rate times the runners times the usable budget', () => {
   // Measured on depot-ubuntu-24.04-8: audit/script-inventory.ts, 786 mutants
-  // in 20 min 7 s at 8 runners, the slowest rate seen (4.9 per runner-minute).
-  assert.equal(MUTANTS_PER_RUNNER_MINUTE, 5);
+  // in 24 min 5 s at 8 runners with the 60 s mutant timeout, the slowest
+  // rate seen (4.08 per runner-minute; 4.9 at Stryker's default timeout, which
+  // cut slow runs short as timeouts).
+  assert.equal(MUTANTS_PER_RUNNER_MINUTE, 4);
   assert.equal(runnersFor('100%', 8), 8);
   assert.equal(runnersFor('50%', 8), 4);
   assert.equal(runnersFor('50%', 1), 1, 'never fewer than one runner');
   assert.equal(runnersFor('6', 8), 6);
-  // 30 min x 0.8 usable x 8 runners x 5 per runner-minute.
-  assert.equal(mutantCapacity({ budgetMinutes: 30, runners: 8 }), 960);
+  // 30 min x 0.8 usable x 8 runners x 4 per runner-minute.
+  assert.equal(mutantCapacity({ budgetMinutes: 30, runners: 8 }), 768);
 });
 
 test('fit check: a file that cannot fit is named with its count; the rest still run', async () => {
@@ -1218,14 +1249,14 @@ test('fit check: a file that cannot fit is named with its count; the rest still 
 });
 
 test('fit check: files are kept smallest first until the capacity is used', async () => {
-  // 4 min x 0.8 x 1 runner x 5 = 16 mutants.
+  // 5 min x 0.8 x 1 runner x 4 = 16 mutants.
   const counts = new Map([
     ['src/audit/script-inventory.ts', 10],
     ['src/audit/transaction-inventory.ts', 6],
   ]);
   const { spawn, options } = baseRun({
     changedFiles: [`${AUDIT}/script-inventory.ts`, `${AUDIT}/transaction-inventory.ts`],
-    budgetMs: 4 * 60_000,
+    budgetMs: 5 * 60_000,
     concurrency: '1',
     countMutants: async () => counts,
   });
@@ -1254,7 +1285,7 @@ test('fit check: the smallest files go first, so more of them get a score', asyn
       `${WITHDRAW}/account-closure-payout.controller.ts`,
       `${WITHDRAW}/account-closure-payout.service.ts`,
     ],
-    budgetMs: 4 * 60_000,
+    budgetMs: 5 * 60_000,
     concurrency: '1',
     countMutants: async () => counts,
   });

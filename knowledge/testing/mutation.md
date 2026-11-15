@@ -45,9 +45,10 @@ npm run mutation:changed -- --summary mutation-summary.md
 - **What cannot fit is skipped first.** Before Stryker starts, the mutants are
   counted with Stryker's own instrumenter, which takes under a second (0.2 s
   for `withdraw.service.ts`, 5,032 mutants whole). Files are kept, smallest
-  first, while the total fits 80% of the budget at 5 mutants per test runner
+  first, while the total fits 80% of the budget at 4 mutants per test runner
   per minute. That is the slowest rate measured on the CI runner
-  (`audit/script-inventory.ts`, mostly static mutants). A file past that is
+  (`audit/script-inventory.ts`, mostly static mutants, with the 60 s mutant
+  timeout). A file past that is
   named with its count (`would not fit`). A file whose lines hold no mutant
   (imports, types, comments) is named too (`no mutant in the lines to mutate`).
   If the count itself fails, the run goes on and the budget still stops it.
@@ -189,7 +190,7 @@ The other statuses in the table:
 | Status | Meaning |
 | --- | --- |
 | Killed | A test failed for the mutant. |
-| Timeout | The mutant made a test hang or run long; counted as killed. |
+| Timeout | The run did not finish within its timer: a hang, or a run too slow for the timer. Counted as detected, as Stryker does; the summary shows timeouts apart from kills. |
 | Survived | Every test that ran over the line passed. |
 | No coverage | No test runs that line at all. Weaker than a survivor. |
 | Runtime / compile error | The mutant could not run; not counted in the score. |
@@ -197,6 +198,29 @@ The other statuses in the table:
 The score is killed plus timeout over all valid mutants. There is no blocking
 threshold yet: two weeks of reports come first, then a threshold proposal for
 Fronk (#6454).
+
+**Timeouts.** Stryker gives each mutant run a timer of 1.5 × the covering
+tests' net time, plus `timeoutMS`, plus the dry run's overhead (the Jest start
+it measured once, alone). With Stryker's default `timeoutMS` of 5,000, a run on
+a busy runner timed out because its Jest reload took longer than that, and a
+timeout counts as detected. So the CI score read high:
+
+| Sample | Default timeout on the runner | Same run, no practical timeout | Mac |
+| --- | --- | --- | --- |
+| `withdraw.service.ts`, #6491's lines (21 mutants) | 85.7%: 16 timed out at 17.2 s | 42.9%: 9 killed, 12 survived | the same 21 statuses |
+| `point.service.ts`, #6234's lines (8 mutants) | all 8 timed out at 13.0 s | 8 killed | 8 killed |
+
+`scripts/mutation/stryker.config.mjs` now sets `timeoutMS` to 60,000. On the
+runner, 15,000 still left 8 timeouts on the withdraw lines, while 30,000 and
+above gave both samples the Mac's statuses mutant for mutant; 60,000 is twice
+that. Real hangs end sooner:
+
+- Stryker's hit limit stops an infinite loop. A probe that turned `i++` into
+  `i--` ended as Timeout ("Hit limit reached (501/500)") in under 0.5 s.
+- Jest's 5 s test timeout fails a promise that never settles. In the same
+  probe that mutant was killed at 5.0 s.
+
+The 60 s timer is the backstop for anything else, well inside the budget.
 
 **Static mutants.** Stryker warns about mutants in code that runs while a
 module loads (module-level constants, and a scan run at `describe` level).
@@ -222,7 +246,7 @@ The `mutation · advisory report` job in `.depot/workflows/ci.yml` (#6454 Part
   40-minute job timeout; the budget is the per-run cost ceiling, and raising it
   is Fronk's call.
 - Whole files measured there on 15 Nov 2026, before the run was narrowed to
-  changed lines:
+  changed lines, at Stryker's default timeout:
 
   | File | Mutants | Time |
   | --- | ---: | ---: |
@@ -230,25 +254,30 @@ The `mutation · advisory report` job in `.depot/workflows/ci.yml` (#6454 Part
   | `audit/transaction-inventory.ts` | 1,386 | 22 min 43 s |
   | `audit/mixed-object-id-collections.ts` | 264 | 13 s |
 
-  CPU averaged 92 to 95% and memory peaked at 46%. The slowest of these sets
-  the fit check's rate of 5 mutants per runner-minute. Whole,
+  CPU averaged 92 to 95% and memory peaked at 46%. With the 60 s mutant
+  timeout (below), `script-inventory.ts` took 24 min 5 s. That is 4.08
+  mutants per runner-minute, which sets the fit check's rate of 4, and its
+  score fell from 77.7% to 64.6%: 111 false timeouts became survivors. Whole,
   `withdraw/withdraw.service.ts` (5,032 mutants) and `point/point.service.ts`
   (3,117) could not finish in any affordable budget.
-- On the lines their last pull requests added, measured on the Mac Studio at 8
-  runners on 15 Nov 2026:
-  - `withdraw.service.ts` (#6491): 22 ranges, 21 mutants, 9 specs and 535
-    tests, done in 52 s with a score of 42.9%. Before the sandbox fix it
-    failed in 14 s on `withdraw.wallet-ledger.spec.ts`.
-  - `point.service.ts` (#6234): 2 ranges, 8 mutants, done in 14 s with a score
-    of 100%.
-- Scores differ between machines and repo states. In that run the two large
-  scanners scored 77.7% and 72.8%, against 79.7 to 80.3% and 79.1% on the Mac
-  Studio above (an older `main`; the scanners read the repo, and a slower
-  machine turns more mutants into timeouts). Set a threshold from CI reports,
-  not from local runs.
+- On the lines their last pull requests added, at 8 runners with the 60 s
+  timeout (15 Nov 2026):
+  - `withdraw.service.ts` (#6491): 22 ranges, 21 mutants, 9 specs, 535 tests.
+    Score 42.9% (9 killed, 12 survived, 0 timed out), the same 21 statuses on
+    the runner and the Mac. Stryker took 1 min 35 s on the runner and 56 s on
+    the Mac. Before the sandbox fix this file failed in 14 s on
+    `withdraw.wallet-ledger.spec.ts`.
+  - `point.service.ts` (#6234): 2 ranges, 8 mutants, 8 killed (100%). It took
+    24 s on the runner and 17 s on the Mac.
+- The whole-file scores above, from the large scanners, were measured at the
+  default timeout and read high for the same reason; they were also taken on a
+  newer `main` than Part 1's Mac numbers (the scanners read the repo). Set a
+  threshold from CI reports taken with this timeout.
 - `--summary "$GITHUB_STEP_SUMMARY"` writes the outcome to the job summary: the
   score table (one row per file and a total, with the same score as Stryker's
-  own table), up to 30 undetected mutants (`file:line:column`, mutator, survived
+  own table; killed and timed out in separate columns, and a line saying the
+  score counts a timeout as detected, as Stryker does), up to 30 undetected
+  mutants (`file:line:column`, mutator, survived
   or no coverage), and what was left out and why. A run with no score says why:
   nothing in scope, no spec, over the budget, Stryker failed, or the changed
   files could not be listed. The full clear-text report, with the code of each

@@ -15,6 +15,20 @@ export const TEMP_DIR_NAME = '../../.stryker-tmp';
 /** Stryker's JSON report; `--summary` reads its score table from here. */
 export const JSON_REPORT_FILE = '../../.stryker-reports/mutation.json';
 
+/**
+ * Stryker's absolute timeout per mutant run, on top of 1.5 x the covering
+ * tests' net time and the dry run's overhead. Its default of 5,000 ms is too
+ * short for a Jest reload on a busy runner. On depot-ubuntu-24.04-8 at 8
+ * runners (15 Nov 2026), with the default, 16 of 21 mutants on #6491's lines of
+ * withdraw.service.ts and 8 of 8 on #6234's lines of point.service.ts timed out
+ * at 17.2 s and 13.0 s, and a timeout counts as detected. 15,000 ms still left
+ * 8 timeouts on the withdraw lines; 30,000 ms and above gave both samples the
+ * Mac's statuses, mutant for mutant. This is twice that. Real hangs end sooner: Stryker's hit limit stops
+ * an infinite loop (in under 0.5 s there) and Jest's 5 s test timeout fails a
+ * promise that never settles; this is the backstop for anything else.
+ */
+export const MUTANT_TIMEOUT_MS = 60_000;
+
 /** A spec path relative to apps/api, such as `src/audit/x.spec.ts`. */
 const SPEC_PATH = /^src\/[\w./-]+\.spec\.ts$/;
 
@@ -63,6 +77,7 @@ export function buildStrykerConfig({ specFiles }) {
     // It would move every line by one and strip `// @ts-` comments, and the
     // audit scanners read those sources as text.
     disableTypeChecks: false,
+    timeoutMS: MUTANT_TIMEOUT_MS,
     tempDirName: TEMP_DIR_NAME,
     cleanTempDir: 'always',
     reporters: ['clear-text', 'progress', 'html', 'json'],

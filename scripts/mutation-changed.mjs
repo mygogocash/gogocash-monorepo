@@ -369,10 +369,10 @@ export function splitFileRanges(entries) {
 /**
  * Mutants per test runner per minute, the slowest rate measured on the CI
  * runner (depot-ubuntu-24.04-8, 15 Nov 2026): audit/script-inventory.ts, 786
- * mutants in 20 min 7 s at 8 runners (4.9). Mostly static mutants, which
- * reload the module and run every test.
+ * mutants in 24 min 5 s at 8 runners with the 60 s mutant timeout (4.08).
+ * Mostly static mutants, which reload the module and run every test.
  */
-export const MUTANTS_PER_RUNNER_MINUTE = 5;
+export const MUTANTS_PER_RUNNER_MINUTE = 4;
 /** The rest of the budget goes to instrumenting, the initial test run and the reports. */
 const USABLE_SHARE = 0.8;
 
@@ -740,10 +740,17 @@ function scoreTable(summary) {
   const row = (name, r) =>
     `| ${name} | ${percent(r.score)} | ${r.killed} | ${r.timeout} | ${r.survived} | ${r.noCoverage} | ${r.errors} |`;
   return [
-    '| File | Score | Killed | Timeout | Survived | No coverage | Errors |',
+    '| File | Score | Killed | Timed out | Survived | No coverage | Errors |',
     '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
     ...summary.files.map((r) => row(code(path.posix.join(API_DIR, r.file)), r)),
     row('All files', summary.total),
+    '',
+    // A timeout is a hang or a run too slow for its timer; it is not a kill
+    // seen, so the counts are shown apart.
+    `The score counts a timed-out mutant as detected, as Stryker does: killed ${summary.total.killed}, ` +
+      `timed out ${summary.total.timeout}, of ${
+        summary.total.killed + summary.total.timeout + summary.total.survived + summary.total.noCoverage
+      } valid mutants.`,
   ];
 }
 

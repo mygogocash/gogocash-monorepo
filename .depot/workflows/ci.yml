@@ -545,7 +545,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-8
     # The wrapper mutates only the lines the pull request added, and first counts
     # the mutants (Stryker's instrumenter, under a second): a file that cannot
-    # fit 80% of the budget at 5 mutants per runner-minute (the slowest rate
+    # fit 80% of the budget at 4 mutants per runner-minute (the slowest rate
     # measured here, audit/script-inventory.ts) is named and skipped, so a run
     # does not spend the budget to end with no score. The budget is the per-run
     # cost ceiling (#6454 review).
