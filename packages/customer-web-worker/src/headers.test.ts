@@ -236,20 +236,49 @@ test("an outside request for /_md/ answers 404 with only the always headers", ()
 
 // An oracle read from the template itself, not from the table: for every
 // location, what nginx's two documented rules give at 200 and at 404.
+//
+// Inheritance, as nginx's `add_header` docs state it: the directives "are
+// inherited from the previous configuration level if and only if there are no
+// add_header directives defined on the current level". So a block's headers
+// are its own add_header lines when it has any, else the nearest ancestor's
+// (location, then server). `expires` is a simple directive that nginx merges
+// from the previous level the same way; its own docs are silent, so that part
+// rests on nginx's source (not run here).
+type Chain = Node[]; // server, then the enclosing locations, outermost first
+
+const own = (n: Node, name: string): Node[] =>
+  (n.children ?? []).filter((c) => c.tokens[0] === name);
+
+function effectiveHeaders(loc: Node, parents: Chain): Node[] {
+  for (const n of [loc, ...[...parents].reverse()]) {
+    const lines = own(n, "add_header");
+    if (lines.length) return lines;
+  }
+  return [];
+}
+
+function effectiveExpires(loc: Node, parents: Chain): string | undefined {
+  for (const n of [loc, ...[...parents].reverse()]) {
+    const v = arg(n, "expires")?.[0];
+    if (v !== undefined) return v;
+  }
+  return undefined;
+}
+
 function expected(
   loc: Node,
+  parents: Chain,
   status: number,
   uri: string,
 ): Array<[string, string]> {
   const out: Array<[string, string]> = [];
-  const ex = arg(loc, "expires")?.[0];
+  const ex = effectiveExpires(loc, parents);
   if (ex && isSafeStatus(status)) {
     const secs = expiresSeconds(ex);
     out.push(["Expires", httpDate(new Date(NOW.getTime() + secs * 1000))]);
     out.push(["Cache-Control", `max-age=${secs}`]);
   }
-  for (const c of loc.children ?? []) {
-    if (c.tokens[0] !== "add_header") continue;
+  for (const c of effectiveHeaders(loc, parents)) {
     const always = c.tokens[3] === "always";
     if (!always && !isSafeStatus(status)) continue;
     const value = c.tokens[2]!.replace(
@@ -261,26 +290,133 @@ function expected(
   return out;
 }
 
-test("every location sends exactly what the template's add_header and expires give", () => {
-  const server = parseConf(source).find(
+function allLocations(
+  templateText: string,
+): Array<{ loc: Node; parents: Chain }> {
+  const server = parseConf(templateText).find(
     (n) => n.tokens[0] === "server" && arg(n, "server_name")![0] === "_",
   )!;
-  const locations = (n: Node): Node[] =>
-    (n.children ?? [])
-      .filter((c) => c.tokens[0] === "location")
-      .flatMap((c) => [c, ...locations(c)]);
-  const all = locations(server);
-  assert.equal(all.length, 35);
-  for (const loc of all) {
+  const walk = (
+    n: Node,
+    parents: Chain,
+  ): Array<{ loc: Node; parents: Chain }> =>
+    own(n, "location").flatMap((c) => [
+      { loc: c, parents },
+      ...walk(c, [...parents, c]),
+    ]);
+  return walk(server, [server]);
+}
+
+/** Every location whose table headers differ from the template's, as messages. */
+function mismatches(
+  templateText: string,
+  rules: LocationRule[] = locationRules,
+): string[] {
+  const out: string[] = [];
+  for (const { loc, parents } of allLocations(templateText)) {
     const [, a, b] = loc.tokens;
     const match = b === undefined ? a! : `${a} ${b}`;
-    const rule = byMatch(match);
+    const rule = flat(rules).find((r) => r.match === match);
+    if (!rule) {
+      out.push(`${match}: not in the table`);
+      continue;
+    }
     for (const status of [200, 301, 404, 500])
-      for (const uri of ["/x.js", "/x.js.br"])
-        assert.deepEqual(
+      for (const uri of ["/x.js", "/x.js.br"]) {
+        const got = JSON.stringify(
           responseHeaders(rule, status, { ...AT, uri }),
-          expected(loc, status, uri),
-          `${match} at ${status} for ${uri}`,
         );
+        const want = JSON.stringify(expected(loc, parents, status, uri));
+        if (got !== want) {
+          out.push(`${match} at ${status} for ${uri}`);
+          break;
+        }
+      }
   }
+  return out;
+}
+
+test("every location sends exactly what the template's add_header and expires give", () => {
+  assert.equal(allLocations(source).length, 35);
+  assert.deepEqual(mismatches(source), []);
+});
+
+const NESTED_OPEN = "location ~ \\.md$ {";
+const withoutNestedHeaders = (text: string): string => {
+  const start = text.indexOf(NESTED_OPEN);
+  const end = text.indexOf("\n        }\n", start);
+  const block = text.slice(start, end);
+  return text.replace(
+    block,
+    block
+      .split("\n")
+      .filter((l) => !l.includes("add_header"))
+      .join("\n"),
+  );
+};
+const PARENT =
+  'location ^~ /.well-known/agent-skills/ {\n        default_type application/json;\n        add_header Cache-Control "no-cache";';
+const PARENT_CHANGED = PARENT.replace('"no-cache"', '"no-store"');
+const NESTED = "~ \\.md$";
+
+test("a block with no add_header inherits all of its parent's, and the oracle says so", () => {
+  const removed = withoutNestedHeaders(source);
+  assert.notEqual(removed, source);
+  // The parent's two headers equal the nested block's own: nothing changes.
+  assert.deepEqual(mismatches(removed), []);
+  // Change the parent: the nested block now sends the parent's set, and the
+  // table, which holds its own, is wrong until it follows the parent.
+  assert.ok(removed.includes(PARENT));
+  const changed = removed.replace(PARENT, PARENT_CHANGED);
+  const found = mismatches(changed);
+  assert.ok(
+    found.some((m) => m.startsWith(NESTED)),
+    found.join(" | "),
+  );
+  // Updating both table entries to the inherited set makes it pass again.
+  const rules = structuredClone(locationRules);
+  for (const r of flat(rules))
+    if (r.match === "^~ /.well-known/agent-skills/" || r.match === NESTED)
+      r.headers = [
+        ["Cache-Control", "no-store", false],
+        ["X-Content-Type-Options", "nosniff", true],
+      ];
+  assert.deepEqual(mismatches(changed, rules), []);
+  // Keeping the nested block's own lines, only the parent differs.
+  const parentOnly = mismatches(source.replace(PARENT, PARENT_CHANGED));
+  assert.deepEqual(
+    [...new Set(parentOnly.map((m) => m.split(" at ")[0]))],
+    ["^~ /.well-known/agent-skills/"],
+  );
+});
+
+test("a server-level add_header or expires reaches the locations that have none", () => {
+  const header = source.replace(
+    /^server \{\n/m,
+    'server {\n    add_header X-Server "1" always;\n',
+  );
+  const found = mismatches(header);
+  // Locations with their own add_header are untouched; `^~ /q/` has none.
+  assert.ok(
+    found.some((m) => m.startsWith("^~ /q/")),
+    found.join(" | "),
+  );
+  assert.ok(!found.some((m) => m.startsWith("= /ads.txt")));
+  const expires = mismatches(
+    withoutNestedHeaders(source).replace(
+      PARENT,
+      `${PARENT}\n        expires 1h;`,
+    ),
+  );
+  // The nested block inherits the parent's expires.
+  assert.ok(
+    expires.some((m) => m.startsWith(NESTED)),
+    expires.join(" | "),
+  );
+});
+
+test("the .js.br rule follows PCRE: `$` also matches before a final newline", () => {
+  assert.equal(jsContentEncoding("/x.js.br\n"), "br");
+  assert.equal(jsContentEncoding("/x.js.br\n\n"), "");
+  assert.equal(jsContentEncoding("/x.js.br\r"), "");
 });

@@ -26,7 +26,14 @@ const TEMPLATE = new URL(
   import.meta.url,
 );
 
-function factsOf(n: Node): Facts & { match: string } {
+// nginx inheritance, as far as it was verified (see the report and the doc):
+// `add_header` is inherited "if and only if there are no add_header directives
+// defined on the current level" (ngx_http_headers_module docs). `expires`,
+// `default_type`, `charset` and `types` are simple directives that nginx merges
+// from the previous level when the block sets none; the docs of `expires` say
+// nothing about it, so that part rests on nginx's source and is not run here.
+// The table holds the effective values of each block, so the oracle does too.
+function factsOf(n: Node, parent?: Facts): Facts & { match: string } {
   const [, a, b] = n.tokens;
   const match = b === undefined ? a! : `${a} ${b}`;
   const kids = n.children ?? [];
@@ -72,7 +79,16 @@ function factsOf(n: Node): Facts & { match: string } {
   f.headers = kids
     .filter((c) => c.tokens[0] === "add_header")
     .map((c): Header => [c.tokens[1]!, c.tokens[2]!, c.tokens[3] === "always"]);
-  const nested = kids.filter((c) => c.tokens[0] === "location").map(factsOf);
+  if (parent) {
+    if (f.headers.length === 0) f.headers = [...parent.headers];
+    f.defaultType ??= parent.defaultType;
+    f.charset ??= parent.charset;
+    f.expires ??= parent.expires;
+    if (f.types === undefined && parent.types) f.types = [...parent.types];
+  }
+  const nested = kids
+    .filter((c) => c.tokens[0] === "location")
+    .map((c) => factsOf(c, f));
   if (nested.length)
     f.nested = nested.map((x) => ({ kind: classify(x), ...x }));
   return f;
@@ -117,6 +133,38 @@ const canon = (v: unknown): string =>
 // proxy_redirect, more_set_headers, ...) are not in the lists, so a template
 // that gains one fails here until the table models it. The same list serves
 // every location, nested ones included.
+// Each allowed name is either modelled (compared field by field) or pinned
+// (its exact arguments are compared per block, see PINNED). The test below
+// fails for a name that is neither, so no allowed directive goes uncompared.
+const LOCATION_MODELLED = [
+  "default_type",
+  "types",
+  "charset",
+  "expires",
+  "add_header",
+  "try_files",
+  "return",
+  "proxy_pass",
+  "proxy_set_header",
+  "proxy_ssl_server_name",
+  "proxy_ssl_name",
+  "client_max_body_size",
+  "limit_req",
+  "internal",
+  "location",
+  "if",
+];
+const LOCATION_PINNED = ["charset_types", "gzip_types", "gzip_vary"];
+const SERVER_MODELLED = [
+  "server_name",
+  "absolute_redirect",
+  "port_in_redirect",
+  "root",
+  "index",
+  "location",
+  "return",
+];
+const SERVER_PINNED = ["listen", "gzip", "gzip_types", "gzip_min_length"];
 const LOCATION_DIRECTIVES = new Set([
   "default_type",
   "types",
@@ -177,6 +225,149 @@ function unknownDirectives(
       unknownDirectives("a server block", n.children, SERVER_DIRECTIVES, out);
     }
   }
+}
+
+// Argument counts (after the name) of the directives the table models by their
+// first argument. A parser that reads `expires 1y 2y` as `1y` would hide the
+// second value, so any other count fails. `add_header` may take `always` as a
+// third argument and nothing else.
+const ARITY: Record<string, [min: number, max: number]> = {
+  default_type: [1, 1],
+  charset: [1, 1],
+  expires: [1, 1],
+  proxy_pass: [1, 1],
+  proxy_ssl_server_name: [1, 1],
+  proxy_ssl_name: [1, 1],
+  client_max_body_size: [1, 1],
+  internal: [0, 0],
+  add_header: [2, 3],
+  proxy_set_header: [2, 2],
+  return: [1, 2],
+  server_name: [1, 1],
+  absolute_redirect: [1, 1],
+  port_in_redirect: [1, 1],
+  root: [1, 1],
+  index: [1, 1],
+};
+
+function arityProblems(scope: string, nodes: Node[], out: string[]): void {
+  for (const n of nodes) {
+    const name = n.tokens[0]!;
+    const range = ARITY[name];
+    const count = n.tokens.length - 1;
+    if (range && !n.children && (count < range[0] || count > range[1]))
+      out.push(
+        `${scope}: ${name} has ${count} arguments, expected ${range[0]} to ${range[1]}`,
+      );
+    if (
+      name === "add_header" &&
+      n.tokens[3] !== undefined &&
+      n.tokens[3] !== "always"
+    )
+      out.push(`${scope}: add_header takes only "always" as a third argument`);
+    if (
+      n.children &&
+      (name === "server" || name === "location" || name === "if")
+    )
+      arityProblems(
+        name === "server"
+          ? "a server block"
+          : `${scope} ${n.tokens.slice(1).join(" ")}`.trim(),
+        n.children,
+        out,
+      );
+  }
+}
+
+// The directives the table does not model but the allow-list accepts, with
+// their exact arguments in every block that has them. Any edit fails the test
+// and forces a look. What the Worker must do when one changes:
+// - charset_types: the types that get `; charset=utf-8` in Content-Type. Change
+//   the Worker's charset rule for those files in step.
+// - gzip_types, gzip_min_length, gzip, gzip_vary: which bodies are compressed
+//   and whether `Vary: Accept-Encoding` is sent. On Workers, compression is
+//   the platform's; check what it does before keeping the old claim.
+// - listen: the port and `default_server`; the beta host is a name-based
+//   server next to the default one. Re-check which host answers what.
+const PINNED: Record<string, string[][]> = {
+  "server _": [
+    ["listen", "${PORT}", "default_server"],
+    ["listen", "[::]:${PORT}", "default_server"],
+    ["gzip", "on"],
+    [
+      "gzip_types",
+      "text/plain",
+      "text/css",
+      "text/markdown",
+      "application/javascript",
+      "application/json",
+      "application/manifest+json",
+      "application/xml",
+      "application/rss+xml",
+      "image/svg+xml",
+    ],
+    ["gzip_min_length", "1024"],
+  ],
+  "server beta.gogocash.co": [
+    ["listen", "${PORT}"],
+    ["listen", "[::]:${PORT}"],
+  ],
+  "location = /sitemap.md": [["charset_types", "text/markdown"]],
+  "location = /skills.md": [["charset_types", "text/markdown"]],
+  "location = /auth.md": [["charset_types", "text/markdown"]],
+  "location = /rss.xml": [["charset_types", "application/rss+xml"]],
+  "location = /sitemap.xml": [["charset_types", "application/xml"]],
+  "location ~ \\.md$": [["charset_types", "text/markdown"]],
+  "location ^~ /_md/": [["charset_types", "text/markdown"]],
+  "location ~ ^/assets/.+\\.ttf$": [
+    ["gzip_types", "font/ttf"],
+    ["gzip_vary", "on"],
+  ],
+};
+
+function pinnedOf(nodes: Node[]): Record<string, string[][]> {
+  const out: Record<string, string[][]> = {};
+  const add = (key: string, tokens: string[]) => (out[key] ??= []).push(tokens);
+  const walkLocation = (loc: Node) => {
+    for (const c of loc.children ?? []) {
+      if (LOCATION_PINNED.includes(c.tokens[0]!))
+        add(`location ${loc.tokens.slice(1).join(" ")}`, c.tokens);
+      if (c.tokens[0] === "location") walkLocation(c);
+    }
+  };
+  for (const srv of nodes.filter((n) => n.tokens[0] === "server")) {
+    const key = `server ${arg(srv, "server_name")![0]}`;
+    for (const c of srv.children ?? []) {
+      if (SERVER_PINNED.includes(c.tokens[0]!)) add(key, c.tokens);
+      if (c.tokens[0] === "location") walkLocation(c);
+    }
+  }
+  return out;
+}
+
+/**
+ * The prefix locations nginx redirects when the slash is missing: a prefix
+ * (no `=`, no regex; `^~` counts) ending in `/`, handled by proxy_pass, with
+ * no exact `= /x` location for the slash-less URI. Read from the template.
+ */
+function proxiedPrefixes(main: Node): string[] {
+  const locs = (main.children ?? []).filter((c) => c.tokens[0] === "location");
+  const exact = new Set(
+    locs.filter((l) => l.tokens[1] === "=").map((l) => l.tokens[2]),
+  );
+  return locs
+    .filter((l) => {
+      const path = l.tokens[l.tokens.length - 1]!;
+      const mod = l.tokens.length === 3 ? l.tokens[1] : "";
+      return (
+        (mod === "" || mod === "^~") &&
+        path.endsWith("/") &&
+        path.length > 1 &&
+        arg(l, "proxy_pass") !== undefined &&
+        !exact.has(path.slice(0, -1))
+      );
+    })
+    .map((l) => l.tokens[l.tokens.length - 1]!);
 }
 
 /** Everything the template has that the table lacks, or says differently. */
@@ -247,6 +438,28 @@ function problems(templateText: string): string[] {
     .map((n) => n.tokens.slice(1).join(" "));
   if (JSON.stringify(zones) !== JSON.stringify(rateLimitZones))
     out.push("rate limit zones differ from the template");
+  arityProblems("the template", nodes, out);
+  const pinned = pinnedOf(nodes);
+  for (const key of new Set([...Object.keys(pinned), ...Object.keys(PINNED)]))
+    if (canon(pinned[key]) !== canon(PINNED[key]))
+      out.push(`pinned directives of ${key} differ from the template`);
+  // The automatic trailing-slash redirect. The expected set comes from the
+  // template; the table is probed for it, so a proxied prefix the Worker
+  // does not redirect (or one it redirects too much) fails here.
+  const want = proxiedPrefixes(main);
+  const probe = (path: string) => resolveRequest(path.slice(0, -1));
+  for (const prefix of want) {
+    const got = probe(prefix);
+    if (got.outcome !== "redirect" || got.location !== prefix)
+      out.push(`the slash-less ${prefix} does not redirect to ${prefix}`);
+  }
+  for (const r of locationRules) {
+    const path = r.match.replace(/^(\^~ )/, "");
+    if (!path.startsWith("/") || !path.endsWith("/") || path === "/") continue;
+    if (want.includes(path)) continue;
+    if (probe(path).outcome === "redirect")
+      out.push(`the slash-less ${path} redirects but the template does not`);
+  }
   return out;
 }
 
@@ -462,35 +675,32 @@ test("proxy rules keep what the template sets", () => {
 });
 
 test("the three legacy paths redirect with a relative Location and no query", () => {
-  assert.deepEqual(redirectFor("app.gogocash.co", "/privacy-policy", "?a=1"), {
+  assert.deepEqual(redirectFor("app.gogocash.co", "/privacy-policy?a=1"), {
     status: 301,
     location: "/privacy-notice",
   });
-  assert.deepEqual(redirectFor("app.gogocash.co", "/term-of-use", ""), {
+  assert.deepEqual(redirectFor("app.gogocash.co", "/term-of-use"), {
     status: 301,
     location: "/terms-of-service",
   });
-  assert.deepEqual(redirectFor("app.gogocash.co", "/terms", ""), {
+  assert.deepEqual(redirectFor("app.gogocash.co", "/terms"), {
     status: 301,
     location: "/terms-of-service",
   });
-  assert.equal(redirectFor("app.gogocash.co", "/terms/", ""), undefined);
-  assert.equal(
-    redirectFor("app.gogocash.co", "/privacy-notice", ""),
-    undefined,
-  );
+  assert.equal(redirectFor("app.gogocash.co", "/terms/"), undefined);
+  assert.equal(redirectFor("app.gogocash.co", "/privacy-notice"), undefined);
 });
 
 test("the beta host redirects to the app host, keeping path and query", () => {
-  assert.deepEqual(redirectFor("beta.gogocash.co", "/shop/1", "?ref=A"), {
+  assert.deepEqual(redirectFor("beta.gogocash.co", "/shop/1?ref=A"), {
     status: 308,
     location: "https://app.gogocash.co/shop/1?ref=A",
   });
-  assert.deepEqual(redirectFor("beta.gogocash.co", "/", ""), {
+  assert.deepEqual(redirectFor("beta.gogocash.co", "/"), {
     status: 308,
     location: "https://app.gogocash.co/",
   });
-  assert.deepEqual(redirectFor("BETA.gogocash.co", "/terms", ""), {
+  assert.deepEqual(redirectFor("BETA.gogocash.co", "/terms"), {
     status: 308,
     location: "https://app.gogocash.co/terms",
   });
@@ -618,9 +828,9 @@ test("the host match ignores a port and a trailing dot (lows 8)", () => {
     "beta.gogocash.co.:443",
     "BETA.GOGOCASH.CO.",
   ]) {
-    assert.equal(redirectFor(host, "/x", "")?.status, 308, host);
+    assert.equal(redirectFor(host, "/x")?.status, 308, host);
   }
-  assert.equal(redirectFor("app.gogocash.co.", "/x", ""), undefined);
+  assert.equal(redirectFor("app.gogocash.co.", "/x"), undefined);
 });
 
 test("an outside request for the internal /_md/ path answers 404 through resolveRequest (lows 4)", () => {
@@ -797,4 +1007,347 @@ test("normalizePath does what nginx does before it picks a location (lows 5)", (
     resolveNormalizedLocation(normalizePath("/ASSETS/a.MAP")!)?.kind,
     "status",
   );
+});
+
+// ---- #6448 review: trailing-slash redirect ---------------------------------
+//
+// nginx docs (ngx_http_core_module, `location`): "If a location is defined by
+// a prefix string that ends with the slash character, and requests are
+// processed by one of proxy_pass, ..., then the special processing is
+// performed. In response to a request with URI equal to this string, but
+// without the trailing slash, a permanent redirect with the code 301 will be
+// returned to the requested URI with the slash appended." An exact `= /x`
+// location for the slash-less URI is the documented way to switch it off.
+// Relied on from nginx's source, not run here: the redirect is decided during
+// the static prefix search, which returns before any regex location is tried,
+// so a regex that matches the slash-less URI does not pre-empt it; the
+// Location is the location's own name plus `?` and the raw args when there are
+// any (an empty `?` adds none). The match is on the normalised URI, so `//q`,
+// `/a/../q` and `/%71` all redirect, and `/q/.` (which normalises to `/q/`)
+// does not. `absolute_redirect off` in the template makes the Location relative.
+
+const mainServer = (text: string): Node =>
+  parseConf(text).find(
+    (n) => n.tokens[0] === "server" && arg(n, "server_name")![0] === "_",
+  )!;
+
+test("the redirecting prefixes are read from the template and every one redirects", () => {
+  const prefixes = proxiedPrefixes(mainServer(source));
+  assert.deepEqual([...prefixes].sort(), [
+    "/__/auth/",
+    "/i/",
+    "/ingest/",
+    "/ingest/static/",
+    "/q/",
+    "/s/",
+    "/share/og/",
+  ]);
+  for (const p of prefixes) {
+    const bare = p.slice(0, -1);
+    assert.deepEqual(
+      resolveRequest(bare),
+      { outcome: "redirect", status: 301, location: p },
+      bare,
+    );
+    // The args are kept as sent; an empty query adds no `?`.
+    assert.deepEqual(resolveRequest(bare, "a=1&b=%20x"), {
+      outcome: "redirect",
+      status: 301,
+      location: `${p}?a=1&b=%20x`,
+    });
+    assert.equal(resolveRequest(bare, "").outcome, "redirect");
+    assert.deepEqual(resolveRequest(bare, ""), {
+      outcome: "redirect",
+      status: 301,
+      location: p,
+    });
+    // With the slash, or a longer path, the proxy answers.
+    for (const path of [p, `${p}x`, `${p}x/y`]) {
+      const r = resolveRequest(path);
+      assert.equal(r.outcome === "rule" && r.rule.kind, "proxy", path);
+    }
+    // A longer name that only starts the same way is a page, not a redirect
+    // (except under another proxied prefix: /ingest/staticx is under /ingest/).
+    const longer = resolveRequest(`${bare}x`);
+    const covered = prefixes.some((q) => q !== p && `${bare}x`.startsWith(q));
+    assert.equal(
+      longer.outcome === "rule" && longer.rule.kind,
+      covered ? "proxy" : "page",
+      bare,
+    );
+  }
+});
+
+test("the redirect uses the normalised URI", () => {
+  for (const raw of ["//q", "/a/../q", "/%71", "/./q", "/x/%2e%2e/q"])
+    assert.deepEqual(
+      resolveRequest(raw),
+      { outcome: "redirect", status: 301, location: "/q/" },
+      raw,
+    );
+  // `/q/.` and `/q//` normalise to `/q/`: the proxy answers, no redirect.
+  for (const raw of ["/q/.", "/q//", "/q/%2e"]) {
+    const r = resolveRequest(raw);
+    assert.equal(r.outcome === "rule" && r.rule.kind, "proxy", raw);
+  }
+  // `/ingest/static` is itself under `/ingest/`, and still redirects to its own slash.
+  assert.deepEqual(resolveRequest("/ingest/static"), {
+    outcome: "redirect",
+    status: 301,
+    location: "/ingest/static/",
+  });
+  // A regex location that matches the slash-less URI does not pre-empt it.
+  assert.equal(resolveRequest("/q.map").outcome, "rule");
+  assert.equal(resolveRequest("/s").outcome, "redirect");
+});
+
+test("non-proxy prefixes and exact locations never redirect for a missing slash", () => {
+  for (const path of ["/assets", "/_expo", "/.well-known", "/_md", "/home"]) {
+    const r = resolveRequest(path);
+    assert.equal(r.outcome, "rule", path);
+  }
+  assert.equal(resolveRequest("/terms").outcome, "rule");
+  assert.equal(resolveRequest("/").outcome, "rule");
+});
+
+test("redirectFor answers the trailing-slash redirect with the args kept", () => {
+  assert.deepEqual(redirectFor("app.gogocash.co", "/q?ref=A"), {
+    status: 301,
+    location: "/q/?ref=A",
+  });
+  assert.deepEqual(redirectFor("app.gogocash.co", "//ingest"), {
+    status: 301,
+    location: "/ingest/",
+  });
+  assert.equal(redirectFor("app.gogocash.co", "/q/"), undefined);
+});
+
+test("parity: a proxied prefix the Worker does not redirect, or an exact sibling, is caught", () => {
+  const added = source.replace(
+    "    location ^~ /i/ {",
+    "    location ^~ /z/ {\n        proxy_pass https://${SHARE_API_HOST}/share/z/;\n        proxy_set_header Host ${SHARE_API_HOST};\n        proxy_ssl_name ${SHARE_API_HOST};\n    }\n\n    location ^~ /i/ {",
+  );
+  assert.notEqual(added, source);
+  assert.ok(
+    problems(added).includes("the slash-less /z/ does not redirect to /z/"),
+    problems(added).join(" | "),
+  );
+  // An exact `= /q` switches the redirect off in nginx: the table, which
+  // redirects /q, is now wrong, and the test says so.
+  const sibling = source.replace(
+    "    location ^~ /q/ {",
+    "    location = /q {\n        return 404;\n    }\n\n    location ^~ /q/ {",
+  );
+  assert.ok(
+    problems(sibling).includes(
+      "the slash-less /q/ redirects but the template does not",
+    ),
+    problems(sibling).join(" | "),
+  );
+});
+
+// ---- #6448 review: add_header and friends inherited ------------------------
+
+const NESTED = "location ~ \\.md$ {";
+const nestedLines = (text: string): string => {
+  const start = text.indexOf(NESTED);
+  const end = text.indexOf("\n        }\n", start);
+  return text.slice(start, end);
+};
+
+test("parity: a nested block with no add_header inherits its parent's set", () => {
+  // Remove the nested block's two add_header lines.
+  const block = nestedLines(source);
+  const bare = block
+    .split("\n")
+    .filter((l) => !l.includes("add_header"))
+    .join("\n");
+  const removed = source.replace(block, bare);
+  assert.notEqual(removed, source);
+  // The parent's set is the same two headers, so what nginx sends does not change.
+  assert.deepEqual(problems(removed), []);
+  // Change the parent's set: nginx now sends the parent's headers for .md files,
+  // and the table, which still lists its own, is wrong.
+  const parentChanged = removed.replace(
+    'location ^~ /.well-known/agent-skills/ {\n        default_type application/json;\n        add_header Cache-Control "no-cache";',
+    'location ^~ /.well-known/agent-skills/ {\n        default_type application/json;\n        add_header Cache-Control "no-store";',
+  );
+  assert.notEqual(parentChanged, removed);
+  assert.deepEqual(problems(parentChanged), [
+    'location "^~ /.well-known/agent-skills/" differs from the template',
+  ]);
+  // Without the removal the nested block keeps its own, and only the parent differs.
+  assert.deepEqual(
+    problems(
+      source.replace(
+        'location ^~ /.well-known/agent-skills/ {\n        default_type application/json;\n        add_header Cache-Control "no-cache";',
+        'location ^~ /.well-known/agent-skills/ {\n        default_type application/json;\n        add_header Cache-Control "no-store";',
+      ),
+    ),
+    ['location "^~ /.well-known/agent-skills/" differs from the template'],
+  );
+});
+
+test("parity: a nested block with no default_type, charset or types inherits them", () => {
+  const block = nestedLines(source);
+  const bare = block
+    .split("\n")
+    .filter((l) => !/default_type|charset utf-8|types \{ \}/.test(l))
+    .join("\n");
+  const removed = source.replace(block, bare);
+  // The parent has default_type application/json and no types or charset: the
+  // nested block's own text/markdown is gone, so the table differs.
+  assert.deepEqual(problems(removed), [
+    'location "^~ /.well-known/agent-skills/" differs from the template',
+  ]);
+});
+
+// ---- #6448 review: every allowed directive is compared or pinned -----------
+
+test("every allowed directive name is modelled or pinned, and nothing else is listed", () => {
+  const location = new Set([...LOCATION_MODELLED, ...LOCATION_PINNED]);
+  const server = new Set([...SERVER_MODELLED, ...SERVER_PINNED]);
+  for (const name of LOCATION_DIRECTIVES)
+    assert.ok(location.has(name), `location: ${name}`);
+  for (const name of SERVER_DIRECTIVES)
+    assert.ok(server.has(name), `server: ${name}`);
+  assert.deepEqual([...location].sort(), [...LOCATION_DIRECTIVES].sort());
+  assert.deepEqual([...server].sort(), [...SERVER_DIRECTIVES].sort());
+});
+
+test("parity: an edit of a pinned directive fails", () => {
+  const edits: Array<[string, string, string]> = [
+    [
+      "charset_types",
+      "charset_types text/markdown;",
+      "charset_types text/x-other;",
+    ],
+    ["gzip_types", "gzip_types font/ttf;", "gzip_types font/ttf font/otf;"],
+    ["gzip_vary", "gzip_vary  on;", "gzip_vary  off;"],
+    ["gzip_min_length", "gzip_min_length 1024;", "gzip_min_length 256;"],
+    ["gzip", "gzip            on;", "gzip            off;"],
+    ["listen", "listen       ${PORT} default_server;", "listen       ${PORT};"],
+    [
+      "listen of the beta server",
+      "server_name  beta.gogocash.co;",
+      "listen 9090;\n    server_name  beta.gogocash.co;",
+    ],
+  ];
+  for (const [label, from, to] of edits) {
+    assert.ok(source.includes(from), label);
+    const found = problems(source.replace(from, to));
+    assert.ok(
+      found.some((p) => p.startsWith("pinned directives of")),
+      `${label}: ${found.join(" | ")}`,
+    );
+  }
+  // A new pinned directive in a block that had none is caught too.
+  const added = source.replace(
+    "location = /llms.txt {",
+    "location = /llms.txt {\n        charset_types text/plain;",
+  );
+  assert.ok(
+    problems(added).some(
+      (p) =>
+        p ===
+        "pinned directives of location = /llms.txt differ from the template",
+    ),
+  );
+});
+
+// ---- #6448 review: extra arguments ----------------------------------------
+
+test("parity: extra or wrong arguments of a modelled directive fail", () => {
+  const edits: Array<[string, string]> = [
+    ["expires    1y;", "expires    1y 2y;"],
+    ["expires 7d;", "expires 7d 1h;"],
+    ["default_type text/plain;", "default_type text/plain text/html;"],
+    ["charset utf-8;", "charset utf-8 utf-16;"],
+    [
+      'add_header Cache-Control "no-store" always;',
+      'add_header Cache-Control "no-store" always extra;',
+    ],
+    [
+      'add_header Cache-Control "public";',
+      'add_header Cache-Control "public" never;',
+    ],
+    ["root   /usr/share/nginx/html;", "root   /usr/share/nginx/html /srv;"],
+    ["index  index.html;", "index  index.html other.html;"],
+    ["absolute_redirect off;", "absolute_redirect off on;"],
+    ["return 301 /privacy-notice;", "return 301 /privacy-notice /x;"],
+    ["internal;", "internal x;"],
+    ["proxy_ssl_server_name on;", "proxy_ssl_server_name on off;"],
+    ["client_max_body_size 1m;", "client_max_body_size 1m 2m;"],
+  ];
+  for (const [from, to] of edits) {
+    assert.ok(source.includes(from), from);
+    const found = problems(source.replace(from, to));
+    assert.ok(
+      found.some((p) => p.includes("argument") || p.includes("third argument")),
+      `${to}: ${found.join(" | ")}`,
+    );
+  }
+});
+
+// ---- #6448 review: JS RegExp against PCRE ---------------------------------
+
+test("PCRE rules: `$` also matches before a final newline, `.` matches a carriage return but not a newline", () => {
+  const kind = (raw: string) => {
+    const r = resolveRequest(raw);
+    return r.outcome === "rule" ? `${r.rule.kind}:${r.rule.match}` : r.outcome;
+  };
+  // `\.map$` matches "/x.map\n" in PCRE: the map is refused, not served as a page.
+  assert.equal(kind("/x.map%0A"), "status:~* \\.map$");
+  assert.equal(kind("/x.MAP%0A"), "status:~* \\.map$");
+  // Only before ONE final newline.
+  assert.equal(kind("/x.map%0A%0A"), "page:/");
+  // `.+` matches a carriage return, so this bundle name takes the bundle rule.
+  assert.equal(
+    kind("/_expo/static/js/a%0Db.js"),
+    "regex:~ ^/_expo/static/js/.+\\.js$",
+  );
+  // `.+` does not match a newline: the plain prefix applies.
+  assert.equal(kind("/_expo/static/js/a%0Ab.js"), "prefix:/_expo/");
+  // And the final-newline rule holds for the bundle rule and the font rule.
+  assert.equal(
+    kind("/_expo/static/js/a.js%0A"),
+    "regex:~ ^/_expo/static/js/.+\\.js$",
+  );
+  assert.equal(kind("/assets/F.ttf%0A"), "regex:~ ^/assets/.+\\.ttf$");
+  assert.equal(kind("/assets/F.ttf%0A%0A"), "prefix:/assets/");
+});
+
+// ---- #6448 review: dot segments decode once --------------------------------
+
+test("a double-encoded dot segment is decoded once and stays literal", () => {
+  assert.equal(normalizePath("/%252e%252e/x"), "/%2e%2e/x");
+  assert.equal(normalizePath("/a/%252e/b"), "/a/%2e/b");
+  assert.equal(normalizePath("/%252e%252e"), "/%2e%2e");
+  const r = resolveRequest("/%252e%252e/ads.txt");
+  assert.equal(r.outcome, "rule");
+  if (r.outcome === "rule") {
+    assert.equal(r.path, "/%2e%2e/ads.txt");
+    assert.equal(r.rule.kind, "page");
+  }
+});
+
+// ---- #6448 review: the beta redirect keeps the raw request target ----------
+
+test("the beta redirect keeps the raw request target, byte for byte", () => {
+  assert.deepEqual(redirectFor("beta.gogocash.co", "//a/./b%20c?x=1"), {
+    status: 308,
+    location: "https://app.gogocash.co//a/./b%20c?x=1",
+  });
+  for (const target of [
+    "/a/../b",
+    "/%7Euser/%2e%2e/x?q=%41&r",
+    "/x?",
+    "/?a=1?b=2",
+    "/a%2Fb",
+  ])
+    assert.equal(
+      redirectFor("beta.gogocash.co", target)?.location,
+      `https://app.gogocash.co${target}`,
+      target,
+    );
 });

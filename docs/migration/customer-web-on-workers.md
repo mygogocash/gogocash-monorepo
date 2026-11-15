@@ -158,10 +158,27 @@ Apple and Android app-link files are served with no redirect.
   `/terms-of-service`, each a 301 (`:397-408`).
 - The old host `beta.gogocash.co` answers 308 with the absolute `Location`
   `https://app.gogocash.co` followed by `$request_uri`, so the path and query
-  are kept (`:547`). It is a separate `server` block (`:542-548`).
+  are kept (`:547`). It is a separate `server` block (`:542-548`). It uses the
+  raw request target, exactly as the client sent it (`//a/./b%20c?x=1` stays
+  that text), not the cleaned-up path.
+- Seven more 301s that no `return` line writes. nginx's `location` docs say:
+  "If a location is defined by a prefix string that ends with the slash
+  character, and requests are processed by one of proxy_pass ... then the
+  special processing is performed. In response to a request with URI equal to
+  this string, but without the trailing slash, a permanent redirect with the
+  code 301 will be returned to the requested URI with the slash appended." The
+  prefixes that end in a slash and use `proxy_pass` are `/__/auth/`,
+  `/ingest/static/`, `/ingest/`, `/q/`, `/s/`, `/i/` and `/share/og/`. So `/q`
+  answers 301 to `/q/`, and `/ingest/static` answers 301 to `/ingest/static/`.
+  The query is kept: `/q?ref=A` goes to `/q/?ref=A`. The match is on the
+  cleaned-up path, so `//q` and `/a/../q` redirect too, and `/q/.` does not.
+  An exact `location = /q` would switch this off; the template has none. The
+  parity test reads the list from the template, so a new proxied prefix that
+  the Worker does not redirect fails the test.
 
 The main `server` block sets `absolute_redirect off` and `port_in_redirect off`
-(`:52-53`). So the three 301s above and the redirects of the routing fallback
+(`:52-53`). So the three 301s above, the seven slash redirects and the
+redirects of the routing fallback
 (section 1.6) have a relative `Location`, with no host and no port. A Worker
 builds each of these itself and must not produce an absolute `Location` or one
 with a port. The beta redirect is the one absolute case: the `Location` names
@@ -535,3 +552,25 @@ the first Part. None is answered here from memory.
   Dockerfiles use the floating tag `nginx:alpine` (`Dockerfile.web:14`,
   `Dockerfile.web.railway:231`, `Dockerfile.web.depot:290`).
 - That behind Railway's edge `$binary_remote_addr` is the edge's address.
+- The trailing-slash redirect: the quoted rule is from nginx's documentation.
+  That a regex location does not pre-empt it, that the `Location` is the
+  location's own name plus the raw query, and that `/ingest/static` redirects
+  to `/ingest/static/` (not only `/ingest`) come from nginx's source and were
+  not run against nginx.
+- That `expires` is inherited by a nested location. The `add_header` rule is in
+  nginx's documentation (a block with no `add_header` inherits all of its
+  parent's). The `expires` docs say nothing about inheritance; the test models
+  it from nginx's source. The same holds for `default_type`, `charset` and
+  `types`. `try_files` and the `proxy_*` directives are not modelled as
+  inherited: the template's nested block sets its own `try_files` and has no
+  proxy, and a change there fails the parity test instead.
+- Limits of the model in `packages/customer-web-worker`. It translates `$` and
+  `.` of the template's regular expressions the PCRE way (a final newline
+  matches `$`; a carriage return matches `.`), but nothing else: `\Z`,
+  possessive quantifiers and inline flags are not translated, and the template
+  uses none. It does not model the 414 nginx sends for a request line over its
+  buffer (8 KB by default). `gzip`, `gzip_types`, `gzip_vary`,
+  `gzip_min_length`, `charset_types` and `listen` are pinned, not modelled:
+  the test holds their exact current text, and an edit fails it until
+  someone reads the Worker's table again. The parser reads a `#` that starts a
+  token as a comment and keeps one inside quotes or inside a word, as nginx does.

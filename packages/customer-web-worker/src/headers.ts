@@ -15,7 +15,7 @@
 // Taken from nginx's source and not run here: expires' lines come before the
 // add_header lines, and an empty value is skipped.
 
-import { mapDirectives, type LocationRule } from "./routes.ts";
+import { mapDirectives, pcre, type LocationRule } from "./routes.ts";
 
 export type HeaderList = Array<[name: string, value: string]>;
 
@@ -53,10 +53,7 @@ export const httpDate = (date: Date): string => date.toUTCString();
 export function jsContentEncoding(servedUri: string): string {
   const map = mapDirectives.find((m) => m.variable === "$js_content_encoding")!;
   for (const [pattern, value] of map.entries) {
-    if (
-      pattern!.startsWith("~") &&
-      new RegExp(pattern!.slice(1)).test(servedUri)
-    )
+    if (pattern!.startsWith("~") && pcre(pattern!.slice(1)).test(servedUri))
       return value!;
   }
   return map.entries.find(([p]) => p === "default")![1]!;

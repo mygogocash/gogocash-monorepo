@@ -9,12 +9,17 @@
 // `types`, charset, expires, add_header lines (name, value, `always`; the page
 // content security policy byte for byte), try_files, return, proxy_pass, every
 // proxy_set_header, proxy_ssl_server_name, proxy_ssl_name,
-// client_max_body_size, limit_req, internal, and nested locations. At server
-// level it compares root, index, the redirect settings, the maps and the rate
-// limit zone, and it fails on a server-level or http-level add_header or
-// expires, which nginx would inherit into the locations that have none.
-// What it does not compare yet (Part 3 and later): gzip_types, gzip_vary,
-// charset_types and the `if` rewrite in `/`.
+// client_max_body_size, limit_req, internal, and nested locations. A nested
+// location with no add_header, default_type, charset, expires or `types` of
+// its own is compared with what it inherits from its parent. At server level
+// it compares root, index, the redirect settings, the maps and the rate limit
+// zone, and it fails on a server-level or http-level add_header or expires,
+// which nginx would inherit into the locations that have none. It fails on a
+// wrong number of arguments for any directive it models.
+// Pinned, not modelled: gzip, gzip_types, gzip_vary, gzip_min_length,
+// charset_types and listen. The test holds their exact current arguments per
+// block, so any edit fails until someone reads this table again. The `if`
+// rewrite in `/` is pinned too.
 //
 // The response headers nginx sends for a rule (expires, `always`, empty
 // values) are derived by headers.ts from this table.
@@ -373,6 +378,39 @@ interface Compiled {
   regex?: RegExp;
 }
 
+/**
+ * A nginx (PCRE) regular expression as a JS one, for the two differences that
+ * matter for a path: in PCRE `$` also matches before one final newline, and `.`
+ * matches every character except a newline (JS also leaves out a carriage
+ * return). Both can be reached with `%0A` and `%0D`. Escapes and character
+ * classes are left alone. Not translated (the template uses none): `\Z`, `\z`,
+ * possessive quantifiers, inline flags.
+ */
+export function pcre(pattern: string, flags = ""): RegExp {
+  let out = "";
+  let inClass = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i]!;
+    if (c === "\\") {
+      out += c + (pattern[i + 1] ?? "");
+      i++;
+    } else if (inClass) {
+      if (c === "]") inClass = false;
+      out += c;
+    } else if (c === "[") {
+      inClass = true;
+      out += c;
+    } else if (c === ".") {
+      out += "[^\\n]";
+    } else if (c === "$") {
+      out += "(?=\\n?$)";
+    } else {
+      out += c;
+    }
+  }
+  return new RegExp(out, flags);
+}
+
 function compile(rule: LocationRule): Compiled {
   const space = rule.match.indexOf(" ");
   const modifier = (
@@ -380,7 +418,7 @@ function compile(rule: LocationRule): Compiled {
   ) as Compiled["modifier"];
   const path = space > 0 ? rule.match.slice(space + 1) : rule.match;
   const regex = modifier.startsWith("~")
-    ? new RegExp(path, modifier === "~*" ? "i" : "")
+    ? pcre(path, modifier === "~*" ? "i" : "")
     : undefined;
   return { rule, modifier, path, regex };
 }
@@ -417,44 +455,96 @@ export function resolveNormalizedLocation(
   return rule;
 }
 
-/** A redirect answer for a request, or undefined when the path is served. */
+/**
+ * A redirect answer for a request, or undefined when the path is served.
+ * `rawTarget` is the request target as the client sent it, path and query
+ * (nginx's `$request_uri`). The beta host redirect keeps it byte for byte; the
+ * location rules use the normalised path. A target nginx refuses (400) gives
+ * undefined here: take it through resolveRequest to see the refusal.
+ */
 export function redirectFor(
   host: string,
-  pathname: string,
-  search: string,
+  rawTarget: string,
 ): { status: number; location: string } | undefined {
   // nginx drops a port and a trailing dot from the Host before it picks a server.
   const bare = host.replace(/:\d+$/, "").replace(/\.$/, "").toLowerCase();
   const alias = hostRedirects.find((h) => h.host === bare);
+  // A replacer function: the target may hold `$&` or `$1`, which a string would expand.
   if (alias)
     return {
       status: alias.status,
-      location: alias.to.replace("$request_uri", `${pathname}${search}`),
+      location: alias.to.replace("$request_uri", () => rawTarget),
     };
-  const rule = resolveNormalizedLocation(pathname);
-  if (rule?.kind === "redirect" && rule.returns?.target) {
-    return { status: rule.returns.status, location: rule.returns.target };
-  }
+  const q = rawTarget.indexOf("?");
+  const resolved = resolveRequest(
+    q < 0 ? rawTarget : rawTarget.slice(0, q),
+    q < 0 ? "" : rawTarget.slice(q + 1),
+  );
+  if (resolved.outcome === "redirect")
+    return { status: resolved.status, location: resolved.location };
+  if (
+    resolved.outcome === "rule" &&
+    resolved.rule.kind === "redirect" &&
+    resolved.rule.returns?.target
+  )
+    return {
+      status: resolved.rule.returns.status,
+      location: resolved.rule.returns.target,
+    };
   return undefined;
 }
 
 export type Resolved =
   | { outcome: "bad-request" }
+  | { outcome: "redirect"; status: 301; location: string }
   | { outcome: "rule"; rule: LocationRule; path: string };
 
 /**
+ * The prefix location, if any, that nginx redirects for this normalised path
+ * because the slash is missing. nginx docs (`location`): for a prefix that
+ * ends with a slash and is handled by proxy_pass, "a request with URI equal
+ * to this string, but without the trailing slash" gets a 301 "to the requested
+ * URI with the slash appended"; an exact `= /x` location for the slash-less
+ * URI switches it off. Regex locations do not pre-empt it (nginx's source,
+ * not run here).
+ */
+function slashRedirect(path: string): Compiled | undefined {
+  if (compiled.some((c) => c.modifier === "=" && c.path === path))
+    return undefined;
+  return compiled.find(
+    (c) =>
+      c.rule.kind === "proxy" &&
+      (c.modifier === "" || c.modifier === "^~") &&
+      c.path.length > 1 &&
+      c.path.endsWith("/") &&
+      c.path.slice(0, -1) === path,
+  );
+}
+
+/**
  * The one way an outside request reaches the table. Takes the raw path of the
- * request line, without the query string (a `?` throws). Normalises it as
- * nginx does, then picks the location. Where nginx answers 400 it returns
- * `bad-request`. A request that lands in an `internal` location gets that
- * location's rule turned into a 404 (nginx documents: "External requests
+ * request line, without the query string (a `?` throws), and the raw query
+ * (the part after `?`, `""` for none). Normalises the path as nginx does, then
+ * picks the location. Where nginx answers 400 it returns `bad-request`. A
+ * prefix proxy location whose slash-less URI is requested gets the automatic
+ * 301: the Location is the prefix with the slash, plus `?` and the raw query
+ * when it is not empty, and relative because the template sets
+ * `absolute_redirect off`. A request that lands in an `internal` location gets
+ * that location's rule turned into a 404 (nginx documents: "External requests
  * receive a 404"); the rule keeps its own headers, which headers.ts reduces to
  * the `always` ones for that status. `path` is the normalised path, for the
  * file lookup.
  */
-export function resolveRequest(rawPath: string): Resolved {
+export function resolveRequest(rawPath: string, rawQuery = ""): Resolved {
   const path = normalizePath(rawPath);
   if (path === undefined) return { outcome: "bad-request" };
+  const slash = slashRedirect(path);
+  if (slash)
+    return {
+      outcome: "redirect",
+      status: 301,
+      location: rawQuery === "" ? slash.path : `${slash.path}?${rawQuery}`,
+    };
   const rule = resolveNormalizedLocation(path)!;
   if (!rule.internal) return { outcome: "rule", rule, path };
   const { internal: _internal, ...rest } = rule;

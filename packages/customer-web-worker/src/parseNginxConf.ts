@@ -1,5 +1,7 @@
 // A small nginx parser for the tests: comments dropped, quotes stripped,
-// `${VAR}` kept whole. Shared by routes.test.ts and headers.test.ts.
+// `${VAR}` kept whole. A comment starts at a `#` that begins a token (outside
+// quotes) and runs to the end of the line, as in nginx: `a 1; # c` and
+// `a 1 # c` end at the comment, while `a#b` and `"a # b"` keep their `#`. Shared by routes.test.ts and headers.test.ts.
 
 export interface Node {
   tokens: string[];
@@ -7,10 +9,7 @@ export interface Node {
 }
 
 export function parseConf(src: string): Node[] {
-  const text = src
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("#"))
-    .join("\n");
+  const text = src;
   let i = 0;
   function block(): Node[] {
     const out: Node[] = [];
@@ -29,6 +28,9 @@ export function parseConf(src: string): Node[] {
       if (quote) {
         if (c === quote) quote = "";
         else tok += c;
+      } else if (c === "#" && !inTok) {
+        const end = text.indexOf("\n", i);
+        i = end === -1 ? text.length : end;
       } else if (c === '"' || c === "'") {
         quote = c;
         inTok = true;
