@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+  changedLinesFromGit,
   countMutantsWithStryker,
   EXIT_OVER_BUDGET,
   formatSummary,
@@ -19,6 +20,8 @@ import {
   MAX_LISTED_MUTANTS,
   MUTANTS_PER_RUNNER_MINUTE,
   mutantCapacity,
+  mutantsWithStryker,
+  rateFor,
   SPEC_FILES_ENV,
   isInScope,
   parseArgs,
@@ -1129,7 +1132,7 @@ test('changed lines: a changed source is mutated on those lines only', () => {
   assert.deepEqual(plan.specs, ['src/audit/script-inventory.spec.ts']);
 });
 
-test('changed lines: a source with only deleted lines, or only renamed, is named and not mutated', async () => {
+test('changed lines: a source with only deleted lines, or only renamed, is named and not mutated', { timeout: 10_000 }, async () => {
   const { spawn, out, options } = baseRun({
     changedFiles: [`${AUDIT}/script-inventory.ts`],
     changedLines: new Map([[`${AUDIT}/script-inventory.ts`, []]]),
@@ -1214,6 +1217,45 @@ test('fit check: the capacity is the measured rate times the runners times the u
   assert.equal(mutantCapacity({ budgetMinutes: 30, runners: 8 }), 768);
 });
 
+test('fit check: withdraw/ runs at its own, slower rate (#6454 review 2)', () => {
+  // withdraw.service.ts on depot-ubuntu-24.04-8: 21 mutants in an 80.6 s
+  // mutant phase, and 287 mutants in 12 min 15 s, at 8 runners: about 2 per
+  // runner-minute, half the audit rate.
+  assert.equal(rateFor('src/withdraw/withdraw.service.ts'), 2);
+  assert.equal(rateFor('apps/api/src/withdraw/withdraw.service.ts'), 2);
+  assert.equal(rateFor('src/audit/script-inventory.ts'), MUTANTS_PER_RUNNER_MINUTE);
+  assert.equal(rateFor('src/point/point.service.ts'), MUTANTS_PER_RUNNER_MINUTE);
+  assert.equal(mutantCapacity({ budgetMinutes: 30, runners: 8, rate: 2 }), 384);
+});
+
+test('fit check: a withdraw/ file costs twice an audit file of the same count', async () => {
+  // 30 min x 0.8 x 8 runners = 192 runner-minutes. The audit file's 300
+  // mutants take 75 of them; the withdraw file's 300 take 150, so both do not
+  // fit. At one rate for all, 75 + 75 would.
+  const counts = new Map([
+    ['src/audit/script-inventory.ts', 300],
+    ['src/withdraw/account-closure-payout.service.ts', 300],
+  ]);
+  const { spawn, out, options } = baseRun({
+    changedFiles: [`${AUDIT}/script-inventory.ts`, `${WITHDRAW}/account-closure-payout.service.ts`],
+    budgetMs: 30 * 60_000,
+    concurrency: '100%',
+    countMutants: async () => counts,
+  });
+  const pending = runMutationChanged(options);
+  await new Promise(setImmediate);
+  const { args } = spawn.calls[0];
+  assert.equal(args[args.indexOf('--mutate') + 1], 'src/audit/script-inventory.ts');
+  assert.ok(
+    out.lines.some((line) =>
+      /account-closure-payout\.service\.ts: 300 mutants would not fit the 30-minute budget \(about 384 at 2 per runner-minute on 8 runners\)/.test(line),
+    ),
+    out.lines.join('\n'),
+  );
+  spawn.children[0].emit('exit', 0, null);
+  await pending;
+});
+
 test('fit check: a file that cannot fit is named with its count; the rest still run', async () => {
   const counts = new Map([
     ['src/audit/script-inventory.ts', 5_000],
@@ -1273,7 +1315,9 @@ test('fit check: files are kept smallest first until the capacity is used', asyn
 });
 
 test('fit check: the smallest files go first, so more of them get a score', async () => {
-  // Room for 16: 6 + 8 fit; taking the 10 first would leave room for the 6 only.
+  // withdraw/ files cost double: 10 min x 0.8 x 1 runner x 4 = room for 32, and
+  // 6, 8 and 10 cost 12, 16 and 20. Smallest first, 12 + 16 fit; taking the
+  // 20 first would leave room for the 12 only.
   const counts = new Map([
     ['src/withdraw/account-closure-payout.ts', 10],
     ['src/withdraw/account-closure-payout.controller.ts', 8],
@@ -1285,7 +1329,7 @@ test('fit check: the smallest files go first, so more of them get a score', asyn
       `${WITHDRAW}/account-closure-payout.controller.ts`,
       `${WITHDRAW}/account-closure-payout.service.ts`,
     ],
-    budgetMs: 5 * 60_000,
+    budgetMs: 10 * 60_000,
     concurrency: '1',
     countMutants: async () => counts,
   });
@@ -1301,7 +1345,7 @@ test('fit check: the smallest files go first, so more of them get a score', asyn
   assert.deepEqual(result.plan.tooBig, [{ file: `${WITHDRAW}/account-closure-payout.ts`, count: 10 }]);
 });
 
-test('fit check: when nothing fits, or the changed lines hold no mutant, Stryker does not start', async () => {
+test('fit check: when nothing fits, or the changed lines hold no mutant, Stryker does not start', { timeout: 10_000 }, async () => {
   for (const [count, status, pattern] of [
     [5_000, 'too-big', /would not fit/],
     [0, 'no-mutants', /no mutant in the lines to mutate/],
@@ -1352,6 +1396,60 @@ test("fit check: the count comes from Stryker's own instrumenter, whole file or 
     { repoRoot: REPO_ROOT },
   );
   assert.ok(ranged.get('src/audit/script-inventory.ts') < 786, 'a range counts fewer mutants');
+});
+
+test('fit check: a range counts every mutant wholly inside its lines, up to the end of its last line', async () => {
+  // Stryker reads `file:a-b` as line a, column 0 to line b, the end of it. A
+  // multi-line mutant that ends on line b must count.
+  const file = 'src/audit/script-inventory.ts';
+  const whole = (await mutantsWithStryker([{ file, ranges: null }], { repoRoot: REPO_ROOT })).get(file);
+  const multiLine = whole.find((m) => m.location.end.line > m.location.start.line && m.location.end.column > 0);
+  assert.ok(multiLine, 'the file has a multi-line mutant');
+  const [a, b] = [multiLine.location.start.line + 1, multiLine.location.end.line + 1];
+  const inside = whole.filter((m) => m.location.start.line >= a - 1 && m.location.end.line <= b - 1);
+  assert.ok(inside.includes(multiLine));
+  const counts = await countMutantsWithStryker([{ file, ranges: [[a, b]] }], { repoRoot: REPO_ROOT });
+  assert.equal(counts.get(file), inside.length);
+});
+
+test('changed lines from git: added lines only, renames followed, whatever the repo config says', () => {
+  // A throwaway repo with origin/main at the base. diff.renames=false and a
+  // three-line default context: the run must still pass -M and -U0 itself.
+  const repo = mkdtempSync(path.join(tmpdir(), 'mutation-git-'));
+  const git = (...args) => {
+    const run = spawnSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout.trim();
+  };
+  try {
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'test');
+    git('config', 'diff.renames', 'false');
+    const body = Array.from({ length: 20 }, (_, i) => `export const v${i + 1} = ${i + 1};`);
+    mkdirSync(path.join(repo, 'apps/api/src/point'), { recursive: true });
+    writeFileSync(path.join(repo, 'apps/api/src/point/old-name.ts'), `${body.join('\n')}\n`);
+    writeFileSync(path.join(repo, 'apps/api/src/point/same.ts'), `${body.join('\n')}\n`);
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    // Rename one file and change its line 10; change line 5 of the other.
+    git('mv', 'apps/api/src/point/old-name.ts', 'apps/api/src/point/new-name.ts');
+    const renamed = [...body];
+    renamed[9] = 'export const v10 = 100;';
+    writeFileSync(path.join(repo, 'apps/api/src/point/new-name.ts'), `${renamed.join('\n')}\n`);
+    const same = [...body];
+    same[4] = 'export const v5 = 50;';
+    writeFileSync(path.join(repo, 'apps/api/src/point/same.ts'), `${same.join('\n')}\n`);
+    git('add', '-A');
+    git('commit', '-q', '-m', 'change');
+    const lines = changedLinesFromGit(repo);
+    assert.deepEqual(lines.get('apps/api/src/point/new-name.ts'), [[10, 10]], 'a rename keeps only its changed line');
+    assert.deepEqual(lines.get('apps/api/src/point/same.ts'), [[5, 5]], 'no context lines');
+    assert.equal(lines.has('apps/api/src/point/old-name.ts'), false);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });
 
 // --- #6454 Part 2 review: specs that break in Stryker's copy (F2) ---
@@ -1438,7 +1536,7 @@ test('sandbox: the spec that reads its own location is left out by name', () => 
   assert.deepEqual(plan.noRunnableSpec, [`${AUDIT}/mixed-object-id-paths.ts`]);
 });
 
-test('sandbox: the summary and the log name what was left out, and why', async () => {
+test('sandbox: the summary and the log name what was left out, and why', { timeout: 10_000 }, async () => {
   const { spawn, out, options } = baseRun({
     changedFiles: [`${WITHDRAW}/lonely.ts`],
     listDir: fakeListDir(SANDBOX_TREE).listDir,

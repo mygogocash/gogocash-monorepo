@@ -1053,8 +1053,8 @@ test('ci.yml mutation job is advisory: in-scope pull requests only, reports, nev
   assert.ok(condition, 'mutation must have an if');
   assert.equal(
     condition.trim(),
-    "github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true'",
-    'mutation runs on pull requests that light the mutation filter, and nothing else',
+    "github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true' && vars.MUTATION_REPORT != 'off'",
+    'mutation runs on pull requests that light the mutation filter, unless the MUTATION_REPORT variable turns it off',
   );
   assert.match(
     jobBlock(ci, 'changes'),
@@ -1146,14 +1146,22 @@ test('ci.yml mutation job: a 30-minute ceiling, and each pull request keeps its 
   assert.ok(pinned, 'actions/cache must be SHA-pinned');
   assert.match(read(SETUP), new RegExp(`actions/cache@${pinned}\\b`), 'the same actions/cache pin as the install');
   assert.match(cache, /path:\s*\.stryker-reports\/incremental-\*\.json\s*$/m);
-  assert.match(cache, /key:\s*mutation-incremental-\$\{\{\s*github\.head_ref\s*\}\}-\$\{\{\s*github\.sha\s*\}\}\s*$/m);
+  // Keyed on the pull request number, not the branch: a branch name can be
+  // another's prefix (fix/agent-guard-lows-6503 and fix/agent-guard-lows-6503-r2).
+  const key = /^\s*key:\s*(.+?)\s*$/m.exec(cache)?.[1];
+  assert.equal(key, 'mutation-incremental-pr${{ github.event.pull_request.number }}-${{ github.sha }}');
   const restore = /restore-keys:\s*\|\n((?:\s{12}.+\n?)+)/.exec(cache)?.[1] ?? '';
   const restoreKeys = restore.split('\n').map((line) => line.trim()).filter(Boolean);
-  assert.deepEqual(
-    restoreKeys,
-    ['mutation-incremental-${{ github.head_ref }}-'],
-    'restore only from the same pull request branch, never from another branch',
-  );
+  assert.deepEqual(restoreKeys, ['mutation-incremental-pr${{ github.event.pull_request.number }}-']);
+  // actions/cache matches a restore key as a prefix of a saved key. Saved
+  // keys of PR 12, 1234 and 12345 never answer PR 123's restore key.
+  const forPr = (template, pr) =>
+    template.replace('${{ github.event.pull_request.number }}', String(pr)).replace('${{ github.sha }}', 'f00d');
+  assert.ok(forPr(key, 123).startsWith(forPr(restoreKeys[0], 123)), 'a PR restores its own results');
+  for (const other of [12, 1234, 12345]) {
+    assert.ok(!forPr(key, other).startsWith(forPr(restoreKeys[0], 123)), `PR 123 must not restore PR ${other}'s results`);
+  }
+  assert.doesNotMatch(cache, /head_ref/, 'no branch name in the cache key');
 });
 
 // #6454 Part 2 review (F3): automerge waits for every check and treats any

@@ -45,11 +45,14 @@ npm run mutation:changed -- --summary mutation-summary.md
 - **What cannot fit is skipped first.** Before Stryker starts, the mutants are
   counted with Stryker's own instrumenter, which takes under a second (0.2 s
   for `withdraw.service.ts`, 5,032 mutants whole). Files are kept, smallest
-  first, while the total fits 80% of the budget at 4 mutants per test runner
-  per minute. That is the slowest rate measured on the CI runner
-  (`audit/script-inventory.ts`, mostly static mutants, with the 60 s mutant
-  timeout). A file past that is
-  named with its count (`would not fit`). A file whose lines hold no mutant
+  first, while the total fits 80% of the budget at the slowest rates measured
+  on the CI runner with the 60 s mutant timeout:
+  - 4 mutants per test runner per minute, from `audit/script-inventory.ts`
+    (mostly static mutants);
+  - 2 in `withdraw/`, from `withdraw.service.ts` (up to nine specs and 535
+    tests; 21 mutants in an 80.6 s mutant phase, 287 in 12 min 15 s).
+
+  A file past that is named with its count (`would not fit`). A file whose lines hold no mutant
   (imports, types, comments) is named too (`no mutant in the lines to mutate`).
   If the count itself fails, the run goes on and the budget still stops it.
 - `packages/contracts/src/money*` is out of scope: its tests run on `node:test`,
@@ -290,11 +293,31 @@ The `mutation · advisory report` job in `.depot/workflows/ci.yml` (#6454 Part
   gate comes to depend on it. Fronk sets a blocking threshold after two weeks of
   reports, in a later `.depot/` change.
 - Stryker's incremental files (`.stryker-reports/incremental-*.json`) are
-  cached per pull request branch (`actions/cache`, key
-  `mutation-incremental-<head ref>-<sha>`, restored only from the same head
-  ref). A push that leaves the changed lines alone, such as a rebase or a doc
-  fix, reuses every result and costs about the install and the initial test
-  run. New or moved lines are a new range set, with a file of its own.
+  cached per pull request (`actions/cache`, key
+  `mutation-incremental-pr<number>-<sha>`, restored only from the same pull
+  request number; a branch name could be another's prefix, as in
+  `...-6503` and `...-6503-r2`). A push that leaves the changed lines alone,
+  such as a rebase or a doc fix, reuses those results. It costs about the
+  install and the initial test run. New or moved lines are a new range set,
+  with a file of its own.
+- **A reused result can be stale.** Stryker reuses a mutant's result when the
+  mutated code and its covering tests are unchanged, but it does not see a
+  change in a file it does not mutate, such as a helper the code imports. CI
+  never deletes the incremental files within a pull request (the local advice
+  above). So after a change to such a helper, a reused CI result may describe
+  the old helper. The log says how many results were reused (`N of M mutant
+  result(s) are reused`). For a fresh result, run `npm run mutation:changed`
+  locally after deleting `.stryker-reports/incremental-*.json`. A new pull
+  request also starts with none.
+- **Kill switch, no pull request needed:**
+  `depot ci vars add MUTATION_REPORT --repo mygogocash/gogocash-monorepo --value off`
+  skips the job from the next run (its `if:` reads
+  `vars.MUTATION_REPORT != 'off'`). `depot ci vars remove MUTATION_REPORT`
+  turns it back on. Depot CI reads `vars` in a job `if:`; this was checked on
+  15 Nov 2026 with a set and an unset variable.
+- **7-day spend check:** 7 days after the job first runs, read the real Depot
+  spend for `mutation · advisory report`. If it runs above $200 a month, turn
+  it off with the kill switch and take it back to Fronk.
 - Automerge (`.depot/workflows/automerge.yml`) ignores this check by its exact
   name, `CI / mutation · advisory report`: it gates nothing, and a run can last
   longer than automerge's poll window. Every other advisory check still counts.

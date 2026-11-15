@@ -368,11 +368,23 @@ export function splitFileRanges(entries) {
 
 /**
  * Mutants per test runner per minute, the slowest rate measured on the CI
- * runner (depot-ubuntu-24.04-8, 15 Nov 2026): audit/script-inventory.ts, 786
- * mutants in 24 min 5 s at 8 runners with the 60 s mutant timeout (4.08).
+ * runner (depot-ubuntu-24.04-8, 15 Nov 2026, with the 60 s mutant timeout):
+ * audit/script-inventory.ts, 786 mutants in 24 min 5 s at 8 runners (4.08).
  * Mostly static mutants, which reload the module and run every test.
  */
 export const MUTANTS_PER_RUNNER_MINUTE = 4;
+/**
+ * withdraw/ runs slower: withdraw.service.ts pairs with up to nine specs and
+ * 535 tests. Measured there: 21 mutants in an 80.6 s mutant phase, and 287 in
+ * 12 min 15 s, at 8 runners (about 2 to 2.3).
+ */
+export const WITHDRAW_MUTANTS_PER_RUNNER_MINUTE = 2;
+
+/** The rate the fit check assumes for a file (repo or apps/api path). */
+export function rateFor(file) {
+  return file.includes('src/withdraw/') ? WITHDRAW_MUTANTS_PER_RUNNER_MINUTE : MUTANTS_PER_RUNNER_MINUTE;
+}
+
 /** The rest of the budget goes to instrumenting, the initial test run and the reports. */
 const USABLE_SHARE = 0.8;
 
@@ -383,9 +395,9 @@ export function runnersFor(concurrency, cpuCount) {
   return Math.max(1, Number(concurrency));
 }
 
-/** How many mutants fit the budget at the measured rate. */
-export function mutantCapacity({ budgetMinutes, runners }) {
-  return Math.floor(MUTANTS_PER_RUNNER_MINUTE * runners * budgetMinutes * USABLE_SHARE);
+/** How many mutants fit the budget at a rate (the default rate unless given). */
+export function mutantCapacity({ budgetMinutes, runners, rate = MUTANTS_PER_RUNNER_MINUTE }) {
+  return Math.floor(rate * runners * budgetMinutes * USABLE_SHARE);
 }
 
 const SILENT_LOGGER = Object.freeze(
@@ -404,12 +416,18 @@ const SILENT_LOGGER = Object.freeze(
  * own version, so it is not a dependency of its own here.
  */
 export async function countMutantsWithStryker(targets, { repoRoot = REPO_ROOT } = {}) {
+  const mutants = await mutantsWithStryker(targets, { repoRoot });
+  return new Map([...mutants].map(([file, list]) => [file, list.length]));
+}
+
+/** The mutants themselves, per target, as Stryker's instrumenter makes them. */
+export async function mutantsWithStryker(targets, { repoRoot = REPO_ROOT } = {}) {
   const fromRoot = createRequire(path.join(repoRoot, 'package.json'));
   const fromCore = createRequire(fromRoot.resolve('@stryker-mutator/core/package.json'));
   const manifest = fromCore.resolve('@stryker-mutator/instrumenter/package.json');
   const { Instrumenter } = await import(pathToFileURL(path.join(path.dirname(manifest), 'dist/src/index.js')).href);
   const instrumenter = new Instrumenter(SILENT_LOGGER);
-  const counts = new Map();
+  const mutants = new Map();
   for (const { file, ranges } of targets) {
     const name = path.join(repoRoot, API_DIR, file);
     const mutate = ranges
@@ -423,9 +441,9 @@ export async function countMutantsWithStryker(targets, { repoRoot = REPO_ROOT } 
       excludedMutations: [],
       ignorers: [],
     });
-    counts.set(file, result.mutants.length);
+    mutants.set(file, result.mutants);
   }
-  return counts;
+  return mutants;
 }
 
 /**
@@ -457,12 +475,15 @@ function leftOutMessages(plan, name = (file) => file) {
         `${name(file)}: ${count} more spec(s) import it; only the first ${MAX_IMPORTING_SPECS} run`,
     ),
     ...(plan.noMutants ?? []).map((file) => `${name(file)}: no mutant in the lines to mutate; not mutated`),
-    ...(plan.tooBig ?? []).map(
-      ({ file, count }) =>
+    ...(plan.tooBig ?? []).map(({ file, count }) => {
+      const rate = rateFor(file);
+      const fit = mutantCapacity({ budgetMinutes: plan.fit.budgetMinutes, runners: plan.fit.runners, rate });
+      return (
         `${name(file)}: ${count} mutants would not fit the ${plan.fit.budgetMinutes}-minute budget ` +
-        `(about ${plan.fit.capacity} at ${MUTANTS_PER_RUNNER_MINUTE} per runner-minute on ${plan.fit.runners} ` +
-        `runner${plan.fit.runners === 1 ? '' : 's'}); not mutated`,
-    ),
+        `(about ${fit} at ${rate} per runner-minute on ${plan.fit.runners} ` +
+        `runner${plan.fit.runners === 1 ? '' : 's'}); not mutated`
+      );
+    }),
   ];
 }
 
@@ -645,25 +666,34 @@ export async function runMutationChanged({
  */
 function fitToBudget(plan, counts, { concurrency, cpuCount, minutes, log }) {
   const runners = runnersFor(concurrency, cpuCount);
+  // In mutants at the default rate: a file at half the rate costs double.
   const capacity = mutantCapacity({ budgetMinutes: minutes, runners });
   const repoPath = (target) => path.posix.join(API_DIR, target.file);
   const noMutants = plan.targets.filter((target) => counts.get(target.file) === 0).map(repoPath);
   const counted = plan.targets
     .filter((target) => counts.get(target.file) !== 0)
-    .map((target) => ({ target, count: counts.get(target.file) ?? 0 }))
-    .sort((a, b) => a.count - b.count || (a.target.file < b.target.file ? -1 : 1));
+    .map((target) => {
+      const count = counts.get(target.file) ?? 0;
+      return { target, count, cost: (count * MUTANTS_PER_RUNNER_MINUTE) / rateFor(target.file) };
+    })
+    .sort((a, b) => a.cost - b.cost || (a.target.file < b.target.file ? -1 : 1));
   const kept = new Set();
   const tooBig = [];
-  let total = 0;
-  for (const { target, count } of counted) {
-    if (total + count <= capacity) {
+  let mutants = 0;
+  let used = 0;
+  for (const { target, count, cost } of counted) {
+    if (used + cost <= capacity) {
       kept.add(target);
-      total += count;
+      used += cost;
+      mutants += count;
     } else {
       tooBig.push({ file: repoPath(target), count });
     }
   }
-  log(`mutation: ${total} mutant(s) to run; about ${capacity} fit ${minutes} min on ${runners} runner(s)`);
+  log(
+    `mutation: ${mutants} mutant(s) to run, about ${Math.ceil(used / (MUTANTS_PER_RUNNER_MINUTE * runners))} ` +
+      `of ${minutes} min on ${runners} runner(s) at the measured rates`,
+  );
   return withTargets(
     {
       ...plan,
@@ -860,7 +890,7 @@ function changedFilesFromGit(repoRoot) {
 }
 
 /** The added lines of the in-scope files, from the same merge-base diff. */
-function changedLinesFromGit(repoRoot) {
+export function changedLinesFromGit(repoRoot) {
   const scope = IN_SCOPE_DIRS.map((dir) => dir.slice(0, -1));
   return parseChangedLines(
     gitDiff(repoRoot, ['--no-color', '--no-ext-diff', '-U0', '-M', 'origin/main...HEAD', '--', ...scope]),

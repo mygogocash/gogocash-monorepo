@@ -540,13 +540,16 @@ jobs:
     name: mutation · advisory report
     needs: changes
     # A push to main diffs origin/main against itself: nothing to mutate.
-    if: github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true'
+    # Kill switch, no PR needed: `depot ci vars add MUTATION_REPORT --repo
+    # mygogocash/gogocash-monorepo --value off` stops it on the next run, and
+    # removing the variable turns it back on (knowledge/testing/mutation.md).
+    if: github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true' && vars.MUTATION_REPORT != 'off'
     # CPU-bound like api-test: every core runs a Stryker test runner.
     runs-on: depot-ubuntu-24.04-8
     # The wrapper mutates only the lines the pull request added, and first counts
     # the mutants (Stryker's instrumenter, under a second): a file that cannot
-    # fit 80% of the budget at 4 mutants per runner-minute (the slowest rate
-    # measured here, audit/script-inventory.ts) is named and skipped, so a run
+    # fit 80% of the budget at the slowest rates measured here (4 mutants per
+    # runner-minute, 2 in withdraw/) is named and skipped, so a run
     # does not spend the budget to end with no score. The budget is the per-run
     # cost ceiling (#6454 review).
     timeout-minutes: 40
@@ -557,17 +560,18 @@ jobs:
           # shallow clone makes it exit 2 with no report.
           fetch-depth: 0
       - uses: ./.depot/actions/setup-node-monorepo
-      # Stryker's incremental files, per pull request branch only: a push that
-      # leaves the changed lines alone (a rebase, a doc fix) reuses every
-      # result. Each set of line ranges has its own file, because Stryker
-      # carries a report's mutants outside the current range into its score.
+      # Stryker's incremental files, per pull request (by number: one branch
+      # name can be the prefix of another): a push that leaves the changed
+      # lines alone (a rebase, a doc fix) reuses those results. Each set of
+      # line ranges has its own file, because Stryker carries a report's
+      # mutants outside the current range into its score.
       - name: Restore this pull request's incremental mutation results
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .stryker-reports/incremental-*.json
-          key: mutation-incremental-${{ github.head_ref }}-${{ github.sha }}
+          key: mutation-incremental-pr${{ github.event.pull_request.number }}-${{ github.sha }}
           restore-keys: |
-            mutation-incremental-${{ github.head_ref }}-
+            mutation-incremental-pr${{ github.event.pull_request.number }}-
       - name: Mutation run on the changed lines (advisory)
         id: mutation
         continue-on-error: true
