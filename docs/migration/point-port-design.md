@@ -84,7 +84,7 @@ Reads inside the writer files, not in the table above: `point/point.service.ts` 
 
 This is a proposal, not code. It follows the house pattern in `knowledge/practice/data-access-pattern.md`: an abstract class (so Nest injects it by type), plain data types the services already use, a doc comment per method that states what it promises, writes that must be in a transaction taking a `TransactionToken` as a required argument, and reads that may run inside one taking it as an optional argument. This is how `FloatingWidgetPort.findSet` and `replaceWidgets` do it (`floating-widget/floating-widget.port.ts`).
 
-It departs from the pattern page in one place, on purpose. The page says a write refused by a unique index comes back as a named result, not an error. Inside a transaction this port throws `PointKeyTakenError` instead, because the store has already aborted the transaction (question 4). That departure is the layer owner's to accept or refuse.
+On a duplicate key it follows the pattern page's rule of #6557 ("A duplicate key inside a run ends it"): inside a transaction the adapter throws, the token is poisoned with `duplicateIn(tx, e)`, and `run` rejects after one attempt with nothing committed. Two details differ from the page and are the layer owner's to accept or refuse. First, the port throws its own `PointKeyTakenError`, a subclass of the shared `DuplicateKeyError`, so a caller can tell a taken points key from any other duplicate. Second, the page lets an insert-if-absent method (an upsert on exactly the unique key with `$setOnInsert`) answer that the row exists inside a run; the `insertOnce` proposed below throws there instead (question 4).
 
 The types below write `user_id` and `referral_id` as ObjectIds. That is an assumption about the data, not a fact: both are Mixed paths in the schema and a stored row may hold a string (M6, section 8). The contract suite pins that a string id never matches.
 
@@ -115,7 +115,7 @@ export type NewPoint = Omit<
 };
 
 /** A unique fence refused a write inside a transaction. The transaction is already dead. */
-export class PointKeyTakenError extends Error {}
+export class PointKeyTakenError extends DuplicateKeyError {} // from data-access/duplicate-key.error.ts
 
 export abstract class PointPort {
   /** The row holding this key, or null. With `tx`, the read runs in that transaction and sees its writes. */
@@ -203,7 +203,7 @@ Each answer is one line and has a status.
 1. **Where does the port file live?** Recommend `point/point.port.ts` with `point/point.mongo.adapter.ts`, beside the schema, as every other port sits in its owning module; it touches a founder-locked path with new files only. Needs the layer owner (#6557), because `data-access/` is the other candidate and avoids the lock.
 2. **Are reads (balance) on the same port in the first Draft?** No: the claim needs `findByKey` and `insert`, a balance method would have no caller, and `getPoint` is in a locked file. Decided here.
 3. **How is the duplicate claim reported?** To a member it stays `200` with `replayed: true`, as `claim` does today (`:319` onward), pinned by `daily-checkin-claim.mongo.spec.ts`. Decided here.
-4. **How does the port report a duplicate key in general?** Inside a transaction as a thrown `PointKeyTakenError`, outside as `created: false`, because a named result inside a dead transaction is unsafe (the #6541 measurement, `stage-1-replan.md`, friction 1). The adapter must pass an error labelled transient through unchanged. Needs the layer owner (#6557), since it sets the pattern for later money ports.
+4. **How does the port report a duplicate key in general?** Inside a transaction as a thrown `PointKeyTakenError` (a `DuplicateKeyError`, as the pattern page's #6557 rule requires), outside as `created: false`. Decided by the pattern page for `insert`. Open for `insertOnce` only: the page allows an insert-if-absent upsert to answer "exists" inside a run, and this note proposes that it throws. Needs the layer owner (#6557) before `insertOnce` is built; it does not touch the first Draft.
 5. **How does the check-in half of the claim reach the token?** Choose one. Option A: one named exception `mongoSessionOf(tx)` in `daily-checkin.service.ts`, as the floating widget did, and the check-in model stays injected. Option B: a `DailyCheckinPort` in the same Draft, which the #6541 branch built (a second port, a second contract suite). Recommend A: smaller, and Option B is its own Draft. Needs the founder, because it decides what "one writer" includes.
 6. **What happens to W2?** Delete the no-key branch when `point.service.ts` moves. Needs the founder (locked file).
 7. **Does `insertOnce` take an optional `tx`?** Yes, because W8 is one helper called both with and without a session today. No existing port has an optional token on a write. Needs the layer owner (#6557).
