@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2695 | 465 | - | - | - |
-| Moved, in adapter files | 29 | 2 | - | - | - |
+| All model calls | 2697 | 467 | - | - | - |
+| Moved, in adapter files | 31 | 4 | - | - | - |
 | Remaining | 2666 | 463 | 446.3 | 460.0 | 992.3 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
 | Remaining, not in locked files | 1948 | 311 | 323.3 | 333.2 | 718.8 |
 | Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
 | Remaining, in folders not on the lint list | 2656 | 462 | 444.7 | 458.3 | 988.7 |
 
-Totals: 2695 model calls in 100 folders, 29 moved (in adapter files), 2666 remaining, 463 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 446.3, 460.0, 992.3.
+Totals: 2697 model calls in 100 folders, 31 moved (in adapter files), 2666 remaining, 463 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 446.3, 460.0, 992.3.
 
-Also: 211 distinct model names in 294 files.
+Also: 211 distinct model names in 295 files.
 
 ## Options
 
@@ -92,7 +92,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | Folder | Calls | Moved | Remaining | Remaining passing a session | Models | Files | Locked | Behind the layer | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 | Ticket |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | withdraw | 199 | 0 | 199 | 66 | 20 | 13 | yes | no | 36.5 | 37.6 | 81.2 |  |
-| point | 186 | 0 | 186 | 12 | 16 | 15 | yes | no | 29.1 | 30.0 | 64.6 |  |
+| point | 188 | 2 | 186 | 12 | 16 | 16 | yes | no | 29.1 | 30.0 | 64.6 |  |
 | admin | 149 | 0 | 149 | 31 | 23 | 5 | no | no | 25.5 | 26.2 | 56.6 |  |
 | policy | 128 | 0 | 128 | 95 | 10 | 7 | no | no | 28.9 | 29.7 | 64.2 |  |
 | involve | 126 | 0 | 126 | 3 | 14 | 12 | no | no | 19.2 | 19.8 | 42.6 |  |
@@ -220,7 +220,7 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | withdraw | UserIdentity | 1 | 0 |
 | point | Quest | 48 | 4 |
 | point | Conversion | 27 | 0 |
-| point | Point | 18 | 2 |
+| point | Point | 20 | 4 |
 | point | QuestMediaWriteCommand | 18 | 0 |
 | point | QuestMediaCleanup | 14 | 0 |
 | point | User | 14 | 1 |
