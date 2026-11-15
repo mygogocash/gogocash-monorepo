@@ -457,3 +457,15 @@ Not verified by this drill:
 - The API itself. Table 2 uses the driver with the API's connection options, not the API: Mongoose buffering, the API's own timeouts and its error mapping were not exercised.
 - Option 1 on production. `secondaryPreferred` was measured against one local member; whether every read path of the API accepts it (a read inside a transaction does not) is not checked.
 - Production itself: the server version, the users and their roles, and the connection options the services use. Those come from the #6348 run.
+
+## S0.20 Three tests for retiring Railway later (#6354)
+
+Results pending. The test Worker and container are built (`spikes/cf-container-tests`, tested locally on 15 Nov 2026) but not deployed: the deploy needs an API token that Fronk creates, with the permissions listed in [the spike's README](../../spikes/cf-container-tests/README.md). The 72-hour run, the numbers and the verdict for D8 follow in a second PR, from [RESULTS.md](../../spikes/cf-container-tests/RESULTS.md).
+
+What will be measured, from one Cloudflare container (`basic`: 1/4 vCPU, 1 GiB; restricted to Asia-Pacific) that holds no credential:
+
+1. **Round trip:** the #6339 probe, the same file as S0.2a, against the pooled and direct hosts of the Neon `preview` branch, after each container start and every six hours. p50, p95, maximum and the location Cloudflare reports.
+2. **Staying up:** a beat every minute for 72 hours. Restarts (the process's boot id changed) and missed minutes, with a cron miss told apart from a container that did not answer.
+3. **Memory fit:** the highest memory the API and the worker used last month, against 1 GiB and 4 GiB. This needs S0.1's Railway reading, which is not in this file yet.
+
+One finding holds already: only the deprecated `default` scheduling policy can restrict a container to a region. The `durable_object` policy that replaces it (public beta) rejects placement constraints. The test uses `default`.
