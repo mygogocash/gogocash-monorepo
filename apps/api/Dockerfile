@@ -63,6 +63,41 @@ RUN npm run build -w gogocash-api \
 # that runs in this stage needs it.
 RUN rm -rf /app/node_modules/braces /app/apps/api/node_modules/braces
 
+# Stryker (mutation testing, `npm run mutation:changed`, #6454) leaves the tree
+# here too, in the build stage for the same reason as braces. It is a root
+# devDependency that never runs in this image, but the --include=dev install
+# above brings its whole subtree (about 27 MB, 100 lockfile entries), which
+# Trivy then scans before every promote. These are exactly the folders that
+# only Stryker requires: nothing else in package-lock.json depends on any of
+# them. scripts/mutation-changed.test.mjs derives this list from the lockfile
+# and fails when it drifts, so a Stryker bump moves both together. After the
+# build, so nothing that runs in this stage needs them.
+RUN rm -rf /app/node_modules/@stryker-mutator \
+           /app/node_modules/@types/gensync \
+           /app/node_modules/@types/jsesc \
+           /app/node_modules/angular-html-parser \
+           /app/node_modules/des.js \
+           /app/node_modules/diff-match-patch \
+           /app/node_modules/empathic \
+           /app/node_modules/fast-string-truncated-width \
+           /app/node_modules/fast-string-width \
+           /app/node_modules/fast-wrap-ansi \
+           /app/node_modules/flru \
+           /app/node_modules/import-meta-resolve \
+           /app/node_modules/js-md4 \
+           /app/node_modules/json-rpc-2.0 \
+           /app/node_modules/mutation-server-protocol \
+           /app/node_modules/mutation-testing-elements \
+           /app/node_modules/mutation-testing-metrics \
+           /app/node_modules/mutation-testing-report-schema \
+           /app/node_modules/tree-kill \
+           /app/node_modules/tunnel \
+           /app/node_modules/typed-inject \
+           /app/node_modules/typed-rest-client \
+           /app/node_modules/underscore \
+           /app/node_modules/verkit \
+           /app/node_modules/weapon-regex
+
 # ── Stage 2: production runtime ──────────────────────────────────────────────
 FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36
 WORKDIR /app

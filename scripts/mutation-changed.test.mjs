@@ -3,19 +3,22 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
   EXIT_OVER_BUDGET,
-  INCREMENTAL_FILE,
+  incrementalFileFor,
+  MAX_IMPORTING_SPECS,
   SPEC_FILES_ENV,
   isInScope,
   parseArgs,
   planRun,
   runMutationChanged,
   specsOwnedBy,
+  strykerInItsOwnGroup,
 } from './mutation-changed.mjs';
 import {
   buildStrykerConfig,
@@ -168,11 +171,42 @@ test('one in-scope file: only that file goes to --mutate, run from apps/api', as
   assert.equal(args[mutateAt + 1], 'src/audit/script-inventory.ts');
   assert.equal(args.filter((a) => a === '--mutate').length, 1);
   assert.ok(args.includes('--incremental'));
-  assert.equal(args[args.indexOf('--incrementalFile') + 1], INCREMENTAL_FILE);
+  assert.equal(
+    args[args.indexOf('--incrementalFile') + 1],
+    incrementalFileFor(['src/audit/script-inventory.ts']),
+  );
   assert.deepEqual(JSON.parse(env[SPEC_FILES_ENV]), ['src/audit/script-inventory.spec.ts']);
   spawn.children[0].emit('exit', 0, null);
   const result = await pending;
   assert.deepEqual([result.code, result.status], [0, 'done']);
+});
+
+test('concurrency goes to Stryker: half the cores unless given', async () => {
+  for (const [given, expected] of [
+    [undefined, '50%'],
+    ['6', '6'],
+  ]) {
+    const { spawn, options } = baseRun({
+      changedFiles: [`${AUDIT}/script-inventory.ts`],
+      ...(given ? { concurrency: given } : {}),
+    });
+    const pending = runMutationChanged(options);
+    const { args } = spawn.calls[0];
+    assert.equal(args[args.indexOf('--concurrency') + 1], expected);
+    assert.equal(args.filter((a) => a === '--concurrency').length, 1);
+    spawn.children[0].emit('exit', 0, null);
+    await pending;
+  }
+});
+
+test('each set of files keeps its own incremental file', () => {
+  // One shared file made a run on one branch report the files of an earlier
+  // run too: Stryker keeps every file of the incremental report in its table.
+  const one = incrementalFileFor(['src/audit/a.ts', 'src/point/b.ts']);
+  assert.match(one, /^\.\.\/\.\.\/\.stryker-reports\/incremental-[0-9a-f]{12}\.json$/);
+  assert.equal(incrementalFileFor(['src/point/b.ts', 'src/audit/a.ts']), one, 'order does not matter');
+  assert.notEqual(incrementalFileFor(['src/audit/a.ts']), one);
+  assert.notEqual(incrementalFileFor(['src/audit/a.ts', 'src/point/c.ts']), one);
 });
 
 test('the caller environment is passed through to Stryker', async () => {
@@ -304,6 +338,122 @@ test('a changed spec brings in the source file it belongs to', () => {
   assert.deepEqual(plan.noSpec, []);
 });
 
+// withdraw/ and point/ test a module from specs named after other modules too.
+const POINT = 'apps/api/src/point';
+const IMPORT_TREE = {
+  [POINT]: [
+    'cut-points.ts',
+    'cut-points.spec.ts',
+    'ledger.ts',
+    'payout-flow.spec.ts',
+    'payout-flow-x.spec.ts',
+    'payout-flow.mongo.spec.ts',
+    'other.spec.ts',
+    'no-own-spec.ts',
+    'uses-no-own-spec.spec.ts',
+  ],
+  [AUDIT]: ['scanner.ts', 'scanner.spec.ts', 'scanner-flow.spec.ts'],
+};
+const IMPORT_FILES = {
+  [`${POINT}/payout-flow.spec.ts`]: "import { cutPoints } from './cut-points';\n",
+  [`${POINT}/payout-flow-x.spec.ts`]: "jest.mock('./cut-points.ts');\nconst x = require(\"./ledger\");\n",
+  [`${POINT}/payout-flow.mongo.spec.ts`]: "import { cutPoints } from './cut-points';\n",
+  [`${POINT}/other.spec.ts`]: "import { a } from './cut-points-extra';\nimport b from '../cut-points';\n",
+  [`${POINT}/uses-no-own-spec.spec.ts`]: "import { n } from './no-own-spec';\n",
+  [`${AUDIT}/scanner-flow.spec.ts`]: "import { scan } from './scanner';\n",
+};
+const fakeReadFile = (files) => (file) => files[file] ?? '';
+
+test('withdraw and point: specs in the folder that import ./<name> are paired too', () => {
+  const { listDir } = fakeListDir(IMPORT_TREE);
+  const plan = planRun([`${POINT}/cut-points.ts`, `${POINT}/no-own-spec.ts`], {
+    listDir,
+    readFile: fakeReadFile(IMPORT_FILES),
+  });
+  assert.deepEqual(plan.mutate, ['src/point/cut-points.ts', 'src/point/no-own-spec.ts']);
+  assert.deepEqual(plan.specs, [
+    'src/point/cut-points.spec.ts',
+    'src/point/payout-flow-x.spec.ts',
+    'src/point/payout-flow.spec.ts',
+    'src/point/uses-no-own-spec.spec.ts',
+  ]);
+  assert.deepEqual(plan.noSpec, []);
+});
+
+test('other folders pair by name only', () => {
+  const { listDir } = fakeListDir(IMPORT_TREE);
+  const plan = planRun([`${AUDIT}/scanner.ts`], {
+    listDir,
+    readFile: fakeReadFile(IMPORT_FILES),
+  });
+  assert.deepEqual(plan.specs, ['src/audit/scanner.spec.ts']);
+});
+
+test('importing specs are bounded, and the rest are named', async () => {
+  const names = ['hub.ts', 'hub.spec.ts'];
+  const files = {};
+  for (let i = 0; i < 11; i += 1) {
+    const spec = `flow-${String(i).padStart(2, '0')}.spec.ts`;
+    names.push(spec);
+    files[`${POINT}/${spec}`] = "import { hub } from './hub';\n";
+  }
+  const { listDir } = fakeListDir({ [POINT]: names });
+  const plan = planRun([`${POINT}/hub.ts`], { listDir, readFile: fakeReadFile(files) });
+  assert.equal(plan.specs.length, 1 + MAX_IMPORTING_SPECS);
+  assert.ok(plan.specs.includes('src/point/flow-00.spec.ts'));
+  assert.ok(!plan.specs.includes('src/point/flow-10.spec.ts'));
+  assert.deepEqual(plan.unpairedImporters, [
+    { file: `${POINT}/hub.ts`, count: 11 - MAX_IMPORTING_SPECS },
+  ]);
+
+  const { spawn, out, options } = baseRun({
+    changedFiles: [`${POINT}/hub.ts`],
+    listDir,
+    readFile: fakeReadFile(files),
+  });
+  const pending = runMutationChanged(options);
+  spawn.children[0].emit('exit', 0, null);
+  await pending;
+  assert.ok(
+    out.lines.some((line) => line.includes(`${POINT}/hub.ts`) && line.includes('3 more')),
+    out.lines.join('\n'),
+  );
+});
+
+test('a changed spec with no source of its own is named as such, not as out of scope', async () => {
+  const { spawn, out, options } = baseRun({
+    changedFiles: [`${WITHDRAW}/account-closure-payout-answer.spec.ts`],
+  });
+  const result = await runMutationChanged(options);
+  assert.deepEqual([result.code, result.status], [0, 'no-source']);
+  assert.deepEqual(result.plan.orphanSpecs, [`${WITHDRAW}/account-closure-payout-answer.spec.ts`]);
+  assert.equal(spawn.calls.length, 0);
+  assert.ok(
+    out.lines.some(
+      (line) =>
+        line.includes(`${WITHDRAW}/account-closure-payout-answer.spec.ts`) &&
+        line.includes('no source file'),
+    ),
+  );
+  assert.ok(!out.lines.some((line) => /nothing in scope/.test(line)), out.lines.join('\n'));
+});
+
+test('an in-scope name the run cannot pass to Stryker is named, not dropped silently', async () => {
+  const odd = [`${AUDIT}/has space.ts`, `"${AUDIT}/\\303\\251.ts"`, `${AUDIT}/a,b.ts`];
+  const { spawn, out, options } = baseRun({
+    changedFiles: [...odd, 'apps/app/has space.tsx'],
+  });
+  const result = await runMutationChanged(options);
+  assert.deepEqual([result.code, result.status], [0, 'unsafe-names']);
+  assert.deepEqual(result.plan.unsafe, [...odd].sort());
+  assert.equal(spawn.calls.length, 0);
+  for (const name of odd) {
+    assert.ok(out.lines.some((line) => line.includes(name) && line.includes('skipped')), name);
+  }
+  assert.ok(!out.lines.some((line) => line.includes('apps/app/has space.tsx')));
+  assert.ok(!out.lines.some((line) => /nothing in scope/.test(line)));
+});
+
 test('a deleted file is dropped', () => {
   const { listDir } = fakeListDir(TREE);
   const plan = planRun([`${AUDIT}/deleted-scanner.ts`, `${AUDIT}/script-inventory.ts`], {
@@ -359,6 +509,39 @@ test('the budget is shown in the minutes given', async () => {
   assert.ok(out.lines.includes('mutation: budget 0.5 min'), out.lines.join('\n'));
 });
 
+test('Stryker runs in its own process group, and the whole group is stopped', () => {
+  // On a busy machine a SIGTERM to Stryker alone left a test runner worker
+  // behind, orphaned under pid 1. Signals go to the group, and whatever is
+  // left of it when Stryker exits is killed.
+  const spawnCalls = [];
+  const signals = [];
+  const child = new EventEmitter();
+  child.pid = 4242;
+  const spawnFn = (command, args, options) => {
+    spawnCalls.push({ command, args, options });
+    return child;
+  };
+  const killFn = (pid, signal) => {
+    signals.push([pid, signal]);
+    if (signal === 'SIGKILL') throw Object.assign(new Error('no such process'), { code: 'ESRCH' });
+  };
+  const started = strykerInItsOwnGroup({ spawnFn, killFn, bin: '/x/stryker.js' })({
+    args: ['run'],
+    cwd: '/repo/apps/api',
+    env: { A: '1' },
+  });
+  assert.equal(spawnCalls[0].options.detached, true);
+  assert.equal(spawnCalls[0].options.cwd, '/repo/apps/api');
+  assert.deepEqual(spawnCalls[0].args, ['/x/stryker.js', 'run']);
+  started.kill('SIGTERM');
+  assert.deepEqual(signals, [[-4242, 'SIGTERM']]);
+  child.emit('exit', null, 'SIGTERM');
+  assert.deepEqual(signals, [
+    [-4242, 'SIGTERM'],
+    [-4242, 'SIGKILL'],
+  ]);
+});
+
 test('a run that ignores SIGTERM gets SIGKILL after the grace period', async () => {
   const { spawn, clock, options } = baseRun({
     changedFiles: [`${AUDIT}/script-inventory.ts`],
@@ -403,19 +586,29 @@ test('a Stryker that cannot start exits 2', async () => {
   assert.deepEqual([result.code, result.status], [2, 'failed']);
 });
 
-test('arguments: budget minutes, named files, refusals', () => {
-  assert.deepEqual(parseArgs([]), { budgetMinutes: 20, files: null });
-  assert.deepEqual(parseArgs(['--budget-minutes', '5']), { budgetMinutes: 5, files: null });
-  assert.deepEqual(parseArgs(['--files', `${AUDIT}/a.ts, ${AUDIT}/b.ts,`]), {
-    budgetMinutes: 20,
-    files: [`${AUDIT}/a.ts`, `${AUDIT}/b.ts`],
-  });
+test('arguments: budget minutes, named files, concurrency, refusals', () => {
+  // 40 minutes: at half the cores the largest scanner PR measured took 18 min (#6372).
+  assert.deepEqual(parseArgs([]), { budgetMinutes: 40, files: null, concurrency: '50%' });
+  assert.equal(parseArgs(['--budget-minutes', '5']).budgetMinutes, 5);
+  assert.deepEqual(parseArgs(['--files', `${AUDIT}/a.ts, ${AUDIT}/b.ts,`]).files, [
+    `${AUDIT}/a.ts`,
+    `${AUDIT}/b.ts`,
+  ]);
+  assert.equal(parseArgs(['--concurrency', '4']).concurrency, '4');
+  assert.equal(parseArgs(['--concurrency', '75%']).concurrency, '75%');
+  assert.equal(parseArgs(['--concurrency', '100%']).concurrency, '100%');
   for (const bad of [
     ['--budget-minutes'],
     ['--budget-minutes', '0'],
     ['--budget-minutes', 'ten'],
     ['--files'],
     ['--force'],
+    ['--concurrency'],
+    ['--concurrency', '0'],
+    ['--concurrency', '-2'],
+    ['--concurrency', '2.5'],
+    ['--concurrency', '101%'],
+    ['--concurrency', 'half'],
   ]) {
     assert.throws(() => parseArgs(bad), /mutation-changed/, bad.join(' '));
   }
@@ -426,7 +619,7 @@ test('the sandbox and the incremental file live in git-ignored folders', () => {
   const apiDir = path.join(REPO_ROOT, 'apps', 'api');
   for (const target of [
     path.join(path.resolve(apiDir, config.tempDirName), 'sandbox-x', 'src', 'a.ts'),
-    path.resolve(apiDir, INCREMENTAL_FILE),
+    path.resolve(apiDir, incrementalFileFor(['src/audit/a.ts'])),
     path.resolve(apiDir, config.htmlReporter.fileName),
     path.resolve(apiDir, config.jsonReporter.fileName),
   ]) {
@@ -515,4 +708,126 @@ test('CLI: no in-scope change exits 0 at once', () => {
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /nothing in scope/);
   assert.ok(Date.now() - started < 10_000, 'it must not start Stryker');
+});
+
+// ── The API image must not carry Stryker (#6454 review) ─────────────────────
+// apps/api/Dockerfile installs with --include=dev and copies node_modules into
+// the runtime image, which Trivy scans before a promote. Every package that only
+// Stryker needs is deleted in the build stage. The list there is checked here
+// against the lockfile, so a Stryker bump that adds or drops a package fails.
+
+const STRYKER_ROOTS = ['@stryker-mutator/core', '@stryker-mutator/jest-runner'];
+
+/** Node's lookup over lockfile paths: own node_modules, each ancestor's, then the root. */
+function resolveInLock(lock, fromPath, name) {
+  let base = fromPath;
+  for (;;) {
+    const candidate = base ? `${base}/node_modules/${name}` : `node_modules/${name}`;
+    if (lock[candidate]) return candidate;
+    if (!base) return null;
+    const at = base.lastIndexOf('/node_modules/');
+    base = at === -1 ? '' : base.slice(0, at);
+  }
+}
+
+/** Every lockfile path reachable from the starting paths (dependencies, optional and peer). */
+function reachable(lock, starts, { skipRootDeps = new Set() } = {}) {
+  const seen = new Set();
+  const queue = [...starts];
+  while (queue.length > 0) {
+    let current = queue.shift();
+    if (seen.has(current)) continue;
+    seen.add(current);
+    let meta = lock[current];
+    if (meta?.link) {
+      current = meta.resolved;
+      meta = lock[current];
+      if (!seen.has(current)) seen.add(current);
+    }
+    if (!meta) continue;
+    const isProject = !current.startsWith('node_modules/') && !current.includes('/node_modules/');
+    const names = new Set([
+      ...Object.keys(meta.dependencies ?? {}),
+      ...Object.keys(meta.optionalDependencies ?? {}),
+      ...Object.keys(meta.peerDependencies ?? {}),
+      ...(isProject ? Object.keys(meta.devDependencies ?? {}) : []),
+    ]);
+    for (const name of names) {
+      if (current === '' && skipRootDeps.has(name)) continue;
+      const resolved = resolveInLock(lock, current, name);
+      if (resolved && !seen.has(resolved)) queue.push(resolved);
+    }
+  }
+  return seen;
+}
+
+/** The node_modules folders that hold only what Stryker needs, as the Dockerfile names them. */
+function strykerOnlyFolders(lock) {
+  const projects = Object.keys(lock).filter(
+    (key) => !key.startsWith('node_modules/') && !key.includes('/node_modules/'),
+  );
+  const others = reachable(lock, projects, { skipRootDeps: new Set(STRYKER_ROOTS) });
+  const stryker = reachable(
+    lock,
+    STRYKER_ROOTS.map((name) => `node_modules/${name}`),
+  );
+  const only = [...stryker].filter((key) => !others.has(key));
+  const outside = only.filter((key) => !key.startsWith('node_modules/'));
+  assert.deepEqual(outside, [], 'a Stryker-only package outside the root node_modules');
+  const folderOf = (key) => /^node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(key)[1];
+  const folders = new Set(only.map(folderOf));
+  for (const key of only) {
+    assert.ok(folders.has(folderOf(key)), key);
+  }
+  // A nested package is gone with its folder; it must not sit inside a shared one.
+  for (const key of [...stryker]) {
+    if (!others.has(key)) continue;
+    assert.ok(!folders.has(folderOf(key)), `${key} is shared but its folder would be deleted`);
+  }
+  // A scope whose every top-level package is Stryker-only is deleted whole.
+  const scopes = new Map();
+  for (const key of Object.keys(lock)) {
+    const match = /^node_modules\/(@[^/]+)\/[^/]+$/.exec(key);
+    if (!match) continue;
+    const list = scopes.get(match[1]) ?? [];
+    list.push(folderOf(key));
+    scopes.set(match[1], list);
+  }
+  const result = new Set();
+  for (const folder of folders) {
+    const scope = folder.startsWith('@') ? folder.split('/')[0] : null;
+    if (scope && scopes.get(scope).every((name) => folders.has(name))) result.add(scope);
+    else result.add(folder);
+  }
+  return [...result].sort();
+}
+
+/** The folders the Dockerfile's Stryker prune deletes. */
+function prunedByDockerfile(dockerfile) {
+  const joined = dockerfile.replace(/\\\n/g, ' ');
+  const run = joined
+    .split('\n')
+    .find((line) => /^RUN rm -rf /.test(line) && line.includes('/app/node_modules/@stryker-mutator'));
+  assert.ok(run, 'apps/api/Dockerfile has no RUN rm -rf line for @stryker-mutator');
+  return [...run.matchAll(/\/app\/node_modules\/(\S+)/g)].map((m) => m[1]).sort();
+}
+
+test('the API image drops every package that only Stryker needs, and nothing else', () => {
+  const lock = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8')).packages;
+  const expected = strykerOnlyFolders(lock);
+  assert.ok(expected.includes('@stryker-mutator'));
+  assert.ok(expected.length > 10, 'the walk must find the Stryker subtree');
+  const dockerfile = readFileSync(path.join(REPO_ROOT, 'apps', 'api', 'Dockerfile'), 'utf8');
+  assert.deepEqual(prunedByDockerfile(dockerfile), expected);
+});
+
+test('the Stryker prune runs in the build stage, which the runtime copies from', () => {
+  // A runtime-stage delete is lost on Railway (whiteouts dropped, #3872); the
+  // build stage is pruned before `COPY --from=build /app/node_modules`.
+  const dockerfile = readFileSync(path.join(REPO_ROOT, 'apps', 'api', 'Dockerfile'), 'utf8');
+  const prune = dockerfile.indexOf('/app/node_modules/@stryker-mutator');
+  const runtimeStage = dockerfile.indexOf('# ── Stage 2');
+  const build = dockerfile.indexOf('RUN npm run build -w gogocash-api');
+  assert.ok(prune > build, 'after the build, which needs nothing from Stryker');
+  assert.ok(prune < runtimeStage, 'in the build stage');
 });

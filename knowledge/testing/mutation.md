@@ -23,6 +23,7 @@ Run it before asking for review, on a branch that is up to date with `main`:
 git fetch origin main
 npm run mutation:changed
 npm run mutation:changed -- --budget-minutes 10
+npm run mutation:changed -- --concurrency 4
 npm run mutation:changed -- --files apps/api/src/audit/script-inventory.ts
 ```
 
@@ -38,9 +39,18 @@ npm run mutation:changed -- --files apps/api/src/audit/script-inventory.ts
   longest source name it starts with, so `account-closure-payout.service.spec.ts`
   goes to `account-closure-payout.service.ts`, not to `account-closure-payout.ts`.
   Real-Mongo specs (`*.mongo.spec.ts`, `*.mongo.integration.spec.ts`) need a
-  database and are never picked. A file with no spec of its own is named in the
-  output and not mutated. A changed spec brings in the source file it belongs
-  to, so a branch that only strengthens a test still gets its mutants run.
+  database and are never picked. A changed spec brings in the source file it
+  belongs to, so a branch that only strengthens a test still gets its mutants
+  run.
+- In `withdraw/` and `point/`, where a module is often tested from a spec named
+  after another one, the specs in the same folder that import `./<name>` (with
+  `import`, `require`, `import()` or `jest.mock`) are paired too, at most 8 per
+  file; the output says how many more were left out.
+- Nothing in scope is dropped silently. The output names a source with no spec
+  (`has no spec file of its own`), a changed spec with no source of its own
+  (`is a spec with no source file of its own`), and a name with characters
+  Stryker cannot take, such as a space or a name git quotes (`skipped`). Only
+  when nothing at all was in scope does it say `nothing in scope`.
 - Jest sees only those spec files. Stryker's Jest runner otherwise runs every
   spec that imports the file (`--findRelatedTests`); for a file such as
   `common/legacy-cron-gate.ts`, imported by 63 modules, that loads hundreds of
@@ -54,29 +64,40 @@ npm run mutation:changed -- --files apps/api/src/audit/script-inventory.ts
   scanners read those files as text. One run per checkout at a time: each run
   removes `.stryker-tmp/` when it ends.
 - `--incremental`: a rerun reuses the result of every mutant whose code and
-  covering tests did not change. Rerunning after a test fix is fast.
+  covering tests did not change. Rerunning after a test fix is fast. Each set
+  of files keeps its own incremental file (`incremental-<hash>.json`), because
+  Stryker lists every file of an incremental report in its score table: with
+  one shared file, a run on one branch showed an earlier run's files too.
+- `--concurrency N` (or `N%`) is passed to Stryker as its worker count. The
+  default is `50%` of the cores, so the machine stays usable; Stryker's own
+  default is all cores but one.
 - Exit codes: 0 when the run finished, whatever the score (it reports, it does
   not block), or when nothing was in scope; Stryker's own code when it failed;
   2 for a usage or git error; 124 when the run went over the time budget
-  (default 20 minutes) and was stopped.
+  (default 40 minutes) and was stopped. Stryker saves a partial incremental
+  file when it is stopped.
 
 ## Run times
 
-Measured on 15 Nov 2026 on the Mac Studio (18 cores, 64 GB, Node 26.13.0;
-Stryker starts 17 test runners), each from an empty incremental file, with the
-changed files of three merged PRs:
+Measured on 15 Nov 2026 on the Mac Studio (18 cores, 64 GB, Node 26.13.0),
+each from an empty incremental file, with the changed files of three merged
+PRs. The first round ran 17 test runners (Stryker's own default, before this
+command set half the cores); the second ran the default, 9:
 
-| PR | File mutated | Mutants | First run | Rerun, nothing changed | Score |
-| --- | --- | --- | --- | --- | --- |
-| #6287 | `audit/mixed-object-id-collections.ts` | 264 | 11 s | 3 s | 86.8% |
-| #6372 | `audit/script-inventory.ts` | 786 | 9 min 39 s | 10 s | 79.7% |
-| #6371 | `audit/transaction-inventory.ts` | 1,386 | 11 min 4 s | 6 s | 79.1% |
+| PR | File mutated | Mutants | 17 runners | 9 runners (default) | Rerun, nothing changed (17) | Score |
+| --- | --- | --- | --- | --- | --- | --- |
+| #6287 | `audit/mixed-object-id-collections.ts` | 264 | 11 s | 13 s | 3 s | 86.8% |
+| #6372 | `audit/script-inventory.ts` | 786 | 9 min 39 s | 18 min 16 s | 10 s | 79.7 to 80.3% |
+| #6371 | `audit/transaction-inventory.ts` | 1,386 | 11 min 4 s | not measured | 6 s | 79.1% |
 
-The time goes on static mutants (below): 83% of the mutants in
-`script-inventory.ts` and 93% in `transaction-inventory.ts`, because both
-specs run the scan at `describe` level. The default budget of 20 minutes covers
-the largest of the three with room to spare on this machine; a smaller machine
-needs a larger `--budget-minutes`.
+The 9-runner round shared the machine with other work (load average 19 to 30
+on 18 cores), so its times are high, and a busy machine also turns more
+mutants into timeouts, which moves the score a little. The time goes on static
+mutants (below): 83% of the mutants in `script-inventory.ts` and 93% in
+`transaction-inventory.ts`, because both specs run the scan at `describe`
+level. The default budget of 40 minutes covers these at the default
+concurrency; on a smaller machine give a larger `--budget-minutes`, or more
+`--concurrency` on an idle one.
 
 ## Reading the output
 
@@ -139,6 +160,14 @@ Each one needs a fresh module load and every test, so they take most of the
 time. They are kept on purpose: the scanners keep their patterns in
 module-level constants, which is where a weak test matters most.
 
+## In CI (Part 2)
+
+The names come from `git diff origin/main...HEAD`, which needs the merge base.
+A CI job must fetch `origin/main` deep enough to reach it (a full fetch, or
+`git fetch --deepen` until `git merge-base origin/main HEAD` succeeds); a
+shallow clone makes the diff fail, and the wrapper exits 2. The job reports and
+does not block, and it is a `.depot/` change for Fronk's merge.
+
 ## Known limits
 
 - A spec that reads its own location stops the run.
@@ -167,3 +196,9 @@ module-level constants, which is where a weak test matters most.
   processes, the sandbox and report folders.
 - `@stryker-mutator/core` and `@stryker-mutator/jest-runner`, both exactly
   10.1.1, root devDependencies.
+- `apps/api/Dockerfile` deletes every folder only Stryker needs in its build
+  stage, so the API image does not carry them (the image installs dev
+  dependencies and copies `node_modules` into the runtime, which Trivy scans
+  before a promote). The test in `scripts/mutation-changed.test.mjs` derives
+  that list from `package-lock.json` and fails when it drifts: after a Stryker
+  bump, update the `RUN rm -rf` list to what the test prints.
