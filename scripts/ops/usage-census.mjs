@@ -27,8 +27,11 @@
  * docs/runbooks/usage-census.md.
  *
  * USAGE
- *   MONGO_URI='<read-only uri naming its database>' \
- *     node scripts/ops/usage-census.mjs --confirm-target=<hosts>/<database>
+ *   read -rs MONGO_URI && export MONGO_URI   (bash or zsh; nothing is echoed)
+ *   node scripts/ops/usage-census.mjs --confirm-target=<hosts>/<database>
+ *   unset MONGO_URI
+ *   Never type the connection string on a command line: it would stay in the
+ *   shell history and show in the process list.
  *   Add --dry-run to list what would be queried. --max-time-ms=<n> changes
  *   the per-query limit (default 20000); --max-total-ms=<n> the total budget
  *   (default 900000).
