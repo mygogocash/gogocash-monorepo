@@ -3,14 +3,19 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
   EXIT_OVER_BUDGET,
+  formatSummary,
   incrementalFileFor,
+  IN_SCOPE_DIRS,
   MAX_IMPORTING_SPECS,
+  MAX_LISTED_MUTANTS,
   SPEC_FILES_ENV,
   isInScope,
   parseArgs,
@@ -18,9 +23,11 @@ import {
   runMutationChanged,
   specsOwnedBy,
   strykerInItsOwnGroup,
+  summarizeReport,
 } from './mutation-changed.mjs';
 import {
   buildStrykerConfig,
+  JSON_REPORT_FILE,
   specFilesFromEnv,
 } from './mutation/stryker.config.mjs';
 
@@ -630,8 +637,14 @@ test('a Stryker that cannot start exits 2', async () => {
 
 test('arguments: budget minutes, named files, concurrency, refusals', () => {
   // 40 minutes: at half the cores the largest scanner PR measured took 18 min (#6372).
-  assert.deepEqual(parseArgs([]), { budgetMinutes: 40, files: null, concurrency: '50%' });
+  assert.deepEqual(parseArgs([]), {
+    budgetMinutes: 40,
+    files: null,
+    concurrency: '50%',
+    summary: null,
+  });
   assert.equal(parseArgs(['--budget-minutes', '5']).budgetMinutes, 5);
+  assert.equal(parseArgs(['--summary', '/tmp/step-summary.md']).summary, '/tmp/step-summary.md');
   assert.deepEqual(parseArgs(['--files', `${AUDIT}/a.ts, ${AUDIT}/b.ts,`]).files, [
     `${AUDIT}/a.ts`,
     `${AUDIT}/b.ts`,
@@ -651,6 +664,7 @@ test('arguments: budget minutes, named files, concurrency, refusals', () => {
     ['--concurrency', '2.5'],
     ['--concurrency', '101%'],
     ['--concurrency', 'half'],
+    ['--summary'],
   ]) {
     assert.throws(() => parseArgs(bad), /mutation-changed/, bad.join(' '));
   }
@@ -750,4 +764,212 @@ test('CLI: no in-scope change exits 0 at once', () => {
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /nothing in scope/);
   assert.ok(Date.now() - started < 10_000, 'it must not start Stryker');
+});
+
+// --- #6454 Part 2: the score table for the CI job summary ---
+
+function mutant(id, status, line = 1, column = 1, mutatorName = 'ConditionalExpression') {
+  return {
+    id,
+    mutatorName,
+    replacement: 'true',
+    status,
+    location: { start: { line, column }, end: { line, column: column + 4 } },
+  };
+}
+
+/** The shape of Stryker's JSON report (mutation-testing-report-schema 3.x), cut down. */
+const REPORT = {
+  schemaVersion: '1.0',
+  thresholds: { high: 80, low: 60, break: null },
+  projectRoot: '/repo/apps/api',
+  files: {
+    'src/audit/b.ts': {
+      language: 'typescript',
+      source: '',
+      mutants: [
+        mutant('1', 'Killed', 10, 5),
+        mutant('2', 'Timeout', 11, 5),
+        mutant('3', 'Survived', 12, 3, 'BlockStatement'),
+        mutant('4', 'NoCoverage', 20, 1, 'StringLiteral'),
+        mutant('5', 'RuntimeError', 21, 1),
+        mutant('6', 'CompileError', 22, 1),
+        mutant('7', 'Ignored', 23, 1),
+      ],
+    },
+    'src/audit/a.ts': {
+      language: 'typescript',
+      source: '',
+      mutants: [
+        mutant('8', 'Killed'),
+        mutant('9', 'Killed'),
+        mutant('10', 'Killed'),
+        mutant('11', 'Survived', 2, 4, 'EqualityOperator'),
+      ],
+    },
+  },
+};
+
+const DONE = {
+  code: 0,
+  status: 'done',
+  elapsedMs: 90_000,
+  plan: planRun([`${AUDIT}/script-inventory.ts`], fakeListDir(TREE)),
+};
+
+test("report: counts per file and in total, with Stryker's score", () => {
+  const summary = summarizeReport(REPORT);
+  assert.deepEqual(
+    summary.files.map((row) => row.file),
+    ['src/audit/a.ts', 'src/audit/b.ts'],
+    'files are sorted',
+  );
+  // Score = (killed + timeout) / (killed + timeout + survived + no coverage).
+  // Errors and ignored mutants are not counted, as in Stryker's own table.
+  assert.deepEqual(summary.files[1], {
+    file: 'src/audit/b.ts',
+    killed: 1,
+    timeout: 1,
+    survived: 1,
+    noCoverage: 1,
+    errors: 2,
+    score: 50,
+  });
+  assert.equal(summary.files[0].score, 75);
+  assert.deepEqual(summary.total, {
+    file: 'All files',
+    killed: 4,
+    timeout: 1,
+    survived: 2,
+    noCoverage: 1,
+    errors: 2,
+    score: 62.5,
+  });
+  assert.deepEqual(
+    summary.undetected.map((m) => [m.file, m.line, m.column, m.mutatorName, m.status]),
+    [
+      ['src/audit/a.ts', 2, 4, 'EqualityOperator', 'Survived'],
+      ['src/audit/b.ts', 12, 3, 'BlockStatement', 'Survived'],
+      ['src/audit/b.ts', 20, 1, 'StringLiteral', 'NoCoverage'],
+    ],
+  );
+});
+
+test('report: a file with no valid mutant has no score, not 0 or 100', () => {
+  const report = { files: { 'src/audit/x.ts': { mutants: [mutant('1', 'CompileError')] } } };
+  const summary = summarizeReport(report);
+  assert.equal(summary.files[0].score, null);
+  assert.equal(summary.total.score, null);
+  assert.match(formatSummary({ result: DONE, report }), /^\| `apps\/api\/src\/audit\/x\.ts` \| n\/a \|/m);
+});
+
+test('summary: a finished run shows the score table, repo-relative, and the undetected mutants', () => {
+  const text = formatSummary({ result: DONE, report: REPORT, budgetMinutes: 35, concurrency: '100%' });
+  assert.match(text, /^## Mutation report \(advisory\)$/m);
+  assert.match(text, /1 file mutated in 1 min 30 s \(budget 35 min, concurrency 100%\)/);
+  assert.match(text, /^\| File \| Score \| Killed \| Timeout \| Survived \| No coverage \| Errors \|$/m);
+  assert.match(text, /^\| `apps\/api\/src\/audit\/a\.ts` \| 75\.0% \| 3 \| 0 \| 1 \| 0 \| 0 \|$/m);
+  assert.match(text, /^\| `apps\/api\/src\/audit\/b\.ts` \| 50\.0% \| 1 \| 1 \| 1 \| 1 \| 2 \|$/m);
+  assert.match(text, /^\| All files \| 62\.5% \| 4 \| 1 \| 2 \| 1 \| 2 \|$/m);
+  assert.match(text, /^- `apps\/api\/src\/audit\/a\.ts:2:4` EqualityOperator, survived$/m);
+  assert.match(text, /^- `apps\/api\/src\/audit\/b\.ts:20:1` StringLiteral, no coverage$/m);
+  // It reports; nothing blocks on the score yet.
+  assert.match(text, /Report only/);
+  assert.match(text, /#6454/);
+  assert.match(text, /knowledge\/testing\/mutation\.md/);
+});
+
+test('summary: the undetected list is bounded, and says how many more there are', () => {
+  const many = {
+    files: {
+      'src/audit/a.ts': {
+        mutants: Array.from({ length: MAX_LISTED_MUTANTS + 7 }, (_, i) =>
+          mutant(String(i), 'Survived', i + 1, 1),
+        ),
+      },
+    },
+  };
+  const text = formatSummary({ result: DONE, report: many, budgetMinutes: 35, concurrency: '100%' });
+  assert.equal(text.match(/^- `apps\/api\/src\/audit\/a\.ts:\d+:1` /gm).length, MAX_LISTED_MUTANTS);
+  assert.match(text, /and 7 more/);
+});
+
+test('summary: every outcome without a score says why, and names what was left out', () => {
+  const planWithGaps = planRun([`${AUDIT}/no-spec-scanner.ts`], fakeListDir(TREE));
+  const cases = [
+    [
+      { code: 0, status: 'nothing-in-scope', plan: planRun(['README.md'], fakeListDir(TREE)) },
+      /Nothing in scope/,
+    ],
+    [
+      { code: 0, status: 'no-specs', plan: planWithGaps },
+      /`apps\/api\/src\/audit\/no-spec-scanner\.ts` has no spec file of its own/,
+    ],
+    [{ ...DONE, code: EXIT_OVER_BUDGET, status: 'over-budget' }, /Stopped at the 35-minute budget: no score/],
+    [{ ...DONE, code: 1, status: 'failed' }, /Stryker failed \(exit 1\): no score/],
+    [
+      { code: 2, status: 'git-error', error: 'git diff origin/main...HEAD failed: no merge base' },
+      /Could not list the changed files: git diff origin\/main\.\.\.HEAD failed: no merge base/,
+    ],
+  ];
+  for (const [result, expected] of cases) {
+    const text = formatSummary({ result, report: null, budgetMinutes: 35, concurrency: '100%' });
+    assert.match(text, /^## Mutation report \(advisory\)$/m, result.status);
+    assert.match(text, expected, result.status);
+    assert.doesNotMatch(text, /^\| File \|/m, `${result.status}: no table without a report`);
+  }
+});
+
+test('summary: a finished run whose report cannot be read says so', () => {
+  const text = formatSummary({
+    result: DONE,
+    report: null,
+    reportError: 'ENOENT: no such file',
+    budgetMinutes: 35,
+    concurrency: '100%',
+  });
+  assert.match(text, /could not be read: ENOENT: no such file/);
+});
+
+test('a finished run reports how long Stryker ran', async () => {
+  const { spawn, clock, options } = baseRun({ changedFiles: [`${AUDIT}/script-inventory.ts`] });
+  const pending = runMutationChanged(options);
+  clock.advance(42_000);
+  spawn.children[0].emit('exit', 0, null);
+  const result = await pending;
+  assert.equal(result.elapsedMs, 42_000);
+});
+
+test('the JSON report the summary reads is the one the config writes', () => {
+  assert.equal(buildStrykerConfig({ specFiles: [] }).jsonReporter.fileName, JSON_REPORT_FILE);
+});
+
+test("the CI path filter for the mutation job is the wrapper's scope", () => {
+  // scripts/ci/areas.json drives the `mutation` filter in ci.yml (byte-equal,
+  // asserted by scripts/ci/touched-areas.test.mjs). A folder added to the scope
+  // without the filter would never start the CI job for it.
+  const areas = JSON.parse(readFileSync(path.join(REPO_ROOT, 'scripts', 'ci', 'areas.json'), 'utf8'));
+  const area = areas.areas.find((entry) => entry.id === 'mutation');
+  assert.ok(area, 'scripts/ci/areas.json must declare the mutation area');
+  assert.deepEqual(
+    area.paths,
+    IN_SCOPE_DIRS.map((dir) => `${dir}**`),
+  );
+});
+
+test('CLI: --summary appends the report to the given file', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'mutation-summary-'));
+  try {
+    const file = path.join(dir, 'summary.md');
+    const run = spawnSync(process.execPath, [SCRIPT, '--files', 'README.md', '--summary', file], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const text = readFileSync(file, 'utf8');
+    assert.match(text, /^## Mutation report \(advisory\)$/m);
+    assert.match(text, /Nothing in scope/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

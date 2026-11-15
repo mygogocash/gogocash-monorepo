@@ -164,6 +164,19 @@
       "notes": "CI-only targeted suites; local pre-push covers the same files via api/app/mcp path gates."
     },
     {
+      "id": "mutation",
+      "ci": true,
+      "paths": [
+        "apps/api/src/audit/**",
+        "apps/api/src/withdraw/**",
+        "apps/api/src/point/**"
+      ],
+      "localCommands": [],
+      "ciJobs": ["mutation"],
+      "shellKey": null,
+      "notes": "CI-only advisory mutation report (#6454): the scope of scripts/mutation-changed.mjs (IN_SCOPE_DIRS, asserted by its tests). Not a need of CI gate. Locally: npm run mutation:changed."
+    },
+    {
       "id": "knowledge",
       "ci": true,
       "paths": [

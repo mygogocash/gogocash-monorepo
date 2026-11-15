@@ -56,6 +56,7 @@ jobs:
       packages: ${{ steps.filter.outputs.packages }}
       mcp: ${{ steps.filter.outputs.mcp }}
       gototrack: ${{ steps.filter.outputs.gototrack }}
+      mutation: ${{ steps.filter.outputs.mutation }}
       knowledge: ${{ steps.filter.outputs.knowledge }}
       delivery: ${{ steps.filter.outputs.delivery }}
       workflows: ${{ steps.filter.outputs.workflows }}
@@ -125,6 +126,12 @@ jobs:
               - 'apps/app/modules/gototrack-detector/**'
               - 'apps/app/plugins/withGototrackUsageAccess.js'
               - 'packages/gototrack-mcp/**'
+            # The scope of scripts/mutation-changed.mjs (#6454); its tests pin
+            # this list to the script's IN_SCOPE_DIRS.
+            mutation:
+              - 'apps/api/src/audit/**'
+              - 'apps/api/src/withdraw/**'
+              - 'apps/api/src/point/**'
             knowledge:
               - 'knowledge/**'
               - 'scripts/knowledge/**'
@@ -521,6 +528,47 @@ jobs:
             node scripts/risk-tier.mjs --base "${BASE}" --head "${HEAD}" --warn
             echo '```'
           } | tee -a "${GITHUB_STEP_SUMMARY}"
+
+  # Advisory only (#6454 Part 2): StrykerJS on the money-path and scanner files
+  # (audit, withdraw, point) a pull request changed. It writes the score table
+  # to the job summary and the HTML and JSON reports to an artifact. NOT listed
+  # under ci-gate needs, and the run step is continue-on-error: a low score, a
+  # Stryker failure or a run over budget is reported, never a red gate. Fronk
+  # sets a blocking threshold after two weeks of reports, in a later change.
+  # How to read it: knowledge/testing/mutation.md.
+  mutation:
+    name: mutation · advisory report
+    needs: changes
+    # A push to main diffs origin/main against itself: nothing to mutate.
+    if: github.event_name == 'pull_request' && needs.changes.outputs.mutation == 'true'
+    # CPU-bound like api-test: every core runs a Stryker test runner.
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The wrapper diffs origin/main...HEAD, which needs the merge base; a
+          # shallow clone makes it exit 2 with no report.
+          fetch-depth: 0
+      - uses: ./.depot/actions/setup-node-monorepo
+      - name: Mutation run on the changed files (advisory)
+        id: mutation
+        continue-on-error: true
+        run: npm run mutation:changed -- --concurrency 100% --budget-minutes 35 --summary "$GITHUB_STEP_SUMMARY"
+      - name: Flag a run that did not finish
+        if: ${{ always() && steps.mutation.outcome == 'failure' }}
+        run: echo "::warning::The mutation run did not finish (advisory, not part of CI gate). The job summary says why."
+      - name: Upload the mutation report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-report-${{ github.sha }}
+          path: |
+            .stryker-reports/mutation.html
+            .stryker-reports/mutation.json
+          # Nothing in scope, or a stopped run, writes no report.
+          if-no-files-found: ignore
+          retention-days: 14
 
   ci-gate:
     name: CI gate

@@ -1,7 +1,7 @@
 ---
 type: Runbook
 title: Mutation testing
-description: npm run mutation:changed runs StrykerJS on the API files a branch changed in audit, withdraw and point, before review. How to read a surviving mutant.
+description: npm run mutation:changed runs StrykerJS on the API files a branch changed in audit, withdraw and point, before review, and an advisory CI job reports the score on pull requests. How to read a surviving mutant.
 tags: [audience:internal, testing]
 timestamp: 2026-11-15T00:00:00Z
 ---
@@ -25,6 +25,7 @@ npm run mutation:changed
 npm run mutation:changed -- --budget-minutes 10
 npm run mutation:changed -- --concurrency 4
 npm run mutation:changed -- --files apps/api/src/audit/script-inventory.ts
+npm run mutation:changed -- --summary mutation-summary.md
 ```
 
 - It takes the names from `git diff --name-only origin/main...HEAD` (or
@@ -74,11 +75,13 @@ npm run mutation:changed -- --files apps/api/src/audit/script-inventory.ts
 - `--concurrency N` (or `N%`) is passed to Stryker as its worker count. The
   default is `50%` of the cores, so the machine stays usable; Stryker's own
   default is all cores but one.
+- `--summary FILE` appends the outcome and the score table to `FILE`, in
+  Markdown (the CI job passes its job summary; see below).
 - Exit codes: 0 when the run finished, whatever the score (it reports, it does
   not block), or when nothing was in scope; Stryker's own code when it failed;
-  2 for a usage or git error; 124 when the run went over the time budget
-  (default 40 minutes) and was stopped. Stryker saves a partial incremental
-  file when it is stopped.
+  2 for a usage or git error, or a summary it could not write; 124 when the run
+  went over the time budget (default 40 minutes) and was stopped. Stryker saves
+  a partial incremental file when it is stopped.
 
 ## Run times
 
@@ -163,13 +166,37 @@ Each one needs a fresh module load and every test, so they take most of the
 time. They are kept on purpose: the scanners keep their patterns in
 module-level constants, which is where a weak test matters most.
 
-## In CI (Part 2)
+## In CI: the advisory report
 
-The names come from `git diff origin/main...HEAD`, which needs the merge base.
-A CI job must fetch `origin/main` deep enough to reach it (a full fetch, or
-`git fetch --deepen` until `git merge-base origin/main HEAD` succeeds); a
-shallow clone makes the diff fail, and the wrapper exits 2. The job reports and
-does not block, and it is a `.depot/` change for Fronk's merge.
+The `mutation · advisory report` job in `.depot/workflows/ci.yml` (#6454 Part
+2) runs the same command on every pull request that changes a file under
+`apps/api/src/audit/`, `apps/api/src/withdraw/` or `apps/api/src/point/`:
+
+- The `mutation` area in `scripts/ci/areas.json` is its path filter. Its paths
+  are the wrapper's `IN_SCOPE_DIRS`; `scripts/mutation-changed.test.mjs` fails
+  when the two differ. A push to `main` does not run it: `origin/main...HEAD`
+  is empty there.
+- The checkout fetches full history (`fetch-depth: 0`): the names come from
+  `git diff origin/main...HEAD`, which needs the merge base, and a shallow clone
+  makes the wrapper exit 2.
+- It runs on `depot-ubuntu-24.04-8` with `--concurrency 100%` (the runner does
+  nothing else) and `--budget-minutes 35`, inside a 45-minute job timeout.
+- `--summary "$GITHUB_STEP_SUMMARY"` writes the outcome to the job summary: the
+  score table (one row per file and a total, with the same score as Stryker's
+  own table), up to 30 undetected mutants (`file:line:column`, mutator, survived
+  or no coverage), and what was left out and why. A run with no score says why:
+  nothing in scope, no spec, over the budget, Stryker failed, or the changed
+  files could not be listed. The full clear-text report, with the code of each
+  mutant, is in the job log.
+- The HTML and JSON reports are uploaded as the `mutation-report-<sha>`
+  artifact, kept 14 days.
+- **Advisory.** The job is not a need of `CI / CI gate`, and the run step is
+  `continue-on-error`: a low score, a Stryker failure or a run over budget shows
+  as a warning, never a red gate. `scripts/ci-workflows.test.mjs` fails if the
+  gate comes to depend on it. Fronk sets a blocking threshold after two weeks of
+  reports, in a later `.depot/` change.
+- It needs no secret. Each run starts from an empty incremental file, so its
+  score does not depend on an earlier run.
 
 ## Known limits
 
@@ -202,6 +229,9 @@ does not block, and it is a `.depot/` change for Fronk's merge.
   processes, the sandbox and report folders.
 - `@stryker-mutator/core` and `@stryker-mutator/jest-runner`, both exactly
   10.1.1, root devDependencies.
+- The CI job: `mutation` in `.depot/workflows/ci.yml`, its path filter in
+  `scripts/ci/areas.json`, its contract in `scripts/ci-workflows.test.mjs`. A
+  change to either is a `.depot/` change, which is Fronk's merge.
 - `apps/api/Dockerfile` deletes every folder only Stryker needs in its build
   stage, so the API image does not carry them (the image installs dev
   dependencies and copies `node_modules` into the runtime, which Trivy scans

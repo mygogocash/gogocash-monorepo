@@ -12,6 +12,9 @@ export const SPEC_FILES_ENV = 'MUTATION_SPEC_FILES';
 // root as `<api root>/../..` and read real repo files from there.
 export const TEMP_DIR_NAME = '../../.stryker-tmp';
 
+/** Stryker's JSON report; `--summary` reads its score table from here. */
+export const JSON_REPORT_FILE = '../../.stryker-reports/mutation.json';
+
 /** A spec path relative to apps/api, such as `src/audit/x.spec.ts`. */
 const SPEC_PATH = /^src\/[\w./-]+\.spec\.ts$/;
 
@@ -65,7 +68,7 @@ export function buildStrykerConfig({ specFiles }) {
     reporters: ['clear-text', 'progress', 'html', 'json'],
     clearTextReporter: { reportTests: false, logTests: true, maxTestsToLog: 3 },
     htmlReporter: { fileName: '../../.stryker-reports/mutation.html' },
-    jsonReporter: { fileName: '../../.stryker-reports/mutation.json' },
+    jsonReporter: { fileName: JSON_REPORT_FILE },
     // Report only: a blocking threshold is a later decision (#6454).
     thresholds: { high: 80, low: 60, break: null },
   };

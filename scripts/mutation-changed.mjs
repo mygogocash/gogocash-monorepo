@@ -4,6 +4,7 @@
 //   npm run mutation:changed
 //   npm run mutation:changed -- --budget-minutes 10 --concurrency 4
 //   npm run mutation:changed -- --files apps/api/src/audit/script-inventory.ts
+//   npm run mutation:changed -- --summary "$GITHUB_STEP_SUMMARY"
 //
 // Takes the names from `git diff --name-only origin/main...HEAD` (or --files),
 // keeps the API source files in scope (audit, withdraw, point), pairs each with
@@ -11,20 +12,23 @@
 // it), and runs StrykerJS (Jest runner, incremental) on those files only, from
 // apps/api, on half the cores unless --concurrency says otherwise. With nothing
 // in scope it exits 0 at once; anything in scope it leaves out is named.
+// --summary appends the outcome and the score table, in Markdown, to a file
+// (the CI job summary, #6454 Part 2).
 //
 // Exit codes: 0 the run finished (whatever the score: it reports, it does not
 // block) or nothing was in scope; Stryker's own code when it failed; 2 a usage
-// or git error; 124 the run went over the time budget and was stopped.
+// or git error, or a summary it could not write; 124 the run went over the time
+// budget and was stopped.
 //
 // How to read a surviving mutant: knowledge/testing/mutation.md.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { SPEC_FILES_ENV, TEMP_DIR_NAME } from './mutation/stryker.config.mjs';
+import { JSON_REPORT_FILE, SPEC_FILES_ENV, TEMP_DIR_NAME } from './mutation/stryker.config.mjs';
 
 export const API_DIR = 'apps/api';
 /** Folders whose changed files are mutated. packages/contracts is out: its tests are not Jest. */
@@ -51,6 +55,8 @@ export const DEFAULT_CONCURRENCY = '50%';
 export const EXIT_OVER_BUDGET = 124;
 /** withdraw/ and point/: at most this many extra specs that import a changed file. */
 export const MAX_IMPORTING_SPECS = 8;
+/** --summary lists at most this many undetected mutants; the log and the HTML report have all. */
+export const MAX_LISTED_MUTANTS = 30;
 const GRACE_MS = 30_000;
 const POLL_MS = 1_000;
 
@@ -209,15 +215,40 @@ export function planRun(changedFiles, { listDir, readFile = () => '' }) {
   };
 }
 
+/**
+ * What the run left out, one sentence each; `name` formats a path (plain in the
+ * log, a code span in the summary).
+ */
+function leftOutMessages(plan, name = (file) => file) {
+  return [
+    ...plan.unsafe.map(
+      (file) => `${name(file)} skipped: only letters, digits and _ . / - can be passed to Stryker`,
+    ),
+    ...plan.orphanSpecs.map(
+      (file) => `${name(file)} is a spec with no source file of its own next to it; nothing to mutate for it`,
+    ),
+    ...plan.noSpec.map((file) => `${name(file)} has no spec file of its own next to it; not mutated`),
+    ...plan.unpairedImporters.map(
+      ({ file, count }) =>
+        `${name(file)}: ${count} more spec(s) import it; only the first ${MAX_IMPORTING_SPECS} run`,
+    ),
+  ];
+}
+
 function usage(message) {
   return new Error(
     `mutation-changed: ${message}\n` +
-      'usage: node scripts/mutation-changed.mjs [--budget-minutes N] [--concurrency N|N%] [--files a.ts,b.ts]',
+      'usage: node scripts/mutation-changed.mjs [--budget-minutes N] [--concurrency N|N%] [--files a.ts,b.ts] [--summary FILE]',
   );
 }
 
 export function parseArgs(argv) {
-  const options = { budgetMinutes: DEFAULT_BUDGET_MINUTES, files: null, concurrency: DEFAULT_CONCURRENCY };
+  const options = {
+    budgetMinutes: DEFAULT_BUDGET_MINUTES,
+    files: null,
+    concurrency: DEFAULT_CONCURRENCY,
+    summary: null,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     const value = argv[i + 1];
@@ -239,6 +270,10 @@ export function parseArgs(argv) {
         .split(',')
         .map((file) => file.trim())
         .filter(Boolean);
+      i += 1;
+    } else if (flag === '--summary') {
+      if (!value) throw usage('--summary needs a file to append the report to');
+      options.summary = value;
       i += 1;
     } else {
       throw usage(`unknown argument ${flag}`);
@@ -270,18 +305,7 @@ export async function runMutationChanged({
     rmSync(path.resolve(repoRoot, API_DIR, TEMP_DIR_NAME), { recursive: true, force: true }),
 }) {
   const plan = planRun(changedFiles, { listDir, readFile });
-  for (const file of plan.unsafe) {
-    log(`mutation: ${file} skipped: only letters, digits and _ . / - can be passed to Stryker`);
-  }
-  for (const file of plan.orphanSpecs) {
-    log(`mutation: ${file} is a spec with no source file of its own next to it; nothing to mutate for it`);
-  }
-  for (const file of plan.noSpec) {
-    log(`mutation: ${file} has no spec file of its own next to it; not mutated`);
-  }
-  for (const { file, count } of plan.unpairedImporters) {
-    log(`mutation: ${file}: ${count} more spec(s) import it; only the first ${MAX_IMPORTING_SPECS} run`);
-  }
+  for (const message of leftOutMessages(plan)) log(`mutation: ${message}`);
   if (plan.mutate.length === 0) {
     let status = 'nothing-in-scope';
     if (plan.noSpec.length > 0) status = 'no-specs';
@@ -336,7 +360,7 @@ export async function runMutationChanged({
       if (settled) return;
       settled = true;
       clearIntervalFn(timer);
-      resolve({ ...result, plan });
+      resolve({ ...result, plan, elapsedMs: now() - startedAt });
     };
     child.on('error', (error) => {
       log(`mutation: could not start Stryker: ${error.message}`);
@@ -355,6 +379,165 @@ export async function runMutationChanged({
       }
     });
   });
+}
+
+const UNDETECTED = Object.freeze({ Survived: 'survived', NoCoverage: 'no coverage' });
+
+function countRow(file, mutants) {
+  const count = (...statuses) => mutants.filter((mutant) => statuses.includes(mutant.status)).length;
+  const row = {
+    file,
+    killed: count('Killed'),
+    timeout: count('Timeout'),
+    survived: count('Survived'),
+    noCoverage: count('NoCoverage'),
+    errors: count('RuntimeError', 'CompileError'),
+  };
+  // Stryker's mutation score: detected over valid. Errors, ignored and pending
+  // mutants are not valid.
+  const valid = row.killed + row.timeout + row.survived + row.noCoverage;
+  return { ...row, score: valid > 0 ? ((row.killed + row.timeout) / valid) * 100 : null };
+}
+
+/**
+ * The score table of a Stryker JSON report (mutation-testing-report-schema):
+ * one row per file, sorted, a total, and the undetected mutants (survived or no
+ * coverage) by file, line and column. Paths stay as the report has them,
+ * relative to apps/api.
+ */
+export function summarizeReport(report) {
+  const entries = Object.entries(report?.files ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const files = entries.map(([file, result]) => countRow(file, result.mutants ?? []));
+  const total = countRow(
+    'All files',
+    entries.flatMap(([, result]) => result.mutants ?? []),
+  );
+  const undetected = entries
+    .flatMap(([file, result]) =>
+      (result.mutants ?? [])
+        .filter((mutant) => Object.hasOwn(UNDETECTED, mutant.status))
+        .map((mutant) => ({
+          file,
+          line: mutant.location?.start?.line ?? 0,
+          column: mutant.location?.start?.column ?? 0,
+          mutatorName: mutant.mutatorName,
+          status: mutant.status,
+        })),
+    )
+    .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.column - b.column));
+  return { files, total, undetected };
+}
+
+/** A code span; a backtick in the text would end it early. */
+function code(text) {
+  return `\`${String(text).replaceAll('`', "'")}\``;
+}
+
+function percent(score) {
+  return score === null ? 'n/a' : `${score.toFixed(1)}%`;
+}
+
+function duration(ms) {
+  const seconds = Math.round(ms / 1000);
+  return seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
+}
+
+function scoreTable(summary) {
+  const row = (name, r) =>
+    `| ${name} | ${percent(r.score)} | ${r.killed} | ${r.timeout} | ${r.survived} | ${r.noCoverage} | ${r.errors} |`;
+  return [
+    '| File | Score | Killed | Timeout | Survived | No coverage | Errors |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ...summary.files.map((r) => row(code(path.posix.join(API_DIR, r.file)), r)),
+    row('All files', summary.total),
+  ];
+}
+
+function undetectedList(summary) {
+  if (summary.undetected.length === 0) return ['No mutant survived.'];
+  const listed = summary.undetected.slice(0, MAX_LISTED_MUTANTS);
+  const more = summary.undetected.length - listed.length;
+  return [
+    'Undetected mutants (survived, or no test runs the line), by file and line:',
+    '',
+    ...listed.map(
+      (m) =>
+        `- ${code(`${path.posix.join(API_DIR, m.file)}:${m.line}:${m.column}`)} ${m.mutatorName}, ${UNDETECTED[m.status]}`,
+    ),
+    ...(more > 0 ? [`- and ${more} more: see the log or the HTML report`] : []),
+  ];
+}
+
+/**
+ * The run's outcome in Markdown, for --summary (the CI job summary). Every
+ * outcome says what happened; a finished run adds the score table and the
+ * undetected mutants, and what was left out is always named.
+ */
+export function formatSummary({ result, report = null, reportError, budgetMinutes, concurrency }) {
+  const minutes = budgetMinutes === undefined ? undefined : Number(budgetMinutes.toFixed(2));
+  const settings = [
+    minutes === undefined ? null : `budget ${minutes} min`,
+    concurrency ? `concurrency ${concurrency}` : null,
+  ].filter(Boolean);
+  const lines = ['## Mutation report (advisory)', ''];
+  const mutated = result.plan?.mutate.length ?? 0;
+  let table = null;
+  switch (result.status) {
+    case 'done': {
+      lines.push(
+        `${mutated} file${mutated === 1 ? '' : 's'} mutated in ${duration(result.elapsedMs ?? 0)}` +
+          `${settings.length > 0 ? ` (${settings.join(', ')})` : ''}.`,
+      );
+      if (report) {
+        table = summarizeReport(report);
+      } else {
+        lines.push(
+          '',
+          `Stryker finished, but its JSON report (${code('.stryker-reports/mutation.json')}) could not be read: ${reportError ?? 'no report'}`,
+        );
+      }
+      break;
+    }
+    case 'nothing-in-scope':
+      lines.push(`Nothing in scope (${IN_SCOPE_DIRS.map(code).join(', ')}): nothing ran.`);
+      break;
+    case 'no-specs':
+    case 'no-source':
+    case 'unsafe-names':
+      lines.push('Nothing was mutated: see what was left out below.');
+      break;
+    case 'over-budget':
+      lines.push(
+        `Stopped at the ${minutes}-minute budget: no score. Run ${code('npm run mutation:changed')} locally ` +
+          `with a larger ${code('--budget-minutes')}, or fewer ${code('--files')}.`,
+      );
+      break;
+    case 'failed':
+      lines.push(`Stryker failed (exit ${result.code}): no score. See the log.`);
+      break;
+    case 'git-error':
+      lines.push(`Could not list the changed files: ${result.error}`);
+      break;
+    default:
+      lines.push(`The run stopped (${result.status}, exit ${result.code}): ${result.error ?? 'see the log'}`);
+  }
+  if (table) lines.push('', ...scoreTable(table), '', ...undetectedList(table));
+  const leftOut = result.plan ? leftOutMessages(result.plan, code) : [];
+  if (leftOut.length > 0) lines.push('', 'Left out:', '', ...leftOut.map((message) => `- ${message}`));
+  lines.push(
+    '',
+    `Report only: no score blocks a merge until Fronk sets a threshold (#6454). ` +
+      `How to read a surviving mutant: ${code('knowledge/testing/mutation.md')}.`,
+  );
+  return `${lines.join('\n')}\n`;
+}
+
+function readJsonReport(repoRoot) {
+  try {
+    return { report: JSON.parse(readFileSync(path.resolve(repoRoot, API_DIR, JSON_REPORT_FILE), 'utf8')) };
+  } catch (error) {
+    return { report: null, reportError: error.message };
+  }
 }
 
 function changedFilesFromGit(repoRoot) {
@@ -402,17 +585,44 @@ function strykerBin() {
 
 async function main(argv) {
   let options;
-  let changedFiles;
   try {
     options = parseArgs(argv);
-    changedFiles = options.files ?? changedFilesFromGit(REPO_ROOT);
   } catch (error) {
     console.error(error.message);
     return 2;
   }
-  let result;
+  const result = await runFromCli(options);
+  if (options.summary) {
+    const { report = null, reportError } = result.status === 'done' ? readJsonReport(REPO_ROOT) : {};
+    const text = formatSummary({
+      result,
+      report,
+      reportError,
+      budgetMinutes: options.budgetMinutes,
+      concurrency: options.concurrency,
+    });
+    try {
+      appendFileSync(options.summary, text);
+    } catch (error) {
+      // The summary is where the CI job's reader finds the score; losing it is
+      // a failed run, not a quiet one.
+      console.error(`mutation-changed: could not write the summary to ${options.summary}: ${error.message}`);
+      return 2;
+    }
+  }
+  return result.code;
+}
+
+async function runFromCli(options) {
+  let changedFiles;
   try {
-    result = await runMutationChanged({
+    changedFiles = options.files ?? changedFilesFromGit(REPO_ROOT);
+  } catch (error) {
+    console.error(error.message);
+    return { code: 2, status: 'git-error', error: error.message.replace(/^mutation-changed: /, '') };
+  }
+  try {
+    return await runMutationChanged({
       changedFiles,
       listDir: (dir) => {
         try {
@@ -441,9 +651,8 @@ async function main(argv) {
     });
   } catch (error) {
     console.error(`mutation-changed: ${error.message}`);
-    return 2;
+    return { code: 2, status: 'error', error: error.message };
   }
-  return result.code;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
