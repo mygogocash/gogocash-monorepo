@@ -1,4 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
+import { MAINTENANCE_WRITES_FROZEN_ENV } from 'src/common/maintenance-gate';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { AdminActivityService } from './admin-activity.service';
@@ -446,6 +447,120 @@ describe('AdminActivityService', () => {
       metadata: Record<string, unknown>;
     };
     expect(JSON.stringify(written.metadata)).not.toContain('alice@example.com');
+  });
+
+  describe('appendRead and the write freeze (#6406 decision 3A)', () => {
+    const saved = process.env[MAINTENANCE_WRITES_FROZEN_ENV];
+    const input = {
+      actor_id: 'admin-1',
+      actor_label: 'ops@gogocash.com',
+      action: 'user.list_viewed' as const,
+      entity_type: 'user',
+      entity_id: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+      summary: 'Viewed customer list',
+      metadata: {
+        result_count: 2,
+        query_kind: 'email',
+        query_len: 17,
+        subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa'],
+        email: 'alice@example.com',
+      },
+      via: 'webmcp' as const,
+    };
+    let log: jest.SpyInstance;
+
+    beforeEach(() => {
+      log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      log.mockRestore();
+      if (saved === undefined)
+        delete process.env[MAINTENANCE_WRITES_FROZEN_ENV];
+      else process.env[MAINTENANCE_WRITES_FROZEN_ENV] = saved;
+    });
+
+    it('switch on > logs one structured line and does not touch the database', async () => {
+      process.env[MAINTENANCE_WRITES_FROZEN_ENV] = '1';
+      await service.appendRead(input);
+
+      expect(activityModel.create).not.toHaveBeenCalled();
+      const lines = log.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.startsWith('admin_read_audit_diverted '));
+      expect(lines).toHaveLength(1);
+      const logged = JSON.parse(
+        lines[0].slice('admin_read_audit_diverted '.length),
+      );
+      expect(logged).toEqual({
+        occurred_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+        actor_type: 'admin',
+        actor_id: 'admin-1',
+        action: 'user.list_viewed',
+        entity_type: 'user',
+        entity_id: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+        summary: 'Viewed customer list',
+        metadata: {
+          result_count: 2,
+          query_kind: 'email',
+          query_len: 17,
+          subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa'],
+        },
+        access_kind: 'read',
+        expire_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+        via: 'webmcp',
+      });
+    });
+
+    it('switch on > the line holds no email, no label and no unlisted metadata', async () => {
+      process.env[MAINTENANCE_WRITES_FROZEN_ENV] = '1';
+      await service.appendRead(input);
+      const text = log.mock.calls.map((call) => String(call[0])).join('\n');
+      expect(text).not.toContain('alice@example.com');
+      expect(text).not.toContain('ops@gogocash.com');
+      expect(text).not.toContain('actor_label');
+    });
+
+    it('switch on > an unregistered action is still refused, and nothing is logged', async () => {
+      process.env[MAINTENANCE_WRITES_FROZEN_ENV] = '1';
+      await expect(
+        service.appendRead({ ...input, action: 'nope.nope' as never }),
+      ).rejects.toThrow(BadRequestException);
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, '', '0', 'true', ' 1'])(
+      'switch %p (off) > writes the row as today and logs nothing',
+      async (value) => {
+        if (value === undefined)
+          delete process.env[MAINTENANCE_WRITES_FROZEN_ENV];
+        else process.env[MAINTENANCE_WRITES_FROZEN_ENV] = value;
+        await service.appendRead(input);
+
+        expect(log).not.toHaveBeenCalled();
+        expect(activityModel.create).toHaveBeenCalledTimes(1);
+        expect(activityModel.create).toHaveBeenCalledWith({
+          occurred_at: expect.any(Date),
+          actor_type: 'admin',
+          actor_id: 'admin-1',
+          actor_label: 'ops@gogocash.com',
+          action: 'user.list_viewed',
+          entity_type: 'user',
+          entity_id: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+          summary: 'Viewed customer list',
+          metadata: {
+            result_count: 2,
+            query_kind: 'email',
+            query_len: 17,
+            subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa'],
+          },
+          access_kind: 'read',
+          expire_at: expect.any(Date),
+          via: 'webmcp',
+        });
+      },
+    );
   });
 
   it('appendRead > given a WebMCP read > then stores via webmcp on the row, outside metadata (#5706 S17)', async () => {

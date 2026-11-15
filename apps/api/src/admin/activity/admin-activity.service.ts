@@ -7,6 +7,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model } from 'mongoose';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { isMaintenanceWritesFrozen } from 'src/common/maintenance-gate';
 import {
   AdminActivityActorType,
   AdminActivityEvent,
@@ -152,9 +153,9 @@ export class AdminActivityService {
     if (!isAdminReadAction(input.action)) {
       throw new BadRequestException('action is not a registered read event');
     }
-    await this.activityModel.create({
+    const row = {
       occurred_at: new Date(),
-      actor_type: 'admin',
+      actor_type: 'admin' as const,
       actor_id: input.actor_id,
       actor_label: input.actor_label,
       action: input.action,
@@ -162,11 +163,28 @@ export class AdminActivityService {
       entity_id: input.entity_id,
       summary: input.summary,
       metadata: sanitizeReadMetadata(input.metadata),
-      access_kind: 'read',
+      access_kind: 'read' as const,
       expire_at: readExpireAt(),
       // #5706 S17: who made the read, the browser agent or the page.
       ...(isAdminReadVia(input.via) ? { via: input.via } : {}),
-    });
+    };
+    // #6406 decision 3A: while the write freeze is on, the row goes to the
+    // structured log and the database is not touched. The freeze refuses every
+    // write method before a handler runs, so only a read reaches this line.
+    // The log line holds what the row holds, except `actor_label` (a username
+    // or an email): `actor_id` names the admin.
+    if (isMaintenanceWritesFrozen()) {
+      const { actor_label: _label, ...logged } = row;
+      this.logger.log(
+        `admin_read_audit_diverted ${JSON.stringify({
+          ...logged,
+          occurred_at: row.occurred_at.toISOString(),
+          expire_at: row.expire_at.toISOString(),
+        })}`,
+      );
+      return;
+    }
+    await this.activityModel.create(row);
   }
 
   /**
