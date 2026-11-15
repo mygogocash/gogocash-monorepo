@@ -516,6 +516,71 @@ describe('mongo feature inventory (#6362)', () => {
       });
     });
 
+    // Fresh review, round 7: instead of a list of ways to change a
+    // pipeline, a list of the uses the scan understands. Anything else is
+    // not followed.
+    it('says not followed for any use of the pipeline variable it does not understand', () => {
+      const body: Record<string, string> = {
+        alias: `const q = p; q.push({ $lookup: { from: 'x' } });`,
+        loopAssign: `for (const s of p) s.$lookup = { from: 'x' };`,
+        atPush: `p.at(-1).$lookup.pipeline.push({ $group: { _id: 1 } });`,
+        bracketPush: `p['push']({ $lookup: { from: 'x' } });`,
+        prototypePush: `Array.prototype.push.call(p, { $lookup: { from: 'x' } });`,
+        helper: `addJoin(p);`,
+        define: `Object.defineProperty(p, 1, { value: { $lookup: { from: 'x' } } });`,
+        apply: `p.push.apply(p, [{ $lookup: { from: 'x' } }]);`,
+      };
+      for (const [name, statement] of Object.entries(body)) {
+        const [site] = scanText(`
+          async function f(model) {
+            const p = [{ $match: {} }, { $lookup: { from: 'y', pipeline: [] } }];
+            ${statement}
+            return model.aggregate(p);
+          }`).aggregations;
+        expect({ name, pipeline: site.pipeline }).toEqual({
+          name,
+          pipeline: 'not followed',
+        });
+      }
+    });
+
+    it('follows the uses it understands', () => {
+      const body: Record<string, string> = {
+        push: `p.push({ $limit: 1 });`,
+        lengthRead: `if (p.length > 9) throw new Error('too long');`,
+        elementRead: `const first = p[0]; void first;`,
+        spreadCopy: `const copy = [...p, { $count: 'n' }]; void copy;`,
+        asOption: `log({ pipeline: p });`,
+        guardedPush: `if (model) p.push({ $limit: 1 });`,
+      };
+      for (const [name, statement] of Object.entries(body)) {
+        const [site] = scanText(`
+          async function f(model) {
+            const p = [{ $match: {} }];
+            ${statement}
+            return model.aggregate(p);
+          }`).aggregations;
+        expect({ name, pipeline: site.pipeline }).toEqual({
+          name,
+          pipeline: 'followed',
+        });
+      }
+    });
+
+    it('reads a deep nest in time that does not double with each level', () => {
+      const nest = (levels: number): string =>
+        levels === 0
+          ? `[{ $group: { _id: 1 } }]`
+          : `[{ $lookup: { from: 'x', pipeline: ${nest(levels - 1)} } }]`;
+      const started = Date.now();
+      const { aggregations } = scanText(
+        `export const run = (model) => model.aggregate(${nest(24)});`,
+      );
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(aggregations[0].stages).toEqual(['$lookup']);
+      expect(aggregations[0].nestedStages).toContain('$group');
+    });
+
     it('says not followed, and keeps what it read, when part of a pipeline is out of reach', () => {
       const { aggregations, counts } = scanText(`
         async function run(model, input) {
