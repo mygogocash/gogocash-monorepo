@@ -248,12 +248,14 @@ class FakeQuery<T> implements PromiseLike<T> {
     return this;
   }
 
-  select(): this {
-    return this;
+  /** Not modelled: a projection changes what MongoDB answers. */
+  select(): never {
+    throw new Error('fake-ads-store: select() is not modelled');
   }
 
-  session(): this {
-    return this;
+  /** Not modelled: the fake has no transactions. */
+  session(): never {
+    throw new Error('fake-ads-store: session() is not modelled');
   }
 
   async exec(): Promise<T> {
@@ -267,6 +269,13 @@ class FakeQuery<T> implements PromiseLike<T> {
   ): PromiseLike<R1 | R2> {
     return this.exec().then(onFulfilled, onRejected);
   }
+}
+
+/** What Mongoose sends for a create or a `$set`: undefined values dropped. */
+function withoutUndefined(doc: Doc): Doc {
+  return Object.fromEntries(
+    Object.entries(doc).filter(([, value]) => value !== undefined),
+  );
 }
 
 export class FakeCollection {
@@ -295,24 +304,35 @@ export class FakeCollection {
 
   /**
    * Stores a row as the driver's `insertOne` does: no timestamps and no other
-   * default, only an `_id` when the row has none. The unique fences apply.
+   * default, only an `_id` when the row has none, and an `undefined` value
+   * stored as null (the driver's `ignoreUndefined` is off). The unique fences
+   * apply.
    */
   insertRaw(input: Doc): Doc {
+    const stored = Object.fromEntries(
+      Object.entries(input).map(([key, value]) => [
+        key,
+        value === undefined ? null : value,
+      ]),
+    );
     const doc: Doc =
-      '_id' in input ? { ...input } : { _id: new Types.ObjectId(), ...input };
+      '_id' in stored ? stored : { _id: new Types.ObjectId(), ...stored };
     this.assertUnique(doc);
     this.docs.push(doc);
     return { ...doc };
   }
 
-  /** Mongoose's `create`: an `_id` and the schema's timestamps. */
+  /**
+   * Mongoose's `create`: an `_id`, the schema's timestamps, and a field whose
+   * value is `undefined` left out.
+   */
   insert(input: Doc): Doc {
     const now = this.clock();
     const doc: Doc = {
       _id: new Types.ObjectId(),
       createdAt: now,
       updatedAt: now,
-      ...input,
+      ...withoutUndefined(input),
     };
     this.assertUnique(doc);
     this.docs.push(doc);
@@ -333,10 +353,7 @@ export class FakeCollection {
     if (!doc) return null;
     const before = { ...doc };
     // Mongoose drops a `$set` value that is undefined: the stored value stays.
-    const defined = Object.fromEntries(
-      Object.entries(set).filter(([, value]) => value !== undefined),
-    );
-    const next = { ...doc, ...defined, updatedAt: this.clock() };
+    const next = { ...doc, ...withoutUndefined(set), updatedAt: this.clock() };
     this.assertUnique(next, doc);
     Object.assign(doc, next);
     return { before, after: { ...doc } };
@@ -406,8 +423,16 @@ function permitModel(collection: FakeCollection) {
           : result.before;
       });
     },
-    async create(docs: Doc[]) {
+    async create(docs: Doc[], options?: Record<string, unknown>) {
+      for (const [option, value] of Object.entries(options ?? {})) {
+        if (option !== 'ordered' || value !== true) {
+          throw new Error(
+            `fake-ads-store: unsupported create option ${option}: ${String(value)}`,
+          );
+        }
+      }
       await yieldTurn();
+      // In order, stopping at the first refusal, as `ordered: true` does.
       return docs.map((doc) => collection.insert(doc));
     },
     countDocuments(filter: Record<string, unknown>) {

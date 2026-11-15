@@ -14,8 +14,9 @@ import { Types } from 'mongoose';
  * query value on a typed path (a String, Number or Date path; the fake stays
  * stricter, which can fail a unit test but never passes a wrong one), schema
  * validation on create, the counts an `updateMany` returns, an array or object
- * as a sort key, and `findOneAndUpdate` options other than `returnDocument`
- * (the fake refuses them).
+ * as a sort key, `findOneAndUpdate` options other than `returnDocument`,
+ * `create` options other than `ordered: true`, and `select()` or `session()`
+ * on a query (the fake refuses the last four).
  */
 
 /** A field that is absent from the stored row. */
@@ -67,7 +68,17 @@ type Step =
   /** How many permit rows are stored. */
   | { readonly kind: 'stored' }
   /** `typeof updatedAt` of each stored permit row. */
-  | { readonly kind: 'timestamps' };
+  | { readonly kind: 'timestamps' }
+  /**
+   * The permit adapter's `issue`: Mongoose `create([...], { ordered: true })`.
+   * Answers the create's outcome, the stored rows' field names and, with
+   * `thenCount`, a count afterwards.
+   */
+  | {
+      readonly kind: 'create';
+      readonly docs: readonly Row[];
+      readonly thenCount?: Filter;
+    };
 
 type FidelityCase = {
   readonly id: string;
@@ -745,9 +756,126 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
     step: { kind: 'timestamps' },
     expected: ['undefined'],
   },
+  // The driver stores an undefined value as null; Mongoose's create drops it.
+  {
+    id: 'A1',
+    what: 'a raw insert stores an undefined value as null, so $exists: true matches it',
+    rows: [row({ grant_key: undefined })],
+    step: count({ grant_key: { $exists: true } }),
+    expected: 1,
+  },
+  {
+    id: 'A1b',
+    what: 'a raw insert of an undefined value matches {grant_key: null}',
+    rows: [row({ grant_key: undefined })],
+    step: count({ grant_key: null }),
+    expected: 1,
+  },
+  {
+    id: 'A5',
+    what: 'issue shape: create leaves out a field whose value is undefined',
+    step: {
+      kind: 'create',
+      docs: [row({ status: 'issued', reward_points: undefined })],
+    },
+    expected: {
+      outcome: 'ok',
+      rows: [
+        [
+          'day_key',
+          'expires_at',
+          'permit_id',
+          'placement_id',
+          'status',
+          'user_id',
+        ],
+      ],
+    },
+  },
+  {
+    id: 'A5b',
+    what: 'issue shape: after create, $exists: false matches the left-out field',
+    step: {
+      kind: 'create',
+      docs: [row({ status: 'issued', reward_points: undefined })],
+      thenCount: { reward_points: { $exists: false } },
+    },
+    expected: {
+      outcome: 'ok',
+      rows: [
+        [
+          'day_key',
+          'expires_at',
+          'permit_id',
+          'placement_id',
+          'status',
+          'user_id',
+        ],
+      ],
+      count: 1,
+    },
+  },
+  {
+    id: 'A6',
+    what: 'issue shape: a second issued permit for the member is refused by its fence',
+    rows: [row({ permit_id: 'first', status: 'issued' })],
+    step: { kind: 'create', docs: [row({ status: 'issued' })] },
+    expected: {
+      outcome: 'E11000:uniq_rewarded_ad_issued_permit_per_user',
+      rows: [
+        [
+          'day_key',
+          'expires_at',
+          'permit_id',
+          'placement_id',
+          'status',
+          'user_id',
+        ],
+      ],
+    },
+  },
+  // Booleans in the sort order, and false before true.
+  {
+    id: 'A8',
+    what: 'updatedAt descending across types: Date, boolean, ObjectId, string, number, null',
+    rows: [
+      row({ permit_id: 'bool', updatedAt: true }),
+      row({ permit_id: 'date', updatedAt: NOW }),
+      row({ permit_id: 'num', updatedAt: 5 }),
+      row({ permit_id: 'str', updatedAt: 'z' }),
+      row({ permit_id: 'nul', updatedAt: null }),
+      row({
+        permit_id: 'oid',
+        updatedAt: new Types.ObjectId('6550ff000000000000000009'),
+      }),
+    ],
+    step: { kind: 'find', filter: {}, sort: { updatedAt: -1 } },
+    expected: ['date', 'bool', 'oid', 'str', 'num', 'nul'],
+  },
+  {
+    id: 'A8b',
+    what: 'updatedAt ascending puts false before true',
+    rows: [
+      row({ permit_id: 't', updatedAt: true }),
+      row({ permit_id: 'f', updatedAt: false }),
+    ],
+    step: { kind: 'find', filter: {}, sort: { updatedAt: 1 } },
+    expected: ['f', 't'],
+  },
 ];
 
 const RETURNED_FIELDS = ['permit_id', 'status', 'ssv_transaction_id'];
+const STORE_ONLY = new Set(['_id', '__v', 'createdAt', 'updatedAt']);
+
+/**
+ * A stored row's field names, without the store's own. A key that holds
+ * `undefined` counts: MongoDB never stores one, so neither may the fake.
+ */
+function fieldNames(doc: Row): string[] {
+  return Object.keys(doc)
+    .filter((key) => !STORE_ONLY.has(key))
+    .sort();
+}
 
 /** A stored row as the table compares it: [permit_id, status, ssv?]. */
 function rowSummary(doc: Row): unknown[] {
@@ -860,6 +988,24 @@ async function runStep(store: FidelityStore, step: Step): Promise<unknown> {
     }
     case 'stored':
       return (await store.rows()).length;
+    case 'create': {
+      let outcome = 'ok';
+      try {
+        await model.create(
+          step.docs.map((doc) => ({ ...doc })),
+          { ordered: true },
+        );
+      } catch (error) {
+        outcome = errorCode(error);
+      }
+      const rows = (await store.rows()).map(fieldNames);
+      if (!step.thenCount) return { outcome, rows };
+      return {
+        outcome,
+        rows,
+        count: await model.countDocuments(step.thenCount),
+      };
+    }
     case 'timestamps':
       return (await store.rows()).map((doc) => typeof doc.updatedAt);
   }
