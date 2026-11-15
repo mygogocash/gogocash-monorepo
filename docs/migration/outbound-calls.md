@@ -10,12 +10,16 @@ database move (plan on #2137) each one needs an answer to: what happens if
 it is sent twice?
 
 How members are paid: on the bank and manual lanes an admin sends the money
-and the code records it. On the stablecoin lane the code signs an
-authorization that the member redeems on chain (`getSign` in
-`withdraw/withdraw.service.ts`), valid for at most 10 minutes. That is a
-payment the code authorises. It makes no network call, so it is not a row
-below. The one on-chain write the code sends is the record of a
-withdrawal, and it moves no money.
+and the code records it. The code also opens such a withdrawal itself when
+an account is closed; an admin still pays it. On the stablecoin lane the
+code signs an authorization that the member redeems on chain (`getSign` in
+`withdraw/withdraw.service.ts`). It is issued with an expiry of at most 10
+minutes; whether the contract refuses it after that is not shown by this
+repo. That is a payment the code authorises. It makes no network call, so
+it is not a row below. The one on-chain write the code sends is the record
+of a withdrawal, and it passes no amount. A customer refund is marked by
+an admin and paid outside this code: nothing here calls a refund or a
+payout API.
 
 ## Calls made inside a database transaction
 
@@ -28,9 +32,8 @@ waited for: it cannot be rolled back with the transaction.
 
 | File | What it calls | How a transaction reaches it |
 | --- | --- | --- |
-| `email/email.service.ts` | Resend: sends an email | When an exchange rate fetch fails or is refused inside a withdrawal or wallet-debit transaction, three hooks registered at start-up run from inside that transaction and are not waited for. The scan cannot see them. `configureFxRatePersistence`: no recent rates are kept; it emails at the first such failure, once per currency per Bangkok day. `configureBotFxOutcomeSink`: the Bank of Thailand does not answer (only when `BOT_FX_ENABLED` is 1); it emails once an outage is a day old, once per Bangkok day. `configureFallbackFxScreenSink`: a fallback rate is refused; it emails once a refusal has lasted six hours, once per episode. Each alert has an occurrence id that the ops alert ledger claims before the send, so it goes out at most once across every server. This is not a read, and none of it joins the transaction: the hooks also write to the database outside its session (the last good rates, the health rows of the rate sources, the alert ledger row), so those writes and the email stay when the transaction is rolled back. |
-| `fx/bot-fx-rates.ts` | Bank of Thailand: reads exchange rates | Reached through the exchange rate helper (`utils/helper.ts`) from the same withdrawal transactions. A read: a repeat is safe. |
-| `quest-task-engine/quest-fx-rate.provider.ts` | Frankfurter: reads an exchange rate | The quest outbox applies each event inside a transaction, and a conversion in a currency other than THB needs a rate, fetched there with a 5 second limit. A read: a repeat is safe. |
+| `email/email.service.ts` | Resend: sends an email | Three hooks registered at start-up run inside the transaction whenever it reads an exchange rate, on a successful fetch as well as a failed one. The scan cannot see them. `configureFxRatePersistence` reads the last good rates from the database and the transaction waits for that read; it saves the rates after every live fetch; and when a fetch fails with no recent rates kept, it emails the operators, once per currency per Bangkok day. `configureBotFxOutcomeSink` (only when `BOT_FX_ENABLED` is 1) records every answer and failure of the Bank of Thailand, and emails once an outage is a day old, once per Bangkok day. `configureFallbackFxScreenSink` records every screening of the fallback rates, and emails once a refusal has lasted six hours, once per episode. Apart from that one read, none of this is waited for. Each alert has an occurrence id that the ops alert ledger claims before the send, so it goes out at most once across every server. This is not a read only: the hooks read and write the database outside the transaction session (the last good rates, the health rows of the rate sources, the alert ledger row), so those writes and the email stay when the transaction is rolled back. |
+| `fx/bot-fx-rates.ts` | Bank of Thailand: reads exchange rates | Reached through the exchange rate helper (`utils/helper.ts`) from the same transactions: the withdrawal paths and the admin wallet debit. A read: a repeat is safe. |
 | `utils/helper.ts` | Exchange rate sources: reads rates | The withdrawal paths, and an admin wallet debit (`WalletsService.adjust`, through its `beforeWrite` hook), compute the balance inside their per-member transaction, and the balance needs an exchange rate. When the cached rates are past their time, the rate is fetched there. A read: a repeat is safe. |
 | `withdraw/withdraw.service.ts` | Celo: records the conversion ids of a withdrawal on a contract; reads ids and receipts | The signature request reads the recorded conversion ids from the chain inside its per-member transaction (`getSign`), with no timeout of its own. A read: a repeat is safe. The on-chain write is made outside any transaction. The same request signs the withdrawal authorization the member redeems on chain; signing makes no network call, and its reservation row is written in that transaction. |
 
@@ -39,18 +42,31 @@ waited for: it cannot be rolled back with the transaction.
 From `apps/api/src/audit/outbound-call-reach.ts`, which follows calls by
 name from the work of each transaction. It can miss a path (a callback
 kept in a variable or registered as a hook at start-up, a receiver with
-no written type, a bound or destructured method), so this list is a
-floor. A row above with no path below was found by reading the code.
+no written type, a bound or destructured method, a hook nested one
+object deeper than the argument, a namespace import), so this list is a
+floor. A row above with no path below was found by reading the code. It
+can also report a path that does not happen: a function is matched by
+its name, not by the file it was imported from, and a value typed by an
+interface is matched to every class of that interface.
 
 | Transaction in | Function | Reaches | Through |
 | --- | --- | --- | --- |
 | `admin/wallets/wallets.service.ts` | `adjust` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
-| `quest-task-engine/quest-outbox-consumer.service.ts` | `drainOne` | `quest-task-engine/quest-fx-rate.provider.ts` (fetch) | `applyOutboxInSession` > `applyEffect` > `contributionFromConversion` > `quoteToThb` |
 | `withdraw/withdraw.service.ts` | `createBankTransfer` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
 | `withdraw/withdraw.service.ts` | `createManualWithdrawRequest` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
 | `withdraw/withdraw.service.ts` | `create` | `utils/helper.ts` (fetch) | `createGatedMyCashbackCompanion` > `checkWithdrawMyCashback` > `rateCurrencyUSD` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
 | `withdraw/withdraw.service.ts` | `getSign` | `utils/helper.ts` (fetch) | `checkWithdraw` > `convertCurrencyUsd` > `fetchRate` > `fetchExchangeRates` > `refreshExchangeRates` > `loadExchangeRates` > `fetchLiveRates` |
 | `withdraw/withdraw.service.ts` | `getSign` | `withdraw/withdraw.service.ts` (chain) | `getConversionIdsWithdrawedByUserId` |
+
+### Paths the scan reports that do not happen
+
+The scan matches calls by name, so it can report a path the code
+cannot take. Each one is listed here with the reason, and is not
+counted above.
+
+| Transaction in | Function | Reported to reach | Why it does not |
+| --- | --- | --- | --- |
+| `quest-task-engine/quest-outbox-consumer.service.ts` | `drainOne` | `quest-task-engine/quest-fx-rate.provider.ts` | The quote is fetched before the transaction opens (`prefetchOutboxFx`, #6458 Part 2), and the work inside reads a memo of it. The scan matches the memo to the provider because both are typed by the provider interface. |
 
 ## No key (12)
 

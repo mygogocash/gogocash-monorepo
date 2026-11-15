@@ -181,7 +181,7 @@ describe('outbound call inventory', () => {
     expect(renderOutboundCallsMarkdown(reach)).toContain(MONEY_STATEMENT[0]);
   });
 
-  it('finds the withdrawal signature and the quest outbox paths', () => {
+  it('finds the withdrawal signature paths', () => {
     const paths = reach.map(
       (path) =>
         `${path.transactionFile} ${path.enclosing} > ${path.outboundFile}`,
@@ -190,9 +190,23 @@ describe('outbound call inventory', () => {
       expect.arrayContaining([
         'withdraw/withdraw.service.ts getSign > withdraw/withdraw.service.ts',
         'withdraw/withdraw.service.ts getSign > utils/helper.ts',
-        'quest-task-engine/quest-outbox-consumer.service.ts drainOne > quest-task-engine/quest-fx-rate.provider.ts',
       ]),
     );
+  });
+
+  // The quest outbox fetched its rate inside the transaction until #6458
+  // Part 2 moved the fetch in front of it. The scan still reports the path,
+  // because the memo is typed like the provider: it is dismissed, with why.
+  it('does not mark the quest rate provider, whose fetch now runs before the transaction', () => {
+    expect(
+      OUTBOUND_CALL_TABLE['quest-task-engine/quest-fx-rate.provider.ts']
+        .inTransaction,
+    ).toBe(false);
+    expect(
+      REACH_DISMISSED[
+        'quest-task-engine/quest-outbox-consumer.service.ts|drainOne|quest-task-engine/quest-fx-rate.provider.ts'
+      ],
+    ).toMatch(/before the transaction/);
   });
 
   it('no dismissed path is left when the scan no longer reports it', () => {

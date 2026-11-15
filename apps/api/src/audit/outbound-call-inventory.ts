@@ -198,33 +198,37 @@ export type OutboundRow = {
 
 /**
  * Paths the reach scan reports that cannot happen at run time, with the
- * reason, as `transaction file|function|outbound file`. Empty today. The spec
- * fails when the scan reports a path that is neither marked in the table nor
- * dismissed here.
+ * reason, as `transaction file|function|outbound file`. The spec fails when
+ * the scan reports a path that is neither marked in the table nor dismissed
+ * here, and when a dismissed path is no longer reported.
  */
-export const REACH_DISMISSED: Readonly<Record<string, string>> = {};
+export const REACH_DISMISSED: Readonly<Record<string, string>> = {
+  'quest-task-engine/quest-outbox-consumer.service.ts|drainOne|quest-task-engine/quest-fx-rate.provider.ts':
+    'The quote is fetched before the transaction opens (`prefetchOutboxFx`, #6458 Part 2), and the work inside reads a memo of it. The scan matches the memo to the provider because both are typed by the provider interface.',
+};
 
 /**
  * One row per file that makes an outbound call, kept by hand (read on 14 Nov
  * 2026 at main 7655d268a). The spec fails when a file gains or loses a call,
  * so a new call cannot ship without someone writing down what guards a repeat.
  *
- * How members are paid: on the bank and manual lanes an admin sends the money
- * and the code records it. On the stablecoin lane the code signs an
- * authorization that the member redeems on chain (`getSign` in
- * `withdraw/withdraw.service.ts`): that is a payment the code authorises, and
- * it makes no network call, so no scan for outbound calls shows it. The one
- * on-chain write the code sends is the record of a withdrawal, and it moves
- * no money.
+ * How members are paid is stated in `MONEY_STATEMENT` below, which the page
+ * prints. In short: an admin pays the bank and manual lanes; the stablecoin
+ * lane is a signed authorization, which makes no network call, so no scan
+ * for outbound calls shows it.
  */
 export const MONEY_STATEMENT = [
   'How members are paid: on the bank and manual lanes an admin sends the money',
-  'and the code records it. On the stablecoin lane the code signs an',
-  'authorization that the member redeems on chain (`getSign` in',
-  '`withdraw/withdraw.service.ts`), valid for at most 10 minutes. That is a',
-  'payment the code authorises. It makes no network call, so it is not a row',
-  'below. The one on-chain write the code sends is the record of a',
-  'withdrawal, and it moves no money.',
+  'and the code records it. The code also opens such a withdrawal itself when',
+  'an account is closed; an admin still pays it. On the stablecoin lane the',
+  'code signs an authorization that the member redeems on chain (`getSign` in',
+  '`withdraw/withdraw.service.ts`). It is issued with an expiry of at most 10',
+  'minutes; whether the contract refuses it after that is not shown by this',
+  'repo. That is a payment the code authorises. It makes no network call, so',
+  'it is not a row below. The one on-chain write the code sends is the record',
+  'of a withdrawal, and it passes no amount. A customer refund is marked by',
+  'an admin and paid outside this code: nothing here calls a refund or a',
+  'payout API.',
 ];
 export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
   'accesstrade/accesstrade-tracking-hop.ts': {
@@ -371,7 +375,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
       'idempotency key: a key built from the delivery ledger key is sent as Idempotency-Key; a send with no ledger key gets a fresh key and is not guarded',
     inTransaction: true,
     inTransactionNote:
-      'When an exchange rate fetch fails or is refused inside a withdrawal or wallet-debit transaction, three hooks registered at start-up run from inside that transaction and are not waited for. The scan cannot see them. `configureFxRatePersistence`: no recent rates are kept; it emails at the first such failure, once per currency per Bangkok day. `configureBotFxOutcomeSink`: the Bank of Thailand does not answer (only when `BOT_FX_ENABLED` is 1); it emails once an outage is a day old, once per Bangkok day. `configureFallbackFxScreenSink`: a fallback rate is refused; it emails once a refusal has lasted six hours, once per episode. Each alert has an occurrence id that the ops alert ledger claims before the send, so it goes out at most once across every server. This is not a read, and none of it joins the transaction: the hooks also write to the database outside its session (the last good rates, the health rows of the rate sources, the alert ledger row), so those writes and the email stay when the transaction is rolled back.',
+      'Three hooks registered at start-up run inside the transaction whenever it reads an exchange rate, on a successful fetch as well as a failed one. The scan cannot see them. `configureFxRatePersistence` reads the last good rates from the database and the transaction waits for that read; it saves the rates after every live fetch; and when a fetch fails with no recent rates kept, it emails the operators, once per currency per Bangkok day. `configureBotFxOutcomeSink` (only when `BOT_FX_ENABLED` is 1) records every answer and failure of the Bank of Thailand, and emails once an outage is a day old, once per Bangkok day. `configureFallbackFxScreenSink` records every screening of the fallback rates, and emails once a refusal has lasted six hours, once per episode. Apart from that one read, none of this is waited for. Each alert has an occurrence id that the ops alert ledger claims before the send, so it goes out at most once across every server. This is not a read only: the hooks read and write the database outside the transaction session (the last good rates, the health rows of the rate sources, the alert ledger row), so those writes and the email stay when the transaction is rolled back.',
   },
   'email/resend.provider.ts': {
     hits: { sdkImport: 1 },
@@ -387,7 +391,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     repeatGuard: 'read only: a repeat changes nothing',
     inTransaction: true,
     inTransactionNote:
-      'Reached through the exchange rate helper (`utils/helper.ts`) from the same withdrawal transactions. A read: a repeat is safe.',
+      'Reached through the exchange rate helper (`utils/helper.ts`) from the same transactions: the withdrawal paths and the admin wallet debit. A read: a repeat is safe.',
   },
   'golink/golink-preview.service.ts': {
     hits: { sdkImport: 2 },
@@ -513,9 +517,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     kind: 'partner read',
     calls: 'Frankfurter: reads an exchange rate',
     repeatGuard: 'read only: a repeat changes nothing',
-    inTransaction: true,
-    inTransactionNote:
-      'The quest outbox applies each event inside a transaction, and a conversion in a currency other than THB needs a rate, fetched there with a 5 second limit. A read: a repeat is safe.',
+    inTransaction: false,
   },
   'share/share-logo.ts': {
     hits: { fetch: 1 },
@@ -626,6 +628,12 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
   },
 };
 
+const reachKey = (path: {
+  transactionFile: string;
+  enclosing: string;
+  outboundFile: string;
+}) => `${path.transactionFile}|${path.enclosing}|${path.outboundFile}`;
+
 /** The list for readers, built from the table. */
 export function renderOutboundCallsMarkdown(
   reach: readonly OutboundReach[],
@@ -679,16 +687,41 @@ export function renderOutboundCallsMarkdown(
     'From `apps/api/src/audit/outbound-call-reach.ts`, which follows calls by',
     'name from the work of each transaction. It can miss a path (a callback',
     'kept in a variable or registered as a hook at start-up, a receiver with',
-    'no written type, a bound or destructured method), so this list is a',
-    'floor. A row above with no path below was found by reading the code.',
+    'no written type, a bound or destructured method, a hook nested one',
+    'object deeper than the argument, a namespace import), so this list is a',
+    'floor. A row above with no path below was found by reading the code. It',
+    'can also report a path that does not happen: a function is matched by',
+    'its name, not by the file it was imported from, and a value typed by an',
+    'interface is matched to every class of that interface.',
     '',
     '| Transaction in | Function | Reaches | Through |',
     '| --- | --- | --- | --- |',
-    ...reach.map(
-      (path) =>
-        `| \`${path.transactionFile}\` | \`${path.enclosing}\` | \`${path.outboundFile}\` (${path.primitive}) | ${path.chain.map((name) => `\`${name}\``).join(' > ') || 'written in the callback'} |`,
-    ),
+    ...reach
+      .filter((path) => !REACH_DISMISSED[reachKey(path)])
+      .map(
+        (path) =>
+          `| \`${path.transactionFile}\` | \`${path.enclosing}\` | \`${path.outboundFile}\` (${path.primitive}) | ${path.chain.map((name) => `\`${name}\``).join(' > ') || 'written in the callback'} |`,
+      ),
     '',
+    ...(reach.some((path) => REACH_DISMISSED[reachKey(path)])
+      ? [
+          '### Paths the scan reports that do not happen',
+          '',
+          'The scan matches calls by name, so it can report a path the code',
+          'cannot take. Each one is listed here with the reason, and is not',
+          'counted above.',
+          '',
+          '| Transaction in | Function | Reported to reach | Why it does not |',
+          '| --- | --- | --- | --- |',
+          ...reach
+            .filter((path) => REACH_DISMISSED[reachKey(path)])
+            .map(
+              (path) =>
+                `| \`${path.transactionFile}\` | \`${path.enclosing}\` | \`${path.outboundFile}\` | ${REACH_DISMISSED[reachKey(path)]} |`,
+            ),
+          '',
+        ]
+      : []),
     `## No key (${noKey.length})`,
     '',
     'A repeat of these has a real effect. None of them moves money. Each is a',
