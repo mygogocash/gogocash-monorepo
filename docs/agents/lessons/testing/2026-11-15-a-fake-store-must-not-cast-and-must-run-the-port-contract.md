@@ -1,0 +1,5 @@
+# A fake store must not cast, and it must run the port contract
+
+- Lesson: An in-memory fake that stands in for a MongoDB collection must compare values the way MongoDB does: an ObjectId matches only an equal ObjectId, a string only an equal string, a Date only an equal Date. Pin that with a spec on the fake itself, then run the port's shared contract (`describe<Port>PortContract`) on the real adapter over the fake in a plain `*.spec.ts`, beside the `*.port.contract.mongo.spec.ts` run on a real replica set.
+- Why: `apps/api/src/ads/testing/fake-ads-store.ts` turned ObjectIds into strings. So a string member id in the `day_key` count passed every unit test, while real MongoDB, which never casts on the Mixed `user_id` path, counted nothing and the daily ad cap stopped holding. The real-MongoDB specs that caught it skip in CI, so 8 of the #6522 reviewer's 16 mutants survived the CI unit suite. With the fake fixed and the contract run on it, the unit suite kills 15 of 16 (the last one is caught by `lint:ci`).
+- Source: #6395 Part 5 review, L3 (`apps/api/src/ads/testing/fake-ads-store.spec.ts`, `apps/api/src/ads/rewarded-ad-permit.port.contract.fake.spec.ts`)
