@@ -63,10 +63,10 @@ These times are the retention times the privacy notice states. The list goes to 
 
 **Rule:** one atomic statement that changes **at most one row**, as `findOneAndUpdate` does. A read followed by a write is not an equivalent. "No row returned" keeps the meaning it has today (the guard did not hold). An upsert becomes `INSERT ... ON CONFLICT`.
 
-`findOneAndUpdate` changes one document, the first in the `sort` order when there is one. A plain `UPDATE ... WHERE <guard>` changes every row the guard matches. So there are two cases, and each Part says which one its call is:
+`findOneAndUpdate` changes one document, the first in the `sort` order when there is one. A plain `UPDATE ... WHERE <guard>` changes every row the guard matches. So there are three cases, and each Part says which one its call is:
 
 - **The guard includes a unique key.** Then at most one row can match, and `UPDATE ... SET n = n + 1 WHERE <the same guard> RETURNING *` is the same thing. The Part names the unique key.
-- **The guard can match many rows and every worker must act on the same row (a "latest" pointer, a counter row picked by a sort).** Pick the one row first with `FOR UPDATE`, without `SKIP LOCKED`: a second worker then waits and acts on that row after the first, as it does on MongoDB. With `SKIP LOCKED` it would get no row, or a different one. No such site was found in the sorted calls read for this page; a Part that meets one says so.
+- **The guard can match many rows and every worker must act on the same row (a "latest" pointer, a counter row picked by a sort).** Pick the one row first with `FOR UPDATE`, without `SKIP LOCKED`: a second worker then waits for the first. With `SKIP LOCKED` it would get no row, or a different one. After the wait Postgres checks the guard again on that row, so the second worker can get no row where MongoDB would have looked for the next match: the Part states which of the two the caller needs, and tests it with two workers. The sorted leases named below were read for this page and none is of this kind; the other find-and-update calls were not all read, so a Part that meets one says so.
 - **The guard can match many rows and any one will do (a lease, a queue, "the oldest due").** Pick the one row first, in the same statement, in the same order, skipping rows another worker holds:
 
 ```sql

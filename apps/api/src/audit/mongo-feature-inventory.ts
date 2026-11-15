@@ -481,10 +481,17 @@ export function scanMongoFeatures(
           // a helper too: `{ $facet: facet }`, a member of a `$facet`, and
           // the `pipeline` of a `$lookup` or a `$unionWith`.
           const holder = child.parent?.parent;
-          const insideFacet =
-            holder?.kind === K.PropertyAssignment &&
-            nameText(nodeProp(holder, 'name')) === '$facet';
-          if (name === '$facet' || name === 'pipeline' || insideFacet) {
+          const holderName =
+            holder?.kind === K.PropertyAssignment
+              ? nameText(nodeProp(holder, 'name'))
+              : '';
+          const insideFacet = holderName === '$facet';
+          // Only the `pipeline` of a join or a union is a pipeline: a field
+          // of that name in a `$match` is data.
+          const subPipeline =
+            name === 'pipeline' &&
+            (holderName === '$lookup' || holderName === '$unionWith');
+          if (name === '$facet' || subPipeline || insideFacet) {
             const value =
               child.kind === K.ShorthandPropertyAssignment
                 ? nodeProp(child, 'name')
@@ -496,54 +503,150 @@ export function scanMongoFeatures(
       });
     };
 
-    /** The stages in what a name or a call stands for, one step at a time. */
+    /**
+     * The stages in what a name or a call stands for, one step at a time.
+     * When the value cannot be read to the end (a parameter, a member of
+     * `this`, a variable assigned again or handed to other code, a call the
+     * scan cannot resolve), `NESTED_UNREAD` is added, and the row is then
+     * `not followed`.
+     */
     const stagesBehind = (value: TsNode, found: Set<string>, depth: number) => {
-      if (depth > MAX_FOLLOW_DEPTH) return;
       const node = unwrap(value);
+      // Written in place: `stagesInside` reads it as it walks on.
+      if (
+        node.kind === K.ArrayLiteralExpression ||
+        node.kind === K.ObjectLiteralExpression
+      ) {
+        return;
+      }
+      if (depth > MAX_FOLLOW_DEPTH) {
+        found.add(NESTED_UNREAD);
+        return;
+      }
       const targets: TsNode[] = [];
+      if (node.kind === K.ConditionalExpression) {
+        for (const arm of [
+          nodeProp(node, 'whenTrue'),
+          nodeProp(node, 'whenFalse'),
+        ]) {
+          if (arm) stagesBehind(arm, found, depth + 1);
+        }
+        return;
+      }
       if (node.kind === K.Identifier) {
-        const declared = declarationOf(nameText(node), node);
+        const name = nameText(node);
+        const declared = declarationOf(name, node);
+        const variable =
+          declared && 'variable' in declared ? declared : undefined;
         const initializer =
-          declared && 'variable' in declared
-            ? nodeProp(declared.variable, 'initializer')
-            : undefined;
-        if (initializer) targets.push(initializer);
-        // Members set afterwards: `facet[key] = [...]`, `facet.rows = [...]`.
-        if (declared && 'variable' in declared) {
-          const name = nameText(node);
-          const walkMembers = (at: TsNode) => {
-            if (at.kind === K.BinaryExpression) {
-              const left = nodeProp(at, 'left');
-              const holder = left && nodeProp(left, 'expression');
-              const right = nodeProp(at, 'right');
+          variable && nodeProp(variable.variable, 'initializer');
+        if (!variable || !initializer) {
+          found.add(NESTED_UNREAD);
+          return;
+        }
+        targets.push(initializer);
+        const own = (use: TsNode): boolean => {
+          const again = declarationOf(name, use);
+          return (
+            !!again &&
+            'variable' in again &&
+            again.variable === variable.variable
+          );
+        };
+        const walkUses = (at: TsNode) => {
+          if (at.kind === K.BinaryExpression) {
+            const left = nodeProp(at, 'left');
+            const operator = nodeProp(at, 'operatorToken')?.kind ?? -1;
+            const assigns =
+              operator >= K.FirstAssignment && operator <= K.LastAssignment;
+            const holder = left && nodeProp(left, 'expression');
+            const right = nodeProp(at, 'right');
+            if (
+              assigns &&
+              right &&
+              (left?.kind === K.ElementAccessExpression ||
+                left?.kind === K.PropertyAccessExpression) &&
+              holder?.kind === K.Identifier &&
+              nameText(holder) === name &&
+              own(holder)
+            ) {
+              // Members set afterwards: `facet[key] = [...]`.
+              targets.push(right);
+            } else if (
+              assigns &&
+              left &&
+              mentions(left, name) &&
+              ownMention(left, name, own)
+            ) {
+              // Assigned again, or swapped: `facet = ...`, `[a, b] = [b, a]`.
+              found.add(NESTED_UNREAD);
+              if (right) stagesInside(right, found, depth + 1);
+            }
+          }
+          if (at.kind === K.CallExpression) {
+            // Handed to other code, which may fill it: `fill(facet)`,
+            // `Object.assign(facet, more)`.
+            for (const argument of nodeList(at, 'arguments')) {
+              const passed = unwrap(argument);
               if (
-                right &&
-                (left?.kind === K.ElementAccessExpression ||
-                  left?.kind === K.PropertyAccessExpression) &&
-                holder?.kind === K.Identifier &&
-                nameText(holder) === name
+                passed.kind === K.Identifier &&
+                nameText(passed) === name &&
+                own(passed)
               ) {
-                targets.push(right);
+                found.add(NESTED_UNREAD);
               }
             }
-            ts.forEachChild(at, walkMembers);
-          };
-          walkMembers(declared.scope);
-        }
+          }
+          ts.forEachChild(at, walkUses);
+        };
+        walkUses(variable.scope);
       } else if (node.kind === K.CallExpression) {
-        targets.push(...functionsCalled(node).flatMap((fn) => returnsOf(fn)));
+        const functions = functionsCalled(node);
+        if (!functions.length) {
+          found.add(NESTED_UNREAD);
+          return;
+        }
+        targets.push(...functions.flatMap((fn) => returnsOf(fn)));
+      } else {
+        // `this.sub`, `options.pipeline`, anything else.
+        found.add(NESTED_UNREAD);
+        return;
       }
       for (const target of targets) {
         stagesInside(target, found, depth + 1);
         const inner = unwrap(target);
-        if (inner.kind === K.Identifier || inner.kind === K.CallExpression) {
-          stagesBehind(inner, found, depth + 1);
-        } else if (inner.kind === K.ObjectLiteralExpression) {
+        if (inner.kind === K.ObjectLiteralExpression) {
           // A stage returned whole: `{ $group: ... }`.
           const stage = stageOf(inner);
           if (PIPELINE_STAGES.has(stage)) found.add(stage);
+        } else {
+          stagesBehind(inner, found, depth + 1);
         }
       }
+    };
+
+    /** True when an identifier with this name is somewhere in a node. */
+    const mentions = (node: TsNode, name: string): boolean => {
+      if (node.kind === K.Identifier && nameText(node) === name) return true;
+      let found = false;
+      ts.forEachChild(node, (child) => {
+        found ||= mentions(child, name);
+      });
+      return found;
+    };
+    const ownMention = (
+      node: TsNode,
+      name: string,
+      own: (use: TsNode) => boolean,
+    ): boolean => {
+      if (node.kind === K.Identifier && nameText(node) === name) {
+        return own(node);
+      }
+      let found = false;
+      ts.forEachChild(node, (child) => {
+        found ||= ownMention(child, name, own);
+      });
+      return found;
     };
 
     const classAround = (node: TsNode): TsNode | undefined => {
@@ -569,14 +672,14 @@ export function scanMongoFeatures(
       if (!name) return [];
       const local = localFunctions.get(name);
       if (local?.length) {
+        if (callee?.kind === K.Identifier) return local;
+        // `this.name(...)`: a method of the same class. A call on any other
+        // object (`this.dep.name()`, `other.name()`) is not a function of
+        // this file just because the name is the same.
         const receiver = callee && nodeProp(callee, 'expression');
-        if (receiver?.kind === K.ThisKeyword) {
-          const own = local.filter(
-            (fn) => classAround(fn) === classAround(call),
-          );
-          if (own.length) return own;
-        }
-        return local;
+        if (receiver?.kind !== K.ThisKeyword) return [];
+        const home = classAround(call);
+        return home ? local.filter((fn) => classAround(fn) === home) : local;
       }
       const exported = exportedFunctions.get(name);
       return callee?.kind === K.Identifier && exported?.length === 1
@@ -818,12 +921,12 @@ export function scanMongoFeatures(
           if (at.kind === K.BinaryExpression) {
             const left = nodeProp(at, 'left');
             const operator = nodeProp(at, 'operatorToken')?.kind ?? -1;
+            // `p = ...`, `p[0] = ...`, `p.length = 0`, `[p, q] = [q, p]`.
             if (
-              left?.kind === K.Identifier &&
-              nameText(left) === name &&
+              left &&
               operator >= K.FirstAssignment &&
               operator <= K.LastAssignment &&
-              sameVariable(left)
+              ownMention(left, name, sameVariable)
             ) {
               built.complete = false;
               const right = nodeProp(at, 'right');
@@ -951,7 +1054,7 @@ export function scanMongoFeatures(
           .sort(),
         pipeline: read.parameter
           ? 'passed in'
-          : !read.complete
+          : !read.complete || nested.has(NESTED_UNREAD)
             ? 'not followed'
             : inCall
               ? 'in call'
@@ -1231,6 +1334,12 @@ export function scanMongoFeatures(
  * conditional are one step each). The deepest pipeline in the API needs 7.
  */
 const MAX_FOLLOW_DEPTH = 12;
+
+/**
+ * Put among the nested stages when a `$facet`, or the pipeline of a join or
+ * a union, could not be read to the end.
+ */
+const NESTED_UNREAD = '(nested pipeline not followed)';
 
 /** Array methods that change a pipeline in a way the scan does not read. */
 const ARRAY_CHANGERS = new Set([

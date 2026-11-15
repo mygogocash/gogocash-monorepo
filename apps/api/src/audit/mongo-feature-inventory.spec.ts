@@ -281,6 +281,107 @@ describe('mongo feature inventory (#6362)', () => {
       );
     });
 
+    // Fresh review, round 4: a nested pipeline the scan cannot read must say
+    // so, and a pipeline changed in place is not followed.
+    it('says not followed when a facet or a join pipeline cannot be read to the end', () => {
+      const cases: Record<string, string> = {
+        lateAssigned: `async function f(model) {
+          let facet; facet = { a: [{ $group: { _id: 1 } }] };
+          return model.aggregate([{ $facet: facet }]);
+        }`,
+        assignedAgain: `async function f(model) {
+          let facet = { a: [{ $match: {} }] };
+          facet = { b: [{ $group: { _id: 1 } }] };
+          return model.aggregate([{ $facet: facet }]);
+        }`,
+        parameter: `async function f(model, facet) {
+          return model.aggregate([{ $facet: facet }]);
+        }`,
+        member: `class S { run() {
+          return this.model.aggregate([{ $lookup: { from: 'x', pipeline: this.sub } }]);
+        } }`,
+        filledElsewhere: `async function f(model, more) {
+          const facet = {};
+          Object.assign(facet, more);
+          return model.aggregate([{ $facet: facet }]);
+        }`,
+        unknownHelper: `async function f(model) {
+          return model.aggregate([{ $facet: { rows: someImportedThing() } }]);
+        }`,
+      };
+      for (const [name, text] of Object.entries(cases)) {
+        const [site] = scanText(text).aggregations;
+        expect({ name, pipeline: site.pipeline }).toEqual({
+          name,
+          pipeline: 'not followed',
+        });
+        expect(site.nestedStages).toContain('(nested pipeline not followed)');
+      }
+      // What was written is still seen.
+      expect(
+        scanText(cases.assignedAgain).aggregations[0].nestedStages,
+      ).toEqual(expect.arrayContaining(['$group', '$match']));
+    });
+
+    it('says not followed when a pipeline is changed by element, length or swap', () => {
+      const { aggregations } = scanText(`
+        async function a(model) {
+          const p = [{ $match: {} }];
+          p[0] = { $group: { _id: 1 } };
+          return model.aggregate(p);
+        }
+        async function b(model) {
+          const p = [{ $match: {} }, { $lookup: { from: 'x' } }];
+          p.length = 0;
+          return model.aggregate(p);
+        }
+        async function c(model) {
+          let p = [{ $match: {} }];
+          let q = [{ $group: { _id: 1 } }];
+          [p, q] = [q, p];
+          return model.aggregate(p);
+        }`);
+      expect(aggregations.map((site) => site.pipeline)).toEqual([
+        'not followed',
+        'not followed',
+        'not followed',
+      ]);
+    });
+
+    it('does not take a field called pipeline, another object or another class for its own', () => {
+      const { aggregations } = scanText(`
+        const mk = () => [{ $group: { _id: 1 } }];
+        const facet = { a: [{ $sort: { n: 1 } }] };
+        function unrelated() {
+          const facet = {};
+          facet.z = [{ $count: 'n' }];
+          return facet;
+        }
+        export const data = (model) =>
+          model.aggregate([{ $match: { x: { pipeline: mk() } } }]);
+        export const top = (model) => model.aggregate([{ $facet: facet }]);
+        class A {
+          build() { return [{ $lookup: { from: 'y' } }]; }
+        }
+        class B {
+          viaDep() { return this.model.aggregate(this.dep.build()); }
+          viaThis() { return this.model.aggregate(this.build()); }
+        }`);
+      expect(
+        aggregations.map((site) => [
+          site.enclosing,
+          site.pipeline,
+          site.stages,
+          site.nestedStages,
+        ]),
+      ).toEqual([
+        ['data', 'in call', ['$match'], []],
+        ['top', 'in call', ['$facet'], ['$sort']],
+        ['B.viaDep', 'not followed', [], []],
+        ['B.viaThis', 'not followed', [], []],
+      ]);
+    });
+
     it('says not followed, and keeps what it read, when part of a pipeline is out of reach', () => {
       const { aggregations, counts } = scanText(`
         async function run(model, input) {
