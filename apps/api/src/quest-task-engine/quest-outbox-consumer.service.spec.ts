@@ -34,7 +34,10 @@ describe('QuestOutboxConsumerService', () => {
       findOne: jest.fn().mockResolvedValue(null),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
+    // #6458 Part 2: the quotes fetched before the transaction opens.
+    const eventFx = { seeded: 'event quotes' };
     const progress = {
+      prefetchOutboxFx: jest.fn().mockResolvedValue(eventFx),
       applyOutboxInSession: progressError
         ? jest.fn().mockRejectedValue(progressError)
         : jest.fn().mockResolvedValue({ effect_count: 1 }),
@@ -67,6 +70,7 @@ describe('QuestOutboxConsumerService', () => {
         notifications as never,
       ),
       session,
+      eventFx,
       outboxModel,
       ingestionModel,
       progress,
@@ -83,6 +87,7 @@ describe('QuestOutboxConsumerService', () => {
     expect(mocks.progress.applyOutboxInSession).toHaveBeenCalledWith(
       expect.objectContaining({ _id: 'outbox-1' }),
       mocks.session,
+      mocks.eventFx,
     );
     expect(mocks.outboxModel.updateOne).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'leased' }),
@@ -110,6 +115,72 @@ describe('QuestOutboxConsumerService', () => {
       }),
     );
     expect(mocks.ingestionModel.updateOne).toHaveBeenCalled();
+  });
+
+  it('fetches the quote after the lease and before the transaction opens (#6458 Part 2)', async () => {
+    const mocks = service();
+    await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+    expect(mocks.progress.prefetchOutboxFx).toHaveBeenCalledTimes(1);
+    expect(mocks.progress.prefetchOutboxFx).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: 'outbox-1' }),
+    );
+    const [leaseOrder] =
+      mocks.outboxModel.findOneAndUpdate.mock.invocationCallOrder;
+    const [prefetchOrder] =
+      mocks.progress.prefetchOutboxFx.mock.invocationCallOrder;
+    const [transactionOrder] =
+      mocks.session.withTransaction.mock.invocationCallOrder;
+    expect(leaseOrder).toBeLessThan(prefetchOrder);
+    expect(prefetchOrder).toBeLessThan(transactionOrder);
+  });
+
+  it("hands the same quotes to every attempt of the driver's retry and fetches once (#6458 Part 2)", async () => {
+    const mocks = service();
+    // The driver runs the callback again on a transient error.
+    mocks.session.withTransaction.mockImplementation(
+      async (operation: () => Promise<void>) => {
+        await operation();
+        await operation();
+      },
+    );
+    await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+    expect(mocks.progress.prefetchOutboxFx).toHaveBeenCalledTimes(1);
+    expect(mocks.progress.applyOutboxInSession).toHaveBeenCalledTimes(2);
+    for (const call of mocks.progress.applyOutboxInSession.mock.calls) {
+      expect(call[2]).toBe(mocks.eventFx);
+    }
+  });
+
+  it('leaves the row retryable with the same back-off when the quote fetch throws, and opens no transaction (#6458 Part 2)', async () => {
+    const mocks = service();
+    mocks.progress.prefetchOutboxFx.mockRejectedValue(
+      new Error('rate source down'),
+    );
+    const started = Date.now();
+    await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+    const ended = Date.now();
+    expect(mocks.session.withTransaction).not.toHaveBeenCalled();
+    expect(mocks.progress.applyOutboxInSession).not.toHaveBeenCalled();
+    expect(mocks.outboxModel.updateOne).toHaveBeenCalledWith(
+      { _id: 'outbox-1', status: 'leased', lease_token: expect.any(String) },
+      {
+        $set: {
+          status: 'retryable',
+          available_at: expect.any(Date),
+          last_error: 'rate source down',
+        },
+        $unset: { lease_token: 1, lease_expires_at: 1 },
+      },
+    );
+    const retryAt = (
+      mocks.outboxModel.updateOne.mock.calls[0][1] as {
+        $set: { available_at: Date };
+      }
+    ).$set.available_at.getTime();
+    // attempts 1: the first back-off step, 1 s.
+    expect(retryAt).toBeGreaterThanOrEqual(started + 1_000);
+    expect(retryAt).toBeLessThanOrEqual(ended + 1_000);
+    expect(mocks.session.endSession).toHaveBeenCalled();
   });
 
   it('drains regardless of CRON_ENABLED — v2 jobs are governed only by QUEST_TASK_V2_ENABLED', async () => {

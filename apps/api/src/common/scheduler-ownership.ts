@@ -246,7 +246,10 @@ export function describeSchedulerOwnership(
   );
   const unsetSwitches = unsetNames.length > 0 ? unsetNames.join(',') : 'none';
   const schedulerLockRaw = env.SCHEDULER_LOCK_ENABLED;
-  const schedulerLockState = onOff(isSchedulerLockEnabled(schedulerLockRaw));
+  // `?? ''`, never bare: an undefined argument reads ambient process.env.
+  const schedulerLockState = onOff(
+    isSchedulerLockEnabled(schedulerLockRaw ?? ''),
+  );
   const schedulerLock =
     schedulerLockRaw === undefined ||
     schedulerLockRaw === '' ||

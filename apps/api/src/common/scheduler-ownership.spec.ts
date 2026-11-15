@@ -720,7 +720,25 @@ describe('describeSchedulerOwnership', () => {
     });
 
     it('does not change legacy_crons, which says what is configured, not who holds the lock', () => {
-      expect(field({ SCHEDULER_LOCK_ENABLED: '1' }, 'legacy_crons')).toBe('on');
+      // The gate reads the LIVE environment for the switch, so set it there:
+      // with the lock on and no holder, the gate says false, and a boot line
+      // computed from the gate would print legacy_crons=off.
+      process.env.SCHEDULER_LOCK_ENABLED = '1';
+      try {
+        expect(field({}, 'legacy_crons')).toBe('on');
+        expect(field({ CRON_ENABLED: 'false' }, 'legacy_crons')).toBe('off');
+      } finally {
+        delete process.env.SCHEDULER_LOCK_ENABLED;
+      }
+    });
+
+    it('reads the env it is given, never the live process environment', () => {
+      process.env.SCHEDULER_LOCK_ENABLED = '1';
+      try {
+        expect(field({}, 'scheduler_lock')).toBe('off');
+      } finally {
+        delete process.env.SCHEDULER_LOCK_ENABLED;
+      }
     });
   });
 

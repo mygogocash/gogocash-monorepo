@@ -101,10 +101,10 @@ describe('legacy-cron-gate with the scheduler lock (#6357 part 2)', () => {
     });
 
     it('lets only the registrant remove its own holder', () => {
-      const removeFirst = registerSchedulerLockHolder(() => true);
-      registerSchedulerLockHolder(() => false);
+      const removeFirst = registerSchedulerLockHolder(() => false);
+      registerSchedulerLockHolder(() => true);
       removeFirst();
-      expect(isLegacyCronEnabled(undefined)).toBe(false);
+      expect(isLegacyCronEnabled(undefined)).toBe(true);
     });
 
     it('isLegacyCronConfigured ignores the lock', () => {

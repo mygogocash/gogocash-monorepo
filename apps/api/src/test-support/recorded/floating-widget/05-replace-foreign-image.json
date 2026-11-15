@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/floating-widget/TH",
+    "body": {
+      "widgets": [
+        {
+          "widgetId": "fw-quest",
+          "enabled": true,
+          "priority": 10,
+          "label": "Daily quest",
+          "imageStaticUrl": "https://example.com/floating-widget/a.webp",
+          "imageAnimatedUrl": "https://media.gogocash.co/floating-widget-animated/quest.gif",
+          "motion": "bob",
+          "link": {
+            "kind": "app",
+            "destination": "quest"
+          },
+          "startsAt": "2026-11-15T00:00:00+07:00",
+          "endsAt": "2026-11-16T00:00:00+07:00"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "231",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e7-jWmraK3ub1n9tonKhcR2DKgIkBU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "widgets[0].imageStaticUrl must be a static image uploaded to the GoGoCash media host through POST /admin/floating-widget/media",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/floating-widget/TH"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}
