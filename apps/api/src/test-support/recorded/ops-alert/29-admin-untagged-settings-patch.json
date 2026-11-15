@@ -35,9 +35,9 @@
         "summary": "Updated untagged-order alert settings",
         "metadata": {
           "before": {
-            "weekly_threshold": 3,
+            "weekly_threshold": 5,
             "alert_enabled": false,
-            "source": "env_fallback"
+            "source": "stored"
           },
           "after": {
             "weekly_threshold": 2,
@@ -55,12 +55,16 @@
     "shop_orders_watch_runs": [],
     "untagged_order_alert_settings": [
       {
-        "op": "inserted",
+        "op": "updated",
         "row": {
           "_id": "singleton",
           "alert_enabled": true,
-          "createdAt": "2026-11-15T05:00:00.000Z",
-          "updatedAt": "2026-11-15T05:00:00.000Z",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
           "updated_by": "recorder-admin",
           "weekly_threshold": 2
         }

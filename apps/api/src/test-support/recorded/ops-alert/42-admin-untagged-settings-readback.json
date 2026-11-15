@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/untagged-orders/settings"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "61",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3d-dNVy6zk/NAEX4q+AOhvNZCStKnU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "weekly_threshold": 2,
+      "alert_enabled": true,
+      "source": "stored"
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": []
+  }
+}

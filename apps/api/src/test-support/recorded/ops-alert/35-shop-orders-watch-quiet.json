@@ -30,12 +30,46 @@
         "op": "inserted",
         "row": {
           "_id": "2026-11-15",
-          "ran_at": "2026-11-15T05:00:00.000Z",
+          "ran_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
           "mode": "apply",
           "status": "not_enough_history",
-          "baseline_start": "2026-10-22T17:00:00.000Z",
-          "recent_start": "2026-11-05T17:00:00.000Z",
-          "recent_end": "2026-11-12T17:00:00.000Z",
+          "baseline_start": {
+            "$date": "2026-10-22T17:00:00.000Z"
+          },
+          "recent_start": {
+            "$date": "2026-11-05T17:00:00.000Z"
+          },
+          "recent_end": {
+            "$date": "2026-11-12T17:00:00.000Z"
+          },
+          "programmes": 0,
+          "judged": 0,
+          "flagged": 0,
+          "near_misses": 0,
+          "shops": [],
+          "shops_left_out": 0
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": "2026-01-01",
+          "ran_at": {
+            "$date": "2026-01-01T05:00:00.000Z"
+          },
+          "mode": "apply",
+          "status": "not_enough_history",
+          "baseline_start": {
+            "$date": "2025-12-01T17:00:00.000Z"
+          },
+          "recent_start": {
+            "$date": "2025-12-15T17:00:00.000Z"
+          },
+          "recent_end": {
+            "$date": "2025-12-22T17:00:00.000Z"
+          },
           "programmes": 0,
           "judged": 0,
           "flagged": 0,

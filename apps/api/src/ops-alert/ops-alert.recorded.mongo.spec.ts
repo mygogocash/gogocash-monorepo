@@ -118,6 +118,24 @@ class OpsAlertTestController {
           async () => 'ok',
         );
         return { ok: true };
+      case 'flow-health-failed':
+        try {
+          await this.svc(ScheduledFlowHealthService).record(
+            'daily_points',
+            async () => {
+              throw new Error('recorded flow failure');
+            },
+          );
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message === 'recorded flow failure'
+          ) {
+            return { ok: false };
+          }
+          throw error;
+        }
+        return { ok: true };
       case 'heartbeat-beat':
         await this.svc(SchedulerHeartbeatWriter).beat();
         return { ok: true };
@@ -195,6 +213,7 @@ const ADMIN_ID = new Types.ObjectId('6550ad000000000000000001');
 const MEMBER_ID = new Types.ObjectId('6550aa000000000000000001');
 const OFFER_DOC_ID = new Types.ObjectId('6550ae000000000000000001');
 const WITHDRAW_DOC_ID = new Types.ObjectId('6550b0000000000000000001');
+const WITHDRAW_OTHER_ID = new Types.ObjectId('6550b0000000000000000002');
 
 const job = (slug: string): RecordedRequest => ({
   method: 'POST',
@@ -335,6 +354,18 @@ describeLocalMongo('ops-alert jobs and admin routes, recorded (#6401)', () => {
     ['09-healthy-digest-sent', job('healthy-digest')],
   ])('%s', (name, req) => replay(name, req));
 
+  it('43-heartbeat-writer-refresh', async () => {
+    jest.setSystemTime(new Date('2026-11-15T05:01:00.000Z'));
+    try {
+      await replay('43-heartbeat-writer-refresh', job('heartbeat-beat'));
+    } finally {
+      jest.setSystemTime(new Date('2026-11-15T05:00:00.000Z'));
+    }
+  });
+
+  it('44-flow-health-failed', () =>
+    replay('44-flow-health-failed', job('flow-health-failed')));
+
   it('make recorded-worker heartbeat stale', async () => {
     await connection()
       .collection('scheduler_heartbeats')
@@ -452,6 +483,28 @@ describeLocalMongo('ops-alert jobs and admin routes, recorded (#6401)', () => {
     ['26-withdraw-sla-quiet', job('withdraw-sla')],
   ])('%s', (name, req) => replay(name, req));
 
+  it('seed overdue pending promptpay withdraw', async () => {
+    await connection()
+      .collection('withdraws')
+      .insertOne({
+        _id: WITHDRAW_OTHER_ID,
+        user_id: MEMBER_ID,
+        method: 'promptpay',
+        status: 'pending',
+        currency: 'THB',
+        amount_total: 800,
+        amount_net: 792,
+        percent_fee: 1,
+        withdraw_fee_final: 8,
+        conversion_id: [8003],
+        createdAt: new Date('2026-11-10T03:00:00.000Z'),
+        updatedAt: new Date('2026-11-10T03:00:00.000Z'),
+      });
+  });
+
+  it('45-withdraw-sla-other-method', () =>
+    replay('45-withdraw-sla-other-method', job('withdraw-sla')));
+
   it('seed overdue pending bank withdraw', async () => {
     await connection()
       .collection('withdraws')
@@ -478,12 +531,24 @@ describeLocalMongo('ops-alert jobs and admin routes, recorded (#6401)', () => {
       get('/admin/untagged-orders/settings'),
     ],
     [
+      '41-admin-untagged-settings-create',
+      {
+        method: 'PATCH',
+        path: '/admin/untagged-orders/settings',
+        body: { weekly_threshold: 5, alert_enabled: false },
+      },
+    ],
+    [
       '29-admin-untagged-settings-patch',
       {
         method: 'PATCH',
         path: '/admin/untagged-orders/settings',
         body: { weekly_threshold: 2, alert_enabled: true },
       },
+    ],
+    [
+      '42-admin-untagged-settings-readback',
+      get('/admin/untagged-orders/settings'),
     ],
     ['30-admin-untagged-weekly-empty', get('/admin/untagged-orders/weekly')],
     ['31-untagged-weekly-quiet', job('untagged-weekly')],
@@ -515,6 +580,29 @@ describeLocalMongo('ops-alert jobs and admin routes, recorded (#6401)', () => {
     ],
     ['33-untagged-weekly-sent', job('untagged-weekly')],
     ['34-taps-vs-conversions-quiet', job('taps-vs-conversions')],
+  ])('%s', (name, req) => replay(name, req));
+
+  it('seed a shop-orders-watch run older than retention', async () => {
+    await connection()
+      .collection(SHOP_ORDERS_WATCH_RUN_COLLECTION)
+      .insertOne({
+        _id: '2026-01-01' as unknown as Types.ObjectId,
+        ran_at: new Date('2026-01-01T05:00:00.000Z'),
+        mode: 'apply',
+        status: 'not_enough_history',
+        baseline_start: new Date('2025-12-01T17:00:00.000Z'),
+        recent_start: new Date('2025-12-15T17:00:00.000Z'),
+        recent_end: new Date('2025-12-22T17:00:00.000Z'),
+        programmes: 0,
+        judged: 0,
+        flagged: 0,
+        near_misses: 0,
+        shops: [],
+        shops_left_out: 0,
+      });
+  });
+
+  it.each<[string, RecordedRequest]>([
     ['35-shop-orders-watch-quiet', job('shop-orders-watch')],
     [
       '36-admin-shop-orders-watch-runs-first',
@@ -601,4 +689,32 @@ describeLocalMongo('ops-alert jobs and admin routes, recorded (#6401)', () => {
 
   it('40-ops-daily-report-sending', () =>
     replay('40-ops-daily-report-sending', job('daily-report')));
+
+  it('refresh the heartbeat so the next digest still has one live owner', async () => {
+    await connection()
+      .collection('scheduler_heartbeats')
+      .updateOne(
+        { _id: 'recorded-worker' as unknown as Types.ObjectId },
+        { $set: { beat_at: new Date('2026-11-16T05:00:00.000Z') } },
+      );
+  });
+
+  it('46-healthy-digest-failed-flow', () =>
+    replay('46-healthy-digest-failed-flow', job('healthy-digest')));
+
+  it('seed a second fresh heartbeat', async () => {
+    await connection()
+      .collection('scheduler_heartbeats')
+      .insertOne({
+        _id: 'recorded-other' as unknown as Types.ObjectId,
+        owner_token: '00000000-0000-4000-8000-000000000002',
+        beat_at: new Date('2026-11-16T05:00:00.000Z'),
+        boot_at: new Date('2026-11-16T05:00:00.000Z'),
+        createdAt: new Date('2026-11-16T05:00:00.000Z'),
+        updatedAt: new Date('2026-11-16T05:00:00.000Z'),
+      });
+  });
+
+  it('47-heartbeat-watchdog-conflict', () =>
+    replay('47-heartbeat-watchdog-conflict', job('heartbeat-watchdog')));
 });

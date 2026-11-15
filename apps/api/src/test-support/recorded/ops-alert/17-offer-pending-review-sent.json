@@ -54,16 +54,24 @@
       {
         "op": "updated",
         "row": {
-          "_id": "6550ae000000000000000001",
+          "_id": {
+            "$oid": "6550ae000000000000000001"
+          },
           "offer_id": 101,
           "merchant_id": 501,
           "offer_name": "Shop Alpha",
           "offer_name_display": "Shop Alpha",
           "source": "involve",
           "status": "pending_review",
-          "createdAt": "2026-11-14T05:00:00.000Z",
-          "updatedAt": "2026-11-15T05:00:00.000Z",
-          "ops_alerted_at": "2026-11-15T05:00:00.000Z"
+          "createdAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "ops_alerted_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
         }
       }
     ],

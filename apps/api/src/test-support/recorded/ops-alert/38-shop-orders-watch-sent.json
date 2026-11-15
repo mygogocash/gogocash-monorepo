@@ -60,12 +60,20 @@
         "op": "updated",
         "row": {
           "_id": "2026-11-15",
-          "ran_at": "2026-11-15T05:00:00.000Z",
+          "ran_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
           "mode": "apply",
           "status": "sent",
-          "baseline_start": "2026-10-22T17:00:00.000Z",
-          "recent_start": "2026-11-05T17:00:00.000Z",
-          "recent_end": "2026-11-12T17:00:00.000Z",
+          "baseline_start": {
+            "$date": "2026-10-22T17:00:00.000Z"
+          },
+          "recent_start": {
+            "$date": "2026-11-05T17:00:00.000Z"
+          },
+          "recent_end": {
+            "$date": "2026-11-12T17:00:00.000Z"
+          },
           "programmes": 1,
           "judged": 1,
           "flagged": 1,

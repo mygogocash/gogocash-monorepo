@@ -20,17 +20,55 @@ const OP_RANK: Record<RecordedRowChange['op'], number> = {
   deleted: 2,
 };
 
+function isObjectId(value: unknown): value is { toHexString(): string } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { _bsontype?: unknown })._bsontype === 'ObjectId' &&
+    typeof (value as { toHexString?: unknown }).toHexString === 'function'
+  );
+}
+
+/** Extended JSON so a Date, an ObjectId, a number and a string stay distinct. */
+function normalizeValue(value: unknown): unknown {
+  if (value instanceof Date) return { $date: value.toISOString() };
+  if (isObjectId(value)) return { $oid: value.toHexString() };
+  if (Array.isArray(value)) return value.map(normalizeValue);
+  if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(
+      value as Record<string, unknown>,
+    )) {
+      if (key === '__v') continue;
+      out[key] = normalizeValue(inner);
+    }
+    return out;
+  }
+  return value;
+}
+
 function normalizeRow(doc: Record<string, unknown>): Record<string, unknown> {
-  const json = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  delete json.__v;
-  return json;
+  return normalizeValue(doc) as Record<string, unknown>;
+}
+
+function comparableId(id: unknown): string {
+  if (id === undefined || id === null) return '';
+  if (typeof id === 'string' || typeof id === 'number') return String(id);
+  if (typeof id === 'object') {
+    const tagged = id as { $oid?: unknown; $date?: unknown };
+    if (typeof tagged.$oid === 'string') return tagged.$oid;
+    if (typeof tagged.$date === 'string') return tagged.$date;
+  }
+  return String(id);
 }
 
 function compareChanges(a: RecordedRowChange, b: RecordedRowChange): number {
   const opDiff = OP_RANK[a.op] - OP_RANK[b.op];
   if (opDiff !== 0) return opDiff;
-  const idA = a.row._id === undefined ? '' : String(a.row._id);
-  const idB = b.row._id === undefined ? '' : String(b.row._id);
+  const idA = comparableId(a.row._id);
+  const idB = comparableId(b.row._id);
   if (idA !== idB) return idA < idB ? -1 : 1;
   const jsonA = JSON.stringify(a.row);
   const jsonB = JSON.stringify(b.row);

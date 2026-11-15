@@ -58,7 +58,9 @@
       {
         "op": "inserted",
         "row": {
-          "received_at": "2026-11-15T05:00:00.000Z",
+          "received_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
           "partner": "involve",
           "outcome": "save_failed",
           "reason": "db_write_error",

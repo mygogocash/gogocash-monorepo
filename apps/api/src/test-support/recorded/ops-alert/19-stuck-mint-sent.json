@@ -57,10 +57,16 @@
         "row": {
           "_id": "res-stuck-1",
           "offer_id": 101,
-          "user_id": "6550aa000000000000000001",
+          "user_id": {
+            "$oid": "6550aa000000000000000001"
+          },
           "status": "provider_started",
-          "lease_expires_at": "2026-11-15T04:00:00.000Z",
-          "ops_alerted_at": "2026-11-15T05:00:00.000Z"
+          "lease_expires_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "ops_alerted_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
         }
       }
     ],

@@ -1,4 +1,4 @@
-import type { Connection } from 'mongoose';
+import { Types, type Connection } from 'mongoose';
 
 import { changedRowsIn } from './recorded-rows';
 
@@ -68,8 +68,8 @@ describe('changedRowsIn (#6401)', () => {
           _id: 'row-1',
           name: 'Alpha',
           count: 1,
-          at: '2026-11-15T05:00:00.000Z',
-          ops_alerted_at: '2026-11-15T05:00:00.000Z',
+          at: { $date: '2026-11-15T05:00:00.000Z' },
+          ops_alerted_at: { $date: '2026-11-15T05:00:00.000Z' },
         },
       },
       {
@@ -108,5 +108,65 @@ describe('changedRowsIn (#6401)', () => {
 
     await source.begin();
     await expect(source.end()).resolves.toEqual([]);
+  });
+
+  it('drops a row removed before the next begin from the baseline', async () => {
+    const source = changedRowsIn(connection, 'offers');
+    await source.begin();
+    store = store.filter((doc) => doc._id !== 'row-2');
+    await source.begin();
+    await expect(source.end()).resolves.toEqual([]);
+  });
+
+  it('sorts two changes of one kind by _id', async () => {
+    const source = changedRowsIn(connection, 'offers');
+    await source.begin();
+    store.push({ name: 'Zebra', _id: 'row-a' });
+    store.push({ name: 'Alpha', _id: 'row-b' });
+
+    await expect(source.end()).resolves.toEqual([
+      { op: 'inserted', row: { name: 'Zebra', _id: 'row-a' } },
+      { op: 'inserted', row: { name: 'Alpha', _id: 'row-b' } },
+    ]);
+  });
+
+  it('reports a Date rewritten as an ISO string', async () => {
+    store = [{ _id: 'row-1', at: new Date('2026-11-15T05:00:00.000Z') }];
+    const source = changedRowsIn(connection, 'offers');
+    await source.begin();
+    store = [{ _id: 'row-1', at: '2026-11-15T05:00:00.000Z' }];
+
+    await expect(source.end()).resolves.toEqual([
+      {
+        op: 'updated',
+        row: { _id: 'row-1', at: '2026-11-15T05:00:00.000Z' },
+      },
+    ]);
+  });
+
+  it('reports an ObjectId rewritten as a hex string', async () => {
+    const ref = new Types.ObjectId('6550aa000000000000000001');
+    store = [{ _id: 'row-1', ref }];
+    const source = changedRowsIn(connection, 'offers');
+    await source.begin();
+    store = [{ _id: 'row-1', ref: ref.toHexString() }];
+
+    await expect(source.end()).resolves.toEqual([
+      {
+        op: 'updated',
+        row: { _id: 'row-1', ref: '6550aa000000000000000001' },
+      },
+    ]);
+  });
+
+  it('reports a number rewritten as a numeric string', async () => {
+    store = [{ _id: 'row-1', n: 2 }];
+    const source = changedRowsIn(connection, 'offers');
+    await source.begin();
+    store = [{ _id: 'row-1', n: '2' }];
+
+    await expect(source.end()).resolves.toEqual([
+      { op: 'updated', row: { _id: 'row-1', n: '2' } },
+    ]);
   });
 });

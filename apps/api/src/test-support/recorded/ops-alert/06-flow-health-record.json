@@ -27,12 +27,20 @@
         "op": "inserted",
         "row": {
           "_id": "daily_points",
-          "createdAt": "2026-11-15T05:00:00.000Z",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
           "last_error": null,
-          "last_ok_at": "2026-11-15T05:00:00.000Z",
+          "last_ok_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
           "last_outcome": "ok",
-          "last_run_at": "2026-11-15T05:00:00.000Z",
-          "updatedAt": "2026-11-15T05:00:00.000Z"
+          "last_run_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
         }
       }
     ],
