@@ -63,9 +63,13 @@ const REQUIRED_GROUPS = [
   "binary dust just under a satang (the guard)",
   "negative zero",
   "above 68 million",
+  "2 decimals: dust on an amount from 10 million (today's cut loses a satang)",
   "the largest exact amounts",
   "USD and dollar tokens, 6 decimals",
+  "6 decimals: binary dust just under a millionth (the guard)",
   "6 decimals from 8.4 million: today's cut is wrong",
+  "6 decimals: dust on an amount from 4 million (today's cut loses a millionth)",
+  "6 decimals: a real fraction that today's guard carries",
   "points",
 ];
 
@@ -139,18 +143,25 @@ describe("money rule vectors", () => {
   }
 
   // A rounding helper differs by design. A cut helper that differs is a
-  // defect in today's code. This list is the whole of it: a new one fails
-  // here, and so does a fix that is not followed by removing the entry.
-  it("the cut helpers break the rule on exactly these inputs", () => {
+  // defect in today's code, or (the last one) the open 6-decimal guard. This
+  // list is the whole of it: a new one fails here, and so does a fix that is
+  // not followed by removing the entry.
+  it("the cut helpers differ from the vectors on exactly these inputs", () => {
     const broken = file.groups
       .flatMap((g) => g.vectors)
       .filter((v) => (v.differs ?? []).some((d) => d.helper.startsWith("cut")))
       .map((v) => v.input);
     assert.deepEqual(broken, [
+      "93644648.33999999",
+      "217478857.10999998",
+      "46152707219.149994",
       "8388678.376786",
       "8392961.280419",
       "70032890.595123",
       "8389270.50349",
+      "47313052.824279994",
+      "185015381.86667398",
+      "0.0000019996",
     ]);
   });
 
@@ -162,7 +173,16 @@ describe("money rule vectors", () => {
     assert.deepEqual(guarded, [
       "6.369999999999999",
       "0.07999999999999999",
+      "0.009999995",
+      "93644648.33999999",
+      "217478857.10999998",
+      "46152707219.149994",
       "0.33499999999999996",
+      "7922.128823999999",
+      "4096.014507999999",
+      "2702972.3413339998",
+      "47313052.824279994",
+      "185015381.86667398",
     ]);
   });
 });

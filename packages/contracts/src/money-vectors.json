@@ -183,7 +183,7 @@
     {
       "name": "binary dust just under a satang (the guard)",
       "scale": 2,
-      "what": "A value whose seven digits below the satang are 9999995 or more counts as the next satang. A pure cut of the printed digits gives one satang less.",
+      "what": "A value whose seven digits below the satang are 9999995 or more counts as the next satang. A pure cut of the printed digits gives one satang less. The last two are the boundary of that guard.",
       "vectors": [
         {
           "input": "6.369999999999999",
@@ -201,6 +201,29 @@
           "input": "0.5700000000000001",
           "from": "0.57 with dust above: no guard needed",
           "minor": 57
+        },
+        {
+          "input": "0.009999995",
+          "from": "the lowest value the guard carries",
+          "minor": 1,
+          "pureCut": 0
+        },
+        {
+          "input": "0.009999994",
+          "from": "one digit lower: no carry",
+          "minor": 0,
+          "differs": [
+            {
+              "helper": "toSatang",
+              "got": "1",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "1",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
         }
       ]
     },
@@ -279,6 +302,52 @@
         {
           "input": "999999999.99",
           "minor": 99999999999
+        }
+      ]
+    },
+    {
+      "name": "2 decimals: dust on an amount from 10 million (today's cut loses a satang)",
+      "scale": 2,
+      "what": "From 10 million, a double prints fewer than seven digits below the satang, so the seven-digit guard cannot see the dust and the cut drops a satang. Each of these is a sum or difference of two amounts that are exact at 2 decimals.",
+      "vectors": [
+        {
+          "input": "93644648.33999999",
+          "from": "93645602.46 - 954.12",
+          "minor": 9364464834,
+          "pureCut": 9364464833,
+          "differs": [
+            {
+              "helper": "cutMoneyToMinor",
+              "got": "9364464833",
+              "reason": "A defect of today's code: only six digits are printed below the satang, the guard reads seven, and the satang is lost."
+            }
+          ]
+        },
+        {
+          "input": "217478857.10999998",
+          "from": "217478179.98 + 677.13",
+          "minor": 21747885711,
+          "pureCut": 21747885710,
+          "differs": [
+            {
+              "helper": "cutMoneyToMinor",
+              "got": "21747885710",
+              "reason": "A defect of today's code: only six digits are printed below the satang, the guard reads seven, and the satang is lost."
+            }
+          ]
+        },
+        {
+          "input": "46152707219.149994",
+          "from": "46152706763.31 + 455.84",
+          "minor": 4615270721915,
+          "pureCut": 4615270721914,
+          "differs": [
+            {
+              "helper": "cutMoneyToMinor",
+              "got": "4615270721914",
+              "reason": "A defect of today's code: only four digits are printed below the satang, the guard reads seven, and the satang is lost."
+            }
+          ]
         }
       ]
     },
@@ -388,7 +457,7 @@
     {
       "name": "6 decimals: binary dust just under a millionth (the guard)",
       "scale": 6,
-      "what": "0.5 - 0.165 is 0.335, not 0.334999.",
+      "what": "0.5 - 0.165 is 0.335, not 0.334999. The same holds for dust on a larger amount, where fewer digits are printed below the millionth: a guard that reads seven digits there misses these.",
       "vectors": [
         {
           "input": "0.33499999999999996",
@@ -400,6 +469,24 @@
           "input": "0.335",
           "from": "the same amount, written exactly",
           "minor": 335000
+        },
+        {
+          "input": "7922.128823999999",
+          "from": "8396.133396 - 474.004572",
+          "minor": 7922128824,
+          "pureCut": 7922128823
+        },
+        {
+          "input": "4096.014507999999",
+          "from": "4096.014509 - 0.000001",
+          "minor": 4096014508,
+          "pureCut": 4096014507
+        },
+        {
+          "input": "2702972.3413339998",
+          "from": "2703429.413787 - 457.072453",
+          "minor": 2702972341334,
+          "pureCut": 2702972341333
         },
         {
           "input": "5000000000.123456",
@@ -460,6 +547,85 @@
         {
           "input": "8388608.000001",
           "minor": 8388608000001
+        }
+      ]
+    },
+    {
+      "name": "6 decimals: dust on an amount from 4 million (today's cut loses a millionth)",
+      "scale": 6,
+      "what": "From about 4 million (2 to the power 22), the binary multiply in today's 6-decimal cut lands under the whole millionth by more than its guard allows. Each of these is a sum or difference of two amounts that are exact at 6 decimals.",
+      "vectors": [
+        {
+          "input": "47313052.824279994",
+          "from": "47312099.476955 + 953.347325",
+          "minor": 47313052824280,
+          "pureCut": 47313052824279,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "47313052824279",
+              "reason": "A defect of today's code: the multiply by a million in binary loses the millionth here (#6377)."
+            }
+          ]
+        },
+        {
+          "input": "185015381.86667398",
+          "from": "185016059.915076 - 678.048402",
+          "minor": 185015381866674,
+          "pureCut": 185015381866673,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "185015381866673",
+              "reason": "A defect of today's code: the multiply by a million in binary loses the millionth here (#6377)."
+            }
+          ]
+        },
+        {
+          "input": "5000123.100001",
+          "from": "5000123.000001 + 0.1, which lands exactly: not every sum has dust",
+          "minor": 5000123100001
+        }
+      ]
+    },
+    {
+      "name": "6 decimals: a real fraction that today's guard carries",
+      "scale": 6,
+      "what": "Today's 6-decimal guard counts 0.9995 of a millionth or more as the next millionth. These values are not binary dust: they are written with their own digits. Whether the rule carries them is the founder's 6-decimal decision; the vectors hold the cut.",
+      "vectors": [
+        {
+          "input": "0.0000019996",
+          "from": "1.9996 millionths",
+          "minor": 1,
+          "differs": [
+            {
+              "helper": "cutMoneyToMicro",
+              "got": "2",
+              "reason": "Today's guard settles at a thousandth of a millionth, so 0.9996 of a millionth is carried. Open until the founder decides the 6-decimal guard."
+            },
+            {
+              "helper": "toMinorUnits",
+              "got": "2",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "0.0000019994",
+          "from": "1.9994 millionths: below the guard",
+          "minor": 1,
+          "differs": [
+            {
+              "helper": "toMinorUnits",
+              "got": "2",
+              "reason": "It rounds to the nearest unit. It is meant for an amount already at its scale, not for cutting."
+            }
+          ]
+        },
+        {
+          "input": "0.000002",
+          "from": "two millionths, written exactly",
+          "minor": 2
         }
       ]
     },

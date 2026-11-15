@@ -12,7 +12,7 @@
     }
   },
   "scripts": {
-    "test": "node --experimental-strip-types --test src/money.test.ts src/money-vectors.test.ts src/admin-v2-withdrawal-detail.test.ts src/admin-v2-member-summary.test.ts src/admin-v2-problem-reports.test.ts src/admin-v2-email-counts.test.ts",
+    "test": "node --experimental-strip-types --test src/money.test.ts src/money-vectors.test.ts src/money-guard-measure.test.ts src/admin-v2-withdrawal-detail.test.ts src/admin-v2-member-summary.test.ts src/admin-v2-problem-reports.test.ts src/admin-v2-email-counts.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
