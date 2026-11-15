@@ -57,15 +57,27 @@ function isObjectIdLike(value: unknown): boolean {
   return value instanceof Types.ObjectId;
 }
 
-function comparable(value: unknown): unknown {
-  if (isObjectIdLike(value)) return String(value);
-  if (value instanceof Date) return value.getTime();
-  return value;
+/**
+ * A value as MongoDB compares it: its type, and its key within that type.
+ * MongoDB compares a stored value with a query value only within one type and
+ * never casts: an ObjectId matches only an equal ObjectId, a string only an
+ * equal string, a Date only an equal Date. The permit's `user_id` is a Mixed
+ * path (`audit/mixed-object-id-paths.ts`), so Mongoose does not cast it
+ * either. This fake once turned an ObjectId into its hex string, so a string
+ * member id in the `day_key` count passed every unit test while real MongoDB
+ * counted nothing against the daily cap (#6395 Part 5 review, L3).
+ */
+function comparable(value: unknown): readonly [type: string, key: unknown] {
+  if (isObjectIdLike(value)) return ['objectId', String(value)];
+  if (value instanceof Date) return ['date', value.getTime()];
+  return [typeof value, value];
 }
 
 function valuesEqual(a: unknown, b: unknown): boolean {
   if (b === null) return a === null || a === undefined;
-  return comparable(a) === comparable(b);
+  const [leftType, left] = comparable(a);
+  const [rightType, right] = comparable(b);
+  return leftType === rightType && left === right;
 }
 
 function isOperatorObject(value: unknown): value is Record<string, unknown> {
@@ -82,9 +94,11 @@ function isOperatorObject(value: unknown): value is Record<string, unknown> {
   return keys.length > 0 && keys.every((key) => key.startsWith('$'));
 }
 
+/** Order within one type, as MongoDB's `$gt`/`$lt`; null across types. */
 function compare(a: unknown, b: unknown): number | null {
-  const left = comparable(a);
-  const right = comparable(b);
+  const [leftType, left] = comparable(a);
+  const [rightType, right] = comparable(b);
+  if (leftType !== rightType) return null;
   if (typeof left === 'string' && typeof right === 'string') {
     return left < right ? -1 : left > right ? 1 : 0;
   }

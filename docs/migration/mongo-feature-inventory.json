@@ -39,7 +39,7 @@
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,
-    "expression-filter": 32
+    "expression-filter": 33
   },
   "aggregations": [
     {
@@ -4264,6 +4264,12 @@
       "kind": "expression-filter",
       "file": "apps/api/src/point/referral-bonus-clawback.ts",
       "enclosing": "unfinishedTakeBackLinePipeline",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
+      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "legacyReadState",
       "count": 1
     },
     {

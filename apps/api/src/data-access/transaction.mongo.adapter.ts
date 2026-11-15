@@ -5,10 +5,12 @@ import type { ClientSession, Connection } from 'mongoose';
 import { TransactionPort, type TransactionToken } from './transaction.port';
 
 /**
- * The session of each token this adapter made. Module-private: a token holds
- * no readable session (no property, key or serialised field), so
+ * The session of each live token this adapter made. Module-private: a token
+ * holds no readable session (no property, key or serialised field), so
  * `mongoSessionOf` is the only way to it, which the model-injection lint
- * watches by name.
+ * watches by name. A token is live only while its run of `fn` has not
+ * settled: one kept after it, or from an attempt the driver retried, is
+ * refused.
  */
 const SESSIONS = new WeakMap<TransactionToken, ClientSession>();
 
@@ -23,8 +25,9 @@ class MongoTransactionToken implements TransactionToken {
 /**
  * The session inside a token, for MongoDB adapters only. Throws on a token
  * this adapter did not make (another adapter's, or a lookalike that carries a
- * session of its own), so a mixed-up wiring fails loud instead of writing
- * outside the transaction.
+ * session of its own) and on one whose run of `fn` has settled, so a mixed-up
+ * wiring or a write after the transaction fails loud instead of writing
+ * outside it.
  */
 export function mongoSessionOf(tx: TransactionToken): ClientSession {
   const session = SESSIONS.get(tx);
@@ -50,7 +53,12 @@ export class MongoTransactionAdapter extends TransactionPort {
     try {
       let result: T | undefined;
       await session.withTransaction(async () => {
-        result = await fn(new MongoTransactionToken(session));
+        const tx = new MongoTransactionToken(session);
+        try {
+          result = await fn(tx);
+        } finally {
+          SESSIONS.delete(tx);
+        }
       });
       return result as T;
     } finally {

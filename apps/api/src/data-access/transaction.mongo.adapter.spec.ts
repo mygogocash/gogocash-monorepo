@@ -38,6 +38,43 @@ describe('MongoTransactionAdapter token', () => {
     });
   });
 
+  it('refuses the token of an attempt the driver retried, inside the next attempt and after the run', async () => {
+    const session = {
+      // A transient error on the first attempt: the driver runs the work again.
+      withTransaction: jest.fn(async (work: () => Promise<unknown>) => {
+        await work().catch(() => undefined);
+        return work();
+      }),
+      endSession: jest.fn(async () => undefined),
+    } as unknown as ClientSession;
+    const adapter = new MongoTransactionAdapter({
+      startSession: jest.fn(async () => session),
+    } as unknown as Connection);
+    const tokens: TransactionToken[] = [];
+    let secondAttempt: { first: unknown; own: unknown } | undefined;
+    await adapter.run(async (tx) => {
+      tokens.push(tx);
+      if (tokens.length === 1) throw new Error('planned transient failure');
+      secondAttempt = {
+        first: (() => {
+          try {
+            return mongoSessionOf(tokens[0]);
+          } catch (error) {
+            return (error as Error).message;
+          }
+        })(),
+        own: mongoSessionOf(tx),
+      };
+    });
+    expect(secondAttempt).toEqual({
+      first: 'not a MongoDB transaction token',
+      own: session,
+    });
+    expect(() => mongoSessionOf(tokens[1])).toThrow(
+      'not a MongoDB transaction token',
+    );
+  });
+
   it('gives the transaction’s own session through mongoSessionOf, and only for its own tokens', async () => {
     const { adapter, session } = adapterWithSession();
     let seen: TransactionToken | undefined;
@@ -45,7 +82,10 @@ describe('MongoTransactionAdapter token', () => {
       seen = tx;
       expect(mongoSessionOf(tx)).toBe(session);
     });
-    expect(mongoSessionOf(seen!)).toBe(session);
+    // #6395 Part 4 review 2: a token kept after its run is refused.
+    expect(() => mongoSessionOf(seen!)).toThrow(
+      'not a MongoDB transaction token',
+    );
     expect(() => mongoSessionOf({ kind: 'transaction-token' })).toThrow(
       'not a MongoDB transaction token',
     );
