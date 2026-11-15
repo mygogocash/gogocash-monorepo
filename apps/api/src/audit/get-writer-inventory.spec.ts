@@ -55,8 +55,7 @@ type GetWriterClass =
 const REFUSED: GetWriterClass = 'refused';
 const HELD: GetWriterClass = 'held elsewhere (#6428)';
 const DIVERTED: GetWriterClass = 'diverted while frozen (#6406 3A)';
-const FX_STORE: GetWriterClass =
-  'saves the exchange-rate cache (#6406)';
+const FX_STORE: GetWriterClass = 'saves the exchange-rate cache (#6406)';
 
 /**
  * GET handlers whose only writes are the FX seam, and for admin routes the
