@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/floating-widget/TH",
+    "body": {
+      "widgets": []
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "28",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1c-JwO6Hz7XGq5vJgTexquMkyWy9E0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "market": "TH",
+      "widgets": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "floating_widget.replaced",
+        "entity_type": "floating_widget_set",
+        "entity_id": "TH",
+        "summary": "Replaced the TH floating widget set: 0 widget(s), 0 enabled.",
+        "metadata": {
+          "market": "TH",
+          "widget_count": 0,
+          "enabled_count": 0,
+          "widget_ids": [],
+          "previous_widget_ids": [
+            "fw-00000000-0000-4000-8000-000000000001",
+            "fw-quest",
+            "fw-off"
+          ],
+          "link_kinds": [],
+          "motions": []
+        }
+      }
+    ]
+  }
+}

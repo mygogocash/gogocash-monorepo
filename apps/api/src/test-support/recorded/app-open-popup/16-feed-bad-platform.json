@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/app-open-popups?platform=desktop",
+    "headers": {
+      "user-agent": "curl/8.7.1"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-SPnvp6nn7CMK61vc4Sp8LEghW2A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "platform must be one of web, ios, android",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/app-open-popups?platform=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}

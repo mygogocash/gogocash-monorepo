@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/app-open-popups",
+    "body": {
+      "popups": [
+        {
+          "id": "pop-songkran",
+          "imageDesktop": "https://cdn.gogocash.co/app-open-popups/live-desktop.webp",
+          "imageMobile": "https://cdn.gogocash.co/app-open-popups/live-mobile.webp",
+          "link": "https://app.gogocash.co/quest",
+          "duration": "5",
+          "startDate": "2026-11-01",
+          "endForever": true,
+          "endDate": "2026-11-02",
+          "enabled": true,
+          "platforms": [
+            "web",
+            "ios",
+            "android"
+          ]
+        },
+        {
+          "id": "pop-songkran",
+          "imageDesktop": "https://cdn.gogocash.co/app-open-popups/live-desktop.webp",
+          "imageMobile": "https://cdn.gogocash.co/app-open-popups/live-mobile.webp",
+          "link": "https://app.gogocash.co/quest",
+          "duration": "5",
+          "startDate": "2026-11-01",
+          "endForever": true,
+          "endDate": "2026-11-02",
+          "enabled": true,
+          "platforms": [
+            "web",
+            "ios",
+            "android"
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "141",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8d-xlgM9KVx1MrGY642xkxIIinKL1k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "popup ids must be unique within the set",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/app-open-popups"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}

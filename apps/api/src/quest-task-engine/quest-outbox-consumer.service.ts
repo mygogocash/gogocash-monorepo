@@ -101,6 +101,15 @@ export class QuestOutboxConsumerService {
     // error, so this is overwritten (never appended to) per attempt.
     let outcome: Record<string, unknown> | undefined;
     try {
+      // #6458 Part 2: the THB quote this event can need is fetched here, after
+      // the lease and before the transaction opens, so no network call holds
+      // the transaction open. The payload is immutable, so the leased row asks
+      // for the same quote the owned row reads. The callback only reads these
+      // quotes: the driver's retry of it fetches nothing and sees the same
+      // quote. A failed fetch is read back as it failed, and only when a task
+      // needs the quote, so the event fails into the same retryable row and
+      // back-off below.
+      const eventFx = await this.progress.prefetchOutboxFx(leased);
       await session.withTransaction(async () => {
         const owned = await this.outboxModel.findOne(
           { _id: leased._id, status: 'leased', lease_token: leaseToken },
@@ -108,7 +117,11 @@ export class QuestOutboxConsumerService {
           { session },
         );
         if (!owned) throw new Error('Quest outbox lease ownership was lost.');
-        outcome = await this.progress.applyOutboxInSession(owned, session);
+        outcome = await this.progress.applyOutboxInSession(
+          owned,
+          session,
+          eventFx,
+        );
         const completed = await this.outboxModel.updateOne(
           { _id: owned._id, status: 'leased', lease_token: leaseToken },
           {

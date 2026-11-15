@@ -1,0 +1,16 @@
+{
+  "name": "neon-timing",
+  "private": true,
+  "type": "module",
+  "description": "Stage 0 of the Neon move (#6340): statement, transaction and connection timing from Railway to the Neon preview branch. Not part of the product; nothing here is imported by apps/ or packages/.",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node timing.mjs",
+    "test": "node --test timing.test.mjs"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}
