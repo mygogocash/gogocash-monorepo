@@ -44,6 +44,11 @@ const SERVICE_CONTRACTS = {
       kind: "always-on",
     },
     {
+      name: "gogocash-worker",
+      configPath: "apps/api/railway.worker.json",
+      kind: "always-on",
+    },
+    {
       name: "mongo-backup",
       configPath: "scripts/backup/railway.json",
       kind: "cron",

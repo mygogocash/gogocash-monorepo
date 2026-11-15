@@ -21,6 +21,8 @@ import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { NotificationSkipCounterModule } from 'src/notification/notification-skip-counter.module';
 import { NotificationSkipCounterService } from 'src/notification/notification-skip-counter.service';
 import { NotificationSkipCount } from 'src/notification/schemas/notification-skip-count.schema';
+import { SchedulerLock } from 'src/common/scheduler-lock/scheduler-lock.schema';
+import { SchedulerLockService } from 'src/common/scheduler-lock/scheduler-lock.service';
 import { OpsAlertModule } from './ops-alert.module';
 import { OpsAlertService } from './ops-alert.service';
 import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
@@ -74,6 +76,8 @@ describe('OpsAlertModule wiring', () => {
       .useValue({ db: { collection: jest.fn() } })
       .overrideProvider(getModelToken(SchedulerHeartbeat.name))
       .useValue(schedulerHeartbeatModelStub())
+      .overrideProvider(getModelToken(SchedulerLock.name))
+      .useValue({})
       .overrideProvider(getModelToken(PartnerOrderNotice.name))
       .useValue({ create: jest.fn(), findOne: jest.fn(), aggregate: jest.fn() })
       .overrideProvider(getModelToken(ShopOrdersWatchRun.name))
@@ -198,6 +202,8 @@ describe('OpsAlertModule wiring', () => {
         .useValue({ db: { collection: jest.fn() } })
         .overrideProvider(getModelToken(SchedulerHeartbeat.name))
         .useValue(schedulerHeartbeatModelStub())
+        .overrideProvider(getModelToken(SchedulerLock.name))
+        .useValue({})
         .overrideProvider(getModelToken(PartnerOrderNotice.name))
         .useValue({
           create: jest.fn(),
@@ -222,6 +228,13 @@ describe('OpsAlertModule wiring', () => {
       expect(() => moduleRef.get(getModelToken(modelName))).toThrow();
     },
   );
+
+  it('provides the scheduler lock here, in a module that is not global, so its shutdown hook runs before Mongoose closes (#6357)', () => {
+    expect(providersOf(OpsAlertModule)).toContain(SchedulerLockService);
+    expect(
+      Reflect.getMetadata('__module:global__', OpsAlertModule),
+    ).toBeFalsy();
+  });
 
   it('declares no controller, because ops alerts have no HTTP surface', () => {
     const controllers =

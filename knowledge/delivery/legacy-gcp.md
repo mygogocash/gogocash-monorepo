@@ -28,8 +28,10 @@ Project `cogent-coyote-472808-m1`, services `gogocash` / `admin` /
   the founder explicitly signals teardown.
 - **Do not re-enable Cloud Run schedulers** while Railway owns cron /
   quest-v2 / withdrawals.
-- **Do not plan a GCP Cloud SQL / Postgres migration.** The live database is
-  Railway Mongo `rs0`; Atlas is the rollback copy.
+- **Do not plan a GCP Cloud SQL migration.** The live database is Railway Mongo
+  `rs0`. A move to Neon Postgres was decided on 14 Nov 2026 and follows the Plan
+  on #2137; nothing has moved yet. See [neon](../platform/neon.md). Atlas is the
+  old rollback copy, due for deletion under #3037.
 - Legacy `release-staging.yml` / `deploy-*-staging.yml` targeted Cloud Run
   rollback, not day-to-day Railway. They were deleted with the rest of Actions.
 

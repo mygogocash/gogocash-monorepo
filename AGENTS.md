@@ -47,6 +47,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Withdraw-method identity index** — Unique (user_id, account_no) payout-method index — audit before apply; autoIndex is off on purpose. `knowledge/ledger/withdraw-method-identity.md`
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
+- **Neon Postgres (decided, not live)** — The database will move to Neon Postgres in Singapore. Nothing has moved yet. The project's state and the rules for touching it. `knowledge/platform/neon.md`
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
 - **Missing GoGoQuest reward** — CS intake then admin audit for a claimed-missing quest reward. No ad-hoc ledger writes. `knowledge/rewards/missing-quest-reward.md`
@@ -109,6 +110,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Admin session origin gate** — /admin/session/* is origin-gated — verified live; a client sending no Origin is refused, which blocks any native admin client. `knowledge/delivery/admin-session-origin.md`
 - **App Store review** — iOS 1.0.4 is live and 1.0.7 (31) is in TestFlight with Sign in with Apple; the developer-information update is in flight, so check ASC agreements before submitting. `knowledge/delivery/app-store-review.md`
+- **Check map** — Every push-gate check, when it runs locally, and the CI job that runs it before merge. A root-file change runs typecheck (and lint where a workspace has it) locally and leaves the app and admin tests to CI. `knowledge/delivery/check-map.md`
 - **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`
 - **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, lockfile-hash npm ci on drift, agent-doctor, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
 - **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. Automerge refuses founder-locked paths. `knowledge/delivery/deploy-lanes.md`
@@ -162,6 +164,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
 - **GA4 web telemetry** — Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, Admin Tasks posture, and the initial page_view race. `knowledge/platform/ga4-telemetry.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
+- **Neon Postgres (decided, not live)** — The database will move to Neon Postgres in Singapore. Nothing has moved yet. The project's state and the rules for touching it. `knowledge/platform/neon.md`
 - **PostHog telemetry** — Analytics-only PostHog rules — consent enforce, distinct preview project, replay/tracing/logs gates, startup-grant maximize. `knowledge/platform/posthog-telemetry.md`
 - **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it, and swc makes every declared DTO field an own property. `knowledge/platform/typescript.md`
 - **npm workspaces** — Hoisting is inconsistent. Install at root; resolve failures by changing cwd. `knowledge/platform/workspaces.md`
