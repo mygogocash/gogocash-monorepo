@@ -1,0 +1,43 @@
+# Usage census of the production database (#6539)
+
+Read this before you run `scripts/ops/usage-census.mjs`, or when a ticket asks
+which collections and modules production uses (the re-plan on #6529).
+
+## What it prints
+
+- One markdown table and one JSON block, counts only. For each collection: the
+  estimated document count, the documents created in the last 30 and 90 days,
+  the day of the newest creation, the day of the last write (only where an
+  `updatedAt` index exists) and the module folders of
+  `docs/migration/stage-1-modules.json` that call the model, or `unmapped`.
+- A question no index answers prints `not counted (no index)`. A query that
+  outlives its limit prints `not counted (time limit)`.
+- No document, id, field value, user or password. Dates are rounded to the day.
+  Storage size is not collected.
+- Requests per route cannot be had from the database: the API writes no request
+  log to MongoDB. The output says so. Those counts come from the Railway HTTP
+  logs of `gogocash-api` or from PostHog.
+
+## Who runs it, and how
+
+A person runs it: the gate machine (#6306) or the founder, on the founder's go
+for that run. An agent never runs it against production.
+
+Use a connection string of a user that holds only the `read` role on the
+database. The string goes in `MONGO_URI`, never in an argument. The run refuses
+to start unless the target is typed back:
+
+```bash
+MONGO_URI='<read-only uri naming its database>' \
+  node scripts/ops/usage-census.mjs --confirm-target=<hosts>/<database>
+```
+
+Add `--dry-run` first to list the collections it would query without counting.
+`--max-time-ms=<n>` changes the per-query limit (default 20000). Run it away from
+the 03:30 ICT re-read. Paste the output on #6529.
+
+## Why it is safe
+
+It reads with `readPreference=secondaryPreferred`, one collection at a time,
+every query with `maxTimeMS`. It has no write call: a test scans its source for
+the driver's write methods and runs it as a user with only the `read` role.
