@@ -88,6 +88,8 @@ export class SchedulerLockService
   private unregisterHolder: (() => void) | null = null;
   private unregisterFenceSource: (() => void) | null = null;
   private counter: number | null = null;
+  /** The record's `incarnation` when this process took it (#6358). */
+  private incarnation: string | null = null;
   /** Monotonic ms (performance.now): a renew that failed to answer must not extend this. */
   private localExpiresAt = 0;
   private timer: NodeJS.Timeout | null = null;
@@ -314,11 +316,12 @@ export class SchedulerLockService
    */
   private heldFence(): WriteFence | null {
     const counter = this.fencingToken;
-    if (counter === null) return null;
+    if (counter === null || this.incarnation === null) return null;
     return schedulerLockFence(this.lockModel, {
       lockKey: this.lockKey,
       ownerToken: this.ownerToken,
       counter,
+      incarnation: this.incarnation,
       callTimeoutMs: this.callTimeoutMs,
     });
   }
@@ -337,6 +340,10 @@ export class SchedulerLockService
           },
           owner_token: this.ownerToken,
           expires_at: { $add: ['$$NOW', this.ttlMs] },
+          // Set once, when the record is made; every later take keeps it.
+          incarnation: {
+            $ifNull: ['$incarnation', { $literal: randomUUID() }],
+          },
         },
       },
     ];
@@ -354,6 +361,7 @@ export class SchedulerLockService
   private holdsAs(record: SchedulerLock, askedAt: number): boolean {
     if (record.owner_token !== this.ownerToken) return false;
     this.counter = record.counter;
+    this.incarnation = record.incarnation ?? null;
     this.localExpiresAt = askedAt + this.ttlMs;
     return true;
   }

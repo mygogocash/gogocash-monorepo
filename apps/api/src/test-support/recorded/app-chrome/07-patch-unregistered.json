@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/app-chrome",
+    "body": {
+      "market": "ZZ",
+      "bottom_nav_4": "favorites"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-4YT4lgrHVBTcjL66AhUjkGGy9fg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unknown country ZZ. Create it in Markets first.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/app-chrome"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}
