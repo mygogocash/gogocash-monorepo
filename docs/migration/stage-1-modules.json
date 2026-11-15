@@ -8,11 +8,11 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2695,
-    "model calls that pass a session": 465,
+    "model calls": 2697,
+    "model calls that pass a session": 467,
     "module folders": 100,
     "distinct models": 211,
-    "files with a model call": 294
+    "files with a model call": 295
   },
   "modules": [
     {
@@ -132,16 +132,16 @@
     },
     {
       "module": "point",
-      "calls": 186,
-      "passingSession": 12,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 186,
-      "lockedPassingSession": 12,
+      "calls": 188,
+      "passingSession": 14,
+      "movedCalls": 2,
+      "movedPassingSession": 2,
+      "lockedCalls": 188,
+      "lockedPassingSession": 14,
       "lockedRemainingCalls": 186,
       "lockedRemainingPassingSession": 12,
       "distinctModels": 16,
-      "files": 15,
+      "files": 16,
       "models": [
         {
           "model": "Quest",
@@ -155,8 +155,8 @@
         },
         {
           "model": "Point",
-          "calls": 18,
-          "passingSession": 2
+          "calls": 20,
+          "passingSession": 4
         },
         {
           "model": "QuestMediaWriteCommand",
