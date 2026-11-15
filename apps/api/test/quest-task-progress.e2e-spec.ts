@@ -13,7 +13,7 @@ import {
 } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Db, MongoClient } from 'mongodb';
-import { Connection, Model, Types } from 'mongoose';
+import { ClientSession, Connection, Model, Types } from 'mongoose';
 
 import { AnalyticsService } from '../src/analytics/analytics.service';
 import { AccountRegistrationService } from '../src/quest-task-engine/account-registration.service';
@@ -151,9 +151,19 @@ class OneShotFailureHook extends QuestEngineFailureInjectionHook {
 class TestFxProvider implements QuestFxRateProvider {
   unavailable = new Set<string>();
   calls: Array<{ currency: string; at: Date }> = [];
+  /**
+   * #6458 Part 2: the sessions the outbox consumer started (see
+   * watchConsumerSessions), and, for each quote asked for, whether one of them
+   * had a transaction open at that moment.
+   */
+  sessions: ClientSession[] = [];
+  inTransactionAtCall: boolean[] = [];
 
   async quoteToThb(currency: string, at: Date) {
     this.calls.push({ currency, at });
+    this.inTransactionAtCall.push(
+      this.sessions.some((session) => session.inTransaction()),
+    );
     if (this.unavailable.has(currency)) return null;
     return { rate: currency === 'USD' ? 35 : 1, as_of: at, source: 'e2e' };
   }
@@ -321,6 +331,13 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
   let sourceConfigFenceModel: Model<QuestSourceConfigFence>;
 
   async function processEvent(sourceEventId: string) {
+    // As the outbox consumer does (#6458 Part 2): the quote is fetched before
+    // the transaction opens, and the transaction only reads it.
+    const queued = await outboxModel.findOne({
+      source_event_id: sourceEventId,
+    });
+    if (!queued) throw new Error(`Missing outbox ${sourceEventId}`);
+    const eventFx = await progress.prefetchOutboxFx(queued);
     const session = await connection.startSession();
     try {
       await session.withTransaction(async () => {
@@ -330,7 +347,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
           { session },
         );
         if (!outbox) throw new Error(`Missing outbox ${sourceEventId}`);
-        await progress.applyOutboxInSession(outbox, session);
+        await progress.applyOutboxInSession(outbox, session, eventFx);
         await outboxModel.updateOne(
           { _id: outbox._id },
           { $set: { status: 'completed', completed_at: new Date() } },
@@ -340,6 +357,32 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     } finally {
       await session.endSession();
     }
+  }
+
+  /**
+   * #6458 Part 2: hands every session the outbox consumer starts to the test
+   * rate provider, so each quote records whether a transaction was open when
+   * it was asked for. The consumer and the test share one Connection.
+   */
+  function watchConsumerSessions() {
+    const startSession = connection.startSession.bind(connection);
+    jest
+      .spyOn(connection, 'startSession')
+      .mockImplementation(async (options) => {
+        const session = await startSession(options);
+        fx.sessions.push(session);
+        return session;
+      });
+  }
+
+  async function pointsOf(userId: Types.ObjectId) {
+    return pointModel
+      .find(
+        { user_id: userId, action: 'quest_task_v2' },
+        { _id: 0, type: 1, point: 1 },
+      )
+      .sort({ type: 1 })
+      .lean();
   }
 
   async function prepareTaskV2Database() {
@@ -634,6 +677,8 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     failureHook.stage = undefined;
     fx.unavailable.clear();
     fx.calls = [];
+    fx.sessions = [];
+    fx.inTransactionAtCall = [];
     await connection.db!.dropDatabase();
     await Promise.all([
       userModel.syncIndexes(),
@@ -1791,6 +1836,295 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       original_currency: 'USD',
       fx_rate_to_thb: 35,
       normalized_thb_minor: 14_000,
+    });
+  });
+
+  // #6458 Part 2: the outbox consumer fetches the one THB quote an event can
+  // need after it leases the row and before its transaction opens. Inside the
+  // transaction the quote is only read, so no network call holds it open, and
+  // the driver's retry of the callback fetches nothing.
+  describe('#6458 Part 2: the quote is fetched before the outbox transaction opens', () => {
+    it('asks for the quote before the transaction opens and awards the same points', async () => {
+      const user = await userModel.create({ id_firebase: 'fx-6458-order' });
+      const quest = await createQuest([spendTask('spend-6458')]);
+      const occurredAt = new Date('2026-07-20T06:00:00.000Z');
+      const approved = await lifecycle.ingest(
+        conversionInput(user._id, 9601, 'approved', {
+          currency: 'USD',
+          sale_amount: 4,
+        }),
+        { provider_transition_version: 1, occurred_at: occurredAt },
+      );
+      watchConsumerSessions();
+
+      await expect(consumer.drainOne()).resolves.toBe(true);
+
+      expect(
+        await outboxModel
+          .findOne({ source_event_id: approved.source_event_id })
+          .lean(),
+      ).toMatchObject({ status: 'completed', attempts: 1 });
+      expect(
+        await contributionModel.findOne({
+          quest_id: quest._id,
+          source_event_id: approved.source_event_id,
+        }),
+      ).toMatchObject({
+        original_amount_minor: 400,
+        original_currency: 'USD',
+        fx_rate_to_thb: 35,
+        fx_as_of: occurredAt,
+        normalized_thb_minor: 14_000,
+        delta_value: 14_000,
+      });
+      expect(await pointsOf(user._id)).toEqual([{ type: 'add', point: 65 }]);
+      expect(fx.calls).toEqual([{ currency: 'USD', at: occurredAt }]);
+      expect(fx.inTransactionAtCall).toEqual([false]);
+    });
+
+    it("reuses the quote on the driver's retry of the transaction and fetches nothing more", async () => {
+      const user = await userModel.create({ id_firebase: 'fx-6458-retry' });
+      const quest = await createQuest([spendTask('spend-6458')]);
+      const approved = await lifecycle.ingest(
+        conversionInput(user._id, 9602, 'approved', {
+          currency: 'USD',
+          sale_amount: 4,
+        }),
+        {
+          provider_transition_version: 1,
+          occurred_at: new Date('2026-07-20T06:00:00.000Z'),
+        },
+      );
+      const row = await outboxModel
+        .findOne({ source_event_id: approved.source_event_id })
+        .lean();
+      // One real write conflict: once the event's effects are written, the
+      // outbox row is changed outside the transaction, so the consumer's
+      // completion write conflicts and the driver runs the whole callback again.
+      let callbackRuns = 0;
+      let conflicted = false;
+      jest
+        .spyOn(failureHook, 'afterStage')
+        .mockImplementation(async (stage) => {
+          if (stage === 'after_ingestion_claim') callbackRuns += 1;
+          if (stage !== 'after_outcome_update' || conflicted) return;
+          conflicted = true;
+          await outboxModel.collection.updateOne(
+            { _id: row!._id },
+            { $set: { conflict_probe_6458: true } },
+          );
+        });
+      watchConsumerSessions();
+
+      await expect(consumer.drainOne()).resolves.toBe(true);
+
+      expect(callbackRuns).toBe(2);
+      expect(
+        await outboxModel
+          .findOne({ source_event_id: approved.source_event_id })
+          .lean(),
+      ).toMatchObject({ status: 'completed', attempts: 1 });
+      expect(
+        await progressModel.findOne({ quest_id: quest._id }),
+      ).toMatchObject({ current_value: 14_000, active_award: true });
+      expect(await pointsOf(user._id)).toEqual([{ type: 'add', point: 65 }]);
+      expect(fx.calls).toHaveLength(1);
+      expect(fx.inTransactionAtCall).toEqual([false]);
+    });
+
+    it('leaves a failed quote on the same retryable row with the same back-off, then awards on the retry', async () => {
+      const user = await userModel.create({ id_firebase: 'fx-6458-failed' });
+      const quest = await createQuest([spendTask('spend-6458')]);
+      fx.unavailable.add('USD');
+      const approved = await lifecycle.ingest(
+        conversionInput(user._id, 9603, 'approved', {
+          currency: 'USD',
+          sale_amount: 4,
+        }),
+        {
+          provider_transition_version: 1,
+          occurred_at: new Date('2026-07-20T06:00:00.000Z'),
+        },
+      );
+      const sourceEventId = approved.source_event_id;
+      const message = 'No immutable THB FX quote is available for USD.';
+      watchConsumerSessions();
+
+      const firstStarted = Date.now();
+      await expect(consumer.drainOne()).resolves.toBe(true);
+      const firstEnded = Date.now();
+      const first = await outboxModel
+        .findOne({ source_event_id: sourceEventId })
+        .lean();
+      expect(first).toMatchObject({
+        status: 'retryable',
+        attempts: 1,
+        last_error: message,
+      });
+      expect(first?.lease_token).toBeUndefined();
+      // The back-off as on main: 1 s after the first failed attempt.
+      expect(first!.available_at!.getTime()).toBeGreaterThanOrEqual(
+        firstStarted + 1_000,
+      );
+      expect(first!.available_at!.getTime()).toBeLessThanOrEqual(
+        firstEnded + 1_000,
+      );
+      expect(
+        await ingestionModel.findOne({ source_event_id: sourceEventId }).lean(),
+      ).toMatchObject({ status: 'retryable', error_code: message });
+      expect(
+        await contributionModel.countDocuments({ quest_id: quest._id }),
+      ).toBe(0);
+      expect(
+        await conversionStateModel.countDocuments({ quest_id: quest._id }),
+      ).toBe(0);
+      expect(await progressModel.countDocuments({ quest_id: quest._id })).toBe(
+        0,
+      );
+      expect(await pointsOf(user._id)).toEqual([]);
+      expect(fx.inTransactionAtCall).toEqual([false]);
+
+      // A second failure doubles the back-off to 2 s, as on main.
+      const secondStarted = Date.now();
+      await expect(consumer.drainOne(first!.available_at!)).resolves.toBe(true);
+      const secondEnded = Date.now();
+      const second = await outboxModel
+        .findOne({ source_event_id: sourceEventId })
+        .lean();
+      expect(second).toMatchObject({
+        status: 'retryable',
+        attempts: 2,
+        last_error: message,
+      });
+      expect(second!.available_at!.getTime()).toBeGreaterThanOrEqual(
+        secondStarted + 2_000,
+      );
+      expect(second!.available_at!.getTime()).toBeLessThanOrEqual(
+        secondEnded + 2_000,
+      );
+
+      fx.unavailable.delete('USD');
+      await expect(consumer.drainOne(second!.available_at!)).resolves.toBe(
+        true,
+      );
+      expect(
+        await outboxModel.findOne({ source_event_id: sourceEventId }).lean(),
+      ).toMatchObject({ status: 'completed', attempts: 3 });
+      expect(await pointsOf(user._id)).toEqual([{ type: 'add', point: 65 }]);
+      expect(fx.calls).toHaveLength(3);
+      expect(fx.inTransactionAtCall).toEqual([false, false, false]);
+    });
+
+    it('awards the same points for THB, not-yet-eligible and reversed events, and asks no quote for them', async () => {
+      const quest = await createQuest([spendTask('spend-6458')]);
+      const approvedAt = new Date('2026-07-20T06:00:00.000Z');
+      const thbUser = await userModel.create({ id_firebase: 'fx-6458-thb' });
+      const pendingUser = await userModel.create({
+        id_firebase: 'fx-6458-pending',
+      });
+      const reversedUser = await userModel.create({
+        id_firebase: 'fx-6458-reversed',
+      });
+      watchConsumerSessions();
+      const drain = async () => expect(consumer.drainOne()).resolves.toBe(true);
+
+      // THB: the identity rate, no quote.
+      await lifecycle.ingest(
+        conversionInput(thbUser._id, 9611, 'approved', { sale_amount: 150 }),
+        { provider_transition_version: 1, occurred_at: approvedAt },
+      );
+      await drain();
+      // Not yet eligible (pending): no quote.
+      await lifecycle.ingest(
+        conversionInput(pendingUser._id, 9612, 'pending', {
+          currency: 'USD',
+          sale_amount: 4,
+        }),
+        { provider_transition_version: 1, occurred_at: approvedAt },
+      );
+      await drain();
+      // Approved then reversed: one quote for the approval, none for the
+      // reversal, which takes back the stored amount.
+      await lifecycle.ingest(
+        conversionInput(reversedUser._id, 9613, 'approved', {
+          currency: 'USD',
+          sale_amount: 4,
+        }),
+        { provider_transition_version: 1, occurred_at: approvedAt },
+      );
+      await drain();
+      await lifecycle.ingest(
+        conversionInput(reversedUser._id, 9613, 'rejected', {
+          currency: 'USD',
+          sale_amount: 4,
+        }),
+        {
+          provider_transition_version: 2,
+          occurred_at: new Date('2026-07-21T06:00:00.000Z'),
+        },
+      );
+      await drain();
+
+      expect(
+        await outboxModel.countDocuments({ status: { $ne: 'completed' } }),
+      ).toBe(0);
+      expect(await pointsOf(thbUser._id)).toEqual([{ type: 'add', point: 65 }]);
+      expect(
+        await progressModel.findOne({
+          quest_id: quest._id,
+          beneficiary_user_id: thbUser._id,
+        }),
+      ).toMatchObject({ current_value: 15_000, active_award: true });
+      expect(await pointsOf(pendingUser._id)).toEqual([]);
+      expect(await pointsOf(reversedUser._id)).toEqual([
+        { type: 'add', point: 65 },
+        { type: 'remove', point: 65 },
+      ]);
+      expect(
+        await progressModel.findOne({
+          quest_id: quest._id,
+          beneficiary_user_id: reversedUser._id,
+        }),
+      ).toMatchObject({ current_value: 0, active_award: false });
+      expect(fx.calls).toEqual([{ currency: 'USD', at: approvedAt }]);
+      expect(fx.inTransactionAtCall).toEqual([false]);
+    });
+
+    it('does not hold an event on a failed quote that no task needs', async () => {
+      const referrer = await userModel.create({
+        id_firebase: 'fx-6458-referrer',
+      });
+      const friend = await createReferredFriend('fx-6458-friend', referrer);
+      await createQuest([
+        referralTask('referral-6458', 'first_earning_conversion', 100),
+      ]);
+      fx.unavailable.add('USD');
+      const approved = await lifecycle.ingest(
+        conversionInput(friend._id, 9621, 'approved', {
+          currency: 'USD',
+          sale_amount: 4,
+        }),
+        {
+          provider_transition_version: 1,
+          occurred_at: new Date('2026-07-17T04:00:00.000Z'),
+        },
+      );
+      watchConsumerSessions();
+
+      await expect(consumer.drainOne()).resolves.toBe(true);
+
+      // The referral half needs no quote, so the event completes as on main
+      // and the inviter is paid. The quote an eligible USD order can need was
+      // still asked for, once, before the transaction opened.
+      expect(
+        await outboxModel
+          .findOne({ source_event_id: approved.source_event_id })
+          .lean(),
+      ).toMatchObject({ status: 'completed', attempts: 1 });
+      expect(await pointsOf(referrer._id)).toEqual([
+        { type: 'add', point: 50 },
+      ]);
+      expect(fx.inTransactionAtCall).toEqual([false]);
     });
   });
 

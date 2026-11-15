@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/app-chrome?market=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "613",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"265-EJkTrEq+biPPsGU5wCued6HP+XM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "bottom_nav_4": "favorites",
+      "features": {
+        "golink": "coming_soon",
+        "quest": "hidden",
+        "gogopass": "live",
+        "gototrack": "live",
+        "referral": "live",
+        "credit_score": "live",
+        "missing_order": "live",
+        "spend": "live",
+        "compare": "hidden",
+        "onboarding": "hidden",
+        "chat": "hidden",
+        "support_chat": "hidden"
+      },
+      "feature_badges": {
+        "golink": "none",
+        "quest": "none",
+        "gogopass": "none",
+        "gototrack": "none",
+        "referral": "none",
+        "credit_score": "none",
+        "missing_order": "none",
+        "spend": "beta",
+        "compare": "none",
+        "onboarding": "none",
+        "chat": "none",
+        "support_chat": "none"
+      },
+      "desktop": {
+        "quest_pill": false
+      },
+      "profile_quest_history": false,
+      "mobile": {
+        "density": 5
+      },
+      "market": "TH"
+    }
+  },
+  "effects": {
+    "admin_activity_events": []
+  }
+}
