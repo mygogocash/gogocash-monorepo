@@ -57,6 +57,8 @@ function splitCommands(text, depth = 0) {
   let dropNext = false;
   let dupNext = false;
   let inputNext = false;
+  let namedFd = false;
+  let keepDash = false;
   const heredocs = [];
   const pushWord = () => {
     if (hasWord) {
@@ -67,8 +69,12 @@ function splitCommands(text, depth = 0) {
       } else if (dropNext) {
         dropNext = false;
         // Output sent to a terminal or a standard stream is still printed.
-        if (/\/dev\/(stderr|stdout|tty)|\/(dev|proc\/self)\/fd\/0*[12]/.test(word) || (dupNext && /^0*2$/.test(word))) words.copiesOut = true;
+        if (!namedFd && (/\/dev\/(stderr|stdout|tty)|\/(dev|proc\/self)\/fd\/0*[12]/.test(word) || (dupNext && /^0*2$/.test(word)))) words.copiesOut = true;
+        // bash reads `>! -x` as a file named ! and a flag: keep a dash word.
+        if (keepDash && word.startsWith('-')) words.push(word);
         dupNext = false;
+        namedFd = false;
+        keepDash = false;
       }
       else words.push(word);
     }
@@ -80,6 +86,10 @@ function splitCommands(text, depth = 0) {
     dropNext = false;
     dupNext = false;
     inputNext = false;
+    namedFd = false;
+    keepDash = false;
+    // `< file` alone (zsh runs a pager) or `$(<file)` (bash reads it): a cat.
+    if (words.length === 0 && words.inputs?.length) words.push('cat');
     if (words.length > 0) {
       words.depth = depth;
       words.pipeNext = pipeNext;
@@ -88,6 +98,21 @@ function splitCommands(text, depth = 0) {
     words = [];
   };
   const isAssignmentPrefix = () => /^[A-Za-z_][A-Za-z0-9_]*=$/.test(word) && words.length === 0;
+  // An unquoted heredoc body expands $(...) and backticks: they run.
+  const scanBody = (body) => {
+    for (let k = 0; k < body.length; k += 1) {
+      if (body[k] === '\\') k += 1;
+      else if (body[k] === '$' && body[k + 1] === '(') {
+        const close = matchParen(body, k + 1);
+        nested(splitCommands(body.slice(k + 2, close), depth + 1), false);
+        k = close;
+      } else if (body[k] === '`') {
+        const end = body.indexOf('`', k + 1);
+        nested(splitCommands(end < 0 ? body.slice(k + 1) : body.slice(k + 1, end), depth + 1), false);
+        k = end < 0 ? body.length : end;
+      }
+    }
+  };
   const src = String(text ?? '');
   for (let i = 0; i < src.length; i += 1) {
     const ch = src[i];
@@ -150,9 +175,23 @@ function splitCommands(text, depth = 0) {
       hasWord = true;
       continue;
     }
+    if (ch === '{' && !hasWord) {
+      // `{fd}>file`, `{fd}<&0`: a named descriptor, not a group.
+      const m = /^\{[A-Za-z_][A-Za-z0-9_]*\}(?=[<>])/.exec(src.slice(i));
+      if (m) {
+        namedFd = true;
+        i += m[0].length - 1;
+        continue;
+      }
+    }
     if (ch === '<' && src[i + 1] === '<' && src[i + 2] !== '<') {
       // A heredoc: remember its delimiter; the body is skipped at the newline.
+      if (hasWord && /^\d+$/.test(word)) {
+        word = '';
+        hasWord = false;
+      }
       pushWord();
+      namedFd = false;
       let j = i + 2;
       let stripTabs = false;
       if (src[j] === '-') {
@@ -161,16 +200,22 @@ function splitCommands(text, depth = 0) {
       }
       while (src[j] === ' ' || src[j] === '\t') j += 1;
       let delim = '';
+      let quoted = false;
       while (j < src.length && !/[\s;&|<>()]/.test(src[j])) {
         if (src[j] !== "'" && src[j] !== '"' && src[j] !== '\\') delim += src[j];
+        else quoted = true;
         j += 1;
       }
-      if (delim) heredocs.push({ delim, stripTabs });
+      if (delim) heredocs.push({ delim, stripTabs, quoted });
       i = j - 1;
       continue;
     }
     if (ch === '<' && src[i + 1] === '<' && src[i + 2] === '<') {
       // A here-string is data.
+      if (hasWord && /^\d+$/.test(word)) {
+        word = '';
+        hasWord = false;
+      }
       pushWord();
       dropNext = true;
       i += 2;
@@ -186,6 +231,7 @@ function splitCommands(text, depth = 0) {
       let j = i + 1;
       if (/[\d-]/.test(src[j + 1] ?? '')) {
         while (/[\d-]/.test(src[j + 1] ?? '')) j += 1;
+        namedFd = false;
       } else dropNext = true;
       i = j;
       continue;
@@ -199,7 +245,9 @@ function splitCommands(text, depth = 0) {
       }
       pushWord();
       if (src[i + 1] === '>') i += 1;
-      inputNext = true;
+      // A named descriptor's file is not standard input.
+      if (namedFd) dropNext = true;
+      else inputNext = true;
       continue;
     }
     if (ch === '>' || (ch === '&' && src[i + 1] === '>')) {
@@ -210,18 +258,28 @@ function splitCommands(text, depth = 0) {
       }
       pushWord();
       let j = ch === '&' ? i + 1 : i;
-      while (src[j + 1] === '>' || src[j + 1] === '|') j += 1;
+      // zsh: `>!`, `>>!`, `&>!`, `&>|` force the write.
+      while (src[j + 1] === '>' || src[j + 1] === '|' || src[j + 1] === '!') {
+        if (src[j + 1] === '!') keepDash = true;
+        j += 1;
+      }
       if (src[j + 1] === '&' && /\d/.test(src[j + 2] ?? '')) {
         // `2>&1`: the target is a descriptor.
         j += 1;
         const fd = /^\d+/.exec(src.slice(j + 1))[0];
-        if (/^0*2$/.test(fd)) words.copiesOut = true;
+        if (!namedFd && /^0*2$/.test(fd)) words.copiesOut = true;
+        namedFd = false;
         j += fd.length;
       } else {
         // `>& file`: skip the `&` so it is not read as a background separator.
         if (src[j + 1] === '&') {
           j += 1;
           dupNext = true;
+          // zsh: `>&|`, `>&!`.
+          if (src[j + 1] === '|' || src[j + 1] === '!') {
+            if (src[j + 1] === '!') keepDash = true;
+            j += 1;
+          }
         }
         dropNext = true;
       }
@@ -231,14 +289,20 @@ function splitCommands(text, depth = 0) {
     if (ch === '\n' && heredocs.length > 0) {
       pushCommand();
       let k = i + 1;
+      let body = '';
       while (heredocs.length > 0 && k <= src.length) {
-        const { delim, stripTabs } = heredocs[0];
+        const { delim, stripTabs, quoted } = heredocs[0];
         const nl = src.indexOf('\n', k);
         const line = src.slice(k, nl < 0 ? src.length : nl);
         k = nl < 0 ? src.length + 1 : nl + 1;
-        if ((stripTabs ? line.replace(/^\t+/, '') : line) === delim) heredocs.shift();
+        if ((stripTabs ? line.replace(/^\t+/, '') : line) === delim) {
+          if (!quoted) scanBody(body);
+          body = '';
+          heredocs.shift();
+        } else body += `${line}\n`;
         if (nl < 0) break;
       }
+      if (heredocs.length > 0 && !heredocs[0].quoted) scanBody(body);
       heredocs.length = 0;
       i = k - 1;
       continue;
