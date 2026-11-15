@@ -108,6 +108,16 @@ function createFxWarmup(): FxWarmup {
   return { tables: new Map() };
 }
 
+/**
+ * #6458 Part 3 — a copy of the warm-up's tables as they are now, for the
+ * lock. A read of the warm-up still in flight when the request goes on to its
+ * lock (a failed warm-up stops waiting for its other reads) records into the
+ * original, never into this copy, so what the lock reads is fixed here.
+ */
+function sealFxWarmup(warmup: FxWarmup): FxWarmup {
+  return { tables: new Map(warmup.tables) };
+}
+
 const fxRatesCache = new Map<
   string,
   {
@@ -776,6 +786,7 @@ export {
   rateCurrencyUSD,
   fetchExchangeRates,
   createFxWarmup,
+  sealFxWarmup,
   resetFxRatesCacheForTests,
   settleFxRefreshesForTests,
   FX_LAST_GOOD_MAX_AGE_MS,

@@ -183,6 +183,7 @@ import {
   createFxWarmup,
   fetchExchangeRates,
   rateCurrencyUSD,
+  sealFxWarmup,
   thaiBanks,
   type FxReadOptions,
 } from 'src/utils/helper';
@@ -3835,7 +3836,9 @@ export class WithdrawService {
     } catch {
       // Answered inside the lock, see above.
     }
-    return { cacheOnly: warmup };
+    // Sealed: a read still in flight after a failed warm-up records nothing
+    // the lock reads.
+    return { cacheOnly: sealFxWarmup(warmup) };
   }
 
   /**

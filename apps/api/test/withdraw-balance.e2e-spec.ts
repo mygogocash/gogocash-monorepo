@@ -2699,24 +2699,74 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
       );
 
       // The tables are handed in, not read from the shared table: another
-      // request emptying it between the warm-up and the lock changes nothing.
+      // request emptying it as each lock opens changes nothing. Any read
+      // inside a lock that took the shared table instead (the default read)
+      // would fetch here, inside the transaction, so this case guards every
+      // read the inventory scan leaves to it (#6458 Part 3 review): the
+      // MyCashback halves of the bank transfer and the on-chain request
+      // included.
       rsOnly(
-        'the shared rate table emptied between the warm-up and the lock > the request still goes through on what the warm-up read',
+        'the shared rate table emptied as each lock opens > all four requests, MyCashback halves included, go through on what their warm-ups read',
         async () => {
-          const member = await thbMember('rates-shared');
+          const bank = await thbMember('rates-shared-bank', true);
+          const onChain = await thbMember('rates-shared-onchain', true);
+          const miniPayUser = await userModel.create({
+            id_firebase: 'int-fb-6458-rates-shared-minipay',
+            email: 'int-fb-6458-rates-shared-minipay@gogocash.co',
+          });
+          const miniPayId = miniPayUser._id.toString();
+          await seedApprovedUsd(miniPayId, 105);
+          const signer = await signingMember('rates-shared-sign', 'USD');
+          standInChainRead(() => []);
           coldRates();
-          onTransactionOpen = () => {
-            resetFxRatesCacheForTests();
-            onTransactionOpen = () => undefined;
-          };
+          onTransactionOpen = () => resetFxRatesCacheForTests();
 
-          const answer = await service.createBankTransfer(
-            bankDto() as never,
-            member.userId,
-            'k6458-rates-shared',
+          const bankAnswer = await service.createBankTransfer(
+            bankDto(true) as never,
+            bank.userId,
+            'k6458-rates-shared-bank',
+          );
+          const onChainAnswer = await service.create(
+            {
+              amount_net: 60,
+              amount_total: 60,
+              currency: 'THB',
+              chain: SIGN_CHAIN_ID,
+              conversion_ids: [onChain.conversionId],
+              method: 'metamask',
+              include_mycashback: true,
+            } as never,
+            onChain.userId,
+            'k6458-rates-shared-onchain',
+          );
+          const miniPayAnswer = await service.createManualWithdrawRequest(
+            {
+              address: `0x${'a'.repeat(40)}`,
+              amount: 20,
+              currency: 'USDT',
+            } as never,
+            miniPayId,
+            'k6458-rates-shared-minipay',
+          );
+          const request = signRequest(signer);
+          const signature = await service.getSign(
+            request as never,
+            signer.userId,
           );
 
-          expect(answer).toMatchObject({ status: 'success', reused: false });
+          expect(bankAnswer).toMatchObject({ status: 'success' });
+          expect(await rowOf(bank.userId)).toMatchObject({
+            amount_total: 60,
+            mycashback_companion_amount: 40,
+          });
+          expect(onChainAnswer).toMatchObject({ status: 'success' });
+          expect(await rowOf(onChain.userId)).toMatchObject({
+            amount_total: 60,
+            mycashback_companion_amount: 40,
+          });
+          expect(miniPayAnswer).toMatchObject({ success: true });
+          expect(await rowOf(miniPayId)).toMatchObject({ amount_total: 20 });
+          expect(signature).toBe(await expectedSignature(signer, request));
           expectFetchesOutsideTransactions();
         },
       );
