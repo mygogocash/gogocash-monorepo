@@ -37,6 +37,57 @@ under the Plan's 5 ms line, and the p95 is under 4.4 ms. One connect is one
 round trip, so a query on an open pooled connection pays about 3.7 ms of network
 per round trip from production.
 
+## S0.2b Statement and transaction timing from Railway (#6340)
+
+Run once on 15 Nov 2026, 00:52:44 to 00:53:01 UTC (07:52 to 07:53 Bangkok time),
+by the Mac Studio session, as step 6 of the Plan on #6340. Fronk approved the
+temporary service on 14 Nov 2026 (the Plan on #6340 cites the record on #2137) and
+handed over the `preview` connection strings through the secret dialog on 15 Nov
+2026 ("Yes, ask me now"; record on #6340). The tool was `spikes/neon-timing/`
+exactly as merged in #6480 (`d2bd3e4a928`), with `pg` 8.23.1.
+
+Where it ran: a temporary Railway service `neon-timing-tmp` in the `preview`
+environment, region `asia-southeast1-eqsg3a` (Singapore). Every API, worker and
+admin service runs in that region (read from `railway status` on 15 Nov 2026), so
+the Plan's step 7, a second run in Singapore, was not needed. The service never
+existed in `production`. It was deleted after the run, and the service, with its
+service-scoped variables, was checked gone.
+
+Target: the pooled and the direct endpoint of the `preview` branch of the Neon
+project (AWS `ap-southeast-1`). The Neon console showed the project's compute last
+active about 20 hours earlier, and the first connect woke it: its uptime read 0.25
+s right after that connect.
+
+| Endpoint | Measure                                      | Count | p50 ms | p95 ms | Max ms |
+| -------- | -------------------------------------------- | ----: | -----: | -----: | -----: |
+| pooled   | wake-up (first connect and `SELECT 1`)       |     1 |      - |      - |  591.8 |
+| pooled   | single statement on an open connection       |  1000 |   1.85 |   2.11 |  70.19 |
+| pooled   | ten-statement transaction                    |   200 |  24.78 |  27.82 |  52.81 |
+| pooled   | opening a new connection                     |    50 |  18.43 |  23.26 |  27.33 |
+| direct   | first connect (compute already awake, 8.6 s) |     1 |      - |      - |   40.8 |
+| direct   | single statement on an open connection       |  1000 |   2.31 |   2.52 |  51.86 |
+| direct   | ten-statement transaction                    |   200 |  30.23 |  37.36 |  79.99 |
+| direct   | opening a new connection                     |    50 |  20.96 |  25.57 |  36.90 |
+
+The transaction is the Plan's shape on a synthetic table: begin, lock one row, six
+reads, two inserts, one update, commit. Both endpoints printed `cleanup ok`, so no
+synthetic table is left on `preview`.
+
+**Verdict: pass on both endpoints.** Against the Plan's proposed lines: single
+statement p50 at most 5 ms (1.85 and 2.31) and p95 at most 20 ms (2.11 and 2.52);
+ten-statement transaction p95 at most 500 ms (27.82 and 37.36). No region move
+(D7) and no stop. A transaction makes 12 round trips (`BEGIN`, ten statements,
+`COMMIT`), so at p50 it costs about 2.1 ms (pooled) and 2.5 ms (direct) per round
+trip: close to the single-statement p50, and below the 3.5 to 3.7 ms TCP connect
+of S0.2a, which includes connection setup. The S0.2a figure is therefore an upper
+bound for a query on an open connection.
+
+Two notes on the run. The service's restart policy read `ON_FAILURE`, not `NEVER`:
+Railway ignored `railway.json` on a new service, as the README warns. It did not
+matter, because the tool exited 0 and the container then idled; the log shows
+exactly one run. The log holds only labelled numbers, the verdict, cleanup and
+done lines, and `timing-exit=0`; it is kept outside the repo on the Mac Studio.
+
 ## S0.9 Transaction inventory (#6347)
 
 - **What:** every place the API opens a database transaction, read from the
