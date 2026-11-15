@@ -74,7 +74,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/audit-payout-identifier-validation.ts` | keep-and-port | no | Named by: another script, package script. |
 | `apps/api/scripts/audit-payout-validation-shadow.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/audit-programme-rules.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/audit-purchase-points-owed.ts` | keep-and-port | no | Named by: API source or test, package script. |
+| `apps/api/scripts/audit-purchase-points-owed.ts` | keep-and-port | no | Named by: API source or test, document, package script. |
 | `apps/api/scripts/audit-quest-overlay-divergence.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-referral-cap-overpayment.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/audit-relinked-flagged-programmes.ts` | keep-and-port | no | Named by: API source or test, package script. |
@@ -197,7 +197,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/seed-market-availability.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/seed-mock-profile.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/seed-qa-admin-matrix.ts` | keep-and-port | yes (write method) | Named by: package script. |
-| `apps/api/scripts/seed-quest-history.ts` | keep-and-port | yes (write method) | Named by: package script. |
+| `apps/api/scripts/seed-quest-history.ts` | keep-and-port | yes (write method) | Named by: document, package script. |
 | `apps/api/scripts/seed-quest-tasks-from-offers.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/seed-top-brands.ts` | keep-and-port | yes (write method) | Named by: another script, package script. |
 | `apps/api/scripts/support-retention-sweep.ts` | keep-and-port | yes (write method) | Named by: API source or test, knowledge page. |
@@ -227,7 +227,7 @@ ask rows are not in this estimate.
 | `scripts/ops/usage-census.test.mjs` | keep-and-port | no | A test: it follows usage-census.mjs. |
 | `scripts/policy-category-integrity-qa.sh` | keep-and-port | yes (write method, writes through an API) | Named by: API source or test, document, knowledge page. |
 | `scripts/reconcile-affiliate-mint-reservations.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
-| `scripts/selective-sync-beta-db.sh` | keep-and-port | yes (write method) | Named by: another script. |
+| `scripts/selective-sync-beta-db.sh` | keep-and-port | yes (write method) | Named by: another script, document. |
 | `scripts/staging-coupon-qa-mongo.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script. |
 | `scripts/staging-coupon-qa.sh` | keep-and-port | yes (runs a script that writes) | Named by: API source or test, document, knowledge page. |
 | `scripts/staging-money-contract-qa.sh` | keep-and-port | yes (writes through an API) | Named by: API source or test, knowledge page. |
