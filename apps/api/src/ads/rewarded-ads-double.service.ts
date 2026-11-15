@@ -11,6 +11,7 @@ import {
   currentQuestTaskAward,
   reverseQuestTaskAdDoubleIfAwardReversed,
 } from './ad-double-reversal';
+import { RewardedAdPermitPort } from './rewarded-ad-permit.port';
 import {
   DOUBLEABLE_SOURCE_ACTIONS,
   DOUBLE_REWARD_ACTIONS,
@@ -28,10 +29,6 @@ import {
   isRewardedAdsEnabled,
   parseRewardedAdsDailyCap,
 } from './rewarded-ads-enabled';
-import {
-  RewardedAdPermit,
-  type RewardedAdPermitDocument,
-} from './schemas/rewarded-ad-permit.schema';
 
 /** A grant that may be doubled now, and what the double books. */
 export type ResolvedDoubleGrant = {
@@ -94,6 +91,10 @@ function positiveInteger(value: unknown): number | null {
  * in `RewardedAdsService` is the only mint; it re-resolves the grant through
  * `resolve` at mint time.
  *
+ * The permits are read through `RewardedAdPermitPort` (#6395 Part 5). The
+ * Point ledger is still read through its model: it moves behind the layer in
+ * #6403 (a named exception in `scripts/lint-model-injection.mjs`).
+ *
  * Exported through `RewardedAdsDoubleModule` so the Daily Rewards status can
  * report its `boost` from the same rules that pay it.
  */
@@ -104,8 +105,7 @@ export class RewardedAdsDoubleService {
   constructor(
     @InjectModel(Point.name)
     private readonly pointModel: Model<Point>,
-    @InjectModel(RewardedAdPermit.name)
-    private readonly permitModel: Model<RewardedAdPermitDocument>,
+    private readonly permits: RewardedAdPermitPort,
   ) {}
 
   /**
@@ -156,10 +156,7 @@ export class RewardedAdsDoubleService {
       .lean()
       .exec();
     if (minted) return true;
-    const consumed = await this.permitModel
-      .findOne({ grant_key: identity, status: 'consumed' })
-      .exec();
-    return consumed !== null;
+    return this.permits.isGrantConsumed(identity);
   }
 
   /**
@@ -268,22 +265,16 @@ export class RewardedAdsDoubleService {
         })
         .lean()
         .exec() as Promise<LedgerRow[]>,
-      this.permitModel
-        .find({
-          grant_key: { $in: list.map((candidate) => candidate.identity) },
-          status: 'consumed',
-        })
-        .lean()
-        .exec() as Promise<{ grant_key?: unknown }[]>,
+      this.permits.consumedGrantKeys(
+        list.map((candidate) => candidate.identity),
+      ),
     ]);
     const reversedKeys = new Set(
       reversed.map((row) => String(row.idempotency_key)),
     );
     const doubled = new Set<string>([
       ...minted.map((row) => String(row.idempotency_key)),
-      ...consumed.map((permit) =>
-        doubleRewardLedgerKey(String(permit.grant_key)),
-      ),
+      ...consumed.map((grantKey) => doubleRewardLedgerKey(grantKey)),
     ]);
     return list
       .filter(
@@ -328,11 +319,10 @@ export class RewardedAdsDoubleService {
       if (await this.isDoubled(identity)) {
         return { available: false, points, claimed: true };
       }
-      const consumedToday = await this.permitModel.countDocuments({
-        user_id: input.userId,
-        status: 'consumed',
-        day_key: input.dayKey,
-      });
+      const consumedToday = await this.permits.countConsumedOnDay(
+        input.userId,
+        input.dayKey,
+      );
       return { available: consumedToday < cap, points, claimed: false };
     } catch {
       this.logger.warn('rewarded_ads_double_boost_unavailable');

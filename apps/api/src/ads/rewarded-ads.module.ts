@@ -7,6 +7,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { PointModule } from 'src/point/point.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { REWARDED_AD_PERMIT_PORT_PROVIDER } from './rewarded-ad-permit.mongo.adapter';
 import { RewardedAdsController } from './rewarded-ads.controller';
 import { RewardedAdsService } from './rewarded-ads.service';
 import { RewardedAdsDoubleModule } from './rewarded-ads-double.module';
@@ -29,6 +30,7 @@ import {
   controllers: [RewardedAdsController],
   providers: [
     RewardedAdsService,
+    REWARDED_AD_PERMIT_PORT_PROVIDER,
     RewardedAdsSsvVerifier,
     RateLimitGuard,
     FirebaseAuthGuard,

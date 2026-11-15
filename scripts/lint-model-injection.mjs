@@ -67,6 +67,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6395 Part 4
   'app-open-popup',
   'floating-widget',
+  // #6395 Part 5: the permit collection only (the Point ledger is an exception below)
+  'ads',
 ]);
 
 /**
@@ -86,6 +88,12 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: 'The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.',
+  },
+  {
+    file: 'ads/rewarded-ads-double.service.ts',
+    call: '@InjectModel(Point.name)',
+    ticket: '#6403',
+    why: 'The rewarded-ad double reads the Point ledger (the grant it doubles, an earlier double, a reversal) and hands the model to ad-double-reversal.ts. The Point ledger and apps/api/src/point/** move behind the layer in #6403 (#6395 decision 1: Part 5 moves only the permit collection).',
   },
 ]);
 
