@@ -19,6 +19,7 @@
  * Then a verdict per endpoint against the Plan's pass lines: single p50 at most
  * 5 ms and p95 at most 20 ms, transaction p95 at most 500 ms.
  */
+import { randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 
@@ -27,13 +28,13 @@ export const ENDPOINTS = Object.freeze([
   { name: "direct", variable: "NEON_DIRECT_URL" },
 ]);
 
-const COUNTS = Object.freeze({
+export const COUNTS = Object.freeze({
   warmup: 50,
   single: 1000,
   transaction: 200,
   connect: 50,
 });
-const PASS = Object.freeze({
+export const PASS = Object.freeze({
   singleP50: 5,
   singleP95: 20,
   transactionP95: 500,
@@ -81,27 +82,47 @@ async function time(fn) {
   return performance.now() - started;
 }
 
-async function measure(pg, endpoint, url, timeoutMs) {
+/**
+ * One endpoint. `first` marks the first endpoint of the run: only its first
+ * connect can be a wake-up of the (possibly paused) compute, and the compute's
+ * uptime printed beside it shows whether it was one. Each phase prints as it
+ * ends, so one failure does not lose the phases before it.
+ */
+async function measure(pg, endpoint, url, timeoutMs, first) {
   const config = {
     connectionString: url,
     enableChannelBinding: true,
     connectionTimeoutMillis: timeoutMs,
   };
-  const table = `neon_timing_${process.pid}_${endpoint.name}`;
+  const table = `neon_timing_${randomBytes(4).toString("hex")}_${endpoint.name}`;
   const client = new pg.Client(config);
   // A late socket error must not crash with a message that names the host.
   client.on("error", () => {});
-  const wakeUp = await time(async () => {
-    await client.connect();
-    await client.query("SELECT 1");
-  });
-  print({ endpoint: endpoint.name, label: "wake_up", ms: round(wakeUp) });
+  const results = {};
+  let connected = false;
   try {
+    const firstConnect = await time(async () => {
+      await client.connect();
+      connected = true;
+      await client.query("SELECT 1");
+    });
+    const uptime = await client.query(
+      "SELECT extract(epoch from now() - pg_postmaster_start_time())::float8 AS s",
+    );
+    print({
+      endpoint: endpoint.name,
+      label: first ? "wake_up" : "first_connect",
+      ms: round(firstConnect),
+      compute_uptime_s: round(uptime.rows[0].s),
+    });
+
     for (let i = 0; i < COUNTS.warmup; i += 1) await client.query("SELECT 1");
 
     const single = [];
     for (let i = 0; i < COUNTS.single; i += 1)
       single.push(await time(() => client.query("SELECT 1")));
+    results.single = summarize("single", single);
+    print({ endpoint: endpoint.name, ...results.single });
 
     await client.query(
       `CREATE TABLE ${table} (id int PRIMARY KEY, balance bigint NOT NULL)`,
@@ -143,6 +164,8 @@ async function measure(pg, endpoint, url, timeoutMs) {
         }),
       );
     }
+    results.transaction = summarize("transaction", transaction);
+    print({ endpoint: endpoint.name, ...results.transaction });
 
     const connect = [];
     for (let i = 0; i < COUNTS.connect; i += 1) {
@@ -151,22 +174,26 @@ async function measure(pg, endpoint, url, timeoutMs) {
       connect.push(await time(() => c.connect()));
       await c.end();
     }
+    results.connect = summarize("connect", connect);
+    print({ endpoint: endpoint.name, ...results.connect });
 
-    const results = {
-      single: summarize("single", single),
-      transaction: summarize("transaction", transaction),
-      connect: summarize("connect", connect),
-    };
-    for (const r of Object.values(results))
-      print({ endpoint: endpoint.name, ...r });
     print({
       endpoint: endpoint.name,
       label: "verdict",
       result: verdict(results),
     });
   } finally {
-    await client.query(`DROP TABLE IF EXISTS ${table}_log`).catch(() => {});
-    await client.query(`DROP TABLE IF EXISTS ${table}`).catch(() => {});
+    // A failed statement leaves the transaction aborted, and then nothing else
+    // runs on this connection: roll back first, then drop, and say whether the
+    // tables are gone.
+    if (connected) {
+      await client.query("ROLLBACK").catch(() => {});
+      const dropped = await client
+        .query(`DROP TABLE IF EXISTS ${table}_log, ${table}`)
+        .then(() => "ok")
+        .catch((error) => `failed ${errorCode(error)}`);
+      print({ endpoint: endpoint.name, label: "cleanup", result: dropped });
+    }
     await client.end().catch(() => {});
   }
 }
@@ -182,9 +209,15 @@ async function main() {
   const timeoutMs = Number(process.env.TIMING_CONNECT_TIMEOUT_MS) || 30_000;
   const { default: pg } = await import("pg");
   let exitCode = 0;
-  for (const endpoint of ENDPOINTS) {
+  for (const [index, endpoint] of ENDPOINTS.entries()) {
     try {
-      await measure(pg, endpoint, process.env[endpoint.variable], timeoutMs);
+      await measure(
+        pg,
+        endpoint,
+        process.env[endpoint.variable],
+        timeoutMs,
+        index === 0,
+      );
     } catch (error) {
       print({ endpoint: endpoint.name, error: errorCode(error) });
       exitCode = 1;

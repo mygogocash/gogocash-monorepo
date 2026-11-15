@@ -8,7 +8,14 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { percentile, summarize, verdict, ENDPOINTS } from "./timing.mjs";
+import {
+  percentile,
+  summarize,
+  verdict,
+  ENDPOINTS,
+  COUNTS,
+  PASS,
+} from "./timing.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -77,4 +84,40 @@ test("run against an unreachable host, no part of the connection string is print
     assert.ok(!out.includes(part), `printed ${part}`);
   }
   assert.match(run.stdout, /"error"/);
+});
+
+test("the pass lines are inclusive and pinned to the Plan", () => {
+  assert.deepEqual(
+    { ...PASS },
+    { singleP50: 5, singleP95: 20, transactionP95: 500 },
+  );
+  const edge = {
+    single: { p50_ms: 5, p95_ms: 20 },
+    transaction: { p95_ms: 500 },
+  };
+  assert.equal(verdict(edge), "pass");
+  assert.equal(verdict({ ...edge, transaction: { p95_ms: 500.001 } }), "fail");
+});
+
+test("the run counts are the Plan's", () => {
+  assert.deepEqual(
+    { ...COUNTS },
+    { warmup: 50, single: 1000, transaction: 200, connect: 50 },
+  );
+});
+
+test("max is the largest sample", () => {
+  assert.equal(summarize("x", [3, 9, 1]).max_ms, 9);
+});
+
+test("the source rolls back before it drops, and every client has an error handler", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(path.join(here, "timing.mjs"), "utf8");
+  const rollback = source.indexOf('client.query("ROLLBACK")');
+  const drop = source.indexOf("DROP TABLE IF EXISTS");
+  assert.ok(rollback > 0 && drop > rollback, "ROLLBACK must come before DROP");
+  const clients = (source.match(/new pg\.Client\(/g) ?? []).length;
+  const handlers = (source.match(/\.on\("error", \(\) => \{\}\)/g) ?? [])
+    .length;
+  assert.equal(handlers, clients);
 });

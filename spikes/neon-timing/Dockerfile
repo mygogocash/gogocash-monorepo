@@ -8,4 +8,4 @@ COPY timing.mjs ./
 USER node
 # Run once, then idle: the service is deleted right after the run, and a
 # restart must not run the timing a second time.
-CMD ["sh", "-c", "node timing.mjs; echo \"timing-exit=$?\"; sleep 86400"]
+CMD ["sh", "-c", "node --no-warnings timing.mjs; echo \"timing-exit=$?\"; sleep 86400"]

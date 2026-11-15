@@ -15,6 +15,9 @@ the product; nothing in `apps/` or `packages/` imports it.
 
 ## The one run (the gate machine, on Fronk's go)
 
+0. Leave the `preview` branch idle for at least 5 minutes first, so the first
+   connect is a real wake-up; the `compute_uptime_s` printed beside `wake_up`
+   shows whether it was one.
 1. In a scratch folder, link the Railway project to the `preview` environment
    and create the empty service `neon-timing-tmp` there. Check that it exists in
    `preview` and not in `production`.
@@ -22,7 +25,9 @@ the product; nothing in `apps/` or `packages/` imports it.
    command line:
    `railway variable set NEON_POOLED_URL --stdin --skip-deploys -s neon-timing-tmp -e preview < <file>`
    and the same for `NEON_DIRECT_URL`.
-3. Deploy this folder: `railway up spikes/neon-timing --path-as-root -s neon-timing-tmp -e preview --detach`.
+3. Check that the service's restart policy reads Never in its settings
+   (Railway's config-as-code file may be ignored on new services), then deploy
+   this folder: `railway up spikes/neon-timing --path-as-root -s neon-timing-tmp -e preview --detach`.
 4. Read the output from the logs, save it outside the repo, then delete the
    service (`railway service delete -s neon-timing-tmp -e preview -y`) and check
    it and its variables are gone.
