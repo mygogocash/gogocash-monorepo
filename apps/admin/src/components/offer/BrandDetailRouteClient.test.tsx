@@ -15,6 +15,7 @@ import { offerTermsHistoryQueryKey } from "@/lib/offerTermsHistory";
 const mocks = vi.hoisted(() => ({
   fetcher: vi.fn(),
   push: vi.fn(),
+  granted: [] as string[],
 }));
 
 vi.mock("@/lib/axios/client", () => ({ fetcher: mocks.fetcher }));
@@ -23,7 +24,12 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({ countrySet: "all", isHq: true, can: () => false }),
+  usePermissions: () => ({
+    countrySet: "all",
+    isHq: true,
+    apiRole: "support",
+    can: (permission: string) => mocks.granted.includes(permission),
+  }),
 }));
 vi.mock("@/components/common/PageBreadCrumb", () => ({
   default: () => null,
@@ -35,11 +41,18 @@ vi.mock("@/components/offer/FormOffer", () => ({
   default: ({
     openModal,
     fetchOffers,
+    canEdit,
+    canEditUpsize,
   }: {
     openModal: { merchant_domains?: string[] };
     fetchOffers: () => void;
+    canEdit?: boolean;
+    canEditUpsize?: boolean;
   }) => (
     <div>
+      <div data-testid="edit-rights">
+        {`offer:${String(canEdit)} upsize:${String(canEditUpsize)}`}
+      </div>
       <div data-testid="saved-merchant-domains">
         {(openModal.merchant_domains ?? []).join(",")}
       </div>
@@ -58,7 +71,38 @@ import BrandDetailRouteClient from "./BrandDetailRouteClient";
 describe("BrandDetailRouteClient admin detail contract", () => {
   // Admin vitest does not register RTL's cleanup, so a page from one test would
   // still be mounted for the next and answer its button press.
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    mocks.granted = [];
+  });
+
+  it.each([
+    [["brands:manage"], "offer:false upsize:true"],
+    [[], "offer:false upsize:false"],
+  ])(
+    "given an Editor holding %j > then the brand stays Super Admin only and the upsize follows brand manage (#6498)",
+    async (granted, rights) => {
+      mocks.granted = granted;
+      mocks.fetcher.mockResolvedValue({
+        _id: "68bf99fed9667685c1637607",
+        offer_name: "Shopee",
+        disabled: false,
+        merchant_domains: [],
+      });
+      render(
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <BrandDetailRouteClient offerId="68bf99fed9667685c1637607" />
+        </QueryClientProvider>,
+      );
+      expect((await screen.findByTestId("edit-rights")).textContent).toBe(
+        rights,
+      );
+    },
+  );
 
   it("reads the authenticated full offer so a save cannot erase an unseen merchant allowlist", async () => {
     mocks.fetcher.mockResolvedValue({

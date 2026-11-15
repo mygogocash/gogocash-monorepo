@@ -43,6 +43,7 @@ import {
   UpdateCategoryBodyDto,
   UpdateFeeRateDto,
   UpdateOfferAdminDto,
+  UpdateOfferUpsizeDto,
   UpdateRequestWithdrawDto,
   UpdateUserDto,
   ListMyCashbackUsersDto,
@@ -130,6 +131,7 @@ import { RateLimit } from 'src/auth/rate-limit.decorator';
 import {
   FileFieldsInterceptor,
   FileInterceptor,
+  NoFilesInterceptor,
 } from '@nestjs/platform-express';
 import { multerLimits } from 'src/common/multer-limits';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
@@ -295,6 +297,37 @@ function buildSpecificPageBannerUpdateDto(
     clear_image_1: coerceOptionalBoolean(body.clear_image_1),
     clear_image_2: coerceOptionalBoolean(body.clear_image_2),
     clear_image_3: coerceOptionalBoolean(body.clear_image_3),
+  };
+}
+
+/**
+ * The upsize event fields of a multipart offer save, coerced (#471). Shared by
+ * `update-offer` and the upsize-only save (#6498) so both read them alike.
+ */
+function upsizeUpdateFromDto(dto: UpdateOfferUpsizeDto) {
+  return {
+    upsize_start_date: coerceOptionalNullableString(dto.upsize_start_date),
+    upsize_end_date: coerceOptionalNullableString(dto.upsize_end_date),
+    upsize_start_time: coerceOptionalNullableString(dto.upsize_start_time),
+    upsize_end_time: coerceOptionalNullableString(dto.upsize_end_time),
+    upsize_special_commission: coerceOptionalNullableNumber(
+      dto.upsize_special_commission,
+    ),
+    upsize_max_cap: coerceOptionalNullableNumber(dto.upsize_max_cap),
+    // #4365: checked by the service against the cap, never stored.
+    upsize_max_cap_currency: coerceOptionalNullableString(
+      dto.upsize_max_cap_currency,
+    ),
+    upsize_all_product_types: coerceOptionalBoolean(
+      dto.upsize_all_product_types,
+    ),
+    upsize_product_types:
+      dto.upsize_product_types !== undefined
+        ? requireProductTypeRowsField(
+            dto.upsize_product_types,
+            'upsize_product_types',
+          )
+        : undefined,
   };
 }
 
@@ -1337,38 +1370,7 @@ export class AdminController {
       all_product_types: coerceOptionalBoolean(
         updateAdminDto.all_product_types,
       ),
-      upsize_start_date: coerceOptionalNullableString(
-        updateAdminDto.upsize_start_date,
-      ),
-      upsize_end_date: coerceOptionalNullableString(
-        updateAdminDto.upsize_end_date,
-      ),
-      upsize_start_time: coerceOptionalNullableString(
-        updateAdminDto.upsize_start_time,
-      ),
-      upsize_end_time: coerceOptionalNullableString(
-        updateAdminDto.upsize_end_time,
-      ),
-      upsize_special_commission: coerceOptionalNullableNumber(
-        updateAdminDto.upsize_special_commission,
-      ),
-      upsize_max_cap: coerceOptionalNullableNumber(
-        updateAdminDto.upsize_max_cap,
-      ),
-      // #4365: checked by the service against the cap, never stored.
-      upsize_max_cap_currency: coerceOptionalNullableString(
-        updateAdminDto.upsize_max_cap_currency,
-      ),
-      upsize_all_product_types: coerceOptionalBoolean(
-        updateAdminDto.upsize_all_product_types,
-      ),
-      upsize_product_types:
-        updateAdminDto.upsize_product_types !== undefined
-          ? requireProductTypeRowsField(
-              updateAdminDto.upsize_product_types,
-              'upsize_product_types',
-            )
-          : undefined,
+      ...upsizeUpdateFromDto(updateAdminDto),
       tracking_period_mode: updateAdminDto.tracking_period_mode,
       tracking_mode: updateAdminDto.tracking_mode,
       confirm_mode: updateAdminDto.confirm_mode,
@@ -1411,6 +1413,43 @@ export class AdminController {
         ? requireAdminActor(req ?? {})
         : optionalAdminActor(req ?? {});
     return this.adminService.updateOffer(id, updateData, access, actor);
+  }
+
+  // #6498: the brand page's Upsize event save. Any admin who manages brands
+  // (Admin, Editor, or a custom role with brands:manage) sets up, changes and
+  // removes an upsize. The body takes upsize fields only (anything else is
+  // refused), so the base commission, max cap and tracking link stay on
+  // update-offer's superadmin bar. It runs the same service save, so the same
+  // checks apply: the admin's markets, the upsize cap currency (#4365) and the
+  // member-rate ceiling (#4939).
+  @UseInterceptors(NoFilesInterceptor())
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('support')
+  @RequirePermission('brands:manage')
+  @Patch('offer/:id/upsize')
+  async updateOfferUpsize(
+    @Param('id') id: string,
+    @Body(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    body: UpdateOfferUpsizeDto,
+    @Req() req?: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.updateOffer(
+      id,
+      upsizeUpdateFromDto(body),
+      access,
+      optionalAdminActor(req ?? {}),
+    );
   }
 
   @UseGuards(AuthAdminGuard)

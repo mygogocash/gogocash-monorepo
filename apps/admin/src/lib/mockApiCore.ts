@@ -5491,6 +5491,30 @@ async function handleMockPATCH(
 ): Promise<MockApiResult> {
   const b = (body || {}) as Record<string, unknown>;
 
+  // #6498: the upsize-only save. Like the API it takes upsize fields only
+  // (anything else is a 400) and then saves exactly as update-offer does.
+  if (
+    path[0] === "admin" &&
+    path[1] === "offer" &&
+    path[2] &&
+    path[3] === "upsize" &&
+    path.length === 4
+  ) {
+    const stray = Object.keys(b).filter((key) => !key.startsWith("upsize_"));
+    if (stray.length > 0) {
+      return jsonErr(400, {
+        statusCode: 400,
+        message: stray.map((key) => `property ${key} should not exist`),
+      });
+    }
+    return handleMockPATCH(
+      ["admin", "update-offer", path[2]],
+      `admin/update-offer/${path[2]}`,
+      b,
+      searchParams,
+    );
+  }
+
   /**
    * Approve / reject a withdrawal — the action behind the Check Request modal.
    *
@@ -7198,6 +7222,11 @@ function requiredWritePermission(
     (p0 === "admin" && p1 === "floating-widget")
   ) {
     return "banner:manage";
+  }
+
+  // #6498: the upsize-only save is open to every brand manager.
+  if (p0 === "admin" && p1 === "offer" && path[3] === "upsize") {
+    return "brands:manage";
   }
 
   // Brands domain: offers, categories, top brands, commission management,

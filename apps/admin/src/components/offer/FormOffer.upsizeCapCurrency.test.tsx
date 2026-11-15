@@ -199,7 +199,8 @@ const capBox = () =>
 /** The multipart body of the one PATCH the save sent. */
 async function savedBody(): Promise<FormData> {
   await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
-  expect(mocks.patch.mock.calls[0]?.[0]).toBe("/admin/update-offer/offer-1");
+  // #6498: the upsize saves through the upsize-only save.
+  expect(mocks.patch.mock.calls[0]?.[0]).toBe("/admin/offer/offer-1/upsize");
   return mocks.patch.mock.calls[0]?.[1] as FormData;
 }
 
@@ -208,6 +209,10 @@ const RULE = "THB when the shop pays in THB, USD for any other currency.";
 
 describe("FormOffer > the upsize Max cap is in the currency the payout counts it in (#4365)", () => {
   beforeEach(() => {
+    // #6498: an upsize past its end shows as ended and Edit clears its dates,
+    // so "today" is pinned before the sample upsize ends (10 Dec 2026).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 15, 10, 0));
     mocks.fee.feePercent = 30;
     mocks.fetcher.mockReset().mockResolvedValue([]);
     mocks.get.mockReset().mockResolvedValue({ data: { data: [] } });
@@ -216,7 +221,10 @@ describe("FormOffer > the upsize Max cap is in the currency the payout counts it
     mocks.fetchOffers.mockReset();
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   it.each([
     [

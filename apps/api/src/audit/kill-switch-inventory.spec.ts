@@ -325,6 +325,50 @@ describe('kill-switch inventory', () => {
     expect(row).toContain('**Not covered:**');
   });
 
+  it('registers CONVERSION_UPDATE_GUARD_ENABLED as fail-closed, legacy path only, with what a miss answers and logs (#6358 Part 2 A1)', () => {
+    // The guard on the legacy conversion update has its own switch (founder
+    // decision, 15 Nov 2026), on only at the literal `1`. An operator must see
+    // that off is today's last write wins, that on can answer `stale` and
+    // which log says so, that the task-v2 path is not touched, and that
+    // switching it on in production is the founder's.
+    expect(flags).toContain('CONVERSION_UPDATE_GUARD_ENABLED');
+    const switchSource = readFileSync(
+      path.join(API_SRC, 'quest-task-engine/conversion-lifecycle.service.ts'),
+      'utf8',
+    );
+    expect(switchSource).toContain(
+      "env.CONVERSION_UPDATE_GUARD_ENABLED === '1'",
+    );
+    const row = runbook
+      .split('\n')
+      .find((line) => line.startsWith('| `CONVERSION_UPDATE_GUARD_ENABLED`'));
+    expect(row).toBeDefined();
+    expect(row).toMatch(/fail-closed/i);
+    expect(row).toContain('**Default off.**');
+    expect(row).toMatch(/literal `1`/);
+    expect(row).toMatch(/last write wins/);
+    expect(row).toContain('`updatedAt`, `conversion_status` and `payout`');
+    expect(row).toContain('legacy path only');
+    expect(row).toContain('`stale`');
+    expect(row).toContain('`conversion_update_raced`');
+    expect(row).toContain('`precondition_failed`');
+    expect(row).toContain('`gogocash-worker`');
+    expect(row).toContain("Fronk's go");
+    expect(row).toMatch(/To undo:\*\* unset it/);
+    // Fresh review of #6494: what must be true before it is turned on, what a
+    // guard `stale` does to a reviewed release, the first-save change for
+    // orders keyed by provider identity, and that amounts are not re-judged.
+    expect(row).toContain('**Before turning it on:**');
+    expect(row).toContain('text, NaN, Decimal128');
+    expect(row).toContain('`lifecycle_rejected`');
+    expect(row).toContain('can no longer be released');
+    expect(row).toContain(
+      "build the guard's read state from the raw stored types",
+    );
+    expect(row).toContain('#6501');
+    expect(row).toContain('status order only, not the amount');
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

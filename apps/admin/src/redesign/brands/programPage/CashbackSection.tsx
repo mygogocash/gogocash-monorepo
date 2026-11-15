@@ -32,7 +32,8 @@ import {
   productTypeDraftToEntry,
   type ProductTypeDraft,
 } from "@/lib/productTypeDraft";
-import { isUpsizeActiveNow } from "@/lib/upsizeStatus";
+import { isUpsizeActiveNow, isUpsizeEnded } from "@/lib/upsizeStatus";
+import { localTodayIso } from "@/lib/upsizeSchedule";
 import type {
   Offer,
   OfferProductTypeEntry,
@@ -54,7 +55,7 @@ import {
   parseRate,
   upsizeBody,
 } from "./fields";
-import { patchOffer } from "./patchOffer";
+import { patchOffer, patchOfferUpsize } from "./patchOffer";
 import SectionActions, {
   SECTION_BLOCKED,
   SECTION_FEE_FAILED,
@@ -468,13 +469,24 @@ function cashbackSave(
   return { body: cashbackBody(save) };
 }
 
-function upsizeDraft(form: OfferRequestForm): UpDraft {
+/** The upsize window as the read view shows it: "dd/mm/yyyy · hh:mm to …". */
+function upsizePeriodText(form: OfferRequestForm): string {
+  const bound = (date?: string | null, time?: string | null) =>
+    `${showDate(date) || "—"}${time ? ` · ${time}` : ""}`;
+  return `${bound(form.upsize_start_date, form.upsize_start_time)} to ${bound(form.upsize_end_date, form.upsize_end_time)}`;
+}
+
+/**
+ * #6498: an ended period is not reused, so a draft opened on an ended upsize
+ * starts with no dates and a new period is typed (today onwards).
+ */
+function upsizeDraft(form: OfferRequestForm, ended: boolean): UpDraft {
   return {
     on: hasUpsize(form),
-    startDate: showDate(form.upsize_start_date),
-    startTime: form.upsize_start_time ?? "",
-    endDate: showDate(form.upsize_end_date),
-    endTime: form.upsize_end_time ?? "",
+    startDate: ended ? "" : showDate(form.upsize_start_date),
+    startTime: ended ? "" : (form.upsize_start_time ?? ""),
+    endDate: ended ? "" : showDate(form.upsize_end_date),
+    endTime: ended ? "" : (form.upsize_end_time ?? ""),
     rate:
       form.upsize_special_commission != null
         ? String(form.upsize_special_commission)
@@ -499,7 +511,9 @@ function lineNet(row: OfferProductTypeEntry): string {
 
 /**
  * Cashback, with the upsize event in the same section. One of the two is
- * open at a time. Both save through PATCH /admin/update-offer/:id.
+ * open at a time. Cashback saves through PATCH /admin/update-offer/:id
+ * (superadmin); the upsize through PATCH /admin/offer/:id/upsize, which any
+ * admin who manages brands may call (#6498).
  * Called from ProgramPage.
  */
 export default function CashbackSection({
@@ -511,6 +525,7 @@ export default function CashbackSection({
   edit,
   upsizeOpen,
   onEditUpsize,
+  canEditUpsize = edit.canEdit,
 }: {
   offer: Offer;
   /**
@@ -533,6 +548,8 @@ export default function CashbackSection({
   edit: SectionEdit;
   upsizeOpen: boolean;
   onEditUpsize: () => void;
+  /** #6498: may set up the upsize (brands:manage). Defaults to `edit.canEdit`. */
+  canEditUpsize?: boolean;
 }) {
   const form = offerToEditForm(offer);
   const currency = offer.currency || "THB";
@@ -580,11 +597,12 @@ export default function CashbackSection({
   // focus to the section first, never to the page.
   const sectionRef = useRef<HTMLElement>(null);
   const readFeeAgain = edit.onReadFeeAgain;
-  const [up, setUp] = useState(() => upsizeDraft(form));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // Captured when this section mounts. ProgramPage remounts it after a save.
   const [now] = useState(() => Date.now());
+  const ended = hasUpsize(form) && isUpsizeEnded(form, now);
+  const [up, setUp] = useState(() => upsizeDraft(form, ended));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const editing = edit.open || upsizeOpen;
   const members = memberCashbackRate({
     commission_store: offer.commission_store,
@@ -690,35 +708,39 @@ export default function CashbackSection({
     setError(null);
   };
 
+  const removeUpsize = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await patchOfferUpsize(
+        offer._id,
+        upsizeBody(
+          {
+            upsize_start_date: "",
+            upsize_end_date: "",
+            upsize_start_time: "",
+            upsize_end_time: "",
+            upsize_all_product_types: form.all_product_types,
+            upsize_special_commission: null,
+            upsize_max_cap: null,
+            upsize_product_types: [],
+          },
+          capCurrency,
+        ),
+      );
+      edit.onSaved("Upsize event removed.");
+    } catch (failure) {
+      setError(
+        getApiErrorMessage(failure, "The upsize event could not be saved."),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveUpsize = async () => {
     if (!up.on) {
-      setSaving(true);
-      setError(null);
-      try {
-        await patchOffer(
-          offer._id,
-          upsizeBody(
-            {
-              upsize_start_date: "",
-              upsize_end_date: "",
-              upsize_start_time: "",
-              upsize_end_time: "",
-              upsize_all_product_types: form.all_product_types,
-              upsize_special_commission: null,
-              upsize_max_cap: null,
-              upsize_product_types: [],
-            },
-            capCurrency,
-          ),
-        );
-        edit.onSaved("Upsize event removed.");
-      } catch (failure) {
-        setError(
-          getApiErrorMessage(failure, "The upsize event could not be saved."),
-        );
-      } finally {
-        setSaving(false);
-      }
+      await removeUpsize();
       return;
     }
     const start = parseDisplayDate(up.startDate);
@@ -733,6 +755,18 @@ export default function CashbackSection({
       !(Date.parse(`${end}T${endTime}`) > Date.parse(`${start}T${startTime}`))
     ) {
       setError("The end is after the start.");
+      return;
+    }
+    // #6498: schedule the future, not the past. The saved start of an upsize
+    // running now may stay; any other start, and every end, is today or later.
+    const today = localTodayIso(new Date(now));
+    const keepsRunningStart = !ended && start === form.upsize_start_date;
+    if (start < today && !keepsRunningStart) {
+      setError("The start is today or later.");
+      return;
+    }
+    if (end < today) {
+      setError("The end is today or later.");
       return;
     }
     let special = form.upsize_special_commission;
@@ -764,7 +798,7 @@ export default function CashbackSection({
     setSaving(true);
     setError(null);
     try {
-      await patchOffer(
+      await patchOfferUpsize(
         offer._id,
         upsizeBody(
           {
@@ -872,7 +906,8 @@ export default function CashbackSection({
           <SectionActions
             title="Cashback"
             editing={editing}
-            canEdit={edit.canEdit}
+            canEdit={edit.canEdit || canEditUpsize}
+            showEdit={edit.canEdit}
             blocked={edit.blocked && !editing}
             blockedReason={edit.blockedReason}
             saving={saving}
@@ -881,20 +916,22 @@ export default function CashbackSection({
             onSave={() => void (upsizeOpen ? saveUpsize() : saveCash())}
             reasonId={blockedReasonId}
             leading={
-              <Button
-                variant="secondary"
-                size="header"
-                disabled={edit.blocked}
-                title={
-                  edit.blocked
-                    ? (edit.blockedReason ?? SECTION_BLOCKED)
-                    : undefined
-                }
-                aria-describedby={edit.blocked ? blockedReasonId : undefined}
-                onClick={onEditUpsize}
-              >
-                {planned ? "Edit upsize event" : "Plan an upsize event"}
-              </Button>
+              canEditUpsize ? (
+                <Button
+                  variant="secondary"
+                  size="header"
+                  disabled={edit.blocked}
+                  title={
+                    edit.blocked
+                      ? (edit.blockedReason ?? SECTION_BLOCKED)
+                      : undefined
+                  }
+                  aria-describedby={edit.blocked ? blockedReasonId : undefined}
+                  onClick={onEditUpsize}
+                >
+                  {planned ? "Edit upsize event" : "Plan an upsize event"}
+                </Button>
+              ) : null
             }
           />
         }
@@ -1263,6 +1300,29 @@ export default function CashbackSection({
             </>
           ) : null}
         </div>
+      ) : planned && ended ? (
+        // #6498: past its end, members no longer see it; it can be removed.
+        <div className="rounded-ggc-xl border-ggc-line flex flex-col gap-2 border px-4 py-4">
+          <StatusPill status="Ended" />
+          <p className="text-ggc-body text-ggc-ink m-0 tabular-nums">
+            {upsizePeriodText(form)}
+          </p>
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            Members no longer see this upsize.
+          </p>
+          {canEditUpsize && !editing ? (
+            <div>
+              <Button
+                variant="secondary"
+                size="header"
+                disabled={saving || edit.blocked}
+                onClick={() => void removeUpsize()}
+              >
+                {saving ? "Removing…" : "Remove upsize"}
+              </Button>
+            </div>
+          ) : null}
+        </div>
       ) : planned ? (
         <div className="rounded-ggc-xl border-ggc-info bg-ggc-info-soft flex flex-col gap-2 border px-4 py-4">
           <StatusPill
@@ -1271,11 +1331,7 @@ export default function CashbackSection({
               : { label: "Scheduled", tone: "info" as const })}
           />
           <p className="text-ggc-body text-ggc-ink m-0 tabular-nums">
-            {showDate(form.upsize_start_date) || "—"}
-            {form.upsize_start_time
-              ? ` · ${form.upsize_start_time}`
-              : ""} to {showDate(form.upsize_end_date) || "—"}
-            {form.upsize_end_time ? ` · ${form.upsize_end_time}` : ""}
+            {upsizePeriodText(form)}
           </p>
         </div>
       ) : null}

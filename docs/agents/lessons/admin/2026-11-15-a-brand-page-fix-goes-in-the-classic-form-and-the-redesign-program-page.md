@@ -1,0 +1,5 @@
+# A brand page fix goes in both the classic form and the redesign program page
+
+- Lesson: `/brands/:id` renders two different pages. With the `brands` design-mix piece off it is the classic `components/offer/FormOffer.tsx` (inside the new frame when `frame` is on, as production runs on 15 Nov 2026); with it on it is `redesign/brands/programPage/ProgramPage.tsx`, whose `CashbackSection` holds its own upsize box with its own dates, status and save. A behaviour fix in one does not reach the other. Before calling a brand page fix done, grep both for the field (`upsize_end_date`, `canEdit`, the save path) and fix or ticket the twin. Preview with `NEXT_PUBLIC_ADMIN_DESIGN_MIX` set (`all` for every redesigned page); the bare `admin` launch config shows the old frame, which the owner no longer uses.
+- Why: #6498 fixed the classic Upsize event box first; the owner then asked for the new design only, and the redesign box still called an ended upsize "Scheduled", had no Remove, took past start dates and was Super Admin only.
+- Source: #6498
