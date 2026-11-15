@@ -1,0 +1,16 @@
+{
+  // Part 1 of #6448: the asset block only. Part 3 adds `main`, the `ASSETS`
+  // binding, `run_worker_first` and the proxy hosts under `vars`.
+  // No `routes`, no custom domain, no secret and no account id: nothing here
+  // can reach a Cloudflare account. The deploy is W.2 (#6449).
+  "name": "gogocash-customer-web",
+  "compatibility_date": "2026-09-09",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    // The Expo web export (`npm run export:web`), as Dockerfile.web.railway builds it.
+    "directory": "../../apps/app/dist",
+    // nginx ends `location /` with `try_files ... /index.html`.
+    "not_found_handling": "single-page-application",
+  },
+}

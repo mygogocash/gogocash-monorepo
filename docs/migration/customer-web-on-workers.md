@@ -78,8 +78,10 @@ These points apply across the seven routes:
 - **Burst and path handling.** Both PostHog routes use `burst=40 nodelay`
   (`:311`, `:323`): a burst is served at once, not queued, and only the excess
   is refused. `proxy_pass` with a trailing URI strips the matched prefix:
-  `/ingest/` and `/ingest/static/` lose their prefix, and the four share routes
-  swap theirs for `/share/q/`, `/share/s/`, `/share/i/` and `/share/og/`.
+  `/ingest/` loses its prefix (`:324`). `/ingest/static/` is not stripped to
+  the root: it becomes `/static/` on the asset host (`:312`). The four share
+  routes swap their prefix for `/share/q/`, `/share/s/`, `/share/i/` and
+  `/share/og/`.
   `/__/auth/` has no URI on its `proxy_pass`, so its path is kept (`:274`).
   A Worker must rewrite each path the same way.
 - **Headers the proxies add.** The four share routes and the two PostHog routes
