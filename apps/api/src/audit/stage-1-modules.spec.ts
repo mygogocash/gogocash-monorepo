@@ -169,6 +169,73 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
     });
   });
 
+  describe('moved and remaining calls (review of #6529, Medium)', () => {
+    const ADAPTER = (folder: string) => ({
+      file: `apps/api/src/${folder}/${folder}.mongo.adapter.ts`,
+      text: FOLDER_B,
+    });
+    const SERVICE_IN = (folder: string) => ({
+      file: `apps/api/src/${folder}/${folder}.service.ts`,
+      text: FOLDER_B,
+    });
+    const sites = scanCallSites([
+      ADAPTER('c'),
+      SERVICE_IN('c'),
+      ADAPTER('d'),
+      SERVICE_IN('e'),
+    ]).sites;
+    const table = buildStage1Modules(sites, never);
+
+    it('counts the calls of a *.mongo.adapter.ts file as moved, by the file name', () => {
+      expect(
+        table.modules.map((m) => [m.module, m.calls, m.movedCalls]).sort(),
+      ).toEqual([
+        ['c', 2, 1],
+        ['d', 1, 1],
+        ['e', 1, 0],
+      ]);
+    });
+
+    it('keeps a locked count of the remaining calls apart from the locked count of all', () => {
+      const locked = buildStage1Modules(sites, (f) => f.includes('/c/'));
+      const c = locked.modules.find((m) => m.module === 'c');
+      expect([c?.lockedCalls, c?.lockedRemainingCalls]).toEqual([2, 1]);
+    });
+
+    const inputs = {
+      ...loadStage1Inputs(),
+      behindTheLayer: ['c', 'd'],
+      isLocked: never,
+    };
+    const page = renderStage1ModulesMarkdown(table, inputs);
+
+    it('flags a listed folder yes with no direct call, partly with some, no when unlisted', () => {
+      expect(page).toMatch(
+        /^\| c \| 2 \| 1 \| 1 \| 0 \| 1 \| 2 \| no \| partly \(1 direct calls left\) \|/m,
+      );
+      expect(page).toMatch(
+        /^\| d \| 1 \| 1 \| 0 \| 0 \| 1 \| 1 \| no \| yes \|/m,
+      );
+      expect(page).toMatch(
+        /^\| e \| 1 \| 0 \| 1 \| 0 \| 1 \| 1 \| no \| no \|/m,
+      );
+    });
+
+    it('gives a folder with only moved calls no Parts, and counts only remaining calls in the totals', () => {
+      expect(page).toMatch(
+        /^\| d \| 1 \| 1 \| 0 \| 0 \| .* \| 0\.0 \| 0\.0 \| 0\.0 \|  \|$/m,
+      );
+      // 4 calls: 2 moved, 2 remaining (no session): 2 x 59.9 / 400 and so on
+      expect(page).toMatch(/^\| All model calls \| 4 \| 0 \| - \| - \| - \|$/m);
+      expect(page).toMatch(
+        /^\| Moved, in adapter files \| 2 \| 0 \| - \| - \| - \|$/m,
+      );
+      expect(page).toMatch(
+        /^\| Remaining \| 2 \| 0 \| 0\.3 \| 0\.3 \| 0\.7 \|$/m,
+      );
+    });
+  });
+
   describe('the page', () => {
     const table = buildStage1Modules(scanCallSites(FILES).sites, never);
     const inputs = {
@@ -176,17 +243,47 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       behindTheLayer: ['b'],
       isLocked: never,
     };
+    // Independent arithmetic: the no-session rate of the sample is its rate
+    // over (1 + share x (ratio - 1)); a call with a session costs ratio x that.
+    const ratio = 175 / 104;
+    const plainSample = 204078 / 2694 / (1 + (7 / 18) * (ratio - 1));
+    const parts = (calls: number, session: number, plain: number) =>
+      (((calls - session) * plain + session * plain * ratio) / 400).toFixed(1);
 
-    it('shows a Part count of lines over 400, with the session ratio on calls that pass a session', () => {
+    it('shows Parts as lines over 400, with the session ratio on calls that pass a session', () => {
       const page = renderStage1ModulesMarkdown(table, inputs);
-      // folder b: 1 plain call at 133.1 lines = 0.3 Parts; folder a: 4 plain + 1 session call
-      expect(page).toMatch(
-        /\| b \| 1 \| 0 \| 1 \| 1 \| no \| yes \| 0\.2 \| 0\.2 \| 0\.3 \|  \|/,
-      );
-      // folder a: 4 plain calls and 1 with a session (x 1.6827): 1.1, 0.9, 1.9 Parts
-      expect(page).toMatch(
-        /\| a \| 5 \| 1 \| 3 \| 2 \| no \| no \| 1\.1 \| 0\.9 \| 1\.9 \|  \|/,
-      );
+      const row = (name: string, calls: number, session: number) =>
+        new RegExp(
+          `^\\| ${name} \\| ${calls} \\| 0 \\| ${calls} \\| ${session} \\|.* \\| ${parts(calls, session, plainSample)} \\| ${parts(calls, session, 61.7)} \\| ${parts(calls, session, 133.1)} \\|  \\|$`,
+          'm',
+        );
+      expect(page).toMatch(row('a', 5, 1));
+      expect(page).toMatch(row('b', 1, 0));
+    });
+
+    it('does not count the session uplift twice in the first column: a population with the sample mix totals calls x rate / 400', () => {
+      const big = {
+        ...table,
+        modules: [
+          {
+            module: 'x',
+            calls: 1800,
+            passingSession: 700,
+            movedCalls: 0,
+            movedPassingSession: 0,
+            distinctModels: 1,
+            files: 1,
+            lockedCalls: 0,
+            lockedPassingSession: 0,
+            lockedRemainingCalls: 0,
+            lockedRemainingPassingSession: 0,
+            models: [],
+          },
+        ],
+      };
+      const page = renderStage1ModulesMarkdown(big, inputs);
+      const expected = ((1800 * (204078 / 2694)) / 400).toFixed(1);
+      expect(page).toContain(`| Remaining | 1800 | 700 | ${expected} |`);
     });
   });
 });

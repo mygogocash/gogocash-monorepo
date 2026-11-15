@@ -31,10 +31,17 @@ export type ModuleRow = {
   module: string;
   calls: number;
   passingSession: number;
+  /** Calls in `*.mongo.adapter.ts` files: already behind a port. */
+  movedCalls: number;
+  movedPassingSession: number;
   distinctModels: number;
   files: number;
+  /** Calls in files that match a founderLocked glob, adapter files included. */
   lockedCalls: number;
   lockedPassingSession: number;
+  /** The same, without the calls in adapter files. */
+  lockedRemainingCalls: number;
+  lockedRemainingPassingSession: number;
   models: ModelRow[];
 };
 export type Stage1Modules = {
@@ -57,6 +64,8 @@ const DEFINITIONS: Stage1Modules['definitions'] = {
   'calls passing a session':
     'As in `call-sites.md`: a model call that names a session in its arguments or query chain.',
   files: 'Files of the folder with at least one model call.',
+  'moved calls':
+    'Calls in a file named `*.mongo.adapter.ts`: an adapter behind a port, so already moved. An adapter file is recognised by its name only. Every other call is remaining work, including a direct call left in a folder that is on the lint list.',
   'locked calls':
     'Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder.',
 };
@@ -66,6 +75,9 @@ const byCallsThenName =
   <T extends { calls: number }>(name: (row: T) => string) =>
   (a: T, b: T) =>
     b.calls - a.calls || byCodeUnit(name(a), name(b));
+
+/** An adapter behind a port, by its name (the convention of `scripts/lint-model-injection.mjs`). */
+const ADAPTER_FILE = /\.mongo\.adapter\.ts$/;
 
 export function buildStage1Modules(
   sites: CallSite[],
@@ -87,8 +99,12 @@ export function buildStage1Modules(
         module: site.module,
         calls: 0,
         passingSession: 0,
+        movedCalls: 0,
+        movedPassingSession: 0,
         lockedCalls: 0,
         lockedPassingSession: 0,
+        lockedRemainingCalls: 0,
+        lockedRemainingPassingSession: 0,
       },
     };
     folders.set(site.module, folder);
@@ -105,9 +121,18 @@ export function buildStage1Modules(
     folder.row.passingSession += session;
     model.calls += 1;
     model.passingSession += session;
+    const moved = ADAPTER_FILE.test(site.file);
+    if (moved) {
+      folder.row.movedCalls += 1;
+      folder.row.movedPassingSession += session;
+    }
     if (locked) {
       folder.row.lockedCalls += 1;
       folder.row.lockedPassingSession += session;
+      if (!moved) {
+        folder.row.lockedRemainingCalls += 1;
+        folder.row.lockedRemainingPassingSession += session;
+      }
     }
   }
   const modules = [...folders.values()]
@@ -195,40 +220,58 @@ export function loadStage1Inputs(): Stage1Inputs {
   };
 }
 
+/** Median lines of a call with a session over one without, in the sample (S0.5): 175 against 104. */
+const SESSION_RATIO = 175 / 104;
+/** Sites of the sample that pass a session: 7 of 18 (S0.5). */
+const SAMPLE_SESSION_SHARE = 7 / 18;
+const LINES_PER_PART = 400;
+
 /**
  * The three rates of S0.5 of `docs/migration/stage-0-evidence.md`, in lines
- * per model call, with the arithmetic that gives each. Copied, not re-derived.
+ * per model call, with the arithmetic that gives each. `plain` is the rate of
+ * a call that passes no session, which `partsFor` multiplies by the session
+ * ratio for a call that does.
+ *
+ * The sample rate is the mean of a mix in which 7 of 18 sites pass a session,
+ * so it already holds session cost. Its `plain` is de-mixed: the rate over
+ * (1 + share x (ratio - 1)). The other two come from three modules with no
+ * transaction, so they are plain rates already.
  */
+const SAMPLE_LINES = 204_078 / 2_694;
 const RATES = [
   {
     name: 'Sample, one port per (module, model)',
-    lines: 204_078 / 2_694,
+    lines: SAMPLE_LINES,
+    plain: SAMPLE_LINES / (1 + SAMPLE_SESSION_SHARE * (SESSION_RATIO - 1)),
     how: '204,078 lines over 2,694 calls (estimate "B, per (module, model)")',
+    kind: 'measured, S0.5; the no-session rate is derived',
   },
   {
     name: 'Three real modules, without contract suites',
     lines: 617 / 10,
+    plain: 617 / 10,
     how: '617 lines over 10 calls (#6511)',
+    kind: 'measured, S0.5',
   },
   {
     name: 'Three real modules, with contract suites',
     lines: 1_331 / 10,
+    plain: 1_331 / 10,
     how: '1,331 lines over 10 calls (#6511)',
+    kind: 'measured, S0.5',
   },
 ] as const;
-/** Median lines of a call with a session over one without, in the sample (S0.5): 175 against 104. */
-const SESSION_RATIO = 175 / 104;
-const LINES_PER_PART = 400;
 
-/** Parts for a group of calls at one rate: plain calls at the rate, calls passing a session at the rate times the ratio. */
-function partsFor(calls: number, session: number, rate: number): number {
+/** Parts for a group of calls: plain calls at the no-session rate, calls passing a session at that rate times the ratio. */
+function partsFor(calls: number, session: number, plain: number): number {
   return (
-    ((calls - session) * rate + session * rate * SESSION_RATIO) / LINES_PER_PART
+    ((calls - session) * plain + session * plain * SESSION_RATIO) /
+    LINES_PER_PART
   );
 }
 
 const parts = (calls: number, session: number) =>
-  RATES.map((r) => partsFor(calls, session, r.lines).toFixed(1));
+  RATES.map((r) => partsFor(calls, session, r.plain).toFixed(1));
 
 type Split = { calls: number; session: number };
 const sumOf = (rows: ModuleRow[], pick: (m: ModuleRow) => Split): Split =>
@@ -240,39 +283,59 @@ const sumOf = (rows: ModuleRow[], pick: (m: ModuleRow) => Split): Split =>
     { calls: 0, session: 0 },
   );
 
-/** The splits of the totals table: the whole, locked or not, behind the layer or not. */
+const remainingOf = (m: ModuleRow): Split => ({
+  calls: m.calls - m.movedCalls,
+  session: m.passingSession - m.movedPassingSession,
+});
+
+/** The totals table: all calls, the moved ones, and the remaining ones with their splits. Only remaining calls get Parts. */
 function totalRows(table: Stage1Modules, inputs: Stage1Inputs) {
-  const behind = (m: ModuleRow) => inputs.behindTheLayer.includes(m.module);
-  const all = sumOf(table.modules, (m) => ({
-    calls: m.calls,
-    session: m.passingSession,
-  }));
-  const locked = sumOf(table.modules, (m) => ({
-    calls: m.lockedCalls,
-    session: m.lockedPassingSession,
-  }));
-  const moved = sumOf(table.modules.filter(behind), (m) => ({
-    calls: m.calls,
-    session: m.passingSession,
-  }));
+  const listed = (m: ModuleRow) => inputs.behindTheLayer.includes(m.module);
   const minus = (a: Split, b: Split): Split => ({
     calls: a.calls - b.calls,
     session: a.session - b.session,
   });
-  return [
-    ['All', all],
-    ['In locked files', locked],
-    ['Not in locked files', minus(all, locked)],
-    ['In folders already behind the layer', moved],
-    ['In folders not yet behind the layer', minus(all, moved)],
-  ] as [string, Split][];
+  const all = sumOf(table.modules, (m) => ({
+    calls: m.calls,
+    session: m.passingSession,
+  }));
+  const moved = sumOf(table.modules, (m) => ({
+    calls: m.movedCalls,
+    session: m.movedPassingSession,
+  }));
+  const remaining = sumOf(table.modules, remainingOf);
+  const locked = sumOf(table.modules, (m) => ({
+    calls: m.lockedRemainingCalls,
+    session: m.lockedRemainingPassingSession,
+  }));
+  const onList = sumOf(table.modules.filter(listed), remainingOf);
+  return {
+    all,
+    moved,
+    remaining,
+    locked,
+    onList,
+    rows: [
+      ['All model calls', all, false],
+      ['Moved, in adapter files', moved, false],
+      ['Remaining', remaining, true],
+      ['Remaining, in locked files', locked, true],
+      ['Remaining, not in locked files', minus(remaining, locked), true],
+      ['Remaining, in folders on the lint list', onList, true],
+      [
+        'Remaining, in folders not on the lint list',
+        minus(remaining, onList),
+        true,
+      ],
+    ] as [string, Split, boolean][],
+  };
 }
 
 /** The totals sentence of the generated page. The hand-written page does not copy it. */
 function stage1TotalsLine(table: Stage1Modules, inputs: Stage1Inputs): string {
-  const [all, locked, , moved] = totalRows(table, inputs);
-  const [a, b, c] = parts(all[1].calls, all[1].session);
-  return `Totals: ${all[1].calls} model calls in ${table.modules.length} folders, ${all[1].session} passing a session, ${locked[1].calls} in locked files, ${moved[1].calls} in folders already behind the layer; Parts of ${LINES_PER_PART} lines at the three rates: ${a}, ${b}, ${c}.`;
+  const t = totalRows(table, inputs);
+  const [a, b, c] = parts(t.remaining.calls, t.remaining.session);
+  return `Totals: ${t.all.calls} model calls in ${table.modules.length} folders, ${t.moved.calls} moved (in adapter files), ${t.remaining.calls} remaining, ${t.remaining.session} of them passing a session, ${t.locked.calls} remaining in locked files, ${t.onList.calls} remaining in folders on the lint list; Parts of ${LINES_PER_PART} lines on the remaining calls at the three rates: ${a}, ${b}, ${c}.`;
 }
 
 export function renderStage1ModulesMarkdown(
@@ -292,6 +355,12 @@ export function renderStage1ModulesMarkdown(
         ? 'yes'
         : `partly (${m.lockedCalls})`;
   const rateHead = RATES.map((r) => r.lines.toFixed(1));
+  const behindCell = (m: ModuleRow) => {
+    if (!inputs.behindTheLayer.includes(m.module)) return 'no';
+    const direct = m.calls - m.movedCalls;
+    return direct === 0 ? 'yes' : `partly (${direct} direct calls left)`;
+  };
+  const totals = totalRows(table, inputs);
   return `${[
     '# Model calls per module folder, for the Stage 1 re-plan (#6529)',
     '',
@@ -300,17 +369,31 @@ export function renderStage1ModulesMarkdown(
     '## Terms',
     '',
     ...Object.entries(table.definitions).map(([k, v]) => `- **${k}.** ${v}`),
-    '- **Behind the layer.** The folder is in `MODULES_BEHIND_THE_LAYER` of `scripts/lint-model-injection.mjs`. `ads` is listed for the permit collection only. The calls that remain in such a folder are in adapters or in the exceptions of that script.',
-    '- **Kind of figure.** Calls, calls passing a session, models, files and locked are measured by the scan. Behind the layer is read from the lint list. The Part counts are derived by the formula below from assumed and measured rates.',
+    '- **Behind the layer.** "yes": the folder is in `MODULES_BEHIND_THE_LAYER` of `scripts/lint-model-injection.mjs` and has no direct call (every call is in an adapter file). "partly (N direct calls left)": it is on the list and N calls are in other files, in adapters of another kind or in the exceptions of that script. "no": it is not on the list. `ads` is listed for the permit collection only.',
+    '- **Kind of figure.** Calls, moved, remaining, calls passing a session, models, files and locked are measured by the scan. Behind the layer is read from the lint list and the moved count. The Part counts are derived by the formula below from measured and derived rates, with 400 lines to a Part assumed, and count remaining calls only.',
     '',
     '## Rates and formula',
     '',
     ...grid(
-      ['Rate', 'Lines per call', 'Arithmetic', 'Kind'],
-      RATES.map((r) => [r.name, r.lines.toFixed(1), r.how, 'measured, S0.5']),
+      [
+        'Rate',
+        'Lines per call',
+        'Rate of a call with no session',
+        'Arithmetic',
+        'Kind',
+      ],
+      RATES.map((r) => [
+        r.name,
+        r.lines.toFixed(1),
+        r.plain.toFixed(1),
+        r.how,
+        r.kind,
+      ]),
     ),
     '',
-    `Parts of a folder at a rate r: ((calls - calls passing a session) x r + calls passing a session x r x ${SESSION_RATIO.toFixed(4)}) / ${LINES_PER_PART}. The ratio is 175 / 104, the median lines of a sample call with a session over one without (S0.5, measured). ${LINES_PER_PART} lines to a Part is assumed. Rates are unrounded in the sums; cells show one decimal, so a column of cells may differ from its total by a tenth.`,
+    `Parts of a group of remaining calls at a no-session rate p: ((calls - calls passing a session) x p + calls passing a session x p x ${SESSION_RATIO.toFixed(4)}) / ${LINES_PER_PART}. The ratio is 175 / 104, the median lines of a sample call with a session over one without (S0.5, measured). ${LINES_PER_PART} lines to a Part is assumed.`,
+    '',
+    `De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of which 7 pass a session (${(SAMPLE_SESSION_SHARE * 100).toFixed(1)} percent), so it already holds session cost. Its no-session rate is ${SAMPLE_LINES.toFixed(2)} / (1 + 7/18 x (${SESSION_RATIO.toFixed(4)} - 1)) = ${RATES[0].plain.toFixed(2)}. Assumptions: medians are treated as means; the whole of a site cost is taken to scale with the session ratio; it rests on 7 session sites. The other two rates come from three modules with no transaction, so they are no-session rates and are not de-mixed. Rates are unrounded in the sums; cells show one decimal, so a column of cells may differ from its total by a tenth.`,
     '',
     '## Totals',
     '',
@@ -323,11 +406,11 @@ export function renderStage1ModulesMarkdown(
         `Parts at ${rateHead[1]}`,
         `Parts at ${rateHead[2]}`,
       ],
-      totalRows(table, inputs).map(([name, s]) => [
+      totals.rows.map(([name, s, withParts]) => [
         name,
         String(s.calls),
         String(s.session),
-        ...parts(s.calls, s.session),
+        ...(withParts ? parts(s.calls, s.session) : ['-', '-', '-']),
       ]),
     ),
     '',
@@ -341,7 +424,9 @@ export function renderStage1ModulesMarkdown(
       [
         'Folder',
         'Calls',
-        'Passing a session',
+        'Moved',
+        'Remaining',
+        'Remaining passing a session',
         'Models',
         'Files',
         'Locked',
@@ -349,17 +434,22 @@ export function renderStage1ModulesMarkdown(
         ...rateHead.map((r) => `Parts at ${r}`),
         'Ticket',
       ],
-      table.modules.map((m) => [
-        cell(m.module),
-        String(m.calls),
-        String(m.passingSession),
-        String(m.distinctModels),
-        String(m.files),
-        lockedCell(m),
-        inputs.behindTheLayer.includes(m.module) ? 'yes' : 'no',
-        ...parts(m.calls, m.passingSession),
-        '',
-      ]),
+      table.modules.map((m) => {
+        const left = remainingOf(m);
+        return [
+          cell(m.module),
+          String(m.calls),
+          String(m.movedCalls),
+          String(left.calls),
+          String(left.session),
+          String(m.distinctModels),
+          String(m.files),
+          lockedCell(m),
+          behindCell(m),
+          ...parts(left.calls, left.session),
+          '',
+        ];
+      }),
     ),
     '',
     'The Ticket column is empty: the Stage 1 ticket that owns each folder is added in Part 2.',

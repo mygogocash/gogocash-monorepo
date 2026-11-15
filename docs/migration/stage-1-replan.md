@@ -14,7 +14,15 @@ All three are from S0.5 of [stage-0-evidence.md](stage-0-evidence.md) and are co
 | Three real modules, without contract suites |           61.7 | 617 / 10. `countries`, `app-chrome` and `home-layout` (#6511)                    | Service and wiring, existing tests, port and adapter                                                                                          | Contract suites, a transaction, money             |
 | Three real modules, with contract suites    |          133.1 | 1,331 / 10. Same modules                                                         | The above plus the contract suites (714 of the 1,331 lines)                                                                                   | A transaction, money, larger modules              |
 
-Calls that pass a session use a ratio: 175 / 104 = 1.68, the sample median with a session over without (S0.5, 7 and 11 sites).
+Calls that pass a session use a ratio: 175 / 104 = 1.68, the sample median with a session over without (S0.5, 7 and 11 sites). A call with a session costs the no-session rate times 1.68.
+
+### The first rate is de-mixed (derived)
+
+The 75.8 is a mean over a sample in which 7 of 18 sites pass a session (38.9 percent), so it already holds session cost. Multiplying session calls by the ratio again would count the uplift twice, about 20 percent too high. The generated table therefore uses a no-session rate for the first column: 75.75 / (1 + 7/18 x (1.68 - 1)) = 59.86 lines, and 59.86 x 1.68 for a call with a session. The other two rates were measured on three modules with no transaction, so they already are no-session rates and are used as they are. The page of the generated list shows the arithmetic and the unrounded figures.
+
+Assumptions of the de-mixing: it treats medians as means; it assumes the whole of a site's cost scales with the session ratio, when a reviewer estimated that only the service-and-test part (about 62 percent of the 75.8) does, which makes the de-mixed figure a little low (the reviewer's second reading of the first column, on the counts of 15 Nov 2026, was about 470 to 480 Parts); and it rests on 7 session sites.
+
+Only calls that are not yet behind a port are counted. A call in a file named `*.mongo.adapter.ts` is moved and gets no Parts; a file is recognised by its name. A folder on the lint list can still hold direct calls, and the generated table says so.
 
 ## Where the moving numbers are
 
@@ -32,6 +40,7 @@ Each column of the generated table is marked there as measured, derived or assum
 
 - The rates were measured on small, non-money code. The sample excluded locked paths, and the three real modules had no transaction.
 - No locked-path call was ported. A locked folder's Part count has no money rate behind it.
+- The first column rests on a de-mixed rate (see above): medians treated as means, the whole site cost scaled by the session ratio, 7 session sites. The generated figure may be a little low; the second reading, on the counts of 15 Nov 2026, was about 470 to 480 Parts.
 - A per-call rate overstates a folder with many calls on one model, which pays for one port once. It understates a folder with many transactions, where the session ratio comes from 7 sites.
 - A model is named by type or by receiver name, so one model under two names counts twice.
 - The Postgres side is not in these numbers.
