@@ -5,9 +5,9 @@ No claim that the two databases agree is made before he signs it. On the
 guard he chose option A ("#6350: A" on 15 Nov 2026). A review then corrected
 four points of what he had been told, marked below, and he confirmed the
 choice with them the same day ("#6350: A stands"; both recorded on #6350).
-**A later review found a fifth point: the 6-decimal ceiling he was given,
-4,000,000, is too high. This page now proposes 1,000,000 (marked "Fifth
-correction"). He has not answered that yet.** The four rules as a whole
+A later review found a fifth point: the 6-decimal ceiling he was given,
+4,000,000, was too high. He chose 1,000,000 in its place ("#6350: A1", the
+same day, recorded on #6350). The four rules as a whole
 still wait for his signature.
 
 The vectors that put this rule in numbers are in
@@ -27,7 +27,7 @@ The vectors that put this rule in numbers are in
    needs zero differences. A stored value that is not exact at its scale is
    listed, never adjusted.
 
-## The guard: option A, chosen and confirmed on 15 Nov 2026; one point is open again
+## The guard: option A, chosen and confirmed on 15 Nov 2026
 
 He chose option A ("#6350: A", recorded on #6350) on the description that
 stood here that day. A fresh review of this PR then found four things that
@@ -35,7 +35,7 @@ description got wrong or left out. They are marked **Correction** below. They
 do not change what option A is; they change what it promises. He read them
 and confirmed: "#6350: A stands".
 
-**Fifth correction, not yet confirmed by him.** After that confirmation a
+**Fifth correction, confirmed by him as A1.** After that confirmation a
 second fresh review found that the promise of option A does not hold for the
 whole range he was given at 6 decimals. From 1,099,512 (2 to the power 40,
 divided by a million) today's 6-decimal answer cannot always be read from the
@@ -43,11 +43,11 @@ digits: 1161126.4655229994 has less than 0.9995 of a millionth below the
 millionth, and today's code still carries it. Postgres, reading the digits,
 would not. Measured: no such value below 1,099,512 in about 5.6 million
 placed within 0.002 of the carry point; 2.5% of such values from there to 2
-million, and 6.9% from 2 to 4 million. So this page proposes a 6-decimal
-ceiling of **1,000,000** in place of 4,000,000 (A1). The other way (A2) is
-to keep 4,000,000 and list every value from 1,099,512 whose digits are
-within about 0.001 of the carry point. The vectors and tests in this PR
-follow A1. The question is recorded on #6350.
+million, and 6.9% from 2 to 4 million. So the 6-decimal ceiling is
+**1,000,000**, not 4,000,000. He was given two ways: A1, the lower ceiling,
+or A2, keep 4,000,000 and list every value from 1,099,512 whose digits are
+within about 0.001 of the carry point. He chose A1: "#6350: A1". The vectors
+and tests in this PR follow it.
 
 Today's code is not a pure cut. It has a guard for binary dust, so that
 `9.1 x 0.7` does not lose a satang. Rule 1 still holds: the stored value is
@@ -128,11 +128,10 @@ Two more facts:
 
 - **A, chosen: today's guards, each inside its ceiling.** The rule is
   defined for a single amount below 10,000,000 at 2 decimals and below
-  4,000,000 at 6 decimals (**fifth correction: 1,000,000 is proposed in its
-  place, see above**). Both ceilings sit below the size where two-amount
-  sums start to lose (33,554,432 and 4,194,304), and the proposed 6-decimal
-  ceiling also sits below 1,099,512, where today's answer stops being
-  readable from the digits. At or above the ceiling an
+  1,000,000 at 6 decimals (4,000,000 before the fifth correction). Both
+  ceilings sit below the size where two-amount sums start to lose
+  (33,554,432 and 4,194,304), and the 6-decimal ceiling also sits below
+  1,099,512, where today's answer stops being readable from the digits. At or above the ceiling an
   amount must be exact at its scale; one that is not is listed for a person,
   as rule 4 already says, and is never adjusted.
   **Correction, what A promises:** for every stored amount inside its
@@ -179,7 +178,7 @@ of the layer counts all three before the switch.
   amount. It is a defect in the helper, not a choice. It is not fixed here;
   it has its own ticket (#6377).
 - A vector marked `listed` is one the rule does not compute: dust at or
-  above a ceiling (with the proposed 6-decimal ceiling of 1,000,000), or a
+  above a ceiling, or a
   value exactly on the 6-decimal boundary. It carries
   today's answer, so a change in the helper is still seen.
 - The rounding code (`toSatang`, `toMinorUnits`) answers differently on

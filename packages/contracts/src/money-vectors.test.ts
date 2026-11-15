@@ -73,9 +73,9 @@ function answer(run: () => number): string {
 
 /**
  * The ceilings of the founder's option A (15 Nov 2026, recorded on #6350).
- * He was given 4,000,000 at 6 decimals. A later review showed that today's
- * answer cannot be read from the digits from 1,099,512, so 1,000,000 is
- * proposed here and waits for his answer (the fifth correction on the page).
+ * He was first given 4,000,000 at 6 decimals. A later review showed that
+ * today's answer cannot be read from the digits from 1,099,512, and he chose
+ * 1,000,000 ("#6350: A1", the fifth correction on the page).
  */
 const CEILING: Record<number, number> = { 2: 10_000_000, 6: 1_000_000 };
 
