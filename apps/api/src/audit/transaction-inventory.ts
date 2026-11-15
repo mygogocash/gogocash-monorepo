@@ -286,7 +286,9 @@ function receiverType(scan: Scan, call: TsNode, file: ParsedFile): string {
           ? list.declarations
           : []
         ).filter(isNode)) {
-          if (textOf(d.name) === name && isNode(d.type)) return d.type;
+          // An untyped local has no declared type, and it hides an outer
+          // name: '' stops the search.
+          if (textOf(d.name) === name) return isNode(d.type) ? d.type : '';
         }
       }
     }
@@ -294,7 +296,7 @@ function receiverType(scan: Scan, call: TsNode, file: ParsedFile): string {
   };
   const resolve = (from: TsNode, name: string): string => {
     const found = nameType(from, name);
-    if (!found || !isNode(found)) return '';
+    if (!found) return '';
     const destructured = found as unknown as {
       destructured?: TsNode;
       member?: string;
@@ -302,7 +304,7 @@ function receiverType(scan: Scan, call: TsNode, file: ParsedFile): string {
     if ('member' in destructured && destructured.member) {
       return memberType(scan, file, destructured.destructured, name);
     }
-    return found.getText();
+    return isNode(found) ? found.getText() : '';
   };
   if (receiver.kind === k.Identifier) return resolve(call, textOf(receiver));
   if (receiver.kind !== k.PropertyAccessExpression) return '';
@@ -354,10 +356,16 @@ function receiverType(scan: Scan, call: TsNode, file: ParsedFile): string {
  * `TransactionPort[]`) is not the port.
  */
 function isTransactionPortType(type: string): boolean {
+  // A leading bar leaves an empty part, and a type may sit in parentheses.
   const parts = type
     .split('|')
-    .map((part) => part.trim())
-    .filter((part) => part !== 'null' && part !== 'undefined');
+    .map((part) =>
+      part
+        .trim()
+        .replace(/^\((.*)\)$/s, '$1')
+        .trim(),
+    )
+    .filter((part) => part !== '' && part !== 'null' && part !== 'undefined');
   return parts.length === 1 && parts[0] === 'TransactionPort';
 }
 

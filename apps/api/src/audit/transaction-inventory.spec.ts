@@ -739,6 +739,36 @@ describe('transaction inventory', () => {
       ).toEqual(['d', 'e']);
     });
 
+    // Second review of #6551: a destructured parameter is typed through its
+    // member, an untyped local hides an outer typed name, and the type may be
+    // written in parentheses or as a union that starts with a bar.
+    it('reads a destructured port, stops at an untyped local, and reads a parenthesised or leading-bar type', () => {
+      write(
+        'row/shapes.service.ts',
+        `export function a({ transactions }: { transactions: TransactionPort }) {
+           return transactions.run(async (tx) => tx);
+         }
+         export function b(r: TransactionPort) {
+           return function inner() {
+             const r = makeJob();
+             return r.run(async (tx) => tx);
+           };
+         }
+         export function c(p: (TransactionPort)) { return p.run(async (tx) => tx); }
+         export function d(
+           p:
+             | TransactionPort
+             | null,
+         ) { return p.run(async (tx) => tx); }
+         export function e({ job }: { job: JobRunner }) { return job.run(async (tx) => tx); }`,
+      );
+      expect(
+        sitesIn('row/shapes.service.ts')
+          .filter((s) => s.via === 'TransactionPort.run')
+          .map((s) => s.enclosing),
+      ).toEqual(['a', 'c', 'd']);
+    });
+
     // Review of #6562, Medium: the adapter is the one that extends the port
     // the service imports, and two of them are not guessed between.
     it('resolves the adapter by the port the service imports, and says so when two adapters match', () => {
