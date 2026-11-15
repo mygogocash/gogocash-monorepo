@@ -425,6 +425,25 @@ const TABLE = [
   { cmd: "{ git push x{a,b} --no-verify; }", rule: 'no-hook-bypass' },
   { cmd: "{ true; }; git push origin} --no-verify", rule: 'no-hook-bypass' },
 
+  // Part 2 review, round 8: groups after reserved words, quoted braces inside ${...}
+  { cmd: "function f { git push --no-verify; }; f", rule: 'no-hook-bypass' },
+  { cmd: "if true; then { git push --no-verify; } fi", rule: 'no-hook-bypass' },
+  { cmd: "while true; do { git commit -n -m x; } done", rule: 'no-hook-bypass' },
+  { cmd: "if true; then {git push --no-verify}; fi", rule: 'no-hook-bypass' },
+  { cmd: "! { git push --no-verify; }", rule: 'no-hook-bypass' },
+  { cmd: "time { git push --no-verify; }", rule: 'no-hook-bypass' },
+  { cmd: "coproc { git push --no-verify; }", rule: 'no-hook-bypass' },
+  { cmd: "repeat 2 { git push --no-verify }", rule: 'no-hook-bypass' },
+  { cmd: "for i in 1; do { cat .env; }; done", rule: 'no-secret-print' },
+  { cmd: "echo ${X:-\"a}b\"}; git push --no-verify", rule: 'no-hook-bypass' },
+  { cmd: "echo ${X:-'}'}; git push --no-verify", rule: 'no-hook-bypass' },
+  { cmd: "echo ${CONFIG:-\"{}\"}", rule: null },
+  { cmd: "echo {a,b} x", rule: null },
+  { cmd: "{ true; } always { git push --no-verify; }", rule: 'no-hook-bypass' },
+  { cmd: "time -p { git push --no-verify; }", rule: 'no-hook-bypass' },
+  { cmd: "git push { --no-verify }", rule: 'no-hook-bypass' },
+  { cmd: "G=(git -c core.hooksPath=/dev/null); \"${G[@]}\" commit -m x", rule: 'no-hook-bypass' },
+
   // Ordinary work
   { cmd: 'git status', rule: null },
   { cmd: 'npm test', rule: null },

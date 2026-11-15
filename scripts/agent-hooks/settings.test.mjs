@@ -69,18 +69,24 @@ test('the wired guard runs from another working folder too', () => {
   assert.equal(run.status, 2);
 });
 
-test('the guard is fast: median of 20 runs under 300 ms', () => {
-  // Measured on the Mac Studio, 15 Nov 2026: median 65 to 72 ms, most of it
-  // Node's own start-up. 300 ms leaves room for a slow CI runner.
+test('the guard is fast: its own cost over a bare Node start, median of 20 runs, under 300 ms', () => {
+  // Measured on the Mac Studio, 15 Nov 2026: median 65 to 72 ms in all, most of
+  // it Node's own start-up. The limit is on the guard's own cost: each run is
+  // paired with a bare Node start through the same shell, so a loaded machine,
+  // where every process starts slowly (over 1 s at load 28), does not fail it.
   const command = hookCommand('PreToolUse', 'Bash');
-  const times = [];
+  const bareNode = `${JSON.stringify(process.execPath)} -e 0`;
+  const own = [];
   for (let i = 0; i < 20; i += 1) {
-    const started = performance.now();
+    let started = performance.now();
+    spawnSync('/bin/sh', ['-c', bareNode], { encoding: 'utf8' });
+    const bare = performance.now() - started;
+    started = performance.now();
     runHook(command, bash('npm run test:delivery-scripts && git push -u origin feat/x'));
-    times.push(performance.now() - started);
+    own.push(performance.now() - started - bare);
   }
-  times.sort((a, b) => a - b);
-  assert.ok(times[10] < 300, `median ${times[10].toFixed(1)} ms`);
+  own.sort((a, b) => a - b);
+  assert.ok(own[10] < 300, `median own cost ${own[10].toFixed(1)} ms`);
 });
 
 test('a SessionStart hook adds the reminder to the session', () => {

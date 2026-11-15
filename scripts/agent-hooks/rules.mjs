@@ -183,7 +183,12 @@ function splitCommands(text, depth = 0) {
       let d = 0;
       let k = i + 1;
       for (; k < src.length; k += 1) {
-        if (src[k] === '{') d += 1;
+        // A brace inside quotes (`${X:-"a}b"}`) does not count.
+        if (src[k] === '\\') k += 1;
+        else if (src[k] === "'" || src[k] === '"') {
+          const q = src[k];
+          for (k += 1; k < src.length && src[k] !== q; k += 1) if (q === '"' && src[k] === '\\') k += 1;
+        } else if (src[k] === '{') d += 1;
         else if (src[k] === '}' && --d === 0) break;
       }
       // `${X:-$(cmd)}`: the command in a default value runs.
@@ -351,7 +356,7 @@ function splitCommands(text, depth = 0) {
     if (ch === '{') {
       // At the start of a command, a group (zsh needs no space after it);
       // in an argument, text or a brace expansion (`a{b,c}`, `{}`).
-      if (!hasWord && words.length === 0) {
+      if (!hasWord && groupStarts(words)) {
         pushCommand();
         groupDepth += 1;
         continue;
@@ -417,6 +422,18 @@ function splitCommands(text, depth = 0) {
   }
   pushCommand();
   return commands;
+}
+
+/**
+ * A `{` here opens a group: nothing before it in the command, or only
+ * reserved words and assignments (`then {`, `do {`, `! {`), or a function
+ * or coprocess header (`function f {`, `coproc {`, zsh `repeat 3 {`, `always {`).
+ */
+function groupStarts(words) {
+  if (words.every((w, k) => KEYWORDS.has(w) || ASSIGNMENT.test(w) || (w === '-p' && words[k - 1] === 'time'))) return true;
+  if (words[0] === 'function' || words[0] === 'coproc') return words.length <= 2;
+  if (words[0] === 'always') return words.length === 1;
+  return words[0] === 'repeat' && words.length === 2;
 }
 
 /** Brace expansion of an unquoted word: `a{b,c}d` is `abd acd`; others stay. */
