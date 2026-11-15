@@ -9,6 +9,7 @@ import {
 } from 'src/common/scheduler-lock/scheduler-fence';
 
 import { PayoutDetailsExpiryCron } from './payout-details-expiry.cron';
+import { PayoutDetailsExpiryFenceRefusedError } from './payout-details-expiry.service';
 
 const NOTHING_DONE = {
   stamped: 0,
@@ -191,6 +192,30 @@ describe('PayoutDetailsExpiryCron (#3473)', () => {
         mode: 'apply',
       });
       expect(error).not.toHaveBeenCalled();
+    });
+
+    it('given the sweep ended on a refusal after some work > then the warning carries those counts', async () => {
+      process.env.PAYOUT_DETAILS_EXPIRY_ENABLED = '1';
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => {});
+      const soFar = { ...NOTHING_DONE, stamped: 2, noticed: 2, expired: 1 };
+      const { cron } = makeCron(
+        jest
+          .fn()
+          .mockRejectedValue(
+            new PayoutDetailsExpiryFenceRefusedError(soFar as never),
+          ),
+      );
+
+      await cron.run();
+
+      expect(warn).toHaveBeenCalledWith({
+        event: 'scheduler_fence_refused',
+        job: 'payout_details_expiry',
+        mode: 'apply',
+        ...soFar,
+      });
     });
   });
 });

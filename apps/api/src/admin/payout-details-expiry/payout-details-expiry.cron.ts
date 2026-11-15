@@ -13,7 +13,10 @@ import {
   PAYOUT_DETAILS_EXPIRY_ENV,
   payoutDetailsExpiryMode,
 } from './payout-details-expiry';
-import { PayoutDetailsExpiryService } from './payout-details-expiry.service';
+import {
+  PayoutDetailsExpiryFenceRefusedError,
+  PayoutDetailsExpiryService,
+} from './payout-details-expiry.service';
 
 /**
  * #3473. 06:10 Asia/Bangkok, once a day: stamp, notice and end the bank
@@ -67,6 +70,10 @@ export class PayoutDetailsExpiryCron {
           event: 'scheduler_fence_refused',
           job: 'payout_details_expiry',
           mode,
+          // What the tick did before the refusal; counts only.
+          ...(error instanceof PayoutDetailsExpiryFenceRefusedError
+            ? error.counts
+            : {}),
         });
         return;
       }

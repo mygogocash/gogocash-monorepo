@@ -20,7 +20,10 @@ import {
 } from 'src/common/scheduler-lock/scheduler-fence';
 
 import { canExpireOnDeadline } from './payout-details-expiry';
-import { PayoutDetailsExpiryService } from './payout-details-expiry.service';
+import {
+  PayoutDetailsExpiryFenceRefusedError,
+  PayoutDetailsExpiryService,
+} from './payout-details-expiry.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date('2026-11-09T03:10:00.000Z');
@@ -2792,6 +2795,63 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       expect(opsAlerts.dispatch).toHaveBeenCalledWith(
         expect.objectContaining({
           event: 'ops.withdrawal.payout_details_expiry_blocked',
+          vars: expect.objectContaining({
+            blockedReason:
+              'The reservation could not be released; nothing was changed.',
+          }),
+        }),
+      );
+    });
+
+    it('given the fence check itself fails (a time limit, the network) > then the request is blocked with that reason, not as a failed release', async () => {
+      const row = dueRow();
+      expireRows = [row];
+      const timeLimit = Object.assign(
+        new Error('operation exceeded time limit'),
+        { code: 50 },
+      );
+      const fence: WriteFence = {
+        assertInSession: jest.fn().mockRejectedValue(timeLimit),
+        assertHeld: jest.fn(),
+      };
+
+      const result = await runWithWriteFence(fence, () =>
+        service.sweep({ apply: true, now: NOW }),
+      );
+
+      expect(result).toMatchObject({ expired: 0, blocked: 1 });
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_expiry_blocked',
+          vars: expect.objectContaining({
+            blockedReason:
+              'The scheduler lock could not be checked, so nothing was changed. The next daily run tries again.',
+          }),
+        }),
+      );
+    });
+
+    it('given the run lost the lock after it stamped a request > then the refusal carries what the tick did before it', async () => {
+      stampRows = [awaitingRow()];
+      expireRows = [dueRow()];
+      const fence: WriteFence = {
+        assertInSession: jest.fn().mockRejectedValue(new WriteFenceLostError()),
+        assertHeld: jest.fn(),
+      };
+
+      const refused = await runWithWriteFence(fence, () =>
+        service.sweep({ apply: true, now: NOW }),
+      ).catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(PayoutDetailsExpiryFenceRefusedError);
+      expect(refused).toBeInstanceOf(WriteFenceLostError);
+      expect((refused as PayoutDetailsExpiryFenceRefusedError).counts).toEqual(
+        expect.objectContaining({
+          stamped: 1,
+          noticed: 1,
+          expired: 0,
+          blocked: 0,
         }),
       );
     });

@@ -101,6 +101,16 @@ export interface PayoutDetailsExpirySweepResult {
 
 type Counts = { -readonly [K in keyof PayoutDetailsExpirySweepResult]: number };
 
+/**
+ * The sweep ended on a write fence refusal (#6358 Part 2). `counts` is what the
+ * tick did before it; the refused request is not in them.
+ */
+export class PayoutDetailsExpiryFenceRefusedError extends WriteFenceLostError {
+  constructor(readonly counts: PayoutDetailsExpirySweepResult) {
+    super();
+  }
+}
+
 /** How a deadline notice ended. `error`: the row could not be saved (#3473). */
 type NoticeOutcome = NotificationDispatchStatus | 'error';
 
@@ -222,7 +232,8 @@ type BlockedReason =
   | 'companion_mismatch'
   | 'release_failed'
   | 'notice_not_on_time'
-  | 'outcome_unknown';
+  | 'outcome_unknown'
+  | 'fence_check_failed';
 
 /** Member-free wording for the ops alert. */
 const BLOCKED_TEXT: Record<BlockedReason, string> = {
@@ -233,6 +244,8 @@ const BLOCKED_TEXT: Record<BlockedReason, string> = {
     'The deadline notice did not go out 15 days before the deadline, so the request was left open. Its notice is sent again on the next daily run.',
   outcome_unknown:
     'The ending could not be confirmed. Open the request to check whether it is still reserved.',
+  fence_check_failed:
+    'The scheduler lock could not be checked, so nothing was changed. The next daily run tries again.',
 };
 
 /** Thrown inside the expiry transaction, so the whole request rolls back. */
@@ -466,6 +479,12 @@ export class PayoutDetailsExpiryService {
       await this.remindPass(now, counts, held);
       await this.expirePass(now, counts, findings, held);
       await this.clearHeldClocks(counts, held);
+    } catch (error) {
+      // #6358 Part 2: the cron logs what this tick did before the refusal.
+      if (error instanceof WriteFenceLostError) {
+        throw new PayoutDetailsExpiryFenceRefusedError({ ...counts });
+      }
+      throw error;
     } finally {
       // Sent even when a later read fails: a request listed this tick is news to
       // ops whatever happened after it. Neither digest can throw.
@@ -742,12 +761,16 @@ export class PayoutDetailsExpiryService {
 
     let write: ExpiryWrite;
     let session: ClientSession | undefined;
+    // Where the last attempt got to with the fence check, for the blocked reason.
+    let fenceCheck = 'not_reached' as 'not_reached' | 'pending' | 'passed';
     try {
       session = await this.connection.startSession();
       write = await session.withTransaction(async (): Promise<ExpiryWrite> => {
+        fenceCheck = 'pending';
         // #6358 Part 2: the first write, so a run that lost the scheduler lock
         // commits nothing. No fence outside the daily run, or with the switch off.
         await currentWriteFence()?.assertInSession(session!);
+        fenceCheck = 'passed';
         const ended = (await this.withdrawModel
           .findOneAndUpdate(
             {
@@ -875,7 +898,9 @@ export class PayoutDetailsExpiryService {
             ? 'outcome_unknown'
             : error instanceof PayoutDetailsExpiryBlockedError
               ? error.reason
-              : 'release_failed';
+              : fenceCheck === 'pending' && currentWriteFence() !== null
+                ? 'fence_check_failed'
+                : 'release_failed';
         this.logger.error(
           `Payout-details expiry: one request could not be ended (${reason}, ${errorName(error)}).`,
         );

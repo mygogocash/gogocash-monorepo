@@ -425,7 +425,8 @@ describe('scheduled job inventory (#6358)', () => {
       /runWithWriteFence\(captureSchedulerFence\(\), \(\) =>\s+this\.expiry\.sweep\(/.test(
         cron,
       ),
-      /session\.withTransaction\(async \(\): Promise<ExpiryWrite> => \{(?:\s*\/\/[^\n]*)*\s*await currentWriteFence\(\)\?\.assertInSession\(session!\);/.test(
+      // Nothing is awaited in the transaction before the fence check.
+      /session\.withTransaction\(async \(\): Promise<ExpiryWrite> => \{(?:(?!\bawait\b)[\s\S])*?await currentWriteFence\(\)\?\.assertInSession\(session!\);/.test(
         service,
       ),
       /if \(error instanceof WriteFenceLostError\) throw error;/.test(service),

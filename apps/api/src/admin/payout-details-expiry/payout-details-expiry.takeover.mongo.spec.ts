@@ -320,7 +320,13 @@ suite('payout details expiry under the write fence (#6358 Part 2 B)', () => {
     expect(opsAlerts.dispatch).not.toHaveBeenCalled();
     expect(notifications.dispatch).not.toHaveBeenCalled();
     expect(logged(error)).not.toMatch(/could not be ended|tick failed/);
-    expect(logged(warn)).toMatch(/scheduler_fence_refused/);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'scheduler_fence_refused',
+        expired: 0,
+        blocked: 0,
+      }),
+    );
     const lock = await record();
     expect(lock).toMatchObject({ counter: 2 });
     expect(lock?.fenced_writes).toBeUndefined();
