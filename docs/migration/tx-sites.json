@@ -2913,6 +2913,7 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "currentWriteFence()?.assertInSession",
         "rejectInSession"
       ],
       "unresolved": false

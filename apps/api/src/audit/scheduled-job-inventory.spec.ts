@@ -122,9 +122,9 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
     },
   'user/user.service.ts#purgeDueAccountDeletionsCron': {
     what: 'Rejects unsent account-closure withdrawals of cancelled deletions (releases the reserved balance), then anonymizes due accounts.',
-    gate: 'CRON_ENABLED (the closure sweep is not gated on the closure payout switch)',
-    tx: 'partly: each closure reject is one transaction; the erasure steps are separate deletes and updates',
-    stop: 'conditional update: withdraws {_id, status as read} moved to rejected under the member lock (withdraw_lock_seq); a rejected payout leaves the set',
+    gate: 'CRON_ENABLED (the closure sweep is not gated on the closure payout switch); SCHEDULER_LOCK_ENABLED=1 adds the write fence to the closure rejects',
+    tx: 'partly: each closure reject is one transaction, whose first write is the write fence check (with SCHEDULER_LOCK_ENABLED=1); the erasure steps are separate deletes and updates',
+    stop: "conditional update + lease: withdraws {_id, status as read} moved to rejected under the member lock (withdraw_lock_seq); a rejected payout leaves the set; with SCHEDULER_LOCK_ENABLED=1 the first write of each closure reject, before the member lock, is the write fence, scheduler_locks {_id, owner_token, counter, incarnation} as held when the run started, so after a takeover the sweep writes nothing more and ends; the member's own cancel carries no fence",
   },
 };
 
@@ -213,6 +213,7 @@ const PAYOUT_DETAILS_EXPIRY =
 const FENCED = [
   PAYOUT_DETAILS_EXPIRY,
   'admin/stuck-reservations/stuck-reservation-autoclear.cron.ts#run',
+  'user/user.service.ts#purgeDueAccountDeletionsCron',
 ];
 
 /** What a decorator is called when the scan finds it but cannot read its method. */

@@ -235,7 +235,7 @@ this list stale. `#` tells apart sites in the same function.
 | wrapper-caller (unresolved) | `quest-task-engine/quest-reconciliation.service.ts` | `QuestReconciliationService.resolveAuthoritativeQuarantine` | `ingest` | 1 |  |  | `(the wrapper's own work)` |
 | wrapper | `quest-task-engine/quest-task-state-inspector.service.ts` | `QuestTaskStateInspectorService.withTaskConfigEditFence` | `withTransaction` | 1 | `accountTransitionModel`, `conversionTransitionModel`, `pointModel`, `progressModel`, `questModel` |  | `operation`, `this.revisionFence.touchSourceConfigFenceInSession` |
 | wrapper-caller (unresolved) | `tasks/tasks.service.ts` | `TasksService.changeConversionPaid` | `upsertConversion` | 1 |  |  | `(the wrapper's own work)` |
-| opening | `withdraw/account-closure-payout-cancel.ts` | `rejectPendingAccountClosurePayout` | `withTransaction` | 1 | `userModel`, `withdrawModel` |  | `rejectInSession` |
+| opening | `withdraw/account-closure-payout-cancel.ts` | `rejectPendingAccountClosurePayout` | `withTransaction` | 1 | `userModel`, `withdrawModel` |  | `currentWriteFence()?.assertInSession`, `rejectInSession` |
 | opening | `withdraw/admin-member-erasure.service.ts` | `AdminMemberErasureService.scheduleErasure` | `withTransaction` | 1 | `userModel` |  | `this.adminActivity.appendRequired` |
 | opening | `withdraw/admin-member-erasure.service.ts` | `AdminMemberErasureService.adoptFollowedDeletion` | `withTransaction` | 1 | `userModel` |  | `this.adminActivity.appendRequired` |
 | wrapper-caller | `withdraw/withdraw.service.ts` | `WithdrawService.getSign` | `runSerializedWithdraw` | 1 | `withdrawModel` |  |  |
