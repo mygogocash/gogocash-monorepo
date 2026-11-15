@@ -3,6 +3,9 @@ import { randomInt } from 'node:crypto';
 import mongoose, { Types } from 'mongoose';
 import type { Model } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionPort } from 'src/data-access/transaction.port';
+import { MongoPointAdapter } from 'src/point/point.mongo.adapter';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
@@ -152,6 +155,8 @@ export type Harness = {
   pointModel: AnyModel;
   userModel: AnyModel;
   capture: jest.Mock<Promise<undefined>, unknown[]>;
+  /** The real transaction port the service runs its claim in. */
+  transactions: TransactionPort;
   service: DailyCheckinService;
   memberData: DailyCheckinMemberDataService;
   drop(): Promise<void>;
@@ -213,10 +218,13 @@ export async function makeHarness(
   await userModel.createCollection();
 
   const capture = jest.fn(async (..._args: unknown[]) => undefined);
+  const transactions = new MongoTransactionAdapter(connection);
   const service = new DailyCheckinService(
     checkinModel as never,
-    pointModel as never,
     userModel as never,
+    // The real adapters, on this harness's own models and connection.
+    new MongoPointAdapter(pointModel as never),
+    transactions,
     { capture } as never,
     // The ad boost has its own suite (src/ads); the claim stress here runs
     // with rewarded ads off, which is a null boost.
@@ -305,6 +313,7 @@ export async function makeHarness(
     pointModel,
     userModel,
     capture,
+    transactions,
     service,
     memberData,
     drop,

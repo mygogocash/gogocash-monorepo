@@ -32,11 +32,14 @@ import { Model, Types, type ClientSession } from 'mongoose';
 import { RewardedAdsDoubleService } from 'src/ads/rewarded-ads-double.service';
 import type { AnalyticsContext } from 'src/analytics/analytics-context';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
-  assertSamePointLedgerEffect,
-  pointLedgerKeyFilter,
-} from 'src/point/point-ledger-idempotency';
-import { Point } from 'src/point/schemas/point.schema';
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
+import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
+import { PointPort } from 'src/point/point.port';
 import { User } from 'src/user/schemas/user.schema';
 import { bangkokDayKey, nextBangkokDayStart } from 'src/utils/bangkok-day';
 
@@ -76,16 +79,19 @@ import {
  *
  * ## One grant per member per Bangkok day
  *
- * A claim is one Mongo transaction writing the `daily_checkins` row (unique
- * `user_id + day_key`) and a Point row keyed `daily_checkin:{userId}:{dayKey}`
- * (checked with `assertSamePointLedgerEffect`). Double taps, retries and
+ * A claim is one transaction, opened with `TransactionPort.run`, writing the
+ * `daily_checkins` row (unique `user_id + day_key`) and a Point row keyed
+ * `daily_checkin:{userId}:{dayKey}` (checked with
+ * `assertSamePointLedgerEffect`). Double taps, retries and
  * concurrent claims therefore produce exactly one grant; every loser is
  * answered as a replay of the winner, `200` with `replayed: true`, never a
  * second credit.
  *
- * The Point row is written here in the claim's session, modelled on
- * `PointService.adminCreatePoint`, not through `addPointsToUser`: that writer
- * is not session-aware, so the credit could not be atomic with the check-in.
+ * The Point row is written through `PointPort` in the claim's transaction,
+ * not through `addPointsToUser`: that writer is not session-aware, so the
+ * credit could not be atomic with the check-in. The check-in rows are still
+ * written with the model, in the same session, which `mongoSessionOf(tx)`
+ * gives. That is the one named exception in this service (#6558).
  *
  * ## Prize rank (D5)
  *
@@ -167,12 +173,12 @@ class SupersededClaimError extends Error {
   }
 }
 
+/**
+ * `TransactionPort.run` turns every duplicate key that ends a transaction into
+ * a `DuplicateKeyError`: the check-in's own unique index, and the Point key.
+ */
 function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
+  return error instanceof DuplicateKeyError;
 }
 
 function isIntegerIn(value: unknown, min: number, max: number): boolean {
@@ -228,10 +234,10 @@ export class DailyCheckinService implements OnModuleInit {
   constructor(
     @InjectModel(DailyCheckin.name)
     private readonly checkinModel: Model<DailyCheckinDocument>,
-    @InjectModel(Point.name)
-    private readonly pointModel: Model<Point>,
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
+    private readonly pointPort: PointPort,
+    private readonly transactions: TransactionPort,
     private readonly analytics: AnalyticsService,
     private readonly doubleRewards: RewardedAdsDoubleService,
   ) {}
@@ -301,27 +307,18 @@ export class DailyCheckinService implements OnModuleInit {
     // A holder, not a `let`: the transaction body may run more than once
     // (the driver retries transient errors) and TypeScript cannot see
     // assignments made inside the callback.
-    const result: { outcome: ClaimOutcome | null } = { outcome: null };
-    const session = await this.checkinModel.db.startSession();
+    let outcome: ClaimOutcome | null = null;
     try {
-      await session.withTransaction(async () => {
-        result.outcome = null;
-        result.outcome = await this.claimInSession(
-          config,
-          userOid,
-          dayKey,
-          session,
-        );
-      });
+      outcome = await this.transactions.run((tx) =>
+        this.claimInTransaction(config, userOid, dayKey, tx),
+      );
     } catch (error) {
       // A concurrent claim for the same day committed first and won the
       // unique index. Its grant is the answer; read it back below.
       if (!isDuplicateKeyError(error)) {
         throw this.translate(error);
       }
-      result.outcome = null;
-    } finally {
-      await session.endSession();
+      outcome = null;
     }
 
     // Read back through this request's day only: a day-D+1 claim may have
@@ -334,7 +331,6 @@ export class DailyCheckinService implements OnModuleInit {
         'Your claim is still being processed. Please try again.',
       );
     }
-    const outcome = result.outcome;
     if (!outcome) {
       return this.replay(config, userOid, now, dayKey, after, true);
     }
@@ -351,19 +347,22 @@ export class DailyCheckinService implements OnModuleInit {
     return { ...status, granted: grantOf(after.last), replayed: false };
   }
 
-  private async claimInSession(
+  private async claimInTransaction(
     config: DailyCheckinConfig,
     userOid: Types.ObjectId,
     dayKey: string,
-    session: ClientSession,
+    tx: TransactionToken,
   ): Promise<ClaimOutcome | null> {
+    // The one named exception: the check-in rows are still written with the
+    // model, so they need the transaction's own session (#6558).
+    const session = mongoSessionOf(tx);
     const state = await this.loadState(userOid, dayKey, session);
     if (state.next.status === 'claimed') return null;
 
     const userHex = userOid.toHexString();
     const plan = this.planClaim(config, userHex, dayKey, state);
     await this.fenceOnLastClaim(state.last, dayKey, session);
-    const pointInserted = await this.writeLedger(userOid, plan, session);
+    const pointInserted = await this.writeLedger(userOid, plan, tx);
 
     await this.checkinModel.create(
       [
@@ -433,14 +432,14 @@ export class DailyCheckinService implements OnModuleInit {
   }
 
   /**
-   * The Point row, in the claim's session. Returns whether this claim wrote
-   * it. A row already holding the key must be the same effect, or the claim
-   * fails closed with `POINT_IDEMPOTENCY_KEY_CONFLICT`.
+   * The Point row, in the claim's transaction. Returns whether this claim
+   * wrote it. A row already holding the key must be the same effect, or the
+   * claim fails closed with `POINT_IDEMPOTENCY_KEY_CONFLICT`.
    */
   private async writeLedger(
     userOid: Types.ObjectId,
     plan: ClaimPlan,
-    session: ClientSession,
+    tx: TransactionToken,
   ): Promise<boolean> {
     const effect = {
       user_id: userOid,
@@ -450,16 +449,12 @@ export class DailyCheckinService implements OnModuleInit {
       action: LEDGER_ACTION,
       idempotency_key: plan.pointKey,
     };
-    const existing = await this.pointModel
-      .findOne(pointLedgerKeyFilter(plan.pointKey))
-      .session(session)
-      .lean()
-      .exec();
+    const existing = await this.pointPort.findByKey(plan.pointKey, tx);
     if (existing) {
       assertSamePointLedgerEffect(existing, effect);
       return false;
     }
-    await this.pointModel.create([effect], { session });
+    await this.pointPort.insert(effect, tx);
     return true;
   }
 
