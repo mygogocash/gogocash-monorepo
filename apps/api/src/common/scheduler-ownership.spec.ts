@@ -14,7 +14,7 @@ function field(env: NodeJS.ProcessEnv, key: string): string | undefined {
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=dry purchase_payout_repair=off paid_only_withdraw_from=off bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off unset=CRON_ENABLED,QUEST_TASK_V2_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED scheduler_lock=off',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=dry purchase_payout_repair=off paid_only_withdraw_from=off bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off maintenance_writes=off unset=CRON_ENABLED,QUEST_TASK_V2_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED scheduler_lock=off',
     );
   });
 
@@ -29,7 +29,7 @@ describe('describeSchedulerOwnership', () => {
         PAID_ONLY_WITHDRAW_FROM: '2026-11-10T00:00:00+07:00',
       }),
     ).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply paid_only_withdraw_from=2026-11-09T17:00:00.000Z bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off unset=CRON_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED scheduler_lock=off',
+      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=admin referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply paid_only_withdraw_from=2026-11-09T17:00:00.000Z bot_fx=off bot_fx_key=missing reward_list=off reward_schedule=off maintenance_writes=off unset=CRON_ENABLED,TELEGRAM_POLLER_ENABLED,WITHDRAWALS_ENABLED,WITHDRAWAL_REQUESTS_ENABLED,WITHDRAWAL_SETTLEMENTS_ENABLED scheduler_lock=off',
     );
   });
 
@@ -690,6 +690,45 @@ describe('describeSchedulerOwnership', () => {
       expect(line).toContain('legacy_crons=on(invalid) ');
       expect(line).toContain('telegram=on(invalid) ');
       expect(line).toContain('unset=none');
+    });
+  });
+
+  describe('MAINTENANCE_WRITES_FROZEN_ENABLED (#6406 part 1)', () => {
+    it.each([
+      [undefined, 'off'],
+      ['', 'off'],
+      ['0', 'off'],
+      ['1', 'on'],
+      ['true', 'off(invalid)'],
+      [' 1', 'off(invalid)'],
+      ['yes', 'off(invalid)'],
+    ])(
+      'given MAINTENANCE_WRITES_FROZEN_ENABLED=%p > then maintenance_writes=%s',
+      (value, expected) => {
+        expect(
+          field(
+            { MAINTENANCE_WRITES_FROZEN_ENABLED: value },
+            'maintenance_writes',
+          ),
+        ).toBe(expected);
+      },
+    );
+
+    it('never echoes a raw value', () => {
+      const line = describeSchedulerOwnership({
+        MAINTENANCE_WRITES_FROZEN_ENABLED: 'raw-freeze-value',
+      });
+      expect(line).toContain('maintenance_writes=off(invalid) ');
+      expect(line).not.toMatch(/raw-/);
+    });
+
+    it('reads the env it is given, never the live process environment', () => {
+      process.env.MAINTENANCE_WRITES_FROZEN_ENABLED = '1';
+      try {
+        expect(field({}, 'maintenance_writes')).toBe('off');
+      } finally {
+        delete process.env.MAINTENANCE_WRITES_FROZEN_ENABLED;
+      }
     });
   });
 

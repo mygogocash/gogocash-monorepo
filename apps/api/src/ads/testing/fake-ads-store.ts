@@ -16,8 +16,16 @@ import { sumNetLedgerPoints } from 'src/point/net-ledger-points';
  * with `Promise.all` really interleave. `findOneAndUpdate` is atomic per
  * document, as in Mongo.
  *
- * Only the query operators the production code sends are supported; anything
- * else throws, so a changed query fails loudly instead of matching by chance.
+ * Only the query operators and options the production code sends are
+ * supported; anything else throws, so a changed query fails loudly instead of
+ * matching by chance.
+ *
+ * Its answers are checked against MongoDB's by one shared table
+ * (`fake-ads-store.fidelity.ts`): `fake-ads-store.fidelity.spec.ts` runs it
+ * here in CI, and `fake-ads-store.fidelity.mongo.spec.ts` runs the same rows
+ * on a real replica set. A change here that the table does not cover needs a
+ * row there first. Not modelled: Mongoose casting a query value on a typed
+ * path, schema validation, and the counts an `updateMany` returns.
  */
 
 type Doc = Record<string, unknown>;
@@ -68,13 +76,17 @@ function isObjectIdLike(value: unknown): boolean {
  * counted nothing against the daily cap (#6395 Part 5 review, L3).
  */
 function comparable(value: unknown): readonly [type: string, key: unknown] {
+  // A missing field compares as null, in a filter and in a unique index alike
+  // (`{f: null}` and `{f: undefined}` match both; a null key and a missing
+  // one clash). `$exists` still tells them apart.
+  if (value === undefined || value === null) return ['null', null];
   if (isObjectIdLike(value)) return ['objectId', String(value)];
   if (value instanceof Date) return ['date', value.getTime()];
+  if (Array.isArray(value)) return ['array', value];
   return [typeof value, value];
 }
 
 function valuesEqual(a: unknown, b: unknown): boolean {
-  if (b === null) return a === null || a === undefined;
   const [leftType, left] = comparable(a);
   const [rightType, right] = comparable(b);
   return leftType === rightType && left === right;
@@ -100,12 +112,52 @@ function compare(a: unknown, b: unknown): number | null {
   const [rightType, right] = comparable(b);
   if (leftType !== rightType) return null;
   if (typeof left === 'string' && typeof right === 'string') {
-    return left < right ? -1 : left > right ? 1 : 0;
+    // MongoDB orders strings by their UTF-8 bytes, not by UTF-16 code units.
+    return Buffer.compare(
+      Buffer.from(left, 'utf8'),
+      Buffer.from(right, 'utf8'),
+    );
   }
   if (typeof left === 'number' && typeof right === 'number') {
     return left - right;
   }
   return null;
+}
+
+/**
+ * MongoDB's sort order across BSON types, a missing field sorting as null:
+ * null, then numbers, strings, objects, arrays, ObjectIds, booleans and Dates.
+ * Within a type, `compare` decides. An object or an array as a sort key is
+ * not modelled and throws.
+ */
+const SORT_RANK: Readonly<Record<string, number>> = {
+  null: 2,
+  number: 3,
+  string: 4,
+  object: 5,
+  array: 6,
+  objectId: 8,
+  boolean: 9,
+  date: 10,
+};
+
+function sortOrder(a: unknown, b: unknown): number {
+  const [leftType, left] = comparable(a);
+  const [rightType, right] = comparable(b);
+  const leftRank = SORT_RANK[leftType];
+  const rightRank = SORT_RANK[rightType];
+  if (leftRank === undefined || rightRank === undefined) {
+    const type = leftRank === undefined ? leftType : rightType;
+    throw new Error(`fake-ads-store: sorting by a ${type} is not modelled`);
+  }
+  if (leftRank !== rightRank) return leftRank - rightRank;
+  if (leftType === 'object' || leftType === 'array') {
+    throw new Error(
+      `fake-ads-store: sorting by an ${leftType} is not modelled`,
+    );
+  }
+  if (leftType === 'boolean') return Number(left) - Number(right);
+  return compare(a, b) ?? 0;
 }
 
 function matchesCondition(value: unknown, condition: unknown): boolean {
@@ -164,7 +216,7 @@ function sortDocs(docs: Doc[], spec?: Record<string, 1 | -1>): Doc[] {
   const entries = Object.entries(spec);
   return [...docs].sort((a, b) => {
     for (const [field, direction] of entries) {
-      const order = compare(a[field], b[field]) ?? 0;
+      const order = sortOrder(a[field], b[field]);
       if (order !== 0) return order * direction;
     }
     return 0;
@@ -196,12 +248,14 @@ class FakeQuery<T> implements PromiseLike<T> {
     return this;
   }
 
-  select(): this {
-    return this;
+  /** Not modelled: a projection changes what MongoDB answers. */
+  select(): never {
+    throw new Error('fake-ads-store: select() is not modelled');
   }
 
-  session(): this {
-    return this;
+  /** Not modelled: the fake has no transactions. */
+  session(): never {
+    throw new Error('fake-ads-store: session() is not modelled');
   }
 
   async exec(): Promise<T> {
@@ -215,6 +269,13 @@ class FakeQuery<T> implements PromiseLike<T> {
   ): PromiseLike<R1 | R2> {
     return this.exec().then(onFulfilled, onRejected);
   }
+}
+
+/** What Mongoose sends for a create or a `$set`: undefined values dropped. */
+function withoutUndefined(doc: Doc): Doc {
+  return Object.fromEntries(
+    Object.entries(doc).filter(([, value]) => value !== undefined),
+  );
 }
 
 export class FakeCollection {
@@ -241,13 +302,37 @@ export class FakeCollection {
     }
   }
 
+  /**
+   * Stores a row as the driver's `insertOne` does: no timestamps and no other
+   * default, only an `_id` when the row has none, and an `undefined` value
+   * stored as null (the driver's `ignoreUndefined` is off). The unique fences
+   * apply.
+   */
+  insertRaw(input: Doc): Doc {
+    const stored = Object.fromEntries(
+      Object.entries(input).map(([key, value]) => [
+        key,
+        value === undefined ? null : value,
+      ]),
+    );
+    const doc: Doc =
+      '_id' in stored ? stored : { _id: new Types.ObjectId(), ...stored };
+    this.assertUnique(doc);
+    this.docs.push(doc);
+    return { ...doc };
+  }
+
+  /**
+   * Mongoose's `create`: an `_id`, the schema's timestamps, and a field whose
+   * value is `undefined` left out.
+   */
   insert(input: Doc): Doc {
     const now = this.clock();
     const doc: Doc = {
       _id: new Types.ObjectId(),
       createdAt: now,
       updatedAt: now,
-      ...input,
+      ...withoutUndefined(input),
     };
     this.assertUnique(doc);
     this.docs.push(doc);
@@ -267,7 +352,8 @@ export class FakeCollection {
     const [doc] = sortDocs(this.find(filter), sort);
     if (!doc) return null;
     const before = { ...doc };
-    const next = { ...doc, ...set, updatedAt: this.clock() };
+    // Mongoose drops a `$set` value that is undefined: the stored value stays.
+    const next = { ...doc, ...withoutUndefined(set), updatedAt: this.clock() };
     this.assertUnique(next, doc);
     Object.assign(doc, next);
     return { before, after: { ...doc } };
@@ -309,18 +395,44 @@ function permitModel(collection: FakeCollection) {
     findOneAndUpdate(
       filter: Record<string, unknown>,
       update: unknown,
-      options?: { returnDocument?: 'before' | 'after' },
+      options?: Record<string, unknown>,
     ) {
+      for (const option of Object.keys(options ?? {})) {
+        if (option !== 'returnDocument') {
+          throw new Error(
+            `fake-ads-store: unsupported findOneAndUpdate option ${option}`,
+          );
+        }
+      }
+      const returnDocument = options?.returnDocument;
+      if (
+        returnDocument !== undefined &&
+        returnDocument !== 'before' &&
+        returnDocument !== 'after'
+      ) {
+        throw new Error(
+          `fake-ads-store: unsupported returnDocument ${String(returnDocument)}`,
+        );
+      }
       return new FakeQuery(() => {
         const result = collection.setOne(filter, setOf(update));
         if (!result) return null;
+        // Mongoose answers the document before the write unless told otherwise.
         return options?.returnDocument === 'after'
           ? result.after
           : result.before;
       });
     },
-    async create(docs: Doc[]) {
+    async create(docs: Doc[], options?: Record<string, unknown>) {
+      for (const [option, value] of Object.entries(options ?? {})) {
+        if (option !== 'ordered' || value !== true) {
+          throw new Error(
+            `fake-ads-store: unsupported create option ${option}: ${String(value)}`,
+          );
+        }
+      }
       await yieldTurn();
+      // In order, stopping at the first refusal, as `ordered: true` does.
       return docs.map((doc) => collection.insert(doc));
     },
     countDocuments(filter: Record<string, unknown>) {

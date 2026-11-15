@@ -1,6 +1,11 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import {
+  WriteFenceLostError,
+  captureSchedulerFence,
+  runWithWriteFence,
+} from 'src/common/scheduler-lock/scheduler-fence';
 import { isImpactActiveContractGateOpen } from 'src/impact/impact.provider';
 import { ScheduledFlowHealthService } from 'src/ops-alert/scheduled-flow-health.service';
 import { JobService } from './cronjob/job.service';
@@ -64,6 +69,11 @@ type RereadRunSummary = {
   reason?: string;
   /** Impact Actions dropped for a missing currency this run, a count (#3111). */
   droppedNoCurrency?: number;
+  /**
+   * #6358 Part 2 A4 (A3 review M1): the partner ids of the orders whose
+   * write failed this run (the 12-hour pull); absent when none did.
+   */
+  failedOrders?: string[];
 };
 
 @Injectable()
@@ -106,9 +116,14 @@ export class TasksService {
     summary: RereadRunSummary,
   ): Promise<boolean> {
     const failed = summary.failed === true || summary.failedMonths.length > 0;
-    const dropped = summary.droppedNoCurrency
-      ? { droppedNoCurrency: summary.droppedNoCurrency }
-      : {};
+    const extras = {
+      ...(summary.droppedNoCurrency
+        ? { droppedNoCurrency: summary.droppedNoCurrency }
+        : {}),
+      ...(summary.failedOrders?.length
+        ? { failedOrders: summary.failedOrders }
+        : {}),
+    };
     await this.partnerHealth?.recordRun(
       partner,
       failed
@@ -116,9 +131,9 @@ export class TasksService {
             kind: 'failed',
             failedMonths: summary.failedMonths,
             ...(summary.reason ? { reason: summary.reason } : {}),
-            ...dropped,
+            ...extras,
           }
-        : { kind: 'ok', ingested: summary.ingested, ...dropped },
+        : { kind: 'ok', ingested: summary.ingested, ...extras },
     );
     return failed;
   }
@@ -166,19 +181,55 @@ export class TasksService {
     return { result, failed, failedMonths: summary.failedMonths };
   }
 
+  /**
+   * #6358 Part 2 A4: a run that ended on a refused write fence. Not an error
+   * of this process: another one took the scheduler lock over and owns the
+   * jobs now. The refused write committed nothing and the run wrote nothing
+   * after it; the next scheduled run reads the orders again. The flow and
+   * partner health still record the run as failed, with the fence's
+   * message, because it did not finish. Any other error is rethrown.
+   */
+  private endedByFence(error: unknown, job: string): void {
+    if (!(error instanceof WriteFenceLostError)) throw error;
+    this.logger.warn(`scheduler_fence_refused job=${job}`);
+  }
+
+  /**
+   * The partner pull. #6358 Part 2 A4: the run captures the scheduler write
+   * fence once, here, when it starts, and the conversion ingest checks it at
+   * each write (`storeConversion`, `currentWriteFence()`). With
+   * SCHEDULER_LOCK_ENABLED=1, a run that lost the lock since it started (a
+   * pause past the lock's expiry) has its next write refused, and the run
+   * ends. With the switch not exactly `1` the fence is null and the run
+   * writes as before.
+   */
   // @Cron(CronExpression.EVERY_MINUTE)
   @Cron(CronExpression.EVERY_12_HOURS)
   async handleCron() {
     if (!isLegacyCronEnabled()) return;
     this.logger.debug('Called when the current time is every 12 hours');
-    await this.tracked('purchase_pull', async () => {
-      const { result } = await this.rereadWithHealth(
-        'involve',
-        () => this.jobService.syncConversion(),
-        (run) => ({ ingested: run?.ingested ?? 0, failedMonths: [] }),
+    try {
+      await runWithWriteFence(captureSchedulerFence(), () =>
+        this.tracked('purchase_pull', async () => {
+          const { result } = await this.rereadWithHealth(
+            'involve',
+            () => this.jobService.syncConversion(),
+            // The health counts the orders the partner sent back: a row
+            // that failed to save was still read (A4 review L2), so a run
+            // where every row failed is never "no orders".
+            (run) => ({
+              ingested:
+                (run?.ingested ?? 0) + (run?.failedConversionIds?.length ?? 0),
+              failedMonths: [],
+              failedOrders: run?.failedConversionIds,
+            }),
+          );
+          return result;
+        }),
       );
-      return result;
-    });
+    } catch (error) {
+      this.endedByFence(error, 'partner_pull');
+    }
   }
 
   /**
@@ -196,13 +247,24 @@ export class TasksService {
    * re-read too. A failed month, or a failed month lookup, is a failed run:
    * the partner's health records it (ops are emailed after 2 in a row) and
    * the purchase_pull flow is marked failed once every partner has run.
+   *
+   * #6358 Part 2 A4: the run captures the scheduler write fence once, here,
+   * as `handleCron` does. A refused write ends the whole run, every partner
+   * included: it is not counted as a failed row or month (job.service.ts
+   * lets `WriteFenceLostError` through).
    */
   @Cron('0 30 3 * * *', { timeZone: 'Asia/Bangkok' })
   async handleHistoricalReconciliation() {
     if (!isLegacyCronEnabled()) return;
     if (!isInvolveReconciliationEnabled()) return;
     this.logger.debug('Running daily partner conversion re-read');
-    await this.tracked('purchase_pull', () => this.rereadPartners());
+    try {
+      await runWithWriteFence(captureSchedulerFence(), () =>
+        this.tracked('purchase_pull', () => this.rereadPartners()),
+      );
+    } catch (error) {
+      this.endedByFence(error, 'partner_reread');
+    }
   }
 
   private async rereadPartners(): Promise<void> {

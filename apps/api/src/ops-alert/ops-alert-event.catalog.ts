@@ -266,6 +266,16 @@ export interface OpsAlertVars {
   readonly failedMonths?: string;
   readonly quietHours?: string;
   /**
+   * #6358 Part 2 A4 (A3 review M1): the partner ids of the orders that could
+   * not be saved on at least `stuckRuns` reads, comma-joined, how many more
+   * were not listed, and how many orders failed on the last read in all.
+   * Partner ids and counts only, never a member.
+   */
+  readonly stuckOrders?: string;
+  readonly stuckRuns?: string;
+  readonly stuckOverflow?: string;
+  readonly failedThisRun?: string;
+  /**
    * #3130 — the weekly alert level a count reached, and the Bangkok ISO week
    * it covers, pre-formatted, e.g. `28-09-2026 to 04-10-2026`.
    */
@@ -1652,6 +1662,10 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
    * with no orders at all for 24 hours. A failed read writes nothing, so the
    * reader learns which partner and since when, that nothing changed, and
    * when to get a developer. Partner name, counts, months and, for Impact, the closed error in words only.
+   *
+   * #6358 Part 2 A4 (A3 review M1): also sent, at most once a day, while
+   * an order could not be saved on two reads or more (`stuckOrders`),
+   * naming those orders by the partner's id only, never a member.
    */
   'ops.conversion.partner_reread_unhealthy': {
     key: 'ops.conversion.partner_reread_unhealthy',
@@ -1661,6 +1675,11 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       const partner = vars.partner?.trim();
       const count = vars.count?.trim();
       const hours = vars.quietHours?.trim();
+      const stuck = bulletItems(vars.stuckOrders).length;
+      const stuckRuns = vars.stuckRuns?.trim();
+      if (partner && stuck > 0 && stuckRuns) {
+        return `${partner}: ${stuck === 1 ? 'an order' : `${stuck} orders`} could not be saved on ${stuckRuns} or more reads`;
+      }
       if (partner && hours) {
         return `${partner} sent back no orders for ${hours} hours`;
       }
@@ -1669,14 +1688,23 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       }
       return 'A partner order read needs a look';
     },
-    lines: (vars) => [
-      vars.quietHours?.trim()
-        ? 'We regularly read our orders back from the partner. It answers, but with no orders at all, which usually means a changed login or account rather than a quiet shop.'
-        : 'We regularly read our orders back from the partner, to catch status changes and orders whose notice never reached us. That read keeps failing.',
-      'Nothing was paid or changed by this: a failed read writes nothing, and the next run tries again.',
-    ],
+    lines: (vars) =>
+      bulletItems(vars.stuckOrders).length > 0
+        ? [
+            'We regularly read our orders back from the partner. The read works and saves the other orders, but the orders listed below could not be saved on several recent reads, so their latest status from the partner is waiting.',
+            'Nothing was paid or changed for them: the save that failed wrote nothing, and the next read tries again.',
+          ]
+        : [
+            vars.quietHours?.trim()
+              ? 'We regularly read our orders back from the partner. It answers, but with no orders at all, which usually means a changed login or account rather than a quiet shop.'
+              : 'We regularly read our orders back from the partner, to catch status changes and orders whose notice never reached us. That read keeps failing.',
+            'Nothing was paid or changed by this: a failed read writes nothing, and the next run tries again.',
+          ],
     rows: (vars) => [
       ...optionalRow('Partner', vars.partner),
+      ...optionalRow('Reads each failed on, at least', vars.stuckRuns),
+      ...optionalRow('More orders not listed', vars.stuckOverflow),
+      ...optionalRow('Orders that failed on the last read', vars.failedThisRun),
       ...optionalRow('Failed runs in a row', vars.count),
       ...optionalRow('Months that failed', vars.failedMonths),
       ...optionalRow('Last error', partnerReadReasonWords(vars.reason)),
@@ -1686,9 +1714,16 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ),
       ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt)),
     ],
-    closingLines: () => [
-      'Orders from this partner may show an old status until the read works again. If this email comes again tomorrow, send it to a developer.',
-    ],
+    items: (vars) => bulletItems(vars.stuckOrders),
+    itemsLabel: 'Partner conversion IDs:',
+    closingLines: (vars) =>
+      bulletItems(vars.stuckOrders).length > 0
+        ? [
+            'Send this email to a developer: the API log names the error type and its database code for each order. While orders stay stuck, this email comes again once a day.',
+          ]
+        : [
+            'Orders from this partner may show an old status until the read works again. If this email comes again tomorrow, send it to a developer.',
+          ],
     cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**

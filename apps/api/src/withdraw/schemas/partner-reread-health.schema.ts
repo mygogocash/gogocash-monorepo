@@ -43,6 +43,30 @@ export class PartnerRereadHealthRecord {
   /** Impact Actions the last run dropped for a missing currency: a count (#3111). */
   @Prop({ type: Number, required: true, default: 0 })
   dropped_no_currency: number;
+
+  /**
+   * #6358 Part 2 A4 (A3 review M1): the orders whose write failed on a
+   * recent run of the 12-hour pull, by the partner's id only, with how many
+   * runs each failed in (`partner-reread-health.ts`, `foldFailedOrders`).
+   * At most 50. Absent on a partner that never had one.
+   */
+  @Prop({
+    type: [
+      {
+        _id: false,
+        conversion_id: { type: String, required: true },
+        runs: { type: Number, required: true, min: 1 },
+        last_failed_at: { type: Date, required: true },
+      },
+    ],
+    required: false,
+    default: undefined,
+  })
+  failed_orders?: Array<{
+    conversion_id: string;
+    runs: number;
+    last_failed_at: Date;
+  }>;
 }
 
 export const PartnerRereadHealthSchema = SchemaFactory.createForClass(

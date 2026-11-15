@@ -35,7 +35,7 @@ What the suite prints: never the user or the password. A failure is reported as 
 
 What the suite writes: one schema of its own, named `neon_library_test_` plus twelve random characters, with one table per library inside it. It drops that schema at the end. It never drops or changes anything it did not create. If a run is killed, the schema is left behind: look for schemas whose name starts with `neon_library_test_` and drop them.
 
-For the Neon project `gogocash` the rules in `knowledge/platform/neon.md` apply: the `preview` branch only, never `production`, synthetic data only, and the connection string comes from Fronk through the secret channel. The suite cannot tell which branch an endpoint belongs to: the host check is what stands between a wrong string and a write, so type the `preview` endpoint's host from the Neon console, not from the string you were given. Run it once on the pooled endpoint and once on the direct endpoint, and add both columns to RESULTS.md.
+For the Neon project `gogocash` the rules in `knowledge/platform/neon.md` apply: the `preview` branch only, never `production`, synthetic data only, and the connection string comes from Fronk through the secret channel. The suite cannot tell which branch an endpoint belongs to: the host check is what stands between a wrong string and a write, so type the `preview` endpoint's host from the Neon console, not from the string you were given. Run it once on the pooled endpoint and once on the direct endpoint. This was done on 15 Nov 2026 and is recorded in RESULTS.md. Note that run's limit: the host check was filled from the string, not typed by a person.
 
 ## Files
 

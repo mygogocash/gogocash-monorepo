@@ -707,6 +707,52 @@ describe("UnclaimedOrdersPanel", () => {
     expect(within(region).queryByText(/Credits order/)).toBeNull();
   });
 
+  it("#6358 Part 2 A1b review: a lifecycle_rejected attach says it did not go through, never that the network rejected it", async () => {
+    // The attach answers lifecycle_rejected after a lost race (the update
+    // guard's, or #5185's) as well as after a real lifecycle refusal, so the
+    // words must be true for both.
+    api.listUnclaimedConversions.mockResolvedValue(
+      list([row({ claims: [claim()], claimant_ids: [MEMBER_A] })]),
+    );
+    api.previewClaimAttach.mockResolvedValue({
+      preview_token: PREVIEW_TOKEN,
+      summary: attachableSummary("member_claim"),
+    });
+    api.claimAttach.mockResolvedValue({
+      operation_status: "refused",
+      replayed: false,
+      attached: false,
+      reason: "lifecycle_rejected",
+    });
+    renderPanel();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Attach member" }),
+    );
+    const region = screen.getByRole("region", {
+      name: `Attach a member to order ${CONVERSION}`,
+    });
+    fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
+    const confirm = await within(region).findByRole("button", {
+      name: "Attach member",
+    });
+    fireEvent.change(within(region).getByLabelText(/Reason/), {
+      target: { value: "The claim names this order number" },
+    });
+    fireEvent.click(within(region).getByLabelText(/I reviewed the preview/));
+    fireEvent.click(confirm);
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Not attached: The claim did not go through. If the order is still listed, you can try again.",
+      ),
+    );
+    expect(toast.error).not.toHaveBeenCalledWith(
+      expect.stringMatching(/network rejected/i),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("says a refused attach was not attached, never that it was", async () => {
     api.listUnclaimedConversions.mockResolvedValue(
       list([row({ claims: [claim()], claimant_ids: [MEMBER_A] })]),

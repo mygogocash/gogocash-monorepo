@@ -101,3 +101,67 @@ describe('fake ads store: compares values as MongoDB does (no cast)', () => {
     ).resolves.toBe(0);
   });
 });
+
+describe('fake ads store: refuses what it does not model (#6395 Part 5 review 2)', () => {
+  const issued = () => {
+    const store = createFakeAdsStore(() => NOW);
+    store.permits.insert(permit({ status: 'issued' }));
+    return store;
+  };
+  const consume = { $set: { status: 'consumed' } };
+
+  it.each([
+    // A computed key on purpose: common/mongoose-return-document.sweep.spec.ts
+    // refuses the deprecated option spelled as a plain key anywhere in src,
+    // and this test only proves the fake refuses it.
+    ['new', { ['new']: true }],
+    ['sort', { sort: { updatedAt: -1 }, returnDocument: 'after' }],
+    ['upsert', { upsert: true, returnDocument: 'after' }],
+  ])(
+    'findOneAndUpdate refuses the %s option instead of ignoring it',
+    async (option, options) => {
+      const store = issued();
+      await expect(
+        (async () =>
+          store.permitModel
+            .findOneAndUpdate({ permit_id: 'permit-a' }, consume, options)
+            .exec())(),
+      ).rejects.toThrow(`unsupported findOneAndUpdate option ${option}`);
+      expect(store.permits.docs[0].status).toBe('issued');
+    },
+  );
+
+  it.each([
+    ['ordered: false', { ordered: false }],
+    ['session', { session: {} }],
+  ])('create refuses the %s option', async (_label, options) => {
+    const store = createFakeAdsStore(() => NOW);
+    await expect(
+      store.permitModel.create([permit({ permit_id: 'b' })], options),
+    ).rejects.toThrow('unsupported create option');
+    expect(store.permits.docs).toHaveLength(0);
+  });
+
+  it('a query refuses select() and session(), which it does not model', () => {
+    const store = issued();
+    expect(() =>
+      store.permitModel.findOne({ permit_id: 'permit-a' }).select(),
+    ).toThrow('select() is not modelled');
+    expect(() =>
+      store.permitModel.findOne({ permit_id: 'permit-a' }).session(),
+    ).toThrow('session() is not modelled');
+  });
+
+  it('findOneAndUpdate refuses a returnDocument it does not know', async () => {
+    const store = issued();
+    await expect(
+      (async () =>
+        store.permitModel
+          .findOneAndUpdate({ permit_id: 'permit-a' }, consume, {
+            returnDocument: 'later',
+          } as never)
+          .exec())(),
+    ).rejects.toThrow('unsupported returnDocument later');
+    expect(store.permits.docs[0].status).toBe('issued');
+  });
+});

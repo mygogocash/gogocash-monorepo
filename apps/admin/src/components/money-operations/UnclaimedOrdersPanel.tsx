@@ -63,7 +63,10 @@ const REFUSAL_LABEL: Record<ClaimAttachRefusal, string> = {
   user_deletion_pending: "That member's account is being deleted",
   preview_stale: "The order changed after the preview. Preview it again.",
   lifecycle_quarantined: "The order is held again",
-  lifecycle_rejected: "The network rejected it",
+  // #6358 Part 2 A1b: also the answer to a lost race (the update guard's, or
+  // #5185's), not only a lifecycle refusal, so it claims neither.
+  lifecycle_rejected:
+    "The claim did not go through. If the order is still listed, you can try again.",
   order_compensated: "The member was already compensated for this order",
   no_order_number: "No order number on the order",
   order_number_not_on_order: "That order number is not on this order",

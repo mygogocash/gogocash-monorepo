@@ -322,6 +322,12 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     expect(decisionRefusalWords("lifecycle_quarantined")).toBe(
       "Another check held the order again, and the release is recorded as refused",
     );
+    // #6358 Part 2 A1b review (Low 2): a lost race (the update guard's, or
+    // #5185's) answers lifecycle_rejected and records nothing, while a real
+    // lifecycle refusal records one. The words are true for both.
+    expect(decisionRefusalWords("lifecycle_rejected")).toBe(
+      "The release did not go through. If Release is still offered, you can try again",
+    );
     expect(decisionRefusalWords("something_new")).toBe("something_new");
     expect(decisionRefusalWords(undefined)).toBe("The server gave no reason");
   });
