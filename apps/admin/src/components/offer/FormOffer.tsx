@@ -112,7 +112,16 @@ import {
   shopbackRateFromList,
   upsertShopbackRate,
 } from "@/lib/competitorRates";
-import { appendUpsizePatchFields } from "@/lib/offerUpsizeSave";
+import {
+  appendUpsizePatchFields,
+  type UpsizePatchFields,
+} from "@/lib/offerUpsizeSave";
+import { isUpsizeEnded } from "@/lib/upsizeStatus";
+import {
+  localTodayIso,
+  upsizeDateBounds,
+  withUpsizeStartDate,
+} from "@/lib/upsizeSchedule";
 import {
   MAX_TRACKING_PERIOD_DAYS,
   MIN_TRACKING_PERIOD_DAYS,
@@ -2029,6 +2038,8 @@ const FormOffer = ({
 
   // Upsize event edit toggle — mirrors Cashback (section Save persists via PATCH).
   const [editingUpsize, setEditingUpsize] = useState(false);
+  /** #6498 — "now" for the upsize window, read on load and again on Edit. */
+  const [upsizeNowMs, setUpsizeNowMs] = useState(() => Date.now());
   const [savingUpsize, setSavingUpsize] = useState(false);
   const [upsizeSaveError, setUpsizeSaveError] = useState<string | null>(null);
   const [upsizeEditKey, setUpsizeEditKey] = useState(0);
@@ -2059,6 +2070,19 @@ const FormOffer = ({
       upsize_max_cap: form.upsize_max_cap,
       launched: upsizeLaunched,
     });
+    // #6498 — an ended period is not reused: clear its dates so a new one is
+    // picked (today onwards). Cancel puts the saved dates back.
+    const nowMs = Date.now();
+    setUpsizeNowMs(nowMs);
+    if (isUpsizeEnded(form, nowMs)) {
+      setForm((prev) => ({
+        ...prev,
+        upsize_start_date: null,
+        upsize_end_date: null,
+        upsize_start_time: null,
+        upsize_end_time: null,
+      }));
+    }
     setUpsizeSaveError(null);
     setEditingUpsize(true);
   };
@@ -2076,66 +2100,45 @@ const FormOffer = ({
     setEditingUpsize(false);
   };
 
+  /** PATCH the upsize fields, then record them as the saved state. */
+  const persistUpsize = async (fields: UpsizePatchFields) => {
+    const fd = new FormData();
+    // #4365: a positive upsize Max cap goes with the currency this form
+    // shows, so the API refuses it if the program's currency has changed.
+    appendUpsizePatchFields(fd, fields, capCurrency);
+    await client.patch(`/admin/update-offer/${form.id}`, fd, {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    });
+    setFormBaseline((prev) => ({
+      ...prev,
+      snapshot: { ...prev.snapshot, ...fields },
+    }));
+    setOpenModal((prev) =>
+      prev && typeof prev === "object" ? { ...prev, ...fields } : prev,
+    );
+    setUpsizeDraft(EMPTY_UPSIZE_DRAFT);
+    setEditingUpsizeIndex(null);
+    setEditingUpsize(false);
+    fetchOffers();
+  };
+
   const saveUpsizeEdit = async () => {
     if (!form.id) return;
     setSavingUpsize(true);
     setUpsizeSaveError(null);
     try {
-      const fd = new FormData();
-      // #4365: a positive upsize Max cap goes with the currency this form
-      // shows, so the API refuses it if the program's currency has changed.
-      appendUpsizePatchFields(
-        fd,
-        {
-          upsize_start_date: form.upsize_start_date,
-          upsize_end_date: form.upsize_end_date,
-          upsize_start_time: form.upsize_start_time,
-          upsize_end_time: form.upsize_end_time,
-          upsize_all_product_types: form.upsize_all_product_types,
-          upsize_special_commission: form.upsize_special_commission,
-          upsize_max_cap: form.upsize_max_cap,
-          upsize_product_types: form.upsize_product_types,
-        },
-        capCurrency,
-      );
-      await client.patch(`/admin/update-offer/${form.id}`, fd, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
+      await persistUpsize({
+        upsize_start_date: form.upsize_start_date,
+        upsize_end_date: form.upsize_end_date,
+        upsize_start_time: form.upsize_start_time,
+        upsize_end_time: form.upsize_end_time,
+        upsize_all_product_types: form.upsize_all_product_types,
+        upsize_special_commission: form.upsize_special_commission,
+        upsize_max_cap: form.upsize_max_cap,
+        upsize_product_types: form.upsize_product_types,
       });
-      setFormBaseline((prev) => ({
-        ...prev,
-        snapshot: {
-          ...prev.snapshot,
-          upsize_start_date: form.upsize_start_date,
-          upsize_end_date: form.upsize_end_date,
-          upsize_start_time: form.upsize_start_time,
-          upsize_end_time: form.upsize_end_time,
-          upsize_all_product_types: form.upsize_all_product_types,
-          upsize_special_commission: form.upsize_special_commission,
-          upsize_max_cap: form.upsize_max_cap,
-          upsize_product_types: form.upsize_product_types,
-        },
-      }));
-      setOpenModal((prev) =>
-        prev && typeof prev === "object"
-          ? {
-              ...prev,
-              upsize_start_date: form.upsize_start_date,
-              upsize_end_date: form.upsize_end_date,
-              upsize_start_time: form.upsize_start_time,
-              upsize_end_time: form.upsize_end_time,
-              upsize_all_product_types: form.upsize_all_product_types,
-              upsize_special_commission: form.upsize_special_commission,
-              upsize_max_cap: form.upsize_max_cap,
-              upsize_product_types: form.upsize_product_types,
-            }
-          : prev,
-      );
-      setUpsizeDraft(EMPTY_UPSIZE_DRAFT);
-      setEditingUpsizeIndex(null);
-      setEditingUpsize(false);
-      fetchOffers();
       toast.success("Upsize event updated successfully");
     } catch (err) {
       devError("Failed to update upsize event:", err);
@@ -2143,6 +2146,39 @@ const FormOffer = ({
         getApiErrorMessage(
           err,
           "Could not update upsize event. Please try again.",
+        ),
+      );
+    } finally {
+      setSavingUpsize(false);
+    }
+  };
+
+  /** #6498 — clear an upsize whose period is over, so it is gone, not left on show. */
+  const removeEndedUpsize = async () => {
+    if (!form.id) return;
+    const cleared: UpsizePatchFields = {
+      upsize_start_date: null,
+      upsize_end_date: null,
+      upsize_start_time: null,
+      upsize_end_time: null,
+      upsize_all_product_types: true,
+      upsize_special_commission: null,
+      upsize_max_cap: null,
+      upsize_product_types: [],
+    };
+    setSavingUpsize(true);
+    setUpsizeSaveError(null);
+    try {
+      await persistUpsize(cleared);
+      setForm((prev) => ({ ...prev, ...cleared }));
+      setUpsizeLaunched(false);
+      toast.success("Upsize removed");
+    } catch (err) {
+      devError("Failed to remove upsize event:", err);
+      setUpsizeSaveError(
+        getApiErrorMessage(
+          err,
+          "Could not remove the upsize. Please try again.",
         ),
       );
     } finally {
@@ -2178,6 +2214,19 @@ const FormOffer = ({
 
   /** #468 — after save, hide setup controls until Edit. */
   const upsizeSavedReadOnly = !editingUpsize && offerFormHasUpsize(form);
+  /** #6498 — a saved upsize whose period is over: members no longer see it. */
+  const upsizeEndedReadOnly =
+    upsizeSavedReadOnly && isUpsizeEnded(form, upsizeNowMs);
+  /** #6498 — schedule the future, not the past. */
+  const upsizeDateLimits = upsizeDateBounds(
+    {
+      startDate: form.upsize_start_date,
+      savedStartDate:
+        upsizeSnapshot?.upsize_start_date ?? form.upsize_start_date,
+      savedEndDate: upsizeSnapshot?.upsize_end_date ?? form.upsize_end_date,
+    },
+    localTodayIso(new Date(upsizeNowMs)),
+  );
 
   const { data: policyCategories = [], isPending: policyCategoriesPending } =
     useQuery<ResCategoryList[]>({
@@ -3994,9 +4043,21 @@ const FormOffer = ({
           <div className="absolute top-4 right-4 z-10">
             {!editingUpsize ? (
               canEdit ? (
-                <SecondaryButton onClick={beginEditUpsize} disabled={!offer}>
-                  Edit
-                </SecondaryButton>
+                <div className="flex flex-wrap items-center gap-2">
+                  {upsizeEndedReadOnly ? (
+                    <button
+                      type="button"
+                      onClick={() => void removeEndedUpsize()}
+                      disabled={savingUpsize || !offer}
+                      className={CANCEL_ACTION_CLASS}
+                    >
+                      {savingUpsize ? "Removing…" : "Remove upsize"}
+                    </button>
+                  ) : null}
+                  <SecondaryButton onClick={beginEditUpsize} disabled={!offer}>
+                    Edit
+                  </SecondaryButton>
+                </div>
               ) : null
             ) : (
               <div className="flex flex-wrap items-center gap-2">
@@ -4045,7 +4106,13 @@ const FormOffer = ({
                     </p>
                   ) : null}
                   {/* #468 — saved read-only: only the added lines / rate summary */}
-                  {upsizeSavedReadOnly ? (
+                  {upsizeEndedReadOnly ? (
+                    <p className="text-head-md-desc mt-3 rounded-xl border border-gray-300 bg-white/70 p-4 font-medium text-gray-800 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300">
+                      Ended on {formatDate(form.upsize_end_date ?? "")}
+                      {form.upsize_end_time ? ` ${form.upsize_end_time}` : ""}.
+                      Members no longer see this upsize.
+                    </p>
+                  ) : upsizeSavedReadOnly ? (
                     !form.upsize_all_product_types ? (
                       <div className="mt-3">
                         <ProductTypeTable
@@ -4143,15 +4210,13 @@ const FormOffer = ({
                                       ariaLabel="Start Date"
                                       name="upsize_start_date"
                                       clearable
-                                      maxDate={
-                                        form.upsize_end_date ?? undefined
-                                      }
+                                      minDate={upsizeDateLimits.startMinDate}
                                       onValueChange={(next) =>
-                                        setForm({
-                                          ...form,
-                                          upsize_start_date: next || null,
-                                        })
+                                        setForm((prev) =>
+                                          withUpsizeStartDate(prev, next),
+                                        )
                                       }
+                                      value={form.upsize_start_date ?? ""}
                                       defaultDate={form.upsize_start_date ?? ""}
                                       disabled={isLoading}
                                     />
@@ -4179,15 +4244,14 @@ const FormOffer = ({
                                       ariaLabel="End Date"
                                       name="upsize_end_date"
                                       clearable
-                                      minDate={
-                                        form.upsize_start_date ?? undefined
-                                      }
+                                      minDate={upsizeDateLimits.endMinDate}
                                       onValueChange={(next) =>
-                                        setForm({
-                                          ...form,
+                                        setForm((prev) => ({
+                                          ...prev,
                                           upsize_end_date: next || null,
-                                        })
+                                        }))
                                       }
+                                      value={form.upsize_end_date ?? ""}
                                       defaultDate={form.upsize_end_date ?? ""}
                                       disabled={isLoading}
                                     />
