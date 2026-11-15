@@ -271,7 +271,8 @@
         "$facet"
       ],
       "nestedStages": [
-        "$count"
+        "$count",
+        "$match"
       ],
       "pipeline": "followed"
     },
@@ -605,7 +606,7 @@
         "$lookup",
         "$unwind",
         "$match",
-        "(computed)",
+        "$match",
         "$sort",
         "$facet"
       ],
@@ -1515,6 +1516,8 @@
         "$facet"
       ],
       "nestedStages": [
+        "$count",
+        "$group",
         "$limit",
         "$sort"
       ],

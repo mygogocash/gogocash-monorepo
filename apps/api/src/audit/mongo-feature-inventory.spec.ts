@@ -180,6 +180,107 @@ describe('mongo feature inventory (#6362)', () => {
       });
     });
 
+    // Fresh review, round 3: forms that read as followed with wrong stages.
+    it('says not followed when the variable is assigned again or changed in place', () => {
+      const { aggregations } = scanText(`
+        async function a(model) {
+          let p = [{ $match: {} }];
+          p = [{ $lookup: { from: 'x' } }, { $group: { _id: 1 } }];
+          return model.aggregate(p);
+        }
+        async function b(model) {
+          let p;
+          p = [{ $match: {} }, { $lookup: { from: 'x' } }];
+          return model.aggregate(p);
+        }
+        async function c(model) {
+          const p = [{ $match: {} }, { $group: { _id: 1 } }];
+          p.splice(1, 0, { $lookup: { from: 'x' } });
+          return model.aggregate(p);
+        }
+        async function d(model) {
+          let p = [{ $match: {} }];
+          p = p.concat([{ $facet: { rows: [] } }]);
+          return model.aggregate(p);
+        }`);
+      expect(aggregations.map((site) => site.pipeline)).toEqual([
+        'not followed',
+        'not followed',
+        'not followed',
+        'not followed',
+      ]);
+      // What was written is still seen, so a join is not lost from the counts.
+      expect(
+        aggregations.map((site) =>
+          [...site.stages, ...site.nestedStages].some((stage) =>
+            ['$lookup', '$facet'].includes(stage),
+          ),
+        ),
+      ).toEqual([true, true, true, true]);
+    });
+
+    it('reads a facet, a facet member and a lookup pipeline kept in a variable or built by a helper', () => {
+      const { aggregations } = scanText(`
+        const inner = () => [{ $group: { _id: 1 } }];
+        async function a(model, keys) {
+          const facet = { members: [{ $sort: { n: 1 } }] };
+          for (const key of keys) facet[key] = [{ $count: 'n' }];
+          return model.aggregate([{ $match: {} }, { $facet: facet }]);
+        }
+        async function b(model) {
+          return model.aggregate([
+            { $lookup: { from: 'x', pipeline: inner() } },
+            { $facet: { rows: inner() } },
+          ]);
+        }`);
+      expect(aggregations[0].stages).toEqual(['$match', '$facet']);
+      expect(aggregations[0].nestedStages).toEqual(['$count', '$sort']);
+      expect(aggregations[1].nestedStages).toEqual(['$group']);
+    });
+
+    it('reads a stage returned by an exported helper of another file', () => {
+      const inventory = scanMongoFeatures([
+        {
+          file: 'apps/api/src/a/filters.ts',
+          text: `export function searchStage(q) { return { $match: { q } }; }`,
+        },
+        {
+          file: 'apps/api/src/a/list.ts',
+          text: `import { searchStage } from './filters';
+            export const list = (model, q) =>
+              model.aggregate([searchStage(q), { $limit: 5 }]);`,
+        },
+      ]);
+      expect(inventory.aggregations[0].stages).toEqual(['$match', '$limit']);
+    });
+
+    it('does not mix up names: another variable, another class, another object', () => {
+      const { aggregations } = scanText(`
+        const pipeline = [{ $match: {} }];
+        function unrelated() {
+          const pipeline = [];
+          pipeline.push({ $lookup: { from: 'x' } });
+          return pipeline;
+        }
+        export const top = (model) => model.aggregate(pipeline);
+        class A {
+          build() { return [{ $match: {} }]; }
+          run(p) { return this.model.aggregate(p); }
+        }
+        class B {
+          build() { return [{ $lookup: { from: 'y' } }, { $group: { _id: 1 } }]; }
+          go() { return this.model.aggregate(this.build()); }
+          other(helper) { return helper.run([{ $facet: {} }]); }
+        }`);
+      expect(aggregations.map((site) => [site.enclosing, site.stages])).toEqual(
+        [
+          ['top', ['$match']],
+          ['A.run', []],
+          ['B.go', ['$lookup', '$group']],
+        ],
+      );
+    });
+
     it('says not followed, and keeps what it read, when part of a pipeline is out of reach', () => {
       const { aggregations, counts } = scanText(`
         async function run(model, input) {
@@ -444,7 +545,10 @@ describe('mongo feature inventory (#6362)', () => {
         ['DashboardService.readCurrencyShare', ['$lookup']],
         ['MemberActivityService.fetchRows', ['$lookup']],
         ['AdminGoGoPassService.members', ['$facet']],
-        ['SupportInboxService.summarizeThreadSearch', ['$lookup', '$facet']],
+        [
+          'SupportInboxService.summarizeThreadSearch',
+          ['$lookup', '$facet', '$group', '$count'],
+        ],
       ] as const) {
         expect({ enclosing, has: all(enclosing) }).toEqual({
           enclosing,
@@ -452,6 +556,12 @@ describe('mongo feature inventory (#6362)', () => {
         });
       }
       expect(fresh.counts['aggregation the scan could not follow']).toBe(0);
+      // No stage of a production pipeline is left unread.
+      expect(
+        fresh.aggregations.filter((site) =>
+          site.stages.some((stage) => stage.startsWith('(')),
+        ),
+      ).toEqual([]);
       expect(
         fresh.aggregations.filter((site) => site.stages.length === 0),
       ).toEqual([

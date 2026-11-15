@@ -10,7 +10,7 @@ No change stream, geo query, text index or graph lookup is used, so there is no 
 
 **Rule:** one SQL query, owned by the adapter of the module that runs it. The pipeline is not translated stage by stage. A `$facet` becomes one query per facet, or one query with filtered aggregates when every facet reads the same rows. A `$unionWith` becomes a `UNION ALL` of the two tables' queries, with each side cut to its page before the union where the pipeline does that. The list gives the stages of every pipeline, also of one that is built in a variable, by a helper, or handed to a function that runs it (the caller's row then names that function).
 
-**Example:** `OpsDailyReportService.readUnsentClaims`, `apps/api/src/ops-alert/ops-daily-report.service.ts:680`. Stages: `$match`, `$group`, `$lookup`, `$project`.
+**Example:** `OpsDailyReportService.readUnsentClaims`, `apps/api/src/ops-alert/ops-daily-report.service.ts:680`. Stages: `$match`, `$group`, `$lookup`, `$project`, `$sort`.
 
 ```sql
 SELECT m.offer_id,
@@ -66,7 +66,8 @@ These times are the retention times the privacy notice states. The list goes to 
 `findOneAndUpdate` changes one document, the first in the `sort` order when there is one. A plain `UPDATE ... WHERE <guard>` changes every row the guard matches. So there are two cases, and each Part says which one its call is:
 
 - **The guard includes a unique key.** Then at most one row can match, and `UPDATE ... SET n = n + 1 WHERE <the same guard> RETURNING *` is the same thing. The Part names the unique key.
-- **The guard can match many rows (a lease, a queue, "the oldest due").** Pick the one row first, in the same statement, in the same order, skipping rows another worker holds:
+- **The guard can match many rows and every worker must act on the same row (a "latest" pointer, a counter row picked by a sort).** Pick the one row first with `FOR UPDATE`, without `SKIP LOCKED`: a second worker then waits and acts on that row after the first, as it does on MongoDB. With `SKIP LOCKED` it would get no row, or a different one. No such site was found in the sorted calls read for this page; a Part that meets one says so.
+- **The guard can match many rows and any one will do (a lease, a queue, "the oldest due").** Pick the one row first, in the same statement, in the same order, skipping rows another worker holds:
 
 ```sql
 UPDATE t SET ...
@@ -104,6 +105,8 @@ WHERE id = (
 )
 RETURNING *;
 ```
+
+**The other calls counted with this kind.** `findOneAndDelete` and `findByIdAndDelete` (15 calls, for example the one-time use of a sign-in nonce at `apps/api/src/auth/auth.service.ts:2865`) become `DELETE ... WHERE <the same guard> RETURNING *` when the guard includes a unique key, and the `WHERE id = (SELECT ... LIMIT 1 FOR UPDATE ...)` form when it does not. A `findOneAndUpdate` with `upsert: true` becomes `INSERT ... ON CONFLICT (<key>) DO UPDATE ... RETURNING *`: `ON CONFLICT` needs a unique index on exactly the key the MongoDB filter matches on, so the Part names that key and the migration creates the index. No production file calls `findOneAndReplace` today.
 
 A cross-review found this sorted lease in at least 11 files: the scheduled reward payout, the analytics, quest, campaign and push outbox consumers, the notification campaign service, the PostHog person deletion, the Expo receipt reconciler, the provisional score worker, the member-merge late sweep and the Involve tracking liveness check. Table and column names in the sketches are illustrations; Stage 1 names them.
 

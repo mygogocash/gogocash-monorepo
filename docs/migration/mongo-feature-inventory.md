@@ -73,12 +73,12 @@ MongoDB deletes these rows by itself. Postgres does not. A time of 0 means the f
 | apps/api/src/admin/dashboard/dashboard.service.ts | 11 | $addFields $count $facet $group $limit $lookup $match $project $sort $unwind |
 | apps/api/src/point/point.service.ts | 10 | $addFields $group $lookup $match $project $sort $unwind |
 | apps/api/src/admin/admin.service.ts | 7 | $addFields $count $limit $lookup $match $project $skip $sort $unwind |
-| apps/api/src/support-inbox/support-inbox.service.ts | 7 | $addFields $count $facet $limit $lookup $match $project $sort $unionWith |
+| apps/api/src/support-inbox/support-inbox.service.ts | 7 | $addFields $count $facet $group $limit $lookup $match $project $sort $unionWith |
 | apps/api/src/admin/referrals/referrals.service.ts | 4 | $addFields $group $limit $lookup $match $project $sort |
 | apps/api/src/admin/subscriptions/subscriptions.service.ts | 4 | $group $lookup $match $unwind |
 | apps/api/src/withdraw/cronjob/job.service.ts | 4 | $group $match $project $sort |
 | apps/api/src/admin/credit-scores/credit-scores.service.ts | 3 | $group $match |
-| apps/api/src/admin/rewards/rewards.service.ts | 3 | $addFields $count $facet $group $limit $lookup $match $project $set $skip $sort $unionWith $unset $unwind (computed) |
+| apps/api/src/admin/rewards/rewards.service.ts | 3 | $addFields $count $facet $group $limit $lookup $match $project $set $skip $sort $unionWith $unset $unwind |
 | apps/api/src/involve/involve.service.ts | 3 | $addFields $group $limit $lookup $match $project $sort $unwind |
 | apps/api/src/market-availability/markets-summary.service.ts | 3 | $group $match |
 | apps/api/src/ops-alert/ops-daily-report.service.ts | 3 | $group $lookup $match $project $sort |

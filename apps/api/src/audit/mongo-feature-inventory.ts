@@ -469,7 +469,7 @@ export function scanMongoFeatures(
       }
     }
 
-    const stagesInside = (node: TsNode, found: Set<string>) => {
+    const stagesInside = (node: TsNode, found: Set<string>, depth = 0) => {
       ts.forEachChild(node, (child) => {
         if (
           child.kind === K.PropertyAssignment ||
@@ -477,9 +477,111 @@ export function scanMongoFeatures(
         ) {
           const name = nameText(nodeProp(child, 'name'));
           if (PIPELINE_STAGES.has(name)) found.add(name);
+          // A pipeline inside a stage can be kept in a variable or built by
+          // a helper too: `{ $facet: facet }`, a member of a `$facet`, and
+          // the `pipeline` of a `$lookup` or a `$unionWith`.
+          const holder = child.parent?.parent;
+          const insideFacet =
+            holder?.kind === K.PropertyAssignment &&
+            nameText(nodeProp(holder, 'name')) === '$facet';
+          if (name === '$facet' || name === 'pipeline' || insideFacet) {
+            const value =
+              child.kind === K.ShorthandPropertyAssignment
+                ? nodeProp(child, 'name')
+                : nodeProp(child, 'initializer');
+            if (value) stagesBehind(value, found, depth);
+          }
         }
-        stagesInside(child, found);
+        stagesInside(child, found, depth);
       });
+    };
+
+    /** The stages in what a name or a call stands for, one step at a time. */
+    const stagesBehind = (value: TsNode, found: Set<string>, depth: number) => {
+      if (depth > MAX_FOLLOW_DEPTH) return;
+      const node = unwrap(value);
+      const targets: TsNode[] = [];
+      if (node.kind === K.Identifier) {
+        const declared = declarationOf(nameText(node), node);
+        const initializer =
+          declared && 'variable' in declared
+            ? nodeProp(declared.variable, 'initializer')
+            : undefined;
+        if (initializer) targets.push(initializer);
+        // Members set afterwards: `facet[key] = [...]`, `facet.rows = [...]`.
+        if (declared && 'variable' in declared) {
+          const name = nameText(node);
+          const walkMembers = (at: TsNode) => {
+            if (at.kind === K.BinaryExpression) {
+              const left = nodeProp(at, 'left');
+              const holder = left && nodeProp(left, 'expression');
+              const right = nodeProp(at, 'right');
+              if (
+                right &&
+                (left?.kind === K.ElementAccessExpression ||
+                  left?.kind === K.PropertyAccessExpression) &&
+                holder?.kind === K.Identifier &&
+                nameText(holder) === name
+              ) {
+                targets.push(right);
+              }
+            }
+            ts.forEachChild(at, walkMembers);
+          };
+          walkMembers(declared.scope);
+        }
+      } else if (node.kind === K.CallExpression) {
+        targets.push(...functionsCalled(node).flatMap((fn) => returnsOf(fn)));
+      }
+      for (const target of targets) {
+        stagesInside(target, found, depth + 1);
+        const inner = unwrap(target);
+        if (inner.kind === K.Identifier || inner.kind === K.CallExpression) {
+          stagesBehind(inner, found, depth + 1);
+        } else if (inner.kind === K.ObjectLiteralExpression) {
+          // A stage returned whole: `{ $group: ... }`.
+          const stage = stageOf(inner);
+          if (PIPELINE_STAGES.has(stage)) found.add(stage);
+        }
+      }
+    };
+
+    const classAround = (node: TsNode): TsNode | undefined => {
+      for (let at = node.parent; at; at = at.parent) {
+        if (at.kind === K.ClassDeclaration) return at;
+      }
+      return undefined;
+    };
+
+    /**
+     * The functions a call can mean: a function or method of this file with
+     * that name (for `this.name(...)`, of the same class when there is one),
+     * else an exported function of another file when only one has the name.
+     */
+    const functionsCalled = (call: TsNode): TsNode[] => {
+      const callee = nodeProp(call, 'expression');
+      const name =
+        callee?.kind === K.Identifier
+          ? nameText(callee)
+          : callee?.kind === K.PropertyAccessExpression
+            ? nameText(nodeProp(callee, 'name'))
+            : '';
+      if (!name) return [];
+      const local = localFunctions.get(name);
+      if (local?.length) {
+        const receiver = callee && nodeProp(callee, 'expression');
+        if (receiver?.kind === K.ThisKeyword) {
+          const own = local.filter(
+            (fn) => classAround(fn) === classAround(call),
+          );
+          if (own.length) return own;
+        }
+        return local;
+      }
+      const exported = exportedFunctions.get(name);
+      return callee?.kind === K.Identifier && exported?.length === 1
+        ? exported
+        : [];
     };
 
     type Pipeline = {
@@ -637,14 +739,7 @@ export function scanMongoFeatures(
         return initializer ? readStage(initializer, depth + 1) : '';
       }
       if (node.kind === K.CallExpression) {
-        const callee = nodeProp(node, 'expression');
-        const name =
-          callee?.kind === K.Identifier
-            ? nameText(callee)
-            : callee?.kind === K.PropertyAccessExpression
-              ? nameText(nodeProp(callee, 'name'))
-              : '';
-        for (const fn of localFunctions.get(name) ?? []) {
+        for (const fn of functionsCalled(node)) {
           for (const value of returnsOf(fn)) {
             const stage = readStage(value, depth + 1);
             if (stage) {
@@ -707,17 +802,51 @@ export function scanMongoFeatures(
           nested: new Set(out.nested),
           complete: out.complete,
         };
-        // What is pushed onto the variable afterwards, in source order.
+        // The same name in another function can be another variable.
+        const sameVariable = (use: TsNode): boolean => {
+          const found = declarationOf(name, use);
+          return (
+            !!found &&
+            'variable' in found &&
+            found.variable === declared.variable
+          );
+        };
+        // What is pushed onto the variable afterwards, in source order. A
+        // variable that is assigned again, or changed in a way this scan
+        // does not read, is not followed to the end.
         const walkPushes = (at: TsNode) => {
+          if (at.kind === K.BinaryExpression) {
+            const left = nodeProp(at, 'left');
+            const operator = nodeProp(at, 'operatorToken')?.kind ?? -1;
+            if (
+              left?.kind === K.Identifier &&
+              nameText(left) === name &&
+              operator >= K.FirstAssignment &&
+              operator <= K.LastAssignment &&
+              sameVariable(left)
+            ) {
+              built.complete = false;
+              const right = nodeProp(at, 'right');
+              if (right) stagesInside(right, built.nested);
+            }
+          }
           if (at.kind === K.CallExpression) {
             const callee = nodeProp(at, 'expression');
             const receiver = callee && nodeProp(callee, 'expression');
-            if (
+            const called =
               callee?.kind === K.PropertyAccessExpression &&
               receiver?.kind === K.Identifier &&
               nameText(receiver) === name &&
-              ['push', 'unshift'].includes(nameText(nodeProp(callee, 'name')))
-            ) {
+              sameVariable(receiver)
+                ? nameText(nodeProp(callee, 'name'))
+                : '';
+            if (ARRAY_CHANGERS.has(called)) {
+              built.complete = false;
+              for (const argument of nodeList(at, 'arguments')) {
+                stagesInside(argument, built.nested);
+              }
+            }
+            if (called === 'push' || called === 'unshift') {
               const pushed = readElements(
                 nodeList(at, 'arguments'),
                 depth,
@@ -766,14 +895,8 @@ export function scanMongoFeatures(
             : callee?.kind === K.PropertyAccessExpression
               ? method
               : '';
-        const local = localFunctions.get(name);
-        const candidates =
-          local ??
-          (callee?.kind === K.Identifier &&
-          exportedFunctions.get(name)?.length === 1
-            ? exportedFunctions.get(name)
-            : undefined);
-        if (!name || !candidates?.length) {
+        const candidates = functionsCalled(node);
+        if (!name || !candidates.length) {
           const out = unresolved();
           stagesInside(node, out.nested);
           return out;
@@ -1030,7 +1153,14 @@ export function scanMongoFeatures(
               : callee?.kind === K.PropertyAccessExpression
                 ? nameText(nodeProp(callee, 'name'))
                 : '';
-          const runner = runners.find((candidate) => candidate.name === name);
+          // `this.run(...)` or `run(...)`: a call on another object with the
+          // same method name is not a call to this function.
+          const receiver = callee && nodeProp(callee, 'expression');
+          const own =
+            callee?.kind === K.Identifier || receiver?.kind === K.ThisKeyword;
+          const runner = own
+            ? runners.find((candidate) => candidate.name === name)
+            : undefined;
           if (runner && name !== 'aggregate') {
             pushAggregation(
               node,
@@ -1101,6 +1231,17 @@ export function scanMongoFeatures(
  * conditional are one step each). The deepest pipeline in the API needs 7.
  */
 const MAX_FOLLOW_DEPTH = 12;
+
+/** Array methods that change a pipeline in a way the scan does not read. */
+const ARRAY_CHANGERS = new Set([
+  'copyWithin',
+  'fill',
+  'pop',
+  'reverse',
+  'shift',
+  'sort',
+  'splice',
+]);
 
 /** The stage names looked for inside a pipeline, at any depth. */
 const PIPELINE_STAGES = new Set([
