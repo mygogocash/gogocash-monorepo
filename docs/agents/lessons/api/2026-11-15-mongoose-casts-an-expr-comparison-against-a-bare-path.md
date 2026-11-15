@@ -1,0 +1,5 @@
+# Mongoose casts an `$expr` comparison against a bare path, so wrap the left side to compare a stored type
+
+- Lesson: To match a value exactly as stored (text, NaN or Decimal128 on a Number path, text or a number on a Date path), read the row lean and compare inside `$expr` with a left side that is not a bare `'$path'`: `{ $eq: [{ $ifNull: ['$field', null] }, { $literal: stored }] }`. Mongoose 9.11.4 (`lib/helpers/query/cast$expr.js`) casts the right side of `$eq`/`$lt`/... to the schema type whenever the left side is a bare `'$path'`, even through `$literal`. Keep `$literal`, so a stored text starting with `$` is not read as a field path.
+- Why: In #6358 Part 2 A1b, the update guard built its clause from the model-cast row, so a payout stored as text `'40'` became the number 40 and never matched its own unchanged read; every write answered `stale`. A mutant with a bare `'$payout'` on the left failed all 12 stored-type tests on a real replica set, because Mongoose cast the stored value again. `$toString` or `$ifNull` on the left is not cast.
+- Source: #6358 (Part 2 A1b, `apps/api/src/quest-task-engine/conversion-lifecycle.service.ts` `legacyReadState`)
