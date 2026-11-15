@@ -1,7 +1,11 @@
 import { Logger } from '@nestjs/common';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
-import { registerSchedulerFenceSource } from 'src/common/scheduler-lock/scheduler-fence';
+import {
+  type WriteFence,
+  captureSchedulerFence,
+  registerSchedulerFenceSource,
+} from 'src/common/scheduler-lock/scheduler-fence';
 import {
   SchedulerLock,
   SchedulerLockSchema,
@@ -48,7 +52,9 @@ import { PayoutDetailsExpiryService } from './payout-details-expiry.service';
  *
  * The takeover lands between the capture and the ending: the spy on
  * `startSession` (called once per ending, in `expireOne`) takes the lock over
- * before the ending's transaction opens.
+ * before the ending's transaction opens. One case lands it inside the
+ * transaction instead, after its snapshot, so the check conflicts and the
+ * driver's retry must check again.
  *
  * Skipped unless QA_LOCAL_MONGO_URI (or MONGO_URI) is a loopback URI; runs in
  * its own database, dropped in afterAll. Run it with
@@ -73,7 +79,14 @@ const ENV_NAMES = [
 
 /** Untyped on purpose: the cases assert plain stored values. */
 type AnyModel = Model<any>;
-type Sent = { name: string; collection: unknown; startsTransaction: boolean };
+type Sent = {
+  name: string;
+  collection: unknown;
+  startsTransaction: boolean;
+  inTransaction: boolean;
+};
+
+const WRITES = new Set(['insert', 'update', 'delete', 'findAndModify']);
 
 suite('payout details expiry under the write fence (#6358 Part 2 B)', () => {
   jest.setTimeout(60_000);
@@ -218,6 +231,10 @@ suite('payout details expiry under the write fence (#6358 Part 2 B)', () => {
         name: event.commandName,
         collection: event.command?.[event.commandName],
         startsTransaction: event.command?.startTransaction === true,
+        // A retryable write outside a transaction (a takeover's) carries a
+        // txnNumber too; only a command inside a transaction says
+        // `autocommit: false`.
+        inTransaction: event.command?.autocommit === false,
       });
     });
     lockModel = connection.model<SchedulerLock>(
@@ -330,6 +347,82 @@ suite('payout details expiry under the write fence (#6358 Part 2 B)', () => {
     const lock = await record();
     expect(lock).toMatchObject({ counter: 2 });
     expect(lock?.fenced_writes).toBeUndefined();
+  });
+
+  it('a takeover that commits after the transaction took its snapshot: write conflict, a retry that checks the fence again and is refused, nothing committed', async () => {
+    await takeover.hold();
+    const real = captureSchedulerFence()!;
+    expect(real).not.toBeNull();
+    let b: Awaited<ReturnType<typeof takeover.takeOver>> | undefined;
+    // The run's fence, with a takeover slipped into the first ending's first
+    // attempt: the attempt reads the lock record in its session (its snapshot
+    // is now taken), B takes the lock over and commits, then the real check
+    // runs against a record that changed after the snapshot.
+    const checks: string[] = [];
+    const run: WriteFence = {
+      async assertInSession(session) {
+        if (b === undefined) {
+          await lockModel.findById(SCHEDULER_LOCK_KEY).session(session).lean();
+          b = await takeover.takeOver();
+        }
+        try {
+          await real.assertInSession(session);
+          checks.push('passed');
+        } catch (caught) {
+          const failure = caught as Error & {
+            code?: number;
+            hasErrorLabel?: (label: string) => boolean;
+          };
+          checks.push(
+            `${failure.name} ${String(failure.code ?? '')} ${String(
+              failure.hasErrorLabel?.('TransientTransactionError') ?? false,
+            )}`,
+          );
+          throw caught;
+        }
+      },
+      assertHeld: () => real.assertHeld(),
+    };
+    registerSchedulerFenceSource(() => run);
+    const userId = await member();
+    const first = await dueRequest(userId, 2);
+    const second = await dueRequest(userId, 1);
+    const endings = jest.spyOn(connection, 'startSession');
+    sent.length = 0;
+
+    await expect(cron.run()).resolves.toBeUndefined();
+
+    // Attempt 1 conflicts (WriteConflict 112, transient), withTransaction runs
+    // the ending again, and attempt 2 checks the fence again and is refused. A
+    // check made only on the first attempt would let attempt 2 end the request.
+    expect(checks).toEqual([
+      'MongoServerError 112 true',
+      'WriteFenceLostError  false',
+    ]);
+    expect(await stored(first)).toEqual(untouched);
+    expect(await stored(second)).toEqual(untouched);
+    expect(await activityModel.countDocuments({})).toBe(0);
+    // The sweep ended at the refusal: the second request was never tried.
+    expect(endings).toHaveBeenCalledTimes(1);
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+    expect(notifications.dispatch).not.toHaveBeenCalled();
+    expect(logged(error)).not.toMatch(/could not be ended|tick failed/);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'scheduler_fence_refused',
+        expired: 0,
+        blocked: 0,
+      }),
+    );
+    const lock = await record();
+    expect(lock).toMatchObject({ owner_token: b!.ownerToken, counter: 2 });
+    expect(lock?.fenced_writes).toBeUndefined();
+    // Both attempts sent no write but the fence check.
+    expect(
+      sent
+        .filter((command) => command.inTransaction && WRITES.has(command.name))
+        .map(({ name, collection }) => `${name} ${String(collection)}`),
+    ).toEqual(['update scheduler_locks', 'update scheduler_locks']);
   });
 
   it('a fence captured before the lock was lost and taken back mid-run stays refused', async () => {
