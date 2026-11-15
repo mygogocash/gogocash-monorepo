@@ -1,34 +1,41 @@
 {
   "definitions": {
-    "aggregation": "A call whose callee ends in `.aggregate`. `stages` lists the first `$` key of each element when the pipeline is an array written in the call.",
+    "aggregation": "A call whose callee ends in `.aggregate`. `stages` lists the first `$` key of each element of the pipeline. A pipeline that is not written in the call is followed to where it is built: a variable of the same function or file (with what is pushed onto it), a function or method that returns it (in the same file, or an exported function with a name no other file uses), and arrays spread into it. A function that runs a pipeline it receives as a parameter has one row itself (`passed in`), and each call to it in the same file has a row of its own with `through`.",
+    "aggregation with $lookup": "An aggregation with a `$lookup` at any depth: a join to another collection.",
+    "aggregation with $facet": "An aggregation with a `$facet` at any depth: several result sets from one pass.",
+    "aggregation with $unionWith": "An aggregation with a `$unionWith` at any depth: rows of a second collection added to the first.",
+    "aggregation built outside the call": "An aggregation whose pipeline is not an array written in the call (`followed`, `passed in` or `not followed`).",
+    "aggregation the scan could not follow": "An aggregation whose pipeline could not be read to the end (`not followed`). `passed in` rows are not in this count: their callers carry the stages.",
     "raw-driver": "A call to `.collection(...)`, or a call to a method on `<something>.collection` (a model's own driver collection). Reading `.collection.name` is not a call and is not counted. A row is one place the code takes hold of a collection or calls it, not one operation: a collection kept in a variable and used several times is one row. A model's collection that is kept in a variable or handed to a helper (`someModel.collection` used as a value) is one row with `via: collection kept`; that match is by name (a name ending in `Model`, a member of `models`, or a direct member of `this`), so a model held in a local variable with another name is not found.",
-    "expiry-index": "An object property named `expireAfterSeconds` with a value. Type declarations and comparisons are not counted. A time of 0 means the indexed field holds the moment of deletion.",
+    "expiry-index": "An object property named `expireAfterSeconds`, written in full or in the short form `{ expireAfterSeconds }`. Type declarations and comparisons are not counted. A time of 0 means the indexed field holds the moment of deletion. `partialFilter` is the `partialFilterExpression` written beside it: only rows that match it expire.",
     "pattern-match": "An object key `$regex` or `$regexMatch`. A `RegExp` object passed as a query value is not found by this scan.",
     "collation": "A call to `.collation(` or an object key `collation` with a value.",
-    "free-form-field": "`Types.Mixed` in a schema, or `type: Object` inside a `@Prop(...)`.",
+    "free-form-field": "`Types.Mixed` or `SchemaTypes.Mixed` in a schema, or `type: Object` inside a `@Prop(...)`.",
     "populate": "A call whose callee ends in `.populate`.",
     "increment": "An object key `$inc`.",
     "find-and-update": "A call to `findOneAndUpdate`, `findByIdAndUpdate`, `findOneAndDelete`, `findByIdAndDelete` or `findOneAndReplace`. One statement with an `$inc` inside is counted here and under `increment`.",
-    "upsert": "An object key `$setOnInsert`, or `upsert: true`. One statement often holds both and is then counted twice; an upsert inside a bulk write is counted here too.",
+    "upsert": "An object key `$setOnInsert`, or an `upsert` option whose value is not the literal `false` (`upsert: true`, `upsert: !row`, `{ upsert }`). One statement often holds both and is then counted twice; an upsert inside a bulk write is counted here too.",
     "bulk-write": "A call whose callee ends in `.bulkWrite`.",
     "distinct": "A call whose callee ends in `.distinct`.",
     "array-match": "An object key `$elemMatch` or `arrayFilters`.",
     "expression-filter": "An object key `$expr`."
   },
   "counts": {
-    "aggregation": 117,
-    "aggregation with $lookup": 24,
-    "aggregation with $facet": 8,
-    "aggregation built outside the call": 26,
+    "aggregation": 119,
+    "aggregation with $lookup": 43,
+    "aggregation with $facet": 13,
+    "aggregation with $unionWith": 5,
+    "aggregation built outside the call": 27,
+    "aggregation the scan could not follow": 0,
     "raw-driver": 244,
     "expiry-index": 33,
     "pattern-match": 90,
     "collation": 6,
-    "free-form-field": 51,
+    "free-form-field": 55,
     "populate": 30,
     "increment": 105,
     "find-and-update": 331,
-    "upsert": 247,
+    "upsert": 255,
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,
@@ -44,11 +51,14 @@
         "$sort",
         "$skip",
         "$limit",
-        "(computed)",
+        "$lookup",
+        "$unwind",
+        "$addFields",
+        "$addFields",
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/admin.service.ts",
@@ -59,7 +69,7 @@
         "$count"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/admin.service.ts",
@@ -70,7 +80,7 @@
         "$count"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/admin.service.ts",
@@ -81,7 +91,7 @@
         "$count"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/admin.service.ts",
@@ -91,11 +101,14 @@
         "$match",
         "$sort",
         "$limit",
-        "(computed)",
+        "$lookup",
+        "$unwind",
+        "$addFields",
+        "$addFields",
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/admin.service.ts",
@@ -110,7 +123,7 @@
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/admin.service.ts",
@@ -127,7 +140,7 @@
         "$match",
         "$project"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/affiliate-catalog/affiliate-catalog-admin.service.ts",
@@ -137,7 +150,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/credit-scores/credit-scores.service.ts",
@@ -148,7 +161,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/credit-scores/credit-scores.service.ts",
@@ -159,7 +172,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/credit-scores/credit-scores.service.ts",
@@ -170,58 +183,76 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
       "enclosing": "DashboardService.readCurrencyShare",
       "ordinal": 1,
-      "stages": [],
-      "nestedStages": [],
-      "pipelineInCall": false
+      "stages": [
+        "$match",
+        "$match",
+        "$project",
+        "$addFields",
+        "$lookup",
+        "$unwind",
+        "$addFields",
+        "$addFields",
+        "$group"
+      ],
+      "nestedStages": [
+        "$limit"
+      ],
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
       "enclosing": "DashboardService.readAwaitingPayoutDetails",
       "ordinal": 1,
-      "stages": [],
-      "nestedStages": [],
-      "pipelineInCall": false
+      "stages": [
+        "$match",
+        "$lookup",
+        "$group",
+        "$sort"
+      ],
+      "nestedStages": [
+        "$project"
+      ],
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
       "enclosing": "DashboardService.getSummary",
       "ordinal": 1,
       "stages": [
-        "(computed)",
-        "(computed)"
+        "$match",
+        "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
       "enclosing": "DashboardService.getInsights",
       "ordinal": 1,
       "stages": [
-        "(computed)",
+        "$match",
         "$project",
         "$facet"
       ],
       "nestedStages": [
         "$group",
         "$limit",
-        "$match",
         "$sort"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
       "enclosing": "DashboardService.getInsights",
       "ordinal": 2,
       "stages": [
-        "(computed)",
+        "$match",
         "$project",
         "$facet"
       ],
@@ -230,15 +261,19 @@
         "$limit",
         "$sort"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
       "enclosing": "DashboardService.getInsights",
       "ordinal": 3,
-      "stages": [],
-      "nestedStages": [],
-      "pipelineInCall": false
+      "stages": [
+        "$facet"
+      ],
+      "nestedStages": [
+        "$count"
+      ],
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
@@ -257,7 +292,7 @@
         "$lookup",
         "$sort"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
@@ -273,7 +308,7 @@
         "$project",
         "$sort"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
@@ -288,7 +323,7 @@
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
@@ -303,7 +338,7 @@
         "$group",
         "$sort"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/dashboard/dashboard.service.ts",
@@ -314,34 +349,57 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/gogopass/admin-gogopass.service.ts",
       "enclosing": "AdminGoGoPassService.summary",
       "ordinal": 1,
       "stages": [
-        "(computed)",
+        "$match",
+        "$lookup",
+        "$unwind",
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/gogopass/admin-gogopass.service.ts",
       "enclosing": "AdminGoGoPassService.members",
       "ordinal": 1,
-      "stages": [],
-      "nestedStages": [],
-      "pipelineInCall": false
+      "stages": [
+        "$match",
+        "$lookup",
+        "$unwind",
+        "$match",
+        "$sort",
+        "$facet"
+      ],
+      "nestedStages": [
+        "$count",
+        "$limit",
+        "$project",
+        "$skip"
+      ],
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/admin/member-activity/member-activity.service.ts",
       "enclosing": "MemberActivityService.fetchRows",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$sort",
+        "$limit",
+        "$lookup",
+        "$unwind",
+        "$addFields",
+        "$addFields",
+        "$project"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/admin/member-summary/member-summary.service.ts",
@@ -352,7 +410,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/member-summary/member-summary.service.ts",
@@ -363,7 +421,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/membership/membership-summary.service.ts",
@@ -374,20 +432,18 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/missing-orders/missing-orders.service.ts",
       "enclosing": "MissingOrdersService.getStats",
       "ordinal": 1,
       "stages": [
-        "(computed)",
+        "$match",
         "$group"
       ],
-      "nestedStages": [
-        "$match"
-      ],
-      "pipelineInCall": true
+      "nestedStages": [],
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/missing-orders/missing-orders.service.ts",
@@ -399,7 +455,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/money-operations/admin-money-operations.service.ts",
@@ -412,15 +468,21 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/money-operations/admin-money-operations.service.ts",
       "enclosing": "AdminMoneyOperationsService.cohortStats",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$project",
+        "$match",
+        "$group",
+        "$sort"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/admin/payout-details-expiry/payout-details-expiry.service.ts",
@@ -431,7 +493,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/payout-details-expiry/payout-details-expiry.service.ts",
@@ -442,7 +504,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/referrals/referral-attribution-repair.service.ts",
@@ -453,7 +515,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/referrals/referrals.service.ts",
@@ -465,7 +527,7 @@
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/referrals/referrals.service.ts",
@@ -482,7 +544,7 @@
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/referrals/referrals.service.ts",
@@ -493,7 +555,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/referrals/referrals.service.ts",
@@ -508,31 +570,74 @@
       "nestedStages": [
         "$limit"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/rewards/rewards.service.ts",
       "enclosing": "RewardsService.summary",
       "ordinal": 1,
-      "stages": [],
-      "nestedStages": [],
-      "pipelineInCall": false
+      "stages": [
+        "$match",
+        "$project",
+        "$unionWith",
+        "$lookup",
+        "$unwind",
+        "$match",
+        "$unset",
+        "$set",
+        "$facet"
+      ],
+      "nestedStages": [
+        "$group"
+      ],
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/admin/rewards/rewards.service.ts",
       "enclosing": "RewardsService.listHistory",
       "ordinal": 1,
-      "stages": [],
-      "nestedStages": [],
-      "pipelineInCall": false
+      "stages": [
+        "$match",
+        "$project",
+        "$unionWith",
+        "$unionWith",
+        "$match",
+        "$lookup",
+        "$unwind",
+        "$match",
+        "(computed)",
+        "$sort",
+        "$facet"
+      ],
+      "nestedStages": [
+        "$addFields",
+        "$count",
+        "$limit",
+        "$skip"
+      ],
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/admin/rewards/rewards.service.ts",
       "enclosing": "RewardsService.listGivers",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$project",
+        "$unionWith",
+        "$lookup",
+        "$unwind",
+        "$match",
+        "$group",
+        "$match",
+        "$lookup",
+        "$unwind",
+        "$project",
+        "$sort",
+        "$limit"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/admin/roles/admin-role.service.ts",
@@ -542,28 +647,30 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/shop-links/shop-links.service.ts",
       "enclosing": "ShopLinksService.orderCountsByShopId",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group",
+        "$group"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/admin/subscriptions/subscriptions.service.ts",
       "enclosing": "SubscriptionsService.getStats",
       "ordinal": 1,
       "stages": [
-        "(computed)",
+        "$match",
         "$group"
       ],
-      "nestedStages": [
-        "$match"
-      ],
-      "pipelineInCall": true
+      "nestedStages": [],
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/subscriptions/subscriptions.service.ts",
@@ -576,7 +683,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/subscriptions/subscriptions.service.ts",
@@ -587,28 +694,38 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/admin/subscriptions/subscriptions.service.ts",
       "enclosing": "SubscriptionsService.holdersWhere",
       "ordinal": 1,
       "stages": [
-        "(computed)",
+        "$match",
         "$group"
       ],
-      "nestedStages": [
-        "$match"
-      ],
-      "pipelineInCall": true
+      "nestedStages": [],
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/analytics/person-profile-sync.service.ts",
       "enclosing": "PersonProfileSyncService.aggregateActiveProfiles",
       "ordinal": 1,
-      "stages": [],
-      "nestedStages": [],
-      "pipelineInCall": false
+      "stages": [
+        "$match",
+        "$group",
+        "$lookup",
+        "$lookup",
+        "$lookup",
+        "$addFields",
+        "$match",
+        "$project"
+      ],
+      "nestedStages": [
+        "$limit",
+        "$sort"
+      ],
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/brand/brand-affiliate-index.migration.ts",
@@ -621,15 +738,20 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/customer-billing/gogopass-index.migration.ts",
       "enclosing": "duplicateGroupCount",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group",
+        "$match",
+        "$limit"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/involve/involve-mint-quota.service.ts",
@@ -641,7 +763,7 @@
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/involve/involve-tracking-liveness.service.ts",
@@ -655,7 +777,7 @@
         "$limit"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/involve/involve-tracking-liveness.service.ts",
@@ -666,7 +788,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/involve/involve.service.ts",
@@ -679,7 +801,7 @@
         "$limit"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/involve/involve.service.ts",
@@ -691,7 +813,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/involve/involve.service.ts",
@@ -703,38 +825,48 @@
         "$addFields",
         "$lookup",
         "$unwind",
-        "(computed)",
+        "$addFields",
+        "$addFields",
         "$project",
         "$sort"
       ],
       "nestedStages": [
         "$limit"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/market-availability/markets-summary.service.ts",
       "enclosing": "MarketsSummaryService.summary",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/market-availability/markets-summary.service.ts",
       "enclosing": "MarketsSummaryService.summary",
       "ordinal": 2,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/market-availability/markets-summary.service.ts",
       "enclosing": "MarketsSummaryService.summary",
       "ordinal": 3,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/notification/push-device-index.migration.ts",
@@ -747,23 +879,29 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
       "enclosing": "AdminEmailCountsService.readSkips",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
       "enclosing": "AdminEmailCountsService.read",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/notification-campaign/admin-emails.service.ts",
@@ -782,7 +920,7 @@
         "$skip",
         "$sort"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/notification-campaign/notification-campaign-audience-audit.ts",
@@ -797,7 +935,7 @@
         "$group",
         "$sort"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
@@ -812,7 +950,7 @@
         "$limit",
         "$lookup"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/notification-campaign/notification-campaign.service.ts",
@@ -827,7 +965,7 @@
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/offer/offer.service.ts",
@@ -840,7 +978,7 @@
         "$limit"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/failed-taps.reader.ts",
@@ -853,7 +991,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/ops-daily-report.service.ts",
@@ -867,7 +1005,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/ops-daily-report.service.ts",
@@ -881,7 +1019,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/ops-daily-report.service.ts",
@@ -895,7 +1033,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/partner-order-notice.service.ts",
@@ -906,7 +1044,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/partner-order-notice.service.ts",
@@ -917,7 +1055,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/shop-orders-watch.service.ts",
@@ -928,7 +1066,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/shop-orders-watch.service.ts",
@@ -939,7 +1077,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/taps-vs-conversions-weekly.service.ts",
@@ -950,7 +1088,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/taps-vs-conversions-weekly.service.ts",
@@ -961,7 +1099,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/ops-alert/untagged-orders-weekly.service.ts",
@@ -972,7 +1110,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/point.service.ts",
@@ -983,7 +1121,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/point.service.ts",
@@ -994,7 +1132,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/point.service.ts",
@@ -1006,7 +1144,7 @@
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/point.service.ts",
@@ -1019,7 +1157,7 @@
         "$unwind"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/point.service.ts",
@@ -1037,7 +1175,7 @@
         "$addFields"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/point.service.ts",
@@ -1050,15 +1188,23 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/point.service.ts",
       "enclosing": "PointService.getTaskV2QuestRankListOfPoint",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group",
+        "$match",
+        "$lookup",
+        "$unwind",
+        "$project",
+        "$sort"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/point/point.service.ts",
@@ -1071,7 +1217,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/point.service.ts",
@@ -1084,7 +1230,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/point.service.ts",
@@ -1099,15 +1245,20 @@
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/quest-task-catalog.service.ts",
       "enclosing": "QuestTaskCatalogService.merchantPopularityOrder",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group",
+        "$sort",
+        "$limit"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/point/quest-task-insights.service.ts",
@@ -1119,31 +1270,48 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/point/referral-bonus-clawback.ts",
       "enclosing": "readPage",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$sort",
+        "$lookup",
+        "$match",
+        "$limit",
+        "$project"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/point/referral-bonus-clawback.ts",
       "enclosing": "finishUnmarkedTakeBacks",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$sort",
+        "$lookup",
+        "$match",
+        "$limit",
+        "$project"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/product-access/product-access-summary.service.ts",
       "enclosing": "ProductAccessSummaryService.summary",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/quest-provisional-score/quest-provisional-score.operator-runtime.ts",
@@ -1157,7 +1325,7 @@
         "$unset"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/quest-provisional-score/quest-provisional-score.read.service.ts",
@@ -1171,7 +1339,7 @@
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/quest-provisional-score/quest-provisional-score.read.service.ts",
@@ -1182,7 +1350,7 @@
         "$group"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/quest-provisional-score/quest-provisional-score.read.service.ts",
@@ -1196,56 +1364,90 @@
         "$project"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/quest-task-engine/conversion-provider-index.migration.ts",
       "enclosing": "duplicateIdentities",
       "ordinal": 1,
       "stages": [
-        "(computed)",
+        "$addFields",
+        "$project",
+        "$match",
         "$group",
         "$match",
         "$limit"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/quest-task-engine/quest-task-index.migration.ts",
       "enclosing": "questTaskV2Preflight",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$group",
+        "$match",
+        "$limit"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/support-inbox/support-inbox.service.ts",
       "enclosing": "SupportInboxService.listThreads",
       "ordinal": 1,
       "stages": [
-        "(computed)",
+        "$match",
+        "$lookup",
+        "$match",
+        "$project",
         "$sort",
         "$limit"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/support-inbox/support-inbox.service.ts",
       "enclosing": "SupportInboxService.listThreadsPaged",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$sort",
+        "$match",
+        "$lookup",
+        "$match",
+        "$project",
+        "$lookup",
+        "$lookup",
+        "$addFields",
+        "$match",
+        "$project",
+        "$limit",
+        "$unionWith",
+        "$addFields",
+        "$sort",
+        "$limit"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/support-inbox/support-inbox.service.ts",
       "enclosing": "SupportInboxService.count",
       "ordinal": 1,
-      "stages": [],
+      "stages": [
+        "$match",
+        "$match",
+        "$lookup",
+        "$match",
+        "$project",
+        "$count"
+      ],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/support-inbox/support-inbox.service.ts",
@@ -1253,7 +1455,7 @@
       "ordinal": 1,
       "stages": [],
       "nestedStages": [],
-      "pipelineInCall": false
+      "pipeline": "passed in"
     },
     {
       "file": "apps/api/src/support-inbox/support-inbox.service.ts",
@@ -1268,7 +1470,56 @@
         "$limit",
         "$sort"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
+    },
+    {
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "SupportInboxService.listThreadsPaged",
+      "ordinal": 2,
+      "stages": [
+        "$match",
+        "$sort",
+        "$match",
+        "$lookup",
+        "$match",
+        "$project",
+        "$lookup",
+        "$lookup",
+        "$addFields",
+        "$match",
+        "$project",
+        "$limit",
+        "$unionWith",
+        "$addFields",
+        "$sort",
+        "$limit"
+      ],
+      "nestedStages": [],
+      "pipeline": "followed",
+      "through": "searchAggregate"
+    },
+    {
+      "file": "apps/api/src/support-inbox/support-inbox.service.ts",
+      "enclosing": "SupportInboxService.summarizeThreadSearch",
+      "ordinal": 1,
+      "stages": [
+        "$match",
+        "$lookup",
+        "$match",
+        "$project",
+        "$lookup",
+        "$lookup",
+        "$addFields",
+        "$match",
+        "$project",
+        "$facet"
+      ],
+      "nestedStages": [
+        "$limit",
+        "$sort"
+      ],
+      "pipeline": "in call",
+      "through": "searchAggregate"
     },
     {
       "file": "apps/api/src/user/mycashback-adjudication-observations.ts",
@@ -1276,10 +1527,15 @@
       "ordinal": 1,
       "stages": [
         "$match",
-        "(computed)"
+        "$match",
+        "$project",
+        "$unwind",
+        "$group",
+        "$project",
+        "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/user/mycashback-link-index.migration.ts",
@@ -1293,7 +1549,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/user/telegram-id-index.migration.ts",
@@ -1306,7 +1562,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/user/user-identity-index.migration.ts",
@@ -1319,7 +1575,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/withdraw/cronjob/job.service.ts",
@@ -1331,7 +1587,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/withdraw/cronjob/job.service.ts",
@@ -1343,7 +1599,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/withdraw/cronjob/job.service.ts",
@@ -1355,7 +1611,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/withdraw/cronjob/job.service.ts",
@@ -1369,7 +1625,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/withdraw/reward-conversion-idempotency-index.migration.ts",
@@ -1382,7 +1638,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/withdraw/withdraw-method-index.migration.ts",
@@ -1395,7 +1651,7 @@
         "$sort"
       ],
       "nestedStages": [],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/withdraw/withdraw.service.ts",
@@ -1410,7 +1666,7 @@
       "nestedStages": [
         "$limit"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     },
     {
       "file": "apps/api/src/withdraw/withdraw.service.ts",
@@ -1420,14 +1676,15 @@
         "$match",
         "$lookup",
         "$unwind",
-        "(computed)",
+        "$addFields",
+        "$addFields",
         "$project",
         "$sort"
       ],
       "nestedStages": [
         "$limit"
       ],
-      "pipelineInCall": true
+      "pipeline": "in call"
     }
   ],
   "rawDriverCalls": [
@@ -3150,7 +3407,8 @@
         "expire_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/admin/money-operations/schemas/admin-money-operation.schema.ts",
@@ -3161,7 +3419,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/admin/schemas/admin-token.schema.ts",
@@ -3172,7 +3431,8 @@
         "expiresAt"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/admin/session/schemas/admin-refresh-chain.schema.ts",
@@ -3183,7 +3443,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/admin/user-admin/admin-login-lockout.ts",
@@ -3194,7 +3455,8 @@
         "expiresAt"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/auth/mongo-rate-limit.store.ts",
@@ -3205,7 +3467,8 @@
         "expiresAt"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/auth/schemas/email-otp.schema.ts",
@@ -3216,7 +3479,8 @@
         "expiresAt"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/auth/schemas/mobile-auth-handoff.schema.ts",
@@ -3227,7 +3491,8 @@
         "createdAt"
       ],
       "time": "MOBILE_AUTH_HANDOFF_TTL_SECONDS",
-      "resolvedTime": "2 * 60"
+      "resolvedTime": "2 * 60",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/auth/schemas/reauth-proof.schema.ts",
@@ -3238,7 +3503,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/auth/schemas/siwe-nonce.schema.ts",
@@ -3249,7 +3515,8 @@
         "createdAt"
       ],
       "time": "SIWE_NONCE_TTL_SECONDS",
-      "resolvedTime": "5 * 60"
+      "resolvedTime": "5 * 60",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/auth/schemas/telegram-auth-replay.schema.ts",
@@ -3260,7 +3527,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/email/resend-webhook/schemas/resend-webhook-event.schema.ts",
@@ -3271,7 +3539,8 @@
         "createdAt"
       ],
       "time": "RESEND_WEBHOOK_EVENT_TTL_SECONDS",
-      "resolvedTime": "35 * 24 * 60 * 60"
+      "resolvedTime": "35 * 24 * 60 * 60",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/gototrack/schemas/gototrack-activation-event.schema.ts",
@@ -3282,7 +3551,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": "{ source: MANUAL_OFFER_ACTIVATION_SOURCE, }"
     },
     {
       "file": "apps/api/src/gototrack/schemas/gototrack-detection-event.schema.ts",
@@ -3293,7 +3563,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/gototrack/schemas/gototrack-screenshot-job.schema.ts",
@@ -3304,7 +3575,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/involve/involve.service.ts",
@@ -3315,7 +3587,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": "{ source: MANUAL_OFFER_ACTIVATION_SOURCE, }"
     },
     {
       "file": "apps/api/src/involve/involve.service.ts",
@@ -3326,7 +3599,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": "{ status: { $in: [ 'reserved', 'committed', 'pre_mint_failed', 'provider_rejected', ], }, }"
     },
     {
       "file": "apps/api/src/involve/schemas/affiliate-mint-reservation.schema.ts",
@@ -3337,7 +3611,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": "{ status: { $in: ['reserved', 'committed', 'pre_mint_failed', 'provider_rejected'], }, }"
     },
     {
       "file": "apps/api/src/involve/schemas/involve-tracking-liveness-run.schema.ts",
@@ -3348,7 +3623,8 @@
         "finished_at"
       ],
       "time": "30 * 24 * 60 * 60",
-      "resolvedTime": "30 * 24 * 60 * 60"
+      "resolvedTime": "30 * 24 * 60 * 60",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/member-sign-in/schemas/member-sign-in-event.schema.ts",
@@ -3359,7 +3635,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/ops-alert/partner-order-notice-index.migration.ts",
@@ -3368,7 +3645,8 @@
       "on": "",
       "fields": [],
       "time": "PARTNER_ORDER_NOTICE_RETENTION_SECONDS",
-      "resolvedTime": "PARTNER_ORDER_NOTICE_RETENTION_SECONDS"
+      "resolvedTime": "PARTNER_ORDER_NOTICE_RETENTION_SECONDS",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/ops-alert/partner-order-notice-index.migration.ts",
@@ -3377,7 +3655,8 @@
       "on": "",
       "fields": [],
       "time": "required.expireAfterSeconds",
-      "resolvedTime": "required.expireAfterSeconds"
+      "resolvedTime": "required.expireAfterSeconds",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/ops-alert/schemas/partner-order-notice.schema.ts",
@@ -3388,7 +3667,8 @@
         "received_at"
       ],
       "time": "PARTNER_ORDER_NOTICE_RETENTION_SECONDS",
-      "resolvedTime": "365 * 24 * 60 * 60"
+      "resolvedTime": "365 * 24 * 60 * 60",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/play-integrity/schemas/play-integrity-challenge.schema.ts",
@@ -3399,7 +3679,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/play-integrity/schemas/play-integrity-verdict.schema.ts",
@@ -3410,7 +3691,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/tracking-tap/schemas/tracking-tap.schema.ts",
@@ -3421,7 +3703,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": "{ expires_at: { $exists: true } }"
     },
     {
       "file": "apps/api/src/tracking-tap/tracking-tap-index.migration.ts",
@@ -3430,7 +3713,8 @@
       "on": "",
       "fields": [],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": "{ expires_at: { $exists: true } }"
     },
     {
       "file": "apps/api/src/tracking-tap/tracking-tap-index.migration.ts",
@@ -3439,7 +3723,8 @@
       "on": "",
       "fields": [],
       "time": "required.expireAfterSeconds",
-      "resolvedTime": "required.expireAfterSeconds"
+      "resolvedTime": "required.expireAfterSeconds",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/user/schemas/referral-link-open.schema.ts",
@@ -3450,7 +3735,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/user/schemas/referral-share.schema.ts",
@@ -3461,7 +3747,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/user/schemas/referral-visit.schema.ts",
@@ -3472,7 +3759,8 @@
         "expires_at"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/withdraw/mongo-payout-shadow-histogram.store.ts",
@@ -3483,7 +3771,8 @@
         "expiresAt"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     },
     {
       "file": "apps/api/src/withdraw/schemas/user-contact-otp.schema.ts",
@@ -3494,7 +3783,8 @@
         "expiresAt"
       ],
       "time": "0",
-      "resolvedTime": "0"
+      "resolvedTime": "0",
+      "partialFilter": ""
     }
   ],
   "countedUses": [
@@ -5732,6 +6022,24 @@
     },
     {
       "kind": "free-form-field",
+      "file": "apps/api/src/policy/schemas/policy-integrity-state.schema.ts",
+      "enclosing": "PolicyIntegrityState",
+      "count": 2
+    },
+    {
+      "kind": "free-form-field",
+      "file": "apps/api/src/policy/schemas/policy-lifecycle-command.schema.ts",
+      "enclosing": "PolicyLifecycleCommand",
+      "count": 1
+    },
+    {
+      "kind": "free-form-field",
+      "file": "apps/api/src/policy/schemas/policy-media-write-command.schema.ts",
+      "enclosing": "PolicyMediaWriteCommand",
+      "count": 1
+    },
+    {
+      "kind": "free-form-field",
       "file": "apps/api/src/policy/schemas/policy.schema.ts",
       "enclosing": "PolicyContent",
       "count": 2
@@ -6806,6 +7114,12 @@
     },
     {
       "kind": "upsert",
+      "file": "apps/api/src/accesstrade/accesstrade.service.ts",
+      "enclosing": "AccesstradeService.syncOffers",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
       "file": "apps/api/src/admin/admin-invite.service.ts",
       "enclosing": "AdminInviteService.acquireInviteLease",
       "count": 2
@@ -7155,6 +7469,12 @@
     {
       "kind": "upsert",
       "file": "apps/api/src/involve/involve.service.ts",
+      "enclosing": "InvolveService.persistInvolveCommercialData",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/involve/involve.service.ts",
       "enclosing": "InvolveService.registerXtraClick",
       "count": 2
     },
@@ -7310,6 +7630,12 @@
     },
     {
       "kind": "upsert",
+      "file": "apps/api/src/point/quest-media-write.service.ts",
+      "enclosing": "QuestMediaWriteService.commitQuest",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
       "file": "apps/api/src/point/quest-revision.service.ts",
       "enclosing": "QuestRevisionService.createRevision",
       "count": 2
@@ -7336,6 +7662,12 @@
       "kind": "upsert",
       "file": "apps/api/src/point/referral-programme.service.ts",
       "enclosing": "ReferralProgrammeService.ensureSingletonDocument",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/point/referral-programme.service.ts",
+      "enclosing": "ReferralProgrammeService.writeWithAudit",
       "count": 1
     },
     {
@@ -7379,6 +7711,12 @@
       "file": "apps/api/src/policy/policy-media-cleanup.service.ts",
       "enclosing": "PolicyMediaCleanupService.upsertJournal",
       "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/policy/policy.service.ts",
+      "enclosing": "PolicyService.upsert",
+      "count": 1
     },
     {
       "kind": "upsert",
@@ -7462,7 +7800,7 @@
       "kind": "upsert",
       "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
       "enclosing": "QuestConversionLifecycleService.ingestInSession",
-      "count": 2
+      "count": 3
     },
     {
       "kind": "upsert",
@@ -7510,7 +7848,7 @@
       "kind": "upsert",
       "file": "apps/api/src/quest-task-engine/quest-task-progress.service.ts",
       "enclosing": "QuestTaskProgressService.applyEffect",
-      "count": 4
+      "count": 6
     },
     {
       "kind": "upsert",

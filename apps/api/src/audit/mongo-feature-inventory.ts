@@ -84,13 +84,23 @@ export type AggregationSite = {
   enclosing: string;
   ordinal: number;
   /**
-   * The stages of the pipeline, in order, when it is written in the call.
-   * Empty when the pipeline is built somewhere else and passed in.
+   * The stages of the pipeline, in order. Read from the call when the
+   * pipeline is written there; otherwise followed to where it is built (a
+   * variable, a function or method that returns it, an array it is spread
+   * from). Empty when the scan could not follow it.
    */
   stages: string[];
-  /** Stages found anywhere inside the call, such as inside a `$facet`. */
+  /** Stages found anywhere else in what was read, such as inside a `$facet`. */
   nestedStages: string[];
-  pipelineInCall: boolean;
+  /**
+   * `in call`: the array is written in the call. `followed`: it is built
+   * elsewhere and the scan read it there. `passed in`: it is a parameter of
+   * the function, so each caller has its own row (`through`). `not followed`:
+   * the scan could not read all of it; `stages` holds what it could.
+   */
+  pipeline: 'in call' | 'followed' | 'passed in' | 'not followed';
+  /** For a caller of a function that runs the pipeline it is given: that function. */
+  through?: string;
 };
 
 export type RawDriverSite = {
@@ -115,6 +125,11 @@ export type ExpiryIndexSite = {
   time: string;
   /** The time as written where a constant in the same file is followed one step. */
   resolvedTime: string;
+  /**
+   * The `partialFilterExpression` written beside the option, or empty. Only
+   * rows that match it expire, so a delete job must keep it in its `WHERE`.
+   */
+  partialFilter: string;
 };
 
 export type CountedKind =
@@ -148,23 +163,33 @@ export type MongoFeatureInventory = {
 
 const DEFINITIONS: MongoFeatureInventory['definitions'] = {
   aggregation:
-    'A call whose callee ends in `.aggregate`. `stages` lists the first `$` key of each element when the pipeline is an array written in the call.',
+    'A call whose callee ends in `.aggregate`. `stages` lists the first `$` key of each element of the pipeline. A pipeline that is not written in the call is followed to where it is built: a variable of the same function or file (with what is pushed onto it), a function or method that returns it (in the same file, or an exported function with a name no other file uses), and arrays spread into it. A function that runs a pipeline it receives as a parameter has one row itself (`passed in`), and each call to it in the same file has a row of its own with `through`.',
+  'aggregation with $lookup':
+    'An aggregation with a `$lookup` at any depth: a join to another collection.',
+  'aggregation with $facet':
+    'An aggregation with a `$facet` at any depth: several result sets from one pass.',
+  'aggregation with $unionWith':
+    'An aggregation with a `$unionWith` at any depth: rows of a second collection added to the first.',
+  'aggregation built outside the call':
+    'An aggregation whose pipeline is not an array written in the call (`followed`, `passed in` or `not followed`).',
+  'aggregation the scan could not follow':
+    'An aggregation whose pipeline could not be read to the end (`not followed`). `passed in` rows are not in this count: their callers carry the stages.',
   'raw-driver':
     "A call to `.collection(...)`, or a call to a method on `<something>.collection` (a model's own driver collection). Reading `.collection.name` is not a call and is not counted. A row is one place the code takes hold of a collection or calls it, not one operation: a collection kept in a variable and used several times is one row. A model's collection that is kept in a variable or handed to a helper (`someModel.collection` used as a value) is one row with `via: collection kept`; that match is by name (a name ending in `Model`, a member of `models`, or a direct member of `this`), so a model held in a local variable with another name is not found.",
   'expiry-index':
-    'An object property named `expireAfterSeconds` with a value. Type declarations and comparisons are not counted. A time of 0 means the indexed field holds the moment of deletion.',
+    'An object property named `expireAfterSeconds`, written in full or in the short form `{ expireAfterSeconds }`. Type declarations and comparisons are not counted. A time of 0 means the indexed field holds the moment of deletion. `partialFilter` is the `partialFilterExpression` written beside it: only rows that match it expire.',
   'pattern-match':
     'An object key `$regex` or `$regexMatch`. A `RegExp` object passed as a query value is not found by this scan.',
   collation:
     'A call to `.collation(` or an object key `collation` with a value.',
   'free-form-field':
-    '`Types.Mixed` in a schema, or `type: Object` inside a `@Prop(...)`.',
+    '`Types.Mixed` or `SchemaTypes.Mixed` in a schema, or `type: Object` inside a `@Prop(...)`.',
   populate: 'A call whose callee ends in `.populate`.',
   increment: 'An object key `$inc`.',
   'find-and-update':
     'A call to `findOneAndUpdate`, `findByIdAndUpdate`, `findOneAndDelete`, `findByIdAndDelete` or `findOneAndReplace`. One statement with an `$inc` inside is counted here and under `increment`.',
   upsert:
-    'An object key `$setOnInsert`, or `upsert: true`. One statement often holds both and is then counted twice; an upsert inside a bulk write is counted here too.',
+    'An object key `$setOnInsert`, or an `upsert` option whose value is not the literal `false` (`upsert: true`, `upsert: !row`, `{ upsert }`). One statement often holds both and is then counted twice; an upsert inside a bulk write is counted here too.',
   'bulk-write': 'A call whose callee ends in `.bulkWrite`.',
   distinct: 'A call whose callee ends in `.distinct`.',
   'array-match': 'An object key `$elemMatch` or `arrayFilters`.',
@@ -347,13 +372,86 @@ export function scanMongoFeatures(
     return '';
   };
 
-  for (const { file, text } of inputs) {
-    const source = ts.createSourceFile(
-      file,
-      text,
-      ts.ScriptTarget.Latest,
-      true,
-    );
+  const parsed = inputs.map(({ file, text }) => ({
+    file,
+    source: ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true),
+  }));
+
+  const isFunctionLike = (node: TsNode | undefined): boolean =>
+    !!node &&
+    (node.kind === K.FunctionDeclaration ||
+      node.kind === K.MethodDeclaration ||
+      node.kind === K.ArrowFunction ||
+      node.kind === K.FunctionExpression ||
+      node.kind === K.Constructor ||
+      node.kind === K.GetAccessor ||
+      node.kind === K.SetAccessor);
+
+  /** Every named function, method and `const` arrow of a file, by name. */
+  const functionsOf = (source: TsNode): Map<string, TsNode[]> => {
+    const found = new Map<string, TsNode[]>();
+    const add = (name: string, fn: TsNode) => {
+      if (name) found.set(name, [...(found.get(name) ?? []), fn]);
+    };
+    const walkFunctions = (node: TsNode) => {
+      if (
+        node.kind === K.FunctionDeclaration ||
+        node.kind === K.MethodDeclaration
+      ) {
+        add(nameText(nodeProp(node, 'name')), node);
+      } else if (
+        node.kind === K.VariableDeclaration ||
+        node.kind === K.PropertyDeclaration
+      ) {
+        const initializer = nodeProp(node, 'initializer');
+        if (
+          initializer?.kind === K.ArrowFunction ||
+          initializer?.kind === K.FunctionExpression
+        ) {
+          add(nameText(nodeProp(node, 'name')), initializer);
+        }
+      }
+      ts.forEachChild(node, walkFunctions);
+    };
+    walkFunctions(source);
+    return found;
+  };
+
+  /** Exported top-level functions, by name, over every file. */
+  const exportedFunctions = new Map<string, TsNode[]>();
+  for (const { source } of parsed) {
+    for (const statement of nodeList(source, 'statements')) {
+      const exported = nodeList(statement, 'modifiers').some(
+        (modifier) => modifier.kind === K.ExportKeyword,
+      );
+      if (!exported) continue;
+      if (statement.kind === K.FunctionDeclaration) {
+        const name = nameText(nodeProp(statement, 'name'));
+        exportedFunctions.set(name, [
+          ...(exportedFunctions.get(name) ?? []),
+          statement,
+        ]);
+      } else if (statement.kind === K.VariableStatement) {
+        const list = nodeProp(statement, 'declarationList');
+        for (const declaration of list ? nodeList(list, 'declarations') : []) {
+          const initializer = nodeProp(declaration, 'initializer');
+          if (
+            initializer?.kind === K.ArrowFunction ||
+            initializer?.kind === K.FunctionExpression
+          ) {
+            const name = nameText(nodeProp(declaration, 'name'));
+            exportedFunctions.set(name, [
+              ...(exportedFunctions.get(name) ?? []),
+              initializer,
+            ]);
+          }
+        }
+      }
+    }
+  }
+
+  for (const { file, source } of parsed) {
+    const localFunctions = functionsOf(source);
 
     /** `const NAME = <initializer>` at the top of the file, one step. */
     const constants = new Map<string, string>();
@@ -384,6 +482,370 @@ export function scanMongoFeatures(
       });
     };
 
+    type Pipeline = {
+      stages: string[];
+      nested: Set<string>;
+      /** False when some part could not be read. */
+      complete: boolean;
+      /** Set when the pipeline is a parameter of the enclosing function. */
+      parameter?: { fn: TsNode; index: number };
+    };
+    const unresolved = (): Pipeline => ({
+      stages: [],
+      nested: new Set(),
+      complete: false,
+    });
+
+    const unwrap = (node: TsNode): TsNode => {
+      let at = node;
+      for (;;) {
+        const inner = nodeProp(at, 'expression');
+        if (
+          inner &&
+          (at.kind === K.ParenthesizedExpression ||
+            at.kind === K.AsExpression ||
+            at.kind === K.SatisfiesExpression ||
+            at.kind === K.NonNullExpression ||
+            at.kind === K.AwaitExpression ||
+            at.kind === K.TypeAssertionExpression)
+        ) {
+          at = inner;
+        } else {
+          return at;
+        }
+      }
+    };
+
+    const enclosingFunction = (node: TsNode): TsNode | undefined => {
+      for (let at = node.parent; at; at = at.parent) {
+        if (isFunctionLike(at)) return at;
+      }
+      return undefined;
+    };
+
+    /** The expressions a function returns, not those of functions inside it. */
+    const returnsOf = (fn: TsNode): TsNode[] => {
+      const body = nodeProp(fn, 'body');
+      if (!body) return [];
+      if (body.kind !== K.Block) return [body];
+      const found: TsNode[] = [];
+      const walkReturns = (node: TsNode) => {
+        if (isFunctionLike(node)) return;
+        if (node.kind === K.ReturnStatement) {
+          const value = nodeProp(node, 'expression');
+          if (value) found.push(value);
+        }
+        ts.forEachChild(node, walkReturns);
+      };
+      ts.forEachChild(body, walkReturns);
+      return found;
+    };
+
+    /**
+     * The declaration of a name as seen from a node: a variable or a
+     * parameter of the functions around it, innermost first, then a variable
+     * at the top of the file.
+     */
+    const declarationOf = (
+      name: string,
+      from: TsNode,
+    ):
+      | { variable: TsNode; scope: TsNode }
+      | { parameter: { fn: TsNode; index: number } }
+      | undefined => {
+      for (let fn = enclosingFunction(from); fn; fn = enclosingFunction(fn)) {
+        const index = nodeList(fn, 'parameters').findIndex(
+          (parameter) => nameText(nodeProp(parameter, 'name')) === name,
+        );
+        if (index >= 0) return { parameter: { fn, index } };
+        let variable: TsNode | undefined;
+        const walkDeclarations = (node: TsNode) => {
+          if (variable || (node !== fn && isFunctionLike(node))) return;
+          if (
+            node.kind === K.VariableDeclaration &&
+            nameText(nodeProp(node, 'name')) === name
+          ) {
+            variable = node;
+            return;
+          }
+          ts.forEachChild(node, walkDeclarations);
+        };
+        walkDeclarations(fn);
+        if (variable) return { variable, scope: fn };
+      }
+      for (const statement of nodeList(source, 'statements')) {
+        if (statement.kind !== K.VariableStatement) continue;
+        const list = nodeProp(statement, 'declarationList');
+        for (const declaration of list ? nodeList(list, 'declarations') : []) {
+          if (nameText(nodeProp(declaration, 'name')) === name) {
+            return { variable: declaration, scope: source };
+          }
+        }
+      }
+      return undefined;
+    };
+
+    const readElements = (
+      elements: TsNode[],
+      depth: number,
+      seen: Set<TsNode>,
+    ): Pipeline => {
+      const out: Pipeline = { stages: [], nested: new Set(), complete: true };
+      for (const element of elements) {
+        stagesInside(element, out.nested);
+        if (element.kind === K.SpreadElement) {
+          const spread = nodeProp(element, 'expression');
+          const inner = spread ? readPipeline(spread, depth + 1, seen) : null;
+          if (inner) {
+            out.stages.push(...inner.stages);
+            for (const stage of inner.nested) out.nested.add(stage);
+          }
+          if (!inner?.complete) {
+            out.stages.push('(spread not followed)');
+            out.complete = false;
+          }
+        } else {
+          out.stages.push(readStage(element, depth, seen) || '(computed)');
+        }
+      }
+      return out;
+    };
+
+    /**
+     * The stage name of one element: an object written there, or one step on
+     * through a variable, either arm of a conditional, or a function of this
+     * file that returns the stage.
+     */
+    const readStage = (
+      element: TsNode,
+      depth: number,
+      seen: Set<TsNode>,
+    ): string => {
+      const node = unwrap(element);
+      if (depth > MAX_FOLLOW_DEPTH) return '';
+      if (node.kind === K.ObjectLiteralExpression) return stageOf(node);
+      if (node.kind === K.ConditionalExpression) {
+        return (
+          [nodeProp(node, 'whenTrue'), nodeProp(node, 'whenFalse')]
+            .filter(isNode)
+            .map((arm) => readStage(arm, depth + 1, seen))
+            .find(Boolean) ?? ''
+        );
+      }
+      if (node.kind === K.Identifier) {
+        const declared = declarationOf(nameText(node), node);
+        const initializer =
+          declared && 'variable' in declared
+            ? nodeProp(declared.variable, 'initializer')
+            : undefined;
+        return initializer ? readStage(initializer, depth + 1, seen) : '';
+      }
+      if (node.kind === K.CallExpression) {
+        const callee = nodeProp(node, 'expression');
+        const name =
+          callee?.kind === K.Identifier
+            ? nameText(callee)
+            : callee?.kind === K.PropertyAccessExpression
+              ? nameText(nodeProp(callee, 'name'))
+              : '';
+        for (const fn of localFunctions.get(name) ?? []) {
+          for (const value of returnsOf(fn)) {
+            const stage = readStage(value, depth + 1, seen);
+            if (stage) {
+              // What the function's stage holds inside counts as seen.
+              return stage;
+            }
+          }
+        }
+      }
+      return '';
+    };
+
+    /** Reads a pipeline expression, following it to where it is built. */
+    const readPipeline = (
+      expression: TsNode,
+      depth = 0,
+      seen = new Set<TsNode>(),
+    ): Pipeline => {
+      const node = unwrap(expression);
+      if (depth > MAX_FOLLOW_DEPTH || seen.has(node)) return unresolved();
+      seen.add(node);
+
+      if (node.kind === K.ArrayLiteralExpression) {
+        return readElements(nodeList(node, 'elements'), depth, seen);
+      }
+
+      if (node.kind === K.ConditionalExpression) {
+        // Either arm can run: the first that reads gives the order, and the
+        // stages of the other are kept as seen.
+        const arms = [nodeProp(node, 'whenTrue'), nodeProp(node, 'whenFalse')]
+          .filter(isNode)
+          .map((arm) => readPipeline(arm, depth + 1, seen));
+        const first = arms.find((arm) => arm.stages.length) ?? arms[0];
+        if (!first) return unresolved();
+        const out: Pipeline = {
+          stages: [...first.stages],
+          nested: new Set(first.nested),
+          complete: arms.every((arm) => arm.complete),
+        };
+        for (const arm of arms) {
+          for (const stage of [...arm.stages, ...arm.nested]) {
+            if (PIPELINE_STAGES.has(stage)) out.nested.add(stage);
+          }
+        }
+        return out;
+      }
+
+      if (node.kind === K.Identifier) {
+        const name = nameText(node);
+        const declared = declarationOf(name, node);
+        if (!declared) return unresolved();
+        if ('parameter' in declared) {
+          return { ...unresolved(), parameter: declared.parameter };
+        }
+        const initializer = nodeProp(declared.variable, 'initializer');
+        const out = initializer
+          ? readPipeline(initializer, depth + 1, seen)
+          : { stages: [], nested: new Set<string>(), complete: true };
+        const built: Pipeline = {
+          stages: [...out.stages],
+          nested: new Set(out.nested),
+          complete: out.complete,
+        };
+        // What is pushed onto the variable afterwards, in source order.
+        const walkPushes = (at: TsNode) => {
+          if (at.kind === K.CallExpression) {
+            const callee = nodeProp(at, 'expression');
+            const receiver = callee && nodeProp(callee, 'expression');
+            if (
+              callee?.kind === K.PropertyAccessExpression &&
+              receiver?.kind === K.Identifier &&
+              nameText(receiver) === name &&
+              ['push', 'unshift'].includes(nameText(nodeProp(callee, 'name')))
+            ) {
+              const pushed = readElements(
+                nodeList(at, 'arguments'),
+                depth,
+                seen,
+              );
+              built.stages.push(...pushed.stages);
+              for (const stage of pushed.nested) built.nested.add(stage);
+              built.complete &&= pushed.complete;
+            }
+          }
+          ts.forEachChild(at, walkPushes);
+        };
+        walkPushes(declared.scope);
+        return built;
+      }
+
+      if (node.kind === K.CallExpression) {
+        const callee = nodeProp(node, 'expression');
+        const method =
+          callee?.kind === K.PropertyAccessExpression
+            ? nameText(nodeProp(callee, 'name'))
+            : '';
+        const receiver = callee && nodeProp(callee, 'expression');
+        // `[...].concat(more)`, `stages.filter(Boolean)`, `stages.slice()`.
+        if (receiver && ['concat', 'filter', 'slice'].includes(method)) {
+          const base = readPipeline(receiver, depth + 1, seen);
+          if (base.complete || base.stages.length) {
+            if (method !== 'concat') return base;
+            const more = readElements(nodeList(node, 'arguments'), depth, seen);
+            const flat = nodeList(node, 'arguments').flatMap((argument) =>
+              argument.kind === K.ObjectLiteralExpression
+                ? [stageOf(argument) || '(computed)']
+                : readPipeline(argument, depth + 1, new Set(seen)).stages,
+            );
+            return {
+              stages: [...base.stages, ...flat],
+              nested: new Set([...base.nested, ...more.nested]),
+              complete: base.complete,
+            };
+          }
+        }
+        // A function or method that returns the pipeline.
+        const name =
+          callee?.kind === K.Identifier
+            ? nameText(callee)
+            : callee?.kind === K.PropertyAccessExpression
+              ? method
+              : '';
+        const local = localFunctions.get(name);
+        const candidates =
+          local ??
+          (callee?.kind === K.Identifier &&
+          exportedFunctions.get(name)?.length === 1
+            ? exportedFunctions.get(name)
+            : undefined);
+        if (!name || !candidates?.length) {
+          const out = unresolved();
+          stagesInside(node, out.nested);
+          return out;
+        }
+        const results = candidates
+          .flatMap((fn) => returnsOf(fn))
+          .map((value) => readPipeline(value, depth + 1, seen));
+        const first = results.find((result) => result.stages.length);
+        if (!first) return unresolved();
+        const out: Pipeline = {
+          stages: [...first.stages],
+          nested: new Set(first.nested),
+          complete: results.every((result) => result.complete),
+        };
+        for (const result of results) {
+          for (const stage of [...result.stages, ...result.nested]) {
+            if (PIPELINE_STAGES.has(stage)) out.nested.add(stage);
+          }
+        }
+        // Stages written in the arguments (a `$match` handed to a builder).
+        for (const argument of nodeList(node, 'arguments')) {
+          stagesInside(argument, out.nested);
+        }
+        return out;
+      }
+
+      const out = unresolved();
+      stagesInside(node, out.nested);
+      return out;
+    };
+
+    const pushAggregation = (
+      node: TsNode,
+      pipeline: TsNode | undefined,
+      through?: string,
+    ): Pipeline | undefined => {
+      const enclosing = enclosingOf(node);
+      const inCall =
+        !!pipeline && unwrap(pipeline).kind === K.ArrayLiteralExpression;
+      const read = pipeline ? readPipeline(pipeline) : unresolved();
+      const nested = new Set(read.nested);
+      for (const argument of nodeList(node, 'arguments')) {
+        stagesInside(argument, nested);
+      }
+      aggregations.push({
+        file,
+        enclosing,
+        ordinal: nextOrdinal('aggregation', file, enclosing),
+        stages: read.stages,
+        nestedStages: [...nested]
+          .filter((stage) => !read.stages.includes(stage))
+          .sort(),
+        pipeline: read.parameter
+          ? 'passed in'
+          : !read.complete
+            ? 'not followed'
+            : inCall
+              ? 'in call'
+              : 'followed',
+        ...(through ? { through } : {}),
+      });
+      return read;
+    };
+
+    /** Functions of this file that run a pipeline they are given. */
+    const runners: { name: string; fn: TsNode; index: number }[] = [];
+
     const visit = (node: TsNode) => {
       if (node.kind === K.CallExpression) {
         const callee = nodeProp(node, 'expression');
@@ -392,26 +854,20 @@ export function scanMongoFeatures(
           const method = nameText(nodeProp(callee, 'name'));
           const receiver = nodeProp(callee, 'expression');
           if (method === 'aggregate') {
-            const enclosing = enclosingOf(node);
-            const pipeline = args[0];
-            const inCall = pipeline?.kind === K.ArrayLiteralExpression;
-            const stages = inCall
-              ? nodeList(pipeline, 'elements').map(
-                  (element) => stageOf(element) || '(computed)',
-                )
-              : [];
-            const nested = new Set<string>();
-            for (const argument of args) stagesInside(argument, nested);
-            aggregations.push({
-              file,
-              enclosing,
-              ordinal: nextOrdinal('aggregation', file, enclosing),
-              stages,
-              nestedStages: [...nested]
-                .filter((stage) => !stages.includes(stage))
-                .sort(),
-              pipelineInCall: inCall,
-            });
+            const read = pushAggregation(node, args[0]);
+            if (read?.parameter) {
+              const fn = read.parameter.fn;
+              const holder = fn.parent;
+              const name =
+                nameText(nodeProp(fn, 'name')) ||
+                (holder?.kind === K.VariableDeclaration ||
+                holder?.kind === K.PropertyDeclaration
+                  ? nameText(nodeProp(holder, 'name'))
+                  : '');
+              if (name && !runners.some((runner) => runner.fn === fn)) {
+                runners.push({ name, fn, index: read.parameter.index });
+              }
+            }
           } else if (method === 'collection') {
             const enclosing = enclosingOf(node);
             rawDriverCalls.push({
@@ -446,9 +902,14 @@ export function scanMongoFeatures(
         }
       }
 
-      if (node.kind === K.PropertyAssignment) {
+      // `{ upsert }`, `{ expireAfterSeconds }`: the short form names the
+      // option as surely as the long one.
+      const shorthand = node.kind === K.ShorthandPropertyAssignment;
+      if (node.kind === K.PropertyAssignment || shorthand) {
         const name = nameText(nodeProp(node, 'name'));
-        const initializer = nodeProp(node, 'initializer');
+        const initializer = shorthand
+          ? nodeProp(node, 'name')
+          : nodeProp(node, 'initializer');
         if (name === 'expireAfterSeconds' && initializer) {
           const enclosing = enclosingOf(node);
           const time = initializer.getText().replace(/\s+/g, ' ');
@@ -476,6 +937,15 @@ export function scanMongoFeatures(
                 '';
             }
           }
+          // A partial index expires only the rows its filter matches.
+          const partial = (options ? nodeList(options, 'properties') : []).find(
+            (property) =>
+              nameText(nodeProp(property, 'name')) ===
+              'partialFilterExpression',
+          );
+          const partialValue =
+            partial &&
+            (nodeProp(partial, 'initializer') ?? nodeProp(partial, 'name'));
           expiryIndexes.push({
             file,
             enclosing,
@@ -484,6 +954,9 @@ export function scanMongoFeatures(
             fields,
             time,
             resolvedTime: constants.get(time) ?? time,
+            partialFilter: partialValue
+              ? partialValue.getText().replace(/\s+/g, ' ')
+              : '',
           });
         }
         if (name === '$regex' || name === '$regexMatch') {
@@ -492,7 +965,9 @@ export function scanMongoFeatures(
         if (name === 'collation') count('collation', file, node);
         if (name === '$inc') count('increment', file, node);
         if (name === '$setOnInsert') count('upsert', file, node);
-        if (name === 'upsert' && initializer?.getText() === 'true') {
+        // `upsert: true`, and an upsert decided at run time (`upsert: !row`,
+        // `{ upsert }`). Only the literal `false` is not one.
+        if (name === 'upsert' && initializer?.getText() !== 'false') {
           count('upsert', file, node);
         }
         if (name === '$elemMatch' || name === 'arrayFilters') {
@@ -537,7 +1012,9 @@ export function scanMongoFeatures(
       if (
         node.kind === K.PropertyAccessExpression &&
         nameText(nodeProp(node, 'name')) === 'Mixed' &&
-        /(^|\.)Types$/.test(nodeProp(node, 'expression')?.getText() ?? '')
+        /(^|\.)(Schema)?Types$/.test(
+          nodeProp(node, 'expression')?.getText() ?? '',
+        )
       ) {
         count('free-form-field', file, node);
       }
@@ -545,6 +1022,32 @@ export function scanMongoFeatures(
       ts.forEachChild(node, visit);
     };
     visit(source);
+
+    // Each call, in this file, to a function that runs the pipeline it is
+    // given is an aggregation of its own, with the stages the caller passes.
+    if (runners.length) {
+      const visitCallers = (node: TsNode) => {
+        if (node.kind === K.CallExpression) {
+          const callee = nodeProp(node, 'expression');
+          const name =
+            callee?.kind === K.Identifier
+              ? nameText(callee)
+              : callee?.kind === K.PropertyAccessExpression
+                ? nameText(nodeProp(callee, 'name'))
+                : '';
+          const runner = runners.find((candidate) => candidate.name === name);
+          if (runner && name !== 'aggregate') {
+            pushAggregation(
+              node,
+              nodeList(node, 'arguments')[runner.index],
+              runner.name,
+            );
+          }
+        }
+        ts.forEachChild(node, visitCallers);
+      };
+      visitCallers(source);
+    }
   }
 
   const countedUses = [...counted.values()].sort(
@@ -568,8 +1071,14 @@ export function scanMongoFeatures(
       'aggregation with $facet': aggregations.filter((site) =>
         [...site.stages, ...site.nestedStages].includes('$facet'),
       ).length,
+      'aggregation with $unionWith': aggregations.filter((site) =>
+        [...site.stages, ...site.nestedStages].includes('$unionWith'),
+      ).length,
       'aggregation built outside the call': aggregations.filter(
-        (site) => !site.pipelineInCall,
+        (site) => site.pipeline !== 'in call',
+      ).length,
+      'aggregation the scan could not follow': aggregations.filter(
+        (site) => site.pipeline === 'not followed',
       ).length,
       'raw-driver': rawDriverCalls.length,
       'expiry-index': expiryIndexes.length,
@@ -591,6 +1100,12 @@ export function scanMongoFeatures(
     countedUses,
   };
 }
+
+/**
+ * How many steps a pipeline is followed (a variable, a spread, a builder, a
+ * conditional are one step each). The deepest pipeline in the API needs 7.
+ */
+const MAX_FOLLOW_DEPTH = 12;
 
 /** The stage names looked for inside a pipeline, at any depth. */
 const PIPELINE_STAGES = new Set([
@@ -664,13 +1179,21 @@ export function renderMongoFeatureInventoryMarkdown(
     'MongoDB deletes these rows by itself. Postgres does not. A time of 0 means the field holds the moment of deletion.',
     '',
     ...table(
-      ['File', 'Declared on', 'Field', 'Time', 'Time, constant followed'],
+      [
+        'File',
+        'Declared on',
+        'Field',
+        'Time',
+        'Time, constant followed',
+        'Only rows that match',
+      ],
       inventory.expiryIndexes.map((site) => [
         site.file,
         site.on ? `\`${site.on}\`` : `in \`${site.enclosing}\``,
         site.fields.join(', ') || 'not written beside the option',
         `\`${cell(site.time)}\``,
         site.resolvedTime === site.time ? '' : `\`${cell(site.resolvedTime)}\``,
+        site.partialFilter ? `\`${cell(site.partialFilter)}\`` : '',
       ]),
     ),
     '',

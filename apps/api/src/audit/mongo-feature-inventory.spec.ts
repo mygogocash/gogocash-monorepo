@@ -31,7 +31,7 @@ describe('mongo feature inventory (#6362)', () => {
           ordinal: 1,
           stages: ['$match', '$group', '$lookup'],
           nestedStages: [],
-          pipelineInCall: true,
+          pipeline: 'in call',
         },
       ]);
       expect(counts['aggregation with $lookup']).toBe(1);
@@ -51,17 +51,146 @@ describe('mongo feature inventory (#6362)', () => {
       expect(counts['aggregation with $lookup']).toBe(1);
     });
 
-    it('says when the pipeline is built outside the call', () => {
+    it('says when the pipeline is a parameter, and gives each caller its own row', () => {
       const { aggregations, counts } = scanText(`
-        async function run(model, pipeline) {
+        class SearchService {
+          private async searchAggregate(pipeline) {
+            return this.threads.aggregate(pipeline, { maxTimeMS: 1000 });
+          }
+          async summary(scope) {
+            return this.searchAggregate([
+              ...scope,
+              { $lookup: { from: 'users' } },
+              { $facet: { total: [{ $count: 'n' }] } },
+            ]);
+          }
+          async other() {
+            const stages = [{ $match: { a: 1 } }];
+            return this.searchAggregate(stages);
+          }
+        }`);
+      expect(
+        aggregations.map((site) => ({
+          enclosing: site.enclosing,
+          pipeline: site.pipeline,
+          through: site.through,
+          stages: site.stages,
+        })),
+      ).toEqual([
+        {
+          enclosing: 'SearchService.searchAggregate',
+          pipeline: 'passed in',
+          through: undefined,
+          stages: [],
+        },
+        {
+          enclosing: 'SearchService.summary',
+          pipeline: 'not followed',
+          through: 'searchAggregate',
+          stages: ['(spread not followed)', '$lookup', '$facet'],
+        },
+        {
+          enclosing: 'SearchService.other',
+          pipeline: 'followed',
+          through: 'searchAggregate',
+          stages: ['$match'],
+        },
+      ]);
+      expect(counts['aggregation built outside the call']).toBe(3);
+      expect(counts['aggregation the scan could not follow']).toBe(1);
+      expect(counts['aggregation with $lookup']).toBe(1);
+      expect(counts['aggregation with $facet']).toBe(1);
+    });
+
+    // Cross-review: 26 of 117 rows had no stages, among them the three
+    // heaviest pipelines in the API.
+    it('follows a pipeline kept in a variable, with what is pushed and spread into it', () => {
+      const { aggregations, counts } = scanText(`
+        const SHARED = [{ $sort: { at: -1 } }];
+        async function history(model, onlyOpen) {
+          const match = { $match: { open: true } };
+          const pipeline = [
+            match,
+            ...(onlyOpen ? [{ $unionWith: { coll: 'gifts', pipeline: [] } }] : []),
+            ...SHARED,
+          ];
+          pipeline.push({ $lookup: { from: 'users' } }, { $limit: 5 });
           return model.aggregate(pipeline);
         }`);
       expect(aggregations[0]).toMatchObject({
-        enclosing: 'run',
-        stages: [],
-        pipelineInCall: false,
+        pipeline: 'followed',
+        stages: ['$match', '$unionWith', '$sort', '$lookup', '$limit'],
       });
-      expect(counts['aggregation built outside the call']).toBe(1);
+      expect(counts['aggregation with $unionWith']).toBe(1);
+      expect(counts['aggregation with $lookup']).toBe(1);
+      expect(counts['aggregation the scan could not follow']).toBe(0);
+    });
+
+    it('follows a pipeline returned by a method, a function of the file, or a builder used in a spread', () => {
+      const { aggregations } = scanText(`
+        function scopeStages(set) {
+          if (!set) return [];
+          return [{ $lookup: { from: 'users' } }, { $match: { ok: true } }];
+        }
+        const tail = () => [{ $facet: { rows: [{ $skip: 0 }] } }];
+        class ReportService {
+          private build(from) {
+            return [{ $match: { from } }, ...scopeStages(from), ...tail()];
+          }
+          async run() {
+            return this.model.aggregate(this.build(1));
+          }
+          async direct() {
+            return this.model.aggregate(scopeStages(1));
+          }
+        }`);
+      expect(aggregations.map((site) => [site.pipeline, site.stages])).toEqual([
+        ['followed', ['$match', '$lookup', '$match', '$facet']],
+        ['followed', ['$lookup', '$match']],
+      ]);
+      expect(aggregations[0].nestedStages).toEqual(['$skip']);
+    });
+
+    it('follows an exported builder in another file only when its name is unique', () => {
+      const builder = (file: string) => ({
+        file,
+        text: `export function payoutStages() { return [{ $group: { _id: 1 } }]; }`,
+      });
+      const user = {
+        file: 'apps/api/src/a/user.ts',
+        text: `import { payoutStages } from './stages';
+          export const run = (model) => model.aggregate(payoutStages());`,
+      };
+      const one = scanMongoFeatures([
+        builder('apps/api/src/a/stages.ts'),
+        user,
+      ]);
+      expect(one.aggregations[0]).toMatchObject({
+        pipeline: 'followed',
+        stages: ['$group'],
+      });
+      const two = scanMongoFeatures([
+        builder('apps/api/src/a/stages.ts'),
+        builder('apps/api/src/b/stages.ts'),
+        user,
+      ]);
+      expect(two.aggregations[0]).toMatchObject({
+        pipeline: 'not followed',
+        stages: [],
+      });
+    });
+
+    it('says not followed, and keeps what it read, when part of a pipeline is out of reach', () => {
+      const { aggregations, counts } = scanText(`
+        async function run(model, input) {
+          const pipeline = [{ $match: {} }, ...input.extra, { $sort: { n: 1 } }];
+          return model.aggregate(pipeline);
+        }`);
+      expect(aggregations[0]).toMatchObject({
+        pipeline: 'not followed',
+        stages: ['$match', '(spread not followed)', '$sort'],
+      });
+      expect(counts['aggregation the scan could not follow']).toBe(1);
     });
 
     it('numbers two calls in one function apart', () => {
@@ -146,6 +275,29 @@ describe('mongo feature inventory (#6362)', () => {
       ]);
     });
 
+    it('records the partial filter of an expiry index, and finds the short form', () => {
+      const { expiryIndexes } = scanText(`
+        const expireAfterSeconds = 0;
+        TapSchema.index(
+          { expires_at: 1 },
+          { expireAfterSeconds: 0, partialFilterExpression: { expires_at: { $exists: true } } },
+        );
+        ShortSchema.index({ gone_at: 1 }, { expireAfterSeconds });`);
+      expect(expiryIndexes).toEqual([
+        expect.objectContaining({
+          on: 'TapSchema',
+          partialFilter: '{ expires_at: { $exists: true } }',
+        }),
+        expect.objectContaining({
+          on: 'ShortSchema',
+          fields: ['gone_at'],
+          time: 'expireAfterSeconds',
+          resolvedTime: '0',
+          partialFilter: '',
+        }),
+      ]);
+    });
+
     it('does not count a type declaration or a comparison', () => {
       const { expiryIndexes } = scanText(`
         type IndexRow = { expireAfterSeconds?: number };
@@ -207,6 +359,26 @@ describe('mongo feature inventory (#6362)', () => {
     });
   });
 
+  it('counts an upsert decided at run time and the short form, never the literal false', () => {
+    const { counts } = scanText(`
+      async function write(model, row, upsert) {
+        await model.updateOne({ a: 1 }, { $set: { b: 1 } }, { upsert: !row });
+        await model.updateOne({ a: 1 }, { $set: { b: 1 } }, { upsert });
+        await model.updateOne({ a: 1 }, { $set: { b: 1 } }, { upsert: false });
+        await model.updateMany({ a: 1 }, { $set: { 'rows.$[r].n': 1 } }, { arrayFilters });
+      }`);
+    expect(counts.upsert).toBe(2);
+    expect(counts['array-match']).toBe(1);
+  });
+
+  it('counts SchemaTypes.Mixed as a free-form field', () => {
+    const { counts } = scanText(`
+      import { Schema, SchemaTypes, Types } from 'mongoose';
+      const A = new Schema({ state: { type: SchemaTypes.Mixed }, other: Schema.Types.Mixed });
+      const B = { type: Types.Mixed };`);
+    expect(counts['free-form-field']).toBe(3);
+  });
+
   it('does not take an API body described as an object for a free-form field', () => {
     const { counts } = scanText(`
       class SampleDto {
@@ -256,6 +428,51 @@ describe('mongo feature inventory (#6362)', () => {
         expect(site.fields.length).toBeGreaterThan(0);
         expect(site.resolvedTime).toMatch(/^[0-9* ]+$/);
       }
+    });
+
+    // Pinned so that the follow cannot quietly stop working: these are the
+    // sites a cross-review found with no stages.
+    it('carries the joins, unions and facets of pipelines built outside the call', () => {
+      const all = (enclosing: string) =>
+        fresh.aggregations
+          .filter((site) => site.enclosing === enclosing)
+          .flatMap((site) => [...site.stages, ...site.nestedStages]);
+      for (const [enclosing, stages] of [
+        ['RewardsService.summary', ['$lookup', '$unionWith', '$facet']],
+        ['RewardsService.listHistory', ['$lookup', '$unionWith', '$facet']],
+        ['RewardsService.listGivers', ['$lookup', '$unionWith']],
+        ['DashboardService.readCurrencyShare', ['$lookup']],
+        ['MemberActivityService.fetchRows', ['$lookup']],
+        ['AdminGoGoPassService.members', ['$facet']],
+        ['SupportInboxService.summarizeThreadSearch', ['$lookup', '$facet']],
+      ] as const) {
+        expect({ enclosing, has: all(enclosing) }).toEqual({
+          enclosing,
+          has: expect.arrayContaining([...stages]),
+        });
+      }
+      expect(fresh.counts['aggregation the scan could not follow']).toBe(0);
+      expect(
+        fresh.aggregations.filter((site) => site.stages.length === 0),
+      ).toEqual([
+        expect.objectContaining({
+          enclosing: 'SupportInboxService.searchAggregate',
+          pipeline: 'passed in',
+        }),
+      ]);
+    });
+
+    it('records the filter of every partial expiry index', () => {
+      expect(
+        fresh.expiryIndexes
+          .filter((site) => site.partialFilter && site.on.endsWith('Schema'))
+          .map((site) => site.on)
+          .sort(),
+      ).toEqual([
+        'AffiliateMintReservationSchema',
+        'GototrackActivationEventSchema',
+        'TrackingTapSchema',
+      ]);
     });
 
     it('finds none of the features the plan says are not used', () => {

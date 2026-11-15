@@ -8,7 +8,7 @@ No change stream, geo query, text index or graph lookup is used, so there is no 
 
 ## 1. An aggregation with a join or groups
 
-**Rule:** one SQL query, owned by the adapter of the module that runs it. The pipeline is not translated stage by stage. A `$facet` becomes one query per facet, or one query with filtered aggregates when every facet reads the same rows.
+**Rule:** one SQL query, owned by the adapter of the module that runs it. The pipeline is not translated stage by stage. A `$facet` becomes one query per facet, or one query with filtered aggregates when every facet reads the same rows. A `$unionWith` becomes a `UNION ALL` of the two tables' queries, with each side cut to its page before the union where the pipeline does that. The list gives the stages of every pipeline, also of one that is built in a variable, by a helper, or handed to a function that runs it (the caller's row then names that function).
 
 **Example:** `OpsDailyReportService.readUnsentClaims`, `apps/api/src/ops-alert/ops-daily-report.service.ts:680`. Stages: `$match`, `$group`, `$lookup`, `$project`.
 
@@ -35,6 +35,8 @@ The group key is the order's own `offer_id`, as in the pipeline, so orders whose
 
 **Rule:** a scheduled delete with the same time, run under the job lock (#6357), with a test that a row past its time is gone after one run and a row inside its time is kept. Until the job runs, an expired row still exists, so every read that relies on expiry must also filter on the time. MongoDB does not delete at the exact moment either (its documentation says the background task runs every 60 seconds and can fall behind), so each Part checks whether the read already filters on the time and adds the filter where it does not.
 
+**A partial index expires only the rows its filter matches.** Three indexes are partial (the list's last column shows the filter): `AffiliateMintReservationSchema` (only four statuses, `apps/api/src/involve/schemas/affiliate-mint-reservation.schema.ts:172`), `GototrackActivationEventSchema` (one source only, `apps/api/src/gototrack/schemas/gototrack-activation-event.schema.ts:103`) and `TrackingTapSchema` (`apps/api/src/tracking-tap/schemas/tracking-tap.schema.ts:205`). The delete keeps that filter in its `WHERE`, and the test includes a row past its time that the filter leaves out and that must stay.
+
 There are two forms, and the list shows which one each index is:
 
 - **Time 0:** the field holds the moment of deletion. `DELETE FROM referral_link_opens WHERE expires_at <= now();` Example: `ReferralLinkOpenSchema`, `apps/api/src/user/schemas/referral-link-open.schema.ts:97`.
@@ -59,9 +61,26 @@ These times are the retention times the privacy notice states. The list goes to 
 
 ## 6. An increment or a find-and-update
 
-**Rule:** one atomic statement: `UPDATE ... SET n = n + 1 WHERE <the same guard> RETURNING *`. The guard that is in the MongoDB filter stays in the `WHERE`. A read followed by a write is not an equivalent. "No row returned" keeps the meaning it has today (the guard did not hold). An upsert becomes `INSERT ... ON CONFLICT`.
+**Rule:** one atomic statement that changes **at most one row**, as `findOneAndUpdate` does. A read followed by a write is not an equivalent. "No row returned" keeps the meaning it has today (the guard did not hold). An upsert becomes `INSERT ... ON CONFLICT`.
 
-**Example:** `apps/api/src/auth/otp.service.ts:262`: `findOneAndUpdate` with `{ $inc: { attempts: 1 } }`, guarded by `attempts < EMAIL_OTP_MAX_ATTEMPTS` and an unexpired code. The code compares the expiry with the API's clock (`new Date()`); the sketch uses the database's `now()`. Each Part says which clock it uses and keeps one per table.
+`findOneAndUpdate` changes one document, the first in the `sort` order when there is one. A plain `UPDATE ... WHERE <guard>` changes every row the guard matches. So there are two cases, and each Part says which one its call is:
+
+- **The guard includes a unique key.** Then at most one row can match, and `UPDATE ... SET n = n + 1 WHERE <the same guard> RETURNING *` is the same thing. The Part names the unique key.
+- **The guard can match many rows (a lease, a queue, "the oldest due").** Pick the one row first, in the same statement, in the same order, skipping rows another worker holds:
+
+```sql
+UPDATE t SET ...
+WHERE id = (
+  SELECT id FROM t
+  WHERE <the same guard>
+  ORDER BY <the same sort>
+  LIMIT 1
+  FOR UPDATE SKIP LOCKED
+)
+RETURNING *;
+```
+
+**Example, unique key:** `apps/api/src/auth/otp.service.ts:262`: `findOneAndUpdate` with `{ $inc: { attempts: 1 } }`, guarded by `attempts < EMAIL_OTP_MAX_ATTEMPTS` and an unexpired code. It is safe as one `UPDATE` only because `email` is unique (`apps/api/src/auth/schemas/email-otp.schema.ts:9`). The code compares the expiry with the API's clock (`new Date()`); the sketch uses the database's `now()`. Each Part says which clock it uses and keeps one per table.
 
 ```sql
 UPDATE email_otps
@@ -70,17 +89,43 @@ WHERE email = $1 AND verified = false AND expires_at > now() AND attempts < $2
 RETURNING *;
 ```
 
+**Example, a lease (a money path):** `ScheduledRewardPayoutService.claim`, `apps/api/src/admin/rewards/scheduled-reward-payout.service.ts:253`: it takes the oldest due payout no worker holds, sets a lease and counts the try, with `sort: { pay_at: 1, _id: 1 }`. Written as a plain `UPDATE ... WHERE status = 'scheduled' AND pay_at <= $1 ...` it would lease every due payout with one token and raise `attempts` on all of them.
+
+```sql
+UPDATE scheduled_rewards
+SET lease_token = $1, lease_expires_at = $2, attempts = attempts + 1
+WHERE id = (
+  SELECT id FROM scheduled_rewards
+  WHERE status = 'scheduled' AND pay_at <= $3 AND id <> ALL($4)
+    AND (lease_expires_at IS NULL OR lease_expires_at <= $5)
+  ORDER BY pay_at, id
+  LIMIT 1
+  FOR UPDATE SKIP LOCKED
+)
+RETURNING *;
+```
+
+A cross-review found this sorted lease in at least 11 files: the scheduled reward payout, the analytics, quest, campaign and push outbox consumers, the notification campaign service, the PostHog person deletion, the Expo receipt reconciler, the provisional score worker, the member-merge late sweep and the Involve tracking liveness check. Table and column names in the sketches are illustrations; Stage 1 names them.
+
 ## 7. A populate
 
 **Rule:** a join in the adapter's query, or a second query by the ids, chosen per call. The service receives the same shape it receives today.
 
-**Example:** `MembershipService.getMembers`, `apps/api/src/admin/membership/membership.service.ts` (two calls in that function).
+**Example:** `MembershipService.getMembers`, `apps/api/src/admin/membership/membership.service.ts:413` and `:414` (two calls in that function).
 
 ## 8. The kinds with no rule of their own
 
 The scan also counts upserts, bulk writes, `distinct`, array matches (`$elemMatch`, `arrayFilters`) and expression filters (`$expr`). They follow rule 6 (an upsert is `INSERT ... ON CONFLICT`), a multi-row statement or a batch inside one transaction (a bulk write), `SELECT DISTINCT`, and a plain `WHERE` on a child table or a JSON path (an array match, an expression). No worked example is given here; #6344 samples them.
 
 Transactions are listed by #6347, not here.
+
+## Not in the list
+
+A cross-review named three MongoDB-specific forms the scan does not look for. Each needs its own answer in Stage 1:
+
+- **Mongoose query middleware.** `apps/api/src/pdpa/schemas/pdpa-consent.schema.ts:95` and `apps/api/src/legal-documents/schemas/terms-decision.schema.ts:55` refuse updates and deletes with `pre(...)` hooks, which makes those rows append-only. Postgres needs a trigger, or `UPDATE` and `DELETE` revoked from the application's role.
+- **The audit helpers.** The scan skips `apps/api/src/audit/`, so two driver uses in count helpers that run against production are not rows: `audit/mixed-object-id-strings.ts` and `audit/sign-in-field-non-strings.ts`.
+- **Update pipelines and server time limits.** An update written as a pipeline (`$$NOW`, `$cond`, as the scheduler lock does) and `.maxTimeMS(...)` fit no kind here. The first becomes a `CASE` in the `UPDATE`; the second becomes `statement_timeout` for that query.
 
 ## Not decided here
 
