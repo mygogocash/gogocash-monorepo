@@ -29,8 +29,8 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2695 | 465 | - | - | - |
-| Moved, in adapter files | 29 | 1 | - | - | - |
+| All model calls | 2695 | 466 | - | - | - |
+| Moved, in adapter files | 29 | 2 | - | - | - |
 | Remaining | 2666 | 464 | 446.4 | 460.1 | 992.5 |
 | Remaining, in locked files | 718 | 153 | 123.1 | 126.9 | 273.7 |
 | Remaining, not in locked files | 1948 | 311 | 323.3 | 333.2 | 718.8 |
@@ -701,7 +701,7 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | auth-provider-availability | AuthProviderAvailabilityEntry | 2 | 1 |
 | compare | FeeRate | 1 | 0 |
 | compare | Offer | 1 | 0 |
-| floating-widget | FloatingWidgetSet | 2 | 1 |
+| floating-widget | FloatingWidgetSet | 2 | 2 |
 | golink | Offer | 2 | 0 |
 | home-layout | HomeLayoutEntry | 2 | 0 |
 | shop-links | Offer | 1 | 0 |

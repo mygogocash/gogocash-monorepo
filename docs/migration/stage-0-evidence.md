@@ -1026,3 +1026,41 @@ Because conditions 2 and 5 are not met, the heading of this section keeps ", fir
 - Whether the 20 sites represent the large transaction code: the locked paths hold about a quarter of the calls and none of the sample. See "What the sample cannot show".
 - The count depends on the receiver rule. A model reached as `this.connection.model(...)`, and a hand-written shape whose name does not end in `Model`, are missed (about 18 calls, 0.7 percent, by the cross-check). A name that ends in `Model` with no type in the file is counted on its name alone (88 calls, 3.3 percent), and was read, not proven.
 - The cost of a contract test per adapter, a rollback test per transaction site and tests moved onto fakes was not measured on the throwaway ports. The calibration below measures the contract suites on three small modules only.
+
+## S0.9 and S0.5 follow-up: the scans see the transaction port (#6551)
+
+Written 15 Nov 2026. Two scans lost sight of a transaction once a module moved behind the data-access layer. Both now read the port. The lists were regenerated.
+
+**What the call-site scan (`call-site-inventory.ts`) now recognises**
+
+- A model call whose argument, option value or `.session(...)` holds `mongoSessionOf(<token>)`, as a bare call or on a namespace.
+- A local name whose initializer is `mongoSessionOf(...)` itself, after parentheses, `await`, `as` and `!` (`const s = mongoSessionOf(tx)`), inside the block that declares it. A name set from a call that only contains one, or from an object that holds one, is not a session.
+- A query kept in a variable when `<variable>.session(mongoSessionOf(...))` is called on it in the same function (the shape of `FloatingWidget` `findSet`). This applies to the token shape only, so counts of direct code do not move.
+- Inside `*.mongo.adapter.ts` files, the same rule: an adapter method that takes a token and calls the model with `mongoSessionOf(token)` is a moved call that passes a session.
+- A token that is only in scope, or a port method called with the token, is not counted as a model call or as a session. The model call of that port method is in its adapter, where it is counted.
+
+**What the transaction inventory (`transaction-inventory.ts`) now recognises**
+
+- `.run(` on a receiver declared as `TransactionPort` in its own class or function (constructor parameter property, property declaration, parameter, typed local, destructured parameter, or deps member) is an opening site. A receiver with the same name but another declared type elsewhere in the file is not counted as a `TransactionPort.run` site. Only the written type `TransactionPort`, alone or with `null` or `undefined`, counts. An untyped parameter or untyped local has no declared type and hides an outer name of the same spelling, and a type that only contains the name (`Mock<TransactionPort>`, `TransactionPort[]`) is not the port.
+- Inside the callback, the first parameter is the token whatever its name, and a name set from `mongoSessionOf(...)` is a session.
+- A call on a port (a receiver typed `<Name>Port`) that is given the token is recorded as `Port.method`. The adapter is the one class in a `*.mongo.adapter.ts` file that extends the port and imports it from the same file the service imports it from. With none, the call is `Port.method (no adapter found)`; with more than one, `Port.method (more than one adapter)` and no models are listed; with no such method, `(no adapter method found)`.
+- A helper of the same file that is given the token is followed one step, and port calls inside it are read the same way. `mongoSessionOf` is no longer listed as a place the session goes.
+
+**What changed in the lists on main today**
+
+Only one production service uses the port: `FloatingWidgetService.replaceSet`. No other service on main calls `TransactionPort.run`, and `mongoSessionOf` appears only in that service and in `floating-widget.mongo.adapter.ts`. The other five folders already behind the layer (`countries`, `app-chrome`, `home-layout`, `app-open-popup`, `ads`) open no transaction and pass no session, so their rows did not move.
+
+- `call-sites`: model calls that pass a session 465 to 466. `floating-widget` 1 to 2 (and `findOne` 116 to 117): the `findSet` query that takes its session from `mongoSessionOf(tx)`. Total model calls are unchanged at 2695. `stage-1-modules`: the same one call, in the all-calls and moved rows (moved passing a session 1 to 2).
+- `tx-sites`: the `floating-widget` row moves from `wrapper-caller (unresolved)` via `run` to `opening` via `TransactionPort.run` with the model `setModel`. Opening sites 54 to 55, wrapper callers 93 to 92, unresolved 44 to 43.
+- `mongo-feature-inventory`, `outbound-calls` and `script-inventory`: no change.
+
+**What the scans still cannot follow**
+
+- A receiver with no declared `TransactionPort` type in the file, such as a call result (`h.port().run(...)`) or a local alias.
+- A port whose adapter does not live in a `*.mongo.adapter.ts` file that extends it, and an adapter that reaches its model through a helper or a base class.
+- A token handed to a helper in another file, or to a service that is not behind a port (the floating widget hands it on as `mongoSessionOf(tx)` to `AdminActivityService`, which is listed as a destination, not resolved).
+- `<variable>.session(session)` on a kept query is still not counted for direct code, as before. Measured at the head of #6551: counting it would raise the calls passing a session from 466 to 501 (35 more, of 2695 model calls), so the figure is an under-count of that size.
+- `mongoSessionOf` is matched by its name, not by its import, so a local function of the same name counts as the bridge.
+- `mongoSessionOf` under an import alias, a wrapper function that returns it, a session handed to another function under a name that does not end in `Session`, and an object that holds a session (`const opts = { session: mongoSessionOf(tx) }`).
+- A named function passed to `run` instead of an inline callback, a port type that is aliased, subclassed or extended, and a port whose adapter is not the only class that extends it in a `*.mongo.adapter.ts` file importing the same port file.
+- A session name is read by block, not by shadowing: an inner function that redeclares the name inside the declaring block is read as the session. A parameter that receives a session from a call is not followed.

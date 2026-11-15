@@ -9,7 +9,7 @@
   },
   "counts": {
     "model calls": 2695,
-    "model calls that pass a session": 465,
+    "model calls that pass a session": 466,
     "module folders": 100,
     "distinct models": 211,
     "files with a model call": 294
@@ -3868,9 +3868,9 @@
     {
       "module": "floating-widget",
       "calls": 2,
-      "passingSession": 1,
+      "passingSession": 2,
       "movedCalls": 2,
-      "movedPassingSession": 1,
+      "movedPassingSession": 2,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
@@ -3881,7 +3881,7 @@
         {
           "model": "FloatingWidgetSet",
           "calls": 2,
-          "passingSession": 1
+          "passingSession": 2
         }
       ]
     },
