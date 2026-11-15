@@ -497,53 +497,25 @@
       ]
     },
     {
-      "name": "6 decimals from 8.4 million: today's cut is wrong",
+      "name": "6 decimals from 8.4 million: an exact amount counts as itself",
       "scale": 6,
-      "what": "These amounts are exact at 6 decimals, so nothing should be cut. Today's code is one millionth off on four of them. The last one shows that it is not every amount.",
+      "what": "These amounts are exact at 6 decimals, so nothing is cut. Until #6377 the cut multiplied them in binary and was one millionth off on four of the five. It now reads an amount that prints with six decimals or fewer from its digits.",
       "vectors": [
         {
           "input": "8388678.376786",
-          "minor": 8388678376786,
-          "differs": [
-            {
-              "helper": "cutMoneyToMicro",
-              "got": "8388678376785",
-              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
-            }
-          ]
+          "minor": 8388678376786
         },
         {
           "input": "8392961.280419",
-          "minor": 8392961280419,
-          "differs": [
-            {
-              "helper": "cutMoneyToMicro",
-              "got": "8392961280418",
-              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
-            }
-          ]
+          "minor": 8392961280419
         },
         {
           "input": "70032890.595123",
-          "minor": 70032890595123,
-          "differs": [
-            {
-              "helper": "cutMoneyToMicro",
-              "got": "70032890595122",
-              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
-            }
-          ]
+          "minor": 70032890595123
         },
         {
           "input": "8389270.50349",
-          "minor": 8389270503490,
-          "differs": [
-            {
-              "helper": "cutMoneyToMicro",
-              "got": "8389270503489",
-              "reason": "It multiplies by a million in binary. From 8,388,608 (2 to the power 23) the product is too coarse for its guard, so it can land one millionth off."
-            }
-          ]
+          "minor": 8389270503490
         },
         {
           "input": "8388608.000001",

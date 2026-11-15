@@ -181,6 +181,10 @@ if [ "$PACKAGES" = 1 ]; then
   # them yet: that is a change under .depot/, which the founder merges.
   run 'pkg  · contracts typecheck'        npm run typecheck -w @gogocash/contracts
   run 'pkg  · contracts tests'            npm run test -w @gogocash/contracts
+  # The customer web Worker's route parity test (#6448). CI's packages job does
+  # not run it yet: that is a change under .depot/, which the founder merges.
+  run 'pkg  · customer-web-worker typecheck' npm run typecheck -w @gogocash/customer-web-worker
+  run 'pkg  · customer-web-worker tests'     npm run test -w @gogocash/customer-web-worker
 fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then

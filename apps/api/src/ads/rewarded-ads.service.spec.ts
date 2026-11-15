@@ -1,10 +1,16 @@
-import { ConflictException, ForbiddenException, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  Logger,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import {
   AD_REWARD_ACTION,
   AD_REWARD_PLACEMENT_DAILY_BONUS,
 } from './rewarded-ads-enabled';
+import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
 import { RewardedAdsSsvError } from './rewarded-ads-ssv';
 import { RewardedAdsService } from './rewarded-ads.service';
 
@@ -51,7 +57,7 @@ function buildService(overrides?: {
     netPointsForAction: jest.fn().mockResolvedValue(0),
   };
   const service = new RewardedAdsService(
-    permitModel as never,
+    new MongoRewardedAdPermitAdapter(permitModel as never),
     pointService as never,
     {
       verify: overrides?.verify ?? jest.fn(),
@@ -128,6 +134,87 @@ describe('RewardedAdsService', () => {
     );
     expect(result.permitId).toBe('existing-permit');
     expect(permitModel.create).not.toHaveBeenCalled();
+  });
+
+  describe('a permit insert the one-issued-permit fence refuses (#6395 Part 5)', () => {
+    const duplicateKey = () =>
+      Object.assign(new Error('E11000 duplicate key error'), { code: 11000 });
+    /** No live permit before the insert; `raced` after it. */
+    const racedTo = (raced: unknown) =>
+      jest
+        .fn()
+        .mockReturnValueOnce(makeQuery(null))
+        .mockReturnValueOnce(makeQuery(raced));
+
+    it('answers the permit that won the race when it is the same request', async () => {
+      const { service, permitModel } = buildService({
+        permit: {
+          findOne: racedTo({
+            permit_id: 'winner',
+            placement_id: AD_REWARD_PLACEMENT_DAILY_BONUS,
+            expires_at: new Date(NOW.getTime() + 60_000),
+          }),
+          create: jest.fn().mockRejectedValue(duplicateKey()),
+        },
+      });
+      await expect(
+        service.issuePermit(USER_ID, AD_REWARD_PLACEMENT_DAILY_BONUS, NOW),
+      ).resolves.toMatchObject({ permitId: 'winner', remainingToday: 4 });
+      expect(permitModel.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers 409 REWARDED_ADS_PERMIT_BUSY when the winner is another request', async () => {
+      const { service } = buildService({
+        permit: {
+          findOne: racedTo({
+            permit_id: 'winner',
+            placement_id: 'double_reward',
+            grant_key: 'daily_checkin:x:2026-09-02',
+            expires_at: new Date(NOW.getTime() + 60_000),
+          }),
+          create: jest.fn().mockRejectedValue(duplicateKey()),
+        },
+      });
+      const refusal = service.issuePermit(
+        USER_ID,
+        AD_REWARD_PLACEMENT_DAILY_BONUS,
+        NOW,
+      );
+      await expect(refusal).rejects.toBeInstanceOf(ConflictException);
+      await expect(refusal).rejects.toMatchObject({
+        response: { code: 'REWARDED_ADS_PERMIT_BUSY' },
+      });
+    });
+
+    it('is an unanswered server error, never a 4xx, when no live permit is left after the race', async () => {
+      const { service, permitModel } = buildService({
+        permit: {
+          findOne: racedTo(null),
+          create: jest.fn().mockRejectedValue(duplicateKey()),
+        },
+      });
+      const failure = service.issuePermit(
+        USER_ID,
+        AD_REWARD_PLACEMENT_DAILY_BONUS,
+        NOW,
+      );
+      await expect(failure).rejects.toThrow(
+        'rewarded_ads_permit_refused_without_live_permit',
+      );
+      await expect(failure).rejects.not.toBeInstanceOf(HttpException);
+      expect(permitModel.create).toHaveBeenCalledTimes(1);
+      expect(permitModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('lets any other insert failure through unchanged', async () => {
+      const broken = new Error('connection reset');
+      const { service } = buildService({
+        permit: { create: jest.fn().mockRejectedValue(broken) },
+      });
+      await expect(
+        service.issuePermit(USER_ID, AD_REWARD_PLACEMENT_DAILY_BONUS, NOW),
+      ).rejects.toBe(broken);
+    });
   });
 
   it('expires a stale issued permit so the unique-issued index does not block the next nonce', async () => {

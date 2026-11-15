@@ -11,12 +11,17 @@ import {
 
 /**
  * Rewrites `docs/migration/call-sites.json` and `.md` from the code (#6344).
- * Run: `npm run audit:call-sites -w gogocash-api`. With `--lines` it also
- * prints each sample site with its line, for the evidence table. It reads
- * source files only: no database, no network.
+ * Run: `npm run audit:call-sites -w gogocash-api`. The list holds counts only.
+ * With `--sample` it writes nothing and prints, to stdout, the sample of 20
+ * sites with their lines and the six extra sites, as they were drawn for the
+ * evidence table of S0.5. It reads source files only: no database, no network.
  */
 function main(): void {
   const inventory = scanCallSites();
+  if (process.argv.includes('--sample')) {
+    printSample(inventory);
+    return;
+  }
   mkdirSync(path.dirname(CALL_SITE_INVENTORY_JSON_PATH), { recursive: true });
   writeFileSync(
     CALL_SITE_INVENTORY_JSON_PATH,
@@ -31,19 +36,23 @@ function main(): void {
       .map(([kind, value]) => `${value} ${kind}`)
       .join(', ')}\n`,
   );
-  if (process.argv.includes('--lines')) {
-    for (const s of inventory.sample) {
-      const line = inventory.sites.find(
-        (x) =>
-          x.file === s.file &&
-          x.enclosing === s.enclosing &&
-          x.method === s.method &&
-          x.ordinal === s.ordinal,
-      )?.line;
-      process.stdout.write(
-        `${s.file}:${line} ${s.enclosing} ${s.method} ${s.inTransaction ? 'tx' : 'no-tx'}\n`,
-      );
-    }
+}
+
+function printSample(inventory: ReturnType<typeof scanCallSites>): void {
+  for (const s of inventory.sample) {
+    const line = inventory.sites.find(
+      (x) =>
+        x.file === s.file &&
+        x.enclosing === s.enclosing &&
+        x.method === s.method &&
+        x.ordinal === s.ordinal,
+    )?.line;
+    process.stdout.write(
+      `${s.file}:${line} ${s.enclosing} ${s.method} ${s.inTransaction ? 'tx' : 'no-tx'}\n`,
+    );
+  }
+  for (const e of inventory.extras) {
+    process.stdout.write(`${e.group}: ${e.file} ${e.enclosing} ${e.detail}\n`);
   }
 }
 
