@@ -97,9 +97,9 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
   },
   'admin/stuck-reservations/stuck-reservation-autoclear.cron.ts#run': {
     what: 'Adopts a cached tracking link for a stuck mint reservation so the member can earn cashback again; no balance changes.',
-    gate: 'CRON_ENABLED; STUCK_RESERVATION_AUTOCLEAR_ENABLED (only false stops it)',
-    tx: 'yes: the read, the update and the activity row run in one transaction',
-    stop: 'conditional update: affiliate_mint_reservations {_id, status provider_started, lease expired, tracked_deeplink unset} moved to provider_succeeded',
+    gate: 'CRON_ENABLED; STUCK_RESERVATION_AUTOCLEAR_ENABLED (only false stops it); SCHEDULER_LOCK_ENABLED=1 adds the write fence',
+    tx: 'yes: the write fence check (with SCHEDULER_LOCK_ENABLED=1), the read, the update and the activity row run in one transaction',
+    stop: 'conditional update + lease: affiliate_mint_reservations {_id, status provider_started, lease expired, tracked_deeplink unset} moved to provider_succeeded; with SCHEDULER_LOCK_ENABLED=1 the first write of each transaction is the write fence, scheduler_locks {_id, owner_token, counter} as held when the run started, so a run that lost the lock commits nothing more',
   },
   'quest-task-engine/quest-outbox-consumer.service.ts#scheduledDrain': {
     what: 'Awards quest task points from outbox events.',
@@ -204,6 +204,16 @@ const PARTNER_PULLS = [
 /** Row 2 (#6358 Part 2 B): the job that runs under the scheduler write fence. */
 const PAYOUT_DETAILS_EXPIRY =
   'admin/payout-details-expiry/payout-details-expiry.cron.ts#run';
+
+/**
+ * The jobs whose transactions open with the scheduler write fence (#6358 Part
+ * 2): the run captures it once with `runWithWriteFence(captureSchedulerFence(),
+ * ...)`, and each transaction's first write is the fence check.
+ */
+const FENCED = [
+  PAYOUT_DETAILS_EXPIRY,
+  'admin/stuck-reservations/stuck-reservation-autoclear.cron.ts#run',
+];
 
 /** What a decorator is called when the scan finds it but cannot read its method. */
 const UNREADABLE = '<decorator the scan cannot read>';
@@ -370,6 +380,22 @@ describe('scheduled job inventory (#6358)', () => {
         /PARTNER_REVERSAL_LINE_ENABLED=1.*CASHBACK_LOCK_ENABLED=1/.test(gate),
         /outside the lifecycle transaction/.test(tx),
       ]).toEqual([key, true, true]);
+    }
+  });
+
+  it('names the write fence on every fenced job, and its cron runs under one fence', () => {
+    for (const key of FENCED) {
+      const { gate, tx, stop } = MONEY[key];
+      const source = readFileSync(
+        path.join(API_SRC, key.split('#')[0]),
+        'utf8',
+      );
+      expect([
+        key,
+        /SCHEDULER_LOCK_ENABLED=1/.test(gate),
+        /write fence/.test(tx) && /write fence/.test(stop),
+        /runWithWriteFence\(\s*captureSchedulerFence\(\)/.test(source),
+      ]).toEqual([key, true, true, true]);
     }
   });
 
