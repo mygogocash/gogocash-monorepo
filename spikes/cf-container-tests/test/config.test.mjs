@@ -62,6 +62,12 @@ test("a workers.dev address for the read-only results, no preview URLs, no route
   assert.equal(config.route, undefined);
 });
 
+test("the public results have a rate limit of their own", () => {
+  assert.deepEqual(config.ratelimits, [
+    { name: "RESULTS_LIMITER", namespace_id: "6354", simple: { limit: 30, period: 60 } },
+  ]);
+});
+
 test("the probe host names are not in the repo: they come at deploy time", () => {
   assert.equal(config.vars, undefined);
   const text = read("wrangler.jsonc") + worker;

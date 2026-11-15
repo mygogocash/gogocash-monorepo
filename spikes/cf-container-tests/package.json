@@ -8,7 +8,7 @@
   },
   "scripts": {
     "probe:copy": "node copy-probe.mjs",
-    "test": "node copy-probe.mjs && node --test",
+    "test": "node copy-probe.mjs && node --test test/*.test.mjs",
     "dev": "node copy-probe.mjs && wrangler dev",
     "deploy:dry-run": "node copy-probe.mjs && wrangler deploy --dry-run --outdir .wrangler/dry-run"
   },

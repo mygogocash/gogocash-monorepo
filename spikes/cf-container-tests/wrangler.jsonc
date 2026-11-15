@@ -28,6 +28,18 @@
       }
     }
   ],
+  // The public /results paths: at most 30 calls a minute per Cloudflare
+  // location before the Durable Object is reached (README.md).
+  "ratelimits": [
+    {
+      "name": "RESULTS_LIMITER",
+      "namespace_id": "6354",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {

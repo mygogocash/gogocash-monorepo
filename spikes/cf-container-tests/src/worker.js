@@ -8,8 +8,12 @@
  * - After each new boot, and every six hours (PROBE_CRON), the container runs
  *   the #6339 TCP probe against the two Neon hosts (set at deploy time with
  *   `--var`; host names only) and the numbers are stored under their labels.
- * - GET /results, /results/beats and /results/probes read what is stored. They
- *   never start the container or run a probe.
+ * - Only one probe runs at a time: a probe asked for while one runs is skipped
+ *   and leaves no row.
+ * - After END_AT (set at deploy time with `--var`), beats stop the container and
+ *   start nothing, so a missed delete stops the container bill.
+ * - GET /results, /results/beats and /results/probes read what is stored, behind
+ *   a rate limit. They never start the container or run a probe.
  *
  * The container gets no variables from here and holds no credential.
  */
@@ -23,6 +27,7 @@ import {
   PROBE_CRON,
   PROBE_TIMEOUT_MS,
   READY_TIMEOUT_MS,
+  endAt,
   minuteOf,
   parseWindow,
   probeTargets,
@@ -35,11 +40,12 @@ const INSTANCE = "s0-20";
 // Neon's region is AWS ap-southeast-1 (Singapore). Best effort: Cloudflare
 // places the Durable Object near this hint, not necessarily in it.
 const LOCATION_HINT = "apac-se";
-const RETRY_GAP_MS = 500;
+const RESULTS_LIMIT_KEY = "results";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const describe = (error) =>
   `${error?.name ?? "Error"}: ${error?.message ?? String(error)}`.slice(0, 200);
+const deadlinePassed = () => new DOMException("the deadline passed", "TimeoutError");
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS beats (
@@ -69,6 +75,16 @@ const SCHEMA = [
 ];
 
 export class ProbeContainer extends DurableObject {
+  /** Deadlines for one request to the container; tests shorten them. */
+  static TIMEOUTS = {
+    readyMs: READY_TIMEOUT_MS,
+    probeMs: PROBE_TIMEOUT_MS,
+    retryGapMs: 500,
+  };
+
+  /** True while this Durable Object waits for a probe answer. */
+  #probing = false;
+
   constructor(ctx, environment) {
     super(ctx, environment);
     ctx.blockConcurrencyWhile(async () => {
@@ -90,25 +106,55 @@ export class ProbeContainer extends DurableObject {
     return true;
   }
 
-  /** One request to the container, retried until it listens or the deadline passes. */
+  async #stop(reason) {
+    const container = this.ctx.container;
+    if (!container?.running) return false;
+    await container.destroy(reason);
+    return true;
+  }
+
+  /**
+   * One request to the container, retried until it listens or the deadline
+   * passes. The deadline bounds a request that is already running too: the
+   * signal aborts the fetch, and the race ends the wait even if the fetch
+   * ignores its signal.
+   */
   async #call(path, init, deadlineMs) {
+    const { retryGapMs } = ProbeContainer.TIMEOUTS;
     const port = this.ctx.container.getTcpPort(CONTAINER_PORT);
     const deadline = Date.now() + deadlineMs;
     for (;;) {
+      const controller = new AbortController();
+      const timer = setTimeout(
+        () => controller.abort(deadlinePassed()),
+        Math.max(1, deadline - Date.now()),
+      );
+      const timedOut = new Promise((_resolve, reject) => {
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
+          once: true,
+        });
+      });
       let res;
+      let body;
       try {
-        res = await port.fetch(`http://container${path}`, init);
+        res = await Promise.race([
+          port.fetch(`http://container${path}`, { ...init, signal: controller.signal }),
+          timedOut,
+        ]);
+        body = await Promise.race([res.json(), timedOut]);
       } catch (error) {
+        clearTimeout(timer);
         // Not listening yet, or the instance went away: retry until the deadline.
-        if (Date.now() + RETRY_GAP_MS >= deadline) throw error;
-        await sleep(RETRY_GAP_MS);
+        if (controller.signal.aborted || Date.now() + retryGapMs >= deadline) throw error;
+        await sleep(retryGapMs);
         continue;
       }
-      const body = await res.json().catch(() => ({}));
+      clearTimeout(timer);
       if (res.ok) return body;
-      const error = new Error(`container answered ${res.status}: ${body.error ?? ""}`);
-      if (res.status < 500 || Date.now() + RETRY_GAP_MS >= deadline) throw error;
-      await sleep(RETRY_GAP_MS);
+      const error = new Error(`container answered ${res.status}: ${body?.error ?? ""}`);
+      error.status = res.status;
+      if (res.status < 500 || Date.now() + retryGapMs >= deadline) throw error;
+      await sleep(retryGapMs);
     }
   }
 
@@ -122,6 +168,20 @@ export class ProbeContainer extends DurableObject {
 
   /** Step 2 of the Plan: one heartbeat for the minute of `scheduledTime`. */
   async beat(scheduledTime) {
+    const now = Date.now();
+    let end = null;
+    let refusal = null;
+    try {
+      end = endAt(this.env, now);
+    } catch (error) {
+      refusal = error;
+    }
+    if (end !== null && now >= end) {
+      if (await this.#stop("END_AT passed")) {
+        console.log(JSON.stringify({ event: "ended", end_at: new Date(end).toISOString() }));
+      }
+      return { ended: true };
+    }
     const row = {
       minute: minuteOf(scheduledTime),
       at: Date.now(),
@@ -136,8 +196,10 @@ export class ProbeContainer extends DurableObject {
       error: null,
     };
     try {
+      // Without a valid END_AT nothing starts: the beat records why.
+      if (refusal) throw refusal;
       row.started_now = (await this.#ensureRunning()) ? 1 : 0;
-      const hb = await this.#call("/heartbeat", undefined, READY_TIMEOUT_MS);
+      const hb = await this.#call("/heartbeat", undefined, ProbeContainer.TIMEOUTS.readyMs);
       Object.assign(row, {
         ok: 1,
         boot_id: hb.boot_id,
@@ -168,14 +230,40 @@ export class ProbeContainer extends DurableObject {
       row.error,
     );
     console.log(JSON.stringify({ event: "beat", ...row }));
-    if (row.ok && !this.#probedBoot(row.boot_id)) {
+    if (row.ok && !this.#probing && !this.#probedBoot(row.boot_id)) {
       await this.probe(scheduledTime, "boot", row.boot_id);
     }
     return { ok: row.ok, boot_id: row.boot_id, error: row.error };
   }
 
-  /** Step 1 of the Plan: one probe run of both Neon hosts from the container. */
+  /**
+   * Step 1 of the Plan: one probe run of both Neon hosts from the container.
+   * Skipped, with no row, while another probe runs (here, or in the container
+   * after this Durable Object restarted: it answers 409) and after END_AT.
+   */
   async probe(scheduledTime, reason, bootId = null) {
+    if (this.#probing) return this.#skip(scheduledTime, reason, "busy");
+    let ended = false;
+    try {
+      ended = Date.now() >= endAt(this.env, Date.now());
+    } catch {
+      // An END_AT that is missing or wrong is recorded by the probe run below.
+    }
+    if (ended) return this.#skip(scheduledTime, reason, "ended");
+    this.#probing = true;
+    try {
+      return await this.#probeOnce(scheduledTime, reason, bootId);
+    } finally {
+      this.#probing = false;
+    }
+  }
+
+  #skip(scheduledTime, reason, why) {
+    console.log(JSON.stringify({ event: "probe_skipped", scheduled: scheduledTime, reason, why }));
+    return { skipped: why };
+  }
+
+  async #probeOnce(scheduledTime, reason, bootId) {
     const row = {
       at: Date.now(),
       reason,
@@ -187,6 +275,7 @@ export class ProbeContainer extends DurableObject {
       error: null,
     };
     try {
+      endAt(this.env, Date.now());
       const targets = probeTargets(this.env);
       await this.#ensureRunning();
       const out = await this.#call(
@@ -196,7 +285,7 @@ export class ProbeContainer extends DurableObject {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ targets }),
         },
-        PROBE_TIMEOUT_MS,
+        ProbeContainer.TIMEOUTS.probeMs,
       );
       Object.assign(row, {
         boot_id: out.boot_id ?? bootId,
@@ -206,6 +295,7 @@ export class ProbeContainer extends DurableObject {
         results: JSON.stringify(out.results),
       });
     } catch (error) {
+      if (error?.status === 409) return this.#skip(scheduledTime, reason, "busy");
       row.error = describe(error);
     }
     this.ctx.storage.sql.exec(
@@ -289,6 +379,10 @@ export default {
     const found = route(request.method, url.pathname);
     if (found.status === 404) return json({ error: "not found" }, 404);
     if (found.status === 405) return json({ error: "method not allowed" }, 405);
+    // One shared allowance per Cloudflare location, checked before the Durable
+    // Object is called: the only readers are the phase 2 commands.
+    const { success } = await bindings.RESULTS_LIMITER.limit({ key: RESULTS_LIMIT_KEY });
+    if (!success) return json({ error: "rate limited, try again in a minute" }, 429);
     const stub = stubFor(bindings);
     if (found.kind === "beats") return json(await stub.beatRows());
     if (found.kind === "probes") return json(await stub.probeRuns());

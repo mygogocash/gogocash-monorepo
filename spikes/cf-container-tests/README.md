@@ -14,7 +14,7 @@ it. Results go in [RESULTS.md](RESULTS.md) and the S0.20 section of
 | `src/logic.js` | Schedules, probe targets, routes, and how beats and probe runs are counted (no Cloudflare runtime) |
 | `container/Dockerfile`, `container/server.mjs` | The container: the API's pinned Node image, built-ins only, a heartbeat and the #6339 probe |
 | `copy-probe.mjs` | Copies `scripts/migration/neon-tcp-probe.mjs` into `container/` (ignored by git) and prints its SHA-256 |
-| `test/*.test.mjs` | `npm test` (32 tests, no account, no network beyond 127.0.0.1) |
+| `test/*.test.mjs` | `npm test` (44 tests, no account, no network beyond 127.0.0.1). `test/worker.test.mjs` runs `src/worker.js` with the runtime replaced by `test/fakes.mjs` (SQLite from `node:sqlite`, a fake container) |
 
 ## How it works
 
@@ -29,10 +29,25 @@ it. Results go in [RESULTS.md](RESULTS.md) and the S0.20 section of
   the #6339 probe, byte for byte (SHA-256 `a8794f4a…5064204`, the S0.2a file),
   against the pooled and direct Neon hosts on port 5432: 300 TCP connects, the
   first 20 not counted. Results are stored as `pooled` and `direct`; the host
-  names are given at deploy time with `--var` and are never returned.
+  names are given at deploy time with `--var` and are never returned. A target
+  that errors (a DNS failure, for example) is counted in its label's `errors`
+  and makes its run a failed run; it does not blank the numbers of good runs.
+- **One probe at a time.** A probe asked for while one runs (a boot probe takes
+  about 32 s at 3.5 ms, longer from further away) is skipped and leaves no row;
+  so is one the container refuses with 409 because a probe is still running
+  there after the Durable Object restarted.
+- **Every request to the container has a deadline** (45 s for a heartbeat, 5 min
+  for a probe). The deadline aborts a request that is already running: the fetch
+  gets the signal, and a race ends the wait even if the fetch ignores it.
+- **END_AT** (an ISO time, given at deploy time with `--var`, at most seven days
+  ahead): after it, a beat stops the container and starts nothing, so a missed
+  delete stops the container bill. Without a valid END_AT nothing starts and each
+  beat records why.
 - **`GET /results`** (optionally `?from=…&to=…`, ISO times or milliseconds),
   **`/results/beats`** and **`/results/probes`** read what is stored. They never
-  start the container or run a probe; everything else is 404 or 405.
+  start the container or run a probe; everything else is 404 or 405. `to` is cut
+  at the last whole minute, so a checkpoint before the window ends shows only
+  the minutes that have passed. They share one rate limit (below).
 - **No credential anywhere.** The container receives no variable from the Worker
   (only the runtime's own), logs in to nothing and sends nothing after a TCP
   connect. `test/config.test.mjs` fails on a connection string, a database URL
@@ -114,14 +129,33 @@ it. Results go in [RESULTS.md](RESULTS.md) and the S0.20 section of
 - **Logs**: `observability.enabled: true` at the root also applies to the
   container ([FAQ](https://developers.cloudflare.com/containers/faq/)); retained
   seven days. Not needed for the measurements, which come from `/results`.
+- **`ratelimits`** ([Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/),
+  updated 12 Nov 2026; "You must use version 4.36.0 or later of the Wrangler
+  CLI"): `namespace_id` "A string containing a positive integer that uniquely
+  defines this rate limiting namespace within your Cloudflare account" (`6354`),
+  `simple.limit` 30 and `simple.period` 60 ("Must be either `10` or `60`"). One
+  shared key, `results`: the readers are the phase 2 commands, not users. The
+  limit is approximate and per location ("Rate limits are approximate and apply
+  separately in each Cloudflare location"). `wrangler deploy --dry-run` lists
+  the binding as `env.RESULTS_LIMITER (30 requests/60s)`.
+- **What the public address risks.** It returns beat times, boot ids,
+  locations and probe numbers under labels: no host name, no credential. A
+  request over the limit gets 429 before the Durable Object is called, so
+  abuse costs Worker requests only: Workers Paid includes 10 million a month,
+  then 0.30 USD per million ([Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/),
+  updated 13 Nov 2026). Accepted for a 72-hour test; the address is deleted
+  with the Worker.
 
 ## Proven locally (no account, no login)
 
-- `npm test`: 32 of 32 pass (see the PR for the red run before the code).
+- `npm test`: 44 of 44 pass, also with `TZ=UTC` (see the PR for the red runs
+  before the code).
 - `npm run deploy:dry-run` (`wrangler deploy --dry-run`) with no Cloudflare
-  variable set: the bundle builds (13.78 KiB), the image builds from
-  `container/Dockerfile`, bindings and container listed.
-- `wrangler dev --local` with Docker (colima), hosts set to `localhost` so the
+  variable set: the bundle builds (17.56 KiB), the image builds from
+  `container/Dockerfile` (Docker is needed even in dry-run mode), the Durable
+  Object, the rate limit and the container listed.
+- On the first version (before the review fixes, no END_AT, no rate limit):
+  `wrangler dev --local` with Docker (colima), hosts set to `localhost` so the
   probe connects to nothing outside: the first beat started the container and
   ran the boot probe (280 refused connects per label, no host in the output); a
   beat two minutes later found the same boot and counted one missed minute;
@@ -129,6 +163,8 @@ it. Results go in [RESULTS.md](RESULTS.md) and the S0.20 section of
   beat started a new boot, and `/results` counted one restart and a second boot
   probe; the six-hour cron ran a probe; `/` gave 404, `POST /results` 405,
   `?from=yesterday` 400. Local runs report `loc01`/`REGN`/`XX` as the location.
+  The review fixes are covered by `test/worker.test.mjs`, not by a second local
+  container run.
 
 ## Phase 2: the token (Fronk creates it; the builder never sees the value)
 
@@ -142,10 +178,20 @@ updated 12 Oct 2026). So the token can touch every Worker and every container
 application in the account, including the deployed `gogocash-admin-mcp` Worker.
 The limits that are possible: one account, an expiry, and the client IP.
 
-Create a **user API token** (My Profile > API Tokens > Create Token > Create
-Custom Token). Not an account API token: Containers is not in the account-token
-compatibility matrix ([Account API tokens](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/#compatibility-matrix),
-updated 23 Oct 2026).
+**Fronk's decision** (15 Nov 2026, #6354 comment 6887199030): "Account token,
+restricted". The token is limited to the GoGoCash account, has only the two
+permissions below, expires, is IP-filtered to the Mac Studio, is made in the
+dashboard only after this PR's fresh review passes, lives in an owner-only
+file, is never printed, and is deleted after the container application, the
+Worker and the image are deleted.
+
+The record names it a token of Fronk's profile limited to the account (My
+Profile > API Tokens > Create Token > Create Custom Token, Account resources:
+Include the GoGoCash account). That is the safe kind here: Containers is not in
+the compatibility matrix of account-owned tokens ([Account API tokens](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/#compatibility-matrix),
+updated 23 Oct 2026). If an account-owned token (Manage Account > Account API
+tokens) is made instead, step 0 below (`wrangler containers list`) shows
+whether it works for Containers before anything is created.
 
 | Policy | Permission | Why |
 | --- | --- | --- |
@@ -161,10 +207,15 @@ CLOUDFLARE_ACCOUNT_ID", wrangler 4.158.0). Not Cloudchamber: wrangler uses the
 `cloudchamber` API only for `wrangler cloudchamber` commands.
 
 Restrictions ([Restrict tokens](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)):
-**TTL** with the end date four days after the deploy day (the dashboard counts
-from 00:00 UTC), and **Client IP Address Filtering** "Is in" the Mac Studio's
-public IP. The token arrives through the secret dialog into a file with mode 600,
-never on a command line, never in chat.
+**TTL** end date = **the UTC date of the deploy + 5** ("Dates selected are
+defined as 00:00 UTC of that day", so the token lives at least four full days
+after the deploy: the 76 hours to END_AT, plus a day for the delete), and
+**Client IP Address Filtering** "Is in" the Mac Studio's public IP. The token
+arrives through the secret dialog into a file with mode 600, never on a command
+line, never in chat.
+
+The rate-limit binding is part of the Worker upload, so no third permission is
+expected for it (not verified until the deploy).
 
 ## Phase 2: the commands (gate machine, after the token exists)
 
@@ -179,11 +230,18 @@ set +x; read -r CLOUDFLARE_API_TOKEN < <token file>; export CLOUDFLARE_API_TOKEN
 npx wrangler containers list                   # expect no application: proves the token and that nothing else is there
 node copy-probe.mjs                            # sha256 must be a8794f4acd67ccc7218f404021ef01e598ddabae97bf4ed83823a698d5064204
 
-# 1. Deploy (host names from #6339, host part only)
-npx wrangler deploy --var PROBE_POOLED_HOST:<pooled host> --var PROBE_DIRECT_HOST:<direct host>
+# 1. Deploy (host names from #6339, host part only). END_AT = now + 76 hours:
+#    the window starts at most about 75 minutes after the deploy (cron
+#    propagation, then the next whole hour) and lasts 72 hours.
+END_AT=$(node -e 'console.log(new Date(Date.now() + 76 * 3600e3).toISOString())'); echo "END_AT=$END_AT"
+npx wrangler deploy --var PROBE_POOLED_HOST:<pooled host> --var PROBE_DIRECT_HOST:<direct host> --var END_AT:"$END_AT"
 #    note the workers.dev URL it prints as $URL, and the deploy time
 npx wrangler containers list                   # note the application id as $APP
 ```
+
+After END_AT the container stops even if the delete below is missed; the
+Worker's cron keeps calling the Durable Object once a minute until the Worker
+is deleted (requests within the plan's included ones).
 
 If the account has no workers.dev subdomain yet, wrangler asks "Would you like
 to register a workers.dev subdomain now?" (a non-interactive run stops there);
@@ -197,7 +255,7 @@ the repo.
 curl -s "$URL/results" | tee <session>/s0-20-first.json
 npx wrangler containers instances "$APP" --json      # Cloudflare's own location for the instance
 # The window: from the first whole hour after the first beat ($FROM, ISO) to $FROM + 72 h - 1 min ($TO)
-# Every 24 hours, a checkpoint
+# Every 24 hours, a checkpoint ($TO is cut at the last whole minute, so only passed minutes count)
 curl -s "$URL/results?from=$FROM&to=$TO" > <session>/s0-20-<n>h.json
 # At $TO + 1 minute: the three results
 curl -s "$URL/results?from=$FROM&to=$TO" > <session>/s0-20-results.json
@@ -228,8 +286,9 @@ curl -s -o /dev/null -w '%{http_code}\n' "$URL/results"             # no longer 
 unset CLOUDFLARE_API_TOKEN; rm <token file>; colima stop
 ```
 
-Then Fronk deletes the token (My Profile > API Tokens) and the builder records
-the deletion and the revocation on #6354.
+Then Fronk deletes the token (My Profile > API Tokens, or Manage Account >
+Account API tokens if it was made there) and the builder records the deletion
+and the revocation on #6354.
 
 ## Cost
 
@@ -241,7 +300,7 @@ memory (72 − 25) GiB-h × 3,600 × 0.0000025 = 0.42 USD; disk (288 − 200) GB
 3,600 × 0.00000007 = 0.02 USD; CPU between 0 (idle) and 0.85 USD (a full quarter
 vCPU for 72 hours). About 0.45 to 1.30 USD, within the Plan's "about 2 USD".
 The 4,320 cron runs and Durable Object requests are within the plan's included
-requests.
+requests. END_AT caps the container part if the delete is late.
 
 ## Not verified
 
@@ -255,3 +314,8 @@ requests.
   reference; Containers Edit is taken to cover it because wrangler's login asks
   only `containers:write` for every container command.
 - Anything about the `durable_object` policy: this test does not run it.
+- That the Containers runtime's `getTcpPort().fetch()` honours an abort signal.
+  The deadline holds either way: the Durable Object stops waiting through a
+  race, though an ignored request may run on in the container.
+- That `destroy()` after END_AT stops billing at once; the docs say charges stop
+  "after the container instance goes to sleep".

@@ -66,23 +66,47 @@ export function route(method, pathname) {
 
 const iso = (ms) => new Date(ms).toISOString();
 
+const given = (text) => text != null && text !== "";
+
 /**
  * The window that /results counts: `from` and `to` as ISO times or
- * milliseconds. By default, the first beat to the last whole minute (the
- * current minute's beat may not have run yet).
+ * milliseconds. By default, the first beat to the last whole minute. `to` never
+ * goes past the last whole minute (the current minute's beat may not have run
+ * yet), so a checkpoint before the window ends counts only minutes that passed.
  */
 export function parseWindow(fromText, toText, { first, now }) {
   const parse = (text, fallback) => {
-    if (text == null || text === "") return fallback;
+    if (!given(text)) return fallback;
     const ms = /^[0-9]+$/.test(text) ? Number(text) : Date.parse(text);
     if (!Number.isFinite(ms)) throw new RangeError("from and to must be ISO times or milliseconds");
     return minuteOf(ms);
   };
   const lastWhole = minuteOf(now) - MINUTE_MS;
   const from = parse(fromText, first ?? lastWhole);
-  const to = parse(toText, Math.max(lastWhole, from));
+  let to = Math.min(parse(toText, lastWhole), lastWhole);
+  // With no times asked for, the first beat may be in the current minute.
+  if (to < from && !given(fromText) && !given(toText)) to = from;
   if (to < from) throw new RangeError("the window must end after it starts");
   return { from, to };
+}
+
+/** The latest END_AT may be, so a typo cannot keep the container running for weeks. */
+export const MAX_END_AHEAD_MS = 7 * 24 * 60 * MINUTE_MS;
+
+/**
+ * END_AT, set at deploy time with `--var`: after it, beats stop the container
+ * and start nothing, so a missed delete stops the container bill. Required, an
+ * ISO time, at most seven days after `now`. A past time is valid: it means stop.
+ */
+export function endAt(env, now) {
+  const text = env?.END_AT;
+  if (!given(text)) throw new Error("missing: END_AT");
+  const ms = Date.parse(text);
+  if (typeof text !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T/.test(text) || !Number.isFinite(ms)) {
+    throw new Error("refused: END_AT must be an ISO time");
+  }
+  if (ms > now + MAX_END_AHEAD_MS) throw new Error("refused: END_AT is more than 7 days ahead");
+  return ms;
 }
 
 /**
@@ -159,27 +183,46 @@ function median(values) {
   return sorted[Math.max(1, Math.ceil(sorted.length / 2)) - 1];
 }
 
-/** Probe runs per label: the spread of p50 across runs, the worst p95 and maximum. */
+/**
+ * Probe runs per label: the spread of p50 across runs, the worst p95 and
+ * maximum. A target that errored (a DNS failure, for example) has no numbers:
+ * it is counted in `errors` for its label, and its run counts as failed.
+ */
 export function summarizeProbes(runs) {
   const locations = [];
   const byLabel = {};
   let failedRuns = 0;
   for (const run of runs) {
-    if (run.error) failedRuns += 1;
+    const results = run.results ?? [];
+    if (run.error || results.some((r) => r.error)) failedRuns += 1;
     if (run.location && !locations.includes(run.location)) locations.push(run.location);
-    for (const r of run.results ?? []) {
-      const acc = (byLabel[r.label] ??= { p50: [], p95: [], max: [], samples: 0, failures: 0 });
-      acc.samples += r.samples;
-      acc.failures += r.failures;
-      if (r.p50_ms !== null) acc.p50.push(r.p50_ms);
-      if (r.p95_ms !== null) acc.p95.push(r.p95_ms);
-      if (r.max_ms !== null) acc.max.push(r.max_ms);
+    for (const r of results) {
+      const acc = (byLabel[r.label] ??= {
+        runs: 0,
+        errors: 0,
+        p50: [],
+        p95: [],
+        max: [],
+        samples: 0,
+        failures: 0,
+      });
+      if (r.error) {
+        acc.errors += 1;
+        continue;
+      }
+      acc.runs += 1;
+      acc.samples += r.samples ?? 0;
+      acc.failures += r.failures ?? 0;
+      if (r.p50_ms != null) acc.p50.push(r.p50_ms);
+      if (r.p95_ms != null) acc.p95.push(r.p95_ms);
+      if (r.max_ms != null) acc.max.push(r.max_ms);
     }
   }
   const out = {};
   for (const [label, acc] of Object.entries(byLabel)) {
     out[label] = {
-      runs: acc.p50.length,
+      runs: acc.runs,
+      errors: acc.errors,
       samples: acc.samples,
       failures: acc.failures,
       p50_min_ms: acc.p50.length ? Math.min(...acc.p50) : null,

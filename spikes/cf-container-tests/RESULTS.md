@@ -24,12 +24,14 @@ change before the numbers are in:
 Window: pending. Container placement: pending (`CLOUDFLARE_LOCATION`, and
 `wrangler containers instances`).
 
-| Host | Runs | Samples | Failures | p50 min ms | p50 median ms | p50 max ms | Worst p95 ms | Max ms |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| pooled | | | | | | | | |
-| direct | | | | | | | | |
+| Host | Runs | Errors | Samples | Failures | p50 min ms | p50 median ms | p50 max ms | Worst p95 ms | Max ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| pooled | | | | | | | | | |
+| direct | | | | | | | | | |
 
-Locations seen: pending.
+"Errors" are runs where the target did not resolve or the probe failed before
+a connect; "Failures" are connects that did not complete. Failed runs (any
+error): pending. Locations seen: pending.
 
 ## 2. Staying up for 72 hours
 

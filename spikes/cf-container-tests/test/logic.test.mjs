@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 import {
   BEAT_CRON,
+  endAt,
   PROBE_CRON,
   MINUTE_MS,
   minuteOf,
@@ -203,6 +204,7 @@ test("probe runs are summarised per label: the p50 spread, the worst p95 and max
   assert.deepEqual(s.locations, ["sin01", "hkg02"]);
   assert.deepEqual(s.by_label.pooled, {
     runs: 3,
+    errors: 0,
     samples: 840,
     failures: 0,
     p50_min_ms: 2,
@@ -235,4 +237,68 @@ test("the results window: the first beat to the last whole minute, or the times 
   );
   assert.throws(() => parseWindow("yesterday", null, { first: at(0), now }), RangeError);
   assert.throws(() => parseWindow(String(at(5)), String(at(4)), { first: at(0), now }), RangeError);
+});
+
+test("a target that errored (DNS) is counted as an error, not as empty numbers", () => {
+  const good = (p50) => ({
+    at: "x",
+    location: "sin01",
+    error: null,
+    results: [
+      { label: "pooled", port: 5432, family: "IPv4", samples: 280, failures: 0, p50_ms: p50, p95_ms: p50 + 1, max_ms: p50 + 5 },
+      { label: "direct", port: 5432, family: "IPv4", samples: 280, failures: 2, p50_ms: p50, p95_ms: p50 + 2, max_ms: p50 + 9 },
+    ],
+  });
+  const dnsFailed = {
+    at: "z",
+    location: "sin01",
+    error: null,
+    results: [
+      { label: "pooled", port: 5432, error: "EAI_AGAIN" },
+      { label: "direct", port: 5432, family: "IPv4", samples: 280, failures: 0, p50_ms: 4, p95_ms: 5, max_ms: 6 },
+    ],
+  };
+  const s = summarizeProbes([good(3), good(5), dnsFailed]);
+  assert.equal(s.runs, 3);
+  assert.equal(s.failed_runs, 1, "a run with an errored target is a failed run");
+  assert.deepEqual(s.by_label.pooled, {
+    runs: 2,
+    errors: 1,
+    samples: 560,
+    failures: 0,
+    p50_min_ms: 3,
+    p50_median_ms: 3,
+    p50_max_ms: 5,
+    p95_max_ms: 6,
+    max_ms: 10,
+  });
+  assert.equal(s.by_label.direct.runs, 3);
+  assert.equal(s.by_label.direct.errors, 0);
+  assert.equal(s.by_label.direct.samples, 840);
+  assert.equal(s.by_label.direct.failures, 4);
+});
+
+test("a checkpoint before the window ends counts only the minutes that have passed", () => {
+  const now = at(10) + 30_000;
+  assert.deepEqual(parseWindow(String(at(0)), String(at(4319)), { first: at(0), now }), {
+    from: at(0),
+    to: at(9),
+  });
+  const s = summarizeBeats(
+    Array.from({ length: 10 }, (_, m) => ok(m, "a")),
+    parseWindow(String(at(0)), String(at(4319)), { first: at(0), now }),
+  );
+  assert.equal(s.missed, 0, "a perfect run so far showed missed minutes");
+});
+
+test("END_AT: an ISO time at most seven days ahead, required", () => {
+  const now = Date.UTC(2026, 10, 20);
+  const end = "2026-11-23T04:00:00Z";
+  assert.equal(endAt({ END_AT: end }, now), Date.parse(end));
+  assert.equal(endAt({ END_AT: "2026-11-19T00:00:00Z" }, now), Date.UTC(2026, 10, 19), "a past end is valid: it means stop");
+  assert.throws(() => endAt({}, now), /missing: END_AT/);
+  assert.throws(() => endAt({ END_AT: "" }, now), /missing: END_AT/);
+  assert.throws(() => endAt({ END_AT: "next friday" }, now), /refused: END_AT must be an ISO time/);
+  assert.throws(() => endAt({ END_AT: "1732000000000" }, now), /refused: END_AT must be an ISO time/);
+  assert.throws(() => endAt({ END_AT: "2026-11-28T00:00:01Z" }, now), /more than 7 days ahead/);
 });
