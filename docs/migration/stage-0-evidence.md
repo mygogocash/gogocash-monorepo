@@ -628,3 +628,18 @@ Not verified:
 - Anything on Neon: the pooled endpoint (PgBouncer in transaction mode), the direct endpoint, and whether Neon offers the channel binding mechanism to `pg`.
 - Speed. That is #6340.
 - Drizzle's typed columns and prepared queries. The suite uses raw SQL through every library, so it compares the transaction and error behaviour, not the query builders.
+
+## S0.21 follow-up: six one-off scripts retired (#6461)
+
+On 15 Nov 2026 the six scripts the founder chose to retire were deleted: `migrate-missing-orders.ts`, `seed-app-review-demo.ts`, `seed-missing-orders.ts` and the three `seed-staging-feerate` copies (`.cjs`, `.mjs`, `.ts`), all in `apps/api/scripts`. They are in git history. None had a package script or any other caller. `migrate-missing-orders-unsent-to-new.ts` is a different script with package scripts, and it is kept.
+
+The list was regenerated with `npm run audit:script-inventory -w gogocash-api`:
+
+| What                    | Before | After |
+| ----------------------- | ------ | ----- |
+| Files that name MongoDB | 180    | 174   |
+| Keep and port           | 171    | 174   |
+| Retire (proposed)       | 6      | 0     |
+| Ask                     | 3      | 0     |
+
+The three ask rows are kept by rule, because a runbook now names each one. `census-legacy-quarantine.ts` is named in `docs/involve-conversion-reconciliation-runbook.md` and ends when #4157 closes. `mongo-compare.mjs` and its test are named in `docs/railway-mongo-replica-set.md` and are kept until #3037 closes. Both lines say when the script ends.
