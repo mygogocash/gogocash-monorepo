@@ -456,6 +456,23 @@ describe('releaseQuarantinedAttribution', () => {
     },
   );
 
+  it('#6358 Part 2 A1b: a guard stale (conversion_update_raced) is a lost race: the answer is read from the row again and nothing is stamped, so the next press can release', async () => {
+    const { service, conversionModel } = build(QUARANTINED_ROW, {
+      outcome: 'stale',
+      stale_reason: 'conversion_update_raced',
+    });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', {
+        reviewedBy: 'ops',
+        now: new Date('2026-08-19T00:00:00.000Z'),
+      }),
+    ).resolves.toEqual({ released: false, reason: 'lifecycle_rejected' });
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    // The release's own read, then the lost-race answer's read of the row.
+    expect(conversionModel.findOne).toHaveBeenCalledTimes(2);
+  });
+
   it('does not stamp a refusal on a successful release', async () => {
     const { service, conversionModel } = build(QUARANTINED_ROW);
 
