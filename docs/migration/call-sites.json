@@ -1,6 +1,6 @@
 {
   "definitions": {
-    "model calls": "A call expression to a Mongoose model method (find, findOne, create and the rest of the list in `call-site-inventory.ts`) on a receiver that the file shows to be a model: `this.<name>` where `<name>` is injected with `@InjectModel(`, or a parameter or variable typed `Model<...>`. A call split over lines is one call. A chained `.lean()` or `.sort()` is not a second call.",
+    "model calls": "A call expression to a Mongoose model method (find, findOne, create and the rest of the list in `call-site-inventory.ts`) on a receiver that the file shows to be a model: `this.<name>` injected with `@InjectModel(`; a name (a parameter, variable, class property, or member of an interface or object type, so `deps.offerModel` too) typed `Model<...>` or a wrapper that holds one such as `Pick<Model<...>, ...>`; a variable set from such a name; or, when the file gives the name no type, a final name that ends in `Model`. A call split over lines is one call. A chained `.lean()` or `.sort()` is not a second call.",
     "model calls that pass a session": "A model call whose arguments, or whose query chain (`.session(...)`), name a session: an identifier called `session` or ending in `Session`. This is the best proxy for \"inside a transaction\" that a scan without types can give. A call made inside a transaction that forgets to pass the session is not found, and a session passed to a call outside any transaction is.",
     "injected models": "Count of `@InjectModel(` uses in production files.",
     "files that inject models": "Files with at least one `@InjectModel(`.",
@@ -9,8 +9,8 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2514,
-    "model calls that pass a session": 420,
+    "model calls": 2694,
+    "model calls that pass a session": 464,
     "injected models": 769,
     "files that inject models": 247,
     "raw driver rows": 244,
@@ -20,47 +20,52 @@
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 538,
-      "inTransaction": 103
+      "calls": 572,
+      "inTransaction": 116
     },
     {
       "method": "find",
-      "calls": 532,
-      "inTransaction": 20
-    },
-    {
-      "method": "findById",
-      "calls": 271,
-      "inTransaction": 39
+      "calls": 569,
+      "inTransaction": 28
     },
     {
       "method": "updateOne",
-      "calls": 269,
-      "inTransaction": 37
+      "calls": 323,
+      "inTransaction": 49
+    },
+    {
+      "method": "findById",
+      "calls": 281,
+      "inTransaction": 40
     },
     {
       "method": "findOneAndUpdate",
-      "calls": 251,
-      "inTransaction": 108
+      "calls": 260,
+      "inTransaction": 112
     },
     {
       "method": "create",
-      "calls": 159,
-      "inTransaction": 52
+      "calls": 167,
+      "inTransaction": 55
     },
     {
       "method": "countDocuments",
-      "calls": 132,
+      "calls": 136,
       "inTransaction": 15
     },
     {
       "method": "aggregate",
-      "calls": 96,
+      "calls": 99,
       "inTransaction": 1
     },
     {
+      "method": "updateMany",
+      "calls": 55,
+      "inTransaction": 17
+    },
+    {
       "method": "deleteMany",
-      "calls": 51,
+      "calls": 52,
       "inTransaction": 3
     },
     {
@@ -69,13 +74,8 @@
       "inTransaction": 12
     },
     {
-      "method": "updateMany",
-      "calls": 44,
-      "inTransaction": 16
-    },
-    {
       "method": "exists",
-      "calls": 40,
+      "calls": 43,
       "inTransaction": 1
     },
     {
@@ -85,18 +85,18 @@
     },
     {
       "method": "distinct",
-      "calls": 22,
+      "calls": 25,
       "inTransaction": 1
     },
     {
       "method": "bulkWrite",
-      "calls": 12,
+      "calls": 13,
       "inTransaction": 3
     },
     {
       "method": "findOneAndDelete",
-      "calls": 9,
-      "inTransaction": 2
+      "calls": 11,
+      "inTransaction": 4
     },
     {
       "method": "findByIdAndDelete",
@@ -117,18 +117,18 @@
   "byModule": [
     {
       "module": "withdraw",
-      "calls": 170,
-      "inTransaction": 52
+      "calls": 197,
+      "inTransaction": 65
     },
     {
       "module": "point",
-      "calls": 155,
+      "calls": 186,
       "inTransaction": 12
     },
     {
       "module": "admin",
-      "calls": 144,
-      "inTransaction": 28
+      "calls": 149,
+      "inTransaction": 31
     },
     {
       "module": "policy",
@@ -137,8 +137,18 @@
     },
     {
       "module": "involve",
-      "calls": 114,
+      "calls": 126,
       "inTransaction": 3
+    },
+    {
+      "module": "user",
+      "calls": 123,
+      "inTransaction": 7
+    },
+    {
+      "module": "offer",
+      "calls": 106,
+      "inTransaction": 12
     },
     {
       "module": "support-inbox",
@@ -152,18 +162,8 @@
     },
     {
       "module": "brand",
-      "calls": 97,
-      "inTransaction": 21
-    },
-    {
-      "module": "offer",
-      "calls": 95,
-      "inTransaction": 12
-    },
-    {
-      "module": "user",
-      "calls": 87,
-      "inTransaction": 0
+      "calls": 100,
+      "inTransaction": 22
     },
     {
       "module": "quest-provisional-score",
@@ -172,8 +172,8 @@
     },
     {
       "module": "admin/brand-grouping",
-      "calls": 60,
-      "inTransaction": 9
+      "calls": 64,
+      "inTransaction": 12
     },
     {
       "module": "catalog",
@@ -181,14 +181,14 @@
       "inTransaction": 2
     },
     {
+      "module": "notification-campaign",
+      "calls": 52,
+      "inTransaction": 0
+    },
+    {
       "module": "admin/referrals",
       "calls": 51,
       "inTransaction": 12
-    },
-    {
-      "module": "notification-campaign",
-      "calls": 51,
-      "inTransaction": 0
     },
     {
       "module": "customer-billing",
@@ -211,14 +211,14 @@
       "inTransaction": 0
     },
     {
+      "module": "admin/rewards",
+      "calls": 41,
+      "inTransaction": 22
+    },
+    {
       "module": "sponsor",
       "calls": 38,
       "inTransaction": 0
-    },
-    {
-      "module": "admin/rewards",
-      "calls": 37,
-      "inTransaction": 18
     },
     {
       "module": "admin/missing-orders",
@@ -251,6 +251,16 @@
       "inTransaction": 0
     },
     {
+      "module": "admin/membership",
+      "calls": 25,
+      "inTransaction": 8
+    },
+    {
+      "module": "admin/wallets",
+      "calls": 24,
+      "inTransaction": 14
+    },
+    {
       "module": "admin/brand-pages",
       "calls": 23,
       "inTransaction": 1
@@ -259,6 +269,11 @@
       "module": "admin/money-operations",
       "calls": 23,
       "inTransaction": 0
+    },
+    {
+      "module": "ads",
+      "calls": 23,
+      "inTransaction": 1
     },
     {
       "module": "auth",
@@ -271,19 +286,19 @@
       "inTransaction": 10
     },
     {
-      "module": "admin/membership",
+      "module": "affiliate",
       "calls": 21,
-      "inTransaction": 8
-    },
-    {
-      "module": "admin/wallets",
-      "calls": 20,
-      "inTransaction": 10
-    },
-    {
-      "module": "ads",
-      "calls": 19,
       "inTransaction": 0
+    },
+    {
+      "module": "admin/transactions",
+      "calls": 20,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/member-merge",
+      "calls": 19,
+      "inTransaction": 8
     },
     {
       "module": "gototrack",
@@ -296,8 +311,8 @@
       "inTransaction": 0
     },
     {
-      "module": "affiliate",
-      "calls": 17,
+      "module": "tasks",
+      "calls": 18,
       "inTransaction": 0
     },
     {
@@ -336,8 +351,8 @@
       "inTransaction": 3
     },
     {
-      "module": "admin/transactions",
-      "calls": 12,
+      "module": "tracking-tap",
+      "calls": 11,
       "inTransaction": 0
     },
     {
@@ -361,17 +376,7 @@
       "inTransaction": 0
     },
     {
-      "module": "tracking-tap",
-      "calls": 10,
-      "inTransaction": 0
-    },
-    {
       "module": "admin/member-activity",
-      "calls": 9,
-      "inTransaction": 0
-    },
-    {
-      "module": "admin/member-merge",
       "calls": 9,
       "inTransaction": 0
     },
@@ -399,11 +404,6 @@
       "module": "daily-checkin",
       "calls": 8,
       "inTransaction": 5
-    },
-    {
-      "module": "tasks",
-      "calls": 8,
-      "inTransaction": 0
     },
     {
       "module": "admin/discover",
@@ -476,6 +476,11 @@
       "inTransaction": 0
     },
     {
+      "module": "impact",
+      "calls": 5,
+      "inTransaction": 0
+    },
+    {
       "module": "member-sign-in",
       "calls": 5,
       "inTransaction": 0
@@ -492,11 +497,6 @@
     },
     {
       "module": "admin/tracking-links",
-      "calls": 4,
-      "inTransaction": 0
-    },
-    {
-      "module": "impact",
       "calls": 4,
       "inTransaction": 0
     },
@@ -668,10 +668,10 @@
     {
       "file": "apps/api/src/brand/brand-countries.service.ts",
       "module": "brand",
-      "enclosing": "BrandCountriesService.checkShopSlug",
-      "method": "findOne",
+      "enclosing": "BrandCountriesService.write",
+      "method": "findOneAndUpdate",
       "ordinal": 1,
-      "inTransaction": false
+      "inTransaction": true
     },
     {
       "file": "apps/api/src/common/scheduler-lock/scheduler-fence.ts",
@@ -714,10 +714,10 @@
       "inTransaction": false
     },
     {
-      "file": "apps/api/src/offer/coupon-insights.service.ts",
+      "file": "apps/api/src/offer/offer.service.ts",
       "module": "offer",
-      "enclosing": "CouponInsightsService.getInsights",
-      "method": "findById",
+      "enclosing": "OfferService.assertMissingOrderNotRepeated",
+      "method": "findOne",
       "ordinal": 1,
       "inTransaction": false
     },
@@ -738,10 +738,10 @@
       "inTransaction": false
     },
     {
-      "file": "apps/api/src/quest-task-engine/account-registration.service.ts",
+      "file": "apps/api/src/quest-task-engine/quest-task-progress.service.ts",
       "module": "quest-task-engine",
-      "enclosing": "AccountRegistrationService.registerLegacyCompatible",
-      "method": "findOne",
+      "enclosing": "QuestTaskProgressService.adoptQuestRevision",
+      "method": "findById",
       "ordinal": 1,
       "inTransaction": true
     },
@@ -754,10 +754,10 @@
       "inTransaction": false
     },
     {
-      "file": "apps/api/src/support-inbox/support-chat.service.ts",
+      "file": "apps/api/src/support-inbox/support-chat-context.service.ts",
       "module": "support-inbox",
-      "enclosing": "SupportChatService.listMessages",
-      "method": "find",
+      "enclosing": "SupportChatContextService.resolve",
+      "method": "findOne",
       "ordinal": 1,
       "inTransaction": false
     },
@@ -772,8 +772,8 @@
     {
       "file": "apps/api/src/user/mycashback-claim.service.ts",
       "module": "user",
-      "enclosing": "MyCashbackClaimService.requestEmailClaim",
-      "method": "findOneAndUpdate",
+      "enclosing": "MyCashbackClaimService.resolveCandidates",
+      "method": "find",
       "ordinal": 1,
       "inTransaction": false
     }

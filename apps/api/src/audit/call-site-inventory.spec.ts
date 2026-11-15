@@ -96,6 +96,154 @@ describe('call site inventory (#6344)', () => {
     });
   });
 
+  describe('receiver forms (review of #6514)', () => {
+    const methods = (text: string) =>
+      scanText(text).sites.map((s) => `${s.enclosing}:${s.method}`);
+
+    it('counts a property of a parameter whose interface types the member as a model', () => {
+      expect(
+        methods(`
+          interface Deps { conversionModel: Model<Conversion>; other: string }
+          async function load(deps: Deps) {
+            return deps.conversionModel.findOne({});
+          }`),
+      ).toEqual(['load:findOne']);
+    });
+
+    it('counts a member typed as a Pick of a model, or any wrapper that holds Model<...>', () => {
+      expect(
+        methods(`
+          interface Deps { offers: Pick<Model<Offer>, 'find' | 'findOne'> }
+          async function load(deps: Deps, input: { users: Partial<Model<User>> }) {
+            await deps.offers.find({});
+            await deps.offers.findOne({});
+            return input.users.findById('x');
+          }`),
+      ).toEqual(['load:find', 'load:findOne', 'load:findById']);
+      expect(
+        methods(`
+          async function load(offerModel: Pick<Model<Offer>, 'find'>) {
+            return offerModel.find({});
+          }`),
+      ).toEqual(['load:find']);
+    });
+
+    it('counts a destructured parameter whose type names the model', () => {
+      expect(
+        methods(`
+          type Deps = { offerModel: Model<Offer> };
+          async function load({ offerModel }: Deps) {
+            return offerModel.find({});
+          }`),
+      ).toEqual(['load:find']);
+    });
+
+    it('counts a bare parameter typed Model<...>', () => {
+      expect(
+        methods(`
+          async function load(offerModel: Model<Offer>) {
+            return offerModel.countDocuments({});
+          }`),
+      ).toEqual(['load:countDocuments']);
+    });
+
+    it('counts a model reached through a deps object that is passed on to another function', () => {
+      expect(
+        methods(`
+          interface Deps { walletAdjustmentModel: Model<Adjustment> }
+          async function outer(deps: Deps) { return inner(deps); }
+          async function inner(deps: Deps) {
+            return deps.walletAdjustmentModel.create([{}]);
+          }`),
+      ).toEqual(['inner:create']);
+    });
+
+    it('counts a property of a class that is typed as a model without a decorator', () => {
+      expect(
+        methods(`
+          class A {
+            private readonly offers: Model<Offer>;
+            run() { return this.offers.find({}); }
+          }`),
+      ).toEqual(['A.run:find']);
+    });
+
+    it('counts a receiver whose name ends in Model when the file shows no type for it (a naming rule)', () => {
+      expect(
+        methods(`
+          async function load(deps: ImportedDeps, offerModel, { userModel }: ImportedDeps) {
+            await deps.conversionModel.findOne({});
+            await offerModel.find({});
+            return userModel.updateOne({}, {});
+          }`),
+      ).toEqual(['load:findOne', 'load:find', 'load:updateOne']);
+    });
+
+    it('counts a variable set from a model, or from a choice between two models', () => {
+      expect(
+        methods(`
+          async function load(deps: Deps, kind: string) {
+            const model = kind === 'a' ? deps.aModel : deps.bModel;
+            const same = deps.aModel;
+            const mixed = kind ? deps.aModel : somethingElse;
+            await model.findById('x');
+            await same.find({});
+            return mixed.find({});
+          }`),
+      ).toEqual(['load:findById', 'load:find']);
+    });
+
+    it('says which rule admitted a call', () => {
+      const { sites } = scanText(`
+        async function load(typed: Model<X>, deps: Imported) {
+          await typed.find({});
+          await deps.otherModel.find({});
+        }`);
+      expect(sites.map((s) => s.admittedBy)).toEqual(['typed', 'name']);
+    });
+
+    it('does not count a receiver that is not a model', () => {
+      expect(
+        methods(`
+          interface Deps { userService: UserService; rows: Row[]; map: Map<string, string> }
+          class Plain {}
+          class A {
+            constructor(
+              private readonly userService: UserService,
+              private readonly someRepo: Repo,
+              private readonly fooModel: Plain,
+              @InjectModel(X.name) private readonly xModel: Model<X>,
+            ) {}
+            async run(deps: Deps, rows: Row[], map: Map<string, string>, indexes: string[]) {
+              this.userService.findOne({});
+              deps.userService.findOne({});
+              deps.rows.find((r) => r);
+              rows.find((r) => r);
+              map.find('k');
+              indexes.find((i) => i);
+              this.someRepo.create({});
+              this.fooModel.find({});
+              const viewModel: Plain = new Plain();
+              viewModel.find({});
+              const built = new Plain();
+              built.create({});
+              return this.xModel.find({});
+            }
+          }`),
+      ).toEqual(['A.run:find']);
+    });
+
+    it('does not let the naming rule override a type the file gives to the name', () => {
+      expect(
+        methods(`
+          class Plain {}
+          async function load(fooModel: Plain) {
+            return fooModel.find({});
+          }`),
+      ).toEqual([]);
+    });
+  });
+
   describe('inside a transaction', () => {
     const inTx = (call: string) =>
       scanText(`
@@ -123,6 +271,27 @@ describe('call site inventory (#6344)', () => {
       expect(
         inTx('await this.xModel.find({}, null, { session: txSession });'),
       ).toBe(true);
+    });
+
+    it('is true when a session-named variable is passed as the query chain argument, not as a session: key', () => {
+      // The scan reads an identifier called `session` or ending in `Session`
+      // anywhere in the arguments, so these do not depend on the key name.
+      expect(
+        inTx('await this.xModel.findOne({ id }).session(txSession);'),
+      ).toBe(true);
+      expect(
+        inTx('await this.xModel.updateOne({ id }, { a: 1 }, txSession);'),
+      ).toBe(true);
+      expect(
+        inTx(
+          'await this.xModel.find({}, null, { ...opts, tx: clientSession });',
+        ),
+      ).toBe(true);
+    });
+
+    it('is false for a name that merely contains the word', () => {
+      expect(inTx('await this.xModel.find({ a: sessionsOpen });')).toBe(false);
+      expect(inTx('await this.xModel.find({ a: sessionCount });')).toBe(false);
     });
 
     it('is false when no session is passed', () => {
