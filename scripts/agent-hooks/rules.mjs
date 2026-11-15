@@ -45,9 +45,11 @@ function splitCommands(text, depth = 0) {
   const commands = [];
   // Commands from a $(...) whose output goes into a variable are marked
   // captured; every command records its depth and whether it pipes onward.
-  const nested = (inner, captured) => {
+  // Each records the command its output goes into (parent), to follow it.
+  const nested = (inner, captured, parent = words) => {
     for (const c of inner) {
       if (captured) c.captured = true;
+      c.parent ??= parent;
     }
     commands.push(...inner);
   };
@@ -59,6 +61,9 @@ function splitCommands(text, depth = 0) {
   let inputNext = false;
   let namedFd = false;
   let keepDash = false;
+  let braces = false;
+  let wordBraces = 0;
+  let groupDepth = 0;
   const heredocs = [];
   const pushWord = () => {
     if (hasWord) {
@@ -76,10 +81,13 @@ function splitCommands(text, depth = 0) {
         namedFd = false;
         keepDash = false;
       }
+      else if (braces) words.push(...expandBraces(word));
       else words.push(word);
     }
     word = '';
     hasWord = false;
+    braces = false;
+    wordBraces = 0;
   };
   const pushCommand = (pipeNext = false) => {
     pushWord();
@@ -99,16 +107,16 @@ function splitCommands(text, depth = 0) {
   };
   const isAssignmentPrefix = () => /^[A-Za-z_][A-Za-z0-9_]*=$/.test(word) && words.length === 0;
   // An unquoted heredoc body expands $(...) and backticks: they run.
-  const scanBody = (body) => {
+  const scanBody = (body, owner) => {
     for (let k = 0; k < body.length; k += 1) {
       if (body[k] === '\\') k += 1;
       else if (body[k] === '$' && body[k + 1] === '(') {
         const close = matchParen(body, k + 1);
-        nested(splitCommands(body.slice(k + 2, close), depth + 1), false);
+        nested(splitCommands(body.slice(k + 2, close), depth + 1), false, owner);
         k = close;
       } else if (body[k] === '`') {
         const end = body.indexOf('`', k + 1);
-        nested(splitCommands(end < 0 ? body.slice(k + 1) : body.slice(k + 1, end), depth + 1), false);
+        nested(splitCommands(end < 0 ? body.slice(k + 1) : body.slice(k + 1, end), depth + 1), false, owner);
         k = end < 0 ? body.length : end;
       }
     }
@@ -161,6 +169,19 @@ function splitCommands(text, depth = 0) {
       i += 1;
       continue;
     }
+    if (ch === '$' && src[i + 1] === '{') {
+      // `${VAR}`, `${R:-origin}`: one word, not a group.
+      let d = 0;
+      let k = i + 1;
+      for (; k < src.length; k += 1) {
+        if (src[k] === '{') d += 1;
+        else if (src[k] === '}' && --d === 0) break;
+      }
+      word += src.slice(i, k + 1);
+      hasWord = true;
+      i = k;
+      continue;
+    }
     if (ch === '$' && src[i + 1] === '(') {
       const close = matchParen(src, i + 1);
       nested(splitCommands(src.slice(i + 2, close), depth + 1), isAssignmentPrefix());
@@ -173,6 +194,15 @@ function splitCommands(text, depth = 0) {
       nested(splitCommands(end < 0 ? src.slice(i + 1) : src.slice(i + 1, end), depth + 1), isAssignmentPrefix());
       i = end < 0 ? src.length : end;
       hasWord = true;
+      continue;
+    }
+    if ((ch === '<' || ch === '>' || (ch === '=' && !hasWord)) && src[i + 1] === '(') {
+      // `<(cmd)`, `>(cmd)`, zsh `=(cmd)`: a path in this word; cmd runs on its own.
+      const close = matchParen(src, i + 1);
+      nested(splitCommands(src.slice(i + 2, close), depth + 1), false);
+      word += src.slice(i, close + 1);
+      hasWord = true;
+      i = close;
       continue;
     }
     if (ch === '{' && !hasWord) {
@@ -206,7 +236,7 @@ function splitCommands(text, depth = 0) {
         else quoted = true;
         j += 1;
       }
-      if (delim) heredocs.push({ delim, stripTabs, quoted });
+      if (delim) heredocs.push({ delim, stripTabs, quoted, owner: words });
       i = j - 1;
       continue;
     }
@@ -291,23 +321,53 @@ function splitCommands(text, depth = 0) {
       let k = i + 1;
       let body = '';
       while (heredocs.length > 0 && k <= src.length) {
-        const { delim, stripTabs, quoted } = heredocs[0];
+        const { delim, stripTabs, quoted, owner } = heredocs[0];
         const nl = src.indexOf('\n', k);
         const line = src.slice(k, nl < 0 ? src.length : nl);
         k = nl < 0 ? src.length + 1 : nl + 1;
         if ((stripTabs ? line.replace(/^\t+/, '') : line) === delim) {
-          if (!quoted) scanBody(body);
+          if (!quoted) scanBody(body, owner);
           body = '';
           heredocs.shift();
         } else body += `${line}\n`;
         if (nl < 0) break;
       }
-      if (heredocs.length > 0 && !heredocs[0].quoted) scanBody(body);
+      if (heredocs.length > 0 && !heredocs[0].quoted) scanBody(body, heredocs[0].owner);
       heredocs.length = 0;
       i = k - 1;
       continue;
     }
-    if (ch === '(' || ch === ')' || ch === '{' || ch === '}') {
+    if (ch === '{') {
+      // At the start of a command, a group (zsh needs no space after it);
+      // in an argument, text or a brace expansion (`a{b,c}`, `{}`).
+      if (!hasWord && words.length === 0) {
+        pushCommand();
+        groupDepth += 1;
+        continue;
+      }
+      word += ch;
+      hasWord = true;
+      braces = true;
+      wordBraces += 1;
+      continue;
+    }
+    if (ch === '}') {
+      if (wordBraces > 0) {
+        word += ch;
+        wordBraces -= 1;
+        continue;
+      }
+      // A group's end: a word of its own, or (zsh) the end of the last word.
+      if (!hasWord || groupDepth > 0) {
+        pushCommand();
+        if (groupDepth > 0) groupDepth -= 1;
+        continue;
+      }
+      word += ch;
+      hasWord = true;
+      continue;
+    }
+    if (ch === '(' || ch === ')') {
       pushCommand();
       continue;
     }
@@ -336,6 +396,15 @@ function splitCommands(text, depth = 0) {
   }
   pushCommand();
   return commands;
+}
+
+/** Brace expansion of an unquoted word: `a{b,c}d` is `abd acd`; others stay. */
+function expandBraces(word) {
+  const m = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(word);
+  if (!m) return [word];
+  const out = [];
+  for (const alt of m[2].split(',')) out.push(...expandBraces(m[1] + alt + m[3]));
+  return out.filter((w) => w !== '');
 }
 
 function matchParen(src, open) {
@@ -659,6 +728,15 @@ function leaksCopy(words) {
   return Boolean(words.copiesOut) || words.some((w) => /\/dev\/(stderr|stdout|tty)|\/(dev|proc\/self)\/fd\/0*[12]/.test(w));
 }
 
+/** A command this one's output goes into (an enclosing command) copies it out. */
+function parentLeaks(commands, c) {
+  for (let p = c.parent; p; p = p.parent) {
+    const k = commands.indexOf(p);
+    if (leaksCopy(p) || (k >= 0 && pipelineCopiesOut(commands, k))) return true;
+  }
+  return false;
+}
+
 /** A later stage of command i's pipeline, before any value-dropping stage, copies its input out. */
 function pipelineCopiesOut(commands, i) {
   let at = i;
@@ -786,7 +864,7 @@ export function checkCommand(text, { branch = null } = {}) {
     if (
       rule === 'no-secret-print' &&
       !commands[i].copiesOut &&
-      ((commands[i].captured && !pipelineCopiesOut(commands, i)) || pipesIntoValueDrop(commands, i))
+      ((commands[i].captured && !pipelineCopiesOut(commands, i) && !parentLeaks(commands, commands[i])) || pipesIntoValueDrop(commands, i))
     ) {
       rule = null;
     }
