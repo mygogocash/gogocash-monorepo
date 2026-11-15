@@ -7,9 +7,9 @@
   },
   "counts": {
     "opening": 54,
-    "wrapper": 40,
+    "wrapper": 44,
     "wrapper-caller": 93,
-    "unresolved": 42
+    "unresolved": 44
   },
   "wrappers": [
     {
@@ -106,6 +106,16 @@
       "name": "attachClaimMemberToUnattributedConversion",
       "file": "involve/conversion-ingest.service.ts",
       "reach": "public"
+    },
+    {
+      "name": "ingestUnderWriteFence",
+      "file": "involve/conversion-ingest.service.ts",
+      "reach": "private"
+    },
+    {
+      "name": "lockCashbackUnderFence",
+      "file": "involve/conversion-ingest.service.ts",
+      "reach": "private"
     },
     {
       "name": "releaseQuarantinedAttribution",
@@ -1751,6 +1761,19 @@
       "kind": "wrapper",
       "file": "involve/conversion-ingest.service.ts",
       "enclosing": "ConversionIngestService.storeConversion",
+      "via": "ingestUnderWriteFence",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.storeConversion",
       "via": "ingest",
       "ordinal": 1,
       "models": [],
@@ -1759,6 +1782,57 @@
         "(the wrapper's own work)"
       ],
       "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.storeConversion",
+      "via": "lockCashbackUnderFence",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.ingestUnderWriteFence",
+      "via": "ingest",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "feeRateModel",
+        "offerModel",
+        "userModel",
+        "walletAdjustmentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "fence.assertInSession",
+        "this.judgePartnerReversal",
+        "this.lockCashback"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.lockCashbackUnderFence",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "feeRateModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "fence.assertInSession",
+        "this.lockCashback"
+      ],
+      "unresolved": false
     },
     {
       "kind": "wrapper",
@@ -2817,6 +2891,7 @@
       "collections": [],
       "sessionPassedTo": [
         "options.afterApplyInTransaction",
+        "options.beforeWriteInTransaction",
         "this.ingestInSession"
       ],
       "unresolved": false

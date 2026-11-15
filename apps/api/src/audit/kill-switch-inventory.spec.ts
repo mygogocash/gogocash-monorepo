@@ -372,6 +372,21 @@ describe('kill-switch inventory', () => {
     expect(row).toContain('records no refusal, and the next press releases');
     expect(row).toContain('permanent `lifecycle_rejected`');
     expect(row).not.toContain('can no longer be released');
+    // A3 (#6358 Part 2): writes made under the scheduler write fence always
+    // use the guard, so this switch does not turn it off for them, and the
+    // production count of stored types is a prerequisite again (fresh review
+    // of #6523): a confirming read before this switch or the lock goes on.
+    expect(row).toContain(
+      '**Writes under the scheduler write fence use the guard whatever this switch says**',
+    );
+    expect(row).toContain('`SCHEDULER_LOCK_ENABLED=1`');
+    expect(row).toContain('from A4 on');
+    expect(row).not.toContain('will make writes made under');
+    expect(row).toContain('a read-only production count of `conversions` rows');
+    expect(row).toContain('not of type int, long or double');
+    expect(row).toContain('whose `updatedAt` is present but not a date');
+    expect(row).toContain('would answer `stale` on every write');
+    expect(row).toContain('fenced writes keep the guard');
   });
 
   it('keeps the mock-auth flag documented as never-on-in-production', () => {

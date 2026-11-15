@@ -178,6 +178,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **AI CTO Co-Founder Operating System** — Always-loaded operating mandate for Claude Code — decision-first communication, safety gates, secure secret handling, and production engineering standards. `knowledge/practice/claude-mandate.md`
 - **Context headroom and orchestration** — Pillars 6 & 7 — preserve 40%+ headroom; fan out subagents when work is independent. `knowledge/practice/context-headroom.md`
 - **Cost budget** — Pillar 5 — lean compute, Depot subscription maximize, preserved EAS quota, cached third-party calls. `knowledge/practice/cost-budget.md`
+- **Data-access pattern** — How a module moves behind the data-access layer for the Neon move (#6395) — port, MongoDB adapter, shared contract, lint list, inventories, recorded responses and the order of a Part, with the files to copy. `knowledge/practice/data-access-pattern.md`
 - **Continuous discovery** — What to check before building anything. Real API responses or it didn't happen. `knowledge/practice/discovery.md`
 - **Issue tracker** — GitHub is the only live tracker. Linear is a frozen archive. `knowledge/practice/issue-tracker.md`
 - **Latency budget** — Pillar 2 — sub-100ms backend, Core Web Vitals / TTFB, 120Hz motion. `knowledge/practice/latency-budget.md`
