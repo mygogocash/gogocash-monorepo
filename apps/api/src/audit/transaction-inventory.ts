@@ -259,14 +259,15 @@ function receiverType(scan: Scan, call: TsNode, file: ParsedFile): string {
     : null;
   if (!receiver) return '';
   /** The type of a plain name, from its nearest declaration around `from`. */
-  const nameType = (from: TsNode, name: string): TsNode | undefined => {
+  const nameType = (from: TsNode, name: string): TsNode | '' | undefined => {
     for (let cur = from.parent; cur; cur = cur.parent) {
       if (isFunctionLike(scan, cur)) {
         for (const p of (Array.isArray(cur.parameters)
           ? cur.parameters
           : []
         ).filter(isNode)) {
-          if (textOf(p.name) === name) return isNode(p.type) ? p.type : cur;
+          // An untyped parameter has no declared type: '' stops the search.
+          if (textOf(p.name) === name) return isNode(p.type) ? p.type : '';
           const elements =
             isNode(p.name) && Array.isArray(p.name.elements)
               ? p.name.elements.filter(isNode)
@@ -293,7 +294,7 @@ function receiverType(scan: Scan, call: TsNode, file: ParsedFile): string {
   };
   const resolve = (from: TsNode, name: string): string => {
     const found = nameType(from, name);
-    if (!found) return '';
+    if (!found || !isNode(found)) return '';
     const destructured = found as unknown as {
       destructured?: TsNode;
       member?: string;
@@ -301,7 +302,7 @@ function receiverType(scan: Scan, call: TsNode, file: ParsedFile): string {
     if ('member' in destructured && destructured.member) {
       return memberType(scan, file, destructured.destructured, name);
     }
-    return found.kind === k.Parameter || !isNode(found) ? '' : found.getText();
+    return found.getText();
   };
   if (receiver.kind === k.Identifier) return resolve(call, textOf(receiver));
   if (receiver.kind !== k.PropertyAccessExpression) return '';
@@ -340,11 +341,24 @@ function receiverType(scan: Scan, call: TsNode, file: ParsedFile): string {
   }
   if (base?.kind === k.Identifier) {
     const holder = nameType(call, textOf(base));
-    return holder && isNode(holder) && holder.kind !== k.Parameter
+    return holder && isNode(holder)
       ? memberType(scan, file, holder, member)
       : '';
   }
   return '';
+}
+
+/**
+ * Whether a written type is `TransactionPort` itself, alone or with `null` or
+ * `undefined`. A type that only contains the name (`Mock<TransactionPort>`,
+ * `TransactionPort[]`) is not the port.
+ */
+function isTransactionPortType(type: string): boolean {
+  const parts = type
+    .split('|')
+    .map((part) => part.trim())
+    .filter((part) => part !== 'null' && part !== 'undefined');
+  return parts.length === 1 && parts[0] === 'TransactionPort';
 }
 
 /**
@@ -362,7 +376,7 @@ function isTransactionPortRun(
   return (
     !!file &&
     calleeName(scan, node) === 'run' &&
-    /\bTransactionPort\b/.test(receiverType(scan, node, file))
+    isTransactionPortType(receiverType(scan, node, file))
   );
 }
 

@@ -702,6 +702,43 @@ describe('transaction inventory', () => {
       ]);
     });
 
+    // Review of #6551: an untyped receiver has no declared type, so text
+    // elsewhere in its function (a local, a comment) does not type it.
+    it('does not take an untyped receiver for the port because its function mentions the type', () => {
+      write(
+        'row/untyped.service.ts',
+        `export function f(runner) {
+           const note: TransactionPort | null = null;
+           return runner.run(async (tx) => tx);
+         }
+         export function g(job) {
+           // Not a TransactionPort: a plain job.
+           return job.run(async (tx) => tx);
+         }
+         export function h(t: TransactionPort) { return t.run(async (tx) => tx); }`,
+      );
+      expect(sitesIn('row/untyped.service.ts').map((s) => s.enclosing)).toEqual(
+        ['h'],
+      );
+    });
+
+    // Review of #6551: the outermost type name decides, not a name inside it.
+    it('takes the port only by its own type name, with null or undefined allowed', () => {
+      write(
+        'row/wrapped.service.ts',
+        `export function a(p: Mock<TransactionPort>) { return p.run(async (tx) => tx); }
+         export function b(p: TransactionPort[]) { return p.run(async (tx) => tx); }
+         export function c(p: Foo<TransactionPort>) { return p.run(async (tx) => tx); }
+         export function d(p: TransactionPort | undefined) { return p.run(async (tx) => tx); }
+         export function e(p: TransactionPort | null) { return p.run(async (tx) => tx); }`,
+      );
+      expect(
+        sitesIn('row/wrapped.service.ts')
+          .filter((s) => s.via === 'TransactionPort.run')
+          .map((s) => s.enclosing),
+      ).toEqual(['d', 'e']);
+    });
+
     // Review of #6562, Medium: the adapter is the one that extends the port
     // the service imports, and two of them are not guessed between.
     it('resolves the adapter by the port the service imports, and says so when two adapters match', () => {
