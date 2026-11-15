@@ -8,6 +8,26 @@ When a draft is approved, the complete bilingual document is published through
 the Legal Management workflow. Do not edit a previously published bundled
 baseline in place.
 
+## Privacy Notice: baseline, working copy and source of truth
+
+- **Baseline (live):** Privacy Notice 3.3, effective 21 October 2026. The app
+  builds its text in `apps/app/src/legal/currentPrivacyNoticeMarkdown.ts`, and
+  `apps/api/src/legal-documents/legal-baseline-hashes.ts` pins its hash.
+- **Working copy for the next version:**
+  [`privacy-notice-v3.4-neon-move.bilingual.md`](./privacy-notice-v3.4-neon-move.bilingual.md),
+  a redline against 3.3 for the database move (#6351). It lists its open
+  placeholders and what each waits for. It also records two places set up to hold the production database that 3.3 does not name (the nightly R2 backup, where an archive existed on 28 Jul 2026, and the Depot restore drill, which holds a copy during a run; whether either has run is not verified), and lists other places that may hold member data. Marks in this README and in the other drafts are not part of the gate of that file.
+- **Source of truth for processors and transfers:** the published notice is
+  what members are told. The processor list in the code
+  (`apps/api/src/legal-documents/data-processor-registry.ts`) is expected to
+  match it. Today it does not: it has no Railway, R2, Depot or Neon entry. When the two differ, record the difference as a finding and settle
+  which one is wrong before changing either.
+- **Superseded for this purpose, kept as history and not edited:**
+  `privacy-notice.filled.md` (version 3.0), `privacy-notice.bilingual.md`
+  (version 3.0 with placeholders) and
+  `privacy-notice-v3.2-accuracy-corrections.bilingual.md` (redlines that 3.2 and
+  3.3 took in part). Do not build a new notice from them.
+
 ## GoGoPass publication candidates
 
 - `privacy-notice-v3.2-gogopass-addendum.bilingual.md` contains the proposed
