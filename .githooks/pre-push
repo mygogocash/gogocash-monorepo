@@ -15,7 +15,10 @@
 #
 # PATH-FILTERED via scripts/ci/areas.json (shared with ci.yml's dorny filters).
 # A change under apps/api runs only the api gates. Root config fans out to the
-# api/app/admin/knowledge workspaces — see fanOutLocal in the manifest.
+# knowledge checks in full and to api/app/admin as checks only (typecheck, and
+# lint where the workspace has it); their test steps run in CI's app and admin-test jobs, which run on every
+# root change (#6456, knowledge/delivery/check-map.md). PRE_PUSH_FULL=1 runs
+# every test here too. See fanOutLocal and fanOutLocalChecksOnly in the manifest.
 #
 # Bypass once (be sure):  git push --no-verify
 # Disable entirely:       git config --unset core.hooksPath
@@ -99,9 +102,18 @@ eval "$AREA_FLAGS"
 # Defaults if the manifest ever drops a shellKey — keep the gate blocks safe.
 : "${ROOT:=0}" "${API:=0}" "${APP:=0}" "${ADMIN:=0}" "${MCP:=0}" "${PACKAGES:=0}"
 : "${DELIVERY_SCRIPTS:=0}" "${KNOWLEDGE:=0}" "${SECURITY:=0}" "${CI_WORKFLOWS:=0}"
+# A missing *_TESTS key means "run the tests": the safe side.
+: "${APP_TESTS:=1}" "${ADMIN_TESTS:=1}"
 
 if [ "$ROOT" = 1 ]; then
-  say 'root/build config changed — gating every workspace'
+  if [ "$APP_TESTS" = 1 ] && [ "$ADMIN_TESTS" = 1 ]; then
+    say 'root/build config changed — gating every workspace'
+  else
+    LEFT_TO_CI=''
+    [ "$APP_TESTS" = 1 ] || LEFT_TO_CI="$LEFT_TO_CI app"
+    [ "$ADMIN_TESTS" = 1 ] || LEFT_TO_CI="$LEFT_TO_CI admin"
+    say "root/build config changed — typecheck and lint here; tests left to CI:$LEFT_TO_CI (PRE_PUSH_FULL=1 runs them here)"
+  fi
 fi
 
 run() {
@@ -139,13 +151,19 @@ fi
 if [ "$APP" = 1 ]; then
   run 'app  · typecheck'  npm run typecheck -w @gogocash/mobile
   # Covers the unit AND render projects, which the plain `test` script does not.
-  run 'app  · tests'      npm run test:coverage -w @gogocash/mobile
+  # Left to CI's app job when only a root file reached the app (#6456).
+  if [ "$APP_TESTS" = 1 ]; then
+    run 'app  · tests'      npm run test:coverage -w @gogocash/mobile
+  fi
 fi
 
 if [ "$ADMIN" = 1 ]; then
   run 'admin · typecheck' npm exec -- turbo run typecheck --filter=gogocash-admin
   run 'admin · lint'      npm run lint:ci -w gogocash-admin
-  run 'admin · tests'     npm run test:coverage -w gogocash-admin
+  # Left to CI's admin-test job when only a root file reached admin (#6456).
+  if [ "$ADMIN_TESTS" = 1 ]; then
+    run 'admin · tests'     npm run test:coverage -w gogocash-admin
+  fi
 fi
 
 if [ "$MCP" = 1 ]; then
