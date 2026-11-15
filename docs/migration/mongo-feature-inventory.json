@@ -39,7 +39,7 @@
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,
-    "expression-filter": 32
+    "expression-filter": 33
   },
   "aggregations": [
     {
@@ -4268,6 +4268,12 @@
     },
     {
       "kind": "expression-filter",
+      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "legacyReadState",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
       "file": "apps/api/src/withdraw/withdraw.service.ts",
       "enclosing": "WithdrawService.checkWithdraw",
       "count": 1
@@ -4646,14 +4652,14 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/ads/rewarded-ads.service.ts",
-      "enclosing": "RewardedAdsService.consumeDouble",
+      "file": "apps/api/src/ads/rewarded-ad-permit.mongo.adapter.ts",
+      "enclosing": "MongoRewardedAdPermitAdapter.consumeDailyBonus",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/ads/rewarded-ads.service.ts",
-      "enclosing": "RewardedAdsService.handleSsv",
+      "file": "apps/api/src/ads/rewarded-ad-permit.mongo.adapter.ts",
+      "enclosing": "MongoRewardedAdPermitAdapter.consumeDouble",
       "count": 1
     },
     {

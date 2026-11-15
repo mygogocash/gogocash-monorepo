@@ -9,9 +9,9 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2695,
+    "model calls": 2693,
     "model calls that pass a session": 464,
-    "injected models": 769,
+    "injected models": 768,
     "files that inject models": 247,
     "raw driver rows": 244,
     "aggregation rows": 119,
@@ -20,7 +20,7 @@
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 572,
+      "calls": 571,
       "inTransaction": 116
     },
     {
@@ -50,7 +50,7 @@
     },
     {
       "method": "countDocuments",
-      "calls": 136,
+      "calls": 135,
       "inTransaction": 15
     },
     {
@@ -146,14 +146,14 @@
       "inTransaction": 7
     },
     {
+      "module": "quest-task-engine",
+      "calls": 107,
+      "inTransaction": 66
+    },
+    {
       "module": "offer",
       "calls": 106,
       "inTransaction": 12
-    },
-    {
-      "module": "quest-task-engine",
-      "calls": 106,
-      "inTransaction": 66
     },
     {
       "module": "support-inbox",
@@ -271,11 +271,6 @@
       "inTransaction": 0
     },
     {
-      "module": "ads",
-      "calls": 23,
-      "inTransaction": 1
-    },
-    {
       "module": "auth",
       "calls": 23,
       "inTransaction": 1
@@ -294,6 +289,11 @@
       "module": "admin/transactions",
       "calls": 20,
       "inTransaction": 0
+    },
+    {
+      "module": "ads",
+      "calls": 20,
+      "inTransaction": 1
     },
     {
       "module": "admin/member-merge",
@@ -614,206 +614,6 @@
       "module": "telegram-bot",
       "calls": 1,
       "inTransaction": 0
-    }
-  ],
-  "sample": [
-    {
-      "file": "apps/api/src/admin/admin-invite.service.ts",
-      "module": "admin",
-      "enclosing": "AdminInviteService.resetPassword",
-      "method": "findOneAndUpdate",
-      "ordinal": 1,
-      "inTransaction": true
-    },
-    {
-      "file": "apps/api/src/admin/member-lookup/member-lookup.service.ts",
-      "module": "admin/member-lookup",
-      "enclosing": "MemberLookupService.lookup",
-      "method": "find",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/admin/partner-lists/partner-lists.service.ts",
-      "module": "admin/partner-lists",
-      "enclosing": "PartnerListsService.readBaseline",
-      "method": "findOne",
-      "ordinal": 1,
-      "inTransaction": true
-    },
-    {
-      "file": "apps/api/src/admin/rejection-reasons/rejection-reasons-admin.controller.ts",
-      "module": "admin/rejection-reasons",
-      "enclosing": "RejectionReasonsAdminController.adminLabels",
-      "method": "find",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/admin/scope/admin-scope.service.ts",
-      "module": "admin/scope",
-      "enclosing": "AdminScopeService.resolveFromRequest",
-      "method": "findById",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/admin/tracking-links/tracking-links.service.ts",
-      "module": "admin/tracking-links",
-      "enclosing": "TrackingLinksService.list",
-      "method": "countDocuments",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/brand/brand-countries.service.ts",
-      "module": "brand",
-      "enclosing": "BrandCountriesService.write",
-      "method": "findOneAndUpdate",
-      "ordinal": 1,
-      "inTransaction": true
-    },
-    {
-      "file": "apps/api/src/common/scheduler-lock/scheduler-fence.ts",
-      "module": "common/scheduler-lock",
-      "enclosing": "assertInSession",
-      "method": "updateOne",
-      "ordinal": 1,
-      "inTransaction": true
-    },
-    {
-      "file": "apps/api/src/daily-checkin/daily-checkin.service.ts",
-      "module": "daily-checkin",
-      "enclosing": "DailyCheckinService.loadState",
-      "method": "find",
-      "ordinal": 1,
-      "inTransaction": true
-    },
-    {
-      "file": "apps/api/src/involve/conversion-ingest.service.ts",
-      "module": "involve",
-      "enclosing": "ConversionIngestService.issuedMintIds",
-      "method": "find",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/media/media-original-archive.service.ts",
-      "module": "media",
-      "enclosing": "MediaOriginalArchiveService.archiveOriginal",
-      "method": "updateOne",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "module": "notification-campaign",
-      "enclosing": "CampaignUpdatesService.deliver",
-      "method": "bulkWrite",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/offer/offer.service.ts",
-      "module": "offer",
-      "enclosing": "OfferService.assertMissingOrderNotRepeated",
-      "method": "findOne",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/policy/category-integrity.service.ts",
-      "module": "policy",
-      "enclosing": "CategoryIntegrityService.createCategoryWithIntegrity",
-      "method": "create",
-      "ordinal": 1,
-      "inTransaction": true
-    },
-    {
-      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.operator-runtime.ts",
-      "module": "quest-provisional-score",
-      "enclosing": "QuestProvisionalScoreOperatorRuntime.projectionEvidence",
-      "method": "aggregate",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/quest-task-engine/account-registration.service.ts",
-      "module": "quest-task-engine",
-      "enclosing": "AccountRegistrationService.registerLegacyCompatible",
-      "method": "findOne",
-      "ordinal": 1,
-      "inTransaction": true
-    },
-    {
-      "file": "apps/api/src/share/share.service.ts",
-      "module": "share",
-      "enclosing": "ShareService.questCard",
-      "method": "findOne",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/support-inbox/support-chat.service.ts",
-      "module": "support-inbox",
-      "enclosing": "SupportChatService.resolveLocale",
-      "method": "findById",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/telegram-bot/telegram-bot.service.ts",
-      "module": "telegram-bot",
-      "enclosing": "TelegramBotService.loginUser",
-      "method": "findOne",
-      "ordinal": 1,
-      "inTransaction": false
-    },
-    {
-      "file": "apps/api/src/user/mycashback-claim.service.ts",
-      "module": "user",
-      "enclosing": "MyCashbackClaimService.resolveCandidates",
-      "method": "find",
-      "ordinal": 1,
-      "inTransaction": false
-    }
-  ],
-  "extras": [
-    {
-      "group": "aggregation",
-      "file": "apps/api/src/involve/involve-tracking-liveness.service.ts",
-      "enclosing": "InvolveTrackingLivenessService.listHealth",
-      "detail": "$match $addFields $sort $skip $limit"
-    },
-    {
-      "group": "aggregation with $lookup",
-      "file": "apps/api/src/involve/involve.service.ts",
-      "enclosing": "InvolveService.getConversationAllPage",
-      "detail": "$match $addFields $addFields $lookup $unwind $addFields $addFields $project $sort $limit"
-    },
-    {
-      "group": "aggregation with $facet",
-      "file": "apps/api/src/admin/gogopass/admin-gogopass.service.ts",
-      "enclosing": "AdminGoGoPassService.members",
-      "detail": "$match $lookup $unwind $match $sort $facet $count $limit $project $skip"
-    },
-    {
-      "group": "raw driver",
-      "file": "apps/api/src/involve/involve.service.ts",
-      "enclosing": "InvolveService.mintReservationCollection",
-      "detail": "collection() AFFILIATE_MINT_RESERVATION_COLLECTION"
-    },
-    {
-      "group": "raw driver",
-      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.operator-runtime.ts",
-      "enclosing": "QuestProvisionalScoreOperatorRuntime.applyPreparedWithJournal",
-      "detail": "collection() 'quest_conversion_score_states'"
-    },
-    {
-      "group": "populate",
-      "file": "apps/api/src/offer/coupon-insights.service.ts",
-      "enclosing": "CouponInsightsService.requireCouponForAccess",
-      "detail": "1 in the function"
     }
   ]
 }

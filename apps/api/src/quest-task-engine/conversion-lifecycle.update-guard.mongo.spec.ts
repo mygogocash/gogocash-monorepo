@@ -98,6 +98,21 @@ function lineUp(parties: number): () => Promise<void> {
   };
 }
 
+/**
+ * The legacy path's own read of the row: `findOne(filter)` with the guard off
+ * (as on main), or `findOne(filter, null, { lean: true })` with it on, which
+ * reads the stored types (#6358 Part 2 A1b). Other reads pass a projection
+ * or a session.
+ */
+function isLegacyRowRead(args: unknown[]): boolean {
+  return (
+    args.length === 1 ||
+    (args.length === 3 &&
+      args[1] === null &&
+      (args[2] as { lean?: unknown } | undefined)?.lean === true)
+  );
+}
+
 function duplicateKeyError(): Error {
   return Object.assign(
     new Error(
@@ -190,7 +205,7 @@ describeLocalMongo(
 
     /**
      * Lets `between` run right after the writer's own read of the row (the
-     * legacy path's `findOne(filter)`), before it writes: another writer
+     * legacy path's read, `isLegacyRowRead`), before it writes: another writer
      * landing in between. Only the first `times` such reads are held; the
      * reads `between` makes itself pass straight through.
      */
@@ -207,7 +222,9 @@ describeLocalMongo(
       held.restore = () => spy.mockRestore();
       spy.mockImplementation(((...args: unknown[]) => {
         const query = realFindOne(...args);
-        if (inside || args.length !== 1 || held.reads >= times) return query;
+        if (inside || !isLegacyRowRead(args) || held.reads >= times) {
+          return query;
+        }
         held.reads += 1;
         const read = held.reads;
         return (async () => {
@@ -385,6 +402,105 @@ describeLocalMongo(
           payout: 40,
         });
       });
+    });
+
+    describe('stored types the model casts: the read state is the value as stored (#6358 Part 2 A1b)', () => {
+      /**
+       * Each stored type the model reads as something else: the row as
+       * stored, and the write another writer makes past the model, which
+       * moves a compared field and keeps the stored type (a write through
+       * the model would turn `updatedAt` back into a date).
+       */
+      const STORED_TYPES: ReadonlyArray<
+        [string, () => Record<string, unknown>, () => Record<string, unknown>]
+      > = [
+        [
+          'payout stored as text',
+          () => ({ payout: '40' }),
+          () => ({ payout: '42' }),
+        ],
+        // Without `$literal` the server would read it as a field path.
+        [
+          'payout stored as text that starts with $',
+          () => ({ payout: '$40' }),
+          () => ({ payout: '$42' }),
+        ],
+        [
+          'payout stored as NaN',
+          () => ({ payout: Number.NaN }),
+          () => ({ updatedAt: new Date(Date.now() + 60_000) }),
+        ],
+        [
+          'payout stored as Decimal128',
+          () => ({ payout: Types.Decimal128.fromString('40.1') }),
+          () => ({ payout: Types.Decimal128.fromString('40.2') }),
+        ],
+        [
+          'updatedAt stored as text',
+          () => ({ updatedAt: '2026-11-01T00:00:00.000Z' }),
+          () => ({ updatedAt: '2026-11-02T00:00:00.000Z' }),
+        ],
+        [
+          'updatedAt stored as a number',
+          () => ({ updatedAt: 1_793_491_200_000 }),
+          () => ({ updatedAt: 1_793_577_600_000 }),
+        ],
+      ];
+
+      /** A pending order whose stored row then carries `fields`, written past the model. */
+      const seed = async (
+        lifecycle: QuestConversionLifecycleService,
+        fields: Record<string, unknown>,
+      ) => {
+        const id = newOrder();
+        await lifecycle.ingest(notice(id, 'pending', 40), POSTBACK);
+        await connection
+          .collection('conversions')
+          .updateOne({ conversion_id: id }, { $set: fields });
+        return id;
+      };
+
+      it.each(STORED_TYPES)(
+        'switch on, %s and no other writer: the row matches its own read, so the write lands on the first try',
+        async (_label, fields) => {
+          setSwitch('1');
+          const lifecycle = buildLifecycle(false);
+          const id = await seed(lifecycle, fields());
+          const write = jest.spyOn(conversionModel, 'findOneAndUpdate');
+          await expect(
+            lifecycle.ingest(notice(id, 'pending', 41), PULL),
+          ).resolves.toEqual({ outcome: 'duplicate' });
+          expect(write).toHaveBeenCalledTimes(1);
+          expect(await stored(id)).toMatchObject({
+            conversion_status: 'pending',
+            payout: 41,
+          });
+          expect(racedLogs(warn)).toEqual([]);
+        },
+      );
+
+      it.each(STORED_TYPES)(
+        'switch on, %s and another writer moves the row in between, keeping the type: the miss is still seen, and the second try writes',
+        async (_label, fields, moved) => {
+          setSwitch('1');
+          const lifecycle = buildLifecycle(false);
+          const id = await seed(lifecycle, fields());
+          const held = afterReads(1, async () => {
+            await connection
+              .collection('conversions')
+              .updateOne({ conversion_id: id }, { $set: moved() });
+          });
+          const write = jest.spyOn(conversionModel, 'findOneAndUpdate');
+          await expect(
+            lifecycle.ingest(notice(id, 'pending', 41), PULL),
+          ).resolves.toEqual({ outcome: 'duplicate' });
+          // One write landed in between: the first try missed, the second wrote.
+          expect(held.reads).toBe(1);
+          expect(write).toHaveBeenCalledTimes(2);
+          expect(await stored(id)).toMatchObject({ payout: 41 });
+          expect(racedLogs(warn)).toEqual([]);
+        },
+      );
     });
 
     describe('the read state is the status as stored, not as the ingest normalises it', () => {
@@ -635,7 +751,7 @@ describeLocalMongo(
             .spyOn(conversionModel, 'findOne')
             .mockImplementation(((...args: unknown[]) => {
               const query = realFindOne(...args);
-              if (args.length !== 1 || reads >= 2) return query;
+              if (!isLegacyRowRead(args) || reads >= 2) return query;
               reads += 1;
               return (async () => {
                 const row = await query;
@@ -739,7 +855,10 @@ describeLocalMongo(
         it('switch on: writes nothing, answers stale and logs conversion_update_raced', async () => {
           setSwitch('1');
           const { outcome, reads, row, lastInterference } = await run(3);
-          expect(outcome).toEqual({ outcome: 'stale' });
+          expect(outcome).toEqual({
+            outcome: 'stale',
+            stale_reason: 'conversion_update_raced',
+          });
           // Exactly three tries: the first and two re-runs, no fourth read.
           expect(reads).toBe(3);
           // Nothing of the late writer landed: the row is as the third change left it.
