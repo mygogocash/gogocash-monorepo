@@ -5,24 +5,35 @@ import {
   Inject,
   Injectable,
   Logger,
+  OnApplicationBootstrap,
   OnApplicationShutdown,
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
-import { isLegacyCronEnabled } from '../legacy-cron-gate';
+import {
+  isLegacyCronConfigured,
+  isSchedulerLockEnabled,
+  registerSchedulerLockHolder,
+} from '../legacy-cron-gate';
 import { SchedulerLock } from './scheduler-lock.schema';
 
 export const SCHEDULER_LOCK_KEY = 'legacy-scheduler:v1';
 const SCHEDULER_LOCK_TTL_MS = 60_000;
 const SCHEDULER_LOCK_HEARTBEAT_MS = 15_000;
+/** How long stop() waits for a beat in flight before it gives up on it. */
+const SCHEDULER_LOCK_STOP_WAIT_MS = 5_000;
+/** Server-side time limit on each database call the lock makes. */
+const SCHEDULER_LOCK_CALL_MS = 5_000;
 const SCHEDULER_LOCK_OPTIONS = Symbol('SCHEDULER_LOCK_OPTIONS');
 
 export type SchedulerLockOptions = {
   lockKey?: string;
   ttlMs?: number;
   heartbeatMs?: number;
+  stopWaitMs?: number;
+  callTimeoutMs?: number;
 };
 
 /**
@@ -45,17 +56,29 @@ export type SchedulerLockOptions = {
  * `fencingToken` against the record (#6358) closes that window; until then a
  * stale process is stopped from STARTING work, not from finishing it.
  *
- * This slice stands alone: nothing in the API starts it yet, and it reads
- * `CRON_ENABLED` only to stay out of the way of a process that does not run
- * jobs. Register it in exactly one non-global module.
+ * It starts only when SCHEDULER_LOCK_ENABLED is exactly `1` and CRON_ENABLED
+ * is not `false`; otherwise it never writes (#6357 part 2). While running it
+ * tells the legacy cron gate whether this process holds the lock. Register it
+ * in exactly one non-global module: a global module's shutdown hook is not
+ * ordered before the Mongoose connection closes, and the release needs it.
+ *
+ * `maxTimeMS` caps what the SERVER spends on a call; it does not help when the
+ * socket is open and silent. For that, `stop()` waits only `stopWaitMs` for a
+ * beat in flight, and a beat that lands after that releases what it took.
  */
 @Injectable()
-export class SchedulerLockService implements OnApplicationShutdown {
+export class SchedulerLockService
+  implements OnApplicationBootstrap, OnApplicationShutdown
+{
   private readonly logger = new Logger(SchedulerLockService.name);
   readonly ownerToken = randomUUID();
   private readonly lockKey: string;
   private readonly ttlMs: number;
   private readonly heartbeatMs: number;
+  private readonly stopWaitMs: number;
+  private readonly callTimeoutMs: number;
+  private stopped = false;
+  private unregisterHolder: (() => void) | null = null;
   private counter: number | null = null;
   /** Monotonic ms (performance.now): a renew that failed to answer must not extend this. */
   private localExpiresAt = 0;
@@ -73,6 +96,8 @@ export class SchedulerLockService implements OnApplicationShutdown {
     this.lockKey = options?.lockKey ?? SCHEDULER_LOCK_KEY;
     this.ttlMs = options?.ttlMs ?? SCHEDULER_LOCK_TTL_MS;
     this.heartbeatMs = options?.heartbeatMs ?? SCHEDULER_LOCK_HEARTBEAT_MS;
+    this.stopWaitMs = options?.stopWaitMs ?? SCHEDULER_LOCK_STOP_WAIT_MS;
+    this.callTimeoutMs = options?.callTimeoutMs ?? SCHEDULER_LOCK_CALL_MS;
   }
 
   /** The counter this process took the lock with, or null when it holds none. */
@@ -112,6 +137,7 @@ export class SchedulerLockService implements OnApplicationShutdown {
         this.takePipeline(),
         { returnDocument: 'after', lean: true, updatePipeline: true },
       )
+      .maxTimeMS(this.callTimeoutMs)
       .exec();
     if (taken) return this.holdsAs(taken, askedAt);
     if (await this.recordExists()) return false;
@@ -131,6 +157,7 @@ export class SchedulerLockService implements OnApplicationShutdown {
             updatePipeline: true,
           },
         )
+        .maxTimeMS(this.callTimeoutMs)
         .exec();
       return created ? this.holdsAs(created, askedAt) : false;
     } catch (error) {
@@ -152,6 +179,7 @@ export class SchedulerLockService implements OnApplicationShutdown {
         [{ $set: { expires_at: { $add: ['$$NOW', this.ttlMs] } } }],
         { updatePipeline: true },
       )
+      .maxTimeMS(this.callTimeoutMs)
       .exec();
     if (renewed.matchedCount !== 1) {
       this.markLost();
@@ -171,6 +199,7 @@ export class SchedulerLockService implements OnApplicationShutdown {
         { _id: this.lockKey, owner_token: this.ownerToken },
         { $set: { expires_at: new Date(0) } },
       )
+      .maxTimeMS(this.callTimeoutMs)
       .exec();
     this.counter = null;
     this.localExpiresAt = 0;
@@ -180,21 +209,35 @@ export class SchedulerLockService implements OnApplicationShutdown {
   /**
    * Take the lock and keep it: one beat every `heartbeatMs` renews it, or tries
    * to take it when this process does not hold it. A process whose crons are
-   * disabled never touches the collection.
+   * disabled, or with the switch off, never touches the collection.
    */
   async start(): Promise<void> {
-    if (this.timer || !isLegacyCronEnabled()) return;
+    if (this.timer || !isSchedulerLockEnabled() || !isLegacyCronConfigured()) {
+      return;
+    }
+    this.stopped = false;
+    this.unregisterHolder = registerSchedulerLockHolder(() => this.isHeld());
     this.timer = setInterval(() => void this.beat(), this.heartbeatMs);
     this.timer.unref?.();
     await this.beat();
   }
 
+  /** Starts the lock behind the switch; boot is not held up by the first beat. */
+  onApplicationBootstrap(): void {
+    void this.start();
+  }
+
   async stop(): Promise<void> {
+    this.stopped = true;
+    this.unregisterHolder?.();
+    this.unregisterHolder = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     // A beat in flight may still take or renew the lock: let it land first, or
     // the process would end up holding it with no heartbeat and no release.
-    await this.inFlight;
+    // Not for ever: a beat on a silent socket must not hold up app.close(). One
+    // that lands after this releases what it took (see runBeat).
+    await this.waitForBeat();
     if (this.counter === null) return;
     try {
       await this.release();
@@ -207,6 +250,20 @@ export class SchedulerLockService implements OnApplicationShutdown {
 
   async onApplicationShutdown(): Promise<void> {
     await this.stop();
+  }
+
+  private async waitForBeat(): Promise<void> {
+    if (!this.inFlight) return;
+    let timer: NodeJS.Timeout | undefined;
+    const cap = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.stopWaitMs);
+      timer.unref?.();
+    });
+    try {
+      await Promise.race([this.inFlight, cap]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private beat(): Promise<void> {
@@ -228,6 +285,10 @@ export class SchedulerLockService implements OnApplicationShutdown {
       } else {
         await this.renew();
       }
+      // stop() gave up on this beat, which may have taken the lock or renewed
+      // it after stop()'s own release. Release again, even when `counter` is
+      // already null: it matches only this owner's token, so repeating is safe.
+      if (this.stopped) await this.release();
     } catch (error) {
       this.logger.warn(`Scheduler lock beat failed: ${errorName(error)}`);
     }
@@ -253,7 +314,11 @@ export class SchedulerLockService implements OnApplicationShutdown {
   }
 
   private async recordExists(): Promise<boolean> {
-    return (await this.lockModel.exists({ _id: this.lockKey })) !== null;
+    return (
+      (await this.lockModel
+        .exists({ _id: this.lockKey })
+        .maxTimeMS(this.callTimeoutMs)) !== null
+    );
   }
 
   /** `askedAt` is performance.now() taken before the request was sent. */

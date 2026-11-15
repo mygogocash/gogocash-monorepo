@@ -16,6 +16,7 @@ const productionServiceIds = {
   "gogocash-admin": "admin-id",
   "gogocash-api": "api-id",
   "mongo-backup": "backup-id",
+  "gogocash-worker": "worker-id",
 };
 
 const previewServiceIds = {
@@ -177,7 +178,50 @@ test("lane validation > correct production map passes with safe rows", () => {
       { service: "gogocash-admin", branch: "production", lane: "production" },
       { service: "gogocash-api", branch: "production", lane: "production" },
       { service: "mongo-backup", branch: "production", lane: "production" },
+      { service: "gogocash-worker", branch: "production", lane: "production" },
     ],
+  );
+});
+
+test("lane contracts > the production worker has a lane entry and a service-map entry", () => {
+  assert.ok(
+    expectedProductionLane.services.includes("gogocash-worker"),
+    "gogocash-worker must be in the production lane services",
+  );
+  assert.equal(
+    railwayServiceContracts("production")["gogocash-worker"],
+    "gogocash-worker",
+  );
+  // No preview worker exists (out of scope for #6355), like mongo-backup.
+  assert.equal(
+    expectedPreviewLane.services.includes("gogocash-worker"),
+    false,
+  );
+  assert.equal(railwayServiceContracts("preview")["gogocash-worker"], undefined);
+});
+
+test("lane validation > a production worker with no GitHub trigger fails closed", () => {
+  const payload = validProductionPayload();
+  const triggers = payload.data.environment.deploymentTriggers.edges;
+  const index = triggers.findIndex(
+    (edge) => edge.node.serviceId === productionServiceIds["gogocash-worker"],
+  );
+  assert.notEqual(index, -1);
+  triggers.splice(index, 1);
+
+  assert.throws(() => validateLanePayload(payload), /gogocash-worker/);
+});
+
+test("lane validation > a production payload without the worker service fails closed", () => {
+  const payload = validProductionPayload();
+  payload.data.project.services.edges =
+    payload.data.project.services.edges.filter(
+      (edge) => edge.node.name !== "gogocash-worker",
+    );
+
+  assert.throws(
+    () => validateLanePayload(payload),
+    /missing service gogocash-worker/,
   );
 });
 

@@ -180,3 +180,224 @@ test('gototrack is CI-only in the shell flags', () => {
   assert.ok(resolved.includes('api'));
   assert.doesNotMatch(toShellFlags(resolved), /GOTOTRACK/);
 });
+
+// --- #6456: the push gate runs what the change affects; CI runs the rest ---
+
+/** The local step labels pre-push runs for a changed-path set (area steps only). */
+function stepsFor(files, options = {}) {
+  const selection = resolveTouchedAreas(files, undefined, options);
+  const always = new Set(loadAreasManifest().alwaysLocalCommands.map((entry) => entry.label));
+  return localCommandsFor(selection.resolved, undefined, selection)
+    .map((entry) => entry.label)
+    .filter((label) => !always.has(label));
+}
+
+function shellFor(files, options = {}) {
+  const selection = resolveTouchedAreas(files, undefined, options);
+  return Object.fromEntries(
+    toShellFlags(selection.resolved, undefined, selection)
+      .trim()
+      .split('\n')
+      .map((line) => line.split('=')),
+  );
+}
+
+const SELECTION_TABLE = [
+  {
+    row: 'a docs-only change',
+    files: ['docs/migration/stage-0-evidence.md'],
+    steps: [],
+  },
+  {
+    row: 'an API change',
+    files: ['apps/api/src/app.module.ts'],
+    steps: ['api  · typecheck', 'api  · lint'],
+  },
+  {
+    row: 'an app change',
+    files: ['apps/app/src/x.tsx'],
+    steps: ['app  · typecheck', 'app  · tests'],
+  },
+  {
+    row: 'an admin change',
+    files: ['apps/admin/src/x.tsx'],
+    steps: ['admin · typecheck', 'admin · lint', 'admin · tests'],
+  },
+  {
+    row: 'a root config change',
+    files: ['turbo.json'],
+    steps: [
+      'api  · typecheck',
+      'api  · lint',
+      'app  · typecheck',
+      'admin · typecheck',
+      'admin · lint',
+      'know · tests',
+      'know · validate',
+      'know · drift',
+    ],
+  },
+  {
+    row: 'a root package.json change',
+    files: ['package.json'],
+    steps: [
+      'api  · typecheck',
+      'api  · lint',
+      'app  · typecheck',
+      'admin · typecheck',
+      'admin · lint',
+      'know · tests',
+      'know · validate',
+      'know · drift',
+      'repo · delivery guards',
+      'repo · hidden-code tests',
+      'ci   · workflow contract',
+    ],
+  },
+  {
+    row: 'a script change',
+    files: ['scripts/agent-doctor.mjs'],
+    steps: ['repo · delivery guards', 'repo · hidden-code tests'],
+  },
+  {
+    row: 'a packages change',
+    files: ['packages/brand-shell/src/x.ts'],
+    steps: [
+      'api  · typecheck',
+      'api  · lint',
+      'app  · typecheck',
+      'app  · tests',
+      'admin · typecheck',
+      'admin · lint',
+      'admin · tests',
+      'pkg  · analytics-schema typecheck',
+      'pkg  · analytics-schema tests',
+      'pkg  · brand-shell typecheck',
+      'pkg  · brand-shell tests',
+    ],
+  },
+  {
+    row: 'a root change with an app change keeps the app tests',
+    files: ['turbo.json', 'apps/app/src/x.tsx'],
+    steps: [
+      'api  · typecheck',
+      'api  · lint',
+      'app  · typecheck',
+      'app  · tests',
+      'admin · typecheck',
+      'admin · lint',
+      'know · tests',
+      'know · validate',
+      'know · drift',
+    ],
+  },
+  {
+    row: 'a root change with PRE_PUSH_FULL=1 runs every test',
+    files: ['turbo.json'],
+    options: { full: true },
+    steps: [
+      'api  · typecheck',
+      'api  · lint',
+      'app  · typecheck',
+      'app  · tests',
+      'admin · typecheck',
+      'admin · lint',
+      'admin · tests',
+      'know · tests',
+      'know · validate',
+      'know · drift',
+    ],
+  },
+];
+
+for (const { row, files, options, steps } of SELECTION_TABLE) {
+  test(`selection: ${row}`, () => {
+    assert.deepEqual(stepsFor(files, options), steps);
+  });
+}
+
+test('shell flags: a root change gates the workspaces with checks only', () => {
+  const flags = shellFor(['turbo.json']);
+  assert.equal(flags.ROOT, '1');
+  for (const key of ['API', 'APP', 'ADMIN', 'KNOWLEDGE']) assert.equal(flags[key], '1', key);
+  assert.equal(flags.APP_TESTS, '0');
+  assert.equal(flags.ADMIN_TESTS, '0');
+  assert.equal(flags.KNOWLEDGE_TESTS, '1');
+});
+
+test('shell flags: a direct change, or PRE_PUSH_FULL=1, keeps the tests', () => {
+  assert.equal(shellFor(['apps/app/src/x.tsx']).APP_TESTS, '1');
+  assert.equal(shellFor(['apps/admin/src/x.tsx']).ADMIN_TESTS, '1');
+  assert.equal(shellFor(['packages/brand-shell/src/x.ts']).APP_TESTS, '1');
+  assert.equal(shellFor(['turbo.json'], { full: true }).APP_TESTS, '1');
+  assert.equal(shellFor(['turbo.json'], { full: true }).ADMIN_TESTS, '1');
+  // An area that is not gated at all reports no tests either.
+  assert.equal(shellFor(['docs/x.md']).APP_TESTS, '0');
+});
+
+test('the shell output is KEY=0/1 lines only, safe for eval', () => {
+  for (const files of [['turbo.json'], ['apps/app/x.ts'], ['docs/x.md'], ['package.json']]) {
+    const selection = resolveTouchedAreas(files);
+    for (const line of toShellFlags(selection.resolved, undefined, selection).trim().split('\n')) {
+      assert.match(line, /^[A-Z_]+=[01]$/);
+    }
+  }
+});
+
+test('parity: every step a root change drops locally runs in CI for root changes', () => {
+  const manifest = loadAreasManifest();
+  const root = manifest.areas.find((area) => area.id === 'root');
+  const ci = read('.depot/workflows/ci.yml');
+  const jobBlock = (job) => {
+    const at = ci.indexOf(`\n  ${job}:\n`);
+    assert.ok(at >= 0, `ci.yml has no job ${job}`);
+    const next = ci.slice(at + 1).search(/\n  [a-z][a-z0-9-]*:\n/);
+    return next < 0 ? ci.slice(at) : ci.slice(at, at + 1 + next);
+  };
+  const jobIf = (job) => {
+    const at = ci.indexOf(`\n  ${job}:\n`);
+    assert.ok(at >= 0, `ci.yml has no job ${job}`);
+    const block = ci.slice(at, ci.indexOf('\n    steps:', at));
+    const match = /^ {4}if: (.+)$/m.exec(block);
+    assert.ok(match, `ci.yml job ${job} has no if`);
+    return match[1];
+  };
+  let dropped = 0;
+  for (const id of root.fanOutLocalChecksOnly ?? []) {
+    const area = manifest.areas.find((a) => a.id === id);
+    const tests = area.localCommands.filter((entry) => entry.kind === 'test');
+    if (tests.length === 0) continue;
+    dropped += tests.length;
+    const testJobs = area.ciTestJobs ?? [];
+    assert.ok(testJobs.length > 0, `${id} drops tests locally on a root change but names no ciTestJobs`);
+    for (const entry of tests) {
+      assert.ok(
+        testJobs.some((job) => jobBlock(job).includes(entry.command)),
+        `no ciTestJobs job of ${id} runs \`${entry.command}\``,
+      );
+    }
+    for (const job of testJobs) {
+      assert.ok(area.ciJobs.includes(job), `${job} must be one of ${id}'s ciJobs`);
+      assert.match(jobIf(job), /needs\.changes\.outputs\.root == 'true'/, `${job} must run on a root change`);
+      assert.match(
+        ci.slice(ci.indexOf('\n  ci-gate:')),
+        new RegExp(`\\b${job}\\b`),
+        `${job} must be a need of the CI gate`,
+      );
+    }
+  }
+  assert.ok(dropped >= 2, 'expected the app and admin tests to move to CI on a root change');
+});
+
+test('a test step is marked as one, and only test steps are dropped', () => {
+  const manifest = loadAreasManifest();
+  for (const area of manifest.areas) {
+    for (const entry of area.localCommands) {
+      if (entry.kind !== undefined) assert.equal(entry.kind, 'test', `${area.id}: ${entry.label}`);
+      const looksLikeTest = /\btest(:coverage)?\b/.test(entry.command) && !/typecheck|lint/.test(entry.command);
+      if (['app', 'admin'].includes(area.id)) {
+        assert.equal(entry.kind === 'test', looksLikeTest, `${area.id}: ${entry.label} kind`);
+      }
+    }
+  }
+});
