@@ -229,29 +229,62 @@ describe("AdminUsersPage boards", () => {
     ).toBeTruthy();
   });
 
-  it("1B Invite an admin — role description, and Accountant is a pick", async () => {
+  it("1B Invite an admin — step 1 lists every position, Accountant included, and step 2 shows what they can do", async () => {
     const user = userEvent.setup();
     renderPage();
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "Invite an admin" }),
-      ).toBeTruthy();
-    });
-    await user.click(screen.getByRole("button", { name: "Invite an admin" }));
-    const panel = screen.getByRole("dialog", { name: "Invite an admin" });
+    const panel = await openInvitePanel(user);
     expect(within(panel).getByLabelText("Email")).toBeTruthy();
-    expect(within(panel).getByLabelText("Role")).toBeTruthy();
-    expect(within(panel).getByText(/Edits catalog and content/i)).toBeTruthy();
-    expect(
-      within(panel).getByRole("option", { name: "Accountant" }),
-    ).toBeTruthy();
+    for (const name of [
+      "Super Admin",
+      "Admin",
+      "Accountant",
+      "Editor",
+      "Viewer",
+    ]) {
+      expect(
+        within(panel).getByRole("radio", { name: new RegExp(`^${name}`) }),
+      ).not.toBeDisabled();
+    }
     expect(within(panel).queryByText("Waiting on the server")).toBeNull();
     expect(
       within(panel).getByLabelText("Which countries they see"),
     ).toBeTruthy();
     expect(
+      within(panel).getByRole("button", { name: "Next: what they can do" }),
+    ).toBeDisabled();
+    await user.type(within(panel).getByLabelText("Email"), "a@gogocash.co");
+    await user.click(
+      within(panel).getByRole("button", { name: "Next: what they can do" }),
+    );
+    expect(within(panel).getByText("What they can do")).toBeTruthy();
+    expect(within(panel).getByText(/of 113 actions/)).toBeTruthy();
+    expect(
       within(panel).getByRole("button", { name: "Send invite" }),
     ).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Back" }));
+    expect(within(panel).getByLabelText("Email")).toHaveValue("a@gogocash.co");
+  });
+
+  it("1B Invite to the team — an Admin picks Editor or Viewer, the other positions say why", async () => {
+    signInAs({
+      apiRole: "approver",
+      scope: HQ,
+      countrySet: "all",
+      manage: false,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openInvitePanel(user);
+    expect(
+      screen.getByRole("dialog", { name: "Invite to the team" }),
+    ).toBeTruthy();
+    expect(within(panel).getByRole("radio", { name: /^Admin/ })).toBeDisabled();
+    expect(
+      within(panel).getByText("Only a Super Admin can add an Admin."),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByRole("radio", { name: /^Viewer/ }),
+    ).not.toBeDisabled();
   });
 
   it("1C Change what an admin sees", async () => {
@@ -595,12 +628,36 @@ function listAllUsers() {
   });
 }
 
+/** A Super Admin invites an admin; anyone else invites to the team. */
+const INVITE_NAME = /^Invite (an admin|to the team)$/;
+
 async function openInvitePanel(user: UserEvent) {
   await waitFor(() => {
     expect(screen.getByText("mali.t")).toBeTruthy();
   });
-  await user.click(screen.getByRole("button", { name: "Invite an admin" }));
-  return screen.getByRole("dialog", { name: "Invite an admin" });
+  await user.click(screen.getByRole("button", { name: INVITE_NAME }));
+  return screen.getByRole("dialog", { name: INVITE_NAME });
+}
+
+async function sendInvite(user: UserEvent, panel: HTMLElement) {
+  await user.click(
+    within(panel).getByRole("button", { name: "Next: what they can do" }),
+  );
+  await user.click(within(panel).getByRole("button", { name: "Send invite" }));
+}
+
+async function pickPosition(user: UserEvent, panel: HTMLElement, id: string) {
+  const radio = (
+    within(panel).getAllByRole("radio") as HTMLInputElement[]
+  ).find((input) => input.value === id);
+  if (!radio) throw new Error(`No position ${id}`);
+  await user.click(radio);
+}
+
+function positionValue(panel: HTMLElement): string | undefined {
+  return (within(panel).getAllByRole("radio") as HTMLInputElement[]).find(
+    (input) => input.checked,
+  )?.value;
 }
 
 async function openCountriesPanel(user: UserEvent, name: string) {
@@ -652,6 +709,36 @@ async function changeRole(user: UserEvent, name: string, roleId: string) {
   await user.click(within(dialog).getByRole("button", { name: "Save role" }));
   return dialog;
 }
+
+describe("AdminUsersPage access per person (Admin Access Setup, 16 Nov 2026)", () => {
+  it("A1 the list shows each person's Position and Access, and Access opens their panel", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("mali.t")).toBeTruthy();
+    });
+    expect(screen.getAllByText("Position").length).toBeGreaterThan(0);
+    await user.click(
+      screen.getByRole("button", {
+        name: "Access for mali.t: Editor defaults",
+      }),
+    );
+    const panel = screen.getByRole("dialog", { name: "mali.t" });
+    expect(within(panel).getByText("What they can do")).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Save access" }),
+    ).toBeDisabled();
+  });
+
+  it("A5 a Super Admin's Access reads Everything", async () => {
+    renderPage();
+    expect(
+      await screen.findByRole("button", {
+        name: "Access for krit.s: Everything",
+      }),
+    ).toBeTruthy();
+  });
+});
 
 describe("AdminUsersPage writes and refusals (#5159)", () => {
   it("T1 Change countries sends the row's stored role with the new countries", async () => {
@@ -723,15 +810,13 @@ describe("AdminUsersPage writes and refusals (#5159)", () => {
       within(panel).getByLabelText("Email"),
       "new.person@gogocash.co",
     );
-    await user.selectOptions(within(panel).getByLabelText("Role"), "viewer");
+    await pickPosition(user, panel, "viewer");
     await user.selectOptions(
       within(panel).getByLabelText("Which countries they see"),
       "country",
     );
     await user.click(within(panel).getByRole("checkbox", { name: "Vietnam" }));
-    await user.click(
-      within(panel).getByRole("button", { name: "Send invite" }),
-    );
+    await sendInvite(user, panel);
     await waitFor(() => {
       expect(api.inviteAdminUser).toHaveBeenCalledWith(
         "new.person@gogocash.co",
@@ -758,9 +843,7 @@ describe("AdminUsersPage writes and refusals (#5159)", () => {
       "country",
     );
     await user.click(within(panel).getByRole("checkbox", { name: "Thailand" }));
-    await user.click(
-      within(panel).getByRole("button", { name: "Send invite" }),
-    );
+    await sendInvite(user, panel);
     await waitFor(() => {
       expect(api.inviteAdminUser).toHaveBeenCalledWith(
         "new.person@gogocash.co",
@@ -852,9 +935,7 @@ describe("AdminUsersPage writes and refusals (#5159)", () => {
       within(panel).getByLabelText("Email"),
       "lead.pick@gogocash.co",
     );
-    await user.click(
-      within(panel).getByRole("button", { name: "Send invite" }),
-    );
+    await sendInvite(user, panel);
     await waitFor(() => {
       expect(api.inviteAdminUser).toHaveBeenCalledWith(
         "lead.pick@gogocash.co",
@@ -1505,7 +1586,7 @@ describe("AdminUsersPage shows Invite and row controls only where the API takes 
         expect(screen.getByText("mali.t")).toBeTruthy();
       });
       expect(
-        screen.queryAllByRole("button", { name: "Invite an admin" }),
+        screen.queryAllByRole("button", { name: INVITE_NAME }),
       ).toHaveLength(shown ? 1 : 0);
     },
   );
@@ -1576,6 +1657,7 @@ describe("AdminUsersPage shows Invite and row controls only where the API takes 
     });
     expect(await moreMenuItems(user, "mali.t")).toEqual([
       "Change role",
+      "Set access",
       "Reset password",
       "Remove",
     ]);
@@ -1602,6 +1684,7 @@ describe("AdminUsersPage shows Invite and row controls only where the API takes 
     expect(await moreMenuItems(user, "mali.t")).toEqual([
       "Change role",
       "Change countries",
+      "Set access",
       "Reset password",
       "Remove",
     ]);
@@ -1617,6 +1700,7 @@ describe("AdminUsersPage shows Invite and row controls only where the API takes 
     expect(await moreMenuItems(user, "krit.s")).toEqual([
       "Change role",
       "Change countries",
+      "Set access",
       "Reset password",
       "Remove",
     ]);
@@ -1642,8 +1726,9 @@ describe("AdminUsersPage shows Invite and row controls only where the API takes 
 
 describe("AdminUsersPage invite roles follow the API's grant rules (#5159 L2)", () => {
   function inviteRoleValues(panel: HTMLElement) {
-    const select = within(panel).getByLabelText("Role") as HTMLSelectElement;
-    return Array.from(select.options).map((option) => option.value);
+    return (within(panel).getAllByRole("radio") as HTMLInputElement[])
+      .filter((input) => !input.disabled)
+      .map((input) => input.value);
   }
 
   it("T32 a Super Admin can pick Accountant, and Send invite carries it", async () => {
@@ -1662,13 +1747,8 @@ describe("AdminUsersPage invite roles follow the API's grant rules (#5159 L2)", 
       within(panel).getByLabelText("Email"),
       "money.desk@gogocash.co",
     );
-    await user.selectOptions(
-      within(panel).getByLabelText("Role"),
-      "accountant",
-    );
-    await user.click(
-      within(panel).getByRole("button", { name: "Send invite" }),
-    );
+    await pickPosition(user, panel, "accountant");
+    await sendInvite(user, panel);
     await waitFor(() => {
       expect(api.inviteAdminUser).toHaveBeenCalledWith(
         "money.desk@gogocash.co",
@@ -1679,7 +1759,7 @@ describe("AdminUsersPage invite roles follow the API's grant rules (#5159 L2)", 
     expect(api.inviteAdminUser).toHaveBeenCalledTimes(1);
   });
 
-  it("T33 an Admin (API approver) is offered only Admin, Editor and Viewer", async () => {
+  it("T33 an Admin (API approver) is offered only Editor and Viewer (Admin Access Setup, 16 Nov 2026)", async () => {
     signInAs({
       apiRole: "approver",
       scope: HQ,
@@ -1689,7 +1769,7 @@ describe("AdminUsersPage invite roles follow the API's grant rules (#5159 L2)", 
     const user = userEvent.setup();
     renderPage();
     const panel = await openInvitePanel(user);
-    expect(inviteRoleValues(panel)).toEqual(["admin", "editor", "viewer"]);
+    expect(inviteRoleValues(panel)).toEqual(["editor", "viewer"]);
   });
 
   it("T34 a custom role in the catalog is never offered at invite (the invite takes built-in roles only)", async () => {
@@ -1920,9 +2000,7 @@ describe("AdminUsersPage says when a write may have gone through (#5159, checkli
       within(panel).getByLabelText("Email"),
       "new.person@gogocash.co",
     );
-    await user.click(
-      within(panel).getByRole("button", { name: "Send invite" }),
-    );
+    await sendInvite(user, panel);
     expect(await within(panel).findByRole("alert")).toHaveTextContent(
       "The invite to new.person@gogocash.co may have been sent: no clear answer came back. Ask them whether it arrived before you send another.",
     );
@@ -3170,7 +3248,13 @@ describe("AdminUsersPage below 768px (#5707 S12)", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Change role", "Change countries", "Reset password", "Remove"]);
+    ).toEqual([
+      "Change role",
+      "Change countries",
+      "Set access",
+      "Reset password",
+      "Remove",
+    ]);
   });
 
   it("keeps the table from 768px", async () => {
@@ -3420,9 +3504,7 @@ describe("AdminUsersPage opens one side panel at a time (#5707 S10 review L1)", 
       within(panel).getByLabelText("Email"),
       "new.person@gogocash.co",
     );
-    await user.click(
-      within(panel).getByRole("button", { name: "Send invite" }),
-    );
+    await sendInvite(user, panel);
     await waitFor(() => {
       expect(api.inviteAdminUser).toHaveBeenCalledTimes(1);
     });
@@ -3493,7 +3575,7 @@ describe("AdminUsersPage opens one side panel at a time (#5707 S10 review L1)", 
       within(panel).getByLabelText("Email"),
       "new.person@gogocash.co",
     );
-    await user.selectOptions(within(panel).getByLabelText("Role"), "viewer");
+    await pickPosition(user, panel, "viewer");
     await user.selectOptions(
       within(panel).getByLabelText("Which countries they see"),
       "country",
@@ -3509,14 +3591,12 @@ describe("AdminUsersPage opens one side panel at a time (#5707 S10 review L1)", 
     expect(within(panel).getByLabelText("Email")).toHaveValue(
       "new.person@gogocash.co",
     );
-    expect(within(panel).getByLabelText("Role")).toHaveValue("viewer");
+    expect(positionValue(panel)).toBe("viewer");
     expect(
       within(panel).getByLabelText("Which countries they see"),
     ).toHaveValue("country");
 
-    await user.click(
-      within(panel).getByRole("button", { name: "Send invite" }),
-    );
+    await sendInvite(user, panel);
     await waitFor(() => {
       expect(api.inviteAdminUser).toHaveBeenCalledTimes(1);
     });
@@ -3533,7 +3613,7 @@ describe("AdminUsersPage opens one side panel at a time (#5707 S10 review L1)", 
     // A sent invite is done with: the next one starts empty.
     panel = await openInvitePanel(user);
     expect(within(panel).getByLabelText("Email")).toHaveValue("");
-    expect(within(panel).getByLabelText("Role")).toHaveValue("editor");
+    expect(positionValue(panel)).toBe("editor");
   });
 
   it("T63 an invite typed, then closed with its own close: Invite opens again empty, even after a Change countries in between", async () => {
@@ -3641,9 +3721,7 @@ describe("AdminUsersPage opens one side panel at a time (#5707 S10 review L1)", 
       within(invite).getByLabelText("Email"),
       "new.person@gogocash.co",
     );
-    await user.click(
-      within(invite).getByRole("button", { name: "Send invite" }),
-    );
+    await sendInvite(user, invite);
     expect(await within(invite).findByRole("alert")).toHaveTextContent(note);
 
     let countries = await openCountriesPanel(user, "mali.t");

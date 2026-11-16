@@ -1,0 +1,5 @@
+# Per-person admin access is drawn read only until the server stores and checks it
+
+- Lesson: The Admin users page shows each person's "What they can do" from `apps/admin/src/redesign/admin-users/accessCatalog.ts`: the 113 admin actions in menu order and each position's starting ticks, as the owner approved them on the Admin Access Setup board (16 Nov 2026). Super Admin is always everything and is never offered as a choice; any position can be ticked; an Admin gives only Editor or Viewer, and only actions an Admin has. The server keeps no per-person ticks yet (#6594), so ticks, Save access and Reset are drawn but unclickable, and position and countries still change from the row's More menu. When the server lands, change the catalog in the same PR as the guards, so the page and the API keep one list.
+- Why: The owner wanted each admin to "handle the right specific works"; building the ticks as clickable before the server stores them would let an admin believe access changed when it did not.
+- Source: #6594

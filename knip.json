@@ -24,7 +24,8 @@
     "gitleaks",
     "gitleaks-binary-that-does-not-exist",
     "depot",
-    "railway"
+    "railway",
+    "openssl"
   ],
   "ignoreDependencies": [
     "react",

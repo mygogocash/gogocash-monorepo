@@ -42,6 +42,7 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({ default: api, apiClient: api }));
 
 const perms = vi.hoisted(() => ({
+  apiRole: "superadmin" as string,
   manage: true,
   global: true,
   globalSetting: true,
@@ -49,6 +50,7 @@ const perms = vi.hoisted(() => ({
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
+    apiRole: perms.apiRole,
     can: (permission: string) =>
       permission === "fee:manage" ? perms.manage : true,
     canMutateGlobal: perms.global,
@@ -147,6 +149,7 @@ async function settle() {
 }
 
 beforeEach(() => {
+  perms.apiRole = "superadmin";
   perms.manage = true;
   perms.global = true;
   perms.globalSetting = true;
@@ -276,7 +279,7 @@ describe("1A · Fee structure (page 8, #4200)", () => {
     await screen.findByText("Withdrawal minimum amount");
     expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
     expect(
-      screen.getByText("Only HQ admins with fee rights can change fees"),
+      screen.getByText("Only a head-office Super Admin can change fees"),
     ).toBeTruthy();
     cleanup();
 
@@ -286,7 +289,17 @@ describe("1A · Fee structure (page 8, #4200)", () => {
     await screen.findByText("Withdrawal minimum amount");
     expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
     expect(
-      screen.getByText("Only HQ admins with fee rights can change fees"),
+      screen.getByText("Only a head-office Super Admin can change fees"),
+    ).toBeTruthy();
+  });
+
+  it("FeeStructurePage > given an HQ Admin with fee:manage > then no Edit, because the server saves fees for a Super Admin only (#6548)", async () => {
+    perms.apiRole = "approver";
+    renderPage();
+    await screen.findByText("Withdrawal minimum amount");
+    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+    expect(
+      screen.getByText("Only a head-office Super Admin can change fees"),
     ).toBeTruthy();
   });
 });
@@ -725,7 +738,7 @@ describe("FeeStructurePage: a region lead and the referral bonus (#5366)", () =>
       await screen.findByRole("button", { name: "Edit withdrawal fee" }),
     ).toBeTruthy();
     expect(
-      screen.queryByText("Only HQ admins with fee rights can change fees"),
+      screen.queryByText("Only a head-office Super Admin can change fees"),
     ).toBeNull();
     await userEvent.click(
       screen.getByRole("button", { name: "Edit cashback fee" }),
