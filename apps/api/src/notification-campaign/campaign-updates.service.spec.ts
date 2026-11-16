@@ -149,8 +149,6 @@ function harness(
     new MongoCampaignInboxItemAdapter(itemModel as never),
     new MongoCampaignInboxCursorAdapter(cursorModel as never),
     userModel as never,
-    itemModel as never,
-    cursorModel as never,
   );
 
   return {

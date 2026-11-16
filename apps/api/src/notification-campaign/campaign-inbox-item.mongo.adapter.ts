@@ -13,6 +13,25 @@ import {
   type CampaignInboxItemDocument,
 } from './schemas/campaign-inbox-item.schema';
 
+const DUPLICATE_KEY = 11000;
+
+/**
+ * True when a bulk write failed only because rows were already there: every
+ * write error is a duplicate key, or (with none listed) the error itself is.
+ */
+function isDuplicateOnly(error: unknown): boolean {
+  const candidate = error as {
+    code?: number;
+    writeErrors?: Array<{ code?: number }>;
+  };
+  if (Array.isArray(candidate?.writeErrors) && candidate.writeErrors.length) {
+    return candidate.writeErrors.every(
+      (entry) => entry?.code === DUPLICATE_KEY,
+    );
+  }
+  return candidate?.code === DUPLICATE_KEY;
+}
+
 /**
  * `CampaignInboxItemPort` on MongoDB, the `campaign_inbox_items` collection.
  * The queries are the ones `CampaignInboxMemberDataService` sent itself
@@ -21,6 +40,11 @@ import {
  * `deleteMany` on the member. For the feed (#6400 Part 9, from
  * `CampaignUpdatesService`): a lean `find` with no projection, the same
  * filter and sort and a limit, and a lean `findOne` on campaign and member.
+ * For the delivery: one unordered `bulkWrite` of `updateOne` upserts, each on
+ * the `(campaign_id, user_id)` pair with `$setOnInsert`, so a replay or a
+ * second drain adds nothing; a failure made only of duplicate keys (the loser
+ * of a race on a member) answers with the rows that call wrote, any other
+ * failure is rethrown.
  */
 @Injectable()
 export class MongoCampaignInboxItemAdapter extends CampaignInboxItemPort {
@@ -69,6 +93,45 @@ export class MongoCampaignInboxItemAdapter extends CampaignInboxItemPort {
     return (await this.itemModel
       .findOne({ campaign_id: campaignId, user_id: userId })
       .lean()) as unknown as CampaignInboxFeedRow | null;
+  }
+
+  async deliver(
+    campaignId: Types.ObjectId,
+    userIds: readonly Types.ObjectId[],
+    now: Date,
+  ): Promise<number> {
+    const ops = userIds.map((userId) => ({
+      updateOne: {
+        filter: { campaign_id: campaignId, user_id: userId },
+        update: {
+          $setOnInsert: {
+            campaign_id: campaignId,
+            user_id: userId,
+            created_at: now,
+          },
+        },
+        upsert: true,
+      },
+    }));
+
+    try {
+      const result = await this.itemModel.bulkWrite(ops as never, {
+        ordered: false,
+      });
+      return Number(result?.upsertedCount ?? 0);
+    } catch (error) {
+      // Two drains racing on one member: the loser's upsert hits the unique
+      // index. The row exists, which is the outcome we wanted.
+      if (!isDuplicateOnly(error)) throw error;
+      return Number(
+        (error as { result?: { upsertedCount?: number } })?.result
+          ?.upsertedCount ?? 0,
+      );
+    }
+  }
+
+  async ensureIndexes(): Promise<void> {
+    await this.itemModel.createIndexes();
   }
 
   async deleteForMember(userId: Types.ObjectId): Promise<number> {

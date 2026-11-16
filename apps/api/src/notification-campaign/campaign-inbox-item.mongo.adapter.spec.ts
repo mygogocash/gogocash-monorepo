@@ -170,6 +170,141 @@ describe('MongoCampaignInboxItemAdapter', () => {
     });
   });
 
+  describe('the delivery (#6400 Part 9)', () => {
+    const CAMPAIGN = new Types.ObjectId('64c000000000000000000001');
+    const OTHER = new Types.ObjectId('64b000000000000000000002');
+    const NOW = new Date('2026-11-15T05:00:00.000Z');
+    const duplicate = (extra: object = {}) =>
+      Object.assign(new Error('E11000 duplicate key'), extra);
+
+    it('sends one unordered bulkWrite of upserts, each a $setOnInsert on the campaign and member pair', async () => {
+      const model = {
+        bulkWrite: jest.fn((_ops: unknown, _options: unknown) =>
+          Promise.resolve({ upsertedCount: 2 }),
+        ),
+      };
+
+      await expect(
+        new MongoCampaignInboxItemAdapter(model as never).deliver(
+          CAMPAIGN,
+          [USER, OTHER],
+          NOW,
+        ),
+      ).resolves.toBe(2);
+
+      expect(model.bulkWrite).toHaveBeenCalledTimes(1);
+      const [ops, options] = model.bulkWrite.mock.calls[0];
+      expect(options).toStrictEqual({ ordered: false });
+      expect(ops).toStrictEqual(
+        [USER, OTHER].map((user) => ({
+          updateOne: {
+            filter: { campaign_id: CAMPAIGN, user_id: user },
+            update: {
+              $setOnInsert: {
+                campaign_id: CAMPAIGN,
+                user_id: user,
+                created_at: NOW,
+              },
+            },
+            upsert: true,
+          },
+        })),
+      );
+    });
+
+    it('answers 0 when the result carries no count', async () => {
+      const model = { bulkWrite: jest.fn().mockResolvedValue({}) };
+      await expect(
+        new MongoCampaignInboxItemAdapter(model as never).deliver(
+          CAMPAIGN,
+          [USER],
+          NOW,
+        ),
+      ).resolves.toBe(0);
+    });
+
+    it.each([
+      [
+        'every write error a duplicate',
+        { writeErrors: [{ code: 11000 }, { code: 11000 }] },
+      ],
+      [
+        'no write errors listed and the error itself a duplicate',
+        { code: 11000, writeErrors: [] },
+      ],
+      ['the error itself a duplicate', { code: 11000 }],
+    ])(
+      'treats %s as already delivered and answers the count that call wrote',
+      async (_name, shape) => {
+        const model = {
+          bulkWrite: jest
+            .fn()
+            .mockRejectedValue(
+              duplicate({ ...shape, result: { upsertedCount: 3 } }),
+            ),
+        };
+        await expect(
+          new MongoCampaignInboxItemAdapter(model as never).deliver(
+            CAMPAIGN,
+            [USER],
+            NOW,
+          ),
+        ).resolves.toBe(3);
+      },
+    );
+
+    it('answers 0 for a duplicate failure that carries no result', async () => {
+      const model = {
+        bulkWrite: jest.fn().mockRejectedValue(duplicate({ code: 11000 })),
+      };
+      await expect(
+        new MongoCampaignInboxItemAdapter(model as never).deliver(
+          CAMPAIGN,
+          [USER],
+          NOW,
+        ),
+      ).resolves.toBe(0);
+    });
+
+    it.each([
+      [
+        'a write error that is not a duplicate',
+        { writeErrors: [{ code: 11000 }, { code: 121 }] },
+      ],
+      ['an error with another code', { code: 13 }],
+      ['an error with no code', {}],
+      [
+        'a failure that mixes a duplicate with another code at the top',
+        { code: 11000, writeErrors: [{ code: 166 }] },
+      ],
+    ])('rethrows %s as it came', async (_name, shape) => {
+      const boom = duplicate({ ...shape, result: { upsertedCount: 1 } });
+      const model = { bulkWrite: jest.fn().mockRejectedValue(boom) };
+      await expect(
+        new MongoCampaignInboxItemAdapter(model as never).deliver(
+          CAMPAIGN,
+          [USER],
+          NOW,
+        ),
+      ).rejects.toBe(boom);
+    });
+
+    it('builds the indexes with one createIndexes, and lets its failure through', async () => {
+      const boom = new Error('index build failed');
+      const model = {
+        createIndexes: jest
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockRejectedValueOnce(boom),
+      };
+      const adapter = new MongoCampaignInboxItemAdapter(model as never);
+
+      await expect(adapter.ensureIndexes()).resolves.toBeUndefined();
+      await expect(adapter.ensureIndexes()).rejects.toBe(boom);
+      expect(model.createIndexes).toHaveBeenCalledWith();
+    });
+  });
+
   it('lets a store error through, for the erasure and for the read', async () => {
     const boom = new Error('mongo unreachable');
     const model = {

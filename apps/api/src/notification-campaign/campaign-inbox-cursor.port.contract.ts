@@ -218,6 +218,19 @@ export function describeCampaignInboxCursorPortContract(
       });
     });
 
+    it('ensureIndexes is safe to call again and at once, and a cursor stays one per member after it (#6400 Part 9)', async () => {
+      await Promise.all([h.port().ensureIndexes(), h.port().ensureIndexes()]);
+      await h.port().ensureIndexes();
+
+      await Promise.all([
+        h.port().advanceReadThrough(member, at(2)),
+        h.port().advanceReadThrough(member, at(4)),
+      ]);
+
+      expect(await h.storedUsers()).toEqual([member]);
+      expect(await h.storedReadThrough(member)).toEqual(at(4));
+    });
+
     it('throws on a database failure, for every read and write', async () => {
       await expect(h.brokenPort().findForMember(member)).rejects.toThrow();
       await expect(
@@ -226,6 +239,7 @@ export function describeCampaignInboxCursorPortContract(
       await expect(
         h.brokenPort().advanceReadThrough(member, at(3)),
       ).rejects.toThrow();
+      await expect(h.brokenPort().ensureIndexes()).rejects.toThrow();
       await expect(h.brokenPort().deleteForMember(member)).rejects.toThrow();
     });
   });

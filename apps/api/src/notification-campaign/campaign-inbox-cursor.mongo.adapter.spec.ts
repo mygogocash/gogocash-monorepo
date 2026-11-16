@@ -131,6 +131,21 @@ describe('MongoCampaignInboxCursorAdapter', () => {
       expect(once.updateOne).toHaveBeenCalledTimes(1);
     });
 
+    it('builds the indexes with one createIndexes, and lets its failure through', async () => {
+      const boom = new Error('index build failed');
+      const model = {
+        createIndexes: jest
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockRejectedValueOnce(boom),
+      };
+      const adapter = new MongoCampaignInboxCursorAdapter(model as never);
+
+      await expect(adapter.ensureIndexes()).resolves.toBeUndefined();
+      await expect(adapter.ensureIndexes()).rejects.toBe(boom);
+      expect(model.createIndexes).toHaveBeenCalledWith();
+    });
+
     it('lets a store error through on the read', async () => {
       const boom = new Error('mongo unreachable');
       const model = {

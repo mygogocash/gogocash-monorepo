@@ -23,6 +23,14 @@ export interface CampaignInboxItemContractHarness {
   stored(): Promise<
     Array<{ user_id: Types.ObjectId; campaign_id: Types.ObjectId }>
   >;
+  /** Every stored row, read outside the port, with its `created_at`. */
+  storedWithTime(): Promise<
+    Array<{
+      user_id: Types.ObjectId;
+      campaign_id: Types.ObjectId;
+      created_at: Date;
+    }>
+  >;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): CampaignInboxItemPort;
 }
@@ -310,6 +318,158 @@ export function describeCampaignInboxItemPortContract(
       });
     });
 
+    describe('the delivery (#6400 Part 9)', () => {
+      const members = (n: number) =>
+        Array.from({ length: n }, () => new Types.ObjectId());
+      const keyOf = (row: {
+        user_id: Types.ObjectId;
+        campaign_id: Types.ObjectId;
+      }) => `${row.campaign_id}:${row.user_id}`;
+
+      beforeEach(async () => {
+        await h.port().ensureIndexes();
+      });
+
+      it('writes one item per new member at the given instant, answers how many, and leaves other rows alone', async () => {
+        const campaign = new Types.ObjectId();
+        const [a, b, c] = members(3);
+        await h.store({
+          user_id: other,
+          campaign_id: campaign,
+          created_at: at(1),
+        });
+
+        await expect(
+          h.port().deliver(campaign, [a, b, c], at(5)),
+        ).resolves.toBe(3);
+
+        const rows = await h.storedWithTime();
+        expect(rows).toHaveLength(4);
+        expect(
+          rows
+            .filter((row) => String(row.user_id) !== String(other))
+            .map((row) => [keyOf(row), row.created_at]),
+        ).toEqual(
+          expect.arrayContaining(
+            [a, b, c].map((user) => [`${campaign}:${user}`, at(5)]),
+          ),
+        );
+        expect(
+          rows.find((row) => String(row.user_id) === String(other))?.created_at,
+        ).toEqual(at(1));
+        await expect(h.port().listForMember(a)).resolves.toHaveLength(1);
+      });
+
+      it('writes nothing the second time, answers 0, and keeps each original created_at', async () => {
+        const campaign = new Types.ObjectId();
+        const batch = members(4);
+
+        await expect(h.port().deliver(campaign, batch, at(5))).resolves.toBe(4);
+        await expect(h.port().deliver(campaign, batch, at(9))).resolves.toBe(0);
+
+        const rows = await h.storedWithTime();
+        expect(rows).toHaveLength(4);
+        expect(
+          rows.every((row) => row.created_at.getTime() === at(5).getTime()),
+        ).toBe(true);
+      });
+
+      it('writes exactly the new rows of a batch that mixes new and already delivered members', async () => {
+        const campaign = new Types.ObjectId();
+        const [old1, old2, fresh1, fresh2, fresh3] = members(5);
+        await h.port().deliver(campaign, [old1, old2], at(2));
+
+        await expect(
+          h
+            .port()
+            .deliver(campaign, [fresh1, old1, fresh2, old2, fresh3], at(7)),
+        ).resolves.toBe(3);
+
+        const rows = await h.storedWithTime();
+        expect(rows).toHaveLength(5);
+        const timeOf = (user: Types.ObjectId) =>
+          rows.find((row) => String(row.user_id) === String(user))?.created_at;
+        expect(timeOf(old1)).toEqual(at(2));
+        expect(timeOf(old2)).toEqual(at(2));
+        expect(timeOf(fresh1)).toEqual(at(7));
+        expect(timeOf(fresh3)).toEqual(at(7));
+      });
+
+      it('gives a member listed twice in one batch one item, and counts it once', async () => {
+        const campaign = new Types.ObjectId();
+        const [a, b] = members(2);
+
+        await expect(
+          h.port().deliver(campaign, [a, b, a, a], at(5)),
+        ).resolves.toBe(2);
+
+        expect(await h.stored()).toHaveLength(2);
+      });
+
+      it('keeps one item per campaign for a member, and a member in two campaigns has two', async () => {
+        const [a] = members(1);
+        const first = new Types.ObjectId();
+        const second = new Types.ObjectId();
+
+        await expect(h.port().deliver(first, [a], at(1))).resolves.toBe(1);
+        await expect(h.port().deliver(second, [a], at(2))).resolves.toBe(1);
+        await expect(h.port().deliver(first, [a], at(3))).resolves.toBe(0);
+
+        expect(await h.stored()).toHaveLength(2);
+      });
+
+      it('writes nothing for an empty batch, and answers 0', async () => {
+        await expect(
+          h.port().deliver(new Types.ObjectId(), [], at(5)),
+        ).resolves.toBe(0);
+        expect(await h.stored()).toEqual([]);
+      });
+
+      it('ends with one item per member and campaign when drains deliver the same batch at once, none fails, and the counts add up', async () => {
+        for (let round = 0; round < 8; round += 1) {
+          const campaign = new Types.ObjectId();
+          const batch = members(60);
+          const settled = await Promise.allSettled([
+            h.port().deliver(campaign, batch, at(5)),
+            h.port().deliver(campaign, [...batch].reverse(), at(6)),
+            h.port().deliver(campaign, batch.slice(10, 50), at(7)),
+          ]);
+
+          expect(settled.map((outcome) => outcome.status)).toEqual([
+            'fulfilled',
+            'fulfilled',
+            'fulfilled',
+          ]);
+          const counts = settled.map((outcome) =>
+            outcome.status === 'fulfilled' ? outcome.value : 0,
+          );
+          const rows = (await h.storedWithTime()).filter(
+            (row) => String(row.campaign_id) === String(campaign),
+          );
+          expect(rows).toHaveLength(60);
+          expect(new Set(rows.map(keyOf)).size).toBe(60);
+          expect(counts.reduce((sum, n) => sum + n, 0)).toBe(60);
+        }
+      });
+    });
+
+    describe('ensureIndexes (#6400 Part 9)', () => {
+      it('is safe to call again and at once, and delivery is exactly-once after it', async () => {
+        await Promise.all([
+          h.port().ensureIndexes(),
+          h.port().ensureIndexes(),
+          h.port().ensureIndexes(),
+        ]);
+        await h.port().ensureIndexes();
+
+        const campaign = new Types.ObjectId();
+        const batch = [new Types.ObjectId()];
+        await h.port().deliver(campaign, batch, at(1));
+        await h.port().deliver(campaign, batch, at(2));
+        expect(await h.stored()).toHaveLength(1);
+      });
+    });
+
     it('throws on a database failure, for a read, a feed page, a single read and an erasure', async () => {
       await expect(h.brokenPort().listForMember(member)).rejects.toThrow();
       await expect(
@@ -322,6 +482,10 @@ export function describeCampaignInboxItemPortContract(
       await expect(
         h.brokenPort().findForMemberAndCampaign(member, new Types.ObjectId()),
       ).rejects.toThrow();
+      await expect(
+        h.brokenPort().deliver(new Types.ObjectId(), [member], at(1)),
+      ).rejects.toThrow();
+      await expect(h.brokenPort().ensureIndexes()).rejects.toThrow();
       await expect(h.brokenPort().deleteForMember(member)).rejects.toThrow();
     });
   });

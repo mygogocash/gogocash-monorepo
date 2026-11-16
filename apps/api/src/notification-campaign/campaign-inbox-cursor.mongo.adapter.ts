@@ -70,6 +70,10 @@ export class MongoCampaignInboxCursorAdapter extends CampaignInboxCursorPort {
     }
   }
 
+  async ensureIndexes(): Promise<void> {
+    await this.cursorModel.createIndexes();
+  }
+
   async deleteForMember(userId: Types.ObjectId): Promise<number> {
     const result = await this.cursorModel.deleteMany({ user_id: userId });
     return result.deletedCount ?? 0;

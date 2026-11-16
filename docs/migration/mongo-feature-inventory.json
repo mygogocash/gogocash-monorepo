@@ -3980,8 +3980,8 @@
     },
     {
       "kind": "bulk-write",
-      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "enclosing": "CampaignUpdatesService.deliver",
+      "file": "apps/api/src/notification-campaign/campaign-inbox-item.mongo.adapter.ts",
+      "enclosing": "MongoCampaignInboxItemAdapter.deliver",
       "count": 1
     },
     {
@@ -7592,8 +7592,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "enclosing": "CampaignUpdatesService.deliver",
+      "file": "apps/api/src/notification-campaign/campaign-inbox-item.mongo.adapter.ts",
+      "enclosing": "MongoCampaignInboxItemAdapter.deliver",
       "count": 2
     },
     {

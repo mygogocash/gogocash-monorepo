@@ -59,4 +59,10 @@ export abstract class CampaignInboxCursorPort {
     userId: Types.ObjectId,
     through: Date,
   ): Promise<void>;
+
+  /**
+   * Makes sure the store enforces one cursor per member. Safe to call again
+   * and from several callers. A failure throws.
+   */
+  abstract ensureIndexes(): Promise<void>;
 }

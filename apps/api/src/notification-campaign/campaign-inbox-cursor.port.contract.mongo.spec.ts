@@ -85,8 +85,13 @@ describeLocalMongo(
       brokenPort: () => new MongoCampaignInboxCursorAdapter(broken as never),
     }));
 
-    it('keeps the campaign_inbox_cursors collection name and its indexes', async () => {
+    it('keeps the campaign_inbox_cursors collection name and its indexes, and ensureIndexes builds exactly them again', async () => {
       expect(model.collection.name).toBe('campaign_inbox_cursors');
+      await model.collection.dropIndexes();
+      expect(await model.collection.indexes()).toHaveLength(1);
+      const adapter = new MongoCampaignInboxCursorAdapter(model as never);
+      await adapter.ensureIndexes();
+      await adapter.ensureIndexes();
       const indexes = await model.collection.indexes();
       expect(
         indexes.map(({ name, key, unique }) => ({ name, key, unique })),

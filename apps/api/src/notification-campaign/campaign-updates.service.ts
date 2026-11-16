@@ -29,17 +29,8 @@ import {
   type MemberCampaignProjection,
 } from './campaign-inbox-rules';
 import { NotificationCampaignPort } from './notification-campaign.port';
-import {
-  CampaignInboxCursor,
-  CampaignInboxCursorDocument,
-} from './schemas/campaign-inbox-cursor.schema';
-import {
-  CampaignInboxItem,
-  CampaignInboxItemDocument,
-} from './schemas/campaign-inbox-item.schema';
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-const DUPLICATE_KEY = 11000;
 
 /** Rows read per scan round, and the round cap, for one member request. */
 const SCAN_BATCH = 60;
@@ -69,19 +60,6 @@ function notFound(): NotFoundException {
   });
 }
 
-function isDuplicateOnly(error: unknown): boolean {
-  const candidate = error as {
-    code?: number;
-    writeErrors?: Array<{ code?: number }>;
-  };
-  if (Array.isArray(candidate?.writeErrors) && candidate.writeErrors.length) {
-    return candidate.writeErrors.every(
-      (entry) => entry?.code === DUPLICATE_KEY,
-    );
-  }
-  return candidate?.code === DUPLICATE_KEY;
-}
-
 /**
  * The "GoGoCash updates" feed: writing items during campaign fan-out, and every
  * member read of them.
@@ -103,14 +81,9 @@ export class CampaignUpdatesService {
     private readonly campaigns: NotificationCampaignPort,
     private readonly items: CampaignInboxItemPort,
     private readonly cursors: CampaignInboxCursorPort,
+    // The one read left on a model: UserReadPort has no read of `locale` yet.
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
-    // Still on the models: the index build and the delivery bulk write (the
-    // next commit moves them).
-    @InjectModel(CampaignInboxItem.name)
-    private readonly itemModel: Model<CampaignInboxItemDocument>,
-    @InjectModel(CampaignInboxCursor.name)
-    private readonly cursorModel: Model<CampaignInboxCursorDocument>,
   ) {}
 
   /**
@@ -122,8 +95,8 @@ export class CampaignUpdatesService {
    */
   async ensureIndexes(): Promise<void> {
     this.indexSetup ??= Promise.all([
-      this.itemModel.createIndexes(),
-      this.cursorModel.createIndexes(),
+      this.items.ensureIndexes(),
+      this.cursors.ensureIndexes(),
     ]).then(
       () => undefined,
       (error: unknown) => {
@@ -147,35 +120,7 @@ export class CampaignUpdatesService {
     if (userIds.length === 0) return 0;
     await this.ensureIndexes();
 
-    const ops = userIds.map((userId) => ({
-      updateOne: {
-        filter: { campaign_id: campaignId, user_id: userId },
-        update: {
-          $setOnInsert: {
-            campaign_id: campaignId,
-            user_id: userId,
-            created_at: now,
-          },
-        },
-        upsert: true,
-      },
-    }));
-
-    let inserted = 0;
-    try {
-      const result = await this.itemModel.bulkWrite(ops as never, {
-        ordered: false,
-      });
-      inserted = Number(result?.upsertedCount ?? 0);
-    } catch (error) {
-      // Two drains racing on one member: the loser's upsert hits the unique
-      // index. The row exists, which is the outcome we wanted.
-      if (!isDuplicateOnly(error)) throw error;
-      inserted = Number(
-        (error as { result?: { upsertedCount?: number } })?.result
-          ?.upsertedCount ?? 0,
-      );
-    }
+    const inserted = await this.items.deliver(campaignId, userIds, now);
 
     this.logger.log(
       `campaign.inbox_items_inserted campaign=${String(campaignId)} inserted=${inserted} batch=${userIds.length}`,
