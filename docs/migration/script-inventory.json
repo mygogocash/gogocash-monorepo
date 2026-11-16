@@ -2083,11 +2083,12 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
+        "document",
         "knowledge page",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script, knowledge page, package script."
+      "reason": "Named by: another script, document, knowledge page, package script."
     },
     {
       "file": "scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs",
