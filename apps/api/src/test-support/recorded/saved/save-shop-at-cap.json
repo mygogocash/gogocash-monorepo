@@ -1,0 +1,75 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "saveShop",
+    "userId": "639700000000000000000012",
+    "shopId": 900001
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "message": "You can save up to 500 items. Remove one to save another.",
+      "error": "Conflict",
+      "statusCode": 409
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "saved_items",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "639700000000000000000012"
+              },
+              "kind": "shop"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "shopId": 900001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000012"
+          },
+          "kind": "shop",
+          "ref": "900001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}

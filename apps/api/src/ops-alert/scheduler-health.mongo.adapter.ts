@@ -17,12 +17,12 @@ import {
 import { SchedulerHeartbeat } from './schemas/scheduler-heartbeat.schema';
 
 /**
- * The ledger claim still reads this until Part 4 moves the claim into the
- * delivery adapter. Only code 11000 counts, the same check the service made.
- * The literal lives in this adapter so the listed module does not keep a
- * second duplicate-key exception beside the Point reversal.
+ * Only code 11000 counts. The heartbeat upsert still reads this. The alert
+ * ledger claim has its own copy in the alert-ledger adapter (#6401 Part 4).
+ * The literal lives in an adapter so the listed module does not keep a
+ * duplicate-key exception beside the Point reversal.
  */
-export function isDuplicateKeyError(err: unknown): boolean {
+function isDuplicateKeyError(err: unknown): boolean {
   return (
     !!err &&
     typeof err === 'object' &&

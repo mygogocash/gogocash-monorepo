@@ -1,0 +1,76 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "listShops",
+    "userId": "639700000000000000000013",
+    "query": {
+      "country": "TH"
+    },
+    "now": "2026-11-17T05:00:00.000Z"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "page": 1,
+      "limit": 100,
+      "total": 4,
+      "totalPages": 1,
+      "data": [
+        {
+          "shopId": 202,
+          "shopName": "Bravo",
+          "savedAt": "2026-11-10T04:00:00.000Z"
+        },
+        {
+          "shopId": 2422275,
+          "shopName": "Alpha",
+          "savedAt": "2026-11-10T01:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "saved_items",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "639700000000000000000013"
+              },
+              "kind": "shop"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000013"
+          },
+          "kind": "shop"
+        },
+        "limit": 100,
+        "sort": {},
+        "projection": {
+          "ref": 1,
+          "createdAt": 1
+        }
+      }
+    ]
+  }
+}

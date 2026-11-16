@@ -45,6 +45,8 @@ import {
   SchedulerHeartbeat,
   SchedulerHeartbeatSchema,
 } from './schemas/scheduler-heartbeat.schema';
+import { ALERT_LEDGER_PORT_PROVIDER } from './alert-ledger.mongo.adapter';
+import { PARTNER_ORDER_NOTICE_PORT_PROVIDER } from './partner-order-notice.mongo.adapter';
 import { SCHEDULER_HEALTH_PORT_PROVIDER } from './scheduler-health.mongo.adapter';
 import { ScheduledFlowHealthService } from './scheduled-flow-health.service';
 import {
@@ -198,6 +200,8 @@ import {
     WithdrawSlaReminderService,
     WithdrawSlaReminderCron,
     SCHEDULER_HEALTH_PORT_PROVIDER,
+    ALERT_LEDGER_PORT_PROVIDER,
+    PARTNER_ORDER_NOTICE_PORT_PROVIDER,
     SchedulerHeartbeatWriter,
     // Registered ONLY here: this module is not global, so its shutdown hook
     // runs and releases the lock before the global Mongoose module closes.

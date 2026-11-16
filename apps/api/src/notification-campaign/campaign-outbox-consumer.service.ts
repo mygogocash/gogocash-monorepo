@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 
 import {
   NOTIFICATION_CAMPAIGN_BATCH_SIZE,
-  type NotificationCampaignAudience,
   type NotificationCampaignCopyByLocale,
 } from '@gogocash/contracts';
 import { Injectable, Logger, Optional } from '@nestjs/common';
@@ -42,16 +41,16 @@ import {
   normalizeCampaignChannels,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
+import {
+  NotificationCampaignPort,
+  type CampaignSendStateRow,
+} from './notification-campaign.port';
 import { NotificationCampaignService } from './notification-campaign.service';
 import {
   promoPushCapKeys,
   promoPushTiming,
   readPromoPushPolicy,
 } from './promo-push-policy';
-import {
-  NotificationCampaignDoc,
-  NotificationCampaignDocument,
-} from './schemas/notification-campaign.schema';
 
 const LEASE_MS = 120_000;
 const BATCHES_PER_TICK = 3;
@@ -91,20 +90,6 @@ const PROMO_PUSH_CAP_CHANNEL = 'promo_push_cap';
 type PromoPushCap = {
   readonly dailyCap: number;
   readonly now: Date;
-};
-
-type CampaignSendState = {
-  _id: Types.ObjectId;
-  market?: string;
-  status?: string;
-  send_token?: string;
-  copy?: NotificationCampaignCopyByLocale;
-  audience?: NotificationCampaignAudience;
-  channels?: string[];
-  path?: string;
-  category?: string;
-  /** End of a promotion; read only to keep a deferred push from outliving it. */
-  expires_at?: Date | string | null;
 };
 
 /**
@@ -165,8 +150,11 @@ export class CampaignOutboxConsumerService {
      * `campaign_outbox` (#6400 Part 15). The other models stay injected.
      */
     private readonly outbox: CampaignOutboxPort,
-    @InjectModel(NotificationCampaignDoc.name)
-    private readonly campaignModel: Model<NotificationCampaignDocument>,
+    /**
+     * The send-state read, the dispatched-count add and the mark-sent
+     * compare-and-set on `notification_campaigns` (#6400 Part 19).
+     */
+    private readonly campaignData: NotificationCampaignPort,
     /**
      * The (campaign, member) claim and the dispatch-result write of
      * `campaign_recipients` (#6400 Part 17).
@@ -360,10 +348,7 @@ export class CampaignOutboxConsumerService {
     }
 
     if (dispatched > 0) {
-      await this.campaignModel.updateOne(
-        { _id: campaignId },
-        { $inc: { dispatched_count: dispatched } },
-      );
+      await this.campaignData.addDispatched(campaignId, dispatched);
     }
 
     const lastId = String(page[page.length - 1]);
@@ -401,7 +386,7 @@ export class CampaignOutboxConsumerService {
    * confirmed number and the walked number the same number.
    */
   private async readPage(
-    campaign: CampaignSendState,
+    campaign: CampaignSendStateRow,
     cursorAfter?: string,
   ): Promise<Types.ObjectId[]> {
     const filter = buildCampaignAudienceFilter(
@@ -769,29 +754,16 @@ export class CampaignOutboxConsumerService {
 
   private async readSendState(
     campaignId: Types.ObjectId,
-  ): Promise<CampaignSendState> {
-    const row = (await this.campaignModel
-      .findById(campaignId)
-      .select({
-        status: 1,
-        send_token: 1,
-        market: 1,
-        copy: 1,
-        audience: 1,
-        channels: 1,
-        path: 1,
-        category: 1,
-        expires_at: 1,
-      })
-      .lean()) as unknown as CampaignSendState | null;
-    return row ?? ({ _id: campaignId } as CampaignSendState);
+  ): Promise<CampaignSendStateRow> {
+    const row = await this.campaignData.readSendState(campaignId);
+    return row ?? { _id: campaignId };
   }
 
   /**
    * A batch may only send while its campaign is still `sending` under the SAME
    * send token. A token mismatch means this row belongs to an older attempt.
    */
-  private isLive(campaign: CampaignSendState, sendToken: string): boolean {
+  private isLive(campaign: CampaignSendStateRow, sendToken: string): boolean {
     return (
       sendToken.length > 0 &&
       campaign.status === 'sending' &&
@@ -804,10 +776,9 @@ export class CampaignOutboxConsumerService {
     campaignId: Types.ObjectId,
     sendToken: string,
   ): Promise<void> {
-    await this.campaignModel.updateOne(
-      { _id: campaignId, status: 'sending', send_token: sendToken },
-      { $set: { status: 'sent', sent_at: new Date() } },
-    );
+    // The answer is ignored, as the write's result was: a cancelled campaign or
+    // a newer attempt is simply not marked sent.
+    await this.campaignData.finishSending(campaignId, sendToken, new Date());
   }
 
   private async settle(

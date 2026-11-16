@@ -4,14 +4,16 @@ import type { NotificationEventVars } from './notification-event.catalog';
 
 /**
  * The per-occurrence delivery ledger, as a port of the data-access layer
- * (#6400 Part 4). It is the ledger's port, and that Part gave it the
- * read side only: `NotificationActivityService` reads the member's `in_app`
- * rows through it, and the admin email counts (#6400 Part 6) read the ledger
- * by message, channel and outcome. Part 18 adds the promotional push cap's
- * slot claim and release (the campaign outbox consumer). The other writes
- * (`NotificationService` claims and settles rows) still go to the model until
- * the Part that moves them, and that Part adds its methods here. `MongoNotificationDeliveryAdapter` is the MongoDB
- * side, and every adapter runs `notification-delivery.port.contract.ts`.
+ * (#6400 Part 4). Part 4 gave the port the read side only:
+ * `NotificationActivityService` reads the member's `in_app` rows through it,
+ * and the admin email counts (#6400 Part 6) read the ledger by message,
+ * channel and outcome. Part 18 added the promotional push cap's slot methods
+ * (`claimSlot` and `releaseSlot`), which the campaign outbox consumer uses.
+ *
+ * The other writes (`NotificationService` claims and settles rows) still go to
+ * the model until the Part that moves them, and that Part adds its methods
+ * here. `MongoNotificationDeliveryAdapter` is the MongoDB side, and every
+ * adapter runs `notification-delivery.port.contract.ts`.
  */
 
 /**
