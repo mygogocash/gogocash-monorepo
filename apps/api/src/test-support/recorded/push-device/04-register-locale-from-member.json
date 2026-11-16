@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/notifications/devices",
+    "body": {
+      "transport": "expo",
+      "platform": "ios",
+      "token": "ExponentPushToken[recorded-device-b]"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "58",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3a-KalenLo93KU9hFY2Xnjw5pEc0Rc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "registered": true,
+      "device_id": "639900000000000000000904"
+    }
+  },
+  "effects": {
+    "pushdevices": [
+      {
+        "_id": "639900000000000000000101",
+        "user_id": "639900000000000000000001",
+        "transport": "expo",
+        "token": "ExponentPushToken[recorded-device-stale]",
+        "subscription": {
+          "endpoint": "https://fcm.googleapis.com/fcm/send/recorded-web-1",
+          "expirationTime": null,
+          "keys": {
+            "p256dh": "recorded-p256dh",
+            "auth": "recorded-auth"
+          }
+        },
+        "platform": "ios",
+        "locale": "th",
+        "last_seen_at": "2026-11-01T00:00:00.000Z",
+        "createdAt": "2026-11-01T00:00:00.000Z",
+        "updatedAt": "2026-11-01T00:00:00.000Z"
+      },
+      {
+        "_id": "639900000000000000000901",
+        "token": "ExponentPushToken[recorded-device-a]",
+        "__v": 0,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "last_seen_at": "2026-11-15T05:00:00.000Z",
+        "locale": "en",
+        "platform": "android",
+        "transport": "expo",
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "user_id": "639900000000000000000002"
+      },
+      {
+        "_id": "639900000000000000000904",
+        "token": "ExponentPushToken[recorded-device-b]",
+        "__v": 0,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "last_seen_at": "2026-11-15T05:00:00.000Z",
+        "locale": "th",
+        "platform": "ios",
+        "transport": "expo",
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "user_id": "639900000000000000000001"
+      }
+    ]
+  }
+}

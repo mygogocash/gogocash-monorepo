@@ -1,16 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from './actor-key';
 import {
-  PosthogPersonDeletion,
-  PosthogPersonDeletionDocument,
-} from './schemas/posthog-person-deletion.schema';
+  PosthogPersonDeletionPort,
+  type PosthogPersonDeletionRow,
+} from './posthog-person-deletion.port';
 
 const LEASE_MS = 60_000;
 const MAX_ATTEMPTS = 8;
@@ -58,14 +56,11 @@ export class PosthogPersonDeletionService {
   private readonly logger = new Logger(PosthogPersonDeletionService.name);
   private draining = false;
 
-  constructor(
-    @InjectModel(PosthogPersonDeletion.name)
-    private readonly model: Model<PosthogPersonDeletionDocument>,
-  ) {}
+  constructor(private readonly deletions: PosthogPersonDeletionPort) {}
 
   async enqueueDeletion(
     input: EnqueueDeletionInput,
-  ): Promise<PosthogPersonDeletionDocument> {
+  ): Promise<PosthogPersonDeletionRow> {
     const distinctId = input.distinctId?.trim();
     if (!distinctId) {
       throw new Error('enqueueDeletion requires a non-empty distinctId');
@@ -78,20 +73,7 @@ export class PosthogPersonDeletionService {
     // Upsert-only-on-insert: a distinct_id that already has a row (any
     // status) is never re-armed to 'pending' by a replayed purge run — the
     // unique index plus this $setOnInsert IS the suppression tombstone.
-    return this.model.findOneAndUpdate(
-      { distinct_id: distinctId },
-      {
-        $setOnInsert: {
-          distinct_id: distinctId,
-          user_id_hash: userIdHash,
-          status: 'pending',
-          attempts: 0,
-          available_at: now,
-          requested_at: now,
-        },
-      },
-      { upsert: true, returnDocument: 'after' },
-    );
+    return this.deletions.enqueue({ distinctId, userIdHash, now });
   }
 
   /**
@@ -103,29 +85,16 @@ export class PosthogPersonDeletionService {
   async suppress(
     distinctId: string,
     reason?: string,
-  ): Promise<PosthogPersonDeletionDocument> {
+  ): Promise<PosthogPersonDeletionRow> {
     const trimmed = distinctId?.trim();
     if (!trimmed) {
       throw new Error('suppress requires a non-empty distinctId');
     }
     const now = new Date();
-    return this.model.findOneAndUpdate(
-      { distinct_id: trimmed },
-      {
-        $set: {
-          status: 'suppressed',
-          completed_at: now,
-          ...(reason ? { last_error: reason.slice(0, 1_000) } : {}),
-        },
-        $setOnInsert: {
-          distinct_id: trimmed,
-          attempts: 0,
-          available_at: now,
-          requested_at: now,
-        },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
-      { upsert: true, returnDocument: 'after' },
+    return this.deletions.suppress(
+      trimmed,
+      now,
+      reason ? reason.slice(0, 1_000) : undefined,
     );
   }
 
@@ -146,9 +115,7 @@ export class PosthogPersonDeletionService {
   private async warnOnceIfWorkPending(): Promise<void> {
     if (this.warnedMissingCredentials) return;
     try {
-      const pending = await this.model.countDocuments({
-        status: { $in: ['pending', 'leased'] },
-      });
+      const pending = await this.deletions.countQueued();
       if (pending === 0) return;
       this.warnedMissingCredentials = true;
       this.logger.warn(
@@ -164,13 +131,7 @@ export class PosthogPersonDeletionService {
 
   /** True once a distinct_id has reached ANY terminal deletion state. */
   async isSuppressed(distinctId: string): Promise<boolean> {
-    const row = await this.model
-      .findOne({
-        distinct_id: distinctId,
-        status: { $in: ['completed', 'suppressed'] },
-      })
-      .lean();
-    return Boolean(row);
+    return this.deletions.isSuppressed(distinctId);
   }
 
   @Interval('posthog-person-deletion', 60_000)
@@ -203,21 +164,11 @@ export class PosthogPersonDeletionService {
     }
 
     const leaseToken = randomUUID();
-    const leased = await this.model.findOneAndUpdate(
-      {
-        status: { $in: ['pending', 'leased'] },
-        available_at: { $lte: now },
-      },
-      {
-        $set: {
-          status: 'leased',
-          lease_token: leaseToken,
-          lease_expires_at: new Date(now.getTime() + LEASE_MS),
-        },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after', sort: { requested_at: 1 } },
-    );
+    const leased = await this.deletions.claimNext({
+      leaseToken,
+      now,
+      leaseExpiresAt: new Date(now.getTime() + LEASE_MS),
+    });
     if (!leased) return false;
 
     try {
@@ -231,17 +182,10 @@ export class PosthogPersonDeletionService {
         return true;
       }
 
-      await this.model.updateOne(
-        { _id: leased._id, lease_token: leaseToken },
-        {
-          $set: {
-            status: 'pending',
-            available_at: new Date(
-              now.getTime() + this.backoffMs(leased.attempts),
-            ),
-          },
-          $unset: { lease_token: 1, lease_expires_at: 1, last_error: 1 },
-        },
+      await this.deletions.markPending(
+        leased._id,
+        leaseToken,
+        new Date(now.getTime() + this.backoffMs(leased.attempts)),
       );
       return true;
     } catch (error) {
@@ -252,25 +196,12 @@ export class PosthogPersonDeletionService {
         this.logger.error(
           `posthog person deletion permanently failed for a distinct_id after ${attempts} attempts: ${message}`,
         );
-        await this.model.updateOne(
-          { _id: leased._id, lease_token: leaseToken },
-          {
-            $set: { status: 'failed', last_error: message },
-            $unset: { lease_token: 1, lease_expires_at: 1 },
-          },
-        );
+        await this.deletions.markFailed(leased._id, leaseToken, message);
       } else {
-        await this.model.updateOne(
-          { _id: leased._id, lease_token: leaseToken },
-          {
-            $set: {
-              status: 'pending',
-              available_at: new Date(now.getTime() + this.backoffMs(attempts)),
-              last_error: message,
-            },
-            $unset: { lease_token: 1, lease_expires_at: 1 },
-          },
-        );
+        await this.deletions.markRetry(leased._id, leaseToken, {
+          availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
+          message,
+        });
       }
       return true;
     }
@@ -289,7 +220,7 @@ export class PosthogPersonDeletionService {
    * i.e. the erasure completed.
    */
   private async confirmVendorDeletion(
-    row: PosthogPersonDeletionDocument,
+    row: PosthogPersonDeletionRow,
     apiKey: string,
     projectId: string,
   ): Promise<boolean> {
@@ -299,9 +230,9 @@ export class PosthogPersonDeletionService {
       await this.requestBulkDelete(apiBase, projectId, apiKey, row.distinct_id);
       // PostHog processes deletion asynchronously — mark as requested and let
       // the next tick confirm via deletion_status rather than assuming success.
-      await this.model.updateOne(
-        { _id: row._id },
-        { $set: { vendor_job_id: `requested:${new Date().toISOString()}` } },
+      await this.deletions.recordVendorJob(
+        row._id,
+        `requested:${new Date().toISOString()}`,
       );
       return false;
     }

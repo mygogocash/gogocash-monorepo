@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy/aggregate",
+    "body": {
+      "request_key": "short",
+      "category_name": "",
+      "icon_key": "not-an-icon",
+      "policy": "{}"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "413",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19d-goZGFSxnjgLInu/w0nL8PNtlZ7o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "request_key must be longer than or equal to 8 characters, category_name must be longer than or equal to 1 characters, icon_key must be one of the following values: shopping, travel, food, finance, entertainment, electronics, fashion, beauty, health, home, education, gift, sports, pets, baby, auto, services, default",
+      "timestamp": "2026-11-15T05:34:00.000Z",
+      "path": "/policy/aggregate"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

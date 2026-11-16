@@ -2,6 +2,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { NOTIFICATION_SKIP_COUNT_PORT_PROVIDER } from './notification-skip-count.mongo.adapter';
 import { NotificationSkipCounterModule } from './notification-skip-counter.module';
 import { NotificationSkipCounterService } from './notification-skip-counter.service';
 import { NotificationSkipCount } from './schemas/notification-skip-count.schema';
@@ -22,6 +23,7 @@ describe('NotificationSkipCounterModule wiring (#5813)', () => {
 
   it('provides the counter and exports it, so every importer gets the one instance', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toEqual([
+      NOTIFICATION_SKIP_COUNT_PORT_PROVIDER,
       NotificationSkipCounterService,
     ]);
     expect(metadata(MODULE_METADATA.EXPORTS)).toEqual([

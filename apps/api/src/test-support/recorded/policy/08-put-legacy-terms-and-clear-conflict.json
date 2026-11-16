@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy",
+    "body": {
+      "category_id": "646200000000000000000001",
+      "terms": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Cashback is tracked within 48 hours.",
+          "th": "Cashback tracked in TH."
+        },
+        "content_source": "custom"
+      },
+      "clear_terms": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-ap/Y2LklSg9y+ceUUFDmRG6PY44\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "terms and clear_terms cannot be sent together",
+      "timestamp": "2026-11-15T05:08:00.000Z",
+      "path": "/policy"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

@@ -8,11 +8,11 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2697,
-    "model calls that pass a session": 466,
+    "model calls": 2698,
+    "model calls that pass a session": 467,
     "module folders": 101,
-    "distinct models": 211,
-    "files with a model call": 294
+    "distinct models": 212,
+    "files with a model call": 301
   },
   "modules": [
     {
@@ -1186,71 +1186,6 @@
       ]
     },
     {
-      "module": "notification-campaign",
-      "calls": 52,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 10,
-      "files": 6,
-      "models": [
-        {
-          "model": "NotificationCampaignDoc",
-          "calls": 19,
-          "passingSession": 0
-        },
-        {
-          "model": "User",
-          "calls": 9,
-          "passingSession": 0
-        },
-        {
-          "model": "CampaignOutbox",
-          "calls": 7,
-          "passingSession": 0
-        },
-        {
-          "model": "CampaignInboxItem",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "CampaignInboxCursor",
-          "calls": 4,
-          "passingSession": 0
-        },
-        {
-          "model": "NotificationDelivery",
-          "calls": 3,
-          "passingSession": 0
-        },
-        {
-          "model": "CampaignRecipient",
-          "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "NotificationPreference",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "NotificationSkipCount",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "UserAdmin",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "admin/referrals",
       "calls": 51,
       "passingSession": 12,
@@ -1321,6 +1256,66 @@
       ]
     },
     {
+      "module": "notification-campaign",
+      "calls": 50,
+      "passingSession": 0,
+      "movedCalls": 11,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 9,
+      "files": 7,
+      "models": [
+        {
+          "model": "NotificationCampaignDoc",
+          "calls": 19,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignOutbox",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignInboxItem",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignInboxCursor",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignRecipient",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationDelivery",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationPreference",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserAdmin",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
       "module": "customer-billing",
       "calls": 47,
       "passingSession": 0,
@@ -1374,23 +1369,23 @@
       "module": "notification",
       "calls": 45,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 22,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 7,
-      "files": 8,
+      "files": 12,
       "models": [
         {
           "model": "NotificationDelivery",
-          "calls": 11,
+          "calls": 12,
           "passingSession": 0
         },
         {
           "model": "PushDevice",
-          "calls": 11,
+          "calls": 9,
           "passingSession": 0
         },
         {
@@ -1415,7 +1410,7 @@
         },
         {
           "model": "NotificationSkipCount",
-          "calls": 1,
+          "calls": 2,
           "passingSession": 0
         }
       ]
@@ -1467,16 +1462,16 @@
     },
     {
       "module": "ops-alert",
-      "calls": 42,
+      "calls": 43,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 1,
       "movedPassingSession": 0,
       "lockedCalls": 4,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 4,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 11,
-      "files": 21,
+      "files": 22,
       "models": [
         {
           "model": "Conversion",
@@ -1489,6 +1484,11 @@
           "passingSession": 0
         },
         {
+          "model": "OpsAlertDelivery",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
           "model": "PartnerOrderNotice",
           "calls": 4,
           "passingSession": 0
@@ -1496,11 +1496,6 @@
         {
           "model": "ShopOrdersWatchRun",
           "calls": 4,
-          "passingSession": 0
-        },
-        {
-          "model": "OpsAlertDelivery",
-          "calls": 3,
           "passingSession": 0
         },
         {
@@ -2549,7 +2544,7 @@
       "module": "analytics",
       "calls": 16,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 13,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
@@ -2981,6 +2976,36 @@
       ]
     },
     {
+      "module": "daily-checkin",
+      "calls": 8,
+      "passingSession": 4,
+      "movedCalls": 7,
+      "movedPassingSession": 4,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 2,
+      "models": [
+        {
+          "model": "DailyCheckin",
+          "calls": 5,
+          "passingSession": 3
+        },
+        {
+          "model": "DailyCheckinFence",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
       "module": "data-access",
       "calls": 8,
       "passingSession": 1,
@@ -3311,31 +3336,6 @@
       ]
     },
     {
-      "module": "daily-checkin",
-      "calls": 6,
-      "passingSession": 3,
-      "movedCalls": 5,
-      "movedPassingSession": 3,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 2,
-      "files": 2,
-      "models": [
-        {
-          "model": "DailyCheckin",
-          "calls": 5,
-          "passingSession": 3
-        },
-        {
-          "model": "User",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "optimise",
       "calls": 6,
       "passingSession": 0,
@@ -3444,14 +3444,14 @@
       "module": "email/resend-webhook",
       "calls": 5,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 2,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 3,
-      "files": 1,
+      "files": 2,
       "models": [
         {
           "model": "NotificationDelivery",
@@ -4086,27 +4086,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2617,
+        "calls": 2567,
         "passingSession": 458,
         "lockedCalls": 718,
-        "lockedPercent": "27.4",
+        "lockedPercent": "28.0",
         "parts": [
-          "438.4",
-          "451.9",
-          "974.8"
+          "430.9",
+          "444.2",
+          "958.2"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1899,
+        "calls": 1849,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "315.4",
-          "325.1",
-          "701.4"
+          "308.0",
+          "317.4",
+          "684.8"
         ]
       },
       {
@@ -4125,14 +4125,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 774,
+        "calls": 724,
         "passingSession": 0,
         "lockedCalls": 13,
-        "lockedPercent": "1.7",
+        "lockedPercent": "1.8",
         "parts": [
-          "115.8",
-          "119.4",
-          "257.5"
+          "108.3",
+          "111.7",
+          "240.9"
         ]
       },
       {
@@ -4152,53 +4152,53 @@
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 496,
+        "units": 489,
         "partsWithout": [
-          "177.3",
-          "301.3"
+          "174.8",
+          "297.1"
         ],
         "partsWith": [
-          "415.4",
-          "682.0"
+          "409.5",
+          "672.4"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d2. One port per model name across the API, four plain modules",
-        "units": 198,
+        "units": 192,
         "partsWithout": [
-          "70.8",
-          "120.3"
+          "68.6",
+          "116.6"
         ],
         "partsWith": [
-          "165.8",
-          "272.3"
+          "160.8",
+          "264.0"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 496,
+        "units": 489,
         "partsWithout": [
-          "177.3",
-          "558.0"
+          "174.8",
+          "550.1"
         ],
         "partsWith": [
-          "415.4",
-          "1106.1"
+          "409.5",
+          "1090.5"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d4. One port per model name across the API, money module in the band",
-        "units": 198,
+        "units": 192,
         "partsWithout": [
-          "70.8",
-          "222.8"
+          "68.6",
+          "216.0"
         ],
         "partsWith": [
-          "165.8",
-          "441.5"
+          "160.8",
+          "428.2"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       }

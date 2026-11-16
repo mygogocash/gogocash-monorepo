@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/not-an-id/purge",
+    "body": {
+      "request_key": "purge-bad-id-01",
+      "expected_revision": 1
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-3CQ0N92kc4VkIt3U65N61lXs+GQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The category id you provided is not valid.",
+      "timestamp": "2026-11-15T05:52:00.000Z",
+      "path": "/policy/category/not-an-id/purge"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

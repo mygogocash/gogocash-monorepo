@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/policy/category/646200000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-sVfJQj54VHOAwj+hmq8RTMGcte8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "deleted": true
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "a8e9d21da21d580a88ab2788"
+          },
+          "category_id": {
+            "$oid": "646200000000000000000001"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:12:00.000Z"
+          },
+          "terms": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Updated legacy terms after clearing banner."
+            },
+            "content_source": "template",
+            "template_id": "tpl-standard-v1"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:13:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

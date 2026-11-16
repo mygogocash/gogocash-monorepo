@@ -68,6 +68,7 @@ customer-billing/schemas/gogopass-billing-ledger.schema.ts::GoGoPassBillingEvent
 customer-billing/schemas/gogopass-enrollment-permit.schema.ts::GoGoPassEnrollmentPermit.app_user_id | forward:C | A pilot slot's store id is the closed id; its purchase events land on the kept account.
 customer-billing/schemas/gogopass-enrollment-permit.schema.ts::GoGoPassEnrollmentPermit.user_id | move:C | The pilot slot follows the pass when the outcome is moved; otherwise C releases it.
 daily-checkin/schemas/daily-checkin.schema.ts::DailyCheckin.user_id | keep | Check-in and streak history; the points it granted move as points.
+daily-checkin/schemas/daily-checkin-fence.schema.ts::DailyCheckinFence.user_id | keep | The first-claim fence (#6610): a technical row with no member data. The kept account has its own or needs none.
 gototrack/schemas/gototrack-activation-event.schema.ts::GototrackActivationEvent.user_id | keep | Click and activation evidence as it happened, read by claim tracing.
 gototrack/schemas/gototrack-detection-event.schema.ts::GototrackDetectionEvent.user_id | keep | Purchase detection evidence as it happened.
 gototrack/schemas/gototrack-screenshot-job.schema.ts::GototrackScreenshotJob.user_id | keep | Short-lived OCR job with a TTL.

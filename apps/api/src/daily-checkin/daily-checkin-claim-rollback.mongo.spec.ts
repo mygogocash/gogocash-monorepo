@@ -119,7 +119,10 @@ suite('Daily Rewards claim rollback through the transaction port', () => {
         }),
     };
     const service = new DailyCheckinService(
-      new MongoDailyCheckinAdapter(h.checkinModel as never),
+      new MongoDailyCheckinAdapter(
+        h.checkinModel as never,
+        h.fenceModel as never,
+      ),
       h.userModel as never,
       new MongoPointAdapter(h.pointModel as never),
       failingAtTheEnd,

@@ -4,6 +4,10 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { DailyCheckinMemberDataService } from './daily-checkin-member-data.service';
 import { DAILY_CHECKIN_PORT_PROVIDER } from './daily-checkin.mongo.adapter';
 import {
+  DailyCheckinFence,
+  DailyCheckinFenceSchema,
+} from './schemas/daily-checkin-fence.schema';
+import {
   DailyCheckin,
   DailyCheckinSchema,
 } from './schemas/daily-checkin.schema';
@@ -19,6 +23,7 @@ import {
   imports: [
     MongooseModule.forFeature([
       { name: DailyCheckin.name, schema: DailyCheckinSchema },
+      { name: DailyCheckinFence.name, schema: DailyCheckinFenceSchema },
     ]),
   ],
   providers: [DAILY_CHECKIN_PORT_PROVIDER, DailyCheckinMemberDataService],

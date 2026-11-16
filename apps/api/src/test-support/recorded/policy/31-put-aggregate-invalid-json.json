@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy/aggregate",
+    "body": {
+      "request_key": "agg-bad-json-01",
+      "category_name": "Finance",
+      "icon_key": "finance",
+      "policy": "{not-valid-json"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "127",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7f-FLjGVKSnPemSsNcz36SKEXaog1E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "policy must contain valid JSON",
+      "timestamp": "2026-11-15T05:32:00.000Z",
+      "path": "/policy/aggregate"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

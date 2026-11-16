@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/activity?limit=2&page=3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1291",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"50b-DrVbcDaxxZXiZ7CTb89AEgqw9tA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 3,
+      "limit": 2,
+      "total": 7,
+      "totalPages": 4,
+      "data": [
+        {
+          "id": "639900000000000000000103",
+          "eventKey": "quest.points_earned",
+          "category": "rewards",
+          "title": "คุณได้รับ 30 คะแนน",
+          "body": "คุณทำภารกิจ First steps สำเร็จแล้ว คะแนนที่เพิ่มเข้ายอดของคุณ: 30 เปิดเมนู Quest ในแอป GoGoCash เพื่อดูคะแนนและภารกิจถัดไปของคุณ",
+          "locale": "th",
+          "occurredAt": "2026-11-02T10:00:00.000Z",
+          "path": "/wallet"
+        },
+        {
+          "id": "639900000000000000000101",
+          "eventKey": "cashback.confirmed",
+          "category": "money",
+          "title": "เงินคืน 1.00 USDT ของคุณได้รับการยืนยันแล้ว",
+          "body": "Lazada ยืนยันคำสั่งซื้อของคุณแล้ว เงินคืน 1.00 USDT จึงได้รับการยืนยัน ยอดนี้ถูกเพิ่มเข้ายอดที่ถอนได้ของคุณแล้ว หากต้องการถอนเงิน เปิดเมนูถอนเงินในแอป GoGoCash",
+          "locale": "th",
+          "occurredAt": "2026-11-01T10:00:00.000Z",
+          "path": "/wallet"
+        }
+      ]
+    }
+  }
+}
