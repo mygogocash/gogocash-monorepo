@@ -3,13 +3,12 @@ import type { Types } from 'mongoose';
 import type { AnalyticsOutboxStatus } from './schemas/analytics-outbox.schema';
 
 /**
- * The analytics outbox consumer's side of the `analytics_outbox` collection,
- * as a port of the data-access layer (#6400 Part 8). It holds the one row
- * claim the consumer makes and the three writes that follow it. The writers
- * of the collection (`AnalyticsOutboxService` enqueues and prunes) still use
- * the model until the Part that moves them, and that Part adds its methods
- * here. `MongoAnalyticsOutboxAdapter` is the MongoDB side, and every adapter
- * runs `analytics-outbox.port.contract.ts`.
+ * The `analytics_outbox` collection as a port of the data-access layer
+ * (#6400 Part 8 and Part 14). It holds the one row claim the consumer makes
+ * and the three writes that follow it (Part 8), and the two writes of
+ * `AnalyticsOutboxService`, the enqueue and the prune of delivered rows
+ * (Part 14). `MongoAnalyticsOutboxAdapter` is the MongoDB side, and every
+ * adapter runs `analytics-outbox.port.contract.ts`.
  *
  * A claim on a queue row is not a `LeasePort` lease: the claim fields belong
  * to the row, and each method is one compare-and-set on it.
@@ -50,6 +49,22 @@ export type AnalyticsOutboxClaim = {
   readonly now: Date;
   /** When the claim ends: the caller's `now` plus its lease length. */
   readonly leaseExpiresAt: Date;
+};
+
+/**
+ * What an enqueue stores. `(sourceType, sourceEventId)` is the row's unique
+ * key. The store adds `status: 'pending'` and `attempts: 0` itself: a new row
+ * always starts there.
+ */
+export type AnalyticsOutboxEnqueue = {
+  readonly sourceType: string;
+  readonly sourceEventId: string;
+  readonly eventName: string;
+  readonly distinctId: string;
+  readonly payload: Record<string, unknown>;
+  readonly occurredAt: Date;
+  /** The application clock: when the row first becomes claimable. */
+  readonly availableAt: Date;
 };
 
 /**
@@ -122,4 +137,31 @@ export abstract class AnalyticsOutboxPort {
       readonly errorClass: string;
     },
   ): Promise<AnalyticsOutboxWrite>;
+
+  /**
+   * Stores one `pending` row with `attempts: 0` and the nine fields given
+   * (`source_type`, `source_event_id`, `event_name`, `distinct_id`, `payload`,
+   * `occurred_at`, `status`, `attempts`, `available_at`), unless a row with the
+   * same `(source_type, source_event_id)` exists. It answers the row as the
+   * store holds it, plain: the one it just wrote, or the existing one.
+   *
+   * A duplicate changes nothing: not the payload, not `occurred_at`, not
+   * `available_at`, and not the `status` of a row that has moved on to
+   * `leased`, `retryable`, `completed` or `quarantined`. It is not an error. (The MongoDB adapter's Mongoose
+   * `timestamps` still move the row's `updatedAt`; no other field changes.)
+   * Concurrent enqueues of one key leave one row and each answers it, because
+   * the store's unique key on the pair makes the upsert safe to retry. An
+   * empty `payload` is stored and answered as `{}`. A store failure throws.
+   */
+  abstract enqueue(row: AnalyticsOutboxEnqueue): Promise<AnalyticsOutboxRow>;
+
+  /**
+   * Deletes every row whose `status` is `completed` and whose `delivered_at`
+   * is at or before `cutoff` (the boundary instant is deleted), and answers
+   * how many it deleted; 0 when nothing matched. A `completed` row after the
+   * cutoff, a `completed` row with no `delivered_at`, and a row of any other
+   * status are never deleted. The cutoff is the caller's, not the store's
+   * clock. A store failure throws; it is never answered with 0.
+   */
+  abstract deleteDeliveredUpTo(cutoff: Date): Promise<number>;
 }

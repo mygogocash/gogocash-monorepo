@@ -1,23 +1,19 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { ExpoPushAdapter } from './expo-push.adapter';
+import { ExpoReceiptPort, type ExpoReceiptRow } from './expo-receipt.port';
+import { PushDevicePort } from './push-device.port';
 import { isPushEnabled } from './push-enabled';
 import type {
   PushReceiptOutcome,
   PushSendResult,
   PushTarget,
 } from './push-transport';
-import {
-  ExpoPushReceipt,
-  ExpoPushReceiptDocument,
-} from './schemas/expo-push-receipt.schema';
-import { PushDevice } from './schemas/push-device.schema';
 
 const RECEIPT_DELAY_MS = 15 * 60_000;
 const RECEIPT_LEASE_MS = 60_000;
@@ -33,12 +29,10 @@ export function expoReceiptBackoffMs(attempts: number): number {
   return Math.min(RECEIPT_BACKOFF_MAX_MS, RECEIPT_BACKOFF_BASE_MS * 2 ** step);
 }
 
-type LeasedReceipt = {
-  _id: Types.ObjectId;
-  receipt_id?: string;
-  device_id: Types.ObjectId;
-  attempts?: number;
-};
+type LeasedReceipt = Pick<
+  ExpoReceiptRow,
+  '_id' | 'receipt_id' | 'device_id' | 'attempts'
+>;
 
 /**
  * Persists successful Expo ticket ids, then reconciles their delayed receipts.
@@ -54,16 +48,14 @@ export class ExpoReceiptReconcilerService {
   private draining = false;
 
   constructor(
-    @InjectModel(ExpoPushReceipt.name)
-    private readonly receiptModel: Model<ExpoPushReceiptDocument>,
-    @InjectModel(PushDevice.name)
-    private readonly deviceModel: Model<PushDevice>,
+    private readonly receipts: ExpoReceiptPort,
+    private readonly devices: PushDevicePort,
     private readonly expo: ExpoPushAdapter,
   ) {}
 
   async prepareForSend(): Promise<boolean> {
     try {
-      this.indexSetup ??= this.receiptModel.createIndexes().then(
+      this.indexSetup ??= this.receipts.ensureIndexes().then(
         () => undefined,
         (error: unknown) => {
           this.indexSetup = undefined;
@@ -109,23 +101,9 @@ export class ExpoReceiptReconcilerService {
     if (rows.length === 0) return 0;
 
     try {
-      await this.receiptModel.bulkWrite(
-        rows.map(({ receiptId, deviceId }) => ({
-          updateOne: {
-            filter: { receipt_id: receiptId },
-            update: {
-              $setOnInsert: {
-                receipt_id: receiptId,
-                device_id: deviceId,
-                status: 'pending',
-                attempts: 0,
-                available_at: new Date(now.getTime() + RECEIPT_DELAY_MS),
-              },
-            },
-            upsert: true,
-          },
-        })),
-        { ordered: false },
+      await this.receipts.recordTickets(
+        rows,
+        new Date(now.getTime() + RECEIPT_DELAY_MS),
       );
       return rows.length;
     } catch (error) {
@@ -163,14 +141,7 @@ export class ExpoReceiptReconcilerService {
         // skipped, so atomically hand each row back and undo that increment.
         const undos = await Promise.allSettled(
           leased.map(({ row, token }) =>
-            this.receiptModel.updateOne(
-              { _id: row._id, lease_token: token },
-              {
-                $set: { status: 'retryable' },
-                $inc: { attempts: -1 },
-                $unset: { lease_token: 1, lease_expires_at: 1 },
-              },
-            ),
+            this.receipts.releaseUnspent(row._id, token),
           ),
         );
         for (const undo of undos) {
@@ -214,24 +185,11 @@ export class ExpoReceiptReconcilerService {
     now: Date,
   ): Promise<{ row: LeasedReceipt; token: string } | null> {
     const token = randomUUID();
-    const row = (await this.receiptModel.findOneAndUpdate(
-      {
-        $or: [
-          { status: 'pending', available_at: { $lte: now } },
-          { status: 'retryable', available_at: { $lte: now } },
-          { status: 'leased', lease_expires_at: { $lte: now } },
-        ],
-      },
-      {
-        $set: {
-          status: 'leased',
-          lease_token: token,
-          lease_expires_at: new Date(now.getTime() + RECEIPT_LEASE_MS),
-        },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after', sort: { available_at: 1 } },
-    )) as unknown as LeasedReceipt | null;
+    const row = await this.receipts.claimNext({
+      leaseToken: token,
+      now,
+      leaseExpiresAt: new Date(now.getTime() + RECEIPT_LEASE_MS),
+    });
     return row ? { row, token } : null;
   }
 
@@ -247,7 +205,7 @@ export class ExpoReceiptReconcilerService {
       return;
     }
     if (outcome.outcome === 'prune') {
-      await this.deviceModel.deleteOne({ _id: leased.row.device_id });
+      await this.devices.deleteById(leased.row.device_id);
       await this.settle(
         leased,
         'completed',
@@ -276,19 +234,10 @@ export class ExpoReceiptReconcilerService {
       await this.settle(leased, 'quarantined', errorClass);
       return;
     }
-    await this.receiptModel.updateOne(
-      { _id: leased.row._id, lease_token: leased.token },
-      {
-        $set: {
-          status: 'retryable',
-          error_class: errorClass,
-          available_at: new Date(
-            now.getTime() + expoReceiptBackoffMs(attempts),
-          ),
-        },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
-    );
+    await this.receipts.markRetryable(leased.row._id, leased.token, {
+      errorClass,
+      availableAt: new Date(now.getTime() + expoReceiptBackoffMs(attempts)),
+    });
   }
 
   private async settle(
@@ -296,25 +245,17 @@ export class ExpoReceiptReconcilerService {
     status: 'completed' | 'quarantined',
     errorClass?: string,
   ): Promise<void> {
-    await this.receiptModel.updateOne(
-      { _id: leased.row._id, lease_token: leased.token },
-      {
-        $set: {
-          status,
-          completed_at: new Date(),
-          ...(errorClass ? { error_class: errorClass } : {}),
-        },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
-    );
+    const settle = { at: new Date(), errorClass };
+    if (status === 'completed') {
+      await this.receipts.markCompleted(leased.row._id, leased.token, settle);
+    } else {
+      await this.receipts.markQuarantined(leased.row._id, leased.token, settle);
+    }
   }
 
   private async pruneCompleted(now: Date): Promise<void> {
-    await this.receiptModel.deleteMany({
-      status: 'completed',
-      completed_at: {
-        $lte: new Date(now.getTime() - RECEIPT_RETENTION_MS),
-      },
-    });
+    await this.receipts.deleteCompletedUpTo(
+      new Date(now.getTime() - RECEIPT_RETENTION_MS),
+    );
   }
 }

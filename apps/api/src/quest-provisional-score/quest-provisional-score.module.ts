@@ -13,6 +13,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { UserDataModule } from 'src/user/user-data.module';
 
 import { QuestPrizeConfirmationService } from './quest-prize-confirmation.service';
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
@@ -44,6 +45,7 @@ import {
 
 @Module({
   imports: [
+    UserDataModule,
     MongooseModule.forFeature([
       { name: Quest.name, schema: QuestSchema },
       { name: Conversion.name, schema: ConversionSchema },
