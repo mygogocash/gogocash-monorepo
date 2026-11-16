@@ -1,0 +1,89 @@
+{
+  "call": {
+    "method": "detachUserOnAccountDeletion"
+  },
+  "output": {
+    "resolved": {
+      "detached": 1
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "consent": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "7c864ffbf6a6643e4032879e"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "consentId": "install-abc",
+          "userId": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "method": "ACCOUNT_LINK",
+          "purposes": [
+            {
+              "purposeCode": "ACCOUNT_LINK",
+              "granted": true
+            }
+          ]
+        }
+      }
+    ],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "pdpa-consent",
+        "filter": {
+          "userId": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "method": "ACCOUNT_LINK"
+        },
+        "limit": 0
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "analytics": [],
+    "email": [],
+    "storage": []
+  }
+}

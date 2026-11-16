@@ -1,0 +1,93 @@
+{
+  "call": {
+    "method": "setMode",
+    "product": "spend",
+    "mode": "everyone"
+  },
+  "output": {
+    "product": "spend",
+    "mode": "everyone"
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "access": [
+      {
+        "op": "inserted",
+        "row": {
+          "product": "spend",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "mode": "everyone",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updated_by": "admin-1"
+        }
+      }
+    ],
+    "grants": [],
+    "users": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "product_access",
+        "filter": {
+          "product": "spend"
+        },
+        "update": {
+          "$setOnInsert": {
+            "product": "spend",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "mode": "everyone",
+            "updated_by": "admin-1",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,359 @@
+{
+  "call": {
+    "method": "recordOperatorRules",
+    "offerId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "allowed_methods": [
+      "content_sites"
+    ],
+    "prohibited_methods": [
+      "email"
+    ],
+    "cashback": "allowed",
+    "source_url": "https://partner.example/terms",
+    "checked_on": "2026-11-15",
+    "note": "Account manager confirmed cashback in writing."
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "offer": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "Recorded Shop",
+        "source": "involve",
+        "programme_id": "4242",
+        "cashback_allowed": true
+      },
+      "status": {
+        "has_rules": true,
+        "cashback": "allowed",
+        "partner_terms_cashback": "allowed",
+        "go_live_block": null,
+        "terms_changed_since_check": false,
+        "recheck_due": false,
+        "prohibits_cashback": false
+      },
+      "block": null,
+      "current": {
+        "sequence": 1,
+        "cashback": "allowed",
+        "allowed_methods": [
+          "content_sites"
+        ],
+        "prohibited_methods": [
+          "email"
+        ],
+        "source_url": "https://partner.example/terms",
+        "checked_on": "2026-11-15",
+        "recorded_at": "2026-11-15T05:00:00.000Z",
+        "recorded_by_label": "recorder@gogocash.co",
+        "note": "Account manager confirmed cashback in writing.",
+        "against_terms_hash": "5717a7d7c67b3e8793d1f71bc927f7ddb9157f226a9aac9d2ffae8907b68ed03"
+      },
+      "partner_terms": {
+        "from": "sync",
+        "terms_hash": "5717a7d7c67b3e8793d1f71bc927f7ddb9157f226a9aac9d2ffae8907b68ed03",
+        "cashback": "allowed",
+        "allowed_methods": [
+          "cashback"
+        ],
+        "prohibited_methods": [],
+        "parse_status": "parsed",
+        "seen_at": "2026-11-15T05:00:00.000Z",
+        "sequence": 1,
+        "text": "Cashback is allowed."
+      },
+      "history": [
+        {
+          "kind": "operator",
+          "sequence": 1,
+          "cashback": "allowed",
+          "allowed_methods": [
+            "content_sites"
+          ],
+          "prohibited_methods": [
+            "email"
+          ],
+          "recorded_at": "2026-11-15T05:00:00.000Z",
+          "checked_on": "2026-11-15",
+          "source_url": "https://partner.example/terms",
+          "note": "Account manager confirmed cashback in writing.",
+          "recorded_by_label": "recorder@gogocash.co",
+          "contradicts_partner_terms": false
+        },
+        {
+          "kind": "partner_terms",
+          "sequence": 1,
+          "cashback": "allowed",
+          "allowed_methods": [
+            "cashback"
+          ],
+          "prohibited_methods": [],
+          "recorded_at": "2026-11-15T05:00:00.000Z",
+          "checked_on": null,
+          "source_url": null,
+          "note": null,
+          "recorded_by_label": null,
+          "contradicts_partner_terms": false
+        }
+      ],
+      "methods": [
+        {
+          "key": "cashback",
+          "label": "Cashback"
+        },
+        {
+          "key": "incentivised_loyalty",
+          "label": "Incentivised traffic / Loyalty"
+        },
+        {
+          "key": "coupon_codes",
+          "label": "Coupon and discount codes"
+        },
+        {
+          "key": "social_media",
+          "label": "Social media"
+        },
+        {
+          "key": "chat_apps",
+          "label": "Chat apps (for example LINE)"
+        },
+        {
+          "key": "email",
+          "label": "Email"
+        },
+        {
+          "key": "search_ads",
+          "label": "Search ads and brand bidding"
+        },
+        {
+          "key": "display_ads",
+          "label": "Display ads and pop-ups"
+        },
+        {
+          "key": "content_sites",
+          "label": "Content sites and blogs"
+        },
+        {
+          "key": "sub_network",
+          "label": "Sub-network"
+        },
+        {
+          "key": "browser_extension",
+          "label": "Browser extensions and software"
+        },
+        {
+          "key": "push_notifications",
+          "label": "Push notifications"
+        }
+      ],
+      "recheck_after_days": 31
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [
+      {
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "programme_rules.recorded",
+        "entity_type": "offer",
+        "entity_id": "aaaaaaaaaaaaaaaaaaaaaaaa",
+        "summary": "Recorded programme rules #1: cashback allowed",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "hq",
+          "source": "involve",
+          "programme_id": "4242",
+          "sequence": 1,
+          "cashback": "allowed",
+          "cashback_before": null,
+          "allowed_methods": [
+            "content_sites"
+          ],
+          "prohibited_methods": [
+            "email"
+          ],
+          "checked_on": "2026-11-15",
+          "changed": false,
+          "contradicts_partner_terms": false
+        }
+      }
+    ],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "aaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "find": "offers",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "description": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_description": 1,
+          "partner_display_name": 1,
+          "source": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "kind": "operator",
+          "programme_id": "4242",
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "limit": 1,
+        "singleBatch": true,
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "kind": "operator",
+          "programme_id": "4242",
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "limit": 1,
+        "singleBatch": true,
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "kind": "partner_terms",
+          "programme_id": "4242",
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "limit": 1,
+        "singleBatch": true,
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "kind": "partner_terms",
+          "programme_id": "4242",
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "limit": 1,
+        "singleBatch": true,
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "programme_id": "4242",
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "limit": 50,
+        "sort": {}
+      },
+      {
+        "commandName": "insert",
+        "documents": [
+          {
+            "against_terms_hash": "5717a7d7c67b3e8793d1f71bc927f7ddb9157f226a9aac9d2ffae8907b68ed03",
+            "allowed_methods": [
+              "content_sites"
+            ],
+            "cashback": "allowed",
+            "checked_on": {
+              "$date": "2026-11-15T00:00:00.000Z"
+            },
+            "contradicts_partner_terms": false,
+            "kind": "operator",
+            "note": "Account manager confirmed cashback in writing.",
+            "offer_ref": {
+              "$oid": "aaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "parse_status": null,
+            "programme_id": "4242",
+            "programme_name": "Recorded Shop",
+            "prohibited_methods": [
+              "email"
+            ],
+            "recorded_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "recorded_by_id": "recorder-admin",
+            "recorded_by_label": "recorder@gogocash.co",
+            "sequence": 1,
+            "source": "involve",
+            "source_url": "https://partner.example/terms",
+            "terms_hash": null,
+            "terms_text": null
+          }
+        ],
+        "insert": "programme_rules",
+        "ordered": true
+      }
+    ],
+    "rows": [
+      {
+        "source": "involve",
+        "programme_id": "4242",
+        "kind": "operator",
+        "sequence": 1,
+        "allowed_methods": [
+          "content_sites"
+        ],
+        "prohibited_methods": [
+          "email"
+        ],
+        "cashback": "allowed",
+        "recorded_at": "2026-11-15T05:00:00.000Z",
+        "programme_name": "Recorded Shop",
+        "terms_hash": null,
+        "terms_text": null,
+        "parse_status": null,
+        "offer_ref": "aaaaaaaaaaaaaaaaaaaaaaaa",
+        "source_url": "https://partner.example/terms",
+        "checked_on": "2026-11-15T00:00:00.000Z",
+        "note": "Account manager confirmed cashback in writing.",
+        "recorded_by_id": "recorder-admin",
+        "recorded_by_label": "recorder@gogocash.co",
+        "against_terms_hash": "5717a7d7c67b3e8793d1f71bc927f7ddb9157f226a9aac9d2ffae8907b68ed03",
+        "contradicts_partner_terms": false
+      },
+      {
+        "source": "involve",
+        "programme_id": "4242",
+        "kind": "partner_terms",
+        "sequence": 1,
+        "allowed_methods": [
+          "cashback"
+        ],
+        "prohibited_methods": [],
+        "cashback": "allowed",
+        "recorded_at": "2026-11-15T05:00:00.000Z",
+        "programme_name": "Recorded Shop",
+        "terms_hash": "5717a7d7c67b3e8793d1f71bc927f7ddb9157f226a9aac9d2ffae8907b68ed03",
+        "terms_text": "Cashback is allowed.",
+        "parse_status": "parsed",
+        "offer_ref": null,
+        "source_url": null,
+        "checked_on": null,
+        "note": null,
+        "recorded_by_id": null,
+        "recorded_by_label": null,
+        "against_terms_hash": null,
+        "contradicts_partner_terms": false
+      }
+    ]
+  }
+}

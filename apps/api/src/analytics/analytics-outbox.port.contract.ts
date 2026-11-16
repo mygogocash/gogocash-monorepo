@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type {
+  AnalyticsOutboxEnqueue,
   AnalyticsOutboxPort,
   AnalyticsOutboxRow,
 } from './analytics-outbox.port';
@@ -14,7 +15,8 @@ import type {
  * what the outbox consumer did before the move: which rows one claim may take,
  * in which order, the single-row guarantee under concurrent consumers, and what
  * each write after a claim does, including the answer to a consumer that no
- * longer holds the row.
+ * longer holds the row. Part 14 adds the enqueue (an upsert on the unique
+ * `(source_type, source_event_id)` pair) and the prune of delivered rows.
  */
 export type AnalyticsOutboxSeed = {
   _id?: Types.ObjectId;
@@ -31,6 +33,8 @@ export type AnalyticsOutboxSeed = {
   last_error?: string;
   error_class?: string;
   createdAt: Date;
+  /** Left out: a stored row with no `delivered_at`. */
+  delivered_at?: Date;
 };
 
 export interface AnalyticsOutboxContractHarness {
@@ -68,6 +72,23 @@ function row(
     attempts: 0,
     available_at: MS(-60_000),
     createdAt: T(counter % 50),
+    ...overrides,
+  };
+}
+
+let enqueueCounter = 0;
+function enqueueInput(
+  overrides: Partial<AnalyticsOutboxEnqueue> = {},
+): AnalyticsOutboxEnqueue {
+  enqueueCounter += 1;
+  return {
+    sourceType: 'analytics_money_event',
+    sourceEventId: `conversion:contract-${enqueueCounter}`,
+    eventName: 'conversion_recorded',
+    distinctId: `contract-member-${enqueueCounter}`,
+    payload: { source: 'involve', status: 'confirmed', nested: { a: [1, 2] } },
+    occurredAt: T(7),
+    availableAt: MS(0),
     ...overrides,
   };
 }
@@ -608,6 +629,246 @@ export function describeAnalyticsOutboxPortContract(
       });
     });
 
+    describe('enqueue', () => {
+      // A duplicate may move `updatedAt`: MongoDB's Mongoose `timestamps` adds
+      // `$set: { updatedAt }` to the upsert, and it did before the move. The
+      // contract says nothing about that bookkeeping field, only about the data.
+      const withoutUpdatedAt = <T extends object>(
+        value: T,
+      ): Omit<T, 'updatedAt'> => {
+        const { updatedAt: _ignored, ...rest } = value as T & {
+          updatedAt?: unknown;
+        };
+        return rest;
+      };
+      const dataOf = (rows: Array<Record<string, unknown>>) =>
+        rows.map(withoutUpdatedAt);
+
+      it('stores one pending row with the nine fields given, attempts 0, and answers that row plain', async () => {
+        const input = enqueueInput();
+        const answer = await h.port().enqueue(input);
+
+        expectPlainRow(answer);
+        const rows = await h.stored();
+        expect(rows).toHaveLength(1);
+        const fields = {
+          source_type: input.sourceType,
+          source_event_id: input.sourceEventId,
+          event_name: input.eventName,
+          distinct_id: input.distinctId,
+          payload: input.payload,
+          occurred_at: input.occurredAt,
+          status: 'pending',
+          attempts: 0,
+          available_at: input.availableAt,
+        };
+        expect(rows[0]).toMatchObject(fields);
+        expect(answer).toMatchObject(fields);
+        expect(rows[0].lease_token).toBeUndefined();
+        expect(rows[0].delivered_at).toBeUndefined();
+        expect(String(answer._id)).toBe(idOf(rows[0]));
+      });
+
+      it('a new row is claimable once its available_at has passed', async () => {
+        const input = enqueueInput({ availableAt: MS(0) });
+        await h.port().enqueue(input);
+        await expect(h.port().claimNext(claimAt(MS(-1)))).resolves.toBeNull();
+        const claimed = await h.port().claimNext(claimAt(MS(0)));
+        expect(claimed?.source_event_id).toBe(input.sourceEventId);
+      });
+
+      it('stores and answers an empty payload as an empty object', async () => {
+        const input = enqueueInput({ payload: {} });
+        const answer = await h.port().enqueue(input);
+        expect(answer.payload).toEqual({});
+        const [stored] = await h.stored();
+        expect(stored.payload).toEqual({});
+        // The duplicate answers the stored row, still with its `{}`.
+        expect((await h.port().enqueue(input)).payload).toEqual({});
+      });
+
+      it('the same key again changes nothing and answers the row as stored', async () => {
+        const first = enqueueInput();
+        const original = await h.port().enqueue(first);
+        const before = await h.stored();
+
+        const again = await h.port().enqueue({
+          ...first,
+          eventName: 'other_event',
+          distinctId: 'other-member',
+          payload: { changed: true },
+          occurredAt: T(40),
+          availableAt: MS(99_000),
+        });
+
+        expectPlainRow(again);
+        expect(dataOf(await h.stored())).toEqual(dataOf(before));
+        expect(withoutUpdatedAt(again)).toEqual(withoutUpdatedAt(original));
+        expect(again.payload).toEqual(first.payload);
+        expect(again.occurred_at).toEqual(first.occurredAt);
+        expect(again.available_at).toEqual(first.availableAt);
+      });
+
+      it.each(['leased', 'retryable', 'completed', 'quarantined'] as const)(
+        'the same key again leaves a row that has moved on to %s as it is',
+        async (status) => {
+          const first = enqueueInput();
+          await h.port().enqueue(first);
+          // Move the row on through the port itself.
+          const claimed = await h.port().claimNext(claimAt(MS(0), 'holder'));
+          const id = claimed!._id;
+          if (status === 'retryable') {
+            await h.port().markRetryable(id, 'holder', {
+              availableAt: MS(5_000),
+              message: 'HTTP 429',
+              errorClass: 'rate_limited',
+            });
+          } else if (status === 'completed') {
+            await h.port().markCompleted(id, 'holder', MS(1_000));
+          } else if (status === 'quarantined') {
+            await h.port().markQuarantined(id, 'holder', {
+              message: 'HTTP 400',
+              errorClass: 'client_error',
+            });
+          }
+          const before = await h.stored();
+          expect(before).toHaveLength(1);
+          expect(before[0].status).toBe(status);
+
+          const again = await h.port().enqueue({
+            ...first,
+            payload: { changed: true },
+            occurredAt: T(40),
+            availableAt: MS(99_000),
+          });
+
+          expect(dataOf(await h.stored())).toEqual(dataOf(before));
+          expect(again.status).toBe(status);
+          expect(String(again._id)).toBe(String(id));
+          expect(again.payload).toEqual(first.payload);
+          expect(again.attempts).toBe(1);
+        },
+      );
+
+      it('the unique key is the pair: the same source_event_id under two source types is two rows', async () => {
+        const a = await h
+          .port()
+          .enqueue(
+            enqueueInput({ sourceType: 'type_a', sourceEventId: 'same-id' }),
+          );
+        const b = await h
+          .port()
+          .enqueue(
+            enqueueInput({ sourceType: 'type_b', sourceEventId: 'same-id' }),
+          );
+        expect(String(a._id)).not.toBe(String(b._id));
+        const rows = await h.stored();
+        expect(rows).toHaveLength(2);
+        expect(rows.map((r) => r.source_type).sort()).toEqual([
+          'type_a',
+          'type_b',
+        ]);
+        // And each pair is still deduplicated on its own.
+        await h
+          .port()
+          .enqueue(
+            enqueueInput({ sourceType: 'type_a', sourceEventId: 'same-id' }),
+          );
+        expect(await h.stored()).toHaveLength(2);
+      });
+
+      it('two different keys are two rows', async () => {
+        await h.port().enqueue(enqueueInput());
+        await h.port().enqueue(enqueueInput());
+        expect(await h.stored()).toHaveLength(2);
+      });
+
+      it('twenty enqueues at once for one key leave one row and every call answers it without an error (repeated)', async () => {
+        for (let repetition = 0; repetition < 10; repetition += 1) {
+          const key = `conversion:race-${repetition}-${randomUUID()}`;
+          const answers = await Promise.all(
+            Array.from({ length: 20 }, (_, n) =>
+              h.port().enqueue(
+                enqueueInput({
+                  sourceEventId: key,
+                  distinctId: `racer-${n}`,
+                  payload: { racer: n },
+                }),
+              ),
+            ),
+          );
+          const rows = (await h.stored()).filter(
+            (r) => r.source_event_id === key,
+          );
+          expect(rows).toHaveLength(1);
+          for (const answer of answers) {
+            expectPlainRow(answer);
+            expect(String(answer._id)).toBe(idOf(rows[0]));
+            // Every caller answers the one stored row, not its own input.
+            expect(answer.distinct_id).toBe(rows[0].distinct_id);
+            expect(answer.payload).toEqual(rows[0].payload);
+          }
+        }
+      });
+    });
+
+    describe('deleteDeliveredUpTo', () => {
+      const cutoff = MS(-1_000);
+
+      it('deletes the completed rows delivered at or before the cutoff, the boundary instant included, and answers the count', async () => {
+        await h.seed([
+          row({ status: 'completed', delivered_at: MS(-2_000) }),
+          row({ status: 'completed', delivered_at: cutoff }),
+        ]);
+
+        await expect(h.port().deleteDeliveredUpTo(cutoff)).resolves.toBe(2);
+        expect(await h.stored()).toHaveLength(0);
+      });
+
+      it('keeps everything else: completed after the cutoff, completed with no delivered_at, and every other status', async () => {
+        const kept = await h.seed([
+          row({ status: 'completed', delivered_at: MS(-999) }),
+          row({ status: 'completed', delivered_at: MS(5_000) }),
+          row({ status: 'completed' }),
+          row({ status: 'pending', delivered_at: MS(-9_000) }),
+          row({
+            status: 'leased',
+            lease_token: 't',
+            lease_expires_at: MS(60_000),
+            delivered_at: MS(-9_000),
+          }),
+          row({ status: 'retryable', delivered_at: MS(-9_000) }),
+          row({ status: 'quarantined', delivered_at: MS(-9_000) }),
+        ]);
+        const [gone] = await h.seed([
+          row({ status: 'completed', delivered_at: MS(-3_000) }),
+        ]);
+
+        await expect(h.port().deleteDeliveredUpTo(cutoff)).resolves.toBe(1);
+
+        const left = (await h.stored()).map(idOf).sort();
+        expect(left).toEqual(kept.map(String).sort());
+        expect(left).not.toContain(String(gone));
+      });
+
+      it('answers 0 when nothing matches, and 0 on an empty collection', async () => {
+        await expect(h.port().deleteDeliveredUpTo(cutoff)).resolves.toBe(0);
+        await h.seed([row({ status: 'completed', delivered_at: MS(1) })]);
+        await expect(h.port().deleteDeliveredUpTo(cutoff)).resolves.toBe(0);
+        expect(await h.stored()).toHaveLength(1);
+      });
+
+      it('judges by the cutoff the caller passes, not the store clock', async () => {
+        await h.seed([row({ status: 'completed', delivered_at: MS(-1) })]);
+        await expect(
+          h.port().deleteDeliveredUpTo(new Date('2000-01-01')),
+        ).resolves.toBe(0);
+        await expect(
+          h.port().deleteDeliveredUpTo(new Date('2099-01-01')),
+        ).resolves.toBe(1);
+      });
+    });
+
     describe('a store failure', () => {
       it('throws from every method and never answers null or lost', async () => {
         const broken = h.brokenPort();
@@ -624,6 +885,12 @@ export function describeAnalyticsOutboxPortContract(
             errorClass: 'e',
           }),
         ).rejects.toThrow();
+      });
+
+      it('throws from enqueue and deleteDeliveredUpTo and never answers a row or 0', async () => {
+        const broken = h.brokenPort();
+        await expect(broken.enqueue(enqueueInput())).rejects.toThrow();
+        await expect(broken.deleteDeliveredUpTo(NOW)).rejects.toThrow();
       });
     });
   });

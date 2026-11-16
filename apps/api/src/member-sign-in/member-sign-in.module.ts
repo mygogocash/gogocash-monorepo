@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { MemberSignInIndexReporter } from './member-sign-in-index.reporter';
+import { MEMBER_SIGN_IN_PORT_PROVIDER } from './member-sign-in.mongo.adapter';
 import { MemberSignInService } from './member-sign-in.service';
 import {
   MemberSignInEvent,
@@ -22,7 +23,11 @@ import {
       { name: MemberSignInEvent.name, schema: MemberSignInEventSchema },
     ]),
   ],
-  providers: [MemberSignInService, MemberSignInIndexReporter],
+  providers: [
+    MEMBER_SIGN_IN_PORT_PROVIDER,
+    MemberSignInService,
+    MemberSignInIndexReporter,
+  ],
   exports: [MemberSignInService],
 })
 export class MemberSignInModule {}

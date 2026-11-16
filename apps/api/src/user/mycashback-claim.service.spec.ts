@@ -102,7 +102,7 @@ describe('MyCashbackClaimService transition cutoff', () => {
       existsById,
       findMarketById: jest.fn(),
       findEmailVerifiedById: jest.fn(),
-    } as UserReadPort;
+    } as unknown as UserReadPort;
     const direct = new MyCashbackClaimService(
       otpModel as never,
       users,

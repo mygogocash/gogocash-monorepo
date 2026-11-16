@@ -44,7 +44,10 @@ if (!/\) 18\./.test(version)) {
   process.exit(1);
 }
 
-const specs = ["src/data-access/postgres/postgres-pool.spec.ts"];
+const specs = [
+  "src/data-access/postgres/postgres-pool.spec.ts",
+  "src/data-access/postgres/postgres-pool-redaction.postgres.spec.ts",
+];
 
 const child = spawn(
   "npm",

@@ -1,0 +1,1861 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/market-availability/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "17760",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4560-dAun5ZB75iUHNsAJWhVe2Wy+fjo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {},
+        "totals": {},
+        "items": {
+          "AD": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AF": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AI": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AL": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AQ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AS": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AT": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AU": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AW": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AX": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "AZ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BB": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BD": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BF": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BH": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BI": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BJ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BL": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BN": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BQ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BS": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BT": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BV": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BW": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BY": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "BZ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CC": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CD": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CF": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CH": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CI": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CK": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CL": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CN": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CU": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CV": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CW": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CX": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CY": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "CZ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "DE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "DJ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "DK": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "DM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "DO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "DZ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "EC": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "EE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "EG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "EH": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "ER": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "ES": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "ET": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "FI": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "FJ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "FK": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "FM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "FO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "FR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GB": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GD": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GF": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GH": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GI": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GL": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GN": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GP": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GQ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GS": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GT": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GU": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GW": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "GY": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "HK": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "HM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "HN": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "HR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "HT": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "HU": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "ID": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "IE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "IL": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "IM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "IN": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "IO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "IQ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "IR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "IS": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "IT": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "JE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "JM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "JO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "JP": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KH": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KI": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KN": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KP": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KW": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KY": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "KZ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LB": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LC": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LI": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LK": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LS": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LT": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LU": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LV": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "LY": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MC": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MD": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "ME": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MF": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MH": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MK": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "ML": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MN": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MP": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MQ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MS": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MT": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MU": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MV": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MW": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MX": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MY": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "MZ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NC": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NF": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NI": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NL": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NP": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NU": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "NZ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "OM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PF": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PH": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PK": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PL": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PN": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PS": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PT": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PW": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "PY": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "QA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "RE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "RO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "RS": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "RU": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "RW": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SB": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SC": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SD": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SH": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SI": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SJ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SK": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SL": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SN": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SS": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "ST": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SV": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SX": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SY": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "SZ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TC": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TD": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TF": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TH": {
+            "counts": {
+              "members": 3,
+              "signups_7d": 3,
+              "withdrawals_in_review": 1
+            }
+          },
+          "TJ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TK": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TL": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TN": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TO": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TR": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TT": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TV": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TW": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "TZ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "UA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "UG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "UM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "US": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "UY": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "UZ": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "VA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "VC": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "VE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "VG": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "VI": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "VN": {
+            "counts": {
+              "members": 1,
+              "signups_7d": 1,
+              "withdrawals_in_review": 1
+            }
+          },
+          "VU": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "WF": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "WS": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "YE": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "YT": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "ZA": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "ZM": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          },
+          "ZW": {
+            "counts": {
+              "members": 0,
+              "signups_7d": 0,
+              "withdrawals_in_review": 0
+            }
+          }
+        },
+        "asOf": "2026-11-15T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "users",
+        "cursor": {},
+        "maxTimeMS": 5000,
+        "pipeline": [
+          {
+            "$match": {
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-11-08T05:00:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$market",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "users",
+        "cursor": {},
+        "maxTimeMS": 5000,
+        "pipeline": [
+          {
+            "$match": {
+              "disabled": {
+                "$ne": true
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$market",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "withdraws",
+        "cursor": {},
+        "maxTimeMS": 5000,
+        "pipeline": [
+          {
+            "$match": {
+              "parent_withdraw_id": null,
+              "status": "pending"
+            }
+          },
+          {
+            "$group": {
+              "_id": "$market",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "countries",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "market_availability"
+      }
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "call": {
+    "service": "MemberSignInIndexReporter",
+    "method": "checkTtlIndex",
+    "index": "missing"
+  },
+  "output": false,
+  "effects": {
+    "warnings": [],
+    "errors": [
+      [
+        "member_sign_in_events has no ttl_member_sign_in_event index, so sign-in rows would never expire. Keep MEMBER_SIGN_IN_LOG_ENABLED off until getIndexes() shows it."
+      ]
+    ],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "member_sign_in_events",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "member_sign_in_events_no_ttl"
+      }
+    ]
+  }
+}

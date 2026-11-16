@@ -18,6 +18,8 @@ import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter'
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { Point } from 'src/point/schemas/point.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { UserReadPort } from 'src/user/user-read.port';
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
@@ -109,6 +111,10 @@ async function makeApp(models: GoGoPassModels) {
       AdminScopeService,
       { provide: getModelToken(Membership.name), useValue: models.memberships },
       { provide: getModelToken(User.name), useValue: models.users },
+      {
+        provide: UserReadPort,
+        useValue: new MongoUserReadAdapter(models.users as never),
+      },
       {
         provide: getModelToken(GoGoPassBenefitRedemption.name),
         useValue: models.redemptions,

@@ -50,6 +50,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { UserDataModule } from 'src/user/user-data.module';
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
@@ -2810,6 +2811,7 @@ export function operatorModule(uri: string): DynamicModule {
   return {
     module: QuestProvisionalScoreOperatorModule,
     imports: [
+      UserDataModule,
       MongooseModule.forRoot(uri, {
         autoCreate: false,
         autoIndex: false,

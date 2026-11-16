@@ -8,12 +8,13 @@ import type {
 } from '@gogocash/contracts';
 import { normalizeUserLocale } from '@gogocash/contracts';
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { ExpoPushAdapter } from './expo-push.adapter';
 import { ExpoReceiptReconcilerService } from './expo-receipt-reconciler.service';
+import { PushDevicePort } from './push-device.port';
 import { isPushEnabled, maskPushToken } from './push-enabled';
+import { PushOutboxPort } from './push-outbox.port';
 import type {
   PushSendResult,
   PushTarget,
@@ -24,13 +25,8 @@ import {
   WEB_PUSH_ENDPOINT_NOT_ALLOWED,
   isAllowedWebPushEndpoint,
 } from './web-push-endpoint';
-import { PushDevice } from './schemas/push-device.schema';
-import { PushOutbox, PushOutboxDocument } from './schemas/push-outbox.schema';
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-
-/** Mongo's duplicate-key error code. */
-const DUPLICATE_KEY = 11000;
 
 function pushNotificationTag(identity: string): string {
   const digest = createHash('sha256')
@@ -161,10 +157,8 @@ export class PushDispatcherService implements PushDispatcher {
   private outboxIndexSetup?: Promise<void>;
 
   constructor(
-    @InjectModel(PushDevice.name)
-    private readonly deviceModel: Model<PushDevice>,
-    @InjectModel(PushOutbox.name)
-    private readonly outboxModel: Model<PushOutboxDocument>,
+    private readonly devices: PushDevicePort,
+    private readonly outbox: PushOutboxPort,
     expo: ExpoPushAdapter,
     web: WebPushAdapter,
     private readonly receiptReconciler: ExpoReceiptReconcilerService,
@@ -196,9 +190,7 @@ export class PushDispatcherService implements PushDispatcher {
       );
       if (configured.length === 0) return empty('skipped_unconfigured');
 
-      const rows = (await this.deviceModel
-        .find({ user_id: userObjectId })
-        .lean()) as unknown as DeviceRow[];
+      const rows = await this.devices.listForUser(userObjectId);
       const targets = this.toTargets(rows ?? []).filter((target) =>
         configured.some((adapter) => adapter.transport === target.transport),
       );
@@ -349,15 +341,7 @@ export class PushDispatcherService implements PushDispatcher {
     if (ids.length === 0) return;
 
     try {
-      const marked = await this.deviceModel.updateMany(
-        {
-          _id: { $in: ids },
-          transport: 'web',
-          endpoint_refused_at: { $exists: false },
-        },
-        { $set: { endpoint_refused_at: new Date() } },
-      );
-      const count = Number(marked?.modifiedCount ?? 0);
+      const count = await this.devices.markEndpointRefused(ids, new Date());
       if (count > 0) {
         this.logger.warn(
           `Web push: ${count} device(s) with an endpoint outside the push services are kept and no longer sent to.`,
@@ -393,19 +377,9 @@ export class PushDispatcherService implements PushDispatcher {
     if (ids.length === 0) return;
 
     try {
-      await this.deviceModel.deleteMany({ _id: { $in: ids } });
+      await this.devices.deleteByIds(ids);
       // Any retry already queued for a now-deleted device is dead work.
-      await this.outboxModel.updateMany(
-        { device_id: { $in: ids }, status: { $in: ['retryable', 'leased'] } },
-        {
-          $set: {
-            status: 'completed',
-            completed_at: new Date(),
-            error_class: 'device_pruned',
-          },
-          $unset: { lease_token: 1, lease_expires_at: 1 },
-        },
-      );
+      await this.outbox.completeForDevices(ids, new Date());
     } catch (error) {
       // A failed prune is not a failed send: the notification already left. The
       // dead row is retried on the next fan-out.
@@ -438,21 +412,18 @@ export class PushDispatcherService implements PushDispatcher {
 
     try {
       await this.ensureOutboxIndexes();
-      await this.outboxModel.create({
-        user_id: args.userObjectId,
-        device_id: new Types.ObjectId(args.target.deviceId),
+      const queued = await this.outbox.enqueueRetry({
+        userId: args.userObjectId,
+        deviceId: new Types.ObjectId(args.target.deviceId),
         transport: args.target.transport,
-        idempotency_key: `${dedupeKey}:${args.target.deviceId}`,
+        idempotencyKey: `${dedupeKey}:${args.target.deviceId}`,
         payload: { ...args.payload },
         locale: args.target.locale,
-        status: 'retryable',
-        attempts: 1,
-        available_at: new Date(Date.now() + PUSH_RETRY_BASE_BACKOFF_MS),
-        ...(args.reason ? { error_class: args.reason } : {}),
+        availableAt: new Date(Date.now() + PUSH_RETRY_BASE_BACKOFF_MS),
+        ...(args.reason ? { errorClass: args.reason } : {}),
       });
-      return true;
+      return queued === 'queued';
     } catch (error) {
-      if ((error as { code?: number })?.code === DUPLICATE_KEY) return false;
       this.logger.warn(
         `Could not queue push retry for device ${maskPushToken(
           args.target.token,
@@ -463,7 +434,7 @@ export class PushDispatcherService implements PushDispatcher {
   }
 
   private async ensureOutboxIndexes(): Promise<void> {
-    this.outboxIndexSetup ??= this.outboxModel.createIndexes().then(
+    this.outboxIndexSetup ??= this.outbox.ensureIndexes().then(
       () => undefined,
       (error: unknown) => {
         this.outboxIndexSetup = undefined;

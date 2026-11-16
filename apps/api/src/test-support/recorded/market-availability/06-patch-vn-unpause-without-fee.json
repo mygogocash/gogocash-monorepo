@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/market-availability",
+    "body": {
+      "market": "VN",
+      "withdrawalsEnabled": true
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "229",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e5-qh6ZKvsWncQjOcS+F/p6E7l0BOk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Cannot resume withdrawals: this market has no withdraw_regions fee rule on the USD lane. Author one in Fee Structure first.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/market-availability"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "market": {
+            "$ne": null
+          }
+        },
+        "find": "legal_documents",
+        "projection": {
+          "market": 1
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "countries",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "countries",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "feerates",
+        "limit": 1,
+        "singleBatch": true
+      }
+    ]
+  }
+}
