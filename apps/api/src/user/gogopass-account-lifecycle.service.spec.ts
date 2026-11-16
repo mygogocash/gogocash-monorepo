@@ -258,3 +258,45 @@ describe('GoGoPassAccountLifecycleService', () => {
     );
   });
 });
+
+describe('the erasure reports a failure of any of its five writes', () => {
+  const WRITES = [
+    'membership',
+    'reserved',
+    'purchase_started',
+    'activated',
+    'billing',
+  ] as const;
+
+  for (const [index, failing] of WRITES.entries()) {
+    it(`a failed ${failing} write rejects, and the later writes do not run`, async () => {
+      const ran: string[] = [];
+      const step = (name: (typeof WRITES)[number]) => async () => {
+        ran.push(name);
+        if (name === failing) throw new Error('mongo down');
+        return { modifiedCount: 1 };
+      };
+      let permitCalls = 0;
+      const service = new GoGoPassAccountLifecycleService(
+        new MongoGoGoPassAccountLifecycleAdapter(
+          { updateOne: jest.fn(step('membership')) } as never,
+          {
+            updateMany: jest.fn(() =>
+              step(
+                (['reserved', 'purchase_started', 'activated'] as const)[
+                  permitCalls++
+                ],
+              )(),
+            ),
+          } as never,
+          { updateMany: jest.fn(step('billing')) } as never,
+        ),
+      );
+
+      await expect(
+        service.prepareAnonymization(new Types.ObjectId(), new Date(), 'rc-1'),
+      ).rejects.toThrow('mongo down');
+      expect(ran).toEqual(WRITES.slice(0, index + 1));
+    });
+  }
+});

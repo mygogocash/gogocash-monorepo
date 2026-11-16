@@ -132,6 +132,32 @@ describe('UserIdentityService', () => {
     });
   });
 
+  describe('link() when the unique index refuses the insert', () => {
+    it('throws the same ConflictException, and does not re-attribute for the loser', async () => {
+      const identities = {
+        findActive: jest.fn().mockResolvedValue(null),
+        insertActive: jest.fn().mockResolvedValue('duplicate'),
+      };
+      const reattributor = { reattributeQuarantined: jest.fn() };
+      const service = new UserIdentityService(
+        identities as never,
+        reattributor as never,
+      );
+
+      const attempt = service.link({
+        user_id: new Types.ObjectId(),
+        provider: 'minipay',
+        external_user_id: '0xABC',
+      });
+
+      await expect(attempt).rejects.toBeInstanceOf(ConflictException);
+      await expect(attempt).rejects.toThrow(
+        'This identity is already linked to another GoGoCash member.',
+      );
+      expect(reattributor.reattributeQuarantined).not.toHaveBeenCalled();
+    });
+  });
+
   describe('release', () => {
     it('flips released to true and stamps released_at, freeing the pair for re-grant', async () => {
       const { service, store, model } = makeService();
