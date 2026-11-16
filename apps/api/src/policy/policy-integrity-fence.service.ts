@@ -1,6 +1,7 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { ClientSession } from 'mongoose';
 
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
@@ -315,10 +316,34 @@ export class PolicyIntegrityFenceService {
   /**
    * The session bridge. Unmoved callers still receive the `ClientSession`
    * of this transaction (`mongoSessionOf`). The epoch write uses the token.
+   *
+   * Those callers still read the store's duplicate code. `TransactionPort.run`
+   * wraps a raw duplicate in `DuplicateKeyError`, which has no code. When
+   * that wrapper's cause is the error this writer threw, the writer's own
+   * error is what leaves. `withIntegrityMutationWithTx` keeps the port's error.
    */
   async withIntegrityMutation<T>(
     writer: (session: ClientSession) => Promise<T>,
   ): Promise<T> {
-    return this.withIntegrityMutationWithTx((tx) => writer(mongoSessionOf(tx)));
+    let writerError: unknown;
+    try {
+      return await this.withIntegrityMutationWithTx(async (tx) => {
+        try {
+          return await writer(mongoSessionOf(tx));
+        } catch (error) {
+          writerError = error;
+          throw error;
+        }
+      });
+    } catch (error) {
+      if (
+        error instanceof DuplicateKeyError &&
+        writerError !== undefined &&
+        error.cause === writerError
+      ) {
+        throw writerError;
+      }
+      throw error;
+    }
   }
 }

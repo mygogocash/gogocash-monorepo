@@ -259,4 +259,64 @@ describe('PolicyIntegrityFenceService', () => {
       }),
     });
   });
+
+  it('a forced missing-index check evicts a warm ready answer', async () => {
+    const harness = make();
+    const inventories = harness.fence.indexInventories as jest.Mock;
+    await harness.service.assertReady();
+    inventories.mockResolvedValue(readyInventories('policy_category_id_1'));
+
+    await expect(harness.service.assertReady(true)).rejects.toMatchObject({
+      response: expect.objectContaining({
+        reason: 'Required exact indexes are incomplete',
+        missing: ['offers.policy_category_id_1'],
+      }),
+    });
+    const reads = inventories.mock.calls.length;
+    await expect(harness.service.assertReady()).rejects.toMatchObject({
+      response: expect.objectContaining({
+        reason: 'Required exact indexes are incomplete',
+      }),
+    });
+    expect(inventories).toHaveBeenCalledTimes(reads);
+  });
+
+  it('a forced inventory failure evicts a warm ready answer', async () => {
+    const harness = make();
+    const inventories = harness.fence.indexInventories as jest.Mock;
+    await harness.service.assertReady();
+    inventories.mockRejectedValue(new Error('listIndexes down'));
+
+    await expect(harness.service.assertReady(true)).rejects.toMatchObject({
+      response: expect.objectContaining({
+        reason: 'Required index inventory failed',
+      }),
+    });
+    const reads = inventories.mock.calls.length;
+    await expect(harness.service.assertReady()).rejects.toMatchObject({
+      response: expect.objectContaining({
+        reason: 'Required index inventory failed',
+      }),
+    });
+    expect(inventories).toHaveBeenCalledTimes(reads);
+  });
+
+  it('reads the inventories again once ten seconds have passed', async () => {
+    jest.useFakeTimers({ now: 0 });
+    try {
+      const harness = make();
+      await harness.service.assertReady();
+      expect(harness.fence.indexInventories).toHaveBeenCalledTimes(1);
+
+      jest.setSystemTime(9_999);
+      await harness.service.assertReady();
+      expect(harness.fence.indexInventories).toHaveBeenCalledTimes(1);
+
+      jest.setSystemTime(10_000);
+      await harness.service.assertReady();
+      expect(harness.fence.indexInventories).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
