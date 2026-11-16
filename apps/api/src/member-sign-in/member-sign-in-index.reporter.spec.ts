@@ -1,11 +1,13 @@
 // The reporter first: before it exists, the suite stops here.
-import { MemberSignInIndexReporter } from './member-sign-in-index.reporter';
 import { Logger } from '@nestjs/common';
+
+import { MemberSignInIndexReporter } from './member-sign-in-index.reporter';
+import { MongoMemberSignInAdapter } from './member-sign-in.mongo.adapter';
 
 type FakeModel = { init: jest.Mock; listIndexes: jest.Mock };
 
 const reporterWith = (model: FakeModel) =>
-  new MemberSignInIndexReporter(model as never);
+  new MemberSignInIndexReporter(new MongoMemberSignInAdapter(model as never));
 
 /**
  * #3478 review L2: Mongoose swallows a failed index build, so without this

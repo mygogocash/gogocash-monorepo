@@ -1,0 +1,93 @@
+{
+  "call": {
+    "method": "getGrantedPurposes",
+    "user": "665f0c0ffee0000000000001",
+    "link": "missing"
+  },
+  "output": {
+    "resolved": {
+      "ok": false,
+      "deny_reason": "missing_link_row"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {
+          "userId": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "method": {
+            "$ne": "ACCOUNT_LINK"
+          }
+        },
+        "limit": 1,
+        "sort": {
+          "createdAt": -1,
+          "_id": -1
+        },
+        "projection": {
+          "purposes": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {
+          "userId": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "method": "ACCOUNT_LINK"
+        },
+        "limit": 25,
+        "sort": {
+          "createdAt": -1,
+          "_id": -1
+        },
+        "projection": {
+          "consentId": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "analytics": [],
+    "email": [],
+    "storage": []
+  }
+}

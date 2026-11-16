@@ -43,6 +43,19 @@ const ALLOWED_CHANNEL_BINDINGS: ReadonlySet<string> = new Set([
   'prefer',
   'require',
 ]);
+/**
+ * libpq reads these from the process environment when the pool does not set
+ * them, and they change the session or the wire protocol. The boot refusal
+ * names the variable and never its value. An empty value counts as unset.
+ */
+const REFUSED_PG_SESSION_VARIABLES = [
+  'PGOPTIONS',
+  'PGREPLICATION',
+  'PGBINARY',
+  'PGCLIENT_ENCODING',
+  'PGSSLNEGOTIATION',
+] as const;
+
 const KNOWN_NON_PRODUCTION_RAILWAY_ENVIRONMENTS: ReadonlySet<string> = new Set([
   'preview',
   'staging',
@@ -107,6 +120,16 @@ function parseBoundedInt(
   return parsed;
 }
 
+function refusePgSessionVariables(env: NodeJS.ProcessEnv): void {
+  for (const name of REFUSED_PG_SESSION_VARIABLES) {
+    if ((env[name] ?? '') !== '') {
+      throw new Error(
+        `${name} is set: unset it before starting with DATA_STORE=postgres`,
+      );
+    }
+  }
+}
+
 function validatePostgresUrl(
   rawUrl: string | undefined,
   env: NodeJS.ProcessEnv,
@@ -114,6 +137,9 @@ function validatePostgresUrl(
   url: string;
   sslMode: PostgresSslMode;
 } {
+  // Both gogocash-api and gogocash-worker reach this through
+  // resolveDataStoreConfig. Mongo, and an unset DATA_STORE, return earlier.
+  refusePgSessionVariables(env);
   if (typeof rawUrl !== 'string' || rawUrl.trim() === '') {
     throw new Error('POSTGRES_URL is required when DATA_STORE=postgres');
   }

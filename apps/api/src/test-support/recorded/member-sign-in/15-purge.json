@@ -1,0 +1,86 @@
+{
+  "call": {
+    "service": "MemberSignInService",
+    "method": "purgeForUser",
+    "userId": "665f0c0ffee0000000000001"
+  },
+  "output": {
+    "signIns": 2
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "rows": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "665f0c0ffee00000000000e1"
+          },
+          "user_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "at": {
+            "$date": "2026-10-28T02:15:00.000Z"
+          },
+          "action": "sign_in",
+          "auth_method": "line",
+          "ip": "203.0.113.24",
+          "ip_trusted": true,
+          "platform": "ios",
+          "app_version": "1.0.12",
+          "user_agent": "GoGoCashTest/1.0",
+          "expires_at": {
+            "$date": "2027-01-26T02:15:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "665f0c0ffee00000000000e2"
+          },
+          "user_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "at": {
+            "$date": "2026-09-02T04:30:00.000Z"
+          },
+          "action": "sign_in",
+          "auth_method": "line",
+          "ip": "203.0.113.24",
+          "ip_trusted": true,
+          "platform": "ios",
+          "app_version": "1.0.12",
+          "user_agent": "GoGoCashTest/1.0",
+          "expires_at": {
+            "$date": "2026-12-01T04:30:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "member_sign_in_events",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          }
+        },
+        "limit": 0
+      },
+      {
+        "op": "find",
+        "collection": "member_sign_in_events",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}
