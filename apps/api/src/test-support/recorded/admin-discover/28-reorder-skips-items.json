@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/discover/sections/trending_offer/reorder",
+    "body": {
+      "order": [
+        "offer-trend-2"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-UFyVK3aOfEB1BtH3Ew5H8P+U8NY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Reorder must list every item in the section exactly once.",
+      "timestamp": "2026-11-15T05:29:00.000Z",
+      "path": "/admin/discover/sections/trending_offer/reorder"
+    }
+  },
+  "effects": {
+    "sections": [],
+    "activity": [],
+    "saveCommands": []
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/discover/sections/hero_banner/reorder",
+    "body": {
+      "order": [
+        "offer-hero-1",
+        ""
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-7om3nmQfSvybLAifD+KsO7AgVKM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:38:00.000Z",
+      "path": "/admin/discover/sections/hero_banner/reorder"
+    }
+  },
+  "effects": {
+    "sections": [],
+    "activity": [],
+    "saveCommands": []
+  }
+}

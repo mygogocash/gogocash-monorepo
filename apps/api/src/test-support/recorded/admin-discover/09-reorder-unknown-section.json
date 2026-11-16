@@ -13,13 +13,13 @@
     "headers": {
       "content-length": "155",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"9b-tPGODn+u1sGie07Cc0fKpfBLUEI\"",
+      "etag": "W/\"9b-zIikD5HK3wWRtrnrL2Xd1TJ0wzg\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 404,
       "message": "Discover section not found.",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2026-11-15T05:10:00.000Z",
       "path": "/admin/discover/sections/no-such-section/reorder"
     }
   },

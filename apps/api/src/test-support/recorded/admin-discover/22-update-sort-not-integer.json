@@ -11,13 +11,13 @@
     "headers": {
       "content-length": "165",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"a5-IyiPVXk04VGHT0mEyNGod+i/3ak\"",
+      "etag": "W/\"a5-ypqzI6aUAAw/u7K6R5GrB+eqPfo\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
       "message": "sort_order must be an integer number",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2026-11-15T05:23:00.000Z",
       "path": "/admin/discover/sections/hero_banner/items/hero-1"
     }
   },

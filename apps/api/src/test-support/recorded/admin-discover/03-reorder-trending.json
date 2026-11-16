@@ -49,7 +49,7 @@
             "$date": "2026-11-15T05:00:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2026-11-15T05:04:00.000Z"
           }
         }
       }
@@ -59,7 +59,7 @@
         "op": "inserted",
         "row": {
           "occurred_at": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2026-11-15T05:04:00.000Z"
           },
           "actor_type": "admin",
           "actor_id": "recorder-admin",
@@ -109,7 +109,10 @@
                 "sort_order": 1,
                 "custom_title": "Trend one"
               }
-            ]
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T05:04:00.000Z"
+            }
           },
           "$inc": {
             "__v": 1

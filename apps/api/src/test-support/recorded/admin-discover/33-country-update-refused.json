@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/discover/sections/hero_banner/items/hero-1",
+    "body": {
+      "custom_title": "Country edit"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "182",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b6-DdjR7tB6aYSW1CdMMPmQmjVdX+g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2026-11-15T05:34:00.000Z",
+      "path": "/admin/discover/sections/hero_banner/items/hero-1"
+    }
+  },
+  "effects": {
+    "sections": [],
+    "activity": [],
+    "saveCommands": []
+  }
+}

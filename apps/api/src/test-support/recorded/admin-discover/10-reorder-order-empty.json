@@ -11,13 +11,13 @@
     "headers": {
       "content-length": "149",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"95-4Zo59TDOkrcZZ/qaEscxI5GDHIQ\"",
+      "etag": "W/\"95-HcxYIg8eVi11y2qM1KjJrCUkyi8\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
       "message": "order should not be empty",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2026-11-15T05:11:00.000Z",
       "path": "/admin/discover/sections/hero_banner/reorder"
     }
   },

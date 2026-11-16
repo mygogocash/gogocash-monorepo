@@ -15,13 +15,13 @@
     "headers": {
       "content-length": "155",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"9b-ufRScPlPiTEFpP4MxeTaYag6aLM\"",
+      "etag": "W/\"9b-SyHLUoLxnIUPvjCrZgufBtrthQg\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
       "message": "property extra should not exist",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2026-11-15T05:14:00.000Z",
       "path": "/admin/discover/sections/hero_banner/reorder"
     }
   },

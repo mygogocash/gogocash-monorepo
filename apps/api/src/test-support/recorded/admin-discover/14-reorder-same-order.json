@@ -1,0 +1,105 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/discover/sections/trending_offer/reorder",
+    "body": {
+      "order": [
+        "offer-trend-2",
+        "offer-trend-1",
+        "offer-trend-3"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-oV4hJxRVSENxc/wX8+mA4/Pe4tA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true
+    }
+  },
+  "effects": {
+    "sections": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6557d1000000000000000002"
+          },
+          "type": "trending_offer",
+          "title": "trending_offer",
+          "sort_order": 0,
+          "is_active": true,
+          "items": [
+            {
+              "offer_id": "offer-trend-2",
+              "sort_order": 0,
+              "custom_title": "Trend two"
+            },
+            {
+              "offer_id": "offer-trend-1",
+              "sort_order": 1,
+              "custom_title": "Trend one"
+            },
+            {
+              "offer_id": "offer-trend-3",
+              "sort_order": 2,
+              "custom_title": "Trend three"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:15:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [],
+    "saveCommands": [
+      {
+        "collection": "discoversections",
+        "filter": {
+          "_id": {
+            "$oid": "6557d1000000000000000002"
+          },
+          "__v": 3
+        },
+        "update": {
+          "$set": {
+            "items": [
+              {
+                "offer_id": "offer-trend-2",
+                "sort_order": 0,
+                "custom_title": "Trend two"
+              },
+              {
+                "offer_id": "offer-trend-1",
+                "sort_order": 1,
+                "custom_title": "Trend one"
+              },
+              {
+                "offer_id": "offer-trend-3",
+                "sort_order": 2,
+                "custom_title": "Trend three"
+              }
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T05:15:00.000Z"
+            }
+          },
+          "$inc": {
+            "__v": 1
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

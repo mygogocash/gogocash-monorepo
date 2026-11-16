@@ -14,13 +14,13 @@
     "headers": {
       "content-length": "207",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"cf-THQw1Iia128ZUv/sMiYT80GzPX0\"",
+      "etag": "W/\"cf-SEIm6+dU3jNEf0NP6nsbZ+2KJX8\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 403,
       "message": "You don't have permission for this action. Ask an administrator if you need access.",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2026-11-15T05:27:00.000Z",
       "path": "/admin/discover/sections/hero_banner/reorder"
     }
   },

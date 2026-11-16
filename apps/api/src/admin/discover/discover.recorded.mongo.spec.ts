@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Types, type Connection, type Model } from 'mongoose';
+import request from 'supertest';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
@@ -9,6 +10,7 @@ import {
 } from 'src/admin/activity/schemas/admin-activity-event.schema';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import {
   RECORDED_HQ_ADMIN,
@@ -31,11 +33,12 @@ import {
  * module), so there is no public route to record beside these five.
  *
  * The version conflict is forced inside the reorder request: `findOne`
- * returns the section, then a second write through the model increments
- * `__v`, and only then does `save()` run. The in-memory document still
- * carries the version it read, so the save's filter matches nothing and the
- * route answers 409. The bump touches only `__v`, which the row effect
- * ignores, so the conflict's stored rows stay empty.
+ * returns the section, then a second write directly against the collection
+ * increments `__v` without touching `updatedAt`, and only then does `save()`
+ * run. The in-memory document still carries the version it read, so the
+ * save's filter matches nothing and the route answers 409. The bump touches
+ * only `__v`, which the row effect ignores, so the conflict's stored rows
+ * stay empty.
  */
 @Module({
   imports: [
@@ -43,6 +46,7 @@ import {
       { name: DiscoverSection.name, schema: DiscoverSectionSchema },
       { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
     ]),
+    AdminScopeModule,
   ],
   controllers: [DiscoverController],
   providers: [DiscoverService, AdminActivityService, RolesGuard],
@@ -79,6 +83,14 @@ function isObjectId(value: unknown): value is { toHexString(): string } {
 function plain(value: unknown): unknown {
   if (value instanceof Date) return { $date: value.toISOString() };
   if (isObjectId(value)) return { $oid: value.toHexString() };
+  if (
+    value &&
+    typeof value === 'object' &&
+    typeof (value as { toBSON?: unknown }).toBSON === 'function'
+  ) {
+    const unboxed = (value as { toBSON(): unknown }).toBSON();
+    if (unboxed !== value) return plain(unboxed);
+  }
   if (Array.isArray(value)) return value.map(plain);
   if (value && typeof value === 'object') {
     const boxed = value as { _bsontype?: string; toString?: () => string };
@@ -157,9 +169,9 @@ function sectionSaves(connection: () => Connection) {
 }
 
 /**
- * After this request's `findOne` resolves, increment the stored `__v` before
- * `save()` builds its filter. The document returned to the service is left
- * as it was read.
+ * After this request's `findOne` resolves, increment the stored `__v` directly
+ * on the collection (leaving `updatedAt` unchanged) before `save()` builds its
+ * filter. The document returned to the service is left as it was read.
  */
 async function bumpVersionAfterRead(
   model: Model<DiscoverSection>,
@@ -175,7 +187,10 @@ async function bumpVersionAfterRead(
       originalThen(async (doc) => {
         if (armed && doc?._id) {
           armed = false;
-          await model.updateOne({ _id: doc._id }, { $inc: { __v: 1 } });
+          await model.collection.updateOne(
+            { _id: doc._id },
+            { $inc: { __v: 1 } },
+          );
         }
         return onFulfilled ? onFulfilled(doc) : doc;
       }, onRejected)) as typeof query.then;
@@ -205,7 +220,7 @@ describeLocalMongo(
   'admin discover routes and effects, recorded (#6557 Q1B-1)',
   () => {
     const connRef = (): Connection => connection();
-    const { replay, connection } = useRecordedApp(
+    const { replay, connection, server } = useRecordedApp(
       'admin-discover',
       baseMongoUri!,
       {
@@ -224,6 +239,12 @@ describeLocalMongo(
     );
 
     const sectionModel = () => connection().model(DiscoverSection.name);
+    let clockStep = 0;
+
+    beforeEach(() => {
+      clockStep += 1;
+      jest.setSystemTime(new Date(RECORDED_AT.getTime() + clockStep * 60_000));
+    });
 
     it('01-get-sections-empty', () =>
       replay('01-get-sections-empty', get('/admin/discover/sections')));
@@ -233,6 +254,7 @@ describeLocalMongo(
       const section = (
         id: Types.ObjectId,
         type: string,
+        sortOrder: number,
         items: Array<{
           _id: string;
           offer_id: string;
@@ -243,15 +265,17 @@ describeLocalMongo(
         _id: id,
         type,
         title: type,
-        sort_order: 0,
+        sort_order: sortOrder,
         is_active: true,
         items,
         createdAt: RECORDED_AT,
         updatedAt: RECORDED_AT,
         __v: 0,
       });
+      // Hero (sort_order 1) is inserted before trending (sort_order 0) so
+      // GET sections pins ascending sort_order instead of insertion order.
       await collection.insertMany([
-        section(HERO_ID, 'hero_banner', [
+        section(HERO_ID, 'hero_banner', 1, [
           {
             _id: 'hero-1',
             offer_id: 'offer-hero-1',
@@ -265,7 +289,7 @@ describeLocalMongo(
             sort_order: 1,
           },
         ]),
-        section(TRENDING_ID, 'trending_offer', [
+        section(TRENDING_ID, 'trending_offer', 0, [
           {
             _id: 'trend-1',
             offer_id: 'offer-trend-1',
@@ -363,9 +387,9 @@ describeLocalMongo(
         }),
       ],
       [
-        '14-reorder-skips-an-item',
-        put('/admin/discover/sections/hero_banner/reorder', {
-          order: ['offer-hero-1'],
+        '14-reorder-same-order',
+        put('/admin/discover/sections/trending_offer/reorder', {
+          order: ['offer-trend-2', 'offer-trend-1', 'offer-trend-3'],
         }),
       ],
       [
@@ -452,6 +476,221 @@ describeLocalMongo(
       } finally {
         caller.role = RECORDED_HQ_ADMIN.role;
       }
+    });
+
+    it.each<[string, RecordedRequest]>([
+      [
+        '28-reorder-skips-items',
+        put('/admin/discover/sections/trending_offer/reorder', {
+          order: ['offer-trend-2'],
+        }),
+      ],
+      [
+        '29-reorder-unknown-id',
+        put('/admin/discover/sections/trending_offer/reorder', {
+          order: ['offer-trend-1', 'offer-trend-2', 'offer-x'],
+        }),
+      ],
+      [
+        '30-reorder-repeated-id',
+        put('/admin/discover/sections/trending_offer/reorder', {
+          order: ['offer-trend-1', 'offer-trend-1', 'offer-trend-2'],
+        }),
+      ],
+    ])('%s', (name, req) => replay(name, req));
+
+    it.each<[string, RecordedRequest]>([
+      [
+        '31-country-reorder-refused',
+        put('/admin/discover/sections/trending_offer/reorder', {
+          order: ['offer-trend-2', 'offer-trend-1', 'offer-trend-3'],
+        }),
+      ],
+      [
+        '32-country-add-refused',
+        post('/admin/discover/sections/trending_offer/items', {
+          offer_id: 'offer-country-1',
+          custom_title: 'Country item',
+        }),
+      ],
+      [
+        '33-country-update-refused',
+        put('/admin/discover/sections/hero_banner/items/hero-1', {
+          custom_title: 'Country edit',
+        }),
+      ],
+      [
+        '34-country-delete-refused',
+        del('/admin/discover/sections/hero_banner/items/hero-1'),
+      ],
+    ])('%s', async (name, req) => {
+      caller.scope = { kind: 'country', countryCodes: ['TH'] };
+      try {
+        await replay(name, req);
+      } finally {
+        caller.scope = RECORDED_HQ_ADMIN.scope;
+      }
+    });
+
+    it('35-update-item-sort-only', async () => {
+      // Mongoose strips `undefined` before the command is sent, so the
+      // recording's row cannot see an update that also assigns the absent
+      // title. The object passed to `findOneAndUpdate` can.
+      const model = sectionModel();
+      const updates: unknown[] = [];
+      const original = model.findOneAndUpdate.bind(model);
+      const spy = jest
+        .spyOn(model, 'findOneAndUpdate')
+        .mockImplementation((...args) => {
+          updates.push(args[1]);
+          return original(...args);
+        });
+      try {
+        await replay(
+          '35-update-item-sort-only',
+          put('/admin/discover/sections/hero_banner/items/hero-1', {
+            sort_order: 2,
+          }),
+        );
+      } finally {
+        spy.mockRestore();
+      }
+      expect(updates).toStrictEqual([{ $set: { 'items.$.sort_order': 2 } }]);
+    });
+
+    it('36-add-item-empty-offer', () =>
+      replay(
+        '36-add-item-empty-offer',
+        post('/admin/discover/sections/hero_banner/items', {
+          offer_id: '',
+          custom_title: 'Blank offer',
+        }),
+      ));
+
+    it('37-reorder-invalid-offer-fails', () =>
+      replay(
+        '37-reorder-invalid-offer-fails',
+        put('/admin/discover/sections/hero_banner/reorder', {
+          order: ['offer-hero-1', ''],
+        }),
+      ));
+
+    it('creates a missing section on first add with no title', async () => {
+      const now = new Date();
+      const activityCollection = connection().collection(
+        'admin_activity_events',
+      );
+      const beforeIds = new Set(
+        (
+          await activityCollection
+            .find({}, { projection: { _id: 1 } })
+            .toArray()
+        ).map((row) => String(row._id)),
+      );
+
+      const res = await request(server())
+        .post('/admin/discover/sections/featured_merchant/items')
+        .send({ offer_id: 'offer-feat-1' });
+
+      expect(res.status).toBe(201);
+      expect(Types.ObjectId.isValid(String(res.body._id))).toBe(true);
+      expect(res.body).toEqual({
+        _id: expect.any(String),
+        type: 'featured_merchant',
+        title: 'featured_merchant',
+        sort_order: 0,
+        is_active: true,
+        items: [
+          {
+            offer_id: 'offer-feat-1',
+            sort_order: 999,
+            custom_title: '',
+          },
+        ],
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+        __v: 1,
+      });
+
+      const stored = await sectionModel().collection.findOne({
+        type: 'featured_merchant',
+      });
+      expect(stored).not.toBeNull();
+      const { _id: storedId, ...storedWithoutId } = stored!;
+      expect(String(storedId)).toBe(res.body._id);
+      expect(storedWithoutId).toEqual({
+        type: 'featured_merchant',
+        title: 'featured_merchant',
+        sort_order: 0,
+        is_active: true,
+        items: [
+          {
+            offer_id: 'offer-feat-1',
+            custom_title: '',
+            sort_order: 999,
+          },
+        ],
+        createdAt: now,
+        updatedAt: now,
+        __v: 1,
+      });
+
+      const addedActivity = (
+        await activityCollection.find({}).toArray()
+      ).filter((row) => !beforeIds.has(String(row._id)));
+      expect(addedActivity).toHaveLength(1);
+      const { _id: _actId, ...activityWithoutId } = addedActivity[0];
+      expect(activityWithoutId).toEqual({
+        occurred_at: now,
+        actor_type: 'admin',
+        actor_id: RECORDED_HQ_ADMIN.sub,
+        actor_label: RECORDED_HQ_ADMIN.username,
+        action: 'discover_item.added',
+        entity_type: 'discover_item',
+        entity_id: 'offer-feat-1',
+        summary:
+          'item (none) \u2192 {offer_id: offer-feat-1, custom_title: (none), sort_order: 999}',
+        metadata: {
+          section_type: 'featured_merchant',
+          changes: [
+            {
+              field: 'item',
+              from: null,
+              to: {
+                offer_id: 'offer-feat-1',
+                custom_title: '',
+                sort_order: 999,
+              },
+            },
+          ],
+        },
+        __v: 0,
+      });
+    });
+
+    it('stores an empty title when an add sends null', async () => {
+      // Omitting the title is the same as `|| ''`: the item schema's default
+      // stores ''. Only null gets past `@IsOptional()` and would be stored
+      // as null without that defaulting expression.
+      const res = await request(server())
+        .post('/admin/discover/sections/trending_offer/items')
+        .send({ offer_id: 'offer-trend-null', custom_title: null });
+
+      expect(res.status).toBe(201);
+      const bodyItem = (
+        res.body.items as Array<{ offer_id?: string; custom_title?: unknown }>
+      ).find((item) => item.offer_id === 'offer-trend-null');
+      expect(bodyItem?.custom_title).toBe('');
+
+      const stored = await sectionModel().collection.findOne({
+        type: 'trending_offer',
+      });
+      expect(stored).not.toBeNull();
+      const storedItem = (
+        stored!.items as Array<{ offer_id?: string; custom_title?: unknown }>
+      ).find((item) => item.offer_id === 'offer-trend-null');
+      expect(storedItem).toBeDefined();
+      expect(storedItem!.custom_title).toBe('');
     });
   },
 );

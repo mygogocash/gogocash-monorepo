@@ -11,13 +11,13 @@
     "headers": {
       "content-length": "156",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"9c-W3kmsklHJ/lHZQKk61+z8/Bd150\"",
+      "etag": "W/\"9c-a3ohfWYwT1vUDwe+MTAdRECJzWY\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
       "message": "Unknown Discover section type.",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2026-11-15T05:19:00.000Z",
       "path": "/admin/discover/sections/no-such-section/items"
     }
   },

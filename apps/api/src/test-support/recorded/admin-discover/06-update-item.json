@@ -12,14 +12,14 @@
     "headers": {
       "content-length": "380",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"17c-ayuyHcAL3zR7fKEZwCTp+BJxZW4\"",
+      "etag": "W/\"17c-+IfLlmwhTbCYN81DxZShCoJf9kg\"",
       "x-powered-by": "Express"
     },
     "body": {
       "_id": "6557d1000000000000000001",
       "type": "hero_banner",
       "title": "hero_banner",
-      "sort_order": 0,
+      "sort_order": 1,
       "is_active": true,
       "items": [
         {
@@ -36,7 +36,7 @@
         }
       ],
       "createdAt": "2026-11-15T05:00:00.000Z",
-      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:07:00.000Z",
       "__v": 0
     }
   },
@@ -50,7 +50,7 @@
           },
           "type": "hero_banner",
           "title": "hero_banner",
-          "sort_order": 0,
+          "sort_order": 1,
           "is_active": true,
           "items": [
             {
@@ -70,7 +70,7 @@
             "$date": "2026-11-15T05:00:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2026-11-15T05:07:00.000Z"
           }
         }
       }

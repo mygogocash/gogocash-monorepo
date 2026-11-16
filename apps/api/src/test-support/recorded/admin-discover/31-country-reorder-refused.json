@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/discover/sections/trending_offer/reorder",
+    "body": {
+      "order": [
+        "offer-trend-2",
+        "offer-trend-1",
+        "offer-trend-3"
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-y9aFZR31XXvScDnKtt2E44v9P+A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2026-11-15T05:32:00.000Z",
+      "path": "/admin/discover/sections/trending_offer/reorder"
+    }
+  },
+  "effects": {
+    "sections": [],
+    "activity": [],
+    "saveCommands": []
+  }
+}

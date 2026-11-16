@@ -13,13 +13,13 @@
     "headers": {
       "content-length": "160",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"a0-0qauylDLnkYjnFW0i6RCJmywDgQ\"",
+      "etag": "W/\"a0-amIGsWqExRTTZjP1PnFDOG8WDb0\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
       "message": "each value in order must be a string",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2026-11-15T05:12:00.000Z",
       "path": "/admin/discover/sections/hero_banner/reorder"
     }
   },

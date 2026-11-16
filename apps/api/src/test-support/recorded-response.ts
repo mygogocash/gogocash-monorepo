@@ -255,8 +255,9 @@ export function useRecordedApp(
     );
   }, 60_000);
   const connection = () => started.connection;
+  const server = () => started.app.getHttpServer();
   const dir = path.join(RECORDINGS_ROOT, name);
-  const replay = recordedResponses(() => started.app.getHttpServer(), dir, {
+  const replay = recordedResponses(server, dir, {
     effects: {
       ...Object.fromEntries(
         (options.newRowsIn ?? []).map((collection) => [
@@ -280,7 +281,7 @@ export function useRecordedApp(
       );
     }
   });
-  return { replay, connection };
+  return { replay, connection, server };
 }
 
 function setEnv(key: string, value: string | undefined): void {

@@ -6,29 +6,12 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "712",
+      "content-length": "725",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"2c8-SUgl6f5dIdy7HKCsQYbT1U39W/s\"",
+      "etag": "W/\"2d5-G6auVgGBdXBxhqIMnvKoOwfjOfo\"",
       "x-powered-by": "Express"
     },
     "body": [
-      {
-        "_id": "6557d1000000000000000001",
-        "type": "hero_banner",
-        "title": "hero_banner",
-        "sort_order": 0,
-        "is_active": true,
-        "items": [
-          {
-            "offer_id": "offer-hero-1",
-            "sort_order": 0,
-            "custom_title": "Hero one edited"
-          }
-        ],
-        "createdAt": "2026-11-15T05:00:00.000Z",
-        "updatedAt": "2026-11-15T05:00:00.000Z",
-        "__v": 1
-      },
       {
         "_id": "6557d1000000000000000002",
         "type": "trending_offer",
@@ -48,13 +31,31 @@
           },
           {
             "offer_id": "offer-trend-3",
-            "sort_order": 999,
+            "sort_order": 2,
             "custom_title": "Trend three"
           }
         ],
         "createdAt": "2026-11-15T05:00:00.000Z",
-        "updatedAt": "2026-11-15T05:00:00.000Z",
-        "__v": 3
+        "updatedAt": "2026-11-15T05:15:00.000Z",
+        "__v": 4
+      },
+      {
+        "_id": "6557d1000000000000000001",
+        "type": "hero_banner",
+        "title": "hero_banner",
+        "sort_order": 1,
+        "is_active": true,
+        "items": [
+          {
+            "_id": "hero-1",
+            "offer_id": "offer-hero-1",
+            "custom_title": "Hero one edited",
+            "sort_order": 4
+          }
+        ],
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "updatedAt": "2026-11-15T05:25:00.000Z",
+        "__v": 0
       }
     ]
   },

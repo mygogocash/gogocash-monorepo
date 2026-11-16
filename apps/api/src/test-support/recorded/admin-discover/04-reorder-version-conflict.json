@@ -14,13 +14,13 @@
     "headers": {
       "content-length": "174",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"ae-l2i4K+wvNjvGY5rj0mSksgUe2C8\"",
+      "etag": "W/\"ae-iCzqsJhoAB8GNqUlQd9B0TfVrp0\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 409,
       "message": "Discover section changed; reload and try again.",
-      "timestamp": "2026-11-15T05:00:00.000Z",
+      "timestamp": "2026-11-15T05:05:00.000Z",
       "path": "/admin/discover/sections/trending_offer/reorder"
     }
   },
@@ -49,7 +49,10 @@
                 "sort_order": 1,
                 "custom_title": "Trend two"
               }
-            ]
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T05:05:00.000Z"
+            }
           },
           "$inc": {
             "__v": 1

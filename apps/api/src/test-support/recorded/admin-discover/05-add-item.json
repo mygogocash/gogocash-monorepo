@@ -12,7 +12,7 @@
     "headers": {
       "content-length": "428",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"1ac-JFILQDelEF4NLXTH7+jRM/5whOs\"",
+      "etag": "W/\"1ac-aUJneXVJLNUZlVdu7Lorvf76OvM\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -39,7 +39,7 @@
         }
       ],
       "createdAt": "2026-11-15T05:00:00.000Z",
-      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:06:00.000Z",
       "__v": 3
     }
   },
@@ -76,7 +76,7 @@
             "$date": "2026-11-15T05:00:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2026-11-15T05:06:00.000Z"
           }
         }
       }
@@ -86,7 +86,7 @@
         "op": "inserted",
         "row": {
           "occurred_at": {
-            "$date": "2026-11-15T05:00:00.000Z"
+            "$date": "2026-11-15T05:06:00.000Z"
           },
           "actor_type": "admin",
           "actor_id": "recorder-admin",
