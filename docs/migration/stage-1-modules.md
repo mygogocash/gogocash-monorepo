@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2702 | 466 | - | - | - |
-| Moved, in adapter files | 62 | 8 | - | - | - |
-| Remaining | 2640 | 458 | 441.9 | 455.4 | 982.5 |
+| All model calls | 2699 | 466 | - | - | - |
+| Moved, in adapter files | 69 | 8 | - | - | - |
+| Remaining | 2630 | 458 | 440.4 | 453.9 | 979.2 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1922 | 306 | 318.9 | 328.7 | 709.1 |
+| Remaining, not in locked files | 1912 | 306 | 317.4 | 327.1 | 705.7 |
 | Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2630 | 457 | 440.3 | 453.8 | 978.9 |
+| Remaining, in folders not on the lint list | 2620 | 457 | 438.8 | 452.3 | 975.6 |
 
-Totals: 2702 model calls in 101 folders, 62 moved (in adapter files), 2640 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 441.9, 455.4, 982.5.
+Totals: 2699 model calls in 101 folders, 69 moved (in adapter files), 2630 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 440.4, 453.9, 979.2.
 
-Also: 211 distinct model names in 293 files.
+Also: 211 distinct model names in 294 files.
 
 ## Options
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2640 | 458 | 718 | 27.2 | 441.9 | 455.4 | 982.5 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1922 | 306 | 0 | 0.0 | 318.9 | 328.7 | 709.1 |
+| a. All remaining calls | Every call not yet in an adapter file | 2630 | 458 | 718 | 27.3 | 440.4 | 453.9 | 979.2 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1912 | 306 | 0 | 0.0 | 317.4 | 327.1 | 705.7 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 789 | 0 | 13 | 1.6 | 118.1 | 121.7 | 262.5 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1851 | 458 | 705 | 38.1 | 323.8 | 333.7 | 720.0 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 783 | 0 | 13 | 1.7 | 117.2 | 120.8 | 260.5 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1847 | 458 | 705 | 38.2 | 323.2 | 333.1 | 718.6 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -67,9 +67,9 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 503 | 179.8 to 305.6 | 421.3 to 691.6 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 502 | 179.5 to 305.0 | 420.4 to 690.3 |
 | d2. One port per model name across the API, four plain modules | 200 | 71.5 to 121.5 | 167.5 to 275.0 |
-| d3. One port per (folder, model) pair, money module in the band | 503 | 179.8 to 565.9 | 421.3 to 1121.7 |
+| d3. One port per (folder, model) pair, money module in the band | 502 | 179.5 to 564.8 | 420.4 to 1119.5 |
 | d4. One port per model name across the API, money module in the band | 200 | 71.5 to 225.0 | 167.5 to 446.0 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
@@ -82,9 +82,9 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | policy | 128 | 10 | 12.8 |
 | involve | 126 | 14 | 9.0 |
 | user | 122 | 25 | 4.9 |
-| quest-task-engine | 107 | 18 | 5.9 |
 | offer | 106 | 25 | 4.2 |
 | support-inbox | 106 | 9 | 11.8 |
+| quest-task-engine | 103 | 18 | 5.7 |
 | brand | 100 | 11 | 9.1 |
 
 ## By module folder
@@ -97,7 +97,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | policy | 128 | 0 | 128 | 95 | 10 | 7 | no | no | 28.9 | 29.7 | 64.2 |  |
 | involve | 126 | 0 | 126 | 3 | 14 | 12 | no | no | 19.2 | 19.8 | 42.6 |  |
 | user | 125 | 3 | 122 | 6 | 25 | 21 | partly (33) | no | 18.9 | 19.5 | 42.0 |  |
-| quest-task-engine | 107 | 0 | 107 | 66 | 18 | 9 | partly (4) | no | 22.8 | 23.5 | 50.6 |  |
+| quest-task-engine | 110 | 7 | 103 | 66 | 18 | 10 | partly (4) | no | 22.2 | 22.8 | 49.3 |  |
 | offer | 106 | 0 | 106 | 12 | 25 | 6 | no | no | 17.1 | 17.6 | 38.0 |  |
 | support-inbox | 106 | 0 | 106 | 0 | 9 | 6 | no | no | 15.9 | 16.4 | 35.3 |  |
 | brand | 100 | 0 | 100 | 22 | 11 | 4 | partly (91) | no | 17.2 | 17.7 | 38.3 |  |
@@ -116,7 +116,6 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/dashboard | 31 | 0 | 31 | 0 | 10 | 1 | no | no | 4.6 | 4.8 | 10.3 |  |
 | pdpa | 31 | 0 | 31 | 0 | 23 | 3 | no | no | 4.6 | 4.8 | 10.3 |  |
 | admin/search | 28 | 0 | 28 | 0 | 4 | 1 | no | no | 4.2 | 4.3 | 9.3 |  |
-| partner | 28 | 0 | 28 | 0 | 5 | 5 | no | no | 4.2 | 4.3 | 9.3 |  |
 | admin/credit-scores | 27 | 0 | 27 | 0 | 5 | 1 | no | no | 4.0 | 4.2 | 9.0 |  |
 | admin/membership | 25 | 0 | 25 | 8 | 5 | 3 | no | no | 4.6 | 4.7 | 10.1 |  |
 | admin/wallets | 24 | 0 | 24 | 14 | 4 | 2 | yes | no | 5.0 | 5.2 | 11.2 |  |
@@ -124,6 +123,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/money-operations | 23 | 0 | 23 | 0 | 6 | 1 | no | no | 3.4 | 3.5 | 7.7 |  |
 | auth | 23 | 0 | 23 | 1 | 6 | 4 | no | no | 3.5 | 3.7 | 7.9 |  |
 | legal-documents | 23 | 0 | 23 | 10 | 5 | 1 | no | no | 4.5 | 4.6 | 9.9 |  |
+| partner | 22 | 0 | 22 | 0 | 4 | 5 | no | no | 3.3 | 3.4 | 7.3 |  |
 | affiliate | 21 | 0 | 21 | 0 | 4 | 6 | partly (2) | no | 3.1 | 3.2 | 7.0 |  |
 | admin/transactions | 20 | 0 | 20 | 0 | 7 | 2 | no | no | 3.0 | 3.1 | 6.7 |  |
 | ads | 20 | 11 | 9 | 1 | 2 | 3 | no | partly (9 direct calls left) | 1.4 | 1.5 | 3.2 |  |
@@ -309,8 +309,8 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | user | questOutboxModel | 1 | 0 |
 | quest-task-engine | User | 19 | 13 |
 | quest-task-engine | Conversion | 14 | 5 |
+| quest-task-engine | QuestOutbox | 13 | 4 |
 | quest-task-engine | QuestTaskProgress | 12 | 9 |
-| quest-task-engine | QuestOutbox | 10 | 4 |
 | quest-task-engine | Quest | 9 | 6 |
 | quest-task-engine | QuestEventIngestion | 8 | 4 |
 | quest-task-engine | Point | 6 | 6 |
@@ -506,11 +506,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/search | FeaturedSearchTerm | 7 | 0 |
 | admin/search | SearchBlacklist | 5 | 0 |
 | admin/search | Offer | 4 | 0 |
-| partner | PartnerApp | 9 | 0 |
-| partner | PartnerCredential | 6 | 0 |
-| partner | PartnerEventReceipt | 6 | 0 |
-| partner | QuestOutbox | 6 | 0 |
-| partner | PartnerCircuitBreakerEvent | 1 | 0 |
 | admin/credit-scores | User | 14 | 0 |
 | admin/credit-scores | CreditScoreAudit | 6 | 0 |
 | admin/credit-scores | Conversion | 4 | 0 |
@@ -546,6 +541,10 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | legal-documents | User | 3 | 1 |
 | legal-documents | TermsDecision | 2 | 1 |
 | legal-documents | TermsAcceptance | 1 | 1 |
+| partner | PartnerApp | 9 | 0 |
+| partner | PartnerCredential | 6 | 0 |
+| partner | PartnerEventReceipt | 6 | 0 |
+| partner | PartnerCircuitBreakerEvent | 1 | 0 |
 | affiliate | Offer | 13 | 0 |
 | affiliate | any | 4 | 0 |
 | affiliate | Brand | 2 | 0 |

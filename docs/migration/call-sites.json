@@ -9,10 +9,10 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2702,
+    "model calls": 2699,
     "model calls that pass a session": 466,
-    "injected models": 766,
-    "files that inject models": 246,
+    "injected models": 764,
+    "files that inject models": 247,
     "raw driver rows": 245,
     "aggregation rows": 119,
     "populate calls": 30
@@ -20,7 +20,7 @@
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 572,
+      "calls": 570,
       "inTransaction": 117
     },
     {
@@ -45,7 +45,7 @@
     },
     {
       "method": "create",
-      "calls": 167,
+      "calls": 166,
       "inTransaction": 55
     },
     {
@@ -147,7 +147,7 @@
     },
     {
       "module": "quest-task-engine",
-      "calls": 107,
+      "calls": 110,
       "inTransaction": 66
     },
     {
@@ -241,11 +241,6 @@
       "inTransaction": 0
     },
     {
-      "module": "partner",
-      "calls": 28,
-      "inTransaction": 0
-    },
-    {
       "module": "admin/credit-scores",
       "calls": 27,
       "inTransaction": 0
@@ -279,6 +274,11 @@
       "module": "legal-documents",
       "calls": 23,
       "inTransaction": 10
+    },
+    {
+      "module": "partner",
+      "calls": 22,
+      "inTransaction": 0
     },
     {
       "module": "affiliate",
