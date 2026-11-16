@@ -35,6 +35,7 @@ import {
 import { MediaModule } from 'src/media/media.module';
 import { EmailModule } from 'src/email/email.module';
 import { MyCashbackClaimService } from './mycashback-claim.service';
+import { UserDataModule } from './user-data.module';
 import {
   MyCashbackClaimOtp,
   MyCashbackClaimOtpSchema,
@@ -192,6 +193,9 @@ import {
     // ...and the member's "GoGoCash updates" rows. CampaignInboxDataModule
     // registers only its own schemas, so this adds no cycle either.
     CampaignInboxDataModule,
+    // Read-only User lookups for this module and for callers that must
+    // not import UserModule. It registers only the User model.
+    UserDataModule,
     // ...and the member's Daily Rewards check-ins. DailyCheckinDataModule
     // registers only its own schema, so this adds no cycle either.
     DailyCheckinDataModule,

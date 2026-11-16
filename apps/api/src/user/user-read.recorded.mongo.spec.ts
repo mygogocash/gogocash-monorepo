@@ -23,6 +23,7 @@ import { queryReturning } from 'src/test-support/query-returning';
 
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import { User, UserSchema } from './schemas/user.schema';
+import { MongoUserReadAdapter } from './user-read.mongo.adapter';
 
 /**
  * #6399 Part 0. Records what the unlocked User readers return, and which
@@ -307,12 +308,17 @@ describeLocalMongo(
         {} as never,
         {} as never,
       );
-      return new ProductAccessGate(access, chrome, userModel);
+      return new ProductAccessGate(
+        access,
+        chrome,
+        new MongoUserReadAdapter(userModel as never),
+      );
     }
 
     function claims() {
       const service = new MyCashbackClaimService(
         {} as never,
+        new MongoUserReadAdapter(userModel as never),
         userModel,
         {
           find: () => ({
@@ -341,12 +347,15 @@ describeLocalMongo(
 
     function welcome() {
       const sent: unknown[] = [];
-      const service = new WelcomeEmailService(userModel, {
-        dispatch: async (input: unknown) => {
-          sent.push(input);
-          return { status: 'sent' };
-        },
-      } as never);
+      const service = new WelcomeEmailService(
+        new MongoUserReadAdapter(userModel as never),
+        {
+          dispatch: async (input: unknown) => {
+            sent.push(input);
+            return { status: 'sent' };
+          },
+        } as never,
+      );
       return { service, sent };
     }
 

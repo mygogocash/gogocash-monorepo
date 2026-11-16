@@ -305,6 +305,23 @@ describe('ProductAccessGate.admit names the country the caller was let in for (r
 });
 
 describe('ProductAccessGate reads (review L3)', () => {
+  it('reads the member market through UserReadPort', async () => {
+    const findMarketById = jest.fn().mockResolvedValue({ market: 'TH' });
+    const { gate } = productAccessGateOver({
+      modes: { spend: 'everyone' },
+      switches: { TH: { spend: 'live' } },
+      users: {
+        existsById: jest.fn(),
+        findMarketById,
+        findEmailVerifiedById: jest.fn(),
+      },
+    });
+
+    await expect(gate.allows('spend', TH_MEMBER)).resolves.toBe(true);
+    expect(findMarketById).toHaveBeenCalledTimes(1);
+    expect(findMarketById).toHaveBeenCalledWith(TH_MEMBER);
+  });
+
   it('bounds the member read and the switches read at 2 s each, one read apiece', async () => {
     const { gate, bounds, userReads, switchReads } = gateFor('everyone', {
       TH: { spend: 'live' },
