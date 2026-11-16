@@ -173,7 +173,8 @@ test('the command line exits 1 with one line per finding, and 0 when clean', () 
 test('the repository passes with its own list, and every exception names a ticket', () => {
   const run = spawnSync(process.execPath, [script], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
-  for (const mod of MODULES_BEHIND_THE_LAYER) assert.match(mod, /^[a-z0-9-]+$/);
+  for (const mod of MODULES_BEHIND_THE_LAYER)
+    assert.match(mod, /^[a-z0-9-]+(\/[a-z0-9-]+)*$/);
   for (const e of EXCEPTIONS) {
     assert.match(e.ticket, /^#\d+$/);
     assert.ok(e.why && e.file && e.call);

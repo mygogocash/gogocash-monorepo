@@ -4,8 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import {
   HQ_ACCESS,
   assertCanMutateGlobal,
@@ -18,7 +16,10 @@ import {
   diffActivityFields,
   summarizeActivityChanges,
 } from '../activity/admin-activity-changes';
-import { DiscoverSection } from './schemas/discover-section.schema';
+import {
+  DiscoverSectionPort,
+  type DiscoverSectionItemRow,
+} from './discover-section.port';
 
 /** The four sections the admin Discover page edits; nothing else may be created. */
 const DISCOVER_SECTION_TYPES = [
@@ -46,13 +47,12 @@ function discoverItemSnapshot(item: Record<string, unknown> | null) {
 @Injectable()
 export class DiscoverService {
   constructor(
-    @InjectModel(DiscoverSection.name)
-    private readonly sectionModel: Model<DiscoverSection>,
+    private readonly discoverSections: DiscoverSectionPort,
     private readonly adminActivity: AdminActivityService,
   ) {}
 
   async getSections() {
-    return this.sectionModel.find().sort({ sort_order: 1 }).lean();
+    return this.discoverSections.listSections();
   }
 
   async reorderItems(
@@ -62,18 +62,18 @@ export class DiscoverService {
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const section = await this.sectionModel.findOne({ type });
+    const section = await this.discoverSections.findByType(type);
     if (!section) throw new NotFoundException('Discover section not found.');
-    const current = (section.items ?? []) as unknown as ItemLike[];
+    const current = section.items ?? [];
     const previousOrder = current.map(discoverItemKey);
     // The list must be exactly the current items, each once. Anything else
     // would delete the items left out or duplicate a repeated one.
-    const remaining = new Map<string, ItemLike[]>();
+    const remaining = new Map<string, DiscoverSectionItemRow[]>();
     for (const item of current) {
       const key = discoverItemKey(item);
       remaining.set(key, [...(remaining.get(key) ?? []), item]);
     }
-    const reordered: unknown[] = [];
+    const reordered: DiscoverSectionItemRow[] = [];
     for (const [i, id] of order.entries()) {
       const item = remaining.get(id)?.shift();
       if (!item) {
@@ -81,29 +81,25 @@ export class DiscoverService {
           'Reorder must list every item in the section exactly once.',
         );
       }
-      const plain =
-        typeof (item as { toObject?: unknown }).toObject === 'function'
-          ? (item as unknown as { toObject(): object }).toObject()
-          : item;
-      reordered.push({ ...plain, sort_order: i });
+      reordered.push({ ...item, sort_order: i });
     }
     if (reordered.length !== current.length) {
       throw new BadRequestException(
         'Reorder must list every item in the section exactly once.',
       );
     }
-    section.items = reordered as any;
-    try {
-      await section.save();
-    } catch (error) {
-      // The save is guarded by __v; an add that landed after the read bumps it
-      // (addItem $inc), so the reorder is refused rather than dropping it.
-      if ((error as { name?: string })?.name === 'VersionError') {
-        throw new ConflictException(
-          'Discover section changed; reload and try again.',
-        );
-      }
-      throw error;
+    // The update is guarded by the version read above; an add that landed
+    // after the read bumps it, so the reorder answers 'stale' rather than
+    // dropping the added item (#5133 L1).
+    const outcome = await this.discoverSections.replaceItems(
+      section.id,
+      section.version,
+      reordered,
+    );
+    if (outcome === 'stale') {
+      throw new ConflictException(
+        'Discover section changed; reload and try again.',
+      );
     }
     if (actor?.id && JSON.stringify(previousOrder) !== JSON.stringify(order)) {
       const changes = [
@@ -137,23 +133,7 @@ export class DiscoverService {
     if (!(DISCOVER_SECTION_TYPES as readonly string[]).includes(type)) {
       throw new BadRequestException('Unknown Discover section type.');
     }
-    const result = await this.sectionModel.findOneAndUpdate(
-      { type },
-      {
-        $push: {
-          items: {
-            offer_id: item.offer_id,
-            custom_title: item.custom_title || '',
-            sort_order: 999,
-          },
-        },
-        // Visible to the reorder's __v guard, so a concurrent reorder cannot
-        // silently overwrite this add (#5133 L1).
-        $inc: { __v: 1 },
-        $setOnInsert: { type, title: type, sort_order: 0, is_active: true },
-      },
-      { upsert: true, returnDocument: 'after' },
-    );
+    const result = await this.discoverSections.addItem(type, item);
     if (actor?.id && result) {
       const added = (result.items ?? []).find(
         (row: { offer_id?: string }) => row.offer_id === item.offer_id,
@@ -189,26 +169,14 @@ export class DiscoverService {
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const section = await this.sectionModel.findOne({
-      type,
-      'items._id': itemId,
-    });
+    const section = await this.discoverSections.findByTypeAndItem(type, itemId);
     const beforeItem = section?.items?.find(
-      (row: any) => row._id?.toString() === itemId,
+      (row) => (row as ItemLike)._id?.toString() === itemId,
     ) as unknown as Record<string, unknown> | undefined;
-    const update: Record<string, any> = {};
-    if (data.custom_title !== undefined)
-      update['items.$.custom_title'] = data.custom_title;
-    if (data.sort_order !== undefined)
-      update['items.$.sort_order'] = data.sort_order;
-    const result = await this.sectionModel.findOneAndUpdate(
-      { type, 'items._id': itemId },
-      { $set: update },
-      { returnDocument: 'after' },
-    );
+    const result = await this.discoverSections.updateItem(type, itemId, data);
     if (actor?.id && beforeItem && result) {
       const afterItem = (result.items ?? []).find(
-        (row: any) => row._id?.toString() === itemId,
+        (row) => (row as ItemLike)._id?.toString() === itemId,
       ) as unknown as Record<string, unknown> | undefined;
       const fields = Object.keys(data);
       const changes = diffActivityFields(
@@ -239,18 +207,11 @@ export class DiscoverService {
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const section = await this.sectionModel.findOne({
-      type,
-      'items._id': itemId,
-    });
+    const section = await this.discoverSections.findByTypeAndItem(type, itemId);
     const beforeItem = section?.items?.find(
-      (row: any) => row._id?.toString() === itemId,
+      (row) => (row as ItemLike)._id?.toString() === itemId,
     ) as unknown as Record<string, unknown> | undefined;
-    const result = await this.sectionModel.findOneAndUpdate(
-      { type },
-      { $pull: { items: { _id: itemId } } },
-      { returnDocument: 'after' },
-    );
+    const result = await this.discoverSections.removeItem(type, itemId);
     if (actor?.id && beforeItem) {
       const changes = diffActivityFields(
         { item: discoverItemSnapshot(beforeItem) },

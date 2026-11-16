@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
+import { DISCOVER_SECTION_PORT_PROVIDER } from './discover-section.mongo.adapter';
 import { DiscoverService } from './discover.service';
 import { DiscoverSection } from './schemas/discover-section.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -24,11 +25,13 @@ describe('DiscoverService', () => {
         .mockResolvedValue([{ type: 'trending', title: 'Trending' }]),
       findOne: jest.fn(),
       findOneAndUpdate: jest.fn(),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         DiscoverService,
+        DISCOVER_SECTION_PORT_PROVIDER,
         {
           provide: getModelToken(DiscoverSection.name),
           useValue: model,
@@ -160,13 +163,14 @@ describe('DiscoverService', () => {
     const actor = { id: 'admin-1', label: 'Ops' };
     const makeSection = () => {
       const section: any = {
+        _id: 'sec-1',
+        __v: 0,
         type: 'trending_offer',
         items: [
           { offer_id: 'a', sort_order: 0 },
           { offer_id: 'b', sort_order: 1 },
           { offer_id: 'c', sort_order: 2 },
         ],
-        save: jest.fn().mockResolvedValue(undefined),
       };
       model.findOne.mockResolvedValue(section);
       return section;
@@ -191,20 +195,21 @@ describe('DiscoverService', () => {
       await expect(
         service.reorderItems('trending_offer', order, undefined, actor),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(section.save).not.toHaveBeenCalled();
+      expect(model.updateOne).not.toHaveBeenCalled();
       expect(section.items).toHaveLength(3);
       expect(adminActivity.append).not.toHaveBeenCalled();
     });
 
     it('accepts the same offer_id twice when the section holds it twice (#5133 L4a)', async () => {
       const section: any = {
+        _id: 'sec-1',
+        __v: 0,
         type: 'trending_offer',
         items: [
           { offer_id: 'a', custom_title: 'first', sort_order: 0 },
           { offer_id: 'a', custom_title: 'second', sort_order: 1 },
           { offer_id: 'b', custom_title: 'only', sort_order: 2 },
         ],
-        save: jest.fn().mockResolvedValue(undefined),
       };
       model.findOne.mockResolvedValue(section);
       await expect(
@@ -215,28 +220,28 @@ describe('DiscoverService', () => {
           actor,
         ),
       ).resolves.toEqual({ success: true });
-      expect(
-        section.items.map((i: any) => [
-          i.offer_id,
-          i.custom_title,
-          i.sort_order,
-        ]),
-      ).toEqual([
-        ['b', 'only', 0],
-        ['a', 'first', 1],
-        ['a', 'second', 2],
-      ]);
+      expect(model.updateOne).toHaveBeenCalledWith(
+        { _id: 'sec-1', __v: 0 },
+        {
+          $set: {
+            items: [
+              { offer_id: 'b', custom_title: 'only', sort_order: 0 },
+              { offer_id: 'a', custom_title: 'first', sort_order: 1 },
+              { offer_id: 'a', custom_title: 'second', sort_order: 2 },
+            ],
+          },
+          $inc: { __v: 1 },
+        },
+        { runValidators: true },
+      );
       await expect(
         service.reorderItems('trending_offer', ['b', 'a'], undefined, actor),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('answers 409 when the section changed between the read and the save (#5133 L1)', async () => {
-      const section = makeSection();
-      const versionError = Object.assign(new Error('No matching document'), {
-        name: 'VersionError',
-      });
-      section.save.mockRejectedValue(versionError);
+      makeSection();
+      model.updateOne.mockResolvedValue({ matchedCount: 0 });
       await expect(
         service.reorderItems(
           'trending_offer',
@@ -249,8 +254,8 @@ describe('DiscoverService', () => {
     });
 
     it('lets any other save failure through unchanged', async () => {
-      const section = makeSection();
-      section.save.mockRejectedValue(new Error('boom'));
+      makeSection();
+      model.updateOne.mockRejectedValue(new Error('boom'));
       await expect(
         service.reorderItems(
           'trending_offer',
@@ -262,7 +267,7 @@ describe('DiscoverService', () => {
     });
 
     it('saves a full permutation and logs exactly one event', async () => {
-      const section = makeSection();
+      makeSection();
       await expect(
         service.reorderItems(
           'trending_offer',
@@ -271,13 +276,20 @@ describe('DiscoverService', () => {
           actor,
         ),
       ).resolves.toEqual({ success: true });
-      expect(section.save).toHaveBeenCalledTimes(1);
-      expect(section.items.map((i: any) => [i.offer_id, i.sort_order])).toEqual(
-        [
-          ['c', 0],
-          ['a', 1],
-          ['b', 2],
-        ],
+      expect(model.updateOne).toHaveBeenCalledTimes(1);
+      expect(model.updateOne).toHaveBeenCalledWith(
+        { _id: 'sec-1', __v: 0 },
+        {
+          $set: {
+            items: [
+              { offer_id: 'c', sort_order: 0 },
+              { offer_id: 'a', sort_order: 1 },
+              { offer_id: 'b', sort_order: 2 },
+            ],
+          },
+          $inc: { __v: 1 },
+        },
+        { runValidators: true },
       );
       expect(adminActivity.append).toHaveBeenCalledTimes(1);
       expect(adminActivity.append).toHaveBeenCalledWith(
