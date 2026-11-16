@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { Types } from 'mongoose';
 
 import {
@@ -202,5 +205,139 @@ describe('MongoNotificationDeliveryAdapter count reads', () => {
     await expect(port.countIndexReady()).resolves.toBe(false);
     await expect(port.countIndexReady()).resolves.toBe(false);
     await expect(port.countIndexReady()).rejects.toThrow('socket');
+  });
+});
+
+/**
+ * #6400 Part 18: the promotional push cap slot, as
+ * `CampaignOutboxConsumerService` sent it before the move.
+ */
+describe('MongoNotificationDeliveryAdapter slot queries (#6400 Part 18)', () => {
+  const SENT_AT = new Date('2026-11-16T12:00:00.000Z');
+  const SLOT = {
+    userId: USER,
+    eventKey: 'campaign.promotional_push',
+    channel: 'promo_push_cap',
+    idempotencyKey: 'promo_push_cap:2026-11-16:abc:1',
+    sentAt: SENT_AT,
+  };
+  const adapterOver = (model: unknown) =>
+    new MongoNotificationDeliveryAdapter(model as never);
+
+  it('claimSlot: one create of the row with the member, event key, channel, key, status sent and the sentAt given, and answers claimed', async () => {
+    const model = { create: jest.fn(async () => ({})) };
+    await expect(adapterOver(model).claimSlot(SLOT)).resolves.toBe('claimed');
+    expect(model.create).toHaveBeenCalledTimes(1);
+    expect((model.create.mock.calls as unknown[][])[0]).toStrictEqual([
+      {
+        user_id: USER,
+        event_key: 'campaign.promotional_push',
+        channel: 'promo_push_cap',
+        idempotency_key: 'promo_push_cap:2026-11-16:abc:1',
+        status: 'sent',
+        sent_at: SENT_AT,
+      },
+    ]);
+  });
+
+  it('claimSlot: a duplicate-key error (code 11000) is answered held', async () => {
+    const model = {
+      create: jest.fn(async () => {
+        throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+      }),
+    };
+    await expect(adapterOver(model).claimSlot(SLOT)).resolves.toBe('held');
+    expect(model.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a validation error with no code', new Error('invalid')],
+    [
+      'another write error code',
+      Object.assign(new Error('write conflict'), { code: 112 }),
+    ],
+    [
+      'a code 11001 (not the duplicate-key code)',
+      Object.assign(new Error('other'), { code: 11001 }),
+    ],
+    [
+      'a string code "11000"',
+      Object.assign(new Error('string code'), { code: '11000' }),
+    ],
+    [
+      'a network error',
+      Object.assign(new Error('closed'), { code: 'ECONNRESET' }),
+    ],
+  ])('claimSlot: %s is thrown, not answered', async (_label, failure) => {
+    const model = {
+      create: jest.fn(async () => {
+        throw failure;
+      }),
+    };
+    await expect(adapterOver(model).claimSlot(SLOT)).rejects.toBe(failure);
+  });
+
+  it('claimSlot: a thrown value that is not an object is thrown as it is', async () => {
+    const model = {
+      create: jest.fn(async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        throw undefined;
+      }),
+    };
+    await expect(adapterOver(model).claimSlot(SLOT)).rejects.toBe(undefined);
+  });
+
+  it('releaseSlot: one deleteOne on the idempotency key and nothing else, answering true when one row went', async () => {
+    const model = { deleteOne: jest.fn(async () => ({ deletedCount: 1 })) };
+    await expect(
+      adapterOver(model).releaseSlot('promo_push_cap:2026-11-16:abc:1'),
+    ).resolves.toBe(true);
+    expect(model.deleteOne).toHaveBeenCalledTimes(1);
+    expect((model.deleteOne.mock.calls as unknown[][])[0]).toStrictEqual([
+      { idempotency_key: 'promo_push_cap:2026-11-16:abc:1' },
+    ]);
+  });
+
+  it('releaseSlot: answers false when no row went', async () => {
+    const model = { deleteOne: jest.fn(async () => ({ deletedCount: 0 })) };
+    await expect(adapterOver(model).releaseSlot('k')).resolves.toBe(false);
+  });
+
+  it.each([undefined, null, ''])(
+    'releaseSlot: a missing key (%p) sends no query and answers false',
+    async (missing) => {
+      const model = { deleteOne: jest.fn(async () => ({ deletedCount: 1 })) };
+      await expect(
+        adapterOver(model).releaseSlot(missing as never),
+      ).resolves.toBe(false);
+      expect(model.deleteOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it('releaseSlot: a store failure is thrown', async () => {
+    const failure = new Error('socket');
+    const model = {
+      deleteOne: jest.fn(async () => {
+        throw failure;
+      }),
+    };
+    await expect(adapterOver(model).releaseSlot('k')).rejects.toBe(failure);
+  });
+
+  it('reads no clock: no Date.now call, and no clock read in the adapter source', async () => {
+    const now = jest.spyOn(Date, 'now');
+    const model = {
+      create: jest.fn(async () => ({})),
+      deleteOne: jest.fn(async () => ({ deletedCount: 1 })),
+    };
+    await adapterOver(model).claimSlot(SLOT);
+    await adapterOver(model).releaseSlot('k');
+    expect(now).not.toHaveBeenCalled();
+    now.mockRestore();
+    const source = readFileSync(
+      join(__dirname, 'notification-delivery.mongo.adapter.ts'),
+      'utf8',
+    );
+    expect(source).not.toMatch(/new Date\(\s*\)|Date\.now\(|performance\.now/);
   });
 });
