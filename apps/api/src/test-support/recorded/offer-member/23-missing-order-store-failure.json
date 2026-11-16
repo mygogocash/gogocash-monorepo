@@ -1,0 +1,161 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/saveMissingOrder",
+    "body": {
+      "offer_id": "655577aa0000000000000000",
+      "orderId": "ORD-DOWN",
+      "purchaseDate": "10-11-2026",
+      "note": "Recorded claim.",
+      "amount": "1,250.50"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-qB3eeX9Ou+JrXi6x+CqAvvsUkfI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/saveMissingOrder"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/offer/saveMissingOrder::edge-unverified",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        1794718740000
+                      ]
+                    }
+                  }
+                }
+              },
+              10
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          1794718740000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    1794718800000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2026-11-15T06:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/offer/saveMissingOrder::edge-unverified"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            1794718800000
+          ],
+          "expiresAt": {
+            "$date": "2026-11-15T06:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "favoriteoffers": [],
+    "missionorders": [],
+    "rate_limit_hits": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": "/offer/saveMissingOrder::edge-unverified",
+          "hits": [
+            1794718800000
+          ],
+          "expiresAt": {
+            "$date": "2026-11-15T06:00:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}
