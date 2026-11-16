@@ -57,15 +57,70 @@ const DEFAULT_PG18_BIN = '/opt/homebrew/opt/postgresql@18/bin';
 export const TEST_SCHEMA_PREFIX = 'app_chrome_test_';
 const LOCAL_USER = 'chrome_test';
 
+const EMPTY_URL_MESSAGE = 'POSTGRES_TEST_URL is set but empty';
+const BAD_URL_MESSAGE =
+  'POSTGRES_TEST_URL is not a postgres:// or postgresql:// URL';
+const TLS_MESSAGE =
+  'POSTGRES_TEST_URL must carry sslmode=require, sslmode=verify-ca or sslmode=verify-full: the tests do not send a password without TLS';
+/**
+ * With `pg` 8.23.1 and no `uselibpqcompat`, all three check the server's
+ * certificate as `verify-full` does. `sslmode=verify-full` is the one that
+ * prints no driver warning, so the runbook asks for it.
+ */
+const TLS_MODES = new Set(['require', 'verify-ca', 'verify-full']);
+
+/**
+ * The server address from `POSTGRES_TEST_URL`, or `null` when the variable is
+ * not in the environment. A variable that is there but empty is a mistake
+ * (`$(cat file)` of a missing file gives it), so it throws instead of falling
+ * back to the local server. A value that is not a postgres URL, or does not
+ * ask for TLS, throws too. Every message is fixed text: none holds the value.
+ * A trailing newline (a file read adds one) is cut off.
+ */
+function readExternalUrl(env: NodeJS.ProcessEnv): string | null {
+  const raw = env.POSTGRES_TEST_URL;
+  if (raw === undefined) return null;
+  const value = raw.trim();
+  if (value === '') throw new Error(EMPTY_URL_MESSAGE);
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    // The error of `URL` can hold the input; it is dropped here.
+    throw new Error(BAD_URL_MESSAGE);
+  }
+  if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+    throw new Error(BAD_URL_MESSAGE);
+  }
+  // `pg` lets the last `sslmode` win, so every one must be a TLS mode.
+  const modes = parsed.searchParams.getAll('sslmode');
+  if (modes.length === 0 || !modes.every((mode) => TLS_MODES.has(mode))) {
+    throw new Error(TLS_MESSAGE);
+  }
+  return value;
+}
+
+/**
+ * True when `POSTGRES_TEST_URL` names a server. Throws when the variable is
+ * empty, not a postgres URL, or without a TLS `sslmode`, so a spec that asks
+ * fails at once and never falls back to the local server.
+ */
+export function externalPostgresConfigured(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return readExternalUrl(env) !== null;
+}
+
 /**
  * Why a spec cannot get a PostgreSQL here, or `null` when it can. The spec
  * skips with this text as the message, the way the real-MongoDB specs skip
- * without a server.
+ * without a server. It THROWS (the spec fails) for a `POSTGRES_TEST_URL` that
+ * is empty, is not a postgres URL, or has no TLS `sslmode`.
  */
 export function postgresTestSkipReason(
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
-  if (env.POSTGRES_TEST_URL) return null;
+  if (readExternalUrl(env) !== null) return null;
   const bin = env.PG18_BIN ?? DEFAULT_PG18_BIN;
   for (const program of ['postgres', 'initdb']) {
     if (!existsSync(path.join(bin, program))) {
@@ -324,25 +379,49 @@ labelObject(GuardedClient.prototype, CLIENT_LABEL);
  * connection that failed before there was a client is covered too.
  */
 function newGuardedPool(config: pg.PoolConfig): pg.Pool {
-  const pool = new pg.Pool({
-    ...config,
-    Client: GuardedClient,
-  } as pg.PoolConfig);
+  let pool: pg.Pool;
+  try {
+    pool = new pg.Pool({
+      ...config,
+      Client: GuardedClient,
+    } as pg.PoolConfig);
+  } catch (error) {
+    throw redactedDriverError(CONNECT_STEP, error);
+  }
   const connect = pool.connect.bind(pool) as AnyFunction;
+  // `pool.connect` builds the client, and the client's constructor parses the
+  // address and reads TLS files. Those can throw before any promise exists
+  // (`Invalid port: <value>`, `ENOENT ... '<path>'`), so the call is guarded
+  // as well as the promise.
   const safeConnect = (callback?: unknown): unknown => {
     if (typeof callback === 'function') {
       const done = callback as AnyFunction;
-      connect((error: unknown, ...rest: unknown[]) =>
-        done(error ? redactedDriverError(CONNECT_STEP, error) : error, ...rest),
-      );
+      let called = false;
+      const once = (error: unknown, ...rest: unknown[]): unknown => {
+        if (called) return undefined;
+        called = true;
+        return done(
+          error ? redactedDriverError(CONNECT_STEP, error) : error,
+          ...rest,
+        );
+      };
+      try {
+        connect(once);
+      } catch (error) {
+        once(error);
+      }
       return undefined;
     }
-    return (connect() as Promise<pg.PoolClient>).then(
-      (client) => client,
-      (error: unknown) => {
-        throw redactedDriverError(CONNECT_STEP, error);
-      },
-    );
+    try {
+      return (connect() as Promise<pg.PoolClient>).then(
+        (client) => client,
+        (error: unknown) => {
+          throw redactedDriverError(CONNECT_STEP, error);
+        },
+      );
+    } catch (error) {
+      return Promise.reject(redactedDriverError(CONNECT_STEP, error));
+    }
   };
   const run = async (args: unknown[]): Promise<unknown> => {
     const client = (await safeConnect()) as pg.PoolClient;
@@ -580,21 +659,57 @@ export async function startLocalServer(bin: string): Promise<LocalServer> {
   }
 }
 
+/** The longest `stop` may take before it gives up and says what is left. */
+const STOP_DEADLINE_MS = 20_000;
+/** A client-side limit on each `DROP SCHEMA`; a lock wait cannot hold it. */
+const DROP_QUERY_TIMEOUT_MS = 15_000;
+
+/**
+ * Closes the sockets of a pool at once and then ends it, without waiting for
+ * a client that is checked out. `_clients` is internal to `pg-pool`; it is the
+ * only list of the pool's live clients.
+ */
+function forceEnd(pool: pg.Pool): void {
+  const clients =
+    (
+      pool as unknown as {
+        _clients?: Array<{ connection?: { stream?: { destroy(): void } } }>;
+      }
+    )._clients ?? [];
+  for (const client of clients) {
+    try {
+      client.connection?.stream?.destroy();
+    } catch {
+      // Already closed.
+    }
+  }
+  void pool.end().catch(() => undefined);
+}
+
+export interface TestPostgresOptions {
+  /** How long `stop` may take; the default is 20 seconds. */
+  stopDeadlineMs?: number;
+}
+
 /**
  * Starts (or connects to) the PostgreSQL for one spec file. Call it only when
  * `postgresTestSkipReason()` is null.
  */
-export async function startTestPostgres(): Promise<TestPostgres> {
+export async function startTestPostgres(
+  options: TestPostgresOptions = {},
+): Promise<TestPostgres> {
   const reason = postgresTestSkipReason();
   if (reason) throw new Error(reason);
-  const source = process.env.POSTGRES_TEST_URL ? 'url' : 'local';
+  const external = readExternalUrl(process.env);
+  const source = external !== null ? 'url' : 'local';
+  const stopDeadlineMs = options.stopDeadlineMs ?? STOP_DEADLINE_MS;
 
   const local =
     source === 'local'
       ? await startLocalServer(process.env.PG18_BIN ?? DEFAULT_PG18_BIN)
       : null;
   // The value is read here and held in this closure; nothing prints it.
-  const connectionString = local ? local.url : process.env.POSTGRES_TEST_URL;
+  const connectionString = local ? local.url : (external ?? undefined);
   const prefix = `${TEST_SCHEMA_PREFIX}${randomBytes(4).toString('hex')}`;
   // `enableChannelBinding` is read by `pg` but missing from its type package.
   const poolOptions = (max: number): pg.PoolConfig => {
@@ -630,21 +745,31 @@ export async function startTestPostgres(): Promise<TestPostgres> {
         )
       : undefined;
 
-  const stop = async (): Promise<void> => {
-    guard?.remove();
-    let failed = 0;
+  let dropPool: pg.Pool | undefined;
+  const failedNames: string[] = [];
+
+  const cleanUp = async (): Promise<void> => {
     try {
       if (schemas.length > 0) {
-        const pool = newGuardedPool(poolOptions(1));
+        // `query_timeout` is client-side. `statement_timeout` would travel in
+        // the startup packet, which a pooler may refuse.
+        const pool = newGuardedPool({
+          ...poolOptions(1),
+          query_timeout: DROP_QUERY_TIMEOUT_MS,
+        });
+        dropPool = pool;
         pool.on('error', () => undefined);
         try {
-          for (const schema of schemas.splice(0)) {
+          for (const schema of schemas.slice()) {
             // Each schema on its own: one failure leaves the others dropped.
-            await pool
-              .query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
-              .catch(() => {
-                failed += 1;
-              });
+            await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).then(
+              () => {
+                schemas.splice(schemas.indexOf(schema), 1);
+              },
+              () => {
+                failedNames.push(schema);
+              },
+            );
           }
         } finally {
           await pool.end().catch(() => undefined);
@@ -654,11 +779,42 @@ export async function startTestPostgres(): Promise<TestPostgres> {
       await Promise.all(pools.map((pool) => pool.end().catch(() => undefined)));
       await local?.stop();
     }
-    if (failed > 0) {
+    if (failedNames.length > 0) {
       throw new Error(
-        `${failed} test schema(s) could not be dropped; drop them by the prefix ${TEST_SCHEMA_PREFIX}`,
+        `${failedNames.length} test schema(s) could not be dropped; drop them by the prefix ${TEST_SCHEMA_PREFIX}: ${failedNames.join(', ')}`,
       );
     }
+  };
+
+  // Bounded: a `DROP SCHEMA` can wait on a lock and `pool.end()` waits for a
+  // checked-out client. Past the deadline the pools are closed by force. The
+  // schema names are random and hold nothing about the server, and a person
+  // needs them for the manual clean-up, so the error lists them.
+  const stop = async (): Promise<void> => {
+    guard?.remove();
+    const work = cleanUp();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), stopDeadlineMs);
+      timer.unref();
+    });
+    try {
+      const outcome = await Promise.race([
+        work.then(() => 'done' as const),
+        late,
+      ]);
+      if (outcome === 'done') return;
+    } finally {
+      clearTimeout(timer);
+    }
+    work.catch(() => undefined);
+    for (const pool of [...pools, ...(dropPool ? [dropPool] : [])]) {
+      forceEnd(pool);
+    }
+    await local?.stop().catch(() => undefined);
+    throw new Error(
+      `clean-up did not finish; see the runbook (docs/runbooks/postgres-tests-on-neon-preview.md). Schemas possibly left: ${schemas.join(', ') || 'none'}`,
+    );
   };
 
   return {

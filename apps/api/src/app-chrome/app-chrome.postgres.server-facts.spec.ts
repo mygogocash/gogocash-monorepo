@@ -2,6 +2,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import {
+  externalPostgresConfigured,
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
@@ -38,7 +39,9 @@ import { PostgresAppChromeAdapter } from './app-chrome.postgres.adapter';
  * hands out a backend for one transaction at a time. The numbers themselves
  * are not printed.
  */
-const external = Boolean(process.env.POSTGRES_TEST_URL);
+// Throws, and so fails the file, when the variable is empty or has no TLS
+// `sslmode`: a hosted run must never skip or fall back without saying so.
+const external = externalPostgresConfigured();
 const describeExternal = external ? describe : describe.skip;
 if (!external) {
   console.warn(
@@ -132,11 +135,18 @@ describeExternal('facts of the PostgreSQL server (#6589 Part 3)', () => {
     }
     lines.push(`TLS on the connection: ${tls}`);
 
-    const clients = await Promise.all(
+    // One failed connect must not strand the others: wait for all of them,
+    // release the ones that worked, then fail.
+    const attempts = await Promise.allSettled(
       Array.from({ length: CLIENTS }, () => pool.connect()),
+    );
+    const clients = attempts.flatMap((attempt) =>
+      attempt.status === 'fulfilled' ? [attempt.value] : [],
     );
     const backends = new Set<string>();
     try {
+      const failed = attempts.find((attempt) => attempt.status === 'rejected');
+      if (failed) throw (failed as PromiseRejectedResult).reason;
       for (let round = 0; round < ROUNDS; round += 1) {
         for (const client of clients) {
           const result = await client.query(

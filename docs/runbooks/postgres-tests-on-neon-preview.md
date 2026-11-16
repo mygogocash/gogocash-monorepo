@@ -24,13 +24,37 @@ All paths are under `apps/api/src/app-chrome/`.
 ## Who does what
 
 - The founder gives the connection string of the Neon `preview` branch through
-  the secret channel, saved as a file outside the repository. Never the
-  `production` branch.
+  the secret channel. Never the `production` branch.
 - The founder gives two strings: the pooled endpoint and the direct endpoint.
   They are two runs. Keep them in two files.
+- The founder (or the secret channel on the founder's behalf) creates each file
+  outside the repository, with mode 600 (`chmod 600 "$SECRET_FILE"`), and
+  checks the mode with `ls -l` before the run. A file that others can read is
+  not used.
 - An agent runs the specs. The agent reads the string from the file inside the
   one command that needs it. The agent never echoes it, never pastes it into
   chat and never puts it in a file of the repository.
+- The person who created the files deletes them when the last run is done
+  (`rm "$SECRET_FILE"`). The agent does not keep a copy.
+
+## The connection string and TLS
+
+The string must carry `sslmode=verify-full`. The helper refuses to run unless
+`sslmode` is `require`, `verify-ca` or `verify-full`, and it refuses for no
+`sslmode`, for `disable`, `allow`, `prefer` and `no-verify`. The reason: a
+string without TLS would send the password in clear text. The helper never
+prints the string, so the failure message names the rule only.
+
+`pg` 8.23.1 (with `pg-connection-string` 2.14.1) treats `require` and
+`verify-ca` like `verify-full`: it checks the server certificate and the host
+name. It prints a one-time security warning for `require` and `verify-ca`. That
+warning is fixed text and holds no part of the string. `verify-full` prints no
+warning, so use it. If the server's certificate is not signed by an authority
+that Node trusts, the string also needs `sslrootcert=<path of the CA file>`.
+
+A string that is empty, is not a `postgres://` or `postgresql://` URL, or has
+no TLS `sslmode` fails every Postgres spec at once. It does not fall back to
+the throwaway server.
 
 ## The command
 
@@ -58,15 +82,35 @@ npm run test:mongo -w gogocash-api -- \
 Run both commands once with the pooled file and once with the direct file.
 Do not turn on shell tracing (`set -x`). Do not run `env` or `printenv`.
 
+The variable is set for that one command only. The Jest workers inherit it, and
+so does the child process of the MongoDB runner (`npm run test:mongo`). It does
+not outlive the command. Never `export` it, and never put it in a shell
+profile.
+
+To see the SERVER FACTS block, run the facts spec with `--reporters=default
+--silent=false` as well. Without them this repository's Jest run printed only
+the totals when checked, and the block did not show.
+
+A run whose output has no SERVER FACTS block did not reach the hosted server
+and must not be reported as a pass. A skipped spec is not a pass either. An
+empty variable makes the run fail, with the message `POSTGRES_TEST_URL is set
+but empty`: check that the file exists and is not empty.
+
 ## What the run creates and drops
 
 - Each spec file makes schemas with random names and creates its tables only
   inside them. Nothing is created in `public`. No role, no extension and no
   database is created.
-- The only statements outside those schemas read server settings, such as
-  `SHOW server_version_num` and `pg_database`.
+- The statements outside those schemas read server settings, such as
+  `SHOW server_version_num` and `pg_database`. Besides those, `CREATE SCHEMA`
+  and `DROP SCHEMA ... CASCADE` run, only on the names of this run.
 - The helper drops its schemas in `afterAll`, also after a failure, and on
   SIGINT, SIGTERM and SIGHUP.
+- The clean-up stops waiting after about 20 seconds. If a lock holds a
+  `DROP SCHEMA`, the helper closes its connections and fails with `clean-up did
+not finish; see the runbook`. The message lists the schema names that may be
+  left. They are random and hold nothing about the server. Drop them as shown
+  below.
 
 ## What it prints
 
@@ -91,11 +135,13 @@ A killed process cannot drop its schemas. They start with this prefix:
 app_chrome_test_
 ```
 
-A name looks like `app_chrome_test_<8 hex characters>_<label>`. A person with
-the founder's go runs this to list them:
+A name looks like `app_chrome_test_<8 hex characters>_<label>`, where the label
+is lowercase letters and digits. A person with the founder's go runs this to
+list them:
 
 ```sql
-SELECT nspname FROM pg_namespace WHERE nspname LIKE 'app\_chrome\_test\_%';
+SELECT nspname FROM pg_namespace
+WHERE nspname ~ '^app_chrome_test_[0-9a-f]{8}_[a-z0-9]+$';
 ```
 
 and this for each name, one statement at a time:
@@ -104,7 +150,11 @@ and this for each name, one statement at a time:
 DROP SCHEMA IF EXISTS "app_chrome_test_<8 hex characters>_<label>" CASCADE;
 ```
 
-Drop only names that start with the prefix. Do not touch any other schema.
+Drop only names that the listing returned. Do not touch any other schema.
+
+After every run, also after a clean one, run the listing again. It must return
+zero rows. If it returns rows, drop them as above and run the listing once
+more.
 
 ## Rules
 

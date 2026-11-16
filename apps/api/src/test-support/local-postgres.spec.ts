@@ -12,6 +12,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 
 import {
+  externalPostgresConfigured,
   postgresTestSkipReason,
   redactedDriverError,
   registerCleanup,
@@ -210,7 +211,7 @@ describe('a server address that cannot be reached', () => {
 
   it('fails without the host, the user or the password', async () => {
     // The `.invalid` top-level domain never resolves, so nothing is contacted.
-    process.env.POSTGRES_TEST_URL = `postgres://${USER}:${PASSWORD}@${HOST}:5432/${DATABASE}`;
+    process.env.POSTGRES_TEST_URL = `postgres://${USER}:${PASSWORD}@${HOST}:5432/${DATABASE}?sslmode=verify-full`;
     const server = await startTestPostgres();
     const failures: Error[] = [];
     failures.push(
@@ -253,7 +254,7 @@ describe('a server address that cannot be reached', () => {
   }, 30_000);
 
   it('hands a listener of the pool a redacted error event', async () => {
-    process.env.POSTGRES_TEST_URL = `postgres://${USER}:${PASSWORD}@${HOST}:5432/${DATABASE}`;
+    process.env.POSTGRES_TEST_URL = `postgres://${USER}:${PASSWORD}@${HOST}:5432/${DATABASE}?sslmode=verify-full`;
     const server = await startTestPostgres();
     const pool = server.newPool();
     const seen: unknown[] = [];
@@ -269,8 +270,203 @@ describe('a server address that cannot be reached', () => {
   });
 });
 
-const hasBinaries =
-  postgresTestSkipReason({ ...process.env, POSTGRES_TEST_URL: '' }) === null;
+/** What a call gave back or threw, as an error, so a raw throw shows up. */
+async function failureOf(run: () => unknown): Promise<Error> {
+  try {
+    await run();
+  } catch (error) {
+    return error as Error;
+  }
+  return new Error('the call worked');
+}
+
+/** The callback form; a synchronous throw is caught and returned too. */
+function failureOfCallback(
+  run: (callback: (error: Error | null | undefined) => void) => void,
+): Promise<Error> {
+  return new Promise((resolve) => {
+    try {
+      run((error) => resolve(error ?? new Error('the call worked')));
+    } catch (error) {
+      resolve(error as Error);
+    }
+  });
+}
+
+describe('an address the driver cannot use', () => {
+  const saved = process.env.POSTGRES_TEST_URL;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.POSTGRES_TEST_URL;
+    else process.env.POSTGRES_TEST_URL = saved;
+  });
+  const CERT = '/nonexistent/fake_ca.pem';
+  const base = `postgres://${USER}:${PASSWORD}@${HOST}/${DATABASE}`;
+
+  // These pass the helper's own check of the address and then make the
+  // constructor of the driver's client throw, before any promise exists.
+  it.each([
+    ['a non-numeric port', `${base}?sslmode=verify-full&port=abc`, ['abc']],
+    [
+      'an unreadable sslrootcert',
+      `${base}?sslmode=verify-full&sslrootcert=${CERT}`,
+      [CERT, 'fake_ca', '/nonexistent'],
+    ],
+    [
+      'a bad sslnegotiation value',
+      `${base}?sslmode=verify-full&sslnegotiation=fake_neg`,
+      ['fake_neg'],
+    ],
+  ])(
+    'a synchronous throw of the driver (%s) prints nothing of the address',
+    async (_label, url, extra) => {
+      process.env.POSTGRES_TEST_URL = url;
+      const server = await startTestPostgres();
+      const pool = server.newPool();
+      const failures = [
+        await failureOf(() => pool.connect()),
+        await failureOfCallback((callback) => {
+          pool.connect(callback as never);
+        }),
+        await failureOf(() => pool.query('SELECT 1')),
+        await failureOfCallback((callback) => {
+          pool.query('SELECT 1', callback as never);
+        }),
+        await failureOf(() => server.createSchema('one')),
+        await failureOf(() => server.stop()),
+      ];
+      for (const failure of failures) {
+        expect(typeof failure.message).toBe('string');
+        expect(failure.message).not.toBe('the call worked');
+        expectNoSecrets(printable(failure), [...SECRETS, ...extra]);
+        expect(causeOf(failure)).toBeUndefined();
+      }
+      for (const failure of failures.slice(0, 5)) {
+        expect(failure.message).toContain('connecting to the test database');
+      }
+    },
+    30_000,
+  );
+
+  it.each([
+    [
+      'a non-numeric port in the authority',
+      `postgres://${USER}:${PASSWORD}@${HOST}:abc/${DATABASE}?sslmode=verify-full`,
+    ],
+    ['text that is not a URL', `${USER} ${PASSWORD} ${HOST} ${DATABASE}`],
+    [
+      'another scheme',
+      `http://${USER}:${PASSWORD}@${HOST}/${DATABASE}?sslmode=verify-full`,
+    ],
+  ])('refuses %s with a fixed message', async (_label, url) => {
+    process.env.POSTGRES_TEST_URL = url;
+    for (const failure of [
+      await failureOf(() => postgresTestSkipReason()),
+      await failureOf(() => startTestPostgres()),
+    ]) {
+      expect(failure.message).toBe(
+        'POSTGRES_TEST_URL is not a postgres:// or postgresql:// URL',
+      );
+      expectNoSecrets(printable(failure), [...SECRETS, 'abc']);
+    }
+  });
+});
+
+describe('POSTGRES_TEST_URL that is empty', () => {
+  const saved = process.env.POSTGRES_TEST_URL;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.POSTGRES_TEST_URL;
+    else process.env.POSTGRES_TEST_URL = saved;
+  });
+
+  it.each(['', '   ', '\n', ' \r\n\t '])(
+    'fails, and does not fall back to a local server (%j)',
+    async (value) => {
+      process.env.POSTGRES_TEST_URL = value;
+      const asked = await failureOf(() => postgresTestSkipReason());
+      expect(asked.message).toBe('POSTGRES_TEST_URL is set but empty');
+      const started = await failureOf(() => startTestPostgres());
+      expect(started.message).toBe('POSTGRES_TEST_URL is set but empty');
+      expect(
+        await failureOf(() => externalPostgresConfigured()),
+      ).toHaveProperty('message', 'POSTGRES_TEST_URL is set but empty');
+    },
+  );
+
+  it('is not an error when the variable is absent', () => {
+    delete process.env.POSTGRES_TEST_URL;
+    expect(externalPostgresConfigured()).toBe(false);
+  });
+});
+
+describe('POSTGRES_TEST_URL without TLS', () => {
+  const saved = process.env.POSTGRES_TEST_URL;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.POSTGRES_TEST_URL;
+    else process.env.POSTGRES_TEST_URL = saved;
+  });
+  const base = `postgres://${USER}:${PASSWORD}@${HOST}:5432/${DATABASE}`;
+  const REFUSED = [
+    '',
+    '?sslmode=disable',
+    '?sslmode=allow',
+    '?sslmode=prefer',
+    '?sslmode=no-verify',
+    '?sslmode=REQUIRE',
+    '?sslmode=',
+    '?ssl=true',
+    '?sslmode=require&sslmode=disable',
+    '?sslmode=disable&sslmode=require',
+  ];
+
+  it.each(REFUSED)(
+    'refuses %j with a message that names the rule only',
+    async (query) => {
+      process.env.POSTGRES_TEST_URL = `${base}${query}`;
+      for (const failure of [
+        await failureOf(() => postgresTestSkipReason()),
+        await failureOf(() => startTestPostgres()),
+      ]) {
+        expect(failure.message).toMatch(/must carry sslmode=require/);
+        expectNoSecrets(printable(failure), SECRETS);
+      }
+    },
+  );
+
+  it.each(['require', 'verify-ca', 'verify-full'])(
+    'accepts sslmode=%s, and no driver warning holds the address',
+    async (mode) => {
+      const warnings = jest
+        .spyOn(process, 'emitWarning')
+        .mockImplementation(() => undefined);
+      try {
+        process.env.POSTGRES_TEST_URL = `${base}?sslmode=${mode}`;
+        expect(postgresTestSkipReason()).toBeNull();
+        const server = await startTestPostgres();
+        expect(server.source).toBe('url');
+        const failure = await failureOf(() =>
+          server.newPool().query('SELECT 1'),
+        );
+        // Nothing resolves under `.invalid`, so this fails, redacted.
+        expect(failure.message).toContain('connecting to the test database');
+        expectNoSecrets(printable(failure), SECRETS);
+        for (const call of warnings.mock.calls) {
+          expectNoSecrets(String(call[0]), SECRETS);
+        }
+        await failureOf(() => server.stop());
+      } finally {
+        warnings.mockRestore();
+      }
+    },
+    30_000,
+  );
+});
+
+const withoutUrl = (): NodeJS.ProcessEnv => {
+  const env = { ...process.env };
+  delete env.POSTGRES_TEST_URL;
+  return env;
+};
+const hasBinaries = postgresTestSkipReason(withoutUrl()) === null;
 const describeServer = hasBinaries ? describe : describe.skip;
 
 /** The parts of a connection string, to look for in what is printed. */
@@ -491,6 +687,67 @@ describeServer('external mode against a throwaway stand-in server', () => {
     });
   });
 
+  it('cuts a trailing newline off the value and still connects', async () => {
+    for (const tail of ['\n', '\r\n', '  \n']) {
+      await withStandIn(async () => {
+        process.env.POSTGRES_TEST_URL = `${process.env.POSTGRES_TEST_URL}${tail}`;
+        const server = await startTestPostgres();
+        try {
+          const schema = await server.createSchema('trim');
+          expect(schema.startsWith(TEST_SCHEMA_PREFIX)).toBe(true);
+        } finally {
+          await server.stop();
+        }
+      });
+    }
+  });
+
+  it('gives up on a clean-up that waits on a lock, and lists the schema', async () => {
+    await withStandIn(async () => {
+      const server = await startTestPostgres({ stopDeadlineMs: 1_500 });
+      const schema = await server.createSchema('locked');
+      const pool = server.newPool(1);
+      await pool.query(`CREATE TABLE "${schema}".held (k int)`);
+      // A transaction of another client holds a lock that DROP SCHEMA needs.
+      const holder = new pg.Client({
+        connectionString: process.env.POSTGRES_TEST_URL,
+      });
+      await holder.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query(`LOCK TABLE "${schema}".held IN ACCESS SHARE MODE`);
+        const started = Date.now();
+        const failure = await failureOf(() => server.stop());
+        expect(Date.now() - started).toBeLessThan(10_000);
+        expect(failure.message).toContain('clean-up did not finish');
+        expect(failure.message).toContain('see the runbook');
+        expect(failure.message).toContain(schema);
+        // The stand-in's user is `chrome_test` and its database `postgres`.
+        // Both are in the message's fixed text (the schema prefix and the
+        // runbook name), so only the host, port and password are checked.
+        const address = partsOf(process.env.POSTGRES_TEST_URL as string);
+        expectNoSecrets(printable(failure), [
+          address.host,
+          address.port,
+          address.password,
+        ]);
+      } finally {
+        await holder.query('ROLLBACK').catch(() => undefined);
+        await holder.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await holder.end();
+      }
+      const left = new pg.Client({
+        connectionString: process.env.POSTGRES_TEST_URL,
+      });
+      await left.connect();
+      const rows = await left.query(
+        `SELECT count(*)::int AS n FROM pg_namespace WHERE nspname LIKE '${TEST_SCHEMA_PREFIX}%'`,
+      );
+      await left.end();
+      expect(rows.rows[0].n).toBe(0);
+    });
+  }, 60_000);
+
   it('drops its schemas, and only its schemas', async () => {
     await withStandIn(async () => {
       const server = await startTestPostgres();
@@ -551,7 +808,7 @@ describeServer('a throwaway server and a signal', () => {
           setInterval(() => undefined, 1000);
         `;
         child = spawn(process.execPath, ['--input-type=module', '-e', script], {
-          env: { ...process.env, TMPDIR: temp, POSTGRES_TEST_URL: '' },
+          env: { ...withoutUrl(), TMPDIR: temp },
           stdio: ['ignore', 'pipe', 'ignore'],
         });
         const started = child;
