@@ -1,0 +1,38 @@
+{
+  "call": {
+    "service": "BotFxOutageService",
+    "method": "recordAnswer",
+    "at": "2026-11-14T05:00:00.000Z"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [
+      [
+        "bot_fx_health_clear_failed at=2026-11-14T05:00:00.000Z reason=Error"
+      ]
+    ],
+    "alerts": [],
+    "snapshots": [],
+    "health": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

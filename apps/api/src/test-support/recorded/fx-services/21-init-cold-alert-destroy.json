@@ -1,0 +1,43 @@
+{
+  "call": {
+    "service": "FxRateStoreService",
+    "method": "onModuleInit"
+  },
+  "output": {
+    "registered": true,
+    "cleared": true
+  },
+  "effects": {
+    "warnings": [],
+    "alerts": [
+      {
+        "event": "ops.fx.rate_fetch_failed",
+        "occurrenceId": "fx-rate-fetch-failed:2026-11-15:THB",
+        "vars": {
+          "currency": "THB",
+          "occurredAt": "2026-11-15T05:00:00.000Z"
+        }
+      }
+    ],
+    "snapshots": [],
+    "health": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}
