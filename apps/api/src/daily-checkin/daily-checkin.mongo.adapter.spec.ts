@@ -89,6 +89,19 @@ describe('MongoDailyCheckinAdapter queries', () => {
     expect(query.session).toHaveBeenCalledWith(SESSION);
   });
 
+  it('findRecentForMember applies the bound for an empty throughDay too, as the claim did before the port', async () => {
+    const query = queryOf([]);
+    const model = { find: jest.fn(() => query) };
+    const port = new MongoDailyCheckinAdapter(model as never);
+
+    await port.findRecentForMember(MEMBER, { limit: 7, throughDay: '' });
+
+    expect(model.find).toHaveBeenCalledWith({
+      user_id: MEMBER,
+      day_key: { $lte: '' },
+    });
+  });
+
   it('insert: create([row], { session }) with an array, in the token’s session', async () => {
     const create = jest.fn(async () => [{}]);
     const port = new MongoDailyCheckinAdapter({ create } as never);

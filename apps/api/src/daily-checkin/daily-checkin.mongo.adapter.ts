@@ -53,7 +53,7 @@ export class MongoDailyCheckinAdapter extends DailyCheckinPort {
     const session = tx ? mongoSessionOf(tx) : undefined;
     return (await this.checkinModel
       .find(
-        options.throughDay
+        options.throughDay !== undefined
           ? { user_id: userId, day_key: { $lte: options.throughDay } }
           : { user_id: userId },
       )
