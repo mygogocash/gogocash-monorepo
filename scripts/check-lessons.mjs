@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const AREAS = Object.freeze(['admin', 'api', 'app', 'money', 'CI', 'testing']);
+export const AREAS = Object.freeze(['admin', 'api', 'app', 'money', 'CI', 'testing', 'agents']);
 const AREA_SET = new Set(AREAS);
 
 const HEADING_RE = /^### (\d{4}-\d{2}-\d{2}) — (.+)$/;

@@ -5,7 +5,7 @@ never touch the same file and never conflict (card #5818).
 
 Path: `docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md`
 
-- `<area>` is one of `admin`, `api`, `app`, `money`, `CI`, `testing`.
+- `<area>` is one of `admin`, `api`, `app`, `money`, `CI`, `testing`, `agents` (process, provider and orchestration lessons).
 - `<YYYY-MM-DD>` is a real date (the day you learned it).
 - `<slug>` is lowercase kebab-case, a few words.
 

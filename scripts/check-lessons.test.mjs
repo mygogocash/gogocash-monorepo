@@ -37,8 +37,8 @@ Shared, short pitfalls. Link skills/docs — do not copy them.
 - Source: #4829 (R108, R110)
 `;
 
-test('AREAS lists the six founder-approved lesson sections', () => {
-  assert.deepEqual([...AREAS], ['admin', 'api', 'app', 'money', 'CI', 'testing']);
+test('AREAS lists the seven founder-approved lesson sections', () => {
+  assert.deepEqual([...AREAS], ['admin', 'api', 'app', 'money', 'CI', 'testing', 'agents']);
 });
 
 test('parseLessons > given valid markdown > then returns entries per area', () => {
