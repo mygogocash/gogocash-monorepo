@@ -102,6 +102,7 @@ import { SubscriptionsService } from './subscriptions/subscriptions.service';
 
 // Phase 6: Discover & Search
 import { DiscoverController } from './discover/discover.controller';
+import { DISCOVER_SECTION_PORT_PROVIDER } from './discover/discover-section.mongo.adapter';
 import { DiscoverService } from './discover/discover.service';
 import { SearchController } from './search/search.controller';
 import { SearchService } from './search/search.service';
@@ -648,6 +649,7 @@ import {
     FeatureStatusService,
     SubscriptionsService,
     DiscoverService,
+    DISCOVER_SECTION_PORT_PROVIDER,
     SearchService,
     CommissionManagementService,
     WithdrawFeeCouponsService,

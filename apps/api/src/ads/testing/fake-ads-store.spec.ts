@@ -212,4 +212,27 @@ describe('fake ads store: hydrated vs lean permit reads (#6557 review L3)', () =
     expect(hydratedUpdated.status).toBeUndefined();
     expect(hydratedUpdated.toObject()).toMatchObject({ status: 'consumed' });
   });
+
+  it('keeps the read-time snapshot on held non-lean findOne and find results across a later write (#6583 F1)', async () => {
+    const store = createFakeAdsStore(() => NOW);
+    store.permits.insert(permit({ permit_id: 'permit-a', status: 'issued' }));
+
+    const heldOne = (await store.permitModel
+      .findOne({ permit_id: 'permit-a' })
+      .exec()) as unknown as { toObject: () => { status?: string } };
+    const [heldFromFind] = (await store.permitModel
+      .find({ permit_id: 'permit-a' })
+      .exec()) as unknown as { toObject: () => { status?: string } }[];
+
+    await store.permitModel
+      .findOneAndUpdate(
+        { permit_id: 'permit-a' },
+        { $set: { status: 'consumed' } },
+        { returnDocument: 'after' },
+      )
+      .exec();
+
+    expect(heldOne.toObject().status).toBe('issued');
+    expect(heldFromFind.toObject().status).toBe('issued');
+  });
 });
