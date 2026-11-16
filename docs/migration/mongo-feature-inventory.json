@@ -33,9 +33,9 @@
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
-    "increment": 108,
+    "increment": 109,
     "find-and-update": 333,
-    "upsert": 256,
+    "upsert": 257,
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,
@@ -2127,15 +2127,15 @@
       "target": ""
     },
     {
-      "file": "apps/api/src/email/resend-webhook/resend-webhook.service.ts",
-      "enclosing": "ResendWebhookService.ensureIndexes",
+      "file": "apps/api/src/email/resend-webhook/resend-webhook.mongo.adapter.ts",
+      "enclosing": "MongoResendWebhookAdapter.ensureStorage",
       "ordinal": 1,
       "via": "createIndex",
       "target": ""
     },
     {
-      "file": "apps/api/src/email/resend-webhook/resend-webhook.service.ts",
-      "enclosing": "ResendWebhookService.ensureIndexes",
+      "file": "apps/api/src/email/resend-webhook/resend-webhook.mongo.adapter.ts",
+      "enclosing": "MongoResendWebhookAdapter.ensureStorage",
       "ordinal": 2,
       "via": "createIndex",
       "target": ""
@@ -2246,8 +2246,8 @@
       "target": "NOTIFICATION_SKIP_COUNT_COLLECTION"
     },
     {
-      "file": "apps/api/src/notification/notification-skip-counter.service.ts",
-      "enclosing": "NotificationSkipCounterService.checkIndex",
+      "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
+      "enclosing": "MongoNotificationSkipCountAdapter.uniqueKeyReady",
       "ordinal": 1,
       "via": "collection kept",
       "target": ""
@@ -5187,8 +5187,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/notification/notification-preference.service.ts",
-      "enclosing": "NotificationPreferenceService.setPreferences",
+      "file": "apps/api/src/notification/notification-preference.mongo.adapter.ts",
+      "enclosing": "MongoNotificationPreferenceAdapter.upsert",
       "count": 1
     },
     {
@@ -5559,8 +5559,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/problem-report/problem-report.service.ts",
-      "enclosing": "ProblemReportService.setEmail",
+      "file": "apps/api/src/problem-report/problem-report.mongo.adapter.ts",
+      "enclosing": "MongoProblemReportAdapter.setAddress",
       "count": 1
     },
     {
@@ -6309,6 +6309,12 @@
     },
     {
       "kind": "increment",
+      "file": "apps/api/src/daily-checkin/daily-checkin.mongo.adapter.ts",
+      "enclosing": "MongoDailyCheckinAdapter.fenceFirstClaim",
+      "count": 1
+    },
+    {
+      "kind": "increment",
       "file": "apps/api/src/flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.assertNoOverlap",
       "count": 1
@@ -6381,8 +6387,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/notification/notification-skip-counter.service.ts",
-      "enclosing": "NotificationSkipCounterService.write",
+      "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
+      "enclosing": "MongoNotificationSkipCountAdapter.increment",
       "count": 1
     },
     {
@@ -7419,6 +7425,12 @@
     },
     {
       "kind": "upsert",
+      "file": "apps/api/src/daily-checkin/daily-checkin.mongo.adapter.ts",
+      "enclosing": "MongoDailyCheckinAdapter.fenceFirstClaim",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
       "file": "apps/api/src/data-access/lease.mongo.adapter.ts",
       "enclosing": "MongoLeaseAdapter.acquire",
       "count": 1
@@ -7575,14 +7587,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification/notification-preference.service.ts",
-      "enclosing": "NotificationPreferenceService.setPreferences",
+      "file": "apps/api/src/notification/notification-preference.mongo.adapter.ts",
+      "enclosing": "MongoNotificationPreferenceAdapter.upsert",
       "count": 1
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification/notification-skip-counter.service.ts",
-      "enclosing": "NotificationSkipCounterService.write",
+      "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
+      "enclosing": "MongoNotificationSkipCountAdapter.increment",
       "count": 1
     },
     {
@@ -7767,8 +7779,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/problem-report/problem-report.service.ts",
-      "enclosing": "ProblemReportService.setEmail",
+      "file": "apps/api/src/problem-report/problem-report.mongo.adapter.ts",
+      "enclosing": "MongoProblemReportAdapter.setAddress",
       "count": 2
     },
     {

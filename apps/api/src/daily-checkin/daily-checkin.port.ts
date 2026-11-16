@@ -83,12 +83,30 @@ export abstract class DailyCheckinPort {
     tx: TransactionToken,
   ): Promise<void>;
 
+  /**
+   * Inside `tx`: the write a member's FIRST claim (one with no earlier row)
+   * makes so that two first claims for the same member conflict. A first
+   * claim has no earlier row to `recordSuccessor` on, so two first claims for
+   * adjacent days, started together, would each plan Day 1 from an empty read
+   * (#6610). Both write the member's one fence record here; the store makes
+   * the later one conflict and re-runs it, and the re-run reads the winner's
+   * committed row and plans from it. It never throws `DuplicateKeyError` and
+   * never ends a run: whichever way two first writes meet, the loser is
+   * re-run, or both commit one after the other. Written in the run, it is
+   * rolled back with it. A claim with an earlier row never calls this.
+   */
+  abstract fenceFirstClaim(
+    userId: Types.ObjectId,
+    tx: TransactionToken,
+  ): Promise<void>;
+
   /** Every row of the member, oldest day first, outside any transaction. */
   abstract listForMember(userId: Types.ObjectId): Promise<StoredDailyCheckin[]>;
 
   /**
-   * Deletes every row of the member, outside any transaction, and returns how
-   * many it deleted. A store failure throws, so a caller never mistakes it
+   * Deletes every row of the member, and their fence record, outside any
+   * transaction, and returns how many rows it deleted (the fence is not
+   * counted). A store failure throws, so a caller never mistakes it
    * for "nothing to delete".
    */
   abstract deleteForMember(userId: Types.ObjectId): Promise<number>;

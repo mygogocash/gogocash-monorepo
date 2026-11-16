@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2699 | 466 | - | - | - |
-| Moved, in adapter files | 74 | 8 | - | - | - |
-| Remaining | 2625 | 458 | 439.6 | 453.1 | 977.5 |
+| All model calls | 2699 | 467 | - | - | - |
+| Moved, in adapter files | 89 | 9 | - | - | - |
+| Remaining | 2610 | 458 | 437.4 | 450.8 | 972.5 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1907 | 306 | 316.6 | 326.4 | 704.1 |
+| Remaining, not in locked files | 1892 | 306 | 314.4 | 324.1 | 699.1 |
 | Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2615 | 457 | 438.0 | 451.5 | 974.0 |
+| Remaining, in folders not on the lint list | 2600 | 457 | 435.8 | 449.2 | 969.0 |
 
-Totals: 2699 model calls in 101 folders, 74 moved (in adapter files), 2625 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 439.6, 453.1, 977.5.
+Totals: 2699 model calls in 101 folders, 89 moved (in adapter files), 2610 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 437.4, 450.8, 972.5.
 
-Also: 211 distinct model names in 294 files.
+Also: 212 distinct model names in 298 files.
 
 ## Options
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2625 | 458 | 718 | 27.4 | 439.6 | 453.1 | 977.5 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1907 | 306 | 0 | 0.0 | 316.6 | 326.4 | 704.1 |
+| a. All remaining calls | Every call not yet in an adapter file | 2610 | 458 | 718 | 27.5 | 437.4 | 450.8 | 972.5 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1892 | 306 | 0 | 0.0 | 314.4 | 324.1 | 699.1 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 778 | 0 | 13 | 1.7 | 116.4 | 120.0 | 258.9 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 763 | 0 | 13 | 1.7 | 114.2 | 117.7 | 253.9 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1847 | 458 | 705 | 38.2 | 323.2 | 333.1 | 718.6 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 501 | 179.1 to 304.4 | 419.6 to 688.9 |
-| d2. One port per model name across the API, four plain modules | 199 | 71.1 to 120.9 | 166.7 to 273.6 |
-| d3. One port per (folder, model) pair, money module in the band | 501 | 179.1 to 563.6 | 419.6 to 1117.2 |
-| d4. One port per model name across the API, money module in the band | 199 | 71.1 to 223.9 | 166.7 to 443.8 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 497 | 177.7 to 301.9 | 416.2 to 683.4 |
+| d2. One port per model name across the API, four plain modules | 196 | 70.1 to 119.1 | 164.2 to 269.5 |
+| d3. One port per (folder, model) pair, money module in the band | 497 | 177.7 to 559.1 | 416.2 to 1108.3 |
+| d4. One port per model name across the API, money module in the band | 196 | 70.1 to 220.5 | 164.2 to 437.1 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -107,8 +107,8 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | notification-campaign | 52 | 0 | 52 | 0 | 10 | 6 | no | no | 7.8 | 8.0 | 17.3 |  |
 | admin/referrals | 51 | 0 | 51 | 12 | 11 | 2 | yes | no | 8.9 | 9.1 | 19.7 |  |
 | customer-billing | 47 | 0 | 47 | 0 | 7 | 6 | no | no | 7.0 | 7.2 | 15.6 |  |
-| notification | 45 | 0 | 45 | 0 | 7 | 8 | no | no | 6.7 | 6.9 | 15.0 |  |
 | spend | 45 | 0 | 45 | 1 | 6 | 3 | no | no | 6.8 | 7.0 | 15.2 |  |
+| notification | 43 | 6 | 37 | 0 | 7 | 11 | no | no | 5.5 | 5.7 | 12.3 |  |
 | ops-alert | 42 | 0 | 42 | 0 | 11 | 21 | partly (4) | no | 6.3 | 6.5 | 14.0 |  |
 | admin/rewards | 41 | 0 | 41 | 22 | 8 | 7 | yes | no | 8.4 | 8.6 | 18.6 |  |
 | sponsor | 38 | 0 | 38 | 0 | 6 | 4 | no | no | 5.7 | 5.9 | 12.6 |  |
@@ -147,6 +147,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | saved | 9 | 0 | 9 | 0 | 2 | 2 | no | no | 1.3 | 1.4 | 3.0 |  |
 | accesstrade | 8 | 0 | 8 | 0 | 2 | 1 | no | no | 1.2 | 1.2 | 2.7 |  |
 | admin/notifications | 8 | 0 | 8 | 0 | 6 | 1 | no | no | 1.2 | 1.2 | 2.7 |  |
+| daily-checkin | 8 | 7 | 1 | 0 | 3 | 2 | no | no | 0.1 | 0.2 | 0.3 |  |
 | data-access | 8 | 8 | 0 | 0 | 1 | 1 | no | no | 0.0 | 0.0 | 0.0 |  |
 | admin/discover | 7 | 7 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/withdraw-fee-coupons | 7 | 0 | 7 | 2 | 3 | 1 | no | no | 1.3 | 1.3 | 2.8 |  |
@@ -159,14 +160,13 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/gogopass | 6 | 0 | 6 | 0 | 4 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/lookup | 6 | 0 | 6 | 0 | 4 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/session | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
-| daily-checkin | 6 | 5 | 1 | 0 | 2 | 2 | no | no | 0.1 | 0.2 | 0.3 |  |
 | optimise | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | programme-rules | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | countries | 5 | 4 | 1 | 0 | 2 | 2 | no | partly (1 direct calls left) | 0.1 | 0.2 | 0.3 |  |
-| email/resend-webhook | 5 | 0 | 5 | 0 | 3 | 1 | no | no | 0.7 | 0.8 | 1.7 |  |
+| email/resend-webhook | 5 | 2 | 3 | 0 | 3 | 2 | no | no | 0.4 | 0.5 | 1.0 |  |
 | impact | 5 | 0 | 5 | 0 | 2 | 1 | no | no | 0.7 | 0.8 | 1.7 |  |
 | member-sign-in | 5 | 5 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
-| problem-report | 5 | 0 | 5 | 0 | 2 | 1 | no | no | 0.7 | 0.8 | 1.7 |  |
+| problem-report | 5 | 5 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/commission-management | 4 | 0 | 4 | 0 | 1 | 1 | no | no | 0.6 | 0.6 | 1.3 |  |
 | admin/tracking-links | 4 | 0 | 4 | 0 | 3 | 1 | no | no | 0.6 | 0.6 | 1.3 |  |
 | admin/brand-match | 3 | 0 | 3 | 0 | 2 | 1 | no | no | 0.4 | 0.5 | 1.0 |  |
@@ -423,19 +423,19 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | customer-billing | GoGoPassBillingEvent | 5 | 0 |
 | customer-billing | MembershipTier | 3 | 0 |
 | customer-billing | Quest | 1 | 0 |
-| notification | NotificationDelivery | 11 | 0 |
-| notification | PushDevice | 11 | 0 |
-| notification | ExpoPushReceipt | 6 | 0 |
-| notification | PushOutbox | 6 | 0 |
-| notification | NotificationPreference | 5 | 0 |
-| notification | User | 5 | 0 |
-| notification | NotificationSkipCount | 1 | 0 |
 | spend | SpendTx | 12 | 0 |
 | spend | SpendImportJob | 10 | 0 |
 | spend | SpendCategory | 9 | 0 |
 | spend | SpendBankConnection | 8 | 1 |
 | spend | SpendWallet | 5 | 0 |
 | spend | Offer | 1 | 0 |
+| notification | NotificationDelivery | 11 | 0 |
+| notification | PushDevice | 9 | 0 |
+| notification | ExpoPushReceipt | 6 | 0 |
+| notification | PushOutbox | 6 | 0 |
+| notification | NotificationPreference | 5 | 0 |
+| notification | User | 5 | 0 |
+| notification | NotificationSkipCount | 1 | 0 |
 | ops-alert | Conversion | 11 | 0 |
 | ops-alert | Offer | 9 | 0 |
 | ops-alert | PartnerOrderNotice | 4 | 0 |
@@ -634,6 +634,9 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/notifications | Offer | 1 | 0 |
 | admin/notifications | User | 1 | 0 |
 | admin/notifications | Withdraw | 1 | 0 |
+| daily-checkin | DailyCheckin | 5 | 3 |
+| daily-checkin | DailyCheckinFence | 2 | 1 |
+| daily-checkin | User | 1 | 0 |
 | data-access | QuestProvisionalScoreLease | 8 | 1 |
 | admin/discover | DiscoverSection | 7 | 0 |
 | admin/withdraw-fee-coupons | WithdrawFeeCoupon | 5 | 2 |
@@ -663,8 +666,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/lookup | Withdraw | 1 | 0 |
 | admin/session | AdminRefreshChain | 4 | 0 |
 | admin/session | UserAdmin | 2 | 0 |
-| daily-checkin | DailyCheckin | 5 | 3 |
-| daily-checkin | User | 1 | 0 |
 | optimise | Deeplink | 4 | 0 |
 | optimise | Offer | 2 | 0 |
 | programme-rules | ProgrammeRulesRecord | 4 | 0 |

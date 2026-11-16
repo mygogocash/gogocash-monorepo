@@ -1468,3 +1468,63 @@ test("a var shadow inside a class static block does not hide a 'save' const outs
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('static block: a sibling static block and a method see the outer const', () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "const k = 'save';",
+      'export class ModuleStatic {',
+      '  static {',
+      "    var { k } = { k: 'other' };",
+      '    void docRef[k]();',
+      '  }',
+      '  static {',
+      '    void docRef[k]();',
+      '  }',
+      '  saved = docRef[k]();',
+      '  run(doc) {',
+      '    return doc[k]();',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 8, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 10, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 12, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('catch pattern: try and finally', () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "const k = 'save';",
+      'export async function catchDestructureTryFinally(doc, work) {',
+      '  try {',
+      '    await doc[k]();',
+      '    await work();',
+      '  } catch ({ k }) {',
+      '    await doc[k]();',
+      '  } finally {',
+      '    await doc[k]();',
+      '  }',
+      '  await doc[k]();',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 4, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 9, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 11, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
