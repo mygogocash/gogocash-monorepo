@@ -20,6 +20,8 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
+import { MongoQuestOutboxAdapter } from 'src/quest-task-engine/quest-outbox.mongo.adapter';
+import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
@@ -38,6 +40,7 @@ describe('UserService', () => {
   let countDocuments: jest.Mock;
   let exists: jest.Mock;
   let outboxUpdateOne: jest.Mock;
+  let rawOutboxUpdateOne: jest.Mock;
   let visitUpdateMany: jest.Mock;
   let visitModel: Record<string, unknown>;
   let funnelModel: Record<string, unknown>;
@@ -67,6 +70,7 @@ describe('UserService', () => {
     });
     exists = jest.fn().mockResolvedValue(null);
     outboxUpdateOne = jest.fn().mockResolvedValue({ upsertedCount: 1 });
+    rawOutboxUpdateOne = jest.fn().mockResolvedValue({ upsertedCount: 1 });
     visitUpdateMany = jest.fn().mockResolvedValue({ modifiedCount: 1 });
     visitModel = {
       find: jest.fn().mockReturnValue({
@@ -121,8 +125,14 @@ describe('UserService', () => {
           },
         },
         {
+          provide: QuestOutboxPort,
+          useValue: new MongoQuestOutboxAdapter({
+            updateOne: outboxUpdateOne,
+          } as never),
+        },
+        {
           provide: getModelToken(QuestOutbox.name),
-          useValue: { updateOne: outboxUpdateOne },
+          useValue: { updateOne: rawOutboxUpdateOne },
         },
         {
           provide: getModelToken(ReferralVisit.name),
@@ -635,6 +645,7 @@ describe('UserService', () => {
         updated,
       );
 
+      expect(rawOutboxUpdateOne).not.toHaveBeenCalled();
       expect(outboxUpdateOne).toHaveBeenCalledWith(
         {
           source_type: 'account_registration',
