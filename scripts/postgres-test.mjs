@@ -48,6 +48,7 @@ const specs = [
   "src/data-access/postgres/postgres-pool.spec.ts",
   "src/data-access/postgres/postgres-pool-redaction.postgres.spec.ts",
   "src/data-access/postgres/transaction.contract.postgres.spec.ts",
+  "src/data-access/postgres/transaction.contract.production-pool.postgres.spec.ts",
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
 ];
 
