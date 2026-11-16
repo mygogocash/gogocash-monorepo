@@ -1,4 +1,4 @@
-import mongoose, { type Connection, type Model, Types } from 'mongoose';
+import mongoose, { type Connection, type Model, Schema, Types } from 'mongoose';
 
 import {
   localMongoDatabaseUri,
@@ -39,6 +39,7 @@ describeLocalMongo('MongoMemberSignInAdapter on a real MongoDB (#6399)', () => {
   let connection: Connection;
   let events: Model<MemberSignInEvent>;
   let broken: Model<MemberSignInEvent>;
+  let noRetention: Model<MemberSignInEvent>;
 
   beforeAll(async () => {
     connection = await mongoose
@@ -60,6 +61,18 @@ describeLocalMongo('MongoMemberSignInAdapter on a real MongoDB (#6399)', () => {
       MemberSignInEventSchema,
       'member_sign_in_events_failing',
     );
+    const noRetentionSchema = new Schema(
+      { at: Date },
+      { versionKey: false, autoIndex: false, autoCreate: false },
+    );
+    noRetentionSchema.index({ at: -1 }, { name: 'no_ttl_at' });
+    noRetention = connection.model(
+      'MemberSignInEventNoRetention',
+      noRetentionSchema,
+      'member_sign_in_events_no_retention',
+    ) as Model<MemberSignInEvent>;
+    await noRetention.createCollection();
+    await noRetention.createIndexes();
   });
 
   afterAll(async () => {
@@ -111,6 +124,7 @@ describeLocalMongo('MongoMemberSignInAdapter on a real MongoDB (#6399)', () => {
     },
     stored,
     brokenPort: () => new MongoMemberSignInAdapter(broken),
+    withoutRetention: () => new MongoMemberSignInAdapter(noRetention),
   }));
 
   it('keeps the sign-in collection and its retention index', async () => {

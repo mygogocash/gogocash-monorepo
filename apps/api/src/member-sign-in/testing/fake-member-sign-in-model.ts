@@ -65,6 +65,8 @@ function sortToken(value: unknown): number | string {
 export class FakeMemberSignInModel {
   docs: Doc[] = [];
 
+  constructor(private readonly retentionIndex = true) {}
+
   async create(doc: Doc): Promise<Doc> {
     const stored = { _id: new Types.ObjectId(), ...doc };
     this.docs.push(stored);
@@ -136,10 +138,10 @@ export class FakeMemberSignInModel {
   }
 
   async listIndexes(): Promise<Array<{ name: string }>> {
-    return [
-      { name: '_id_' },
-      { name: 'member_sign_in_user_at' },
-      { name: 'ttl_member_sign_in_event' },
-    ];
+    const indexes = [{ name: '_id_' }, { name: 'member_sign_in_user_at' }];
+    if (this.retentionIndex) {
+      indexes.push({ name: 'ttl_member_sign_in_event' });
+    }
+    return indexes;
   }
 }

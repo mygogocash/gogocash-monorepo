@@ -94,6 +94,8 @@ describe('MongoMemberSignInAdapter on the fake store (CI)', () => {
         )
         .map(view),
     brokenPort: () => new MongoMemberSignInAdapter(brokenModel() as never),
+    withoutRetention: () =>
+      new MongoMemberSignInAdapter(new FakeMemberSignInModel(false) as never),
   }));
 
   it('finds a member id stored as an ObjectId by an equal ObjectId only, never by its hex string', async () => {

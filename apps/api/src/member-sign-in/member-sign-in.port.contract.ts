@@ -53,6 +53,8 @@ export interface MemberSignInContractHarness {
   seed(rows: readonly MemberSignInSeed[]): Promise<void>;
   stored(): Promise<MemberSignInStoredView[]>;
   brokenPort(): MemberSignInPort;
+  /** The port on a store that has no retention mechanism. */
+  withoutRetention(): MemberSignInPort;
 }
 
 const MEMBER = '665f0c0ffee0000000000001';
@@ -62,6 +64,7 @@ const A2 = '665f0c0ffee00000000000a2';
 const A3 = '665f0c0ffee00000000000a3';
 const A4 = '665f0c0ffee00000000000a4';
 const A5 = '665f0c0ffee00000000000a5';
+const A6 = '665f0c0ffee00000000000a6';
 
 const PAGE_KEYS = [
   'action',
@@ -145,45 +148,73 @@ export function describeMemberSignInPortContract(
       );
     });
 
-    it('an IP prefix is anchored: stored 10.1.2.3 is not found by 0.1', async () => {
-      await h.seed([seedRow({ ip: '10.1.2.3' })]);
+    it('stores an untrusted IP with null platform, app version and user agent', async () => {
+      await h.port().insert({
+        ...INSERT,
+        ip: '198.51.100.8',
+        ipTrusted: false,
+        platform: null,
+        appVersion: null,
+        userAgent: null,
+      });
+      const [row] = await h.stored();
+      expect(row).toEqual(
+        expect.objectContaining({
+          userId: MEMBER,
+          at: '2026-11-15T05:00:00.000Z',
+          action: 'sign_in',
+          authMethod: 'line',
+          ip: '198.51.100.8',
+          ipTrusted: false,
+          platform: null,
+          appVersion: null,
+          userAgent: null,
+          expiresAt: '2027-02-13T05:00:00.000Z',
+        }),
+      );
+    });
+
+    it('an IP prefix is anchored: stored 192.0.2.1 is not found by 92.0', async () => {
+      await h.seed([seedRow({ ip: '192.0.2.1' })]);
       const port = h.port();
       const missed = await port.page({
         userId: MEMBER,
-        ipPrefix: '0.1',
+        ipPrefix: '92.0',
         skip: 0,
         limit: 20,
       });
       const found = await port.page({
         userId: MEMBER,
-        ipPrefix: '10.1',
+        ipPrefix: '192.0',
         skip: 0,
         limit: 20,
       });
       expect(missed.rows).toEqual([]);
       expect(missed.total).toBe(0);
-      expect(found.rows.map((row) => row.ip)).toEqual(['10.1.2.3']);
+      expect(found.rows.map((row) => row.ip)).toEqual(['192.0.2.1']);
       expect(found.total).toBe(1);
       expectPageRow(found.rows[0]);
     });
 
-    it('a dot is literal: 1.2 does not find 102.0.0.1', async () => {
-      await h.seed([seedRow({ ip: '102.0.0.1' })]);
+    it('a dot is literal: 19. does not find 192.0.2.1', async () => {
+      await h.seed([seedRow({ ip: '192.0.2.1' })]);
       const port = h.port();
       const missed = await port.page({
         userId: MEMBER,
-        ipPrefix: '1.2',
+        ipPrefix: '19.',
         skip: 0,
         limit: 20,
       });
       const found = await port.page({
         userId: MEMBER,
-        ipPrefix: '102.0.0.1',
+        ipPrefix: '192.0.2.1',
         skip: 0,
         limit: 20,
       });
       expect(missed.rows).toEqual([]);
-      expect(found.rows.map((row) => row.ip)).toEqual(['102.0.0.1']);
+      expect(missed.total).toBe(0);
+      expect(found.rows.map((row) => row.ip)).toEqual(['192.0.2.1']);
+      expect(found.total).toBe(1);
     });
 
     it('case does not matter', async () => {
@@ -217,15 +248,22 @@ export function describeMemberSignInPortContract(
     });
 
     it('skip and limit slice the page, and the count ignores both', async () => {
-      await h.seed(
-        [A1, A2, A3, A4, A5].map((id, index) =>
+      await h.seed([
+        ...[A1, A2, A3, A4, A5].map((id, index) =>
           seedRow({
             id,
             at: `2026-10-0${index + 1}T00:00:00.000Z`,
             ip: `192.0.2.${index + 1}`,
           }),
         ),
-      );
+        // Falls inside the returned window if the member filter is dropped.
+        seedRow({
+          id: A6,
+          userId: OTHER,
+          at: '2026-10-03T12:00:00.000Z',
+          ip: '198.51.100.9',
+        }),
+      ]);
       const page = await h.port().page({
         userId: MEMBER,
         skip: 2,
@@ -235,8 +273,29 @@ export function describeMemberSignInPortContract(
         '192.0.2.3',
         '192.0.2.2',
       ]);
+      expect(page.rows.map((row) => row.ip)).not.toContain('198.51.100.9');
       expect(page.total).toBe(5);
       for (const row of page.rows) expectPageRow(row);
+    });
+
+    it("a page and its count leave out another member's rows", async () => {
+      await h.seed([
+        seedRow({ id: A1, ip: '192.0.2.1' }),
+        seedRow({
+          id: A2,
+          userId: OTHER,
+          at: '2026-11-01T00:00:00.000Z',
+          ip: '198.51.100.9',
+        }),
+      ]);
+      const page = await h.port().page({
+        userId: MEMBER,
+        skip: 0,
+        limit: 20,
+      });
+      expect(page.rows.map((row) => row.ip)).toEqual(['192.0.2.1']);
+      expect(page.total).toBe(1);
+      expectPageRow(page.rows[0]);
     });
 
     it('a date range includes the start and excludes the end', async () => {
@@ -306,6 +365,12 @@ export function describeMemberSignInPortContract(
 
     it('the retention index is reported present', async () => {
       await expect(h.port().retentionIndexPresent()).resolves.toBe(true);
+    });
+
+    it('the retention index is reported missing when the store has none', async () => {
+      await expect(h.withoutRetention().retentionIndexPresent()).resolves.toBe(
+        false,
+      );
     });
 
     it('a failed store throws and never returns an empty answer', async () => {
