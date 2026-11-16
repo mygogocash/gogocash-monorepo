@@ -1,0 +1,16 @@
+{
+  "call": {
+    "method": "applyPatch",
+    "market": "TH",
+    "holdReason": "nope"
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "activity": [],
+    "commands": []
+  }
+}
