@@ -397,14 +397,14 @@ function permitModel(collection: FakeCollection) {
       return new FakeQuery(({ sort, lean }) => {
         const [first] = sortDocs(collection.find(filter), sort);
         if (!first) return null;
-        return lean ? { ...first } : new FakeDocument(first);
+        return lean ? { ...first } : new FakeDocument({ ...first });
       });
     },
     find(filter: Record<string, unknown>) {
       return new FakeQuery(({ sort, limit, lean }) => {
         const rows = sortDocs(collection.find(filter), sort);
         return (limit === undefined ? rows : rows.slice(0, limit)).map((row) =>
-          lean ? { ...row } : new FakeDocument(row),
+          lean ? { ...row } : new FakeDocument({ ...row }),
         );
       });
     },
