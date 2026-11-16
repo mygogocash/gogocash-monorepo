@@ -103,6 +103,19 @@
         }
       },
       {
+        "op": "insert",
+        "collection": "scheduler_locks",
+        "document": {
+          "owner_token": "planted-owner",
+          "counter": 1,
+          "expires_at": {
+            "$date": "1970-01-01T00:00:00.000Z"
+          },
+          "incarnation": "planted-incarnation",
+          "__v": 0
+        }
+      },
+      {
         "op": "findAndModify",
         "collection": "scheduler_locks",
         "filter": {

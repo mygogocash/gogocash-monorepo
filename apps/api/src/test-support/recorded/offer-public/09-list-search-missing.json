@@ -168,6 +168,71 @@
         "limit": null,
         "sort": {},
         "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "offer_name": {
+                    "$regex": "NoSuchShop",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_name_display": {
+                    "$regex": "NoSuchShop",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "categories": {
+                    "$regex": "NoSuchShop",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lookup_value": {
+                    "$regex": "NoSuchShop",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "countries": {
+                    "$regex": "NoSuchShop",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
       }
     ],
     "rate_limit_hits": [],

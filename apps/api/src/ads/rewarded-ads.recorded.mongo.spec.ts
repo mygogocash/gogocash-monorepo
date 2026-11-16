@@ -19,16 +19,40 @@ import {
 import { RewardedAdsModule } from './rewarded-ads.module';
 import { RewardedAdsSsvVerifier } from './rewarded-ads-ssv-verifier';
 
-/** Every permit id is a randomUUID: fixed ids, in order. */
+/**
+ * #6658 import-time heartbeat token. SchedulerHeartbeatWriter draws
+ * `randomUUID()` from 'crypto' when its file loads. Importing
+ * RewardedAdsModule evaluates PointModule, which imports OpsAlertModule, so
+ * that token is spent before any permit. The counter is a globalThis string
+ * (the jest.mock factory is hoisted, so it cannot close over a const) and
+ * the assignment below drops that one id after the imports. Permit ids stay
+ * …0001 onward. Money and points logic is untouched.
+ */
+(globalThis as unknown as Record<string, number>).__rewardedAdsRecordedUuid = 0;
+
+/** Every permit id is a randomUUID: fixed ids, in order. Both specifiers. */
 jest.mock('node:crypto', () => {
   const actual =
     jest.requireActual<typeof import('node:crypto')>('node:crypto');
-  let issued = 0;
   return {
     ...actual,
     randomUUID: () => {
-      issued += 1;
-      return `00000000-0000-4000-8000-${String(issued).padStart(12, '0')}`;
+      const slot = globalThis as unknown as Record<string, number>;
+      const next = (slot.__rewardedAdsRecordedUuid ?? 0) + 1;
+      slot.__rewardedAdsRecordedUuid = next;
+      return `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`;
+    },
+  };
+});
+jest.mock('crypto', () => {
+  const actual = jest.requireActual<typeof import('crypto')>('crypto');
+  return {
+    ...actual,
+    randomUUID: () => {
+      const slot = globalThis as unknown as Record<string, number>;
+      const next = (slot.__rewardedAdsRecordedUuid ?? 0) + 1;
+      slot.__rewardedAdsRecordedUuid = next;
+      return `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`;
     },
   };
 });
