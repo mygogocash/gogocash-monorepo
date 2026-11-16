@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2697 | 466 | - | - | - |
-| Moved, in adapter files | 85 | 8 | - | - | - |
+| All model calls | 2699 | 467 | - | - | - |
+| Moved, in adapter files | 87 | 9 | - | - | - |
 | Remaining | 2612 | 458 | 437.7 | 451.1 | 973.2 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
 | Remaining, not in locked files | 1894 | 306 | 314.7 | 324.4 | 699.7 |
 | Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
 | Remaining, in folders not on the lint list | 2602 | 457 | 436.1 | 449.5 | 969.6 |
 
-Totals: 2697 model calls in 101 folders, 85 moved (in adapter files), 2612 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 437.7, 451.1, 973.2.
+Totals: 2699 model calls in 101 folders, 87 moved (in adapter files), 2612 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 437.7, 451.1, 973.2.
 
-Also: 211 distinct model names in 298 files.
+Also: 212 distinct model names in 298 files.
 
 ## Options
 
@@ -147,6 +147,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | saved | 9 | 0 | 9 | 0 | 2 | 2 | no | no | 1.3 | 1.4 | 3.0 |  |
 | accesstrade | 8 | 0 | 8 | 0 | 2 | 1 | no | no | 1.2 | 1.2 | 2.7 |  |
 | admin/notifications | 8 | 0 | 8 | 0 | 6 | 1 | no | no | 1.2 | 1.2 | 2.7 |  |
+| daily-checkin | 8 | 7 | 1 | 0 | 3 | 2 | no | no | 0.1 | 0.2 | 0.3 |  |
 | data-access | 8 | 8 | 0 | 0 | 1 | 1 | no | no | 0.0 | 0.0 | 0.0 |  |
 | admin/discover | 7 | 7 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/withdraw-fee-coupons | 7 | 0 | 7 | 2 | 3 | 1 | no | no | 1.3 | 1.3 | 2.8 |  |
@@ -159,7 +160,6 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/gogopass | 6 | 0 | 6 | 0 | 4 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/lookup | 6 | 0 | 6 | 0 | 4 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/session | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
-| daily-checkin | 6 | 5 | 1 | 0 | 2 | 2 | no | no | 0.1 | 0.2 | 0.3 |  |
 | optimise | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | programme-rules | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | countries | 5 | 4 | 1 | 0 | 2 | 2 | no | partly (1 direct calls left) | 0.1 | 0.2 | 0.3 |  |
@@ -634,6 +634,9 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/notifications | Offer | 1 | 0 |
 | admin/notifications | User | 1 | 0 |
 | admin/notifications | Withdraw | 1 | 0 |
+| daily-checkin | DailyCheckin | 5 | 3 |
+| daily-checkin | DailyCheckinFence | 2 | 1 |
+| daily-checkin | User | 1 | 0 |
 | data-access | QuestProvisionalScoreLease | 8 | 1 |
 | admin/discover | DiscoverSection | 7 | 0 |
 | admin/withdraw-fee-coupons | WithdrawFeeCoupon | 5 | 2 |
@@ -663,8 +666,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/lookup | Withdraw | 1 | 0 |
 | admin/session | AdminRefreshChain | 4 | 0 |
 | admin/session | UserAdmin | 2 | 0 |
-| daily-checkin | DailyCheckin | 5 | 3 |
-| daily-checkin | User | 1 | 0 |
 | optimise | Deeplink | 4 | 0 |
 | optimise | Offer | 2 | 0 |
 | programme-rules | ProgrammeRulesRecord | 4 | 0 |

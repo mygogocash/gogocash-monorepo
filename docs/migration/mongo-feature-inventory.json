@@ -33,9 +33,9 @@
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
-    "increment": 108,
+    "increment": 109,
     "find-and-update": 333,
-    "upsert": 256,
+    "upsert": 257,
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,
@@ -6315,6 +6315,12 @@
     },
     {
       "kind": "increment",
+      "file": "apps/api/src/daily-checkin/daily-checkin.mongo.adapter.ts",
+      "enclosing": "MongoDailyCheckinAdapter.fenceFirstClaim",
+      "count": 1
+    },
+    {
+      "kind": "increment",
       "file": "apps/api/src/flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.assertNoOverlap",
       "count": 1
@@ -7422,6 +7428,12 @@
       "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
       "enclosing": "CustomerEntitlementService.reserveEnrollment",
       "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/daily-checkin/daily-checkin.mongo.adapter.ts",
+      "enclosing": "MongoDailyCheckinAdapter.fenceFirstClaim",
+      "count": 1
     },
     {
       "kind": "upsert",
