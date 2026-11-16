@@ -1163,6 +1163,51 @@ describe('PartnerIngestService', () => {
       );
     });
 
+    it('given evt-2 already has an outbox row > when evt arrives > then evt is not matched by evt-2 and emits its own outbox row', async () => {
+      const model = new InMemoryReceiptModel();
+      const outboxModel = new InMemoryOutboxModel();
+      outboxModel.rows.push({
+        source_type: 'partner_action',
+        source_event_id: 'partner:minipay:evt-2',
+        aggregate_id: RESOLVED_USER_ID.toHexString(),
+        event_type: 'partner_action_recorded',
+        status: 'pending',
+      });
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+        { outboxModel },
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('accepted');
+      expect(outboxModel.create).toHaveBeenCalledTimes(1);
+      expect(outboxModel.rows).toHaveLength(2);
+      expect(
+        outboxModel.rows.some(
+          (row) => row.source_event_id === 'partner:minipay:evt',
+        ),
+      ).toBe(true);
+    });
+
     it('is display-only for a non-rank-bearing action so the quest engine does not route it to the leaderboard namespace', async () => {
       // Not asserting the ledger row itself here — that lives in the
       // quest-task-engine spec. What we CAN pin at ingest is that the outbox
