@@ -8,7 +8,7 @@ import type { NotificationCampaignPort } from './notification-campaign.port';
 
 /**
  * The contract every `NotificationCampaignPort` adapter keeps (#6400 Parts 7,
- * 9, 19 and 21). The MongoDB adapter runs it now; a later adapter runs the same
+ * 9, 19, 21 and 22). The MongoDB adapter runs it now; a later adapter runs the same
  * suite. Part 19 adds what `CampaignOutboxConsumerService` did on the
  * campaign: the send-state read, the dispatched-count add and the
  * compare-and-set that marks the campaign sent. Every token here is synthetic.
@@ -850,6 +850,846 @@ export function describeNotificationCampaignPortContract(
 
         it('rejects when the store refuses the build', async () => {
           await expect(h.brokenPort().ensureIndexes()).rejects.toThrow();
+        });
+      });
+    });
+
+    describe('the admin state changes on a campaign (#6400 Part 22)', () => {
+      const EDITABLE = ['draft', 'scheduled', 'review_required'];
+      const IN_FLIGHT = ['sending'];
+      const NOT_EDITABLE = ['sending', 'sent', 'cancelled'];
+      const at = new Date('2026-11-17T09:00:00.000Z');
+      const stamp = new Date('2026-11-01T00:00:00.000Z');
+
+      /** A campaign with every field the six changes read, set or remove. */
+      const full = (
+        id: Types.ObjectId,
+        overrides: Record<string, unknown> = {},
+      ) => ({
+        _id: id,
+        name: 'Old name',
+        market: 'TH',
+        status: 'scheduled',
+        copy: { en: { title: 'Old', body: 'old body' } },
+        audience: { markets: ['TH'] },
+        channels: ['push'],
+        path: '/old',
+        category: 'service',
+        expires_at: new Date('2027-01-01T00:00:00Z'),
+        scheduled_at: new Date('2026-12-01T00:00:00Z'),
+        scheduled_recipient_count: 4,
+        schedule_attempts: 2,
+        schedule_actual_recipient_count: 5,
+        schedule_review_reason: 'drift',
+        schedule_lease_token: 'lease-1',
+        schedule_lease_expires_at: new Date('2026-11-02T00:00:00Z'),
+        created_by: 'writer-1',
+        updated_by: 'writer-1',
+        approval_required: false,
+        approved_by: 'admin-2',
+        approved_at: new Date('2026-11-03T00:00:00Z'),
+        approved_content_hash: 'hash-old',
+        send_back: { note: 'fix', by: 'admin-3', at: stamp },
+        retracted_at: null,
+        dispatched_count: 7,
+        send_token: 'send-token-1',
+        createdAt: stamp,
+        updatedAt: stamp,
+        ...overrides,
+      });
+
+      /**
+       * The stored campaign after a write is the one from before, with
+       * exactly `set` written and exactly `removed` gone, apart from the
+       * `updatedAt` stamp, which moves forward. The answered row is the stored
+       * one.
+       */
+      const expectWritten = async (
+        id: Types.ObjectId,
+        before: Record<string, unknown>,
+        row: unknown,
+        set: Record<string, unknown>,
+        removed: string[],
+      ) => {
+        const after = await h.stored(id);
+        expectPlainRow(row as never);
+        const expected: Record<string, unknown> = { ...before, ...set };
+        for (const key of removed) delete expected[key];
+        const { updatedAt, ...rest } = after as Record<string, unknown>;
+        const { updatedAt: _before, ...expectedRest } = expected;
+        expect(rest).toEqual(expectedRest);
+        expect((updatedAt as Date).getTime()).toBeGreaterThan(stamp.getTime());
+        expect(row).toEqual(after);
+      };
+
+      const expectUntouched = async (
+        id: Types.ObjectId,
+        before: Record<string, unknown>,
+      ) => {
+        expect(await h.stored(id)).toEqual(before);
+      };
+
+      const storeFull = async (
+        overrides: Record<string, unknown> = {},
+        id = new Types.ObjectId(),
+      ) => {
+        const row = full(id, overrides);
+        await h.store(row);
+        return { id, before: row as Record<string, unknown> };
+      };
+
+      describe('saveEdits', () => {
+        const edit = (overrides: Record<string, unknown> = {}) => ({
+          name: 'New name',
+          copy: { en: { title: 'New', body: 'new body' } },
+          audience: { markets: ['TH'], countries: ['TH'] },
+          channels: ['push', 'inbox'],
+          path: '/new',
+          status: 'draft' as const,
+          scheduled_at: null,
+          ...overrides,
+        });
+        const allOptional = {
+          scheduled_recipient_count: 9,
+          category: 'promotional',
+          expires_at: new Date('2028-01-01T00:00:00Z'),
+          updated_by: 'writer-2',
+          status: 'scheduled' as const,
+          scheduled_at: new Date('2027-02-01T00:00:00Z'),
+        };
+        const REMOVED_ALWAYS = [
+          'approved_by',
+          'approved_at',
+          'approved_content_hash',
+          'send_back',
+          'schedule_actual_recipient_count',
+          'schedule_review_reason',
+          'schedule_lease_token',
+          'schedule_lease_expires_at',
+        ];
+
+        it.each(EDITABLE)(
+          'writes the edit from %s, with every optional field absent: removes those and leaves the rest',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            const input = edit();
+
+            const row = await h.port().saveEdits(id, 'TH', EDITABLE, input);
+
+            await expectWritten(
+              id,
+              before,
+              row,
+              {
+                name: 'New name',
+                copy: input.copy,
+                audience: input.audience,
+                channels: input.channels,
+                path: '/new',
+                status: 'draft',
+                scheduled_at: null,
+                approval_required: true,
+                schedule_attempts: 0,
+              },
+              [
+                ...REMOVED_ALWAYS,
+                'scheduled_recipient_count',
+                'category',
+                'expires_at',
+              ],
+            );
+            // updated_by is absent from the edit: it is neither set nor removed.
+            expect((await h.stored(id))?.updated_by).toBe('writer-1');
+          },
+        );
+
+        it('writes every optional field when given, and removes only the always-removed marks', async () => {
+          const { id, before } = await storeFull();
+          const input = edit(allOptional);
+
+          const row = await h.port().saveEdits(id, 'TH', EDITABLE, input);
+
+          await expectWritten(
+            id,
+            before,
+            row,
+            {
+              name: 'New name',
+              copy: input.copy,
+              audience: input.audience,
+              channels: input.channels,
+              path: '/new',
+              status: 'scheduled',
+              scheduled_at: allOptional.scheduled_at,
+              scheduled_recipient_count: 9,
+              category: 'promotional',
+              expires_at: allOptional.expires_at,
+              updated_by: 'writer-2',
+              approval_required: true,
+              schedule_attempts: 0,
+            },
+            REMOVED_ALWAYS,
+          );
+        });
+
+        it('keeps a zero scheduled_recipient_count and writes an empty path', async () => {
+          const { id } = await storeFull();
+          await h
+            .port()
+            .saveEdits(
+              id,
+              'TH',
+              EDITABLE,
+              edit({ scheduled_recipient_count: 0, path: '' }),
+            );
+          const after = await h.stored(id);
+          expect(after?.scheduled_recipient_count).toBe(0);
+          expect(after?.path).toBe('');
+        });
+
+        it('adds each optional field the campaign lacked, one at a time', async () => {
+          for (const key of [
+            'scheduled_recipient_count',
+            'category',
+            'expires_at',
+            'updated_by',
+          ] as const) {
+            const bare = new Types.ObjectId();
+            const row = full(bare);
+            delete (row as Record<string, unknown>)[key];
+            await h.store(row);
+            await h
+              .port()
+              .saveEdits(
+                bare,
+                'TH',
+                EDITABLE,
+                edit({ [key]: allOptional[key] }),
+              );
+            expect((await h.stored(bare))?.[key]).toEqual(allOptional[key]);
+          }
+        });
+
+        it.each(NOT_EDITABLE)(
+          'answers null and writes nothing from %s',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            await expect(
+              h.port().saveEdits(id, 'TH', EDITABLE, edit()),
+            ).resolves.toBeNull();
+            await expectUntouched(id, before);
+          },
+        );
+
+        it('answers null and writes nothing for another market and for an unknown id', async () => {
+          const { id, before } = await storeFull({ market: 'VN' });
+          await expect(
+            h.port().saveEdits(id, 'TH', EDITABLE, edit()),
+          ).resolves.toBeNull();
+          await expect(
+            h.port().saveEdits(new Types.ObjectId(), 'VN', EDITABLE, edit()),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('twenty edits at once all apply in turn, and the stored campaign is one whole edit, never a mix', async () => {
+          const { id } = await storeFull();
+          const inputs = Array.from({ length: 20 }, (_, n) =>
+            edit({
+              name: `Edit ${n}`,
+              path: `/edit-${n}`,
+              copy: { en: { title: `T${n}`, body: `B${n}` } },
+              ...(n % 2 === 0 ? { category: 'promotional' } : {}),
+              ...(n % 3 === 0 ? { updated_by: `writer-${n}` } : {}),
+            }),
+          );
+
+          const rows = await Promise.all(
+            inputs.map((input) =>
+              h.port().saveEdits(id, 'TH', EDITABLE, input),
+            ),
+          );
+
+          // A save keeps the campaign editable, so each one matches in turn.
+          expect(rows.filter((row) => row !== null)).toHaveLength(20);
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          const winner = inputs.find((input) => input.name === after.name)!;
+          expect(winner).toBeDefined();
+          expect(after.path).toBe(winner.path);
+          expect(after.copy).toEqual(winner.copy);
+          expect('category' in after).toBe('category' in winner);
+          // An edit that names no editor leaves the last one in place, so the
+          // editor is the winner's when it names one, else an earlier edit's.
+          if ('updated_by' in winner) {
+            expect(after.updated_by).toBe(winner.updated_by);
+          } else {
+            expect([
+              'writer-1',
+              ...inputs.flatMap((input) =>
+                'updated_by' in input ? [input.updated_by] : [],
+              ),
+            ]).toContain(after.updated_by);
+          }
+        });
+
+        it('an edit racing a cancel ends in one of the two legal states, never a mix', async () => {
+          for (let round = 0; round < 10; round += 1) {
+            const { id } = await storeFull({ status: 'draft' });
+            const [saved, cancelled] = await Promise.all([
+              h.port().saveEdits(id, 'TH', EDITABLE, edit()),
+              h.port().cancelUnsent(id, 'TH', EDITABLE, at),
+            ]);
+            const after = (await h.stored(id)) as Record<string, unknown>;
+            // The cancel always lands: an edit keeps the campaign editable.
+            expect(cancelled).not.toBeNull();
+            expect(after.status).toBe('cancelled');
+            expect(after.cancelled_at).toEqual(at);
+            if (saved) {
+              // The edit landed first, the cancel on top of it.
+              expect(after.name).toBe('New name');
+              expect('approved_by' in after).toBe(false);
+            } else {
+              // The cancel landed first: the edit wrote nothing.
+              expect(after.name).toBe('Old name');
+              expect(after.approved_by).toBe('admin-2');
+              expect(after.schedule_attempts).toBe(2);
+            }
+          }
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h
+              .brokenPort()
+              .saveEdits(new Types.ObjectId(), 'TH', EDITABLE, edit()),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('cancelUnsent', () => {
+        it.each(EDITABLE)(
+          'cancels from %s: sets the status, the time and the D5 stamp, and leaves the rest',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            const row = await h.port().cancelUnsent(id, 'TH', EDITABLE, at);
+            await expectWritten(
+              id,
+              before,
+              row,
+              {
+                status: 'cancelled',
+                cancelled_at: at,
+                approval_required: true,
+              },
+              [],
+            );
+          },
+        );
+
+        it.each(NOT_EDITABLE)(
+          'answers null and writes nothing from %s',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            await expect(
+              h.port().cancelUnsent(id, 'TH', EDITABLE, at),
+            ).resolves.toBeNull();
+            await expectUntouched(id, before);
+          },
+        );
+
+        it('answers null and writes nothing for another market and for an unknown id', async () => {
+          const { id, before } = await storeFull({ market: 'VN' });
+          await expect(
+            h.port().cancelUnsent(id, 'TH', EDITABLE, at),
+          ).resolves.toBeNull();
+          await expect(
+            h.port().cancelUnsent(new Types.ObjectId(), 'VN', EDITABLE, at),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('twenty cancels at once: exactly one answers the row, the rest null, and the stored campaign is the winner', async () => {
+          const { id } = await storeFull({ status: 'draft' });
+          const times = Array.from(
+            { length: 20 },
+            (_, n) => new Date(at.getTime() + n * 1000),
+          );
+          const rows = await Promise.all(
+            times.map((time) =>
+              h.port().cancelUnsent(id, 'TH', EDITABLE, time),
+            ),
+          );
+          const won = rows.filter((row) => row !== null);
+          expect(won).toHaveLength(1);
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(after.status).toBe('cancelled');
+          expect(after.cancelled_at).toEqual(won[0]?.cancelled_at);
+          expect(times.map(Number)).toContain(
+            (after.cancelled_at as Date).getTime(),
+          );
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h
+              .brokenPort()
+              .cancelUnsent(new Types.ObjectId(), 'TH', EDITABLE, at),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('cancelInFlight', () => {
+        it('cancels a sending campaign: sets the status and the time and nothing else, the approval rule included', async () => {
+          const { id, before } = await storeFull({ status: 'sending' });
+          const row = await h.port().cancelInFlight(id, 'TH', IN_FLIGHT, at);
+          await expectWritten(
+            id,
+            before,
+            row,
+            { status: 'cancelled', cancelled_at: at },
+            [],
+          );
+          expect((await h.stored(id))?.approval_required).toBe(false);
+        });
+
+        it('takes the statuses the caller names, no others', async () => {
+          const { id, before } = await storeFull({ status: 'sending' });
+          await expect(
+            h.port().cancelInFlight(id, 'TH', ['sent'], at),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it.each(['draft', 'scheduled', 'review_required', 'sent', 'cancelled'])(
+          'answers null and writes nothing from %s',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            await expect(
+              h.port().cancelInFlight(id, 'TH', IN_FLIGHT, at),
+            ).resolves.toBeNull();
+            await expectUntouched(id, before);
+          },
+        );
+
+        it('answers null and writes nothing for another market and for an unknown id', async () => {
+          const { id, before } = await storeFull({
+            status: 'sending',
+            market: 'VN',
+          });
+          await expect(
+            h.port().cancelInFlight(id, 'TH', IN_FLIGHT, at),
+          ).resolves.toBeNull();
+          await expect(
+            h.port().cancelInFlight(new Types.ObjectId(), 'VN', IN_FLIGHT, at),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('twenty cancels at once: exactly one answers the row, the rest null, and the stored campaign is the winner', async () => {
+          const { id } = await storeFull({ status: 'sending' });
+          const times = Array.from(
+            { length: 20 },
+            (_, n) => new Date(at.getTime() + n * 1000),
+          );
+          const rows = await Promise.all(
+            times.map((time) =>
+              h.port().cancelInFlight(id, 'TH', IN_FLIGHT, time),
+            ),
+          );
+          const won = rows.filter((row) => row !== null);
+          expect(won).toHaveLength(1);
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(after.cancelled_at).toEqual(won[0]?.cancelled_at);
+        });
+
+        it('a cancel racing the finish of the send ends in one legal state: sent or cancelled, never both', async () => {
+          for (let round = 0; round < 10; round += 1) {
+            const { id } = await storeFull({ status: 'sending' });
+            const [cancelled, finished] = await Promise.all([
+              h.port().cancelInFlight(id, 'TH', IN_FLIGHT, at),
+              h.port().finishSending(id, 'send-token-1', at),
+            ]);
+            const after = (await h.stored(id)) as Record<string, unknown>;
+            if (cancelled) {
+              expect(finished).toBe('lost');
+              expect(after.status).toBe('cancelled');
+              expect(after.sent_at).toBeUndefined();
+            } else {
+              expect(finished).toBe('applied');
+              expect(after.status).toBe('sent');
+              expect(after.cancelled_at).toBeUndefined();
+            }
+          }
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h
+              .brokenPort()
+              .cancelInFlight(new Types.ObjectId(), 'TH', IN_FLIGHT, at),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('approve', () => {
+        const approval = {
+          by: 'admin-9',
+          at,
+          contentHash: 'hash-new',
+        };
+
+        it.each(EDITABLE)(
+          'records the approval from %s against the stored version: sets the three fields, removes send_back, leaves the rest',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            const row = await h
+              .port()
+              .approve(id, 'TH', EDITABLE, stamp, approval);
+            await expectWritten(
+              id,
+              before,
+              row,
+              {
+                approved_by: 'admin-9',
+                approved_at: at,
+                approved_content_hash: 'hash-new',
+              },
+              ['send_back'],
+            );
+          },
+        );
+
+        it('does not check the version when none is given', async () => {
+          const { id, before } = await storeFull();
+          const row = await h
+            .port()
+            .approve(id, 'TH', EDITABLE, undefined, approval);
+          await expectWritten(
+            id,
+            before,
+            row,
+            {
+              approved_by: 'admin-9',
+              approved_at: at,
+              approved_content_hash: 'hash-new',
+            },
+            ['send_back'],
+          );
+        });
+
+        it.each(NOT_EDITABLE)(
+          'answers null and writes nothing from %s',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            await expect(
+              h.port().approve(id, 'TH', EDITABLE, stamp, approval),
+            ).resolves.toBeNull();
+            await expectUntouched(id, before);
+          },
+        );
+
+        it('answers null and writes nothing for a version that is not the stored one, even 1 ms off', async () => {
+          const { id, before } = await storeFull();
+          for (const wrong of [
+            new Date(stamp.getTime() - 1),
+            new Date(stamp.getTime() + 1),
+            new Date('2020-01-01T00:00:00Z'),
+          ]) {
+            await expect(
+              h.port().approve(id, 'TH', EDITABLE, wrong, approval),
+            ).resolves.toBeNull();
+          }
+          await expectUntouched(id, before);
+        });
+
+        it('answers null and writes nothing for another market and for an unknown id', async () => {
+          const { id, before } = await storeFull({ market: 'VN' });
+          await expect(
+            h.port().approve(id, 'TH', EDITABLE, stamp, approval),
+          ).resolves.toBeNull();
+          await expect(
+            h
+              .port()
+              .approve(new Types.ObjectId(), 'VN', EDITABLE, stamp, approval),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('twenty admins approving the same version at once: exactly one answers the row, the rest null, and the stored campaign is the winner', async () => {
+          const { id } = await storeFull();
+          const admins = Array.from({ length: 20 }, (_, n) => ({
+            by: `admin-${n}`,
+            at: new Date(at.getTime() + n * 1000),
+            contentHash: `hash-${n}`,
+          }));
+          const rows = await Promise.all(
+            admins.map((one) =>
+              h.port().approve(id, 'TH', EDITABLE, stamp, one),
+            ),
+          );
+          const won = rows.filter((row) => row !== null);
+          expect(won).toHaveLength(1);
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          const winner = admins.find((one) => one.by === after.approved_by)!;
+          expect(winner).toBeDefined();
+          expect(after.approved_at).toEqual(winner.at);
+          expect(after.approved_content_hash).toBe(winner.contentHash);
+          expect(won[0]?.approved_by).toBe(winner.by);
+        });
+
+        it('an approval racing a send-back on the same version: exactly one wins, and the stored campaign is that one whole', async () => {
+          for (let round = 0; round < 10; round += 1) {
+            const { id } = await storeFull({ status: 'scheduled' });
+            const [approved, sentBack] = await Promise.all([
+              h.port().approve(id, 'TH', EDITABLE, stamp, approval),
+              h.port().sendBack(id, 'TH', EDITABLE, stamp, {
+                note: 'again',
+                by: 'admin-3',
+                at,
+              }),
+            ]);
+            expect(
+              [approved, sentBack].filter((row) => row !== null),
+            ).toHaveLength(1);
+            const after = (await h.stored(id)) as Record<string, unknown>;
+            if (approved) {
+              expect(after.approved_by).toBe('admin-9');
+              expect(after.status).toBe('scheduled');
+              expect('send_back' in after).toBe(false);
+              expect(after.schedule_attempts).toBe(2);
+            } else {
+              expect(after.status).toBe('draft');
+              expect(after.send_back).toEqual({
+                note: 'again',
+                by: 'admin-3',
+                at,
+              });
+              expect('approved_by' in after).toBe(false);
+            }
+          }
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h
+              .brokenPort()
+              .approve(new Types.ObjectId(), 'TH', EDITABLE, stamp, approval),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('sendBack', () => {
+        const note = { note: 'Please fix the copy', by: 'admin-9', at };
+        const REMOVED = [
+          'approved_by',
+          'approved_at',
+          'approved_content_hash',
+          'scheduled_recipient_count',
+          'schedule_actual_recipient_count',
+          'schedule_review_reason',
+          'schedule_lease_token',
+          'schedule_lease_expires_at',
+        ];
+
+        it.each(EDITABLE)(
+          'sends back from %s against the stored version: sets the draft state and the note, removes the marks, leaves the rest',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            const row = await h
+              .port()
+              .sendBack(id, 'TH', EDITABLE, stamp, note);
+            await expectWritten(
+              id,
+              before,
+              row,
+              {
+                status: 'draft',
+                scheduled_at: null,
+                schedule_attempts: 0,
+                send_back: note,
+              },
+              REMOVED,
+            );
+          },
+        );
+
+        it('does not check the version when none is given', async () => {
+          const { id, before } = await storeFull();
+          const row = await h
+            .port()
+            .sendBack(id, 'TH', EDITABLE, undefined, note);
+          await expectWritten(
+            id,
+            before,
+            row,
+            {
+              status: 'draft',
+              scheduled_at: null,
+              schedule_attempts: 0,
+              send_back: note,
+            },
+            REMOVED,
+          );
+        });
+
+        it.each(NOT_EDITABLE)(
+          'answers null and writes nothing from %s',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            await expect(
+              h.port().sendBack(id, 'TH', EDITABLE, stamp, note),
+            ).resolves.toBeNull();
+            await expectUntouched(id, before);
+          },
+        );
+
+        it('answers null and writes nothing for a version that is not the stored one, even 1 ms off', async () => {
+          const { id, before } = await storeFull();
+          for (const wrong of [
+            new Date(stamp.getTime() - 1),
+            new Date(stamp.getTime() + 1),
+          ]) {
+            await expect(
+              h.port().sendBack(id, 'TH', EDITABLE, wrong, note),
+            ).resolves.toBeNull();
+          }
+          await expectUntouched(id, before);
+        });
+
+        it('answers null and writes nothing for another market and for an unknown id', async () => {
+          const { id, before } = await storeFull({ market: 'VN' });
+          await expect(
+            h.port().sendBack(id, 'TH', EDITABLE, stamp, note),
+          ).resolves.toBeNull();
+          await expect(
+            h
+              .port()
+              .sendBack(new Types.ObjectId(), 'VN', EDITABLE, stamp, note),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('twenty reviewers sending back the same version at once: exactly one answers the row, the rest null, and the stored note is the winner', async () => {
+          const { id } = await storeFull();
+          const notes = Array.from({ length: 20 }, (_, n) => ({
+            note: `note ${n}`,
+            by: `admin-${n}`,
+            at: new Date(at.getTime() + n * 1000),
+          }));
+          const rows = await Promise.all(
+            notes.map((one) =>
+              h.port().sendBack(id, 'TH', EDITABLE, stamp, one),
+            ),
+          );
+          const won = rows.filter((row) => row !== null);
+          expect(won).toHaveLength(1);
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(notes).toContainEqual(after.send_back);
+          expect(won[0]?.send_back).toEqual(after.send_back);
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h
+              .brokenPort()
+              .sendBack(new Types.ObjectId(), 'TH', EDITABLE, stamp, note),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('retract', () => {
+        const retraction = { at, by: 'admin-9', reason: 'Wrong offer' };
+
+        it('retracts a sent campaign: sets the three fields and leaves the rest', async () => {
+          const { id, before } = await storeFull({ status: 'sent' });
+          const row = await h.port().retract(id, 'TH', retraction);
+          await expectWritten(
+            id,
+            before,
+            row,
+            {
+              retracted_at: at,
+              retracted_by: 'admin-9',
+              retract_reason: 'Wrong offer',
+            },
+            [],
+          );
+        });
+
+        it('retracts a sent campaign that has no retracted_at at all', async () => {
+          const id = new Types.ObjectId();
+          const row = full(id, { status: 'sent' });
+          delete (row as Record<string, unknown>).retracted_at;
+          await h.store(row);
+          await expect(
+            h.port().retract(id, 'TH', retraction),
+          ).resolves.toMatchObject({ _id: id, retracted_by: 'admin-9' });
+        });
+
+        it.each([
+          'draft',
+          'scheduled',
+          'review_required',
+          'sending',
+          'cancelled',
+        ])('answers null and writes nothing from %s', async (status) => {
+          const { id, before } = await storeFull({ status });
+          await expect(
+            h.port().retract(id, 'TH', retraction),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('answers null and writes nothing for a campaign already retracted', async () => {
+          const { id, before } = await storeFull({
+            status: 'sent',
+            retracted_at: new Date('2026-11-05T00:00:00Z'),
+            retracted_by: 'admin-1',
+            retract_reason: 'first',
+          });
+          await expect(
+            h.port().retract(id, 'TH', retraction),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('answers null and writes nothing for another market and for an unknown id', async () => {
+          const { id, before } = await storeFull({
+            status: 'sent',
+            market: 'VN',
+          });
+          await expect(
+            h.port().retract(id, 'TH', retraction),
+          ).resolves.toBeNull();
+          await expect(
+            h.port().retract(new Types.ObjectId(), 'VN', retraction),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('twenty retractions at once: exactly one answers the row, the rest null, and the stored record is the winner', async () => {
+          const { id } = await storeFull({ status: 'sent' });
+          const ones = Array.from({ length: 20 }, (_, n) => ({
+            at: new Date(at.getTime() + n * 1000),
+            by: `admin-${n}`,
+            reason: `reason ${n}`,
+          }));
+          const rows = await Promise.all(
+            ones.map((one) => h.port().retract(id, 'TH', one)),
+          );
+          const won = rows.filter((row) => row !== null);
+          expect(won).toHaveLength(1);
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          const winner = ones.find((one) => one.by === after.retracted_by)!;
+          expect(winner).toBeDefined();
+          expect(after.retracted_at).toEqual(winner.at);
+          expect(after.retract_reason).toBe(winner.reason);
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h.brokenPort().retract(new Types.ObjectId(), 'TH', retraction),
+          ).rejects.toThrow();
         });
       });
     });

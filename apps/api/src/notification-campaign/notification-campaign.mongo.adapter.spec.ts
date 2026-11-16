@@ -317,4 +317,400 @@ describe('MongoNotificationCampaignAdapter', () => {
       await expect(adapter.findInMarket(id, 'TH')).rejects.toBe(boom);
     });
   });
+
+  describe("the admin's state changes (#6400 Part 22)", () => {
+    const id = new Types.ObjectId();
+    const at = new Date('2026-11-17T09:00:00.000Z');
+    const shown = new Date('2026-11-16T08:00:00.000Z');
+    const EDITABLE = ['draft', 'scheduled', 'review_required'];
+
+    /** A model whose findOneAndUpdate answers `row` through `lean()`. */
+    const modelAnswering = (row: unknown) => {
+      const query = { lean: jest.fn(() => Promise.resolve(row)) };
+      return {
+        query,
+        model: { findOneAndUpdate: jest.fn(() => query) },
+      };
+    };
+    const sent = (model: { findOneAndUpdate: jest.Mock }) => {
+      expect(model.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter, update, options, ...extra] = model.findOneAndUpdate.mock
+        .calls[0] as unknown[];
+      expect(extra).toEqual([]);
+      return { filter, update, options };
+    };
+
+    const edit = {
+      name: 'New name',
+      copy: { en: { title: 'New', body: 'new body' } },
+      audience: { markets: ['TH'] },
+      channels: ['push'],
+      path: '/new',
+      status: 'scheduled' as const,
+      scheduled_at: at,
+    };
+    const ALWAYS_UNSET = {
+      approved_by: 1,
+      approved_at: 1,
+      approved_content_hash: 1,
+      send_back: 1,
+      schedule_actual_recipient_count: 1,
+      schedule_review_reason: 1,
+      schedule_lease_token: 1,
+      schedule_lease_expires_at: 1,
+    };
+
+    it('saves an edit with the old filter, update and options, every optional field given, and answers the lean row', async () => {
+      const row = { _id: id };
+      const { model, query } = modelAnswering(row);
+      const full = {
+        ...edit,
+        scheduled_recipient_count: 0,
+        category: 'promotional',
+        expires_at: shown,
+        updated_by: 'writer-2',
+      };
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).saveEdits(
+          id,
+          'TH',
+          EDITABLE,
+          full,
+        ),
+      ).resolves.toBe(row);
+
+      const { filter, update, options } = sent(model);
+      expect(filter).toStrictEqual({
+        _id: id,
+        market: 'TH',
+        status: { $in: EDITABLE },
+      });
+      expect(update).toStrictEqual({
+        $set: {
+          name: 'New name',
+          copy: edit.copy,
+          audience: edit.audience,
+          channels: ['push'],
+          path: '/new',
+          status: 'scheduled',
+          scheduled_at: at,
+          scheduled_recipient_count: 0,
+          category: 'promotional',
+          expires_at: shown,
+          updated_by: 'writer-2',
+          approval_required: true,
+          schedule_attempts: 0,
+        },
+        $unset: ALWAYS_UNSET,
+      });
+      expect(options).toStrictEqual({ returnDocument: 'after' });
+      expect(query.lean).toHaveBeenCalledWith();
+    });
+
+    it('saves an edit with every optional field absent: none is set, three are removed, updated_by is neither', async () => {
+      const { model } = modelAnswering(null);
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).saveEdits(
+          id,
+          'TH',
+          EDITABLE,
+          { ...edit, status: 'draft', scheduled_at: null, path: '' },
+        ),
+      ).resolves.toBeNull();
+
+      const { update } = sent(model);
+      expect(update).toStrictEqual({
+        $set: {
+          name: 'New name',
+          copy: edit.copy,
+          audience: edit.audience,
+          channels: ['push'],
+          path: '',
+          status: 'draft',
+          scheduled_at: null,
+          approval_required: true,
+          schedule_attempts: 0,
+        },
+        $unset: {
+          scheduled_recipient_count: 1,
+          category: 1,
+          expires_at: 1,
+          ...ALWAYS_UNSET,
+        },
+      });
+    });
+
+    it('copies the statuses it is given into the filter, without keeping the caller array', async () => {
+      const { model } = modelAnswering(null);
+      const statuses = ['draft'];
+      await new MongoNotificationCampaignAdapter(model as never).saveEdits(
+        id,
+        'TH',
+        statuses,
+        edit,
+      );
+      const { filter } = sent(model);
+      expect((filter as { status: { $in: string[] } }).status.$in).toEqual([
+        'draft',
+      ]);
+      expect((filter as { status: { $in: string[] } }).status.$in).not.toBe(
+        statuses,
+      );
+    });
+
+    it('cancels an unsent campaign with the old filter, update and options, stamping D5', async () => {
+      const row = { _id: id };
+      const { model, query } = modelAnswering(row);
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).cancelUnsent(
+          id,
+          'TH',
+          EDITABLE,
+          at,
+        ),
+      ).resolves.toBe(row);
+
+      const { filter, update, options } = sent(model);
+      expect(filter).toStrictEqual({
+        _id: id,
+        market: 'TH',
+        status: { $in: EDITABLE },
+      });
+      expect(update).toStrictEqual({
+        $set: {
+          status: 'cancelled',
+          cancelled_at: at,
+          approval_required: true,
+        },
+      });
+      expect(options).toStrictEqual({ returnDocument: 'after' });
+      expect(query.lean).toHaveBeenCalledWith();
+    });
+
+    it('cancels an in-flight campaign with the old filter, update and options, with no D5 stamp', async () => {
+      const row = { _id: id };
+      const { model, query } = modelAnswering(row);
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).cancelInFlight(
+          id,
+          'TH',
+          ['sending'],
+          at,
+        ),
+      ).resolves.toBe(row);
+
+      const { filter, update, options } = sent(model);
+      expect(filter).toStrictEqual({
+        _id: id,
+        market: 'TH',
+        status: { $in: ['sending'] },
+      });
+      expect(update).toStrictEqual({
+        $set: { status: 'cancelled', cancelled_at: at },
+      });
+      expect(options).toStrictEqual({ returnDocument: 'after' });
+      expect(query.lean).toHaveBeenCalledWith();
+    });
+
+    it('approves with the old filter pinned to the version, the old update and options', async () => {
+      const row = { _id: id };
+      const { model, query } = modelAnswering(row);
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).approve(
+          id,
+          'TH',
+          EDITABLE,
+          shown,
+          { by: 'admin-9', at, contentHash: 'hash-1' },
+        ),
+      ).resolves.toBe(row);
+
+      const { filter, update, options } = sent(model);
+      expect(filter).toStrictEqual({
+        _id: id,
+        market: 'TH',
+        status: { $in: EDITABLE },
+        updatedAt: shown,
+      });
+      expect(update).toStrictEqual({
+        $set: {
+          approved_by: 'admin-9',
+          approved_at: at,
+          approved_content_hash: 'hash-1',
+        },
+        $unset: { send_back: 1 },
+      });
+      expect(options).toStrictEqual({ returnDocument: 'after' });
+      expect(query.lean).toHaveBeenCalledWith();
+    });
+
+    it('approves with no updatedAt key in the filter when no version is given', async () => {
+      const { model } = modelAnswering(null);
+      await new MongoNotificationCampaignAdapter(model as never).approve(
+        id,
+        'TH',
+        EDITABLE,
+        undefined,
+        { by: 'admin-9', at, contentHash: 'hash-1' },
+      );
+      const { filter } = sent(model);
+      expect(filter).toStrictEqual({
+        _id: id,
+        market: 'TH',
+        status: { $in: EDITABLE },
+      });
+      expect('updatedAt' in (filter as object)).toBe(false);
+    });
+
+    it('sends back with the old filter pinned to the version, the old update and options', async () => {
+      const row = { _id: id };
+      const { model, query } = modelAnswering(row);
+      const note = { note: 'Fix the copy', by: 'admin-9', at };
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).sendBack(
+          id,
+          'TH',
+          EDITABLE,
+          shown,
+          note,
+        ),
+      ).resolves.toBe(row);
+
+      const { filter, update, options } = sent(model);
+      expect(filter).toStrictEqual({
+        _id: id,
+        market: 'TH',
+        status: { $in: EDITABLE },
+        updatedAt: shown,
+      });
+      expect(update).toStrictEqual({
+        $set: {
+          status: 'draft',
+          scheduled_at: null,
+          schedule_attempts: 0,
+          send_back: note,
+        },
+        $unset: {
+          approved_by: 1,
+          approved_at: 1,
+          approved_content_hash: 1,
+          scheduled_recipient_count: 1,
+          schedule_actual_recipient_count: 1,
+          schedule_review_reason: 1,
+          schedule_lease_token: 1,
+          schedule_lease_expires_at: 1,
+        },
+      });
+      expect(options).toStrictEqual({ returnDocument: 'after' });
+      expect(query.lean).toHaveBeenCalledWith();
+    });
+
+    it('sends back with no updatedAt key in the filter when no version is given', async () => {
+      const { model } = modelAnswering(null);
+      await new MongoNotificationCampaignAdapter(model as never).sendBack(
+        id,
+        'TH',
+        EDITABLE,
+        undefined,
+        { note: 'n', by: 'admin-9', at },
+      );
+      const { filter } = sent(model);
+      expect('updatedAt' in (filter as object)).toBe(false);
+    });
+
+    it('retracts with the old filter (sent, not yet retracted), update and options', async () => {
+      const row = { _id: id };
+      const { model, query } = modelAnswering(row);
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).retract(id, 'TH', {
+          at,
+          by: 'admin-9',
+          reason: 'Wrong offer',
+        }),
+      ).resolves.toBe(row);
+
+      const { filter, update, options } = sent(model);
+      expect(filter).toStrictEqual({
+        _id: id,
+        market: 'TH',
+        status: 'sent',
+        retracted_at: null,
+      });
+      expect(update).toStrictEqual({
+        $set: {
+          retracted_at: at,
+          retracted_by: 'admin-9',
+          retract_reason: 'Wrong offer',
+        },
+      });
+      expect(options).toStrictEqual({ returnDocument: 'after' });
+      expect(query.lean).toHaveBeenCalledWith();
+    });
+
+    it('never reads the clock: every time written is the one given', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2030-01-01T00:00:00Z'));
+      try {
+        const { model } = modelAnswering(null);
+        const adapter = new MongoNotificationCampaignAdapter(model as never);
+        await adapter.saveEdits(id, 'TH', EDITABLE, edit);
+        await adapter.cancelUnsent(id, 'TH', EDITABLE, at);
+        await adapter.cancelInFlight(id, 'TH', ['sending'], at);
+        await adapter.approve(id, 'TH', EDITABLE, shown, {
+          by: 'a',
+          at,
+          contentHash: 'h',
+        });
+        await adapter.sendBack(id, 'TH', EDITABLE, shown, {
+          note: 'n',
+          by: 'a',
+          at,
+        });
+        await adapter.retract(id, 'TH', { at, by: 'a', reason: 'r' });
+        expect(JSON.stringify(model.findOneAndUpdate.mock.calls)).not.toContain(
+          '2030',
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('lets the store error through as the same object, from each of the six', async () => {
+      const boom = new Error('mongo unreachable');
+      const model = {
+        findOneAndUpdate: jest.fn(() => ({ lean: () => Promise.reject(boom) })),
+      };
+      const adapter = new MongoNotificationCampaignAdapter(model as never);
+      const pin = { by: 'a', at, contentHash: 'h' };
+
+      await expect(adapter.saveEdits(id, 'TH', EDITABLE, edit)).rejects.toBe(
+        boom,
+      );
+      await expect(adapter.cancelUnsent(id, 'TH', EDITABLE, at)).rejects.toBe(
+        boom,
+      );
+      await expect(
+        adapter.cancelInFlight(id, 'TH', ['sending'], at),
+      ).rejects.toBe(boom);
+      await expect(
+        adapter.approve(id, 'TH', EDITABLE, shown, pin),
+      ).rejects.toBe(boom);
+      await expect(
+        adapter.sendBack(id, 'TH', EDITABLE, shown, {
+          note: 'n',
+          by: 'a',
+          at,
+        }),
+      ).rejects.toBe(boom);
+      await expect(
+        adapter.retract(id, 'TH', { at, by: 'a', reason: 'r' }),
+      ).rejects.toBe(boom);
+    });
+  });
 });

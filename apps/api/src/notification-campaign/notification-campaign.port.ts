@@ -5,7 +5,7 @@ import type { NotificationCampaignDoc } from './schemas/notification-campaign.sc
 
 /**
  * The notification campaigns, as a port of the data-access layer (#6400 Parts
- * 7, 9, 19 and 21).
+ * 7, 9, 19, 21 and 22).
  *
  * Behind the port:
  *  - the member export's read of a campaign's category and copy (Part 7);
@@ -15,13 +15,17 @@ import type { NotificationCampaignDoc } from './schemas/notification-campaign.sc
  *    compare-and-set that marks the campaign sent (Part 19);
  *  - four calls `NotificationCampaignService` makes on the campaign: its index
  *    build, the admin list, the creation and the read by id and market
- *    (Part 21).
+ *    (Part 21);
+ *  - the admin's six state changes on a campaign in `NotificationCampaignService`:
+ *    the edit, the two cancels, the approval, the send-back and the retraction
+ *    (Part 22). Each is one compare-and-set that answers the row after the
+ *    write, or `null` when the campaign no longer matched.
  *
- * Not behind the port: the campaign's own updates in
- * `NotificationCampaignService` (save, the status changes, the schedule claim
- * and lease, the review marks, the audit's raw handle). That service still
- * injects the model for those until its own Parts. `AdminEmailsService` does not use the campaign model
- * at all.
+ * Not behind the port: the send's own transition, the schedule claim and
+ * lease, the review marks and the audit's raw handle in
+ * `NotificationCampaignService`. That service still injects the model for
+ * those until its own Parts. `AdminEmailsService` does not use the campaign
+ * model at all.
  *
  * `MongoNotificationCampaignAdapter` is the MongoDB side, and every adapter
  * runs `notification-campaign.port.contract.ts`.
@@ -98,6 +102,39 @@ export type NewNotificationCampaign = Pick<
       | 'scheduled_recipient_count'
     >
   >;
+
+/**
+ * What an admin's edit writes onto a campaign. The service builds every value;
+ * an optional field that is absent is removed from the stored campaign, not
+ * left as it was.
+ */
+export type CampaignEdit = Pick<
+  NotificationCampaignDoc,
+  'name' | 'copy' | 'audience'
+> & {
+  channels: string[];
+  /** The trimmed path, or `''` when the edit gives none. */
+  path: string;
+  status: 'draft' | 'scheduled';
+  scheduled_at: Date | null;
+  scheduled_recipient_count?: number;
+  category?: string;
+  expires_at?: Date;
+  updated_by?: string;
+};
+
+/** The approval a second admin records: who, when, and the content they saw. */
+export type CampaignApproval = { by: string; at: Date; contentHash: string };
+
+/** The note an admin sends a campaign back with. */
+export type CampaignSendBack = { note: string; by: string; at: Date };
+
+/** The record a retraction leaves on a sent campaign. */
+export type CampaignRetraction = {
+  at: Date;
+  by: string;
+  reason: string;
+};
 
 export abstract class NotificationCampaignPort {
   /**
@@ -202,4 +239,107 @@ export abstract class NotificationCampaignPort {
     sendToken: string,
     at: Date,
   ): Promise<CampaignSendWrite>;
+
+  /**
+   * Saves an admin's edit, only if the campaign is still in this market and
+   * still in one of `fromStatuses`. Then it writes exactly the fields of
+   * `edit`, sets `approval_required: true` and `schedule_attempts: 0`, and
+   * removes the optional fields `edit` leaves out (`scheduled_recipient_count`,
+   * `category`, `expires_at`) together with every approval, send-back and
+   * schedule-review mark (`approved_by`, `approved_at`,
+   * `approved_content_hash`, `send_back`, `schedule_actual_recipient_count`,
+   * `schedule_review_reason`, `schedule_lease_token`,
+   * `schedule_lease_expires_at`). Any other field is untouched. Answers the
+   * campaign as it is after the write, or `null` when no campaign matched
+   * (another market, an unknown id, or a status outside `fromStatuses`), and
+   * then nothing is written. It is one compare-and-set, so of two edits at
+   * once exactly one answers the row. A store failure throws.
+   */
+  abstract saveEdits(
+    id: Types.ObjectId,
+    market: string,
+    fromStatuses: readonly string[],
+    edit: CampaignEdit,
+  ): Promise<NotificationCampaignRow | null>;
+
+  /**
+   * Cancels a campaign that has not started sending, only if it is in this
+   * market and in one of `fromStatuses`. Sets `status: 'cancelled'`,
+   * `cancelled_at: at` and `approval_required: true`. Answers the row after
+   * the write, or `null` when no campaign matched (nothing is written). The
+   * time is the caller's `at`: the clock is never read here. A store failure
+   * throws.
+   */
+  abstract cancelUnsent(
+    id: Types.ObjectId,
+    market: string,
+    fromStatuses: readonly string[],
+    at: Date,
+  ): Promise<NotificationCampaignRow | null>;
+
+  /**
+   * Cancels a campaign that is already in flight, only if it is in this market
+   * and in one of `fromStatuses`. Sets `status: 'cancelled'` and
+   * `cancelled_at: at` and nothing else (the campaign keeps the approval rule
+   * it started under). Answers the row after the write, or `null` when no
+   * campaign matched (nothing is written). The time is the caller's `at`. A
+   * store failure throws.
+   */
+  abstract cancelInFlight(
+    id: Types.ObjectId,
+    market: string,
+    fromStatuses: readonly string[],
+    at: Date,
+  ): Promise<NotificationCampaignRow | null>;
+
+  /**
+   * Records a second admin's approval, only if the campaign is in this market,
+   * in one of `fromStatuses` and, when `expectedUpdatedAt` is given, still at
+   * that `updatedAt`. Sets `approved_by`, `approved_at` and
+   * `approved_content_hash` from `approval` and removes `send_back`. Answers
+   * the row after the write, or `null` when no campaign matched (nothing is
+   * written). With no `expectedUpdatedAt` the version is not checked. A store
+   * failure throws.
+   */
+  abstract approve(
+    id: Types.ObjectId,
+    market: string,
+    fromStatuses: readonly string[],
+    expectedUpdatedAt: Date | undefined,
+    approval: CampaignApproval,
+  ): Promise<NotificationCampaignRow | null>;
+
+  /**
+   * Sends a campaign back to its writer, only if it is in this market, in one
+   * of `fromStatuses` and, when `expectedUpdatedAt` is given, still at that
+   * `updatedAt`. Sets `status: 'draft'`, `scheduled_at: null`,
+   * `schedule_attempts: 0` and `send_back` from `sendBack`, and removes the
+   * approval and schedule marks (`approved_by`, `approved_at`,
+   * `approved_content_hash`, `scheduled_recipient_count`,
+   * `schedule_actual_recipient_count`, `schedule_review_reason`,
+   * `schedule_lease_token`, `schedule_lease_expires_at`). Answers the row
+   * after the write, or `null` when no campaign matched (nothing is written).
+   * A store failure throws.
+   */
+  abstract sendBack(
+    id: Types.ObjectId,
+    market: string,
+    fromStatuses: readonly string[],
+    expectedUpdatedAt: Date | undefined,
+    sendBack: CampaignSendBack,
+  ): Promise<NotificationCampaignRow | null>;
+
+  /**
+   * Retracts a sent campaign, only if it is in this market, its status is
+   * `sent` and it was not retracted yet (`retracted_at` is `null` or absent).
+   * Sets `retracted_at`, `retracted_by` and `retract_reason` from `retraction`.
+   * Answers the row after the write, or `null` when no campaign matched
+   * (nothing is written), so of two retractions at once exactly one answers
+   * the row. A store failure throws.
+   */
+  abstract retract(
+    id: Types.ObjectId,
+    market: string,
+    retraction: CampaignRetraction,
+  ): Promise<NotificationCampaignRow | null>;
 }
