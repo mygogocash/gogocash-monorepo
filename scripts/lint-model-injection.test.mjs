@@ -154,6 +154,99 @@ test('a listed module whose folder is missing is a finding, not a pass', () => {
   }
 });
 
+test('a nested folder entry covers only its folder, including the folders inside it (#6402)', () => {
+  const root = fixture({
+    'admin/scope/scope.service.ts': SERVICE_WITH_MODEL,
+    'admin/scope/inner/inner.service.ts': SERVICE_WITH_MODEL,
+    'admin/discover/discover.service.ts': SERVICE_WITH_MODEL,
+    'admin/admin.service.ts': SERVICE_WITH_MODEL,
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['admin/scope'] }).map((f) => f.file),
+      ['admin/scope/inner/inner.service.ts', 'admin/scope/scope.service.ts'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a file entry is scanned, and the folder around it is not (#6402)', () => {
+  const root = fixture({
+    'admin/admin.service.ts': SERVICE_WITH_MODEL,
+    'admin/scope/scope.service.ts': SERVICE_WITH_MODEL,
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['admin/admin.service.ts'] }).map(
+        (f) => `${f.file}:${f.line}:${f.token}`,
+      ),
+      ['admin/admin.service.ts:3:@InjectModel('],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('admin together with admin/scope is refused, and so is admin together with a file inside it (#6402)', () => {
+  const root = fixture({
+    'admin/scope/scope.service.ts': SERVICE_WITH_MODEL,
+    'admin/admin.service.ts': SERVICE_WITH_MODEL,
+    'admin/discover/discover.service.ts': SERVICE_WITH_MODEL,
+  });
+  try {
+    // The folder already covers the nested entry, so each injection is
+    // reported once, in name order. Listing the child as well is a finding,
+    // in either order.
+    const covered = [
+      'admin/admin.service.ts:3:@InjectModel(',
+      'admin/discover/discover.service.ts:3:@InjectModel(',
+      'admin/scope/scope.service.ts:3:@InjectModel(',
+    ];
+    const files = (mods) =>
+      findViolations({ srcRoot: root, modules: mods }).map((f) => `${f.file}:${f.line}:${f.token}`);
+    assert.deepEqual(files(['admin', 'admin/scope']), ['admin:0:overlaps admin/scope', ...covered]);
+    assert.deepEqual(files(['admin/scope', 'admin']), ['admin:0:overlaps admin/scope', ...covered]);
+    assert.deepEqual(files(['admin', 'admin/admin.service.ts']), [
+      'admin:0:overlaps admin/admin.service.ts',
+      ...covered,
+    ]);
+    const run = spawnSync(process.execPath, [script, '--root', root, '--module', 'admin', '--module', 'admin/scope'], {
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 1);
+    assert.deepEqual(run.stderr.trim().split('\n'), [
+      'lint-model-injection: admin:0 lists admin together with admin/scope, and a folder entry already covers that nested entry',
+      'lint-model-injection: admin/admin.service.ts:3 uses @InjectModel( outside a .mongo.adapter.ts file',
+      'lint-model-injection: admin/discover/discover.service.ts:3 uses @InjectModel( outside a .mongo.adapter.ts file',
+      'lint-model-injection: admin/scope/scope.service.ts:3 uses @InjectModel( outside a .mongo.adapter.ts file',
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a listed file that does not exist is a finding, even beside the folder that would cover it (#6402)', () => {
+  const root = fixture({ 'admin/scope/scope.service.ts': 'export {}\n' });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['admin/missing.service.ts'] }), [
+      { file: 'admin/missing.service.ts', line: 0, token: 'missing module file' },
+    ]);
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['admin/no-such'] }), [
+      { file: 'admin/no-such', line: 0, token: 'missing module folder' },
+    ]);
+    // The overlap is a finding, and so is the file the parent scan cannot see.
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['admin', 'admin/missing.service.ts'] }).map(
+        (f) => `${f.file}:${f.line}:${f.token}`,
+      ),
+      ['admin:0:overlaps admin/missing.service.ts', 'admin/missing.service.ts:0:missing module file'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('the command line exits 1 with one line per finding, and 0 when clean', () => {
   const root = fixture({ 'widget/widget.service.ts': SERVICE_WITH_MODEL, 'clean/clean.service.ts': 'export {}\n' });
   try {
@@ -173,8 +266,14 @@ test('the command line exits 1 with one line per finding, and 0 when clean', () 
 test('the repository passes with its own list, and every exception names a ticket', () => {
   const run = spawnSync(process.execPath, [script], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
-  for (const mod of MODULES_BEHIND_THE_LAYER)
-    assert.match(mod, /^[a-z0-9-]+(\/[a-z0-9-]+)*$/);
+  // A folder (`admin/discover`) or one source file (`admin/admin.service.ts`).
+  const entry =
+    /^[a-z0-9-]+(\/[a-z0-9-]+)*(\/[a-z0-9][a-z0-9.-]*\.(ts|tsx|mts|cts|js|mjs|cjs))?$/;
+  for (const mod of MODULES_BEHIND_THE_LAYER) assert.match(mod, entry);
+  assert.match('admin/admin.service.ts', entry);
+  assert.match('admin/scope/role.service.ts', entry);
+  assert.doesNotMatch('admin/../scope', entry);
+  assert.doesNotMatch('/admin/scope', entry);
   for (const e of EXCEPTIONS) {
     assert.match(e.ticket, /^#\d+$/);
     assert.ok(e.why && e.file && e.call);

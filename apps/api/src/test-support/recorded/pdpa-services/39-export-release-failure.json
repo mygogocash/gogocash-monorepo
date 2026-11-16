@@ -119,9 +119,6 @@
           "delivery": "attachment",
           "status": "sent",
           "sizeBytes": 64,
-          "_id": {
-            "$oid": "6af93c500903090903000001"
-          },
           "createdAt": {
             "$date": "2026-11-15T05:00:00.000Z"
           },

@@ -6,6 +6,7 @@ import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  mongoTokenFor,
 } from './transaction.mongo.adapter';
 import type { TransactionToken } from './transaction.port';
 
@@ -352,5 +353,88 @@ describe('MongoTransactionAdapter and a duplicate key (#6557)', () => {
         return 'next';
       }),
     ).resolves.toBe('next');
+  });
+});
+
+/**
+ * #6402: a caller that already opened a MongoDB transaction bridges that
+ * session to a token. The real commit and abort are in
+ * `transaction.contract.mongo.spec.ts`.
+ */
+describe('mongoTokenFor (#6402)', () => {
+  function openCallerSession() {
+    let attempt: { isActive: boolean } = { isActive: true };
+    const session = {
+      get transaction() {
+        return attempt;
+      },
+    };
+    return {
+      session: session as unknown as ClientSession,
+      stop() {
+        attempt.isActive = false;
+      },
+      next() {
+        attempt = { isActive: true };
+      },
+    };
+  }
+
+  it('returns the caller session while its transaction is open, and the token carries no session', () => {
+    const opened = openCallerSession();
+    const tx = mongoTokenFor(opened.session);
+    expect(Reflect.ownKeys(tx)).toEqual(['kind']);
+    expect(JSON.parse(JSON.stringify(tx))).toEqual({
+      kind: 'transaction-token',
+    });
+    expect(Object.values(tx)).not.toContain(opened.session);
+    expect(mongoSessionOf(tx)).toBe(opened.session);
+    const again = mongoTokenFor(opened.session);
+    expect(again).not.toBe(tx);
+    expect(mongoSessionOf(again)).toBe(opened.session);
+  });
+
+  it('refuses the token once that transaction ends, and a later one does not revive it', () => {
+    const opened = openCallerSession();
+    const first = mongoTokenFor(opened.session);
+    opened.stop();
+    expect(() => mongoSessionOf(first)).toThrow(TypeError);
+    expect(() => mongoSessionOf(first)).toThrow(
+      'not a MongoDB transaction token',
+    );
+    opened.next();
+    const second = mongoTokenFor(opened.session);
+    expect(() => mongoSessionOf(first)).toThrow(
+      'not a MongoDB transaction token',
+    );
+    expect(mongoSessionOf(second)).toBe(opened.session);
+  });
+
+  it('refuses a session that is not in a transaction, including one with no transaction attempt', () => {
+    const opened = openCallerSession();
+    opened.stop();
+    expect(() => mongoTokenFor(opened.session)).toThrow(TypeError);
+    expect(() => mongoTokenFor(opened.session)).toThrow(
+      'not a MongoDB transaction token',
+    );
+    const unmarked = { inTransaction: () => true } as ClientSession;
+    expect(() => mongoTokenFor(unmarked)).toThrow(TypeError);
+    expect(() => mongoTokenFor(unmarked)).toThrow(
+      'not a MongoDB transaction token',
+    );
+  });
+
+  it('poisons a bridged token, and the duplicate still wins after the transaction ends', () => {
+    const opened = openCallerSession();
+    const tx = mongoTokenFor(opened.session);
+    const cause = Object.assign(new Error('E11000 duplicate key error'), {
+      code: 11000,
+    });
+    const poisoned = duplicateIn(tx, cause);
+    expect(() => mongoSessionOf(tx)).toThrow(poisoned);
+    opened.stop();
+    expect(() => mongoSessionOf(tx)).toThrow(poisoned);
+    expect(poisoned).toBeInstanceOf(DuplicateKeyError);
+    expect(poisoned.cause).toBe(cause);
   });
 });
