@@ -9,9 +9,9 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2699,
+    "model calls": 2697,
     "model calls that pass a session": 466,
-    "injected models": 764,
+    "injected models": 762,
     "files that inject models": 247,
     "raw driver rows": 245,
     "aggregation rows": 119,
@@ -69,14 +69,14 @@
       "inTransaction": 3
     },
     {
-      "method": "exists",
-      "calls": 46,
-      "inTransaction": 1
-    },
-    {
       "method": "findByIdAndUpdate",
       "calls": 46,
       "inTransaction": 12
+    },
+    {
+      "method": "exists",
+      "calls": 44,
+      "inTransaction": 1
     },
     {
       "method": "deleteOne",
@@ -131,6 +131,11 @@
       "inTransaction": 31
     },
     {
+      "module": "user",
+      "calls": 131,
+      "inTransaction": 6
+    },
+    {
       "module": "policy",
       "calls": 128,
       "inTransaction": 95
@@ -139,11 +144,6 @@
       "module": "involve",
       "calls": 126,
       "inTransaction": 3
-    },
-    {
-      "module": "user",
-      "calls": 125,
-      "inTransaction": 6
     },
     {
       "module": "quest-task-engine",
@@ -172,7 +172,7 @@
     },
     {
       "module": "quest-provisional-score",
-      "calls": 64,
+      "calls": 63,
       "inTransaction": 23
     },
     {
@@ -271,11 +271,6 @@
       "inTransaction": 1
     },
     {
-      "module": "legal-documents",
-      "calls": 23,
-      "inTransaction": 10
-    },
-    {
       "module": "partner",
       "calls": 22,
       "inTransaction": 0
@@ -284,6 +279,11 @@
       "module": "affiliate",
       "calls": 21,
       "inTransaction": 0
+    },
+    {
+      "module": "legal-documents",
+      "calls": 21,
+      "inTransaction": 10
     },
     {
       "module": "admin/transactions",
@@ -361,11 +361,6 @@
       "inTransaction": 1
     },
     {
-      "module": "admin/mycashback-claim",
-      "calls": 10,
-      "inTransaction": 2
-    },
-    {
       "module": "admin/universal-search",
       "calls": 10,
       "inTransaction": 0
@@ -376,9 +371,9 @@
       "inTransaction": 0
     },
     {
-      "module": "admin/member-activity",
+      "module": "admin/mycashback-claim",
       "calls": 9,
-      "inTransaction": 0
+      "inTransaction": 2
     },
     {
       "module": "saved",
@@ -402,6 +397,11 @@
     },
     {
       "module": "admin/discover",
+      "calls": 7,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/member-activity",
       "calls": 7,
       "inTransaction": 0
     },
@@ -441,11 +441,6 @@
       "inTransaction": 0
     },
     {
-      "module": "admin/gogopass",
-      "calls": 6,
-      "inTransaction": 0
-    },
-    {
       "module": "admin/lookup",
       "calls": 6,
       "inTransaction": 0
@@ -468,6 +463,11 @@
     {
       "module": "programme-rules",
       "calls": 6,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/gogopass",
+      "calls": 5,
       "inTransaction": 0
     },
     {
@@ -516,11 +516,6 @@
       "inTransaction": 0
     },
     {
-      "module": "admin/member-summary",
-      "calls": 3,
-      "inTransaction": 0
-    },
-    {
       "module": "admin/partner-lists",
       "calls": 3,
       "inTransaction": 2
@@ -547,6 +542,11 @@
     },
     {
       "module": "admin/category-order",
+      "calls": 2,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/member-summary",
       "calls": 2,
       "inTransaction": 0
     },

@@ -1,0 +1,29 @@
+{
+  "output": {
+    "ok": true,
+    "value": {
+      "message": "If a MyCashback account matches that contact, a verification code was sent to its email. SMS is not available.",
+      "success": true
+    }
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "63990b000000000000000001"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "projection": {
+        "anonymized_at": 1,
+        "country": 1,
+        "deletion_requested_at": 1,
+        "disabled": 1,
+        "market": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}
