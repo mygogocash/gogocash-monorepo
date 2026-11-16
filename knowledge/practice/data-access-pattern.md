@@ -150,6 +150,10 @@ const result = await this.sectionModel.updateOne(
 return result.matchedCount === 1 ? 'replaced' : 'stale';
 ```
 
+When a reorder leaves the items in their current order, send no update at
+all, as the old `save()` did: `__v` and `updatedAt` stay unchanged, no
+activity row is written, and the request still answers 200.
+
 The reason for the rule: Postgres has no live document to save, and an
 explicit update is one `UPDATE ... WHERE` on both stores.
 
@@ -344,8 +348,11 @@ No new lint is needed: in a listed module the lint already refuses
     `.save` are allowed;
   - **missed `.save(` forms (and other document writes):**
     `Reflect.apply(doc.save, ...)` and `Reflect.get(doc, 'save')`,
-    destructuring (`const { save } = doc; save()`), a key held in a `let`,
-    `var`, parameter, property or function or built at run time, `.bind(`,
+    destructuring (`const { save } = doc; save()`), a `'save'` const
+    imported from another file, a const copied from another const
+    (`const k = 'save'; const k2 = k; doc[k2]()`), a key held in a `let`,
+    `var`, parameter, property or function or built at run time, a tagged
+    template (`` doc.save`...` `` or `` doc[tag`save`]() ``), `.bind(`,
     `.call(` or `.apply(` reached by element access (`doc.save['call']()`)
     or alias (`const s = doc.save; s()`), and other document writes
     (`doc.updateOne(...)` or `doc.deleteOne(...)`).

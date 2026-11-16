@@ -1255,3 +1255,70 @@ test('a doc.save.bind( call outside an adapter is refused, whether called at onc
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a destructured or catch binding that shadows a 'save' const is not reported, while the real doc[k]() call still is (#6583 F2)", () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "const SAVE_KEY = 'save';",
+      "const ARRAY_KEY = 'save';",
+      'export async function shadowedObject(doc, obj) {',
+      '  const { SAVE_KEY } = obj;',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function shadowedArray(doc, list) {',
+      '  const [ARRAY_KEY] = list;',
+      '  await doc[ARRAY_KEY]();',
+      '}',
+      'export async function shadowedParam(doc, { SAVE_KEY }) {',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function shadowedForOf(doc, items) {',
+      '  for (const { SAVE_KEY } of items) await doc[SAVE_KEY]();',
+      '}',
+      'export async function shadowedCatch(doc, work) {',
+      '  try {',
+      '    await work();',
+      '  } catch (SAVE_KEY) {',
+      '    await doc[SAVE_KEY]();',
+      '  }',
+      '  try {',
+      '    await work();',
+      '  } catch ({ SAVE_KEY }) {',
+      '    await doc[SAVE_KEY]();',
+      '  }',
+      '}',
+      'export async function real(doc) {',
+      '  await doc[SAVE_KEY]();',
+      '  await doc[ARRAY_KEY]();',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 30, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 31, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a doc[k as any]() call with 'save' held in a const is refused (#6583 F2, pins N19)", () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "const k = 'save';",
+      'export async function go(doc: any) {',
+      '  await doc[k as any]();',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 3, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

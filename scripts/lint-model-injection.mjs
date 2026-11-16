@@ -75,10 +75,13 @@
  * listed modules that re-exports one of the names under another name (only
  * the imported name is seen). For `.save(`: `Reflect.apply(doc.save, ...)`
  * and `Reflect.get(doc, 'save')`; destructuring (`const { save } = doc;
- * save()`); a key held in a `let`, `var`, parameter, property or function, or
- * built at run time; `.bind(`, `.call(` or `.apply(` reached by element
- * access (`doc.save['call'](doc)`) or alias (`const s = doc.save; s()`); and
- * other document writes (`doc.updateOne(...)` or `doc.deleteOne(...)`). For
+ * save()`); a `'save'` const imported from another file, a const copied from
+ * another const (`const k = 'save'; const k2 = k; doc[k2]()`), or a key held
+ * in a `let`, `var`, parameter, property or function, or built at run time;
+ * a tagged template (`` doc.save`...` `` or `` doc[tag`save`]() ``); `.bind(`,
+ * `.call(` or `.apply(` reached by element access (`doc.save['call'](doc)`)
+ * or alias (`const s = doc.save; s()`); and other document writes
+ * (`doc.updateOne(...)` or `doc.deleteOne(...)`). For
  * the duplicate-key codes: a code built at
  * run time (`10999 + 1`, `Number('11000')`), a string or bigint, and a read
  * of the error by another field (`codeName === 'DuplicateKey'`, a match on
@@ -283,21 +286,44 @@ export function findCalls(file, source) {
     }
     return false;
   };
+  const bindingScope = (node) => {
+    let at = node.parent;
+    while (
+      at &&
+      (ts.isObjectBindingPattern(at) || ts.isArrayBindingPattern(at) || ts.isBindingElement(at))
+    ) {
+      at = at.parent;
+    }
+    if (!at) return undefined;
+    if (ts.isParameter(at)) return at.parent;
+    if (ts.isVariableDeclaration(at)) {
+      if (ts.isCatchClause(at.parent)) return at.parent;
+      if (ts.isVariableDeclarationList(at.parent)) {
+        const isVar = (at.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
+        return scopeOf(at.parent, isVar);
+      }
+    }
+    return undefined;
+  };
   const learn = (node) => {
     if (ts.isImportSpecifier(node)) {
       const imported = (node.propertyName ?? node.name).text;
       if (NAMES.includes(imported)) bound.set(node.name.text, imported);
-    } else if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      ts.isVariableDeclarationList(node.parent)
-    ) {
-      const isConst = (node.parent.flags & ts.NodeFlags.Const) !== 0;
-      const isVar = (node.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
-      const literal = isConst && node.initializer ? literalOf(node.initializer) : undefined;
-      setScopeConst(scopeOf(node.parent, isVar), node.name.text, literal?.text === 'save');
+    } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      if (ts.isCatchClause(node.parent)) {
+        setScopeConst(node.parent, node.name.text, false);
+      } else if (ts.isVariableDeclarationList(node.parent)) {
+        const isConst = (node.parent.flags & ts.NodeFlags.Const) !== 0;
+        const isVar = (node.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
+        const literal = isConst && node.initializer ? literalOf(node.initializer) : undefined;
+        setScopeConst(scopeOf(node.parent, isVar), node.name.text, literal?.text === 'save');
+      }
     } else if (ts.isParameter(node) && ts.isIdentifier(node.name)) {
       setScopeConst(node.parent, node.name.text, false);
+    } else if (ts.isBindingElement(node) && ts.isIdentifier(node.name)) {
+      setScopeConst(bindingScope(node), node.name.text, false);
+    } else if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name) {
+      setScopeConst(scopeOf(node, false), node.name.text, false);
     }
     ts.forEachChild(node, learn);
   };
