@@ -1,0 +1,37 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "saveShop",
+    "userId": "639700000000000000000011",
+    "shopId": 77
+  },
+  "output": {
+    "ok": false,
+    "name": "NotFoundException",
+    "status": 404,
+    "response": {
+      "message": "Shop not found.",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "shopId": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}

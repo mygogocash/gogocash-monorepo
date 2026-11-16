@@ -1,6 +1,5 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
@@ -8,12 +7,11 @@ import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { OPS_ALERT_EVENT_KEYS } from './ops-alert-event.catalog';
 import { EmailService } from 'src/email/email.service';
+import { MongoAlertLedgerAdapter } from './alert-ledger.mongo.adapter';
+import { AlertLedgerPort } from './alert-ledger.port';
 import { OpsAlertService } from './ops-alert.service';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
-import {
-  OpsAlertDelivery,
-  OpsAlertDeliverySchema,
-} from './schemas/ops-alert-delivery.schema';
+import { OpsAlertDeliverySchema } from './schemas/ops-alert-delivery.schema';
 
 const OPS_MAILBOX = 'info@gogocash.co';
 
@@ -40,8 +38,8 @@ async function buildHarness(opts?: {
     providers: [
       OpsAlertService,
       {
-        provide: getModelToken(OpsAlertDelivery.name),
-        useValue: deliveryModel,
+        provide: AlertLedgerPort,
+        useValue: new MongoAlertLedgerAdapter(deliveryModel as never),
       },
       { provide: EmailService, useValue: emailService },
       {
@@ -407,8 +405,8 @@ describe('OpsAlertService role routing', () => {
       providers: [
         OpsAlertService,
         {
-          provide: getModelToken(OpsAlertDelivery.name),
-          useValue: deliveryModel,
+          provide: AlertLedgerPort,
+          useValue: new MongoAlertLedgerAdapter(deliveryModel as never),
         },
         { provide: EmailService, useValue: emailService },
         {

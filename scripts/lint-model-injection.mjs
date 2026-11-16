@@ -145,6 +145,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'golink',
   'compare',
   'shop-links',
+  // #6397 Part 2
+  'saved',
   // #6396 Part 5
   'auth-provider-availability',
   // #6396 Part 4
@@ -182,25 +184,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6403',
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
-  },
-  // #6401 Part 4
-  {
-    file: 'ops-alert/ops-alert.service.ts',
-    call: '@InjectModel(OpsAlertDelivery.name)',
-    ticket: '#6401',
-    why: 'The delivery ledger claim and its sent and failed marks still use the model. Part 4 moves them onto the alert-ledger port.',
-  },
-  {
-    file: 'ops-alert/ops-alert.service.ts',
-    call: 'isDuplicateKeyError(err)',
-    ticket: '#6401',
-    why: 'The claim turns a duplicate ledger insert into skipped_duplicate. Part 4 moves that read into the delivery adapter. The 11000 literal already lives in the scheduler-health adapter.',
-  },
-  {
-    file: 'ops-alert/partner-order-notice.service.ts',
-    call: '@InjectModel(PartnerOrderNotice.name)',
-    ticket: '#6401',
-    why: 'Partner order notices still read and write their own model. Part 4 moves them onto the partner-order-notice port.',
   },
   // #6401 Part 5
   {
