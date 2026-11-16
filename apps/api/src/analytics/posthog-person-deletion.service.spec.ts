@@ -1718,6 +1718,53 @@ describe('PosthogPersonDeletionService', () => {
           },
         );
       });
+
+      describe('a row the old code sent, sent back through the drain', () => {
+        // What the re-arm leaves: pending, due now, the old marker, no receipt,
+        // no counters and no uuids.
+        const rearmed = () =>
+          store({
+            status: 'pending',
+            attempts: 8,
+            available_at: at(0),
+            requested_at: new Date('2026-06-01T00:00:00.000Z'),
+            vendor_job_id: 'requested:2026-07-01T00:00:00.000Z',
+          });
+
+        it('given the lookup finds nobody > then it closes as person_absent_events_unverified, with no new request', async () => {
+          const st = use(rearmed());
+          fetchMock.mockResolvedValueOnce(persons());
+          await expect(
+            service.advanceOne(at(0), {
+              apiKey: 'phx_given_key',
+              projectId: 'p',
+            }),
+          ).resolves.toEqual({
+            claimed: true,
+            outcome: 'closed_person_absent_events_unverified',
+          });
+          expect(st.row.status).toBe('suppressed');
+          expect(st.row.verification).toBe('person_absent_events_unverified');
+          expect(st.row.verified_at).toBeUndefined();
+          expect(posts()).toHaveLength(0);
+        });
+
+        it('given the lookup finds a person > then it asks again and stores the old request time as the time status rows are compared with', async () => {
+          const st = use(rearmed());
+          fetchMock
+            .mockResolvedValueOnce(persons('uuid-a'))
+            .mockResolvedValueOnce(accepted());
+          await service.processDue(at(0));
+          expect(posts()).toHaveLength(1);
+          expect(st.row.vendor_person_uuids).toEqual(['uuid-a']);
+          expect(st.row.vendor_person_requested_at).toEqual(
+            new Date('2026-07-01T00:00:00.000Z'),
+          );
+          expect(st.row.vendor_requests_sent).toBe(1);
+          expect(st.row.vendor_job_id).toBe(`requested:${at(0).toISOString()}`);
+          expect(st.row.status).toBe('pending');
+        });
+      });
     });
 
     describe('a status row time without an offset', () => {
@@ -2356,6 +2403,413 @@ describe('PosthogPersonDeletionService', () => {
           status: 'suppressed',
           verification: 'no_person_found',
         });
+      });
+    });
+
+    describe('advanceOne (one claim with a given key)', () => {
+      const GIVEN = { apiKey: 'phx_given_key', projectId: 'given-project' };
+      const GIVEN_BASE = 'https://us.posthog.com/api/projects/given-project';
+      const UUID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+      /** Nothing a caller counts on may hold an id, a person uuid or the key. */
+      const expectNoIdentifier = (result: unknown) => {
+        const text = JSON.stringify(result);
+        for (const forbidden of [
+          'user-6',
+          'phx_given_key',
+          'phx_test_secret',
+          'given-project',
+          '214303',
+          'row-1',
+          UUID,
+        ]) {
+          expect(text).not.toContain(forbidden);
+        }
+        expect(text).not.toMatch(
+          /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
+        );
+      };
+
+      it('given the cron gate is off and no key is in the environment > then it still makes one claim with the given key', async () => {
+        (isLegacyCronEnabled as jest.Mock).mockReturnValue(false);
+        delete process.env.POSTHOG_PERSONAL_API_KEY;
+        delete process.env.POSTHOG_PROJECT_ID;
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons(UUID))
+          .mockResolvedValueOnce(accepted());
+
+        const result = await service.advanceOne(NOW, GIVEN);
+
+        expect(result).toEqual({ claimed: true, outcome: 'asked' });
+        expect(isLegacyCronEnabled).not.toHaveBeenCalled();
+        expect(port.claimNext).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0][0]).toBe(
+          `${GIVEN_BASE}/persons/?distinct_id=user-6`,
+        );
+      });
+
+      it('given a different key and project in the environment > then every request carries the given ones', async () => {
+        process.env.POSTHOG_PERSONAL_API_KEY = 'phx_env_other_key';
+        process.env.POSTHOG_PROJECT_ID = '999999';
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons(UUID))
+          .mockResolvedValueOnce(accepted());
+
+        await service.advanceOne(NOW, GIVEN);
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        for (const [url, init] of fetchMock.mock.calls) {
+          expect(init.headers.Authorization).toBe('Bearer phx_given_key');
+          expect(String(url)).toContain('/projects/given-project/');
+          expect(String(url)).not.toContain('999999');
+        }
+      });
+
+      it('given an empty key or an empty project id > then it is refused before any claim, with no key in the error', async () => {
+        const refused = async (auth: { apiKey: string; projectId: string }) => {
+          const error = await service.advanceOne(NOW, auth).then(
+            () => null,
+            (e: Error) => e,
+          );
+          expect(error).toBeInstanceOf(Error);
+          return (error as Error).message;
+        };
+        await refused({ apiKey: '', projectId: 'p' });
+        const noProject = await refused({
+          apiKey: 'phx_given_key',
+          projectId: '',
+        });
+        expect(noProject).not.toContain('phx_given_key');
+        expect(port.claimNext).not.toHaveBeenCalled();
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('given no row is due > then answers claimed false', async () => {
+        port.claimNext.mockResolvedValue(null);
+        await expect(service.advanceOne(NOW, GIVEN)).resolves.toEqual({
+          claimed: false,
+        });
+      });
+
+      describe('one test per outcome', () => {
+        it('asked: a request was sent and answered', async () => {
+          port.claimNext.mockResolvedValue(leasedRow());
+          fetchMock
+            .mockResolvedValueOnce(persons(UUID))
+            .mockResolvedValueOnce(accepted());
+          const result = await service.advanceOne(NOW, GIVEN);
+          expect(result).toEqual({ claimed: true, outcome: 'asked' });
+          expectNoIdentifier(result);
+        });
+
+        it('asked: the repeat request after a day with a stored uuid and no status row', async () => {
+          port.claimNext.mockResolvedValue(
+            sentRow({
+              vendor_job_id: 'requested:2026-11-15T10:00:00.000Z',
+              vendor_answers_read: 1,
+            }),
+          );
+          fetchMock
+            .mockResolvedValueOnce(statusRows())
+            .mockResolvedValueOnce(persons('uuid-a'))
+            .mockResolvedValueOnce(accepted());
+          const result = await service.advanceOne(NOW, GIVEN);
+          expect(result).toEqual({ claimed: true, outcome: 'asked' });
+        });
+
+        it('waiting: a status row is pending', async () => {
+          port.claimNext.mockResolvedValue(sentRow());
+          fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'pending']));
+          const result = await service.advanceOne(NOW, GIVEN);
+          expect(result).toEqual({ claimed: true, outcome: 'waiting' });
+          expectNoIdentifier(result);
+          expect(port.markPending).toHaveBeenCalledTimes(1);
+        });
+
+        it('waiting: the row only waits for its 24 hours, with no call to the provider', async () => {
+          port.claimNext.mockResolvedValue(
+            leasedRow({ vendor_job_id: 'requested:2026-11-16T11:00:00.000Z' }),
+          );
+          const result = await service.advanceOne(NOW, GIVEN);
+          expect(result).toEqual({ claimed: true, outcome: 'waiting' });
+          expect(fetchMock).not.toHaveBeenCalled();
+        });
+
+        it('proven: the provider completed', async () => {
+          port.claimNext.mockResolvedValue(sentRow());
+          fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'completed']));
+          const result = await service.advanceOne(NOW, GIVEN);
+          expect(result).toEqual({ claimed: true, outcome: 'proven' });
+          expect(port.markDone).toHaveBeenCalledWith(
+            'row-1',
+            expect.any(String),
+            {
+              at: NOW,
+              verification: 'provider_completed',
+            },
+          );
+          expectNoIdentifier(result);
+        });
+
+        it('closed_no_person_found: two looks found nobody and every request was answered', async () => {
+          port.claimNext.mockResolvedValue(
+            leasedRow({
+              vendor_job_id: 'requested:2026-11-15T12:00:00.000Z',
+              vendor_receipt: {
+                persons_found: 0,
+                persons_queued_for_deletion: 0,
+                events_queued_for_deletion: false,
+              },
+              vendor_requests_sent: 1,
+              vendor_answers_read: 1,
+            }),
+          );
+          fetchMock.mockResolvedValueOnce(persons());
+          const result = await service.advanceOne(NOW, GIVEN);
+          expect(result).toEqual({
+            claimed: true,
+            outcome: 'closed_no_person_found',
+          });
+          expectNoIdentifier(result);
+        });
+
+        it('closed_person_absent_events_unverified: an old row and the person is gone', async () => {
+          port.claimNext.mockResolvedValue(
+            leasedRow({ vendor_job_id: 'requested:2026-07-01T00:00:00.000Z' }),
+          );
+          fetchMock.mockResolvedValueOnce(persons());
+          const result = await service.advanceOne(NOW, GIVEN);
+          expect(result).toEqual({
+            claimed: true,
+            outcome: 'closed_person_absent_events_unverified',
+          });
+          expectNoIdentifier(result);
+        });
+
+        it('lost: the lease was lost when the attempt was written, so no request is sent', async () => {
+          port.claimNext.mockResolvedValue(leasedRow());
+          port.recordAttempt.mockResolvedValueOnce('lost');
+          fetchMock.mockResolvedValueOnce(persons(UUID));
+          const result = await service.advanceOne(NOW, GIVEN);
+          expect(result).toEqual({ claimed: true, outcome: 'lost' });
+          expect(fetchMock).toHaveBeenCalledTimes(1);
+          expectNoIdentifier(result);
+        });
+
+        it('lost: the lease was lost when the closing write was made', async () => {
+          port.claimNext.mockResolvedValue(sentRow());
+          fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'completed']));
+          port.markDone.mockResolvedValueOnce('lost');
+          await expect(service.advanceOne(NOW, GIVEN)).resolves.toEqual({
+            claimed: true,
+            outcome: 'lost',
+          });
+        });
+
+        it('lost: the lease was lost when the answer was recorded', async () => {
+          port.claimNext.mockResolvedValue(leasedRow());
+          fetchMock
+            .mockResolvedValueOnce(persons(UUID))
+            .mockResolvedValueOnce(accepted());
+          port.recordRequest.mockResolvedValueOnce('lost');
+          await expect(service.advanceOne(NOW, GIVEN)).resolves.toEqual({
+            claimed: true,
+            outcome: 'lost',
+          });
+          expect(port.markPending).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('error: the class comes from the error raised, never its text', () => {
+        const failing =
+          (arrange: () => void, errorClass: string) => async () => {
+            port.claimNext.mockResolvedValue(leasedRow({ error_count: 2 }));
+            arrange();
+            const result = await service.advanceOne(NOW, GIVEN);
+            expect(result).toEqual({
+              claimed: true,
+              outcome: 'error',
+              errorClass,
+            });
+            expect(Object.keys(result).sort()).toEqual([
+              'claimed',
+              'errorClass',
+              'outcome',
+            ]);
+            expectNoIdentifier(result);
+            // The claim was set to retry, as the scheduled path does.
+            expect(port.markRetry).toHaveBeenCalledTimes(1);
+            expect(port.markRetry.mock.calls[0][2].message).not.toContain(
+              'phx_given_key',
+            );
+          };
+        const timeoutError = () => {
+          const e = new Error('The operation was aborted due to timeout');
+          e.name = 'TimeoutError';
+          return e;
+        };
+
+        it(
+          'HTTP 400',
+          failing(
+            () => fetchMock.mockResolvedValueOnce(reply({}, 400)),
+            'http_4xx',
+          ),
+        );
+        it(
+          'HTTP 404',
+          failing(
+            () => fetchMock.mockResolvedValueOnce(reply({}, 404)),
+            'http_4xx',
+          ),
+        );
+        it(
+          'HTTP 429',
+          failing(
+            () => fetchMock.mockResolvedValueOnce(reply({}, 429)),
+            'http_429',
+          ),
+        );
+        it(
+          'HTTP 500',
+          failing(
+            () => fetchMock.mockResolvedValueOnce(reply({}, 500)),
+            'http_5xx',
+          ),
+        );
+        it(
+          'HTTP 503 on the delete call',
+          failing(
+            () =>
+              fetchMock
+                .mockResolvedValueOnce(persons(UUID))
+                .mockResolvedValueOnce(reply({}, 503)),
+            'http_5xx',
+          ),
+        );
+        it(
+          'a timeout (the name fetch gives it)',
+          failing(
+            () => fetchMock.mockRejectedValueOnce(timeoutError()),
+            'timeout',
+          ),
+        );
+        it(
+          'a timeout (a plain error that says so)',
+          failing(
+            () =>
+              fetchMock.mockRejectedValueOnce(
+                new Error('The operation timed out'),
+              ),
+            'timeout',
+          ),
+        );
+        it(
+          'a body that is not JSON',
+          failing(
+            () => fetchMock.mockResolvedValueOnce(notJson(200)),
+            'unexpected_answer',
+          ),
+        );
+        it(
+          'an answer of the wrong shape from the delete call',
+          failing(
+            () =>
+              fetchMock
+                .mockResolvedValueOnce(persons(UUID))
+                .mockResolvedValueOnce(accepted({ persons_found: 'many' })),
+            'unexpected_answer',
+          ),
+        );
+        it(
+          'deletion_errors with entries',
+          failing(
+            () =>
+              fetchMock
+                .mockResolvedValueOnce(persons(UUID))
+                .mockResolvedValueOnce(
+                  accepted({ deletion_errors: [{ person: UUID }] }),
+                ),
+            'deletion_errors',
+          ),
+        );
+        it(
+          'a store failure in a write, whatever its text says',
+          failing(() => {
+            fetchMock
+              .mockResolvedValueOnce(persons(UUID))
+              .mockResolvedValueOnce(accepted());
+            port.markPending.mockRejectedValueOnce(
+              new Error(`HTTP 500 timeout phx_given_key user-6 ${UUID}`),
+            );
+          }, 'store'),
+        );
+        it(
+          'a store failure in the attempt write',
+          failing(() => {
+            fetchMock.mockResolvedValueOnce(persons(UUID));
+            port.recordAttempt.mockRejectedValueOnce(new Error('mongo down'));
+          }, 'store'),
+        );
+        it(
+          'anything else',
+          failing(
+            () =>
+              fetchMock.mockRejectedValueOnce(
+                new TypeError('fetch failed: phx_given_key'),
+              ),
+            'other',
+          ),
+        );
+      });
+
+      it('given the claim itself throws > then the error leaves, as for the scheduled path, with nothing to retry', async () => {
+        port.claimNext.mockRejectedValue(new Error('mongo down'));
+        await expect(service.advanceOne(NOW, GIVEN)).rejects.toThrow(
+          'mongo down',
+        );
+        expect(port.markRetry).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('processDue still answers a boolean and keeps its gate and its environment read', () => {
+      it('given the gate is off > then no claim, and advanceOne is not called', async () => {
+        (isLegacyCronEnabled as jest.Mock).mockReturnValue(false);
+        const spy = jest.spyOn(service, 'advanceOne');
+        await expect(service.processDue(NOW)).resolves.toBe(false);
+        expect(spy).not.toHaveBeenCalled();
+        expect(port.claimNext).not.toHaveBeenCalled();
+      });
+
+      it('given no key > then false, one warning, and advanceOne is not called', async () => {
+        delete process.env.POSTHOG_PERSONAL_API_KEY;
+        port.countQueued.mockResolvedValue(2);
+        const spy = jest.spyOn(service, 'advanceOne');
+        await expect(service.processDue(NOW)).resolves.toBe(false);
+        await expect(service.processDue(NOW)).resolves.toBe(false);
+        expect(spy).not.toHaveBeenCalled();
+        expect(logs.filter((l) => l.level === 'warn')).toHaveLength(1);
+      });
+
+      it('given a due row > then true, through advanceOne with the key and project of the environment', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a'))
+          .mockResolvedValueOnce(accepted());
+        const spy = jest.spyOn(service, 'advanceOne');
+        await expect(service.processDue(NOW)).resolves.toBe(true);
+        expect(spy).toHaveBeenCalledWith(NOW, {
+          apiKey: 'phx_test_secret',
+          projectId: '214303',
+        });
+      });
+
+      it('given an error > then true, and the claim is set to retry', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock.mockResolvedValueOnce(reply({}, 500));
+        await expect(service.processDue(NOW)).resolves.toBe(true);
+        expect(port.markRetry).toHaveBeenCalledTimes(1);
       });
     });
 

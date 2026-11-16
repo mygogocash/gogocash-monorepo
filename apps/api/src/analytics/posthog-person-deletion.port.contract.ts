@@ -47,7 +47,8 @@ export type PosthogPersonDeletionSeed = {
   /** Left out: a row stored before the field existed. */
   error_count?: number;
   verified_at?: Date;
-  verification?: string;
+  /** `null` stores a null, as a hand-written row could. */
+  verification?: string | null;
   requested_at: Date;
 };
 
@@ -1647,6 +1648,292 @@ export function describePosthogPersonDeletionPortContract(
         const before = await h.stored();
         await h.port().summarize(NOW);
         expect(await h.stored()).toEqual(before);
+      });
+    });
+
+    describe('rearmUnchecked and countRearmable', () => {
+      const REARM_AT = MS(123_456);
+      const ALL_FIELDS = (over: Partial<PosthogPersonDeletionSeed> = {}) =>
+        row({
+          distinct_id: 'secret-member-id',
+          user_id_hash: 'secret-hash',
+          status: 'failed',
+          attempts: 8,
+          available_at: MS(-5 * 60_000),
+          lease_token: 'secret-token',
+          lease_expires_at: MS(-1_000),
+          completed_at: MS(-2_000),
+          last_error: 'secret error text',
+          vendor_job_id: 'requested:2026-07-01T00:00:00.000Z',
+          vendor_person_uuids: ['3f2504e0-4f89-41d3-9a0c-0305e82c3301'],
+          vendor_person_requested_at: MS(-3_000),
+          vendor_requests_sent: 2,
+          vendor_answers_read: 1,
+          vendor_receipt: {
+            persons_found: 1,
+            persons_queued_for_deletion: 1,
+            events_queued_for_deletion: true,
+          },
+          error_count: 8,
+          verified_at: MS(-4_000),
+          ...over,
+        });
+      /** Without the fields Mongoose itself touches on an update. */
+      const withoutStamps = (r: Record<string, unknown>) => {
+        const { updatedAt: _u, ...rest } = r;
+        return rest;
+      };
+      const REMOVED = [
+        'lease_token',
+        'lease_expires_at',
+        'completed_at',
+        'last_error',
+      ];
+
+      /** One row of every status, and of every verification on a closed row. */
+      async function seedMatrix() {
+        const ids: Record<string, Types.ObjectId> = {};
+        const rows: Array<[string, PosthogPersonDeletionSeed]> = [
+          ['failed', row({ status: 'failed', attempts: 8 })],
+          [
+            'failedVerified',
+            row({ status: 'failed', verification: 'provider_completed' }),
+          ],
+          [
+            'suppressedNone',
+            row({ status: 'suppressed', completed_at: MS(-1) }),
+          ],
+          ['completedNone', row({ status: 'completed', completed_at: MS(-1) })],
+          [
+            'suppressedProven',
+            row({ status: 'suppressed', verification: 'provider_completed' }),
+          ],
+          [
+            'completedProven',
+            row({ status: 'completed', verification: 'provider_completed' }),
+          ],
+          [
+            'suppressedNoPerson',
+            row({ status: 'suppressed', verification: 'no_person_found' }),
+          ],
+          [
+            'suppressedAbsent',
+            row({
+              status: 'suppressed',
+              verification: 'person_absent_events_unverified',
+            }),
+          ],
+          [
+            'suppressedUnknown',
+            row({ status: 'suppressed', verification: 'a_label_from_later' }),
+          ],
+          ['suppressedNull', row({ status: 'suppressed', verification: null })],
+          ['failedNull', row({ status: 'failed', verification: null })],
+          ['pending', row({ status: 'pending' })],
+          [
+            'leasedLive',
+            row({
+              status: 'leased',
+              lease_token: 'live',
+              lease_expires_at: FAR,
+            }),
+          ],
+          [
+            'leasedExpired',
+            row({
+              status: 'leased',
+              lease_token: 'old',
+              lease_expires_at: MS(-1_000),
+            }),
+          ],
+          ['leasedNoExpiry', row({ status: 'leased', lease_token: 'old' })],
+          ['otherStatus', row({ status: 'archived' })],
+        ];
+        const stored = await h.seed(rows.map(([, r]) => r));
+        rows.forEach(([key], i) => {
+          ids[key] = stored[i];
+        });
+        return ids;
+      }
+
+      it('re-arms failed rows and closed rows with no verification field, and only those, and answers counts', async () => {
+        const ids = await seedMatrix();
+        const before = await h.stored();
+
+        await expect(h.port().rearmUnchecked(REARM_AT)).resolves.toEqual({
+          failed: 1,
+          closedUnchecked: 2,
+        });
+
+        const changed = ['failed', 'suppressedNone', 'completedNone'];
+        for (const [key, id] of Object.entries(ids)) {
+          const was = before.find((r) => idOf(r) === String(id))!;
+          const now = await storedBy(id);
+          if (changed.includes(key)) {
+            expect(now.status).toBe('pending');
+            expect(now.available_at).toEqual(REARM_AT);
+          } else {
+            expect(withoutStamps(now)).toEqual(withoutStamps(was));
+          }
+        }
+      });
+
+      it('pins what it does with a verification that is null, an unknown label, and a failed row that has one: nothing', async () => {
+        const ids = await seedMatrix();
+        await h.port().rearmUnchecked(REARM_AT);
+        for (const key of [
+          'suppressedNull',
+          'suppressedUnknown',
+          'failedNull',
+          'failedVerified',
+        ]) {
+          const stored = await storedBy(ids[key]);
+          expect(stored.status).not.toBe('pending');
+          expect(stored.available_at).not.toEqual(REARM_AT);
+        }
+        expect((await storedBy(ids.suppressedNull)).verification).toBeNull();
+      });
+
+      it('never touches a leased row, whatever its lease says, or a pending row', async () => {
+        const ids = await seedMatrix();
+        const before = await h.stored();
+        await h.port().rearmUnchecked(REARM_AT);
+        for (const key of [
+          'pending',
+          'leasedLive',
+          'leasedExpired',
+          'leasedNoExpiry',
+        ]) {
+          expect(withoutStamps(await storedBy(ids[key]))).toEqual(
+            withoutStamps(before.find((r) => idOf(r) === String(ids[key]))!),
+          );
+        }
+      });
+
+      it.each(['failed', 'suppressed', 'completed'])(
+        'a %s row: sets exactly status, available_at and error_count, removes exactly the lease, completed_at and last_error, and keeps every other field',
+        async (status) => {
+          const [id] = await h.seed([ALL_FIELDS({ status })]);
+          const before = withoutStamps(await storedBy(id));
+
+          await h.port().rearmUnchecked(REARM_AT);
+
+          const expected: Record<string, unknown> = {
+            ...before,
+            status: 'pending',
+            available_at: REARM_AT,
+            error_count: 0,
+          };
+          for (const field of REMOVED) delete expected[field];
+          // The row had no verification: this one is the fixture's, so remove it.
+          expect(withoutStamps(await storedBy(id))).toEqual(expected);
+          const keys = Object.keys(await storedBy(id));
+          for (const field of REMOVED) expect(keys).not.toContain(field);
+        },
+      );
+
+      it('keeps the old marker, the attempts and the hash the drain reads', async () => {
+        const [id] = await h.seed([ALL_FIELDS()]);
+        await h.port().rearmUnchecked(REARM_AT);
+        expect(await storedBy(id)).toMatchObject({
+          vendor_job_id: 'requested:2026-07-01T00:00:00.000Z',
+          attempts: 8,
+          distinct_id: 'secret-member-id',
+          user_id_hash: 'secret-hash',
+          vendor_requests_sent: 2,
+        });
+      });
+
+      it('takes available_at from the caller, whatever the store clock says', async () => {
+        const [id] = await h.seed([row({ status: 'failed' })]);
+        const far = new Date(Date.UTC(2031, 0, 2, 3, 4, 5));
+        await h.port().rearmUnchecked(far);
+        expect((await storedBy(id)).available_at).toEqual(far);
+      });
+
+      it('a second call changes nothing and answers zeros', async () => {
+        await seedMatrix();
+        await h.port().rearmUnchecked(REARM_AT);
+        const after = await h.stored();
+        await expect(h.port().rearmUnchecked(MS(999_999))).resolves.toEqual({
+          failed: 0,
+          closedUnchecked: 0,
+        });
+        expect(await h.stored()).toEqual(after);
+      });
+
+      it('answers zeros on an empty collection', async () => {
+        await expect(h.port().rearmUnchecked(REARM_AT)).resolves.toEqual({
+          failed: 0,
+          closedUnchecked: 0,
+        });
+      });
+
+      it('a re-armed row is claimable at once, at the time it was re-armed, with its old fields', async () => {
+        const [id] = await h.seed([ALL_FIELDS()]);
+        await h.port().rearmUnchecked(REARM_AT);
+        const claimed = await h.port().claimNext(claimAt(REARM_AT, 'tok'));
+        expect(String(claimed?._id)).toBe(String(id));
+        expect(claimed).toMatchObject({
+          status: 'leased',
+          lease_token: 'tok',
+          attempts: 9,
+          vendor_job_id: 'requested:2026-07-01T00:00:00.000Z',
+          error_count: 0,
+        });
+        expect(claimed?.last_error).toBeUndefined();
+      });
+
+      it('answers only two numbers: nothing from a row', async () => {
+        await h.seed([
+          ALL_FIELDS(),
+          ALL_FIELDS({ status: 'suppressed', distinct_id: 'secret-2' }),
+        ]);
+        const dry = await h.port().countRearmable();
+        const done = await h.port().rearmUnchecked(REARM_AT);
+        for (const answer of [dry, done]) {
+          expect(Object.keys(answer).sort()).toEqual([
+            'closedUnchecked',
+            'failed',
+          ]);
+          expect(Object.values(answer).every((v) => Number.isInteger(v))).toBe(
+            true,
+          );
+          const text = JSON.stringify(answer);
+          for (const secret of ['secret', 'requested:', '3f2504e0']) {
+            expect(text).not.toContain(secret);
+          }
+        }
+      });
+
+      it('countRearmable answers the same two counts as the re-arm, and writes nothing', async () => {
+        await seedMatrix();
+        const before = await h.stored();
+        const dry = await h.port().countRearmable();
+        expect(dry).toEqual({ failed: 1, closedUnchecked: 2 });
+        expect(await h.stored()).toEqual(before);
+        await expect(h.port().rearmUnchecked(REARM_AT)).resolves.toEqual(dry);
+        await expect(h.port().countRearmable()).resolves.toEqual({
+          failed: 0,
+          closedUnchecked: 0,
+        });
+      });
+
+      it('differs from summarize: its unchecked also counts an unknown label and a null verification, which are never re-armed', async () => {
+        await seedMatrix();
+        const summary = await h.port().summarize(NOW);
+        const dry = await h.port().countRearmable();
+        // 2 with no field, plus the unknown label and the null.
+        expect(summary.closed.unchecked).toBe(4);
+        expect(dry.closedUnchecked).toBe(2);
+        // summarize counts every failed row; the re-arm leaves one that has a verification.
+        expect(summary.failed).toBe(3);
+        expect(dry.failed).toBe(1);
+      });
+
+      it('throws on a store failure and never answers zeros', async () => {
+        await expect(h.brokenPort().rearmUnchecked(REARM_AT)).rejects.toThrow();
+        await expect(h.brokenPort().countRearmable()).rejects.toThrow();
       });
     });
 

@@ -1,10 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, PipelineStage, Types } from 'mongoose';
+import type { Model, PipelineStage, QueryFilter, Types } from 'mongoose';
 
 import {
   PosthogPersonDeletionPort,
   type PosthogPersonDeletionClaim,
+  type PosthogPersonDeletionRearmCounts,
   type PosthogPersonDeletionRow,
   type PosthogPersonDeletionSummary,
   type PosthogPersonDeletionWrite,
@@ -27,6 +28,19 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const OVERDUE_DAYS = 14;
 /** A slow count must not stall the daily report. */
 const SUMMARY_MAX_TIME_MS = 20_000;
+
+/**
+ * The rows `rearmUnchecked` takes: no `verification` field at all. `$exists`
+ * is true for a stored `null`, so a null is a verification and is left alone.
+ */
+const REARM_FAILED: QueryFilter<PosthogPersonDeletionDocument> = {
+  status: 'failed',
+  verification: { $exists: false },
+};
+const REARM_CLOSED: QueryFilter<PosthogPersonDeletionDocument> = {
+  status: { $in: ['suppressed', 'completed'] },
+  verification: { $exists: false },
+};
 
 /** The group stage's answer: one row, or none for an empty collection. */
 type SummaryGroup = {
@@ -324,6 +338,34 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
       failed: n(g?.failed),
       other: n(g?.other),
     };
+  }
+
+  async rearmUnchecked(now: Date): Promise<PosthogPersonDeletionRearmCounts> {
+    const update = {
+      $set: { status: 'pending', available_at: now, error_count: 0 },
+      $unset: {
+        lease_token: 1,
+        lease_expires_at: 1,
+        completed_at: 1,
+        last_error: 1,
+      },
+    };
+    // One write per kind, in this order: a row is in one kind only, and the
+    // first write leaves nothing for the second filter to match twice.
+    const failed = await this.model.updateMany(REARM_FAILED, update);
+    const closed = await this.model.updateMany(REARM_CLOSED, update);
+    return {
+      failed: failed.modifiedCount ?? 0,
+      closedUnchecked: closed.modifiedCount ?? 0,
+    };
+  }
+
+  async countRearmable(): Promise<PosthogPersonDeletionRearmCounts> {
+    const [failed, closedUnchecked] = await Promise.all([
+      this.model.countDocuments(REARM_FAILED),
+      this.model.countDocuments(REARM_CLOSED),
+    ]);
+    return { failed, closedUnchecked };
   }
 
   async claimNext(

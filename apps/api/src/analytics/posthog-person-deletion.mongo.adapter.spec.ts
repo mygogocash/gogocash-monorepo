@@ -523,6 +523,55 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     ).resolves.toBe('lost');
   });
 
+  it('rearmUnchecked: one updateMany per kind, failed first, each with the same set and unset, and answers the modified counts', async () => {
+    const updateMany = jest
+      .fn()
+      .mockResolvedValueOnce({ matchedCount: 2, modifiedCount: 2 })
+      .mockResolvedValueOnce({ matchedCount: 3, modifiedCount: 3 });
+    const answer = await adapterOver({ updateMany }).rearmUnchecked(NOW);
+
+    expect(answer).toEqual({ failed: 2, closedUnchecked: 3 });
+    const update = {
+      $set: { status: 'pending', available_at: NOW, error_count: 0 },
+      $unset: {
+        lease_token: 1,
+        lease_expires_at: 1,
+        completed_at: 1,
+        last_error: 1,
+      },
+    };
+    expect(updateMany).toHaveBeenNthCalledWith(
+      1,
+      { status: 'failed', verification: { $exists: false } },
+      update,
+    );
+    expect(updateMany).toHaveBeenNthCalledWith(
+      2,
+      {
+        status: { $in: ['suppressed', 'completed'] },
+        verification: { $exists: false },
+      },
+      update,
+    );
+  });
+
+  it('countRearmable: the same two filters, counted and not written', async () => {
+    const countDocuments = jest
+      .fn()
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(5);
+    const answer = await adapterOver({ countDocuments }).countRearmable();
+    expect(answer).toEqual({ failed: 1, closedUnchecked: 5 });
+    expect(countDocuments).toHaveBeenCalledWith({
+      status: 'failed',
+      verification: { $exists: false },
+    });
+    expect(countDocuments).toHaveBeenCalledWith({
+      status: { $in: ['suppressed', 'completed'] },
+      verification: { $exists: false },
+    });
+  });
+
   it('lets a store failure out of every method', async () => {
     const failure = new Error('store down');
     const boom = jest.fn(async () => {
@@ -532,6 +581,7 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
       findOneAndUpdate: boom,
       updateOne: boom,
       countDocuments: boom,
+      updateMany: boom,
       aggregate: boom,
       findOne: () => ({ lean: boom }),
     };
@@ -543,6 +593,8 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     await expect(adapter.isSuppressed('m')).rejects.toBe(failure);
     await expect(adapter.countQueued()).rejects.toBe(failure);
     await expect(adapter.summarize(NOW)).rejects.toBe(failure);
+    await expect(adapter.rearmUnchecked(NOW)).rejects.toBe(failure);
+    await expect(adapter.countRearmable()).rejects.toBe(failure);
     await expect(
       adapter.claimNext({ leaseToken: 't', now: NOW, leaseExpiresAt: EXPIRES }),
     ).rejects.toBe(failure);

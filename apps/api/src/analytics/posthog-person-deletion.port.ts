@@ -103,6 +103,20 @@ export type PosthogPersonDeletionSummary = {
   other: number;
 };
 
+/**
+ * How many old rows a re-arm took (or would take), by kind. Two numbers and
+ * nothing from a row.
+ */
+export type PosthogPersonDeletionRearmCounts = {
+  /** Rows with status `failed` and no `verification` field. */
+  failed: number;
+  /**
+   * Rows with status `suppressed` or `completed` and no `verification` field at
+   * all.
+   */
+  closedUnchecked: number;
+};
+
 /** What a claim sets on the row it takes. */
 export type PosthogPersonDeletionClaim = {
   /** The caller's fresh token. Every later token-checked write must present it. */
@@ -277,4 +291,48 @@ export abstract class PosthogPersonDeletionPort {
       readonly verification: PosthogPersonDeletionVerification;
     },
   ): Promise<PosthogPersonDeletionWrite>;
+
+  /**
+   * Sends the rows the code before #6645 ended without a check back through the
+   * drain. Two writes, one `updateMany` per kind, failed rows first:
+   * - `status: 'failed'` with no `verification` field (the old code gave up on
+   *   a row after 8 tries; nothing retries it), and
+   * - `status` `suppressed` or `completed` with no `verification` field at all
+   *   (marked done without any check).
+   * Each sets `status: 'pending'`, `available_at: now` (the caller's clock; the
+   * adapter reads none) and `error_count: 0`, and removes `lease_token`,
+   * `lease_expires_at`, `completed_at` and `last_error`. Every other field is
+   * kept, `vendor_job_id` (the drain reads the old `requested:<ISO time>`
+   * marker on it), `requested_at`, `attempts`, `distinct_id` and
+   * `user_id_hash` among them.
+   *
+   * It never touches a row that has a `verification` field, whatever its value
+   * (a `null` or a label this code does not know counts as one), a `pending`
+   * row or a `leased` row. Answers counts only. A second call answers zeros:
+   * a re-armed row is `pending` and no longer matches.
+   *
+   * Why the counts are exact when the drain is not running: a document is
+   * matched and updated in one atomic step, a row matches at most one of the two
+   * kinds, and the first write turns its rows into `pending`, which the second
+   * filter never matches. With the drain running at the same time: the drain
+   * claims only `pending` and `leased` rows, and it never writes `failed`, so it
+   * cannot take a row out from under either filter. A row it ends has a
+   * `verification`, so it is not matched. The only writer that can close a row
+   * with no `verification` is `suppress`; a row it closes between the two writes
+   * is counted by the second one, and every row counted was changed.
+   *
+   * Differs from `summarize(...).closed.unchecked`: that counts a closed row
+   * with a `verification` that is `null` or a label this code does not know as
+   * unchecked; this method never re-arms one. It also differs on `failed`:
+   * `summarize` counts every failed row, this one only those with no
+   * `verification`. So `summarize` cannot answer the dry look: use
+   * `countRearmable`. A store failure throws.
+   */
+  abstract rearmUnchecked(now: Date): Promise<PosthogPersonDeletionRearmCounts>;
+
+  /**
+   * Read only: the two counts `rearmUnchecked` would answer now, with the same
+   * two filters and no write. A store failure throws.
+   */
+  abstract countRearmable(): Promise<PosthogPersonDeletionRearmCounts>;
 }
