@@ -77,7 +77,79 @@ Copy `app-open-popup` for a module without a transaction, and
 service sent. That means the same filters, updates, options and sort; the
 same hydrated or lean reads (a hydrated read keeps the schema's casts); and
 the same use of `.exec()`. A move changes where a query lives, never what it
-sends. The reviewer compares every adapter call with main.
+sends. The reviewer compares every adapter call with main. A missing guard,
+such as a precondition or a version bump the old write did not send, is
+never added by the move. It is fixed before the move, in its own fix-first
+PR on today's code with its own test, and the move that follows is call for
+call.
+
+**Plain rows, intent writes (#6557).** A port returns plain rows, never a
+database document. A read that was lean stays `.lean()`. A read that was
+hydrated stays hydrated, so the schema's casts still apply, and returns
+`.toObject()`.
+- **`toObject()` is the value the service saw only when the schema has no
+  nested path, getter, transform or Map.** Otherwise the two can differ: a
+  nested path with no stored value reads as `{}` on the document and is left
+  out of `toObject()`, so `row.nested.x` throws where `doc.nested.x` was
+  `undefined`. There the Part proves equality field by field, and the
+  recordings, made before the move, include a row with every optional field
+  absent.
+- **`expectPlainRow`:** every contract calls it on every method that returns
+  rows (it lands with #6557 Q1A). It means "no document methods", not a
+  store-neutral row: ids are still `ObjectId`. It cannot see the differences
+  above; the recordings can.
+- **A load, change and save becomes one intent method that sends one
+  update.** Where the service decides on what it read (a status, a version,
+  a merged array), the method takes that state as a precondition and answers
+  `'stale'` when another write moved first. The precondition is the field the
+  decision read, or an integer version the adapter owns (`__v` on MongoDB, a
+  `version` column on Postgres). Never `updatedAt`: two writes in one
+  millisecond share it, and a JavaScript `Date` drops the microseconds
+  Postgres keeps. Otherwise the method sends a plain `$set` of the changed
+  fields, which is what the save sent. Name port and service methods by
+  intent, never `save`: Q1A's lint check refuses a `.save(` call in a listed
+  module outside its adapter.
+- **The move keeps the save's guard and today's version bumps exactly.**
+  Mongoose puts `__v` in a save's filter only for some array writes, such as
+  replacing an array or writing an element by position, so a save that
+  changes only scalar fields sends no guard, and the move adds none. The
+  adapter owns the version, but that is no licence to add bumps: in
+  `admin/discover`, `addItem` bumps `__v` and `updateItem` and `deleteItem`
+  do not, and the moved methods do the same. Making every write bump is a
+  fix-first PR with its own test.
+- **Validators:** `updateOne` validates only with `runValidators: true`, and
+  only the paths in the update. Pass it where the save relied on the
+  schema's validators, as `floating-widget` does.
+- **`'stale'` and missing are the same zero rows.** `updateOne({ _id, __v })`
+  and `UPDATE ... WHERE id = $1 AND version = $2` both match nothing for a
+  deleted row and for a moved version. Where the old code told them apart (a
+  `DocumentNotFoundError` against a `VersionError`), the port does too, with
+  a second read.
+- **Read then write inside a run:** on MongoDB, two concurrent runs that
+  read a row and then write it conflict, and the driver re-runs one. On
+  Postgres at its default isolation both commit and the second write
+  overwrites the first, a lost update, unless the read takes `FOR UPDATE` or
+  the write carries a precondition. A store-neutral contract test, in which
+  two concurrent runs read then write one row and neither effect is lost,
+  lands in `transaction.contract.ts` with Q1A.
+
+The worked example is Q1B's move of `admin/discover`. Its reorder replaces
+the items array, so Mongoose guards that save with `__v`, and the save
+validated each item's required `offer_id`. The adapter sends the same query
+and runs the same validators:
+
+```ts
+const result = await this.sectionModel.updateOne(
+  { _id: id, __v: version },
+  { $set: { items }, $inc: { __v: 1 } }, // Mongoose adds updatedAt, as the save did
+  { runValidators: true },
+);
+// Zero rows is 'stale': the save's VersionError did not tell a deleted section apart.
+return result.matchedCount === 1 ? 'replaced' : 'stale';
+```
+
+The reason for the rule: Postgres has no live document to save, and an
+explicit update is one `UPDATE ... WHERE` on both stores.
 
 **Named results, not error codes.** Outside an adapter, no code reads a
 store's error code; the lint refuses 11000 and 11001 there. The one exception
@@ -129,6 +201,117 @@ that is why `fn` never catches a database error. An insert-if-absent method
 (an upsert on exactly the unique key with `$setOnInsert`; `ON CONFLICT DO
 NOTHING` on Postgres) raises nothing, so it may answer `'exists'` inside a
 run. The transaction contract pins all of this on real MongoDB.
+
+**`insertOnce`: "exists" is an answer, a store duplicate is a throw
+(#6557).** The Point port's planned `insertOnce(row, tx)` returns
+`{ row, created: false }` for a row it can see, in a run and out of one: the
+upsert on the key matches it and raises nothing. With a token it throws only
+when the store itself refuses the write as a duplicate: it poisons the token
+with `duplicateIn` and throws `PointKeyTakenError`, as `PointPort.insert`
+does. With `null`, a store duplicate returns the winner with
+`created: false`. A transient write conflict re-runs the run, as today.
+Every later insert-if-absent write follows the same rule.
+- **The lost race may give either outcome, per adapter.** When two writers
+  race on a new key, MongoDB gives the loser a duplicate error, or a write
+  conflict and a re-run. Postgres's `INSERT ... ON CONFLICT DO NOTHING`
+  makes the loser wait, then do nothing, with no error. The contract's
+  lost-race case accepts `created: false` or `PointKeyTakenError` from
+  `run`, and pins which one each adapter gives.
+- **A Postgres adapter** states that `run` is READ COMMITTED and tests it,
+  or uses a form that returns the row itself: at REPEATABLE READ the read
+  that follows cannot see the winner's row.
+- **Why not throw on "exists":** every replay of an award already written
+  would then fail. The caller checks the row it gets back instead (the Point
+  callers keep `assertSamePointLedgerEffect`), so a key reused with a
+  different amount still throws.
+
+**A write for both modes takes `tx: TransactionToken | null`, never `tx?`
+(#6557).** With an optional token, a write inside a run that leaves it out
+commits outside the transaction and survives the run's abort, and no type
+check catches it. With `TransactionToken | null`, leaving it out is a type
+error, and a write outside a transaction says `null` at the call site, where
+a reviewer sees it. A write that only runs in a transaction takes
+`tx: TransactionToken`, as `PointPort.insert` does. Reads keep `tx?`, as
+`PointPort.findByKey` does: a read outside the transaction leaves no
+half-done write. A possible later check, not a rule: the lint could refuse a
+literal `null` token inside a `run` callback. It matters more on Postgres,
+where a `null` write goes out on another connection and can wait, until a
+timeout, on a row the run itself holds.
+
+**Leases (#6557 Q3).** A named lease, one record that says which process
+may run a job, goes through `LeasePort` in `data-access`: `acquire`,
+`renew`, `release`, `assertHeld`, and `assertInRun` as the first write of
+each run. It lands with Q3, with the quest-score gap scan as its first
+user. The port fixes the semantics, not each caller:
+- **The database clock decides expiry,** so hosts with skewed clocks agree
+  on whether a lease is free. MongoDB reads `$$NOW`, fixed per command. A
+  Postgres adapter uses `clock_timestamp()`: `now()` is fixed when the
+  transaction starts, so inside a long run it would date a renew from the
+  run's start. The contract's expiry test runs inside a deliberately slow
+  run. Moving a lease off the application clock is a behaviour change, named
+  in the PR that makes it a `LeasePort` user.
+- **Every take mints a fresh token, which is also the fencing value.** So
+  `acquire` is not re-entrant: a holder that calls it again gets `null`, and
+  renews with the handle it kept. "Taken", including a lost race to create
+  the record, is `null`, read only in the adapter.
+- **Release sets the expiry to now and keeps the record.** Nothing deletes a
+  lease record.
+- **Only `assertInRun` protects a write.** It always writes a changed value
+  (it increments a counter), because on MongoDB an update that changes
+  nothing takes no write intent and so collides with no takeover. The lease
+  contract pins that a takeover tried between `assertInRun` and the commit
+  cannot succeed before that run ends. `assertHeld` is one read and fences
+  nothing after it. An outside effect, such as a payment call or a message,
+  is protected only by its own idempotency key.
+- **The scheduler lock adopts the port only in its own money Part,** after a
+  design note and Fronk's review. Today it re-takes with its per-process
+  token on every tick, which `acquire` refuses, and its fence guards the
+  scheduled money jobs.
+- **The reconciliation lease stays outside the port.** It is founder-locked
+  (`withdraw/`), shares the gap scan's collection, and stays on the
+  application clock while its neighbours move to the database clock. The
+  keys differ, so the mixed clocks in one collection are not a bug.
+
+The reason: a lease's safety rests on whose clock decides expiry and what
+the fence compares, and the hand-written leases today disagree on both.
+
+**Row claims.** A lease held on a queue or domain row (an outbox, inbox or
+command row, a member-merge record) is not a `LeasePort`: the claim fields
+belong to the row. The module's port has a `claimNext(owner, now)` or
+`claim(key, owner, now)` intent method, one compare-and-set on the row's own
+status, expiry and token. It runs the shared `describeRowClaimContract`
+(planned):
+- a claim marks one row; a held claim is not taken again before its expiry,
+  and an expired one is taken;
+- completing or releasing with a stale token changes nothing;
+- N due rows and N concurrent claimers claim N different rows, and none
+  answers "nothing" (a Postgres adapter needs `SKIP LOCKED`);
+- when the module declares an order, a single claimer drains the rows in
+  that order; under concurrency neither store promises strict order.
+
+Row claims keep the application clock that `now` passes in today, since
+changing it is a behaviour change. That is a known inconsistency with the
+leases' database clock, not a second principle.
+
+**Raw collection access stays in adapters.** `model.collection`,
+`connection.db` and `InjectConnection` appear only in an adapter, and each
+use has a home:
+- **an index readiness check at run time:** an adapter method on the
+  module's port. A Postgres adapter checks the constraint by name against
+  the catalog once at start and caches the answer. It is never a constant
+  `true`, because the constraint exists only if its migration ran before the
+  process started. The schema-migration test stays;
+- **an index migration an operator runs:** a MongoDB-only script, not a port
+  method, retired at the switch; its Postgres counterpart is a schema
+  migration;
+- **`createIndexes()` called at run time:** an adapter storage method, a
+  no-op on Postgres;
+- **a raw driver read, or the connection for a transaction:** an ordinary
+  adapter method, and `TransactionPort`.
+
+No new lint is needed: in a listed module the lint already refuses
+`InjectConnection` and `getConnectionToken` outside adapters, and
+`model.collection` needs an injected model, which it also refuses.
 
 **The lint list and named exceptions.**
 [lint-model-injection.mjs](../../scripts/lint-model-injection.mjs) runs in
@@ -252,22 +435,26 @@ first.
    ([lesson](../../docs/agents/lessons/testing/2026-11-13-run-a-new-spec-against-a-throwing-stub-and-read-what-passes.md)).
 3. Write the adapter, query by query, until the contract passes on
    `npm run test:mongo`.
-4. Move the services onto the port and add the provider to the module. Route
+4. If the Part replaces a save, record the command the driver sends for the
+   old save and for the new method, with command monitoring on the real
+   replica set. The two must be equal apart from values that change on every
+   call, such as `updatedAt` and the driver's session fields.
+5. Move the services onto the port and add the provider to the module. Route
    every construction outside the module through the adapter, and wrap the
    specs' stand-ins.
-5. Add the module, and any named exceptions, to the lint list.
-6. Regenerate the inventories.
-7. Run the checks:
+6. Add the module, and any named exceptions, to the lint list.
+7. Regenerate the inventories.
+8. Run the checks:
    - the recorded specs, in local time and with `TZ=UTC`;
    - the empty recordings diff;
    - the module's unit specs;
    - `src/audit` with `--no-cache`;
    - `lint:ci`, `tsc`, `knip` and the founder-lock check.
-8. Run mutants on the adapter and the services: drop a filter, flip an
+9. Run mutants on the adapter and the services: drop a filter, flip an
    operator, swallow an error, bypass the port. Report the test that kills
    each one ([mutation](../testing/mutation.md)).
-9. Open a Draft PR whose body starts `Part of #<ticket>` for the card's own
-   ticket, for example `Part of #6403`; the claim-lock tooling finds a claim
-   by that line. The PR records the red and
-   green runs, the recorded run, the checks and the mutants. It gets a fresh
-   review, and merges only after the review passes and the gate is green.
+10. Open a Draft PR whose body starts `Part of #<ticket>` for the card's own
+    ticket, for example `Part of #6403`; the claim-lock tooling finds a claim
+    by that line. The PR records the red and green runs, the recorded run,
+    any save's two commands, the checks and the mutants. It gets a fresh
+    review, and merges only after the review passes and the gate is green.
