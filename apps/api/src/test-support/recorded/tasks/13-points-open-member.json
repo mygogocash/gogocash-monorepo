@@ -8,11 +8,11 @@
     "headers": {
       "content-length": "22",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"16-j5uYVGfxataD5B70aOx4vUJM00E\"",
+      "etag": "W/\"16-DrnQJLNM3A5wAJsjg0Oh4zS0RD0\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "scanned": 1,
+      "scanned": 2,
       "held": 0
     }
   },
@@ -20,15 +20,28 @@
     "referralpayouts": [
       {
         "idempotency_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9001",
-        "bonus_amount": 2.1,
+        "bonus_amount": 1,
         "createdAt": "2026-11-15T05:00:00.000Z",
-        "percent": 15,
+        "percent": 12,
         "referee_id": "656003000000000000000002",
         "referrer_id": "656003000000000000000001",
         "source_amount": 20,
         "source_conversion_id": 9001,
         "source_net_cashback": 14,
         "source_payout_key": "legacy:purchase:conversion:involve:default:prov-9001",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "idempotency_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9006",
+        "bonus_amount": 1,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "percent": 12,
+        "referee_id": "656003000000000000000002",
+        "referrer_id": "656003000000000000000001",
+        "source_amount": 20,
+        "source_conversion_id": 9006,
+        "source_net_cashback": 14,
+        "source_payout_key": "legacy:purchase:conversion:involve:default:prov-9006",
         "updatedAt": "2026-11-15T05:00:00.000Z"
       }
     ],
@@ -55,11 +68,48 @@
           "merchant_id": 0,
           "offer_id": 0,
           "offer_name": "referral_bonus_conversion",
-          "payout": 2.1,
+          "payout": 1,
           "provider_account": "default",
           "provider_conversion_id": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9001",
           "quest_synthetic_reward": false,
           "referral_bonus_source_conversion_id": 9001,
+          "sale_amount": 0,
+          "source": "involve",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "656003000000000000000001"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "referral_bonus_payout_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9006",
+          "adv_sub1": "referral_bonus:source_conversion:9006",
+          "aff_sub1": "user_id:656003000000000000000001",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": -136995210034217,
+          "conversion_status": "pending",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "currency": "USD",
+          "datetime_conversion": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "flagged": false,
+          "lifecycle_transition_version": 0,
+          "merchant_id": 0,
+          "offer_id": 0,
+          "offer_name": "referral_bonus_conversion",
+          "payout": 1,
+          "provider_account": "default",
+          "provider_conversion_id": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9006",
+          "quest_synthetic_reward": false,
+          "referral_bonus_source_conversion_id": 9006,
           "sale_amount": 0,
           "source": "involve",
           "updatedAt": {
@@ -106,7 +156,54 @@
             "$date": "2026-11-15T05:00:00.000Z"
           },
           "referral_bonus_dispatch_attempts": 0,
-          "referral_bonus_dispatch_percent": 15,
+          "referral_bonus_dispatch_percent": 12,
+          "referral_bonus_dispatch_status": "settled",
+          "referral_bonus_dispatch_outcome": "paid",
+          "referral_bonus_dispatch_settled_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65600400000000000000000b"
+          },
+          "conversion_id": 9006,
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "prov-9006",
+          "offer_id": 101,
+          "merchant_id": 501,
+          "offer_name": "Shop Alpha",
+          "user_id": {
+            "$oid": "656003000000000000000002"
+          },
+          "aff_sub1": "user_id:656003000000000000000002",
+          "conversion_status": "approved",
+          "currency": "USD",
+          "sale_amount": 10,
+          "payout": 20,
+          "datetime_conversion": {
+            "$date": "2026-09-01T05:00:00.000Z"
+          },
+          "legacy_point_reconciliation_status": "completed",
+          "legacy_point_reconciliation_version": 1,
+          "purchase_points_held_at": {
+            "$date": "2026-09-15T05:00:00.000Z"
+          },
+          "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-9006",
+          "legacy_point_amount": 350,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "add_point": true,
+          "legacy_point_completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "referral_bonus_dispatch_attempts": 0,
+          "referral_bonus_dispatch_percent": 12,
           "referral_bonus_dispatch_status": "settled",
           "referral_bonus_dispatch_outcome": "paid",
           "referral_bonus_dispatch_settled_at": {
@@ -124,6 +221,13 @@
         9001,
         null,
         "legacy:purchase:conversion:involve:default:prov-9001"
+      ],
+      [
+        "656003000000000000000002",
+        350,
+        9006,
+        null,
+        "legacy:purchase:conversion:involve:default:prov-9006"
       ]
     ],
     "ConversionIngestService": [],

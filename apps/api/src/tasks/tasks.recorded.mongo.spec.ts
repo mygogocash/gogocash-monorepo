@@ -14,8 +14,13 @@ import { Offer } from 'src/offer/entities/offer.entity';
 import { OfferSchema } from 'src/offer/schemas/offer.schema';
 import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-review-alert.service';
 import { PointService } from 'src/point/point.service';
+import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
+import {
+  ReferralProgramme,
+  ReferralProgrammeSchema,
+} from 'src/point/schemas/referral-programme.schema';
 import {
   ReferralPayout,
   ReferralPayoutSchema,
@@ -86,13 +91,34 @@ const CONV_CANONICAL_ID = new Types.ObjectId('656004000000000000000005');
 const CONV_NO_IDENTITY_ID = new Types.ObjectId('656004000000000000000006');
 const CONV_PENDING_1_ID = new Types.ObjectId('656004000000000000000007');
 const CONV_PENDING_2_ID = new Types.ObjectId('656004000000000000000008');
+const CONV_REJECTED_ID = new Types.ObjectId('656004000000000000000009');
+const CONV_ZERO_PAYOUT_ID = new Types.ObjectId('65600400000000000000000a');
+const CONV_OLD_HELD_ID = new Types.ObjectId('65600400000000000000000b');
+const CONV_REVERSED_ID = new Types.ObjectId('65600400000000000000000c');
+const CONV_QUARANTINED_ID = new Types.ObjectId('65600400000000000000000d');
+const CONV_SHOPEE_ID = new Types.ObjectId('65600400000000000000000e');
 const TRANSITION_PAID_ID = new Types.ObjectId('656005000000000000000001');
+const TRANSITION_REVERSED_V1_ID = new Types.ObjectId(
+  '656005000000000000000002',
+);
+const TRANSITION_REVERSED_V2_ID = new Types.ObjectId(
+  '656005000000000000000003',
+);
+const TRANSITION_QUARANTINED_ID = new Types.ObjectId(
+  '656005000000000000000004',
+);
 
 const QUEST_READY_ID = new Types.ObjectId('656006000000000000000001');
 const QUEST_MISMATCH_ID = new Types.ObjectId('656006000000000000000002');
 const QUEST_FENCE_ID = new Types.ObjectId('656006000000000000000003');
+const QUEST_OPEN_ID = new Types.ObjectId('656006000000000000000004');
+const QUEST_LATER_ID = new Types.ObjectId('656006000000000000000005');
 const MANIFEST_READY_ID = new Types.ObjectId('656007000000000000000001');
 const MANIFEST_FENCE_ID = new Types.ObjectId('656007000000000000000002');
+const MANIFEST_OPEN_ID = new Types.ObjectId('656007000000000000000003');
+const MANIFEST_LATER_ID = new Types.ObjectId('656007000000000000000004');
+const MANIFEST_MISMATCH_ID = new Types.ObjectId('656007000000000000000005');
+const EXCLUDED_USER_ID = new Types.ObjectId('656003000000000000000006');
 
 const pointCalls = callLog();
 const ingestCalls = callLog();
@@ -100,6 +126,7 @@ const involveCalls = callLog();
 const delegateCalls = callLog();
 
 let onPointCredit: (() => Promise<void>) | undefined;
+let journalRequired = true;
 
 @Module({
   imports: [
@@ -111,6 +138,7 @@ let onPointCredit: (() => Promise<void>) | undefined;
       { name: User.name, schema: UserSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: ReferralPayout.name, schema: ReferralPayoutSchema },
+      { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
       {
         name: QuestConversionTransition.name,
         schema: QuestConversionTransitionSchema,
@@ -123,6 +151,9 @@ let onPointCredit: (() => Promise<void>) | undefined;
   ],
   controllers: [TasksController],
   providers: [
+    // Production injects this through PointModule. The read needs the two
+    // models only; the activity log is optional and this path never writes it.
+    ReferralProgrammeService,
     TasksService,
     {
       provide: PointService,
@@ -179,7 +210,7 @@ let onPointCredit: (() => Promise<void>) | undefined;
     {
       provide: QuestTaskTransactionService,
       useValue: {
-        durableJournalRequired: async () => true,
+        durableJournalRequired: async () => journalRequired,
       },
     },
     {
@@ -337,6 +368,12 @@ function specialManifestDoc(
   manifestId: Types.ObjectId,
   questId: Types.ObjectId,
   checksum: string,
+  extraRecipients: Array<{
+    userId: Types.ObjectId;
+    amount: number;
+    excluded?: boolean;
+    exclusion_reason?: string;
+  }> = [],
 ) {
   const recipients = [
     {
@@ -344,6 +381,15 @@ function specialManifestDoc(
       payout_key: legacySpecialPointKey(questId, SPECIAL_USER_ID),
       amount: 150,
     },
+    ...extraRecipients.map((extra) => ({
+      user_id: extra.userId.toHexString(),
+      payout_key: legacySpecialPointKey(questId, extra.userId),
+      amount: extra.amount,
+      ...(extra.excluded ? { excluded: true } : {}),
+      ...(extra.exclusion_reason
+        ? { exclusion_reason: extra.exclusion_reason }
+        : {}),
+    })),
   ];
   return {
     _id: manifestId,
@@ -379,6 +425,8 @@ describeLocalMongo('tasks routes and effects, recorded (#6401 Part 2)', () => {
       INVOLVE_RECONCILIATION_ENABLED: undefined,
       PAYOUT_RECORD_DUAL_WRITE_ENABLED: undefined,
       MAX_CAP_ENFORCE_FROM: undefined,
+      // Boot draws a v2 start line only when this is the word "true".
+      REFERRAL_V2_ENABLED: undefined,
     },
     newRowsIn: ['referralpayouts'],
     effects: {
@@ -402,6 +450,14 @@ describeLocalMongo('tasks routes and effects, recorded (#6401 Part 2)', () => {
       max_cap: 500,
       referral_bonus_percent: 15,
     });
+    // 12% and a ceiling of 1, against the shipped 15% and no ceiling.
+    await connection()
+      .model(ReferralProgramme.name)
+      .updateOne(
+        {},
+        { $set: { inviter_reward_percent: 12, inviter_max_cap: 1 } },
+        { upsert: true },
+      );
     await connection().collection('offers').insertOne({
       _id: OFFER_ID,
       offer_id: 101,
@@ -481,7 +537,19 @@ describeLocalMongo('tasks routes and effects, recorded (#6401 Part 2)', () => {
     });
     await connection()
       .collection('conversions')
-      .insertOne(readyPurchaseRow(CONV_OPEN_ID, OPEN_USER_ID, 9001));
+      .insertMany([
+        readyPurchaseRow(CONV_OPEN_ID, OPEN_USER_ID, 9001),
+        readyPurchaseRow(CONV_REJECTED_ID, OPEN_USER_ID, 9004, {
+          conversion_status: 'rejected',
+        }),
+        readyPurchaseRow(CONV_ZERO_PAYOUT_ID, OPEN_USER_ID, 9005, {
+          payout: 0,
+        }),
+        readyPurchaseRow(CONV_OLD_HELD_ID, OPEN_USER_ID, 9006, {
+          datetime_conversion: new Date('2026-09-01T05:00:00.000Z'),
+          purchase_points_held_at: new Date('2026-09-15T05:00:00.000Z'),
+        }),
+      ]);
   });
 
   it('13-points-open-member', () =>
@@ -584,24 +652,97 @@ describeLocalMongo('tasks routes and effects, recorded (#6401 Part 2)', () => {
           sale_amount: 100,
           payout: 5,
         },
+        {
+          _id: CONV_REVERSED_ID,
+          conversion_id: 9203,
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'inv-9203',
+          offer_id: 101,
+          merchant_id: 501,
+          offer_name: 'Shop Alpha',
+          conversion_status: 'Paid',
+          sale_amount: 200,
+          payout: 10,
+        },
+        {
+          _id: CONV_QUARANTINED_ID,
+          conversion_id: 9204,
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'inv-9204',
+          offer_id: 101,
+          merchant_id: 501,
+          offer_name: 'Shop Alpha',
+          conversion_status: 'Paid',
+          sale_amount: 200,
+          payout: 10,
+        },
       ]);
     await connection()
       .collection('quest_conversion_transitions')
-      .insertOne({
-        _id: TRANSITION_PAID_ID,
-        transition_id: 'tr-9201',
-        source: 'involve',
-        provider_account: 'default',
-        provider_conversion_id: 'inv-9201',
-        transition_version: 1,
-        to_status: 'approved',
-        event_type: 'approved',
-        occurred_at: new Date('2026-11-15T05:00:00.000Z'),
-        ordering_key: 'ord-9201',
-        payload_hash: 'hash-9201',
-        current: {},
-        quarantined: false,
-      });
+      .insertMany([
+        {
+          _id: TRANSITION_PAID_ID,
+          transition_id: 'tr-9201',
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'inv-9201',
+          transition_version: 1,
+          to_status: 'approved',
+          event_type: 'approved',
+          occurred_at: new Date('2026-11-15T05:00:00.000Z'),
+          ordering_key: 'ord-9201',
+          payload_hash: 'hash-9201',
+          current: {},
+          quarantined: false,
+        },
+        {
+          _id: TRANSITION_REVERSED_V1_ID,
+          transition_id: 'tr-9203-v1',
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'inv-9203',
+          transition_version: 1,
+          to_status: 'approved',
+          event_type: 'approved',
+          occurred_at: new Date('2026-11-14T05:00:00.000Z'),
+          ordering_key: 'ord-9203-v1',
+          payload_hash: 'hash-9203-v1',
+          current: {},
+          quarantined: false,
+        },
+        {
+          _id: TRANSITION_REVERSED_V2_ID,
+          transition_id: 'tr-9203-v2',
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'inv-9203',
+          transition_version: 2,
+          to_status: 'rejected',
+          event_type: 'rejected',
+          occurred_at: new Date('2026-11-15T04:00:00.000Z'),
+          ordering_key: 'ord-9203-v2',
+          payload_hash: 'hash-9203-v2',
+          current: {},
+          quarantined: false,
+        },
+        {
+          _id: TRANSITION_QUARANTINED_ID,
+          transition_id: 'tr-9204',
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'inv-9204',
+          transition_version: 1,
+          to_status: 'approved',
+          event_type: 'approved',
+          occurred_at: new Date('2026-11-15T05:00:00.000Z'),
+          ordering_key: 'ord-9204',
+          payload_hash: 'hash-9204',
+          current: {},
+          quarantined: true,
+        },
+      ]);
   });
 
   it('16-paid-to-approved', () =>
@@ -609,6 +750,18 @@ describeLocalMongo('tasks routes and effects, recorded (#6401 Part 2)', () => {
       '16-paid-to-approved',
       get(`/tasks/update-conversions-paid-to-approved/${VALID_SECRET}`),
     ));
+
+  it('21-paid-to-approved-journal-off', async () => {
+    journalRequired = false;
+    try {
+      await replay(
+        '21-paid-to-approved-journal-off',
+        get(`/tasks/update-conversions-paid-to-approved/${VALID_SECRET}`),
+      );
+    } finally {
+      journalRequired = true;
+    }
+  });
 
   it('seed pending conversions for pull', async () => {
     await connection()
@@ -632,6 +785,15 @@ describeLocalMongo('tasks routes and effects, recorded (#6401 Part 2)', () => {
           offer_name: 'Shop Alpha',
           conversion_status: 'pending',
         },
+        {
+          _id: CONV_SHOPEE_ID,
+          conversion_id: 9303,
+          source: 'shopee',
+          offer_id: 101,
+          merchant_id: 501,
+          offer_name: 'Shop Alpha',
+          conversion_status: 'pending',
+        },
       ]);
   });
 
@@ -641,17 +803,50 @@ describeLocalMongo('tasks routes and effects, recorded (#6401 Part 2)', () => {
       get(`/tasks/update-status-conversions-is-pending/${VALID_SECRET}`),
     ));
 
+  it('22-pending-pull-switched-off', async () => {
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+    try {
+      await replay(
+        '22-pending-pull-switched-off',
+        get(`/tasks/update-status-conversions-is-pending/${VALID_SECRET}`),
+      );
+    } finally {
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    }
+  });
+
   it('seed ready quest and manifest for special points', async () => {
-    const config = closedQuestDoc(QUEST_READY_ID);
-    const checksum = legacyQuestPayoutConfigChecksum(config);
+    const open = { ...closedQuestDoc(QUEST_OPEN_ID), status: 'open' };
+    const openChecksum = legacyQuestPayoutConfigChecksum(open);
+    const later = {
+      ...closedQuestDoc(QUEST_LATER_ID),
+      reward_distribution_mode: 'after_days' as const,
+      reward_distribution_scheduled_at: new Date('2026-12-15T00:00:00.000Z'),
+    };
+    const laterChecksum = legacyQuestPayoutConfigChecksum(later);
+    const ready = closedQuestDoc(QUEST_READY_ID);
+    const readyChecksum = legacyQuestPayoutConfigChecksum(ready);
     await connection()
       .collection('quests')
-      .insertOne({ ...config, legacy_payout_config_checksum: checksum });
+      .insertMany([
+        { ...open, legacy_payout_config_checksum: openChecksum },
+        { ...later, legacy_payout_config_checksum: laterChecksum },
+        { ...ready, legacy_payout_config_checksum: readyChecksum },
+      ]);
     await connection()
       .collection('legacyrewardmanifests')
-      .insertOne(
-        specialManifestDoc(MANIFEST_READY_ID, QUEST_READY_ID, checksum),
-      );
+      .insertMany([
+        specialManifestDoc(MANIFEST_OPEN_ID, QUEST_OPEN_ID, openChecksum),
+        specialManifestDoc(MANIFEST_LATER_ID, QUEST_LATER_ID, laterChecksum),
+        specialManifestDoc(MANIFEST_READY_ID, QUEST_READY_ID, readyChecksum, [
+          {
+            userId: EXCLUDED_USER_ID,
+            amount: 80,
+            excluded: true,
+            exclusion_reason: 'reviewed out',
+          },
+        ]),
+      ]);
   });
 
   it('18-special-points-ready', () =>
@@ -662,9 +857,15 @@ describeLocalMongo('tasks routes and effects, recorded (#6401 Part 2)', () => {
 
   it('seed checksum-mismatch quest for special points', async () => {
     const config = closedQuestDoc(QUEST_MISMATCH_ID);
+    const checksum = legacyQuestPayoutConfigChecksum(config);
     await connection()
       .collection('quests')
       .insertOne({ ...config, legacy_payout_config_checksum: '0'.repeat(64) });
+    await connection()
+      .collection('legacyrewardmanifests')
+      .insertOne(
+        specialManifestDoc(MANIFEST_MISMATCH_ID, QUEST_MISMATCH_ID, checksum),
+      );
   });
 
   it('19-special-points-checksum-mismatch', () =>

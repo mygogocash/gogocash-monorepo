@@ -82,10 +82,19 @@
               },
               "payout_key": "legacy:quest:656006000000000000000001:special-next-round:user:656003000000000000000005",
               "amount": 150
+            },
+            {
+              "user_id": {
+                "$oid": "656003000000000000000006"
+              },
+              "payout_key": "legacy:quest:656006000000000000000001:special-next-round:user:656003000000000000000006",
+              "amount": 80,
+              "excluded": true,
+              "exclusion_reason": "reviewed out"
             }
           ],
           "quest_config_checksum": "2339759224481f0ca092e0b2ec742fca2ccce02a689dc27d1f3fa658281e53d5",
-          "manifest_hash": "144dbae2fa6be8f5ae7c48c77d2e23895278ed0fd088d2cf4d253775d80c68d6",
+          "manifest_hash": "64b2db75a24ef6d5ba4a3abb12b6d09125d9f15032ed4f515fea22af48002877",
           "completed_at": {
             "$date": "2026-11-15T05:00:00.000Z"
           }
