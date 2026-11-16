@@ -12,7 +12,12 @@ const OTHER_MEMBER = '64b000000000000000000002';
 function harness() {
   const checkins = new FakeCollection('daily_checkins');
   const service = new DailyCheckinMemberDataService(
-    new MongoDailyCheckinAdapter(fakeModel(checkins) as never),
+    new MongoDailyCheckinAdapter(
+      fakeModel(checkins) as never,
+      fakeModel(
+        new FakeCollection('daily_checkin_first_claim_fences'),
+      ) as never,
+    ),
   );
   const member = new Types.ObjectId(MEMBER);
   const other = new Types.ObjectId(OTHER_MEMBER);
@@ -89,7 +94,12 @@ describe('DailyCheckinMemberDataService', () => {
       }),
     };
     const service = new DailyCheckinMemberDataService(
-      new MongoDailyCheckinAdapter(failing as never),
+      new MongoDailyCheckinAdapter(
+        failing as never,
+        fakeModel(
+          new FakeCollection('daily_checkin_first_claim_fences'),
+        ) as never,
+      ),
     );
     await expect(
       service.purgeForUser(new Types.ObjectId(MEMBER)),

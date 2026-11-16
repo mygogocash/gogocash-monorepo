@@ -10,6 +10,7 @@ import {
   MongoDailyCheckinAdapter,
 } from './daily-checkin.mongo.adapter';
 import { DailyCheckinPort, type NewDailyCheckin } from './daily-checkin.port';
+import { DailyCheckinFence } from './schemas/daily-checkin-fence.schema';
 import { DailyCheckin } from './schemas/daily-checkin.schema';
 
 /**
@@ -18,6 +19,12 @@ import { DailyCheckin } from './schemas/daily-checkin.schema';
  * `daily-checkin.port.contract.mongo.spec.ts` and stays the authority.
  */
 
+/** The fence model of adapters whose spec never reaches the fence. */
+const FENCES = {
+  createCollection: async () => undefined,
+  createIndexes: async () => undefined,
+  deleteMany: async () => ({ deletedCount: 0 }),
+} as never;
 const MEMBER = { id: 'member' } as never;
 const ROW: NewDailyCheckin = {
   user_id: MEMBER,
@@ -57,7 +64,7 @@ describe('MongoDailyCheckinAdapter queries', () => {
   it('findRecentForMember: find by member, newest day first, limited, session null outside a run, lean, exec', async () => {
     const query = queryOf([]);
     const model = { find: jest.fn(() => query) };
-    const port = new MongoDailyCheckinAdapter(model as never);
+    const port = new MongoDailyCheckinAdapter(model as never, FENCES);
 
     await port.findRecentForMember(MEMBER, { limit: 7 });
 
@@ -72,7 +79,7 @@ describe('MongoDailyCheckinAdapter queries', () => {
   it('findRecentForMember with throughDay adds the $lte bound, and in a run uses the token’s session', async () => {
     const query = queryOf([]);
     const model = { find: jest.fn(() => query) };
-    const port = new MongoDailyCheckinAdapter(model as never);
+    const port = new MongoDailyCheckinAdapter(model as never, FENCES);
 
     await transactions().run((tx) =>
       port.findRecentForMember(
@@ -91,7 +98,7 @@ describe('MongoDailyCheckinAdapter queries', () => {
 
   it('insert: create([row], { session }) with an array, in the token’s session', async () => {
     const create = jest.fn(async () => [{}]);
-    const port = new MongoDailyCheckinAdapter({ create } as never);
+    const port = new MongoDailyCheckinAdapter({ create } as never, FENCES);
 
     await transactions().run((tx) => port.insert(ROW, tx));
 
@@ -102,7 +109,7 @@ describe('MongoDailyCheckinAdapter queries', () => {
   it('recordSuccessor: updateOne by _id with $set next_day_key, in the token’s session, exec', async () => {
     const query = queryOf({});
     const model = { updateOne: jest.fn(() => query) };
-    const port = new MongoDailyCheckinAdapter(model as never);
+    const port = new MongoDailyCheckinAdapter(model as never, FENCES);
     const id = { id: 'row' } as never;
 
     await transactions().run((tx) =>
@@ -120,7 +127,7 @@ describe('MongoDailyCheckinAdapter queries', () => {
   it('listForMember: find by member, oldest day first, lean, awaited, no session and no limit', async () => {
     const query = queryOf([{ day_key: 'a' }]);
     const model = { find: jest.fn(() => query) };
-    const port = new MongoDailyCheckinAdapter(model as never);
+    const port = new MongoDailyCheckinAdapter(model as never, FENCES);
 
     await expect(port.listForMember(MEMBER)).resolves.toEqual([
       { day_key: 'a' },
@@ -138,11 +145,61 @@ describe('MongoDailyCheckinAdapter queries', () => {
       .fn()
       .mockResolvedValueOnce({ deletedCount: 3 })
       .mockResolvedValueOnce({});
-    const port = new MongoDailyCheckinAdapter({ deleteMany } as never);
+    const fenceDeleteMany = jest.fn().mockResolvedValue({ deletedCount: 1 });
+    const port = new MongoDailyCheckinAdapter(
+      { deleteMany } as never,
+      { deleteMany: fenceDeleteMany } as never,
+    );
 
     await expect(port.deleteForMember(MEMBER)).resolves.toBe(3);
     await expect(port.deleteForMember(MEMBER)).resolves.toBe(0);
     expect(deleteMany).toHaveBeenCalledWith({ user_id: MEMBER });
+    // The member's fence record goes with their rows, and is not counted.
+    expect(fenceDeleteMany).toHaveBeenCalledWith({ user_id: MEMBER });
+  });
+
+  it('fenceFirstClaim: an upsert that always changes the record, by member, in the run session (#6610)', async () => {
+    const query = {
+      session: jest.fn().mockReturnThis(),
+      exec: jest.fn(async () => ({})),
+    };
+    const updateOne = jest.fn(() => query);
+    const port = new MongoDailyCheckinAdapter(
+      {} as never,
+      {
+        updateOne,
+      } as never,
+    );
+
+    await transactions().run((tx) => port.fenceFirstClaim(MEMBER, tx));
+
+    expect(updateOne).toHaveBeenCalledWith(
+      { user_id: MEMBER },
+      { $inc: { claims: 1 } },
+      { upsert: true },
+    );
+    expect(query.session).toHaveBeenCalledWith(SESSION);
+    expect(query.exec).toHaveBeenCalledTimes(1);
+  });
+
+  it('fenceFirstClaim: a failure of the store throws as it came, so a transient label survives', async () => {
+    const transient = Object.assign(new Error('WriteConflict'), {
+      code: 112,
+      errorLabels: ['TransientTransactionError'],
+    });
+    const query = {
+      session: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockRejectedValue(transient),
+    };
+    const port = new MongoDailyCheckinAdapter(
+      {} as never,
+      {
+        updateOne: jest.fn(() => query),
+      } as never,
+    );
+    await expect(
+      transactions().run((tx) => port.fenceFirstClaim(MEMBER, tx)),
+    ).rejects.toBe(transient);
   });
 
   it('ensureStorage: createCollection, then createIndexes, and a failure of the first stops the second', async () => {
@@ -155,7 +212,7 @@ describe('MongoDailyCheckinAdapter queries', () => {
         order.push('indexes');
       }),
     };
-    await new MongoDailyCheckinAdapter(model as never).ensureStorage();
+    await new MongoDailyCheckinAdapter(model as never, FENCES).ensureStorage();
     expect(order).toEqual(['collection', 'indexes']);
 
     const failing = {
@@ -163,7 +220,7 @@ describe('MongoDailyCheckinAdapter queries', () => {
       createIndexes: jest.fn(),
     };
     await expect(
-      new MongoDailyCheckinAdapter(failing as never).ensureStorage(),
+      new MongoDailyCheckinAdapter(failing as never, FENCES).ensureStorage(),
     ).rejects.toThrow('no server');
     expect(failing.createIndexes).not.toHaveBeenCalled();
   });
@@ -171,9 +228,10 @@ describe('MongoDailyCheckinAdapter queries', () => {
 
 describe('MongoDailyCheckinAdapter duplicate keys', () => {
   const insertRejecting = (error: unknown) => {
-    const port = new MongoDailyCheckinAdapter({
-      create: jest.fn().mockRejectedValue(error),
-    } as never);
+    const port = new MongoDailyCheckinAdapter(
+      { create: jest.fn().mockRejectedValue(error) } as never,
+      FENCES,
+    );
     return transactions().run((tx) => port.insert(ROW, tx));
   };
 
@@ -206,6 +264,7 @@ describe('DAILY_CHECKIN_PORT_PROVIDER', () => {
       providers: [
         DAILY_CHECKIN_PORT_PROVIDER,
         { provide: getModelToken(DailyCheckin.name), useValue: {} },
+        { provide: getModelToken(DailyCheckinFence.name), useValue: {} },
       ],
     }).compile();
     expect(module.get(DailyCheckinPort)).toBeInstanceOf(

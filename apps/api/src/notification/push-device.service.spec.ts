@@ -4,6 +4,7 @@ import { validate } from 'class-validator';
 import { Types } from 'mongoose';
 
 import { RegisterPushDeviceDto } from './dto/register-push-device.dto';
+import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
 import { PushDeviceService } from './push-device.service';
 
 const MEMBER_A = '64b7f0c2a1b2c3d4e5f60718';
@@ -48,7 +49,8 @@ function createDeviceModel() {
           delete next[field];
         }
         rows.set(filter.token, next);
-        return next;
+        // A hydrated document's `toObject()`, which the adapter reads.
+        return { ...next, toObject: () => ({ ...next }) };
       },
     ),
     deleteOne: jest.fn(
@@ -82,7 +84,7 @@ function build(locale?: string) {
   const userModel = createUserModel(locale);
   const service = new PushDeviceService(
     userModel as never,
-    deviceModel as never,
+    new MongoPushDeviceAdapter(deviceModel as never),
   );
   return { service, deviceModel, userModel };
 }

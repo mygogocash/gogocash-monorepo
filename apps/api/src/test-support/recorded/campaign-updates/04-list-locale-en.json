@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates?locale=en"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1041",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"411-yR2W2DKDGBgYrXs9SduSlIk5fHA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "65b100000010000000000000",
+          "category": "service",
+          "title": "EN title 10",
+          "body": "EN body 10",
+          "cta": null,
+          "sent_at": "2026-11-09T10:00:00.000Z",
+          "expires_at": null,
+          "state": "active",
+          "unread": true
+        },
+        {
+          "id": "65b100000008000000000000",
+          "category": "service",
+          "title": "Only EN",
+          "body": "Only EN body",
+          "cta": null,
+          "sent_at": "2026-11-07T10:00:00.000Z",
+          "expires_at": null,
+          "state": "active",
+          "unread": true
+        },
+        {
+          "id": "65b100000005000000000000",
+          "category": "service",
+          "title": "EN title 5",
+          "body": "EN body 5",
+          "cta": null,
+          "sent_at": "2026-11-05T10:00:00.000Z",
+          "expires_at": "2026-11-13T05:00:00.000Z",
+          "state": "expired",
+          "unread": true
+        },
+        {
+          "id": "65b100000002000000000000",
+          "category": "promotional",
+          "title": "EN title 2",
+          "body": "EN body 2",
+          "cta": null,
+          "sent_at": "2026-11-02T10:00:00.000Z",
+          "expires_at": "2026-12-01T00:00:00.000Z",
+          "state": "active",
+          "unread": true
+        },
+        {
+          "id": "65b100000001000000000000",
+          "category": "service",
+          "title": "EN title 1",
+          "body": "EN body 1",
+          "cta": null,
+          "sent_at": "2026-11-01T10:00:00.000Z",
+          "expires_at": null,
+          "state": "active",
+          "unread": true
+        }
+      ],
+      "next_cursor": null
+    }
+  },
+  "effects": {
+    "cursors": []
+  }
+}

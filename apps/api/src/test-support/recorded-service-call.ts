@@ -82,14 +82,25 @@ export function recordedServiceCalls(dir: string, options: ReplayOptions = {}) {
 function plain(value: unknown): unknown {
   if (value instanceof Date) return { $date: value.toISOString() };
   if (typeof value === 'bigint') return { $bigint: value.toString() };
+  if (value instanceof RegExp) {
+    return { $regex: value.source, $options: value.flags };
+  }
   if (Array.isArray(value)) return value.map(plain);
   if (value && typeof value === 'object') {
-    const bson = value as { _bsontype?: string; toHexString?: () => string };
+    const bson = value as {
+      _bsontype?: string;
+      toHexString?: () => string;
+      pattern?: string;
+      options?: string;
+    };
     if (
       bson._bsontype === 'ObjectId' &&
       typeof bson.toHexString === 'function'
     ) {
       return { $oid: bson.toHexString() };
+    }
+    if (bson._bsontype === 'BSONRegExp' || bson._bsontype === 'RegExp') {
+      return { $regex: bson.pattern ?? '', $options: bson.options ?? '' };
     }
     if (bson._bsontype === 'Long' || bson._bsontype === 'Timestamp') {
       return { $bson: bson._bsontype, value: String(value) };
@@ -108,7 +119,9 @@ function plain(value: unknown): unknown {
 /**
  * The write or read a service sent, without the driver's session fields.
  * `lsid`, `txnNumber` and `$db` change on every run; the filter, the update
- * and the upsert flag do not.
+ * and the upsert flag do not. An insert drops the generated `_id`. A find
+ * keeps `skip` only when it is not zero, so a find that never skipped stays
+ * as the recordings that were made before skip was kept.
  */
 export function summarizeMongoCommand(
   commandName: string,
@@ -133,14 +146,60 @@ export function summarizeMongoCommand(
     });
   }
   if (commandName === 'find') {
+    const row: Record<string, unknown> = {
+      op: 'find',
+      collection: command.find,
+      filter: plain(command.filter),
+      limit: command.limit ?? null,
+      sort: plain(command.sort ?? null),
+      projection: plain(command.projection ?? null),
+    };
+    // A zero skip is the driver's default. Leaving it out keeps a find that
+    // never skipped identical to the recordings made before skip was kept.
+    if (typeof command.skip === 'number' && command.skip !== 0) {
+      row.skip = command.skip;
+    }
+    return [row];
+  }
+  if (commandName === 'insert' && Array.isArray(command.documents)) {
+    return command.documents.map((entry) => {
+      const document = { ...(entry as Record<string, unknown>) };
+      // `_id` is generated per call. The fields the service sent stay.
+      delete document._id;
+      return {
+        op: 'insert',
+        collection: command.insert,
+        document: plain(document),
+      };
+    });
+  }
+  if (commandName === 'aggregate') {
     return [
       {
-        op: 'find',
-        collection: command.find,
-        filter: plain(command.filter),
-        limit: command.limit ?? null,
-        sort: plain(command.sort ?? null),
-        projection: plain(command.projection ?? null),
+        op: 'aggregate',
+        collection: command.aggregate,
+        pipeline: plain(command.pipeline),
+      },
+    ];
+  }
+  if (commandName === 'count') {
+    return [
+      {
+        op: 'count',
+        collection: command.count,
+        query: plain(command.query),
+      },
+    ];
+  }
+  if (commandName === 'listIndexes') {
+    return [{ op: 'listIndexes', collection: command.listIndexes }];
+  }
+  if (commandName === 'createIndexes') {
+    return [
+      {
+        op: 'createIndexes',
+        collection: command.createIndexes,
+        indexes: plain(command.indexes),
       },
     ];
   }

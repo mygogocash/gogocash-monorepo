@@ -1,0 +1,30 @@
+{
+  "output": {
+    "ok": false,
+    "name": "NotFoundException",
+    "status": 404,
+    "response": {
+      "message": "User not found"
+    }
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "63990b000000000000000099"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "maxTimeMS": 5000,
+      "projection": {
+        "_id": 1,
+        "anonymized_at": 1,
+        "market": 1,
+        "username": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}

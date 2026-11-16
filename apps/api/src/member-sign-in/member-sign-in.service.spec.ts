@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoMemberSignInAdapter } from './member-sign-in.mongo.adapter';
 import {
   MemberSignInService,
   isMemberSignInLogEnabled,
@@ -124,7 +125,12 @@ class FakeSignInModel {
 
 function serviceWith(docs: Doc[] = []) {
   const model = new FakeSignInModel(docs);
-  return { model, service: new MemberSignInService(model as never) };
+  return {
+    model,
+    service: new MemberSignInService(
+      new MongoMemberSignInAdapter(model as never),
+    ),
+  };
 }
 
 /** A stored row, as the writer leaves it. */

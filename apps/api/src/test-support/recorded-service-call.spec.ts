@@ -212,4 +212,103 @@ describe('summarizeMongoCommand (#6396)', () => {
       },
     ]);
   });
+
+  it('keeps a non-zero skip and leaves a zero skip off the find', () => {
+    const base = {
+      find: 'member_sign_in_events',
+      filter: { ip: /^10\.1/i },
+      limit: 20,
+    };
+    expect(summarizeMongoCommand('find', base)).toEqual([
+      {
+        op: 'find',
+        collection: 'member_sign_in_events',
+        filter: { ip: { $regex: '^10\\.1', $options: 'i' } },
+        limit: 20,
+        sort: null,
+        projection: null,
+      },
+    ]);
+    expect(summarizeMongoCommand('find', { ...base, skip: 0 })).toEqual(
+      summarizeMongoCommand('find', base),
+    );
+    expect(summarizeMongoCommand('find', { ...base, skip: 40 })[0]).toEqual(
+      expect.objectContaining({ skip: 40 }),
+    );
+  });
+
+  it('summarizes an insert without its generated id, and a count, an aggregate, and the index commands', () => {
+    const id = {
+      _bsontype: 'ObjectId',
+      toHexString: () => '665f0c0ffee0000000000001',
+    };
+    expect(
+      summarizeMongoCommand('insert', {
+        insert: 'member_sign_in_events',
+        documents: [
+          {
+            _id: id,
+            user_id: id,
+            at: new Date('2026-11-15T05:00:00.000Z'),
+          },
+        ],
+        lsid: { id: 'session' },
+        $db: 'recorded_sign_in',
+      }),
+    ).toEqual([
+      {
+        op: 'insert',
+        collection: 'member_sign_in_events',
+        document: {
+          user_id: { $oid: '665f0c0ffee0000000000001' },
+          at: { $date: '2026-11-15T05:00:00.000Z' },
+        },
+      },
+    ]);
+    expect(
+      summarizeMongoCommand('aggregate', {
+        aggregate: 'member_sign_in_events',
+        pipeline: [{ $match: { user_id: id } }, { $count: 'n' }],
+      }),
+    ).toEqual([
+      {
+        op: 'aggregate',
+        collection: 'member_sign_in_events',
+        pipeline: [
+          { $match: { user_id: { $oid: '665f0c0ffee0000000000001' } } },
+          { $count: 'n' },
+        ],
+      },
+    ]);
+    expect(
+      summarizeMongoCommand('count', {
+        count: 'member_sign_in_events',
+        query: { user_id: id },
+      }),
+    ).toEqual([
+      {
+        op: 'count',
+        collection: 'member_sign_in_events',
+        query: { user_id: { $oid: '665f0c0ffee0000000000001' } },
+      },
+    ]);
+    expect(
+      summarizeMongoCommand('listIndexes', {
+        listIndexes: 'member_sign_in_events',
+        cursor: {},
+      }),
+    ).toEqual([{ op: 'listIndexes', collection: 'member_sign_in_events' }]);
+    expect(
+      summarizeMongoCommand('createIndexes', {
+        createIndexes: 'member_sign_in_events',
+        indexes: [{ name: 'ttl_member_sign_in_event', expireAfterSeconds: 0 }],
+      }),
+    ).toEqual([
+      {
+        op: 'createIndexes',
+        collection: 'member_sign_in_events',
+        indexes: [{ name: 'ttl_member_sign_in_event', expireAfterSeconds: 0 }],
+      },
+    ]);
+  });
 });

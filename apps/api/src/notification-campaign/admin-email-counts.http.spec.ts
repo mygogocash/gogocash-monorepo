@@ -12,6 +12,9 @@ import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { MongoNotificationDeliveryAdapter } from 'src/notification/notification-delivery.mongo.adapter';
+import { MongoNotificationSkipCountAdapter } from 'src/notification/notification-skip-count.mongo.adapter';
+import { MongoOpsAlertDeliveryAdapter } from 'src/ops-alert/ops-alert-delivery.mongo.adapter';
 
 import { AdminEmailCountsController } from './admin-email-counts.controller';
 import { AdminEmailCountsService } from './admin-email-counts.service';
@@ -149,9 +152,9 @@ async function makeApp(
       {
         provide: AdminEmailCountsService,
         useValue: new AdminEmailCountsService(
-          member as never,
-          ops as never,
-          skips as never,
+          new MongoNotificationDeliveryAdapter(member as never),
+          new MongoOpsAlertDeliveryAdapter(ops as never),
+          new MongoNotificationSkipCountAdapter(skips as never),
         ),
       },
       { provide: AdminScopeService, useValue: { resolveFromRequest } },

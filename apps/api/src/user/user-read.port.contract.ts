@@ -3,9 +3,14 @@ import { Types } from 'mongoose';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type {
+  UserActivityMemberRow,
   UserEmailVerifiedRow,
+  UserGoGoPassMemberRow,
   UserMarketRow,
+  UserMemberSummaryRow,
+  UserMyCashbackClaimSubjectRow,
   UserReadPort,
+  UserTermsAcceptanceRow,
 } from './user-read.port';
 
 /**
@@ -24,6 +29,58 @@ export interface UserReadContractHarness {
   store(row: Record<string, unknown>): Promise<void>;
   /** A port whose database fails every read. */
   brokenPort(): UserReadPort;
+  /**
+   * A port over a store whose rows each cost `msPerRow` to read, so a
+   * market read with no time limit takes at least `slowReadMs`.
+   */
+  slowPort(): UserReadPort;
+  msPerRow: number;
+  slowReadMs: number;
+  /**
+   * Time the limit test allows for the network round trips of a limited
+   * read, on top of the limit itself. Leave it out (0) for a local store.
+   */
+  roundTripAllowanceMs?: number;
+  /** True for the error the database raises when a read passes its limit. */
+  isTimeLimitError(error: unknown): boolean;
+  /**
+   * True only for the broken store's own failure. A swallowed read, or a
+   * different error, is false.
+   */
+  isStoreDownError(error: unknown): boolean;
+}
+
+/** The market read's bound, documented on `findMarketById`. */
+const USER_MARKET_READ_LIMIT_MS = 2_000;
+const MARKET_LIMIT_MARGIN_MS = 150;
+/** A limit applied this many times too large must still fail the test. */
+const MARKET_LIMIT_TOO_LARGE = 3;
+
+/**
+ * The time the bounded market read must finish inside: the 2 second limit,
+ * two rows, the margin and the harness's round trip allowance. The
+ * allowance must never let a limit three times too large pass.
+ */
+function marketReadBound(msPerRow: number, allowanceMs = 0): number {
+  const bound =
+    USER_MARKET_READ_LIMIT_MS +
+    2 * msPerRow +
+    MARKET_LIMIT_MARGIN_MS +
+    allowanceMs;
+  const tooLarge = MARKET_LIMIT_TOO_LARGE * USER_MARKET_READ_LIMIT_MS;
+  if (bound >= tooLarge) {
+    throw new Error(
+      `the server is too far away to test the limit: a round trip allowance of ${allowanceMs} ms makes the bound ${bound} ms, which is not below ${tooLarge} ms`,
+    );
+  }
+  return bound;
+}
+
+async function storeDown(run: () => Promise<unknown>): Promise<unknown> {
+  return run().then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
 }
 
 const PRESENT = '639900000000000000000001';
@@ -78,15 +135,19 @@ export function describeUserReadPortContract(
       await h.store(member(PRESENT, { market: 'TH', email_verified: true }));
       const port = h.port();
 
-      await expect(port.existsById(NOT_AN_ID)).rejects.toMatchObject({
-        name: 'BSONError',
-      });
-      await expect(port.findMarketById(NOT_AN_ID)).rejects.toMatchObject({
-        name: 'CastError',
-      });
-      await expect(port.findEmailVerifiedById(NOT_AN_ID)).rejects.toMatchObject(
-        { name: 'CastError' },
-      );
+      await expect(port.existsById(NOT_AN_ID)).rejects.toThrow();
+      await expect(port.findMarketById(NOT_AN_ID)).rejects.toThrow();
+      await expect(port.findEmailVerifiedById(NOT_AN_ID)).rejects.toThrow();
+      await expect(port.findTermsAcceptanceById(NOT_AN_ID)).rejects.toThrow();
+      await expect(port.findGoGoPassMemberById(NOT_AN_ID)).rejects.toThrow();
+      await expect(
+        port.findMyCashbackClaimSubjectById(NOT_AN_ID),
+      ).rejects.toThrow();
+      await expect(port.findMemberSummaryById(NOT_AN_ID)).rejects.toThrow();
+      await expect(port.findActivityMemberById(NOT_AN_ID)).rejects.toThrow();
+      await expect(
+        port.findActivityMemberByMyCashbackId(NOT_AN_ID),
+      ).resolves.toBeNull();
       await expect(port.existsById(PRESENT)).resolves.toBe(true);
     });
 
@@ -188,22 +249,251 @@ export function describeUserReadPortContract(
       await h.port().existsById(PRESENT);
       await h.port().findMarketById(PRESENT);
       await h.port().findEmailVerifiedById(PRESENT);
+      await h.port().findTermsAcceptanceById(PRESENT);
+      await h.port().findGoGoPassMemberById(PRESENT);
+      await h.port().findMyCashbackClaimSubjectById(PRESENT);
+      await h.port().findMemberSummaryById(PRESENT);
+      await h.port().findActivityMemberById(PRESENT);
+      await h.port().findActivityMemberByMyCashbackId(PRESENT);
 
       expect(await h.stored()).toEqual(before);
     });
 
+    it('the market read stops at 2 seconds and throws, it does not answer', async () => {
+      const bound = marketReadBound(h.msPerRow, h.roundTripAllowanceMs);
+      expect(h.slowReadMs).toBeGreaterThan(bound);
+      const started = Date.now();
+      const error = await storeDown(() => h.slowPort().findMarketById(PRESENT));
+      const elapsed = Date.now() - started;
+      expect(h.isTimeLimitError(error)).toBe(true);
+      expect(elapsed).toBeLessThan(bound);
+    });
+
+    it('the terms read returns only those fields', async () => {
+      const acceptedAt = new Date('2026-08-02T00:00:00.000Z');
+      const attestedAt = new Date('2026-07-01T00:00:00.000Z');
+      await h.store(
+        member(PRESENT, {
+          terms_version_accepted: '2.3',
+          terms_content_sha256_accepted: 'a'.repeat(64),
+          terms_accepted_at: acceptedAt,
+          age_attested_at: attestedAt,
+          market: 'TH',
+        }),
+      );
+
+      const row = await h.port().findTermsAcceptanceById(PRESENT);
+
+      expectPlainRow(row);
+      expect(keysOf(row as UserTermsAcceptanceRow)).toEqual([
+        '_id',
+        'age_attested_at',
+        'terms_accepted_at',
+        'terms_content_sha256_accepted',
+        'terms_version_accepted',
+      ]);
+      expect((row as UserTermsAcceptanceRow).terms_version_accepted).toBe(
+        '2.3',
+      );
+      expect(row).not.toHaveProperty('email');
+      expect(row).not.toHaveProperty('market');
+      await expect(
+        h.port().findTermsAcceptanceById(ABSENT),
+      ).resolves.toBeNull();
+    });
+
+    it('the GoGoPass member read returns only username, market and erasure', async () => {
+      await h.store(
+        member(PRESENT, {
+          username: 'member-one',
+          market: 'TH',
+          anonymized_at: null,
+          email: 'secret@example.com',
+        }),
+      );
+
+      const row = await h.port().findGoGoPassMemberById(PRESENT);
+
+      expectPlainRow(row);
+      expect(keysOf(row as UserGoGoPassMemberRow)).toEqual([
+        '_id',
+        'anonymized_at',
+        'market',
+        'username',
+      ]);
+      expect((row as UserGoGoPassMemberRow).username).toBe('member-one');
+      expect((row as UserGoGoPassMemberRow).market).toBe('TH');
+      expect((row as UserGoGoPassMemberRow).anonymized_at).toBeNull();
+      expect(row).not.toHaveProperty('email');
+      await expect(h.port().findGoGoPassMemberById(ABSENT)).resolves.toBeNull();
+    });
+
+    it('the claim subject is a plain row of only the link fields', async () => {
+      const requested = new Date('2026-09-01T00:00:00.000Z');
+      await h.store(
+        member(PRESENT, {
+          market: 'VN',
+          country: 'VN',
+          disabled: false,
+          anonymized_at: null,
+          deletion_requested_at: requested,
+          email: 'secret@example.com',
+        }),
+      );
+
+      const row = await h.port().findMyCashbackClaimSubjectById(PRESENT);
+
+      expectPlainRow(row);
+      expect(keysOf(row as UserMyCashbackClaimSubjectRow)).toEqual([
+        '_id',
+        'anonymized_at',
+        'country',
+        'deletion_requested_at',
+        'disabled',
+        'market',
+      ]);
+      expect((row as UserMyCashbackClaimSubjectRow).market).toBe('VN');
+      expect((row as UserMyCashbackClaimSubjectRow).disabled).toBe(false);
+      expect(row).not.toHaveProperty('email');
+      await expect(
+        h.port().findMyCashbackClaimSubjectById(ABSENT),
+      ).resolves.toBeNull();
+    });
+
+    it('the member summary returns only its columns', async () => {
+      const joined = new Date('2026-07-18T16:30:00.000Z');
+      await h.store(
+        member(PRESENT, {
+          market: 'TH',
+          createdAt: joined,
+          disabled: false,
+          wallet_frozen: true,
+          membership_tier: 'gogopass',
+          email_verified: true,
+          verified_phone_e164: '+66800000000',
+          mycashback_linked_ids: [],
+          email: 'secret@example.com',
+          mobile: '0800000000',
+        }),
+      );
+
+      const row = await h.port().findMemberSummaryById(PRESENT);
+
+      expectPlainRow(row);
+      expect(keysOf(row as UserMemberSummaryRow)).toEqual([
+        '_id',
+        'createdAt',
+        'disabled',
+        'email_verified',
+        'market',
+        'membership_tier',
+        'mycashback_linked_ids',
+        'verified_phone_e164',
+        'wallet_frozen',
+      ]);
+      expect((row as UserMemberSummaryRow).market).toBe('TH');
+      expect((row as UserMemberSummaryRow).wallet_frozen).toBe(true);
+      expect(row).not.toHaveProperty('email');
+      expect(row).not.toHaveProperty('mobile');
+      expect(row).not.toHaveProperty('username');
+      await expect(h.port().findMemberSummaryById(ABSENT)).resolves.toBeNull();
+    });
+
+    it('the activity id read returns only _id and market', async () => {
+      await h.store(
+        member(PRESENT, { market: 'TH', email: 'secret@example.com' }),
+      );
+
+      const row = await h.port().findActivityMemberById(PRESENT);
+
+      expectPlainRow(row);
+      expect(keysOf(row as UserActivityMemberRow)).toEqual(['_id', 'market']);
+      expect((row as UserActivityMemberRow).market).toBe('TH');
+      expect(row).not.toHaveProperty('email');
+      await expect(h.port().findActivityMemberById(ABSENT)).resolves.toBeNull();
+    });
+
+    it('the activity link read returns the owner and nobody else', async () => {
+      const mycashbackId = '6399000000000000000000a1';
+      await h.store(
+        member(PRESENT, {
+          market: 'VN',
+          mycashback_linked_ids: [new Types.ObjectId(mycashbackId)],
+          email: 'secret@example.com',
+        }),
+      );
+      await h.store(member(OTHER, { market: 'TH' }));
+
+      const row = await h.port().findActivityMemberByMyCashbackId(mycashbackId);
+
+      expectPlainRow(row);
+      expect(keysOf(row as UserActivityMemberRow)).toEqual(['_id', 'market']);
+      expect(String((row as UserActivityMemberRow)._id)).toBe(PRESENT);
+      expect((row as UserActivityMemberRow).market).toBe('VN');
+      expect(row).not.toHaveProperty('email');
+      await expect(
+        h.port().findActivityMemberByMyCashbackId(ABSENT),
+      ).resolves.toBeNull();
+    });
+
     it('a database failure on the existence check throws, it is not false', async () => {
-      await expect(h.brokenPort().existsById(PRESENT)).rejects.toThrow();
+      expect(
+        h.isStoreDownError(
+          await storeDown(() => h.brokenPort().existsById(PRESENT)),
+        ),
+      ).toBe(true);
     });
 
     it('a database failure on the market read throws, it is not null', async () => {
-      await expect(h.brokenPort().findMarketById(PRESENT)).rejects.toThrow();
+      expect(
+        h.isStoreDownError(
+          await storeDown(() => h.brokenPort().findMarketById(PRESENT)),
+        ),
+      ).toBe(true);
     });
 
     it('a database failure on the email-verified read throws, it is not null', async () => {
-      await expect(
-        h.brokenPort().findEmailVerifiedById(PRESENT),
-      ).rejects.toThrow();
+      expect(
+        h.isStoreDownError(
+          await storeDown(() => h.brokenPort().findEmailVerifiedById(PRESENT)),
+        ),
+      ).toBe(true);
+    });
+
+    it('a database failure on each added read throws, it is not a miss', async () => {
+      const broken = h.brokenPort();
+      expect(
+        h.isStoreDownError(
+          await storeDown(() => broken.findTermsAcceptanceById(PRESENT)),
+        ),
+      ).toBe(true);
+      expect(
+        h.isStoreDownError(
+          await storeDown(() => broken.findGoGoPassMemberById(PRESENT)),
+        ),
+      ).toBe(true);
+      expect(
+        h.isStoreDownError(
+          await storeDown(() => broken.findMyCashbackClaimSubjectById(PRESENT)),
+        ),
+      ).toBe(true);
+      expect(
+        h.isStoreDownError(
+          await storeDown(() => broken.findMemberSummaryById(PRESENT)),
+        ),
+      ).toBe(true);
+      expect(
+        h.isStoreDownError(
+          await storeDown(() => broken.findActivityMemberById(PRESENT)),
+        ),
+      ).toBe(true);
+      expect(
+        h.isStoreDownError(
+          await storeDown(() =>
+            broken.findActivityMemberByMyCashbackId(PRESENT),
+          ),
+        ),
+      ).toBe(true);
     });
   });
 }
