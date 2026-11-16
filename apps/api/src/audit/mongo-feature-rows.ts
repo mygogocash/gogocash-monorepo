@@ -16,9 +16,9 @@ import { serializeRows } from './inventory-rows';
 
 /**
  * The Mongo feature inventory as rows (#6667). One row per source file that
- * has at least one entry, sorted by `file` in the order the scan walks the tree (see `byWalkOrder`). A row holds that file's entries of
- * the four lists, in the order the scan gives them, without the repeated
- * `file` key. A list with no entry in the file is left out of the row (the
+ * has at least one entry, sorted by `file` in the order the scan walks the
+ * tree (see `byWalkOrder`). A row holds that file's entries of the four
+ * lists, in the order the scan gives them, without the repeated `file` key. A list with no entry in the file is left out of the row (the
  * reader treats a missing list as empty). The whole-API `definitions` and
  * `counts` are not in the rows: the reader takes the definitions from the code
  * and recomputes the counts from the rows.
@@ -94,13 +94,17 @@ export function fromMongoFeatureRows(
   const aggregations = take('aggregations') as AggregationSite[];
   const rawDriverCalls = take('rawDriverCalls') as RawDriverSite[];
   const expiryIndexes = take('expiryIndexes') as ExpiryIndexSite[];
-  // The scan sorts these by kind, then file, then enclosing function.
-  const countedUses = (take('countedUses') as CountedUse[]).sort(
-    (a, b) =>
-      byCodeUnit(a.kind, b.kind) ||
-      byCodeUnit(a.file, b.file) ||
-      byCodeUnit(a.enclosing, b.enclosing),
-  );
+  // The scan sorts these by kind, then file, then enclosing function, and
+  // writes `kind` before `file`: the keys are put back in that order, so the
+  // rebuilt inventory is the scan's, text for text.
+  const countedUses = (take('countedUses') as CountedUse[])
+    .map(({ kind, file, ...rest }) => ({ kind, file, ...rest }))
+    .sort(
+      (a, b) =>
+        byCodeUnit(a.kind, b.kind) ||
+        byCodeUnit(a.file, b.file) ||
+        byCodeUnit(a.enclosing, b.enclosing),
+    );
   return {
     definitions: DEFINITIONS,
     counts: countMongoFeatures({

@@ -494,10 +494,10 @@ main red, as #6494 and #6514 did.
   [mongo-feature-inventory.rows.jsonl](../../docs/migration/mongo-feature-inventory.rows.jsonl).
   Rows move from the service to the adapter; a file's row changes when its
   entries move, and a spec compares the rows with a fresh scan. Two Parts that
-  change different files change different lines and merge without a conflict;
-  two Parts in the SAME file conflict, or can merge cleanly into a wrong row:
-  after every merge of main, run the plain command again and check
-  `git status`. With `-- --totals` it also writes
+  change different files' rows merge without a conflict. Two Parts in the SAME
+  file conflict, or can merge cleanly into a wrong row, and a new file's row
+  that lands directly before a row another Part changed conflicts too: after
+  every merge of main, run the plain command again and check `git status`. With `-- --totals` it also writes
   `mongo-feature-inventory.totals.json` and the page
   [mongo-feature-inventory.md](../../docs/migration/mongo-feature-inventory.md);
   run that only on the machine that ends a merge batch, in the last pull

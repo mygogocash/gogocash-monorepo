@@ -28,6 +28,38 @@ describe('the Mongo feature rows (#6667)', () => {
     const scan = scanMongoFeatures();
     expect(scan.aggregations.length).toBeGreaterThan(0);
     expect(roundTrip(scan)).toEqual(scan);
+    // Text for text, so the key order of every rebuilt entry is the scan's.
+    expect(JSON.stringify(roundTrip(scan))).toBe(JSON.stringify(scan));
+  });
+
+  it('rebuilds a file whose path has a quote, a backslash and a letter outside ASCII', () => {
+    const file = 'apps/api/src/a/a "b" \\ caf\u00e9.service.ts';
+    const scan = scanFiles({ [file]: `class A { async a() { ${AGG} } }` });
+    expect(scan.aggregations.map((site) => site.file)).toEqual([file]);
+    expect(roundTrip(scan)).toEqual(scan);
+    expect(serializeMongoFeatureRows(scan).split('\n')).toHaveLength(2);
+  });
+
+  it('writes the same text whatever order the lists arrive in', () => {
+    const scan = scanFiles({
+      'apps/api/src/notification/n.service.ts': `class N { async a() { ${AGG} } }`,
+      'apps/api/src/notification-campaign/c.service.ts': `class C { async a() { ${AGG} } }`,
+      'apps/api/src/a/a.service.ts': `class A { async a() { ${AGG} } async c() { return this.model.find({ n: { $regex: 'x' } }); } }`,
+    });
+    const reversed = {
+      ...scan,
+      aggregations: [...scan.aggregations].reverse(),
+      countedUses: [...scan.countedUses].reverse(),
+    };
+    expect(serializeMongoFeatureRows(reversed)).toBe(
+      serializeMongoFeatureRows(scan),
+    );
+    // A folder comes before a folder whose name starts with it and a hyphen.
+    expect(toMongoFeatureRows(scan).map((row) => row.file)).toEqual([
+      'apps/api/src/a/a.service.ts',
+      'apps/api/src/notification/n.service.ts',
+      'apps/api/src/notification-campaign/c.service.ts',
+    ]);
   });
 
   it('rebuilds a file with entries in two lists, and one with entries in one list only', () => {
