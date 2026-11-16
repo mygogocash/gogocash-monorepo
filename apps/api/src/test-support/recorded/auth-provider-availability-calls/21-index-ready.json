@@ -20,6 +20,10 @@
     "rows": [],
     "commands": [
       {
+        "op": "listIndexes",
+        "collection": "auth_provider_availability"
+      },
+      {
         "op": "find",
         "collection": "auth_provider_availability",
         "filter": {},

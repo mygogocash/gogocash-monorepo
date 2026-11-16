@@ -73,11 +73,11 @@
       {
         "op": "inserted",
         "row": {
-          "method": "ACCOUNT_LINK",
-          "consentId": "install-recorded-auth",
           "userId": {
             "$oid": "665f1c2e9b3a7d0012345678"
           },
+          "consentId": "install-recorded-auth",
+          "method": "ACCOUNT_LINK",
           "createdAt": {
             "$date": "2026-11-15T05:00:00.000Z"
           },
@@ -119,9 +119,6 @@
           ],
           "locale": "en",
           "policyVersion": 1,
-          "_id": {
-            "$oid": "6af93c500903090903000002"
-          },
           "createdAt": {
             "$date": "2026-11-15T05:00:00.000Z"
           },

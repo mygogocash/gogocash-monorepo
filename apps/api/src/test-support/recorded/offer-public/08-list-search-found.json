@@ -370,6 +370,71 @@
         "limit": null,
         "sort": {},
         "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "offer_name": {
+                    "$regex": "Live",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_name_display": {
+                    "$regex": "Live",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "categories": {
+                    "$regex": "Live",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lookup_value": {
+                    "$regex": "Live",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "countries": {
+                    "$regex": "Live",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
       }
     ],
     "rate_limit_hits": [],
