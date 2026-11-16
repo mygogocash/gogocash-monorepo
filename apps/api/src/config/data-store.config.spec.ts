@@ -314,14 +314,22 @@ describe('data-store config and production boot gate', () => {
         'warn',
         'debug',
         'verbose',
+        'fatal',
       ] as const) {
         jest.spyOn(Logger, method).mockImplementation(record);
-      }
-      for (const method of ['log', 'error', 'warn'] as const) {
         jest.spyOn(Logger.prototype, method).mockImplementation(record);
       }
       for (const method of ['log', 'error', 'warn', 'info', 'debug'] as const) {
         jest.spyOn(console, method).mockImplementation(record);
+      }
+      for (const stream of [process.stdout, process.stderr]) {
+        const original = stream.write.bind(stream);
+        jest
+          .spyOn(stream, 'write')
+          .mockImplementation((chunk: unknown, ...rest: unknown[]) => {
+            captured.push([chunk]);
+            return original(chunk as never, ...(rest as never[]));
+          });
       }
       return {
         captured,
