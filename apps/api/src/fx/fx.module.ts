@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { BotFxOutageService } from './bot-fx-outage.service';
+import { FX_PORT_PROVIDER } from './fx.mongo.adapter';
 import { FallbackFxRefusalAlertService } from './fallback-fx-refusal-alert.service';
 import { FxRateStoreService } from './fx-rate-store.service';
 import {
@@ -34,6 +35,7 @@ import {
     ]),
   ],
   providers: [
+    FX_PORT_PROVIDER,
     FxRateStoreService,
     BotFxOutageService,
     FallbackFxRefusalAlertService,

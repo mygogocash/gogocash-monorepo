@@ -1,0 +1,36 @@
+{
+  "call": {
+    "service": "FxRateStoreService",
+    "method": "loadLastGood",
+    "base": "CHF"
+  },
+  "output": null,
+  "effects": {
+    "warnings": [
+      [
+        "fx_rate_snapshot_load_failed base=CHF reason=Error"
+      ]
+    ],
+    "alerts": [],
+    "snapshots": [],
+    "health": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

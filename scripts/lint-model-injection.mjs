@@ -124,6 +124,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'ads',
   // #6557 Q1B-2
   'admin/discover',
+  // #6396 Part 1
+  'media',
+  'fx',
 ]);
 
 /**

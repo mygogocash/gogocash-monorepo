@@ -1,0 +1,41 @@
+{
+  "call": {
+    "service": "FallbackFxRefusalAlertService",
+    "method": "recordAcceptance",
+    "base": "VND",
+    "codes": [
+      "USD"
+    ]
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [
+      [
+        "fallback_fx_refusal_clear_failed base=VND at=2026-11-15T05:00:00.000Z reason=Error"
+      ]
+    ],
+    "alerts": [],
+    "snapshots": [],
+    "health": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

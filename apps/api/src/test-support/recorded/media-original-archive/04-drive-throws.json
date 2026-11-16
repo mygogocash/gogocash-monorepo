@@ -1,0 +1,38 @@
+{
+  "call": {
+    "service": "MediaOriginalArchiveService",
+    "method": "archiveOriginal",
+    "folder": "brand-banners",
+    "objectKey": "brand-banners/x.webp",
+    "servedUrl": "https://media.gogocash.co/brand-banners/x.webp",
+    "file": "image/png"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [
+      [
+        "Original archive skipped for brand-banners/x.webp: Drive rate limited"
+      ]
+    ],
+    "drive": [
+      {
+        "mimetype": "image/png",
+        "originalname": "logo.png",
+        "bytes": 4
+      }
+    ],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "media_original_archive",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}
