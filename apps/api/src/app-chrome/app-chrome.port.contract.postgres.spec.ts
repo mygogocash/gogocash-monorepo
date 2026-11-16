@@ -1,6 +1,5 @@
-import { Kysely, PostgresDialect, sql } from 'kysely';
-
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
+import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
   externalPostgresConfigured,
   postgresTestSkipReason,
@@ -14,6 +13,10 @@ import {
   LIMIT_MS,
   limitReadBound,
 } from './app-chrome.port.contract';
+import {
+  prismaOnPool,
+  type SpecPrismaClient,
+} from 'src/test-support/prisma-on-pool';
 
 /**
  * #6589 Part 1: the app chrome's port on a PostgreSQL 18, running the same
@@ -34,14 +37,12 @@ const SLOW_ROWS = 20;
 const SLOW_MS_PER_ROW = 50;
 const TABLE = 'market_app_chrome';
 
-/** PostgreSQL's query_canceled: a statement passed its statement_timeout. */
+/**
+ * PostgreSQL's query_canceled: a statement passed its statement_timeout.
+ * Prisma reports the SQLSTATE inside its own error (`P2010`), not as `code`.
+ */
 function isStatementTimeout(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === '57014'
-  );
+  return sqlStateOf(error) === '57014';
 }
 
 /**
@@ -118,70 +119,59 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
   jest.setTimeout(120_000);
   let server: TestPostgres;
   let schema: string;
-  let db: Kysely<unknown>;
+  let pool: ReturnType<TestPostgres['newPool']>;
+  let prisma: SpecPrismaClient;
   let slowSchema: string;
   let brokenSchema: string;
   let roundTripAllowanceMs = 0;
-  let reads: { query: (text: string) => Promise<{ rows: unknown[] }> };
-
-  const kyselyOn = (pool: ReturnType<TestPostgres['newPool']>) =>
-    new Kysely<any>({ dialect: new PostgresDialect({ pool }) });
 
   beforeAll(async () => {
     server = await startTestPostgres();
     schema = await server.createSchema('main');
     slowSchema = await server.createSchema('slow');
     brokenSchema = await server.createSchema('broken');
-    const pool = server.newPool();
-    db = kyselyOn(pool);
-    reads = pool;
+    pool = server.newPool();
+    prisma = await prismaOnPool(pool);
     roundTripAllowanceMs = await measureRoundTripAllowance(pool);
-    await applyMigrationFile(db, '0001_market_app_chrome.sql', schema);
+    await applyMigrationFile(pool, '0001_market_app_chrome.sql', schema);
     // The slow store keeps its own rows, so a reset of the real table
     // between tests does not empty it. A view takes `SLOW_MS_PER_ROW` of
     // server time for each row it reads (a volatile `pg_sleep` in the WHERE
     // runs once for each row); `statement_timeout` interrupts the sleep.
-    await applyMigrationFile(db, '0001_market_app_chrome.sql', slowSchema);
-    await sql`ALTER TABLE ${sql.table(`${slowSchema}.${TABLE}`)} RENAME TO rows`.execute(
-      db,
+    await applyMigrationFile(pool, '0001_market_app_chrome.sql', slowSchema);
+    await pool.query(`ALTER TABLE "${slowSchema}".${TABLE} RENAME TO rows`);
+    await pool.query(
+      `INSERT INTO "${slowSchema}".rows (market, slot, destination, updated_at, updated_by)
+       SELECT 'S' || i, 'bottom_nav_4', 'quest', now(), 'contract'
+       FROM generate_series(1, ${SLOW_ROWS}) AS i`,
     );
-    await sql
-      .raw(
-        `INSERT INTO "${slowSchema}".rows (market, slot, destination, updated_at, updated_by)
-         SELECT 'S' || i, 'bottom_nav_4', 'quest', now(), 'contract'
-         FROM generate_series(1, ${SLOW_ROWS}) AS i`,
-      )
-      .execute(db);
-    await sql
-      .raw(
-        `CREATE VIEW "${slowSchema}".${TABLE} AS
-         SELECT r.* FROM "${slowSchema}".rows r
-         WHERE pg_sleep(${SLOW_MS_PER_ROW / 1000})::text IS NOT NULL`,
-      )
-      .execute(db);
+    await pool.query(
+      `CREATE VIEW "${slowSchema}".${TABLE} AS
+       SELECT r.* FROM "${slowSchema}".rows r
+       WHERE pg_sleep(${SLOW_MS_PER_ROW / 1000})::text IS NOT NULL`,
+    );
     // A view every read of which fails (division by zero) and which takes no
     // write (a view like this is not updatable).
-    await sql
-      .raw(
-        `CREATE VIEW "${brokenSchema}".${TABLE} AS
-         SELECT 1 / 0 AS id, ''::text AS market, ''::text AS slot,
-           ''::text AS destination, ''::text AS badge,
-           now() AS updated_at, ''::text AS updated_by`,
-      )
-      .execute(db);
+    await pool.query(
+      `CREATE VIEW "${brokenSchema}".${TABLE} AS
+       SELECT 1 / 0 AS id, ''::text AS market, ''::text AS slot,
+         ''::text AS destination, ''::text AS badge,
+         now() AS updated_at, ''::text AS updated_by`,
+    );
   });
 
   afterAll(async () => {
+    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
   describeAppChromePortContract('PostgreSQL', () => ({
-    port: () => new PostgresAppChromeAdapter(db.withSchema(schema)),
+    port: () => new PostgresAppChromeAdapter(prisma, schema),
     reset: async () => {
-      await sql`TRUNCATE ${sql.table(`${schema}.${TABLE}`)}`.execute(db);
+      await pool.query(`TRUNCATE "${schema}".${TABLE}`);
     },
     stored: async () => {
-      const result = await reads.query(
+      const result = await pool.query(
         `SELECT market, slot, destination, badge, updated_at, updated_by
          FROM "${schema}".${TABLE} ORDER BY id`,
       );
@@ -192,8 +182,8 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
         ),
       );
     },
-    brokenPort: () => new PostgresAppChromeAdapter(db.withSchema(brokenSchema)),
-    slowPort: () => new PostgresAppChromeAdapter(db.withSchema(slowSchema)),
+    brokenPort: () => new PostgresAppChromeAdapter(prisma, brokenSchema),
+    slowPort: () => new PostgresAppChromeAdapter(prisma, slowSchema),
     msPerRow: SLOW_MS_PER_ROW,
     slowReadMs: SLOW_ROWS * SLOW_MS_PER_ROW,
     roundTripAllowanceMs,
@@ -213,17 +203,17 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
     () => {
       const INJECTED_MS = 40;
       const OLD_FIXED_BOUND_MS = LIMIT_MS + 2 * SLOW_MS_PER_ROW + 150;
-      let delayedDb: Kysely<any>;
+      let delayedPrisma: SpecPrismaClient;
       let allowance: number;
 
       beforeAll(async () => {
         const delayed = withLatency(server.newPool(), INJECTED_MS);
-        delayedDb = kyselyOn(delayed);
+        delayedPrisma = await prismaOnPool(delayed);
         allowance = await measureRoundTripAllowance(delayed);
       });
 
       afterAll(async () => {
-        await delayedDb?.destroy();
+        await delayedPrisma?.$disconnect().catch(() => undefined);
       });
 
       const timeLimitedRead = async (port: AppChromePort) => {
@@ -246,9 +236,7 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
       });
 
       it('passes the real adapter with 40 ms on every round trip', async () => {
-        const port = new PostgresAppChromeAdapter(
-          delayedDb.withSchema(slowSchema),
-        );
+        const port = new PostgresAppChromeAdapter(delayedPrisma, slowSchema);
         const bound = limitReadBound(SLOW_MS_PER_ROW, allowance);
         const { error, elapsed } = await timeLimitedRead(port);
         console.info(
@@ -259,9 +247,7 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
       });
 
       it('still fails an adapter that applies the limit three times too large', async () => {
-        const real = new PostgresAppChromeAdapter(
-          delayedDb.withSchema(slowSchema),
-        );
+        const real = new PostgresAppChromeAdapter(delayedPrisma, slowSchema);
         const mutant = {
           listCells: (options: { maxTimeMS?: number } = {}) =>
             real.listCells(
@@ -287,7 +273,7 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
   );
 
   it('keeps the chrome table and its unique (market, slot) constraint', async () => {
-    const result = await reads.query(
+    const result = await pool.query(
       `SELECT conname, pg_get_constraintdef(c.oid) AS definition
        FROM pg_constraint c
        JOIN pg_class t ON t.oid = c.conrelid

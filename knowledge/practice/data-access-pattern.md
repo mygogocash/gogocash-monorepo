@@ -44,9 +44,10 @@ ran on Neon.
 - **Not in the PR:** an adapter, a Nest provider, a model, a migration, or any
   `src/` file that imports the client. Tables are still made by the
   hand-written SQL migrations; Prisma Migrate is not used.
-- **Kysely stays.** The Postgres adapters already written (for example
-  `app-chrome.postgres.adapter.ts`) keep using Kysely and `pg` until each one is
-  rewritten on Prisma, one Part at a time. `kysely` and `pg` stay declared.
+- **Kysely is gone.** No Postgres code uses it. The first adapter written,
+  `app-chrome.postgres.adapter.ts`, was moved from Kysely to Prisma's raw
+  client in #6602 step P4, and `kysely` is no longer declared. `pg` stays
+  declared: the pool is a `pg` pool, and `@prisma/adapter-pg` runs on it.
 
 **What the library test found (#6341).** Prisma 7.10.1 ran the nine-case
 library test on 16 Nov 2026 locally and on the Neon `preview` branch through
