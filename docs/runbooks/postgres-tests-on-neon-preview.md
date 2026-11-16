@@ -64,8 +64,20 @@ against a named server while it is set.
 `verify-ca` like `verify-full`: it checks the server certificate and the host
 name. It prints a one-time security warning for `require` and `verify-ca`. That
 warning is fixed text and holds no part of the string. `verify-full` prints no
-warning, so use it. If the server's certificate is not signed by an authority
-that Node trusts, the string also needs `sslrootcert=<path of the CA file>`.
+warning, so use it. The server's certificate must be signed by an authority
+that Node already trusts. The helper does not take a CA file from the string.
+
+The query of the string may carry only `sslmode` and `channel_binding`. The
+helper refuses anything else, such as `options`, `statement_timeout`, `host`,
+`ssl`, `sslrootcert` or `application_name`, and the message names the rule, not
+the key. The reason: Node and the driver read a connection string in slightly
+different ways, so an extra key could change where the run connects or whether
+it uses TLS. `channel_binding=require` is allowed because Neon's own strings
+carry it. The driver ignores it, and the helper turns channel binding on by
+itself. The string must not hold a space or a bad percent escape either. The
+helper also checks the string with the driver's own parser, and it connects
+with the parsed host, port, user, password and database and with TLS forced on,
+so nothing in the string can switch the certificate check off.
 
 A string that is empty, is not a `postgres://` or `postgresql://` URL, or has
 no TLS `sslmode` fails every Postgres spec at once. It does not fall back to

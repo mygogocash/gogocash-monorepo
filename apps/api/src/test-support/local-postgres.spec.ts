@@ -3,7 +3,14 @@ import {
   spawnSync,
   type ChildProcessWithoutNullStreams,
 } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { inspect } from 'node:util';
@@ -299,27 +306,17 @@ describe('an address the driver cannot use', () => {
     if (saved === undefined) delete process.env.POSTGRES_TEST_URL;
     else process.env.POSTGRES_TEST_URL = saved;
   });
-  const CERT = '/nonexistent/fake_ca.pem';
   const base = `postgres://${USER}:${PASSWORD}@${HOST}/${DATABASE}`;
 
-  // These pass the helper's own check of the address and then make the
-  // constructor of the driver's client throw, before any promise exists.
-  it.each([
-    ['a non-numeric port', `${base}?sslmode=verify-full&port=abc`, ['abc']],
-    [
-      'an unreadable sslrootcert',
-      `${base}?sslmode=verify-full&sslrootcert=${CERT}`,
-      [CERT, 'fake_ca', '/nonexistent'],
-    ],
-    [
-      'a bad sslnegotiation value',
-      `${base}?sslmode=verify-full&sslnegotiation=fake_neg`,
-      ['fake_neg'],
-    ],
-  ])(
-    'a synchronous throw of the driver (%s) prints nothing of the address',
-    async (_label, url, extra) => {
-      process.env.POSTGRES_TEST_URL = url;
+  // The string no longer carries anything but `sslmode` and `channel_binding`,
+  // so the driver's constructor cannot be made to throw from the string. An
+  // environment variable it reads can: a bad PGSSLNEGOTIATION throws before
+  // any promise exists, and the helper's guard must still redact it.
+  it('a synchronous throw of the driver prints nothing of the address', async () => {
+    const savedNegotiation = process.env.PGSSLNEGOTIATION;
+    process.env.PGSSLNEGOTIATION = 'fake_neg';
+    try {
+      process.env.POSTGRES_TEST_URL = `${base}?sslmode=verify-full`;
       const server = await startTestPostgres();
       const pool = server.newPool();
       const failures = [
@@ -337,15 +334,17 @@ describe('an address the driver cannot use', () => {
       for (const failure of failures) {
         expect(typeof failure.message).toBe('string');
         expect(failure.message).not.toBe('the call worked');
-        expectNoSecrets(printable(failure), [...SECRETS, ...extra]);
+        expectNoSecrets(printable(failure), [...SECRETS, 'fake_neg']);
         expect(causeOf(failure)).toBeUndefined();
       }
       for (const failure of failures.slice(0, 5)) {
         expect(failure.message).toContain('connecting to the test database');
       }
-    },
-    30_000,
-  );
+    } finally {
+      if (savedNegotiation === undefined) delete process.env.PGSSLNEGOTIATION;
+      else process.env.PGSSLNEGOTIATION = savedNegotiation;
+    }
+  }, 30_000);
 
   it.each([
     [
@@ -528,6 +527,272 @@ describe('POSTGRES_TEST_URL without TLS', () => {
     },
     30_000,
   );
+});
+
+describe("POSTGRES_TEST_URL read by the driver's own parser", () => {
+  const saved = process.env.POSTGRES_TEST_URL;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.POSTGRES_TEST_URL;
+    else process.env.POSTGRES_TEST_URL = saved;
+    jest.restoreAllMocks();
+  });
+  const OTHER = 'other.example.invalid';
+  const ALL = [...SECRETS, OTHER];
+  const base = `postgres://${USER}:${PASSWORD}@${HOST}:5432/${DATABASE}`;
+  const KEYS_MESSAGE =
+    'POSTGRES_TEST_URL may carry only sslmode and channel_binding in its query: anything else is refused';
+  const ESCAPE_MESSAGE =
+    'POSTGRES_TEST_URL must not hold a space or a bad percent escape: the driver would read it another way';
+  const MISMATCH_MESSAGE =
+    'POSTGRES_TEST_URL is read differently by the driver than by Node: use a plain host, user, password and database';
+
+  /** Both entry points throw the fixed text, and no socket is opened. */
+  async function expectRefused(url: string, message: string): Promise<void> {
+    const connect = jest.spyOn(net.Socket.prototype, 'connect');
+    process.env.POSTGRES_TEST_URL = url;
+    for (const failure of [
+      await failureOf(() => postgresTestSkipReason()),
+      await failureOf(() => startTestPostgres()),
+    ]) {
+      expect(failure.message).toBe(message);
+      expectNoSecrets(printable(failure), ALL);
+    }
+    expect(connect).not.toHaveBeenCalled();
+    connect.mockRestore();
+  }
+
+  it.each([
+    ['options', 'options=-c%20statement_timeout%3D0'],
+    ['statement_timeout', 'statement_timeout=0'],
+    [
+      'idle_in_transaction_session_timeout',
+      'idle_in_transaction_session_timeout=0',
+    ],
+    ['host', `host=${OTHER}`],
+    ['ssl=false', 'ssl=false'],
+    ['ssl=0', 'ssl=0'],
+    ['sslcert', 'sslcert=/nonexistent'],
+    ['sslkey', 'sslkey=/nonexistent'],
+    ['sslrootcert of an unknown file', 'sslrootcert=/nonexistent/fake_ca.pem'],
+    ['sslnegotiation', 'sslnegotiation=direct'],
+    ['application_name', 'application_name=x'],
+    ['fallback_application_name', 'fallback_application_name=x'],
+    ['port', 'port=1'],
+    ['user', `user=${OTHER}`],
+    ['password', `password=${OTHER}`],
+    ['dbname', `dbname=${OTHER}`],
+    ['database', `database=${OTHER}`],
+    ['client_encoding', 'client_encoding=SQL_ASCII'],
+    ['keepalives', 'keepalives=0'],
+    ['a key with a different case', 'SSLMODE=require'],
+  ])('refuses the query key %s', async (_label, extra) => {
+    await expectRefused(`${base}?sslmode=verify-full&${extra}`, KEYS_MESSAGE);
+  });
+
+  it('refuses a string where a key comes before sslmode', async () => {
+    await expectRefused(
+      `${base}?application_name=x&sslmode=verify-full`,
+      KEYS_MESSAGE,
+    );
+  });
+
+  it.each([
+    [
+      'a space inside the string',
+      `${base}?sslmode=verify-full&channel_binding=re quire`,
+    ],
+    [
+      'an encoded key and a space (the driver would read ssl%6Dode)',
+      `${base}?ssl%6Dode=require&channel_binding=require x`,
+    ],
+    [
+      'a bad percent escape in the query',
+      `${base}?sslmode=verify-full&channel_binding=%zz`,
+    ],
+    ['a bad percent escape in a key', `${base}?sslmode=verify-full&a%zzb=1`],
+    [
+      'a bad percent escape in the password',
+      `postgres://${USER}:${PASSWORD}%zz@${HOST}:5432/${DATABASE}?sslmode=verify-full`,
+    ],
+    [
+      'a short percent escape in the database',
+      `postgres://${USER}:${PASSWORD}@${HOST}:5432/${DATABASE}%4?sslmode=verify-full`,
+    ],
+    [
+      'a percent sign at the end',
+      `${base}?sslmode=verify-full&channel_binding=require%`,
+    ],
+  ])('refuses %s', async (_label, url) => {
+    await expectRefused(url, ESCAPE_MESSAGE);
+  });
+
+  it('refuses a host the driver would decode to something else', async () => {
+    await expectRefused(
+      `postgres://${USER}:${PASSWORD}@%2Ftmp%2Ffake_sock/${DATABASE}?sslmode=verify-full`,
+      MISMATCH_MESSAGE,
+    );
+  });
+
+  it('keeps the older refusals when the string also has other keys', async () => {
+    process.env.POSTGRES_TEST_URL = `${base}?sslmode=disable&host=${OTHER}`;
+    expect((await failureOf(() => startTestPostgres())).message).toMatch(
+      /must carry sslmode=require/,
+    );
+  });
+
+  /** The options the helper hands to the pool, and what a driver client makes of them. */
+  async function poolOptionsFor(url: string): Promise<{
+    options: Record<string, unknown>;
+    client: pg.Client;
+    stop: () => Promise<void>;
+  }> {
+    process.env.POSTGRES_TEST_URL = url;
+    const server = await startTestPostgres();
+    const pool = server.newPool();
+    const options = (pool as unknown as { options: Record<string, unknown> })
+      .options;
+    return {
+      options,
+      client: new pg.Client(options as pg.ClientConfig),
+      stop: async () => {
+        await failureOf(() => server.stop());
+      },
+    };
+  }
+
+  it.each([
+    ['sslmode=require', `${base}?sslmode=require`],
+    ['sslmode=verify-ca', `${base}?sslmode=verify-ca`],
+    ['sslmode=verify-full', `${base}?sslmode=verify-full`],
+    [
+      'sslmode=verify-full and channel_binding=require',
+      `${base}?sslmode=verify-full&channel_binding=require`,
+    ],
+    [
+      'an encoded key that the driver decodes to sslmode',
+      `${base}?ssl%6Dode=require`,
+    ],
+    [
+      'the same with a trailing space (cut off before the driver)',
+      `${base}?ssl%6Dode=require `,
+    ],
+    [
+      'an encoded password and database',
+      `postgres://${USER}:p%41ss%2Fw@${HOST}/${DATABASE}?sslmode=verify-full`,
+    ],
+  ])(
+    'accepts %s, and the pool gets TLS with the certificate checked and no string',
+    async (_label, url) => {
+      const warnings = jest
+        .spyOn(process, 'emitWarning')
+        .mockImplementation(() => undefined);
+      const connect = jest.spyOn(net.Socket.prototype, 'connect');
+      expect(() => {
+        process.env.POSTGRES_TEST_URL = url;
+        postgresTestSkipReason();
+      }).not.toThrow();
+      const { options, client, stop } = await poolOptionsFor(url);
+      try {
+        expect(options.connectionString).toBeUndefined();
+        const ssl = options.ssl as { rejectUnauthorized?: unknown };
+        expect(typeof ssl).toBe('object');
+        expect(ssl).not.toBeNull();
+        expect(ssl.rejectUnauthorized).toBe(true);
+        expect(options.host).toBe(HOST);
+        expect(options.database).toBe(DATABASE);
+        expect(options.enableChannelBinding).toBe(true);
+        expect(options.user).toBe(USER);
+        // What the driver's own client makes of the options.
+        const parameters = (
+          client as unknown as {
+            connectionParameters: {
+              ssl: { rejectUnauthorized?: boolean };
+              host: string;
+              port: number;
+            };
+          }
+        ).connectionParameters;
+        expect(parameters.ssl.rejectUnauthorized).toBe(true);
+        expect(parameters.host).toBe(HOST);
+        expect(parameters.port).toBe(5432);
+        expect(connect).not.toHaveBeenCalled();
+        for (const call of warnings.mock.calls) {
+          expectNoSecrets(String(call[0]), ALL);
+        }
+      } finally {
+        await stop();
+      }
+    },
+    30_000,
+  );
+
+  it('accepted strings fail to resolve with a redacted error', async () => {
+    for (const mode of ['require', 'verify-full']) {
+      process.env.POSTGRES_TEST_URL = `${base}?sslmode=${mode}`;
+      const server = await startTestPostgres();
+      const failure = await failureOf(() => server.newPool().query('SELECT 1'));
+      expect(failure.message).toContain('connecting to the test database');
+      expectNoSecrets(printable(failure), ALL);
+      await failureOf(() => server.stop());
+    }
+  }, 30_000);
+
+  it('refuses an sslrootcert that names a file that exists but is not the stand-in certificate', async () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'pg-foreign-ca-'));
+    try {
+      const file = path.join(folder, 'ca.pem');
+      writeFileSync(file, 'not a certificate\n');
+      await expectRefused(
+        `${base}?sslmode=verify-full&sslrootcert=${encodeURIComponent(file)}`,
+        KEYS_MESSAGE,
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps TLS on the pool even when the shell says PGSSLMODE=disable', async () => {
+    const savedMode = process.env.PGSSLMODE;
+    process.env.PGSSLMODE = 'disable';
+    try {
+      const { options, client, stop } = await poolOptionsFor(
+        `${base}?sslmode=verify-full`,
+      );
+      const parameters = (
+        client as unknown as {
+          connectionParameters: {
+            ssl: { rejectUnauthorized?: boolean } | false;
+          };
+        }
+      ).connectionParameters;
+      expect(parameters.ssl).toEqual({ rejectUnauthorized: true });
+      expect(options.ssl).toEqual({ rejectUnauthorized: true });
+      await stop();
+    } finally {
+      if (savedMode === undefined) delete process.env.PGSSLMODE;
+      else process.env.PGSSLMODE = savedMode;
+    }
+  });
+
+  it('hands the driver the port of the string, or 5432 when it names none', async () => {
+    const withPort = await poolOptionsFor(
+      `postgres://${USER}:${PASSWORD}@${HOST}:6543/${DATABASE}?sslmode=verify-full`,
+    );
+    expect(withPort.options.port).toBe(6543);
+    await withPort.stop();
+    const savedPort = process.env.PGPORT;
+    process.env.PGPORT = '1';
+    try {
+      const without = await poolOptionsFor(
+        `postgres://${USER}:${PASSWORD}@${HOST}/${DATABASE}?sslmode=verify-full`,
+      );
+      expect(without.options.port).toBe(5432);
+      await without.stop();
+    } finally {
+      if (savedPort === undefined) delete process.env.PGPORT;
+      else process.env.PGPORT = savedPort;
+    }
+  });
 });
 
 const withoutUrl = (): NodeJS.ProcessEnv => {
@@ -754,6 +1019,40 @@ describeServer('external mode against a throwaway stand-in server', () => {
         await server.stop();
       }
     });
+  });
+
+  it('takes the stand-in certificate through sslrootcert, with TLS checked, and only while the stand-in runs', async () => {
+    let url = '';
+    await withStandIn(async () => {
+      url = process.env.POSTGRES_TEST_URL as string;
+      expect(new URL(url).searchParams.has('sslrootcert')).toBe(true);
+      const server = await startTestPostgres();
+      try {
+        const pool = server.newPool(1);
+        const options = (
+          pool as unknown as { options: Record<string, unknown> }
+        ).options;
+        expect(options.connectionString).toBeUndefined();
+        const ssl = options.ssl as {
+          rejectUnauthorized?: boolean;
+          ca?: string;
+        };
+        expect(ssl.rejectUnauthorized).toBe(true);
+        expect(typeof ssl.ca).toBe('string');
+        const rows = await pool.query('SELECT 1 AS one');
+        expect(rows.rows[0].one).toBe(1);
+      } finally {
+        await server.stop();
+      }
+    });
+    // The certificate is gone with the stand-in, and so is the permission.
+    process.env.POSTGRES_TEST_URL = url;
+    try {
+      const failure = await failureOf(() => postgresTestSkipReason());
+      expect(failure.message).toMatch(/may carry only sslmode/);
+    } finally {
+      delete process.env.POSTGRES_TEST_URL;
+    }
   });
 
   it('cuts a trailing newline off the value and still connects', async () => {

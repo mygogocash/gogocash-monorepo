@@ -13,6 +13,7 @@ import path from 'node:path';
 import { inspect } from 'node:util';
 
 import pg from 'pg';
+import { parse as parseConnectionString } from 'pg-connection-string';
 
 /**
  * A PostgreSQL for the specs of the Postgres adapters (#6589).
@@ -89,6 +90,69 @@ const TLS_MESSAGE =
  */
 const TLS_MODES = new Set(['require', 'verify-ca', 'verify-full']);
 
+const KEYS_MESSAGE =
+  'POSTGRES_TEST_URL may carry only sslmode and channel_binding in its query: anything else is refused';
+const ESCAPE_MESSAGE =
+  'POSTGRES_TEST_URL must not hold a space or a bad percent escape: the driver would read it another way';
+const MISMATCH_MESSAGE =
+  'POSTGRES_TEST_URL is read differently by the driver than by Node: use a plain host, user, password and database';
+const DRIVER_PARSE_MESSAGE = 'the driver cannot read POSTGRES_TEST_URL';
+const DRIVER_TLS_MESSAGE =
+  'the driver would not check the certificate for POSTGRES_TEST_URL';
+
+/**
+ * The only query keys of a hosted string. `pg` 8.23.1 ignores
+ * `channel_binding`: the keyword is not read anywhere in `pg` or
+ * `pg-connection-string` 2.14.1, which only copies it into the parsed result.
+ * Channel binding is switched on by the helper's own `enableChannelBinding`
+ * option. Neon's default strings carry `channel_binding=require`, so the key is
+ * allowed, and its value is limited to the three words libpq knows.
+ */
+const ALLOWED_QUERY_KEYS = new Set(['sslmode', 'channel_binding']);
+const CHANNEL_BINDING_VALUES = new Set(['require', 'prefer', 'disable']);
+/** What the driver's parser returns besides the query keys. */
+const PARSED_KEYS = new Set([
+  'user',
+  'password',
+  'host',
+  'port',
+  'database',
+  'ssl',
+  'sslmode',
+  'sslrootcert',
+  'channel_binding',
+]);
+/**
+ * A space, or a `%` that does not start a two-digit escape. In these cases
+ * `pg-connection-string` re-encodes the whole string (its line 20 to 23) and
+ * reads the query keys another way than Node's `URL` does, so such a string is
+ * refused instead of compared.
+ */
+const DRIVER_REENCODES = /\s|%(?![0-9a-f]{2})/i;
+
+/**
+ * Certificates of the throwaway servers this process started. The string of a
+ * stand-in carries `sslrootcert=<its own certificate>`; no other file is
+ * accepted in external mode. A real run cannot add to this set, so it cannot
+ * name a CA of its own: a hosted server must have a certificate that Node
+ * already trusts.
+ */
+const OWN_CERTIFICATES = new Set<string>();
+
+/**
+ * Where a hosted run connects. Built from what the driver's own parser
+ * returned, so the pool needs no connection string.
+ */
+interface ExternalTarget {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+  /** Only the stand-in's certificate; `undefined` for a real run. */
+  ca: string | undefined;
+}
+
 /**
  * The server address from `POSTGRES_TEST_URL`, or `null` when the variable is
  * not in the environment. A variable that is there but empty is a mistake
@@ -96,8 +160,13 @@ const TLS_MODES = new Set(['require', 'verify-ca', 'verify-full']);
  * back to the local server. A value that is not a postgres URL, or does not
  * ask for TLS, throws too. Every message is fixed text: none holds the value.
  * A trailing newline (a file read adds one) is cut off.
+ *
+ * Node's `URL` and `pg-connection-string` read a string differently in a few
+ * places (a percent-encoded key, a bad escape, a `host=` key). The check
+ * therefore has two halves: Node's view first, then the driver's own parser,
+ * and the two must agree on where the connection goes and on TLS.
  */
-function readExternalUrl(env: NodeJS.ProcessEnv): string | null {
+function readExternalUrl(env: NodeJS.ProcessEnv): ExternalTarget | null {
   const raw = env.POSTGRES_TEST_URL;
   if (raw === undefined) return null;
   const value = raw.trim();
@@ -131,7 +200,106 @@ function readExternalUrl(env: NodeJS.ProcessEnv): string | null {
   if (env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
     throw new Error(NODE_TLS_MESSAGE);
   }
-  return value;
+  return driverView(value, parsed);
+}
+
+/**
+ * Runs the string through the driver's own parser and returns what the pool
+ * will connect with. Throws a fixed message for anything the two parsers do
+ * not agree on. Nothing here prints the string or a parsed field.
+ */
+function driverView(value: string, node: URL): ExternalTarget {
+  if (DRIVER_REENCODES.test(value)) throw new Error(ESCAPE_MESSAGE);
+  // The query keys, after Node's decoding. The driver decodes the same way
+  // once the string holds no space and no bad escape (checked above), and the
+  // parsed keys are compared below as well.
+  let ownCertificate: string | undefined;
+  for (const [key, keyValue] of node.searchParams) {
+    if (key === 'sslrootcert' && OWN_CERTIFICATES.has(keyValue)) {
+      ownCertificate = keyValue;
+      continue;
+    }
+    if (!ALLOWED_QUERY_KEYS.has(key)) throw new Error(KEYS_MESSAGE);
+    if (key === 'channel_binding' && !CHANNEL_BINDING_VALUES.has(keyValue)) {
+      throw new Error(KEYS_MESSAGE);
+    }
+  }
+
+  let driver: Record<string, unknown>;
+  try {
+    // `parse` can quote the input in its errors, and it reads `sslrootcert`
+    // from disk. Only the stand-in's own certificate can reach this point.
+    driver = parseConnectionString(value) as Record<string, unknown>;
+  } catch {
+    throw new Error(DRIVER_PARSE_MESSAGE);
+  }
+  for (const key of Object.keys(driver)) {
+    if (!PARSED_KEYS.has(key)) throw new Error(KEYS_MESSAGE);
+  }
+  if (driver.sslrootcert !== undefined && ownCertificate === undefined) {
+    throw new Error(KEYS_MESSAGE);
+  }
+
+  // TLS with the certificate checked. With no `uselibpqcompat`, `pg` 8.23.1
+  // gives `ssl = {}` for `require`, `verify-ca` and `verify-full`: Node's TLS
+  // default, which checks the chain and the host name. Only the stand-in's
+  // `ca` may be there besides, and nothing that turns the check off.
+  const ssl = driver.ssl;
+  if (typeof ssl !== 'object' || ssl === null) {
+    throw new Error(DRIVER_TLS_MESSAGE);
+  }
+  const sslFields = ssl as Record<string, unknown>;
+  const sslKeys = Object.keys(sslFields).filter(
+    (key) => sslFields[key] !== undefined,
+  );
+  const expectedCa = ownCertificate !== undefined ? sslFields.ca : undefined;
+  if (
+    sslFields.rejectUnauthorized === false ||
+    sslFields.checkServerIdentity !== undefined ||
+    sslKeys.some((key) => key !== 'ca') ||
+    (ownCertificate !== undefined && typeof expectedCa !== 'string') ||
+    (ownCertificate === undefined && sslFields.ca !== undefined)
+  ) {
+    throw new Error(DRIVER_TLS_MESSAGE);
+  }
+
+  // The two parsers must agree on where the connection goes. The host is
+  // compared as Node holds it (the driver decodes `%2F` to a socket path);
+  // the others are decoded the way the driver decodes them.
+  let user: string;
+  let password: string;
+  let database: string;
+  try {
+    user = decodeURIComponent(node.username);
+    password = decodeURIComponent(node.password);
+    database = decodeURI(node.pathname.slice(1));
+  } catch {
+    throw new Error(ESCAPE_MESSAGE);
+  }
+  const host = node.hostname.replace(/^\[(.+)\]$/, '$1');
+  const same =
+    host !== '' &&
+    user !== '' &&
+    password !== '' &&
+    database !== '' &&
+    driver.host === host &&
+    driver.user === user &&
+    driver.password === password &&
+    driver.database === database &&
+    driver.port === node.port;
+  if (!same) throw new Error(MISMATCH_MESSAGE);
+  const port = node.port === '' ? 5432 : Number(node.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(MISMATCH_MESSAGE);
+  }
+  return {
+    host,
+    port,
+    user,
+    password,
+    database,
+    ca: ownCertificate !== undefined ? (expectedCa as string) : undefined,
+  };
 }
 
 /**
@@ -543,7 +711,9 @@ export interface LocalServer {
 export async function startLocalServer(bin: string): Promise<LocalServer> {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'app-chrome-postgres-'));
   let server: ChildProcess | undefined;
+  const certificatePath = path.join(dir, 'server.crt');
   const cleanUp = (): void => {
+    OWN_CERTIFICATES.delete(certificatePath);
     try {
       // SIGQUIT is PostgreSQL's immediate shutdown: the postmaster takes its
       // backends down with it. A SIGKILL would leave them behind.
@@ -600,7 +770,7 @@ export async function startLocalServer(bin: string): Promise<LocalServer> {
       quiet,
     );
     const key = path.join(dir, 'server.key');
-    const certificate = path.join(dir, 'server.crt');
+    const certificate = certificatePath;
     execFileSync(
       'openssl',
       [
@@ -624,6 +794,7 @@ export async function startLocalServer(bin: string): Promise<LocalServer> {
       { stdio: 'ignore' },
     );
     chmodSync(key, 0o600);
+    OWN_CERTIFICATES.add(certificate);
 
     const port = await freePort();
     const child = spawn(
@@ -743,19 +914,37 @@ export async function startTestPostgres(
       ? await startLocalServer(process.env.PG18_BIN ?? DEFAULT_PG18_BIN)
       : null;
   // The value is read here and held in this closure; nothing prints it.
-  const connectionString = local ? local.url : (external ?? undefined);
-  const prefix = `${TEST_SCHEMA_PREFIX}${randomBytes(4).toString('hex')}`;
+  const localUrl = local ? local.url : undefined;
   // `enableChannelBinding` is read by `pg` but missing from its type package.
   const poolOptions = (max: number): pg.PoolConfig => {
-    const options = {
-      connectionString,
+    const common = {
       max,
       enableChannelBinding: true,
       // A host that does not answer fails in seconds, not minutes.
       connectionTimeoutMillis: 15_000,
     };
-    return options;
+    if (external !== null) {
+      // No connection string reaches the driver: `pg` lets the string
+      // override explicit options and fills a missing field from PG*
+      // variables. The fields come from the driver's own parse of the checked
+      // string, and TLS with the certificate checked is set here, whatever
+      // the string or PGSSLMODE said.
+      return {
+        ...common,
+        host: external.host,
+        port: external.port,
+        user: external.user,
+        password: external.password,
+        database: external.database,
+        ssl: {
+          rejectUnauthorized: true,
+          ...(external.ca !== undefined ? { ca: external.ca } : {}),
+        },
+      };
+    }
+    return { ...common, connectionString: localUrl };
   };
+  const prefix = `${TEST_SCHEMA_PREFIX}${randomBytes(4).toString('hex')}`;
   const pools: pg.Pool[] = [];
   const schemas: string[] = [];
 
