@@ -1,8 +1,12 @@
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 import { questScoreChecksum } from 'src/tasks/quest-conversion-score-operator';
 
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
 import {
+  QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS,
+  QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS,
   assertUniqueAuthoritativeReconciliationCycle,
   assertQuestScoreReconciliationEvidenceCurrent,
   assertQuestScoreReconciliationLeaseCurrent,
@@ -1453,5 +1457,29 @@ describe('Quest provisional-score operator runtime', () => {
       ),
     ).rejects.toThrow(/later active cursor dependency/i);
     expect(updateOne).not.toHaveBeenCalled();
+  });
+
+  it('resolves every operator runtime dependency when only Mongoose tokens are provided', async () => {
+    const mongooseTokens = new Set([
+      getConnectionToken(),
+      ...QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS.map((model) =>
+        getModelToken(model.name),
+      ),
+    ]);
+    const moduleRef = await Test.createTestingModule({
+      providers: QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS,
+    })
+      .useMocker((token) =>
+        typeof token === 'string' && mongooseTokens.has(token) ? {} : undefined,
+      )
+      .compile();
+
+    try {
+      expect(
+        moduleRef.get(QuestProvisionalScoreOperatorRuntime),
+      ).toBeInstanceOf(QuestProvisionalScoreOperatorRuntime);
+    } finally {
+      await moduleRef.close();
+    }
   });
 });

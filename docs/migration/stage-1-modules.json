@@ -8,11 +8,11 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2695,
-    "model calls that pass a session": 465,
-    "module folders": 100,
+    "model calls": 2702,
+    "model calls that pass a session": 466,
+    "module folders": 101,
     "distinct models": 211,
-    "files with a model call": 295
+    "files with a model call": 296
   },
   "modules": [
     {
@@ -1021,71 +1021,6 @@
       ]
     },
     {
-      "module": "quest-provisional-score",
-      "calls": 65,
-      "passingSession": 23,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 10,
-      "files": 7,
-      "models": [
-        {
-          "model": "QuestProvisionalScoreJob",
-          "calls": 11,
-          "passingSession": 2
-        },
-        {
-          "model": "QuestProvisionalScoreLease",
-          "calls": 11,
-          "passingSession": 0
-        },
-        {
-          "model": "Quest",
-          "calls": 10,
-          "passingSession": 5
-        },
-        {
-          "model": "QuestConversionScoreState",
-          "calls": 10,
-          "passingSession": 5
-        },
-        {
-          "model": "Conversion",
-          "calls": 6,
-          "passingSession": 1
-        },
-        {
-          "model": "Point",
-          "calls": 6,
-          "passingSession": 3
-        },
-        {
-          "model": "QuestUserScoreProjection",
-          "calls": 5,
-          "passingSession": 2
-        },
-        {
-          "model": "QuestConversionScoreEvent",
-          "calls": 4,
-          "passingSession": 4
-        },
-        {
-          "model": "Offer",
-          "calls": 1,
-          "passingSession": 1
-        },
-        {
-          "model": "User",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "admin/brand-grouping",
       "calls": 64,
       "passingSession": 12,
@@ -1127,6 +1062,71 @@
           "model": "offerModel",
           "calls": 4,
           "passingSession": 3
+        }
+      ]
+    },
+    {
+      "module": "quest-provisional-score",
+      "calls": 64,
+      "passingSession": 23,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 10,
+      "files": 7,
+      "models": [
+        {
+          "model": "QuestProvisionalScoreJob",
+          "calls": 11,
+          "passingSession": 2
+        },
+        {
+          "model": "Quest",
+          "calls": 10,
+          "passingSession": 5
+        },
+        {
+          "model": "QuestConversionScoreState",
+          "calls": 10,
+          "passingSession": 5
+        },
+        {
+          "model": "QuestProvisionalScoreLease",
+          "calls": 10,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 6,
+          "passingSession": 1
+        },
+        {
+          "model": "Point",
+          "calls": 6,
+          "passingSession": 3
+        },
+        {
+          "model": "QuestUserScoreProjection",
+          "calls": 5,
+          "passingSession": 2
+        },
+        {
+          "model": "QuestConversionScoreEvent",
+          "calls": 4,
+          "passingSession": 4
+        },
+        {
+          "model": "Offer",
+          "calls": 1,
+          "passingSession": 1
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
         }
       ]
     },
@@ -3036,6 +3036,26 @@
       ]
     },
     {
+      "module": "data-access",
+      "calls": 8,
+      "passingSession": 1,
+      "movedCalls": 8,
+      "movedPassingSession": 1,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 1,
+      "files": 1,
+      "models": [
+        {
+          "model": "QuestProvisionalScoreLease",
+          "calls": 8,
+          "passingSession": 1
+        }
+      ]
+    },
+    {
       "module": "admin/discover",
       "calls": 7,
       "passingSession": 0,
@@ -4091,27 +4111,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2664,
+        "calls": 2663,
         "passingSession": 461,
         "lockedCalls": 718,
         "lockedPercent": "27.0",
         "parts": [
-          "445.8",
-          "459.5",
-          "991.2"
+          "445.6",
+          "459.3",
+          "990.8"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1946,
+        "calls": 1945,
         "passingSession": 309,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "322.8",
-          "332.7",
-          "717.7"
+          "322.6",
+          "332.6",
+          "717.4"
         ]
       },
       {
@@ -4143,14 +4163,14 @@
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1858,
+        "calls": 1857,
         "passingSession": 461,
         "lockedCalls": 705,
-        "lockedPercent": "37.9",
+        "lockedPercent": "38.0",
         "parts": [
-          "325.1",
-          "335.1",
-          "723.0"
+          "325.0",
+          "335.0",
+          "722.6"
         ]
       }
     ],

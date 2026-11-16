@@ -27,19 +27,19 @@
     "aggregation with $unionWith": 5,
     "aggregation built outside the call": 27,
     "aggregation the scan could not follow": 0,
-    "raw-driver": 244,
+    "raw-driver": 245,
     "expiry-index": 33,
     "pattern-match": 90,
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
     "increment": 107,
-    "find-and-update": 332,
-    "upsert": 257,
+    "find-and-update": 333,
+    "upsert": 256,
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,
-    "expression-filter": 33
+    "expression-filter": 34
   },
   "aggregations": [
     {
@@ -2118,6 +2118,13 @@
       "ordinal": 1,
       "via": "collection()",
       "target": "'revenuecat_webhook_inbox'"
+    },
+    {
+      "file": "apps/api/src/data-access/lease.mongo.adapter.ts",
+      "enclosing": "MongoLeaseAdapter.storageReady",
+      "ordinal": 1,
+      "via": "indexes",
+      "target": ""
     },
     {
       "file": "apps/api/src/email/resend-webhook/resend-webhook.service.ts",
@@ -4232,6 +4239,12 @@
     },
     {
       "kind": "expression-filter",
+      "file": "apps/api/src/data-access/lease.mongo.adapter.ts",
+      "enclosing": "MongoLeaseAdapter.acquire",
+      "count": 1
+    },
+    {
+      "kind": "expression-filter",
       "file": "apps/api/src/involve/involve.service.ts",
       "enclosing": "InvolveService.getConversationAllPage",
       "count": 1
@@ -4988,6 +5001,12 @@
     },
     {
       "kind": "find-and-update",
+      "file": "apps/api/src/data-access/lease.mongo.adapter.ts",
+      "enclosing": "MongoLeaseAdapter.acquire",
+      "count": 2
+    },
+    {
+      "kind": "find-and-update",
       "file": "apps/api/src/flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.update",
       "count": 1
@@ -5548,12 +5567,6 @@
       "kind": "find-and-update",
       "file": "apps/api/src/product-access/product-access.service.ts",
       "enclosing": "ProductAccessService.setMode",
-      "count": 1
-    },
-    {
-      "kind": "find-and-update",
-      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.coordinator.ts",
-      "enclosing": "QuestProvisionalScoreCoordinator.scheduledGapScan",
       "count": 1
     },
     {
@@ -7406,6 +7419,12 @@
     },
     {
       "kind": "upsert",
+      "file": "apps/api/src/data-access/lease.mongo.adapter.ts",
+      "enclosing": "MongoLeaseAdapter.acquire",
+      "count": 1
+    },
+    {
+      "kind": "upsert",
       "file": "apps/api/src/flash-sale/flash-sale-admin.service.ts",
       "enclosing": "FlashSaleAdminService.assertNoOverlap",
       "count": 1
@@ -7780,12 +7799,6 @@
       "kind": "upsert",
       "file": "apps/api/src/quest-provisional-score/quest-provisional-score.coordinator.ts",
       "enclosing": "QuestProvisionalScoreCoordinator.enqueueConversionDocument",
-      "count": 2
-    },
-    {
-      "kind": "upsert",
-      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.coordinator.ts",
-      "enclosing": "QuestProvisionalScoreCoordinator.scheduledGapScan",
       "count": 2
     },
     {

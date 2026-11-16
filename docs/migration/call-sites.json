@@ -9,18 +9,18 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2695,
-    "model calls that pass a session": 465,
-    "injected models": 768,
-    "files that inject models": 248,
-    "raw driver rows": 244,
+    "model calls": 2702,
+    "model calls that pass a session": 466,
+    "injected models": 769,
+    "files that inject models": 249,
+    "raw driver rows": 245,
     "aggregation rows": 119,
     "populate calls": 30
   },
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 571,
+      "calls": 573,
       "inTransaction": 117
     },
     {
@@ -30,8 +30,8 @@
     },
     {
       "method": "updateOne",
-      "calls": 324,
-      "inTransaction": 49
+      "calls": 326,
+      "inTransaction": 50
     },
     {
       "method": "findById",
@@ -40,7 +40,7 @@
     },
     {
       "method": "findOneAndUpdate",
-      "calls": 261,
+      "calls": 262,
       "inTransaction": 112
     },
     {
@@ -69,14 +69,14 @@
       "inTransaction": 3
     },
     {
+      "method": "exists",
+      "calls": 46,
+      "inTransaction": 1
+    },
+    {
       "method": "findByIdAndUpdate",
       "calls": 46,
       "inTransaction": 12
-    },
-    {
-      "method": "exists",
-      "calls": 44,
-      "inTransaction": 1
     },
     {
       "method": "deleteOne",
@@ -166,14 +166,14 @@
       "inTransaction": 22
     },
     {
-      "module": "quest-provisional-score",
-      "calls": 65,
-      "inTransaction": 23
-    },
-    {
       "module": "admin/brand-grouping",
       "calls": 64,
       "inTransaction": 12
+    },
+    {
+      "module": "quest-provisional-score",
+      "calls": 64,
+      "inTransaction": 23
     },
     {
       "module": "catalog",
@@ -394,6 +394,11 @@
       "module": "admin/notifications",
       "calls": 8,
       "inTransaction": 0
+    },
+    {
+      "module": "data-access",
+      "calls": 8,
+      "inTransaction": 1
     },
     {
       "module": "admin/discover",
