@@ -239,6 +239,46 @@ describe('AnalyticsService and an erased member', () => {
       expect(mockGa4Send).not.toHaveBeenCalled();
     });
 
+    it('sends nothing to PostHog when the outbox enqueue fails and the id was added while it was pending', async () => {
+      // The fall-through: a money event whose enqueue fails is sent directly
+      // instead. An erasure that landed during the enqueue must stop that send.
+      process.env.ANALYTICS_OUTBOX_ENABLED = 'true';
+      const state = erasedLater();
+      let fail!: () => void;
+      outbox.enqueueMoneyEvent.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            fail = () => reject(new Error('store down'));
+          }),
+      );
+      const sent = build().capture('withdraw_requested', context('late-user'), {
+        ...WITHDRAW,
+        insertId: 'withdraw:4:requested',
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(outbox.enqueueMoneyEvent).toHaveBeenCalledTimes(1);
+
+      state.erased = true;
+      fail();
+      await sent;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      expect(mockCapture).not.toHaveBeenCalled();
+      expect(mockGa4Send).not.toHaveBeenCalled();
+    });
+
+    it('sends directly, as before, when the outbox enqueue fails for a member who is not erased', async () => {
+      process.env.ANALYTICS_OUTBOX_ENABLED = 'true';
+      erasedLater();
+      outbox.enqueueMoneyEvent.mockRejectedValue(new Error('store down'));
+      await build().capture('withdraw_requested', context('other-user'), {
+        ...WITHDRAW,
+        insertId: 'withdraw:5:requested',
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(mockCapture).toHaveBeenCalledTimes(1);
+    });
+
     it('still sends for a member who is not erased (the repeated check is not a block)', async () => {
       erasedLater();
       await build().capture('page_view', context('other-user'), PAGE);
