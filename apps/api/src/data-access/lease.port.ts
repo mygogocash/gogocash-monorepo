@@ -43,12 +43,14 @@ export class LeaseLostError extends Error {
 /**
  * The handle from a take. Callers pass it back. `ownerToken` fences job
  * state that still lives on the same record; the port does not grow
- * job-specific filters.
+ * job-specific filters. `ttlMs` stays on the handle so any adapter instance
+ * can fence it in `assertInRun` without per-instance memory.
  */
 export class Lease {
   constructor(
     readonly key: string,
     readonly ownerToken: string,
+    public ttlMs?: number,
   ) {}
 }
 

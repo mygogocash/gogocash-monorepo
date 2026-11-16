@@ -1,4 +1,9 @@
-import { DynamicModule, Injectable, Module } from '@nestjs/common';
+import {
+  DynamicModule,
+  Injectable,
+  Module,
+  type Provider,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
   InjectConnection,
@@ -17,6 +22,7 @@ import {
   Model,
   Types,
 } from 'mongoose';
+import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
@@ -2760,6 +2766,46 @@ export class QuestProvisionalScoreOperatorRuntime {
 @Module({})
 class QuestProvisionalScoreOperatorModule {}
 
+export const QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS = [
+  { name: Quest.name, schema: QuestSchema },
+  { name: Conversion.name, schema: ConversionSchema },
+  { name: Point.name, schema: PointSchema },
+  { name: Offer.name, schema: OfferSchema },
+  { name: User.name, schema: UserSchema },
+  {
+    name: QuestConversionScoreEvent.name,
+    schema: QuestConversionScoreEventSchema,
+  },
+  {
+    name: QuestConversionScoreState.name,
+    schema: QuestConversionScoreStateSchema,
+  },
+  {
+    name: QuestUserScoreProjection.name,
+    schema: QuestUserScoreProjectionSchema,
+  },
+  {
+    name: QuestProvisionalScoreJob.name,
+    schema: QuestProvisionalScoreJobSchema,
+  },
+  {
+    name: QuestProvisionalScoreLease.name,
+    schema: QuestProvisionalScoreLeaseSchema,
+  },
+];
+
+export const QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS: Provider[] = [
+  DefaultQuestFxRateProvider,
+  {
+    provide: QUEST_FX_RATE_PROVIDER,
+    useExisting: DefaultQuestFxRateProvider,
+  },
+  LEASE_PORT_PROVIDER,
+  QuestProvisionalScoreCoordinator,
+  QuestProvisionalScoreService,
+  QuestProvisionalScoreOperatorRuntime,
+];
+
 function operatorModule(uri: string): DynamicModule {
   return {
     module: QuestProvisionalScoreOperatorModule,
@@ -2768,44 +2814,9 @@ function operatorModule(uri: string): DynamicModule {
         autoCreate: false,
         autoIndex: false,
       }),
-      MongooseModule.forFeature([
-        { name: Quest.name, schema: QuestSchema },
-        { name: Conversion.name, schema: ConversionSchema },
-        { name: Point.name, schema: PointSchema },
-        { name: Offer.name, schema: OfferSchema },
-        { name: User.name, schema: UserSchema },
-        {
-          name: QuestConversionScoreEvent.name,
-          schema: QuestConversionScoreEventSchema,
-        },
-        {
-          name: QuestConversionScoreState.name,
-          schema: QuestConversionScoreStateSchema,
-        },
-        {
-          name: QuestUserScoreProjection.name,
-          schema: QuestUserScoreProjectionSchema,
-        },
-        {
-          name: QuestProvisionalScoreJob.name,
-          schema: QuestProvisionalScoreJobSchema,
-        },
-        {
-          name: QuestProvisionalScoreLease.name,
-          schema: QuestProvisionalScoreLeaseSchema,
-        },
-      ]),
+      MongooseModule.forFeature(QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS),
     ],
-    providers: [
-      DefaultQuestFxRateProvider,
-      {
-        provide: QUEST_FX_RATE_PROVIDER,
-        useExisting: DefaultQuestFxRateProvider,
-      },
-      QuestProvisionalScoreCoordinator,
-      QuestProvisionalScoreService,
-      QuestProvisionalScoreOperatorRuntime,
-    ],
+    providers: QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS,
     exports: [QuestProvisionalScoreOperatorRuntime],
   };
 }

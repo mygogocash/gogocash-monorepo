@@ -237,12 +237,10 @@ export class QuestProvisionalScoreCoordinator {
       GAP_SCAN_LEASE_MS,
     );
     if (!lease) return;
-    const held = await this.leaseModel
-      .findOne({
-        lease_key: GAP_SCAN_LEASE_KEY,
-        owner_token: lease.ownerToken,
-      })
-      .lean();
+    const held = await this.leaseModel.findOne({
+      lease_key: GAP_SCAN_LEASE_KEY,
+      owner_token: lease.ownerToken,
+    });
     if (!held) {
       await this.leases.release(lease);
       return;
@@ -346,7 +344,17 @@ export class QuestProvisionalScoreCoordinator {
           'Quest conversion gap-scan lease was lost before checkpoint.',
         );
       }
-      await this.leases.release(lease);
+      try {
+        await this.leases.release(lease);
+      } catch (releaseError) {
+        this.logger.warn(
+          `quest_provisional_score_gap_scan_release_failed error=${
+            releaseError instanceof Error
+              ? releaseError.message
+              : String(releaseError)
+          }`,
+        );
+      }
       if (conversions.length > 0) {
         this.logger.log(
           `quest_provisional_score_gap_scan conversions=${conversions.length}`,

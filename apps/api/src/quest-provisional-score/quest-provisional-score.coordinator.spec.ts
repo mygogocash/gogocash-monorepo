@@ -121,10 +121,15 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
         { updatedAt: cursorAt, _id: { $gt: cursorId } },
       ],
     });
+    expect(leaseModel.findOne).toHaveBeenCalledWith({
+      lease_key: 'quest-provisional-score:gap-scan:v1',
+      owner_token: lease.ownerToken,
+    });
     expect(leaseModel.updateOne).toHaveBeenCalledWith(
-      expect.objectContaining({
+      {
         lease_key: 'quest-provisional-score:gap-scan:v1',
-      }),
+        owner_token: lease.ownerToken,
+      },
       expect.objectContaining({
         $set: expect.objectContaining({
           last_completed_at: lastAt,
@@ -209,7 +214,7 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
     const sort = jest.fn().mockReturnValue({ limit });
     const find = jest.fn().mockReturnValue({ sort });
     const renew = jest.fn().mockResolvedValue(false);
-    const { leases, leaseModel } = gapScanLease({}, renew);
+    const { lease, leases, leaseModel } = gapScanLease({}, renew);
     const coordinator = makeCoordinator({
       conversionModel: { find },
       leaseModel,
@@ -239,6 +244,14 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
           }),
         }),
       );
+      expect(leaseModel.updateOne).toHaveBeenCalledWith(
+        {
+          lease_key: 'quest-provisional-score:gap-scan:v1',
+          owner_token: lease.ownerToken,
+        },
+        { $set: { last_error_code: 'conversion_gap_scan_failed' } },
+      );
+      expect(leases.release).toHaveBeenCalledWith(lease);
     } finally {
       jest.useRealTimers();
     }
@@ -339,6 +352,33 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
       last_completed_id: 1,
     });
   });
+
+  it('keeps a good checkpoint without stamping last_error_code when post-checkpoint release fails', async () => {
+    process.env.QUEST_PROVISIONAL_SCORE_MODE = 'shadow';
+    process.env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED = 'true';
+    const lean = jest.fn().mockResolvedValue([]);
+    const limit = jest.fn().mockReturnValue({ lean });
+    const sort = jest.fn().mockReturnValue({ limit });
+    const { lease, leaseModel, leases } = gapScanLease({
+      last_completed_at: new Date('2026-07-28T05:00:00.000Z'),
+    });
+    leases.release.mockRejectedValueOnce(new Error('transient release error'));
+    const coordinator = makeCoordinator({
+      conversionModel: {
+        find: jest.fn().mockReturnValue({ sort }),
+      },
+      leaseModel,
+      leases,
+    });
+
+    await expect(coordinator.scheduledGapScan()).resolves.toBeUndefined();
+
+    expect(leases.release).toHaveBeenCalledWith(lease);
+    expect(leaseModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(leaseModel.updateOne).not.toHaveBeenCalledWith(expect.anything(), {
+      $set: { last_error_code: 'conversion_gap_scan_failed' },
+    });
+  });
 });
 
 function makeCoordinator(overrides: {
@@ -371,11 +411,9 @@ function gapScanLease(
     release: jest.fn().mockResolvedValue(true),
   };
   const leaseModel = {
-    findOne: jest.fn().mockReturnValue({
-      lean: jest.fn().mockResolvedValue({
-        owner_token: lease.ownerToken,
-        ...cursor,
-      }),
+    findOne: jest.fn().mockResolvedValue({
+      owner_token: lease.ownerToken,
+      ...cursor,
     }),
     updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
   };

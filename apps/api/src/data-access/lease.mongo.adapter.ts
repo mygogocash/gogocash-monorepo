@@ -16,9 +16,6 @@ import {
 } from './transaction.mongo.adapter';
 import type { TransactionToken } from './transaction.port';
 
-/** A stalled primary must not hold a scan open. The reconciliation fence uses the same cap. */
-const CALL_MS = 5_000;
-
 const UNIQUE_LEASE_INDEX = 'uniq_quest_provisional_score_lease';
 
 type LeaseIndex = {
@@ -46,9 +43,6 @@ type TakenRow = { owner_token?: string } | null;
  */
 @Injectable()
 export class MongoLeaseAdapter extends LeasePort {
-  /** The ttl of each handle this process minted or last renewed. */
-  private readonly ttlMs = new WeakMap<Lease, number>();
-
   constructor(
     @InjectModel(QuestProvisionalScoreLease.name)
     private readonly leaseModel: Model<QuestProvisionalScoreLeaseDocument>,
@@ -64,7 +58,6 @@ export class MongoLeaseAdapter extends LeasePort {
         this.takePipeline(key, ownerToken, ttlMs),
         { returnDocument: 'after', lean: true, updatePipeline: true },
       )
-      .maxTimeMS(CALL_MS)
       .exec();
     if (taken) return this.asHeld(key, ownerToken, ttlMs, taken);
     if (await this.recordExists(key)) return null;
@@ -80,7 +73,6 @@ export class MongoLeaseAdapter extends LeasePort {
             updatePipeline: true,
           },
         )
-        .maxTimeMS(CALL_MS)
         .exec();
       return created ? this.asHeld(key, ownerToken, ttlMs, created) : null;
     } catch (error) {
@@ -96,10 +88,9 @@ export class MongoLeaseAdapter extends LeasePort {
         [{ $set: { expires_at: expiresAfter(ttlMs) } }],
         { updatePipeline: true },
       )
-      .maxTimeMS(CALL_MS)
       .exec();
     if (renewed.matchedCount !== 1) return false;
-    this.ttlMs.set(lease, ttlMs);
+    lease.ttlMs = ttlMs;
     return true;
   }
 
@@ -110,16 +101,12 @@ export class MongoLeaseAdapter extends LeasePort {
         [{ $set: { expires_at: expiresAfter(0) } }],
         { updatePipeline: true },
       )
-      .maxTimeMS(CALL_MS)
       .exec();
     return released.matchedCount === 1;
   }
 
   async assertHeld(lease: Lease): Promise<void> {
-    const found = await this.leaseModel
-      .exists(this.owned(lease))
-      .maxTimeMS(CALL_MS)
-      .exec();
+    const found = await this.leaseModel.exists(this.owned(lease)).exec();
     if (found === null) throw new LeaseLostError();
   }
 
@@ -128,7 +115,7 @@ export class MongoLeaseAdapter extends LeasePort {
     if (!session.inTransaction()) {
       throw new Error('A lease fence needs an open transaction.');
     }
-    const ttlMs = this.ttlMs.get(lease);
+    const ttlMs = lease.ttlMs;
     if (ttlMs === undefined) throw new LeaseLostError();
     const fenced = await this.leaseModel
       .updateOne(
@@ -143,7 +130,6 @@ export class MongoLeaseAdapter extends LeasePort {
         ],
         { session, updatePipeline: true },
       )
-      .maxTimeMS(CALL_MS)
       .exec();
     if (fenced.matchedCount !== 1) throw new LeaseLostError();
   }
@@ -179,18 +165,14 @@ export class MongoLeaseAdapter extends LeasePort {
           lease_key: { $ifNull: ['$lease_key', key] },
           owner_token: ownerToken,
           expires_at: expiresAfter(ttlMs),
+          createdAt: { $ifNull: ['$createdAt', '$$NOW'] },
         },
       },
     ];
   }
 
   private async recordExists(key: string): Promise<boolean> {
-    return (
-      (await this.leaseModel
-        .exists({ lease_key: key })
-        .maxTimeMS(CALL_MS)
-        .exec()) !== null
-    );
+    return (await this.leaseModel.exists({ lease_key: key }).exec()) !== null;
   }
 
   private asHeld(
@@ -200,9 +182,7 @@ export class MongoLeaseAdapter extends LeasePort {
     row: TakenRow,
   ): Lease | null {
     if (row?.owner_token !== ownerToken) return null;
-    const lease = new Lease(key, ownerToken);
-    this.ttlMs.set(lease, ttlMs);
-    return lease;
+    return new Lease(key, ownerToken, ttlMs);
   }
 }
 

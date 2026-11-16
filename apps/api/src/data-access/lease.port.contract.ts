@@ -5,8 +5,8 @@ import type { TransactionPort, TransactionToken } from './transaction.port';
  * The behaviour every `LeasePort` adapter keeps (#6557 Q3). The MongoDB
  * adapter runs it now; a Postgres adapter runs the same suite.
  *
- * `port()` is the same adapter for the whole test: the fence remembers the
- * ttl of the handle that adapter minted.
+ * `Lease` carries its own ttl so any adapter instance can fence a handle it
+ * did not mint.
  */
 export interface LeaseRow {
   lease_key: string;
@@ -17,6 +17,7 @@ export interface LeaseRow {
 
 export interface LeaseContractHarness {
   port(): LeasePort;
+  peerPort(): LeasePort;
   transactions(): TransactionPort;
   reset(): Promise<void>;
   stored(key: string): Promise<LeaseRow | null>;
@@ -27,6 +28,11 @@ export interface LeaseContractHarness {
   writeMarker(tx: TransactionToken, id: string): Promise<void>;
   markerCommitted(id: string): Promise<boolean>;
   brokenPort(): LeasePort;
+  /**
+   * A port and key whose takeover filter and existence check succeed as missing,
+   * but whose create upsert fails on the store (not a duplicate key).
+   */
+  brokenCreatePort(): { port: LeasePort; key: string };
   /** The same record shape with the unique lease key absent. */
   unindexedPort(): LeasePort;
 }
@@ -38,6 +44,28 @@ const SLOW_RUN_MS = 18_000;
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
+  });
+}
+
+function fakeDateOnly(nowMs: number): void {
+  jest.useFakeTimers({
+    now: nowMs,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'requestIdleCallback',
+      'cancelIdleCallback',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
   });
 }
 
@@ -64,6 +92,7 @@ export function describeLeasePortContract(
     });
 
     afterEach(() => {
+      jest.useRealTimers();
       jest.restoreAllMocks();
     });
 
@@ -102,35 +131,54 @@ export function describeLeasePortContract(
     });
 
     it('stamps acquire and renew from the database clock when this host clock is behind', async () => {
-      const realNow = Date.now.bind(Date);
-      const behind = jest
-        .spyOn(Date, 'now')
-        .mockImplementation(() => realNow() - 120_000);
       let lease: Lease | null = null;
+      fakeDateOnly(Date.now() - 120_000);
       try {
         lease = await h.port().acquire('clock', HOLD_MS);
-        expect(lease).not.toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+      expect(lease).not.toBeNull();
+      const afterCreate =
+        ((await h.stored('clock'))?.expires_at?.getTime() ?? 0) - Date.now();
+      expect(afterCreate).toBeGreaterThan(HOLD_MS - 5_000);
+      expect(afterCreate).toBeLessThanOrEqual(HOLD_MS + 5_000);
+
+      fakeDateOnly(Date.now() - 120_000);
+      try {
         expect(await h.port().renew(lease as Lease, HOLD_MS)).toBe(true);
       } finally {
-        behind.mockRestore();
+        jest.useRealTimers();
       }
-      const left =
+      const afterRenew =
         ((await h.stored('clock'))?.expires_at?.getTime() ?? 0) - Date.now();
-      expect(left).toBeGreaterThan(HOLD_MS - 5_000);
-      expect(left).toBeLessThanOrEqual(HOLD_MS + 5_000);
+      expect(afterRenew).toBeGreaterThan(HOLD_MS - 5_000);
+      expect(afterRenew).toBeLessThanOrEqual(HOLD_MS + 5_000);
       expect(await h.port().acquire('clock', HOLD_MS)).toBeNull();
+
+      await h.expire('clock');
+      let taken: Lease | null = null;
+      fakeDateOnly(Date.now() - 120_000);
+      try {
+        taken = await h.port().acquire('clock', HOLD_MS);
+      } finally {
+        jest.useRealTimers();
+      }
+      expect(taken).not.toBeNull();
+      expect(taken?.ownerToken).not.toBe((lease as Lease).ownerToken);
+      const afterTakeover =
+        ((await h.stored('clock'))?.expires_at?.getTime() ?? 0) - Date.now();
+      expect(afterTakeover).toBeGreaterThan(HOLD_MS - 5_000);
+      expect(afterTakeover).toBeLessThanOrEqual(HOLD_MS + 5_000);
     });
 
     it('release keeps the record, and the next take mints a new token on the database clock', async () => {
       const first = await hold(h, 'release');
-      const realNow = Date.now.bind(Date);
-      const ahead = jest
-        .spyOn(Date, 'now')
-        .mockImplementation(() => realNow() + 120_000);
+      fakeDateOnly(Date.now() + 120_000);
       try {
         expect(await h.port().release(first)).toBe(true);
       } finally {
-        ahead.mockRestore();
+        jest.useRealTimers();
       }
       const kept = await h.stored('release');
       expect(kept?.lease_key).toBe('release');
@@ -139,12 +187,16 @@ export function describeLeasePortContract(
       expect(next.ownerToken).not.toBe(first.ownerToken);
     });
 
-    it('an old holder cannot renew or assert after a takeover, and its run commits nothing', async () => {
+    it('an old holder cannot renew, release, or assert after a takeover, and its run commits nothing', async () => {
       const first = await hold(h, 'lost');
       await h.expire('lost');
       const taker = await hold(h, 'lost');
       await expect(h.port().assertHeld(taker)).resolves.toBeUndefined();
       expect(await h.port().renew(taker, HOLD_MS)).toBe(true);
+      const takerExpiry = (await h.stored('lost'))?.expires_at?.getTime();
+      expect(takerExpiry).toBeDefined();
+      expect(await h.port().release(first)).toBe(false);
+      expect((await h.stored('lost'))?.expires_at?.getTime()).toBe(takerExpiry);
       expect(await h.port().renew(first, HOLD_MS)).toBe(false);
       await expect(h.port().assertHeld(first)).rejects.toBeInstanceOf(
         LeaseLostError,
@@ -194,20 +246,30 @@ export function describeLeasePortContract(
       expect((await h.stored('fence'))?.owner_token).toBe(taker.ownerToken);
     });
 
+    it('another adapter instance can fence a handle minted or renewed by this one', async () => {
+      const holder = await hold(h, 'cross-instance');
+      expect(await h.port().renew(holder, HOLD_MS)).toBe(true);
+      await h.transactions().run(async (tx) => {
+        await h.writeMarker(tx, 'cross-instance');
+        await h.peerPort().assertInRun(holder, tx);
+      });
+      expect(await h.markerCommitted('cross-instance')).toBe(true);
+      expect((await h.stored('cross-instance'))?.fenced_writes).toBe(1);
+    });
+
     it('inside a slow run, assertInRun expiry is the database clock at the fence', async () => {
       const holder = await hold(h, 'slow', SLOW_TTL_MS);
       await h.transactions().run(async (tx) => {
+        await h.writeMarker(tx, 'slow-run');
         await sleep(SLOW_RUN_MS);
-        const realNow = Date.now.bind(Date);
-        const behind = jest
-          .spyOn(Date, 'now')
-          .mockImplementation(() => realNow() - 120_000);
+        fakeDateOnly(Date.now() - 120_000);
         try {
           await h.port().assertInRun(holder, tx);
         } finally {
-          behind.mockRestore();
+          jest.useRealTimers();
         }
       });
+      expect(await h.markerCommitted('slow-run')).toBe(true);
       const left =
         ((await h.stored('slow'))?.expires_at?.getTime() ?? 0) - Date.now();
       expect(left).toBeGreaterThan(SLOW_TTL_MS - 5_000);
@@ -225,14 +287,31 @@ export function describeLeasePortContract(
 
     it('a database failure throws from every method instead of an empty answer', async () => {
       const broken = h.brokenPort();
-      const handle = new Lease('broken', 'nobody');
+      const realHandle = await hold(h, 'broken-fence');
+      const handle = new Lease('broken', 'nobody', HOLD_MS);
       await expect(broken.acquire('broken', HOLD_MS)).rejects.toThrow();
       await expect(broken.renew(handle, HOLD_MS)).rejects.toThrow();
       await expect(broken.release(handle)).rejects.toThrow();
       await expect(broken.assertHeld(handle)).rejects.toThrow();
       await expect(broken.storageReady({ maxTimeMS: 1_000 })).rejects.toThrow();
+
+      let fenceThrew = false;
       await expect(
-        h.transactions().run((tx) => broken.assertInRun(handle, tx)),
+        h.transactions().run(async (tx) => {
+          try {
+            await broken.assertInRun(realHandle, tx);
+          } catch (error) {
+            fenceThrew = true;
+            throw error;
+          }
+          throw new Error('assertInRun resolved on broken port');
+        }),
+      ).rejects.toThrow();
+      expect(fenceThrew).toBe(true);
+
+      const createBroken = h.brokenCreatePort();
+      await expect(
+        createBroken.port.acquire(createBroken.key, HOLD_MS),
       ).rejects.toThrow();
     });
   });

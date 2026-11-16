@@ -31,6 +31,7 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 /** Kept so the failing view always has a row to divide by zero. */
 const SENTINEL = '__broken_view_sentinel__';
+const FORBIDDEN_CREATE_KEY = '__forbidden_create_key__';
 
 describeLocalMongo('MongoLeaseAdapter on a real MongoDB (#6557 Q3)', () => {
   jest.setTimeout(120_000);
@@ -39,6 +40,7 @@ describeLocalMongo('MongoLeaseAdapter on a real MongoDB (#6557 Q3)', () => {
   let leases: Model<QuestProvisionalScoreLeaseDocument>;
   let unindexed: Model<QuestProvisionalScoreLeaseDocument>;
   let broken: Model<QuestProvisionalScoreLeaseDocument>;
+  let createRejected: Model<QuestProvisionalScoreLeaseDocument>;
 
   beforeAll(async () => {
     connection = await mongoose
@@ -74,6 +76,19 @@ describeLocalMongo('MongoLeaseAdapter on a real MongoDB (#6557 Q3)', () => {
       QuestProvisionalScoreLeaseSchema,
       'quest_provisional_score_leases_failing',
     ) as never;
+    await connection.db!.createCollection(
+      'quest_provisional_score_leases_create_rejected',
+      {
+        validator: { lease_key: { $ne: FORBIDDEN_CREATE_KEY } },
+        validationLevel: 'strict',
+        validationAction: 'error',
+      },
+    );
+    createRejected = connection.model(
+      `${QuestProvisionalScoreLease.name}CreateRejected`,
+      QuestProvisionalScoreLeaseSchema,
+      'quest_provisional_score_leases_create_rejected',
+    ) as never;
     await connection.createCollection('lease_contract_markers');
   });
 
@@ -90,6 +105,7 @@ describeLocalMongo('MongoLeaseAdapter on a real MongoDB (#6557 Q3)', () => {
     const transactions = new MongoTransactionAdapter(connection);
     return {
       port: () => port,
+      peerPort: () => new MongoLeaseAdapter(leases),
       transactions: () => transactions,
       reset: async () => {
         await rows().deleteMany({ lease_key: { $ne: SENTINEL } });
@@ -124,6 +140,10 @@ describeLocalMongo('MongoLeaseAdapter on a real MongoDB (#6557 Q3)', () => {
       markerCommitted: async (id: string) =>
         (await markers().countDocuments({ id })) === 1,
       brokenPort: () => new MongoLeaseAdapter(broken),
+      brokenCreatePort: () => ({
+        port: new MongoLeaseAdapter(createRejected),
+        key: FORBIDDEN_CREATE_KEY,
+      }),
       unindexedPort: () => new MongoLeaseAdapter(unindexed),
     };
   });
@@ -140,5 +160,24 @@ describeLocalMongo('MongoLeaseAdapter on a real MongoDB (#6557 Q3)', () => {
         }),
       ]),
     );
+  });
+
+  it('stamps createdAt on a newly created lease record and preserves it on takeover', async () => {
+    await rows().deleteMany({ lease_key: 'created-at-check' });
+    const adapter = new MongoLeaseAdapter(leases);
+    const first = await adapter.acquire('created-at-check', 60_000);
+    expect(first).not.toBeNull();
+    const created = await rows().findOne({ lease_key: 'created-at-check' });
+    expect(created?.createdAt).toBeInstanceOf(Date);
+    expect(created?.updatedAt).toBeInstanceOf(Date);
+
+    await rows().updateOne(
+      { lease_key: 'created-at-check' },
+      { $set: { expires_at: new Date(0) } },
+    );
+    const second = await adapter.acquire('created-at-check', 60_000);
+    expect(second).not.toBeNull();
+    const takenOver = await rows().findOne({ lease_key: 'created-at-check' });
+    expect(takenOver?.createdAt).toEqual(created?.createdAt);
   });
 });
