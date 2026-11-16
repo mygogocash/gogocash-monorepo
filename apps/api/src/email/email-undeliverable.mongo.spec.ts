@@ -30,6 +30,7 @@ import { UserContactOtpService } from '../withdraw/user-contact-otp.service';
 import { BrandedEmailRenderer } from './branded-email.renderer';
 import { markEmailUndeliverable } from './email-undeliverable';
 import type { ResendLike } from './resend.provider';
+import { MongoResendWebhookAdapter } from './resend-webhook/resend-webhook.mongo.adapter';
 import { ResendWebhookService } from './resend-webhook/resend-webhook.service';
 import {
   FIXTURE_ADDRESS,
@@ -199,7 +200,7 @@ describeLocalMongo(
       webhook = new ResendWebhookService(
         deliveries,
         opsAlerts,
-        inbox,
+        new MongoResendWebhookAdapter(inbox, deliveries, opsAlerts),
         new Resend('re_test_local_key') as unknown as ResendLike,
         users,
       );

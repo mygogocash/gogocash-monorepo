@@ -150,7 +150,7 @@ MongoDB deletes these rows by itself. Postgres does not. A time of 0 means the f
 | apps/api/src/admin/stuck-reservations/stuck-reservation-admin.service.ts | 2 |
 | apps/api/src/auth/mongo-rate-limit.store.ts | 2 |
 | apps/api/src/customer-billing/gogopass-index.migration.ts | 2 |
-| apps/api/src/email/resend-webhook/resend-webhook.service.ts | 2 |
+| apps/api/src/email/resend-webhook/resend-webhook.mongo.adapter.ts | 2 |
 | apps/api/src/notification-campaign/notification-campaign-audience-audit.ts | 2 |
 | apps/api/src/notification/push-device-index.migration.ts | 2 |
 | apps/api/src/offer/offer.service.ts | 2 |

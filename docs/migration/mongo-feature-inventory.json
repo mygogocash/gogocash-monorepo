@@ -2127,15 +2127,15 @@
       "target": ""
     },
     {
-      "file": "apps/api/src/email/resend-webhook/resend-webhook.service.ts",
-      "enclosing": "ResendWebhookService.ensureIndexes",
+      "file": "apps/api/src/email/resend-webhook/resend-webhook.mongo.adapter.ts",
+      "enclosing": "MongoResendWebhookAdapter.ensureStorage",
       "ordinal": 1,
       "via": "createIndex",
       "target": ""
     },
     {
-      "file": "apps/api/src/email/resend-webhook/resend-webhook.service.ts",
-      "enclosing": "ResendWebhookService.ensureIndexes",
+      "file": "apps/api/src/email/resend-webhook/resend-webhook.mongo.adapter.ts",
+      "enclosing": "MongoResendWebhookAdapter.ensureStorage",
       "ordinal": 2,
       "via": "createIndex",
       "target": ""
