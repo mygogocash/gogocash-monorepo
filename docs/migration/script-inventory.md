@@ -12,8 +12,8 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 176 (146 in `apps/api/scripts`, 30 in `scripts`) |
-| Keep and port | 176 (51 read only, 125 that write) |
+| Files that name MongoDB | 178 (146 in `apps/api/scripts`, 32 in `scripts`) |
+| Keep and port | 178 (53 read only, 125 that write) |
 | Retire (proposed) | 0 |
 | Ask | 0 |
 
@@ -221,9 +221,11 @@ ask rows are not in this estimate.
 | `scripts/mongo-compare.test.mjs` | keep-and-port | no | A test: it follows mongo-compare.mjs. |
 | `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: another script, document, package script, skill. |
 | `scripts/mongo-test-replset.test.mjs` | keep-and-port | no | A test: it follows mongo-test-replset.mjs. |
+| `scripts/ops/posthog-deletion-queue-state.mjs` | keep-and-port | no | Named by: document. |
+| `scripts/ops/posthog-deletion-queue-state.test.mjs` | keep-and-port | no | A test: it follows posthog-deletion-queue-state.mjs. |
 | `scripts/ops/tiktok-shop-1525-audit.mjs` | keep-and-port | yes (runs a script that writes) | Named by: another script, package script. |
 | `scripts/ops/tiktok-shop-1525-remediate.mjs` | keep-and-port | yes (writes through an API) | Named by: another script, package script. |
-| `scripts/ops/usage-census.mjs` | keep-and-port | no | Named by: document. |
+| `scripts/ops/usage-census.mjs` | keep-and-port | no | Named by: another script, document. |
 | `scripts/ops/usage-census.test.mjs` | keep-and-port | no | A test: it follows usage-census.mjs. |
 | `scripts/policy-category-integrity-qa.sh` | keep-and-port | yes (write method, writes through an API) | Named by: API source or test, document, knowledge page. |
 | `scripts/reconcile-affiliate-mint-reservations.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
