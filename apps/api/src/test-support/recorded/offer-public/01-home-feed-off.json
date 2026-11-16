@@ -119,6 +119,18 @@
         "limit": 1,
         "sort": null,
         "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            1794718800000
+          ],
+          "expiresAt": {
+            "$date": "2026-11-15T06:00:00.000Z"
+          }
+        }
       }
     ],
     "rate_limit_hits": [
