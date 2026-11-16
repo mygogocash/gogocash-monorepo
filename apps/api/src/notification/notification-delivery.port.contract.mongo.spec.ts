@@ -93,6 +93,28 @@ describeLocalMongo(
       port: () => new MongoNotificationDeliveryAdapter(deliveries),
       reset: async () => {
         await deliveries.deleteMany({});
+        // A case that dropped the unique index leaves it back, as in production.
+        await deliveries.createIndexes();
+      },
+      stored: async () =>
+        (await deliveries.collection.find({}).toArray()) as Array<
+          Record<string, unknown>
+        >,
+      storeRaw: async (row) => {
+        await deliveries.collection.insertOne({ ...row });
+      },
+      indexes: async () =>
+        (await deliveries.collection.indexes()).map((index) => ({
+          name: String(index.name),
+          key: index.key as Record<string, number>,
+          unique: index.unique,
+          partialFilterExpression: index.partialFilterExpression as
+            Record<string, unknown> | undefined,
+        })),
+      dropIdempotencyIndex: async () => {
+        await deliveries.collection.dropIndex(
+          'uniq_notification_delivery_idempotency_key',
+        );
       },
       seed: async (rows) => {
         for (const stored of rows) {

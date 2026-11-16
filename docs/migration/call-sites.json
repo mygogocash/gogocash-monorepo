@@ -11,7 +11,7 @@
   "counts": {
     "model calls": 2701,
     "model calls that pass a session": 467,
-    "injected models": 746,
+    "injected models": 744,
     "files that inject models": 250,
     "raw driver rows": 245,
     "aggregation rows": 121,
@@ -186,8 +186,8 @@
       "inTransaction": 12
     },
     {
-      "module": "notification-campaign",
-      "calls": 50,
+      "module": "notification",
+      "calls": 48,
       "inTransaction": 0
     },
     {
@@ -196,8 +196,8 @@
       "inTransaction": 0
     },
     {
-      "module": "notification",
-      "calls": 45,
+      "module": "notification-campaign",
+      "calls": 47,
       "inTransaction": 0
     },
     {

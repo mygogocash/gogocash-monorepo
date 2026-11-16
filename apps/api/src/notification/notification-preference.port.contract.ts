@@ -20,6 +20,8 @@ export interface NotificationPreferenceContractHarness {
   storeRaw(row: Record<string, unknown>): Promise<void>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): NotificationPreferencePort;
+  /** Drops every index but the primary key, outside the port. `reset()` builds them again. */
+  dropIndexes(): Promise<void>;
 }
 
 export function describeNotificationPreferencePortContract(
@@ -147,6 +149,175 @@ export function describeNotificationPreferencePortContract(
         user_id: member,
         email_enabled: true,
         push_enabled: true,
+      });
+    });
+
+    describe('optedInMemberIds', () => {
+      const ids = (rows: Types.ObjectId[]) => rows.map(String).sort();
+
+      it.each(['push_enabled', 'email_enabled'] as const)(
+        'answers exactly the members of the chunk whose %s is true: not false, not missing, not members outside the chunk, not members with no row',
+        async (field) => {
+          const on = new Types.ObjectId();
+          const off = new Types.ObjectId();
+          const missing = new Types.ObjectId();
+          const outside = new Types.ObjectId();
+          const noRow = new Types.ObjectId();
+          await h.storeRaw({ user_id: on, [field]: true });
+          await h.storeRaw({ user_id: off, [field]: false });
+          await h.storeRaw({ user_id: missing });
+          await h.storeRaw({ user_id: outside, [field]: true });
+          const answer = await h
+            .port()
+            .optedInMemberIds([on, off, missing, noRow], field);
+          expect(ids(answer)).toEqual(ids([on]));
+        },
+      );
+
+      it('reads only the field asked for', async () => {
+        const pushOnly = new Types.ObjectId();
+        const emailOnly = new Types.ObjectId();
+        await h.storeRaw({
+          user_id: pushOnly,
+          push_enabled: true,
+          email_enabled: false,
+        });
+        await h.storeRaw({
+          user_id: emailOnly,
+          push_enabled: false,
+          email_enabled: true,
+        });
+        const chunk = [pushOnly, emailOnly];
+        expect(
+          ids(await h.port().optedInMemberIds(chunk, 'push_enabled')),
+        ).toEqual(ids([pushOnly]));
+        expect(
+          ids(await h.port().optedInMemberIds(chunk, 'email_enabled')),
+        ).toEqual(ids([emailOnly]));
+      });
+
+      it('answers the ids as the store holds them: ObjectId instances', async () => {
+        const on = new Types.ObjectId();
+        await h.storeRaw({ user_id: on, push_enabled: true });
+        const answer = await h.port().optedInMemberIds([on], 'push_enabled');
+        expect(answer).toHaveLength(1);
+        expect(answer[0]).toBeInstanceOf(Types.ObjectId);
+        expect(String(answer[0])).toBe(String(on));
+      });
+
+      it('a flag stored as the string "true" or the number 1 is not true: the filter asks for the boolean, and the store compares types', async () => {
+        const asString = new Types.ObjectId();
+        const asNumber = new Types.ObjectId();
+        const asBoolean = new Types.ObjectId();
+        await h.storeRaw({ user_id: asString, push_enabled: 'true' });
+        await h.storeRaw({ user_id: asNumber, push_enabled: 1 });
+        await h.storeRaw({ user_id: asBoolean, push_enabled: true });
+        const answer = await h
+          .port()
+          .optedInMemberIds([asString, asNumber, asBoolean], 'push_enabled');
+        expect(ids(answer)).toEqual(ids([asBoolean]));
+      });
+
+      it('an empty chunk answers nothing, also when rows are opted in', async () => {
+        await h.storeRaw({ user_id: new Types.ObjectId(), push_enabled: true });
+        await expect(
+          h.port().optedInMemberIds([], 'push_enabled'),
+        ).resolves.toEqual([]);
+      });
+
+      it('answers a member once, and a second row for one member cannot exist: the unique member index refuses it', async () => {
+        const member = new Types.ObjectId();
+        await h.storeRaw({ user_id: member, push_enabled: true });
+        await expect(
+          h.storeRaw({ user_id: member, push_enabled: true }),
+        ).rejects.toThrow();
+        expect(
+          ids(await h.port().optedInMemberIds([member], 'push_enabled')),
+        ).toEqual(ids([member]));
+      });
+
+      it('answers a member once even if two rows for the member existed (the unique index dropped)', async () => {
+        const member = new Types.ObjectId();
+        await h.dropIndexes();
+        await h.storeRaw({ user_id: member, push_enabled: true });
+        await h.storeRaw({ user_id: member, push_enabled: true });
+        const answer = await h
+          .port()
+          .optedInMemberIds([member], 'push_enabled');
+        expect(ids(answer)).toEqual(ids([member]));
+        // The next case's reset() builds the indexes again.
+      });
+
+      it('a store failure throws, never an empty answer', async () => {
+        await expect(
+          h.brokenPort().optedInMemberIds([member], 'push_enabled'),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('inAppMarketingMemberIds', () => {
+      const ids = (rows: Types.ObjectId[]) => rows.map(String).sort();
+
+      it('answers the chunk members whose marketing_in_app_enabled equals the value asked, true and false, and never a member whose field is missing', async () => {
+        const yes = new Types.ObjectId();
+        const no = new Types.ObjectId();
+        const missing = new Types.ObjectId();
+        const outsideYes = new Types.ObjectId();
+        const outsideNo = new Types.ObjectId();
+        const noRow = new Types.ObjectId();
+        await h.storeRaw({ user_id: yes, marketing_in_app_enabled: true });
+        await h.storeRaw({ user_id: no, marketing_in_app_enabled: false });
+        await h.storeRaw({ user_id: missing, push_enabled: true });
+        await h.storeRaw({
+          user_id: outsideYes,
+          marketing_in_app_enabled: true,
+        });
+        await h.storeRaw({
+          user_id: outsideNo,
+          marketing_in_app_enabled: false,
+        });
+        const chunk = [yes, no, missing, noRow];
+        expect(
+          ids(await h.port().inAppMarketingMemberIds(chunk, true)),
+        ).toEqual(ids([yes]));
+        expect(
+          ids(await h.port().inAppMarketingMemberIds(chunk, false)),
+        ).toEqual(ids([no]));
+      });
+
+      it('answers the ids as the store holds them: ObjectId instances', async () => {
+        const yes = new Types.ObjectId();
+        await h.storeRaw({ user_id: yes, marketing_in_app_enabled: true });
+        const answer = await h.port().inAppMarketingMemberIds([yes], true);
+        expect(answer).toHaveLength(1);
+        expect(answer[0]).toBeInstanceOf(Types.ObjectId);
+      });
+
+      it('a value stored as the string "true" is not true', async () => {
+        const asString = new Types.ObjectId();
+        await h.storeRaw({
+          user_id: asString,
+          marketing_in_app_enabled: 'true',
+        });
+        await expect(
+          h.port().inAppMarketingMemberIds([asString], true),
+        ).resolves.toEqual([]);
+      });
+
+      it('an empty chunk answers nothing', async () => {
+        await h.storeRaw({
+          user_id: new Types.ObjectId(),
+          marketing_in_app_enabled: true,
+        });
+        await expect(
+          h.port().inAppMarketingMemberIds([], true),
+        ).resolves.toEqual([]);
+      });
+
+      it('a store failure throws, never an empty answer', async () => {
+        await expect(
+          h.brokenPort().inAppMarketingMemberIds([member], true),
+        ).rejects.toThrow();
       });
     });
 

@@ -17,10 +17,10 @@ import {
   type EmailProviderErrorKind,
 } from 'src/email/email-delivery-error';
 import { EmailService } from 'src/email/email.service';
+import { NotificationDeliveryPort } from 'src/notification/notification-delivery.port';
+import { NotificationPreferencePort } from 'src/notification/notification-preference.port';
 import { PushDispatcherService } from 'src/notification/push-dispatcher.service';
 import { isPushEnabled } from 'src/notification/push-enabled';
-import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
-import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { normalizeUserLocale } from '@gogocash/contracts';
 
@@ -56,7 +56,6 @@ import {
 const LEASE_MS = 120_000;
 const BATCHES_PER_TICK = 3;
 const RETENTION_MS = 7 * 24 * 60 * 60_000;
-const DUPLICATE_KEY = 11000;
 
 /**
  * How many recipients are dispatched between two campaign-status re-reads.
@@ -175,15 +174,17 @@ export class CampaignOutboxConsumerService {
     private readonly recipients: CampaignRecipientPort,
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
-    @InjectModel(NotificationPreference.name)
-    private readonly preferenceModel: Model<NotificationPreference>,
     /**
-     * Holds the promotional push cap slots. Reused for its unique
-     * `idempotency_key` index, the same fence that keeps email at-most-once,
-     * so the cap needs no collection or index of its own.
+     * The members' channel and in-app marketing choices (#6400 Part 18): the
+     * push and email opt-in reads and the promotional inbox consent read.
      */
-    @InjectModel(NotificationDelivery.name)
-    private readonly deliveryModel: Model<NotificationDelivery>,
+    private readonly preferences: NotificationPreferencePort,
+    /**
+     * Holds the promotional push cap slots (#6400 Part 18). Reused for its
+     * unique `idempotency_key` index, the same fence that keeps email
+     * at-most-once, so the cap needs no collection or index of its own.
+     */
+    private readonly deliveries: NotificationDeliveryPort,
     private readonly dispatcher: PushDispatcherService,
     private readonly campaigns: NotificationCampaignService,
     private readonly updates: CampaignUpdatesService,
@@ -586,20 +587,14 @@ export class CampaignOutboxConsumerService {
     cap: PromoPushCap,
   ): Promise<string | null> {
     for (const key of promoPushCapKeys(String(userId), cap.now, cap.dailyCap)) {
-      try {
-        await this.deliveryModel.create({
-          user_id: userId,
-          event_key: PROMO_PUSH_CAP_EVENT,
-          channel: PROMO_PUSH_CAP_CHANNEL,
-          idempotency_key: key,
-          status: 'sent',
-          sent_at: cap.now,
-        });
-        return key;
-      } catch (error) {
-        if ((error as { code?: number })?.code === DUPLICATE_KEY) continue;
-        throw error;
-      }
+      const answer = await this.deliveries.claimSlot({
+        userId,
+        eventKey: PROMO_PUSH_CAP_EVENT,
+        channel: PROMO_PUSH_CAP_CHANNEL,
+        idempotencyKey: key,
+        sentAt: cap.now,
+      });
+      if (answer === 'claimed') return key;
     }
     return null;
   }
@@ -607,7 +602,7 @@ export class CampaignOutboxConsumerService {
   /** Give back a slot that bought no push. Best effort: a kept slot only under-sends. */
   private async releasePromoPushSlot(key: string): Promise<void> {
     try {
-      await this.deliveryModel.deleteOne({ idempotency_key: key });
+      await this.deliveries.releaseSlot(key);
     } catch (error) {
       this.logger.warn(
         `Could not release a promotional push cap slot: ${
@@ -624,12 +619,13 @@ export class CampaignOutboxConsumerService {
    * no opt-in). Promotional: `marketing_in_app_enabled === true` in `opt_in`
    * mode (the default); everyone except `=== false` in `opt_out` mode.
    *
-   * Read through the native collection on purpose. The field was written
-   * before the preference schema declared it, and a Mongoose strict query
-   * drops an undeclared path from the filter, which would turn "consented
-   * members" into "all members". It is declared now (members set it through
-   * PATCH `marketingInApp`), but this read stays native so its meaning can
-   * never depend on the schema again.
+   * Read through the native collection on purpose, inside the preference
+   * adapter (`inAppMarketingMemberIds`). The field was written before the
+   * preference schema declared it, and a Mongoose strict query drops an
+   * undeclared path from the filter, which would turn "consented members" into
+   * "all members". It is declared now (members set it through PATCH
+   * `marketingInApp`), but that read stays native so its meaning can never
+   * depend on the schema again.
    */
   private async inboxEligibleIds(
     chunk: readonly Types.ObjectId[],
@@ -639,11 +635,11 @@ export class CampaignOutboxConsumerService {
     if (!promotional) return all;
 
     const optOut = promoUpdatesConsentMode() === 'opt_out';
-    const ids = (await this.preferenceModel.collection.distinct('user_id', {
-      user_id: { $in: [...chunk] },
-      marketing_in_app_enabled: optOut ? false : true,
-    })) as unknown as Types.ObjectId[];
-    const matched = new Set((ids ?? []).map((id) => String(id)));
+    const ids = await this.preferences.inAppMarketingMemberIds(
+      chunk,
+      optOut ? false : true,
+    );
+    const matched = new Set(ids.map((id) => String(id)));
     if (!optOut) return matched;
     return new Set([...all].filter((id) => !matched.has(id)));
   }
@@ -652,11 +648,8 @@ export class CampaignOutboxConsumerService {
     chunk: readonly Types.ObjectId[],
     field: 'push_enabled' | 'email_enabled',
   ): Promise<Set<string>> {
-    const ids = (await this.preferenceModel.distinct('user_id', {
-      user_id: { $in: [...chunk] },
-      [field]: true,
-    })) as unknown as Types.ObjectId[];
-    return new Set((ids ?? []).map((id) => String(id)));
+    const ids = await this.preferences.optedInMemberIds(chunk, field);
+    return new Set(ids.map((id) => String(id)));
   }
 
   private async emailEligibleById(
