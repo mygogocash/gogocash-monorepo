@@ -1,0 +1,124 @@
+{
+  "call": {
+    "service": "PlayIntegrityVerdictRecorder",
+    "method": "record",
+    "userId": "64b0000000000000000000a1",
+    "action": "withdraw.bank_transfer",
+    "idempotencyKey": "bank-key-0001",
+    "mode": "enforce",
+    "outcome": "fail",
+    "blocked": true
+  },
+  "output": {
+    "returned": "undefined"
+  },
+  "effects": {
+    "logs": [
+      [
+        {
+          "event": "play_integrity_verdict",
+          "action": "withdraw.bank_transfer",
+          "mode": "enforce",
+          "outcome": "fail",
+          "blocked": true,
+          "reasons": [
+            "DEVICE_INTEGRITY_MISSING"
+          ],
+          "risk_signals": [
+            "LICENSING_UNEVALUATED"
+          ],
+          "user_ref": "...0000a1"
+        }
+      ]
+    ],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [
+        {
+          "op": "insert",
+          "collection": "play_integrity_verdicts",
+          "documents": [
+            {
+              "user_id": {
+                "$oid": "64b0000000000000000000a1"
+              },
+              "action": "withdraw.bank_transfer",
+              "idempotency_key": "bank-key-0001",
+              "mode": "enforce",
+              "outcome": "fail",
+              "blocked": true,
+              "reasons": [
+                "DEVICE_INTEGRITY_MISSING"
+              ],
+              "risk_signals": [
+                "LICENSING_UNEVALUATED"
+              ],
+              "remediation": "GET_INTEGRITY",
+              "decode_ms": 412,
+              "signals": {
+                "app_recognition": "PLAY_RECOGNIZED",
+                "device_labels": [
+                  "MEETS_BASIC_INTEGRITY"
+                ],
+                "apps_detected": [],
+                "location_spoofing": []
+              },
+              "expires_at": {
+                "$date": "2027-02-13T05:00:00.000Z"
+              },
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "__v": 0
+            }
+          ]
+        }
+      ],
+      "challenges": [],
+      "verdicts": [
+        {
+          "op": "inserted",
+          "row": {
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            },
+            "action": "withdraw.bank_transfer",
+            "idempotency_key": "bank-key-0001",
+            "mode": "enforce",
+            "outcome": "fail",
+            "blocked": true,
+            "reasons": [
+              "DEVICE_INTEGRITY_MISSING"
+            ],
+            "risk_signals": [
+              "LICENSING_UNEVALUATED"
+            ],
+            "remediation": "GET_INTEGRITY",
+            "decode_ms": 412,
+            "signals": {
+              "app_recognition": "PLAY_RECOGNIZED",
+              "device_labels": [
+                "MEETS_BASIC_INTEGRITY"
+              ],
+              "apps_detected": [],
+              "location_spoofing": []
+            },
+            "expires_at": {
+              "$date": "2027-02-13T05:00:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

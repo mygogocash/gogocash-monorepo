@@ -1,0 +1,102 @@
+{
+  "call": {
+    "service": "PlayIntegrityMemberDataService",
+    "method": "purgeForUser",
+    "userId": "64b0000000000000000000a1"
+  },
+  "output": {
+    "result": {
+      "challenges": 1,
+      "verdicts": 1
+    },
+    "otherChallenges": 1,
+    "otherVerdicts": 1
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [
+        {
+          "op": "delete",
+          "collection": "play_integrity_challenges",
+          "filter": {
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "play_integrity_verdicts",
+          "filter": {
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            }
+          },
+          "limit": 0
+        }
+      ],
+      "challenges": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "64b0000000000000000000c1"
+            },
+            "nonce_hash": "bea2ecf4bb508303b9abdaceab179dec7ce1d39901320a812855aea1bf46aebf",
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            },
+            "action": "withdraw.bank_transfer",
+            "status": "issued",
+            "expires_at": {
+              "$date": "2026-11-15T05:05:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "verdicts": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "64b0000000000000000000d1"
+            },
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            },
+            "action": "withdraw.create",
+            "mode": "shadow",
+            "outcome": "missing",
+            "blocked": false,
+            "reasons": [],
+            "risk_signals": [],
+            "signals": {
+              "device_labels": [],
+              "apps_detected": [],
+              "location_spoofing": []
+            },
+            "expires_at": {
+              "$date": "2027-02-13T05:00:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,15 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import {
-  PlayIntegrityChallenge,
-  type PlayIntegrityChallengeDocument,
-} from './schemas/play-integrity-challenge.schema';
-import {
-  PlayIntegrityVerdict,
-  type PlayIntegrityVerdictDocument,
-} from './schemas/play-integrity-verdict.schema';
+import { PlayIntegrityPort } from './play-integrity.port';
 
 export type PlayIntegrityMemberExport = {
   playIntegrityChallenges: Record<string, unknown>[];
@@ -45,28 +37,22 @@ function asRow(value: unknown): Row {
  */
 @Injectable()
 export class PlayIntegrityMemberDataService {
-  constructor(
-    @InjectModel(PlayIntegrityChallenge.name)
-    private readonly challengeModel: Model<PlayIntegrityChallengeDocument>,
-    @InjectModel(PlayIntegrityVerdict.name)
-    private readonly verdictModel: Model<PlayIntegrityVerdictDocument>,
-  ) {}
+  constructor(private readonly records: PlayIntegrityPort) {}
 
   async gatherForUser(userId: string): Promise<PlayIntegrityMemberExport> {
     if (!Types.ObjectId.isValid(userId)) {
       return { playIntegrityChallenges: [], playIntegrityVerdicts: [] };
     }
-    const oid = new Types.ObjectId(userId);
     const [challenges, verdicts] = await Promise.all([
-      this.challengeModel.find({ user_id: oid }).lean(),
-      this.verdictModel.find({ user_id: oid }).lean(),
+      this.records.findChallengesForMember(userId),
+      this.records.findVerdictsForMember(userId),
     ]);
     return {
-      playIntegrityChallenges: (challenges as unknown as Row[]).map((row) =>
-        this.pickChallenge(row),
+      playIntegrityChallenges: challenges.map((row) =>
+        this.pickChallenge(row as Row),
       ),
-      playIntegrityVerdicts: (verdicts as unknown as Row[]).map((row) =>
-        this.pickVerdict(row),
+      playIntegrityVerdicts: verdicts.map((row) =>
+        this.pickVerdict(row as Row),
       ),
     };
   }
@@ -79,14 +65,12 @@ export class PlayIntegrityMemberDataService {
   async purgeForUser(
     userId: Types.ObjectId,
   ): Promise<{ challenges: number; verdicts: number }> {
+    const id = userId.toHexString();
     const [challenges, verdicts] = await Promise.all([
-      this.challengeModel.deleteMany({ user_id: userId }),
-      this.verdictModel.deleteMany({ user_id: userId }),
+      this.records.deleteChallengesForMember(id),
+      this.records.deleteVerdictsForMember(id),
     ]);
-    return {
-      challenges: challenges.deletedCount ?? 0,
-      verdicts: verdicts.deletedCount ?? 0,
-    };
+    return { challenges, verdicts };
   }
 
   private pickChallenge(row: Row): Row {

@@ -11,8 +11,8 @@
   "counts": {
     "model calls": 2697,
     "model calls that pass a session": 466,
-    "injected models": 766,
-    "files that inject models": 251,
+    "injected models": 764,
+    "files that inject models": 249,
     "raw driver rows": 245,
     "aggregation rows": 119,
     "populate calls": 30

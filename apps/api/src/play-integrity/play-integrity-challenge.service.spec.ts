@@ -6,6 +6,7 @@ import {
   PlayIntegrityChallengeService,
   hashPlayIntegrityNonce,
 } from './play-integrity-challenge.service';
+import { MongoPlayIntegrityAdapter } from './play-integrity.mongo.adapter';
 import { PLAY_INTEGRITY_CHALLENGE_TTL_MS } from './schemas/play-integrity-challenge.schema';
 
 const USER = '64b000000000000000000001';
@@ -63,7 +64,9 @@ function makeModel() {
 
 function makeService() {
   const model = makeModel();
-  const service = new PlayIntegrityChallengeService(model as never);
+  const service = new PlayIntegrityChallengeService(
+    new MongoPlayIntegrityAdapter(model as never, {} as never),
+  );
   return { service, model };
 }
 

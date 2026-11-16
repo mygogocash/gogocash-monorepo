@@ -1,0 +1,54 @@
+{
+  "call": {
+    "service": "PlayIntegrityChallengeService",
+    "method": "consume",
+    "nonce": "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+    "userId": "64b0000000000000000000a1",
+    "action": "withdraw.bank_transfer"
+  },
+  "output": {
+    "ok": false,
+    "reason": "NONCE_INVALID"
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [
+        {
+          "op": "findAndModify",
+          "collection": "play_integrity_challenges",
+          "filter": {
+            "nonce_hash": "4587a2535bc507ba17c302e7fd1e46a8028d13c6528ed84d89b9e2794072d632",
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            },
+            "action": "withdraw.bank_transfer",
+            "status": "issued",
+            "expires_at": {
+              "$gt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "update": {
+            "$set": {
+              "status": "consumed",
+              "consumed_at": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "upsert": false,
+          "new": true
+        }
+      ],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

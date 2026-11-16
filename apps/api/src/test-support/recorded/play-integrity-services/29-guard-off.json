@@ -1,0 +1,21 @@
+{
+  "call": {
+    "service": "PlayIntegrityGuard",
+    "method": "canActivate",
+    "mode": "off"
+  },
+  "output": {
+    "allowed": true,
+    "google": []
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

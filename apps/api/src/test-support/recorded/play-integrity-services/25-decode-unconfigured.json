@@ -1,0 +1,24 @@
+{
+  "call": {
+    "service": "PlayIntegrityDecoder",
+    "method": "decode",
+    "configured": false
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "failure": "unconfigured"
+    },
+    "google": []
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

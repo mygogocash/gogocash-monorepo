@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/play-integrity/challenge",
+    "body": {
+      "action": "withdraw.bank_transfer"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11-n3JXNj2BI6XcrazI4SSMoFNmOFQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "enabled": false
+    }
+  },
+  "effects": {
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

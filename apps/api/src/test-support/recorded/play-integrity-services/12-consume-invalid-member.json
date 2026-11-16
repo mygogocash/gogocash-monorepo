@@ -1,0 +1,23 @@
+{
+  "call": {
+    "service": "PlayIntegrityChallengeService",
+    "method": "consume",
+    "nonce": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+    "userId": "not-an-object-id",
+    "action": "withdraw.bank_transfer"
+  },
+  "output": {
+    "ok": false,
+    "reason": "NONCE_INVALID"
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

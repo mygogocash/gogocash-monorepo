@@ -1,0 +1,42 @@
+{
+  "call": {
+    "service": "PlayIntegrityMemberDataService",
+    "method": "purgeForUser",
+    "userId": "64b0000000000000000000a1"
+  },
+  "output": {
+    "challenges": 0,
+    "verdicts": 0
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [
+        {
+          "op": "delete",
+          "collection": "play_integrity_challenges",
+          "filter": {
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            }
+          },
+          "limit": 0
+        },
+        {
+          "op": "delete",
+          "collection": "play_integrity_verdicts",
+          "filter": {
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            }
+          },
+          "limit": 0
+        }
+      ],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}
