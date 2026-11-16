@@ -5,6 +5,7 @@ import type { Model, Types } from 'mongoose';
 import {
   AnalyticsOutboxPort,
   type AnalyticsOutboxClaim,
+  type AnalyticsOutboxEnqueue,
   type AnalyticsOutboxRow,
   type AnalyticsOutboxWrite,
 } from './analytics-outbox.port';
@@ -16,7 +17,8 @@ import {
 /**
  * `AnalyticsOutboxPort` on MongoDB, the `analytics_outbox` collection. The
  * claim and the three writes are the ones `AnalyticsOutboxConsumerService`
- * sent itself before the move, argument for argument. None is awaited through
+ * sent itself before the move, and the enqueue and the prune are the ones
+ * `AnalyticsOutboxService` sent, argument for argument. None is awaited through
  * `.exec()`: a Mongoose query is awaited as it was.
  */
 @Injectable()
@@ -56,6 +58,45 @@ export class MongoAnalyticsOutboxAdapter extends AnalyticsOutboxPort {
     return leased.toObject({
       minimize: false,
     }) as unknown as AnalyticsOutboxRow;
+  }
+
+  async enqueue(row: AnalyticsOutboxEnqueue): Promise<AnalyticsOutboxRow> {
+    const stored = await this.model.findOneAndUpdate(
+      {
+        source_type: row.sourceType,
+        source_event_id: row.sourceEventId,
+      },
+      {
+        $setOnInsert: {
+          source_type: row.sourceType,
+          source_event_id: row.sourceEventId,
+          event_name: row.eventName,
+          distinct_id: row.distinctId,
+          payload: row.payload,
+          occurred_at: row.occurredAt,
+          status: 'pending',
+          attempts: 0,
+          available_at: row.availableAt,
+        },
+      },
+      { upsert: true, returnDocument: 'after' },
+    );
+    // An upsert with `returnDocument: 'after'` always answers a document.
+    if (!stored) {
+      throw new Error('analytics outbox enqueue answered no row');
+    }
+    // As the claim: the plain form keeps an empty `payload` as `{}`.
+    return stored.toObject({
+      minimize: false,
+    }) as unknown as AnalyticsOutboxRow;
+  }
+
+  async deleteDeliveredUpTo(cutoff: Date): Promise<number> {
+    const result = await this.model.deleteMany({
+      status: 'completed',
+      delivered_at: { $lte: cutoff },
+    });
+    return result.deletedCount ?? 0;
   }
 
   async markCompleted(

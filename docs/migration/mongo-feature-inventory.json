@@ -4694,8 +4694,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/analytics-outbox.service.ts",
-      "enclosing": "AnalyticsOutboxService.enqueueMoneyEvent",
+      "file": "apps/api/src/analytics/analytics-outbox.mongo.adapter.ts",
+      "enclosing": "MongoAnalyticsOutboxAdapter.enqueue",
       "count": 1
     },
     {
@@ -7328,8 +7328,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/analytics/analytics-outbox.service.ts",
-      "enclosing": "AnalyticsOutboxService.enqueueMoneyEvent",
+      "file": "apps/api/src/analytics/analytics-outbox.mongo.adapter.ts",
+      "enclosing": "MongoAnalyticsOutboxAdapter.enqueue",
       "count": 2
     },
     {

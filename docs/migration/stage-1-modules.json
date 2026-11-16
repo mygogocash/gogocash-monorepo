@@ -12,7 +12,7 @@
     "model calls that pass a session": 467,
     "module folders": 101,
     "distinct models": 212,
-    "files with a model call": 301
+    "files with a model call": 300
   },
   "modules": [
     {
@@ -2544,14 +2544,14 @@
       "module": "analytics",
       "calls": 16,
       "passingSession": 0,
-      "movedCalls": 13,
+      "movedCalls": 15,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 3,
-      "files": 4,
+      "files": 3,
       "models": [
         {
           "model": "PosthogPersonDeletion",
@@ -4086,27 +4086,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2567,
+        "calls": 2565,
         "passingSession": 458,
         "lockedCalls": 718,
         "lockedPercent": "28.0",
         "parts": [
-          "430.9",
-          "444.2",
-          "958.2"
+          "430.6",
+          "443.9",
+          "957.5"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1849,
+        "calls": 1847,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "308.0",
-          "317.4",
-          "684.8"
+          "307.7",
+          "317.1",
+          "684.1"
         ]
       },
       {
@@ -4125,14 +4125,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 724,
+        "calls": 722,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.8",
         "parts": [
-          "108.3",
-          "111.7",
-          "240.9"
+          "108.0",
+          "111.4",
+          "240.2"
         ]
       },
       {
@@ -4152,53 +4152,53 @@
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 489,
+        "units": 488,
         "partsWithout": [
-          "174.8",
-          "297.1"
+          "174.5",
+          "296.5"
         ],
         "partsWith": [
-          "409.5",
-          "672.4"
+          "408.7",
+          "671.0"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d2. One port per model name across the API, four plain modules",
-        "units": 192,
+        "units": 191,
         "partsWithout": [
-          "68.6",
-          "116.6"
+          "68.3",
+          "116.0"
         ],
         "partsWith": [
-          "160.8",
-          "264.0"
+          "160.0",
+          "262.6"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 489,
+        "units": 488,
         "partsWithout": [
-          "174.8",
-          "550.1"
+          "174.5",
+          "549.0"
         ],
         "partsWith": [
-          "409.5",
-          "1090.5"
+          "408.7",
+          "1088.2"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d4. One port per model name across the API, money module in the band",
-        "units": 192,
+        "units": 191,
         "partsWithout": [
-          "68.6",
-          "216.0"
+          "68.3",
+          "214.9"
         ],
         "partsWith": [
-          "160.8",
-          "428.2"
+          "160.0",
+          "425.9"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       }
