@@ -3,7 +3,8 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
-import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { MongoQuestOutboxAdapter } from 'src/quest-task-engine/quest-outbox.mongo.adapter';
+import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 import { UserIdentityService } from 'src/user/user-identity.service';
 
 import type { CeloActionVerifier } from './chain/celo-action-verifier';
@@ -263,7 +264,10 @@ async function makeService(
   const providers: Provider[] = [
     PartnerIngestService,
     { provide: getModelToken(PartnerEventReceipt.name), useValue: model },
-    { provide: getModelToken(QuestOutbox.name), useValue: outboxModel },
+    {
+      provide: QuestOutboxPort,
+      useValue: new MongoQuestOutboxAdapter(outboxModel as never),
+    },
     { provide: PartnerRegistryService, useValue: registry },
     { provide: UserIdentityService, useValue: identities },
     { provide: PartnerCircuitBreakerService, useValue: breaker },
