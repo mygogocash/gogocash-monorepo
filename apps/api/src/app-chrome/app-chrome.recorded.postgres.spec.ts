@@ -1,4 +1,4 @@
-import { Kysely, PostgresDialect } from 'kysely';
+import { Kysely, PostgresDialect, sql } from 'kysely';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
@@ -100,11 +100,12 @@ describeBoth('app chrome, recorded responses on PostgreSQL (#6589)', () => {
   let server: TestPostgres;
   let db: Kysely<any>;
   let adapter: PostgresAppChromeAdapter | undefined;
+  let schema: string;
 
   // Runs before the app starts (and before the clock is frozen).
   beforeAll(async () => {
     server = await startTestPostgres();
-    const schema = await server.createSchema('recorded');
+    schema = await server.createSchema('recorded');
     db = new Kysely<any>({
       dialect: new PostgresDialect({ pool: server.newPool(4) }),
     });
@@ -120,7 +121,7 @@ describeBoth('app chrome, recorded responses on PostgreSQL (#6589)', () => {
     upsertCell: (cell) => adapter!.upsertCell(cell),
   };
 
-  const { replay } = useRecordedApp('app-chrome', baseMongoUri!, {
+  const { replay, connection } = useRecordedApp('app-chrome', baseMongoUri!, {
     modules: [AppChromeModule],
     newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard],
@@ -139,4 +140,21 @@ describeBoth('app chrome, recorded responses on PostgreSQL (#6589)', () => {
   });
 
   it.each(STEPS)('%s', (name, req) => replay(name, req));
+
+  // The byte comparison above would also pass if the service never reached
+  // PostgreSQL and answered from somewhere else. This proves the replay wrote
+  // its cells to the PostgreSQL table and not to MongoDB. Only the chrome's own
+  // collection is counted: the countries and the audit log stay on MongoDB.
+  // The replay does write cells: the launch favourites seeded at boot and the
+  // TH patch of step 09.
+  it('the replay wrote its cells to PostgreSQL and none to MongoDB', async () => {
+    const result = await sql<{ count: string }>`
+      SELECT count(*)::text AS count
+      FROM ${sql.table(`${schema}.market_app_chrome`)}
+    `.execute(db);
+    expect(Number(result.rows[0].count)).toBeGreaterThanOrEqual(1);
+    expect(
+      await connection().collection('market_app_chrome').countDocuments({}),
+    ).toBe(0);
+  });
 });

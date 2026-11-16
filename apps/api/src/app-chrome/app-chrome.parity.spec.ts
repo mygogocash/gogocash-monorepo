@@ -26,6 +26,15 @@ import {
   type AppChromeEntryDocument,
 } from './schemas/app-chrome.schema';
 
+/*
+ * Collation. The throwaway PostgreSQL is initialised with the C locale. A
+ * unique constraint under any deterministic collation still compares text
+ * exactly, so keys that differ by case or by Unicode form stay distinct. Only
+ * a non-deterministic collation would fold them. No scenario depends on text
+ * order, because the adapter orders rows by an internal id. The hosted
+ * database's collation is not tested here and must be checked there.
+ */
+
 /**
  * #6589 Part 2: the app chrome's port answers the same on MongoDB and on
  * PostgreSQL.
@@ -132,6 +141,13 @@ type Scenario = {
   name: string;
   run: (port: AppChromePort) => Promise<void>;
   /**
+   * How many rows the scenario must leave, on each store. Asserted before the
+   * two stores are compared, so two identical empty answers cannot pass.
+   */
+  rows: number;
+  /** The `market/slot` keys in order (sorted when `unordered`). */
+  keys: string[];
+  /**
    * True when the order of the rows may legitimately differ between the
    * stores (concurrent writes). The sets are compared instead.
    */
@@ -156,20 +172,30 @@ const SHUFFLED_CELLS: BadgedCell[] = SHUFFLED_MARKETS.flatMap((market, i) =>
   ),
 ).sort((a, b) => (a.destination < b.destination ? 1 : -1));
 
+const SHUFFLED_KEYS = SHUFFLED_CELLS.map(
+  (next) => `${next.market}/${next.slot}`,
+);
+
 const LONG_TEXT = `${'ก'.repeat(2500)}${'x'.repeat(2500)}`;
 
 const SCENARIOS: Scenario[] = [
-  { name: 'an empty store', run: async () => undefined },
+  { name: 'an empty store', rows: 0, keys: [], run: async () => undefined },
   {
     name: 'one cell, seeded',
+    rows: 1,
+    keys: ['XA/bottom_nav_4'],
     run: async (port) => port.insertCellIfAbsent(cell()),
   },
   {
     name: 'one cell, upserted with a badge',
+    rows: 1,
+    keys: ['XA/bottom_nav_4'],
     run: async (port) => port.upsertCell(badged('beta')),
   },
   {
     name: 'many cells in several markets, written in a shuffled order',
+    rows: 18,
+    keys: SHUFFLED_KEYS,
     run: async (port) => {
       for (const next of SHUFFLED_CELLS) {
         await port.upsertCell(next);
@@ -178,6 +204,8 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'many seeded cells, written in a shuffled order',
+    rows: 18,
+    keys: SHUFFLED_KEYS,
     run: async (port) => {
       for (const next of SHUFFLED_CELLS) {
         const { badge: _badge, ...seed } = next;
@@ -187,6 +215,8 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'insertCellIfAbsent on an existing cell leaves it unchanged',
+    rows: 1,
+    keys: ['XA/bottom_nav_4'],
     run: async (port) => {
       await port.upsertCell(badged('beta', { destination: 'chosen' }));
       await port.insertCellIfAbsent(
@@ -196,6 +226,8 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'insertCellIfAbsent on a seeded cell leaves it unchanged',
+    rows: 1,
+    keys: ['XA/bottom_nav_4'],
     run: async (port) => {
       await port.insertCellIfAbsent(cell());
       await port.insertCellIfAbsent(
@@ -205,6 +237,8 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'upsertCell creates, then updates every field, and the cell keeps its place',
+    rows: 3,
+    keys: ['XA/bottom_nav_4', 'XB/bottom_nav_4', 'XC/bottom_nav_4'],
     run: async (port) => {
       await port.upsertCell(badged('none', { market: 'XA' }));
       await port.upsertCell(
@@ -223,6 +257,8 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'badge absent, then set, then set back to none',
+    rows: 2,
+    keys: ['XA/bottom_nav_4', 'XB/bottom_nav_4'],
     run: async (port) => {
       // The port has no way to clear a badge: `upsertCell` always writes one,
       // so "cleared" is the badge value `none`, not an absent field.
@@ -234,6 +270,8 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'timestamps with a millisecond part',
+    rows: 3,
+    keys: ['XA/bottom_nav_4', 'XB/bottom_nav_4', 'XC/bottom_nav_4'],
     run: async (port) => {
       await port.upsertCell(
         badged('none', {
@@ -257,6 +295,8 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'extreme timestamps',
+    rows: 3,
+    keys: ['XA/bottom_nav_4', 'XB/bottom_nav_4', 'XC/bottom_nav_4'],
     run: async (port) => {
       await port.upsertCell(badged('none', { updated_at: new Date(0) }));
       await port.upsertCell(
@@ -275,6 +315,15 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'strings: Thai text, an emoji, padded spaces, an empty string, 5,000 characters',
+    rows: 6,
+    keys: [
+      'XA/bottom_nav_4',
+      'XB/bottom_nav_4',
+      'XC/bottom_nav_4',
+      'XD/bottom_nav_4',
+      'XE/bottom_nav_4',
+      'XF/bottom_nav_4',
+    ],
     run: async (port) => {
       await port.upsertCell(
         badged('none', {
@@ -308,6 +357,14 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'keys with Thai text, an emoji and padded spaces',
+    rows: 5,
+    keys: [
+      'ไทย/bottom_nav_4',
+      '🇹🇭/bottom_nav_4',
+      ' XA/bottom_nav_4',
+      'XA /bottom_nav_4',
+      'XA/bottom_nav_4',
+    ],
     run: async (port) => {
       await port.upsertCell(badged('none', { market: 'ไทย' }));
       await port.upsertCell(badged('none', { market: '🇹🇭' }));
@@ -318,6 +375,8 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'markets that differ only by case are two cells',
+    rows: 3,
+    keys: ['XA/bottom_nav_4', 'xa/bottom_nav_4', 'Xa/bottom_nav_4'],
     run: async (port) => {
       await port.upsertCell(
         badged('none', { market: 'XA', destination: 'up' }),
@@ -335,6 +394,8 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'slots that differ only by case are two cells',
+    rows: 3,
+    keys: ['XA/bottom_nav_4', 'XA/BOTTOM_NAV_4', 'XA/Bottom_Nav_4'],
     run: async (port) => {
       await port.upsertCell(
         badged('none', { slot: 'bottom_nav_4', destination: 'lower' }),
@@ -352,20 +413,26 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'keys that differ only by Unicode form are two cells',
+    rows: 2,
+    keys: ['X\u00e9/bottom_nav_4', 'Xe\u0301/bottom_nav_4'],
     run: async (port) => {
       // "é" as one code point, then as "e" plus a combining accent.
-      await port.upsertCell(badged('none', { market: 'Xé' }));
-      await port.upsertCell(badged('none', { market: 'Xé' }));
+      await port.upsertCell(badged('none', { market: 'X\u00e9' }));
+      await port.upsertCell(badged('none', { market: 'Xe\u0301' }));
     },
   },
   {
     name: 'a lone surrogate in a string',
+    rows: 1,
+    keys: ['XA/bottom_nav_4'],
     run: async (port) => {
       await port.upsertCell(badged('none', { destination: 'a\ud800b' }));
     },
   },
   {
     name: 'the same upsert applied 20 times at once leaves one row',
+    rows: 1,
+    keys: ['XA/bottom_nav_4'],
     unordered: true,
     run: async (port) => {
       const same = badged('beta', {
@@ -380,6 +447,8 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'the same seed applied 20 times at once leaves one row',
+    rows: 1,
+    keys: ['XA/bottom_nav_4'],
     unordered: true,
     run: async (port) => {
       const same = cell({ destination: 'same', updated_by: 'seed' });
@@ -393,6 +462,11 @@ const SCENARIOS: Scenario[] = [
     // store. That can differ between the stores, legitimately, so only the
     // sets are compared.
     name: '20 different cells inserted at once make 20 rows',
+    rows: 20,
+    keys: Array.from(
+      { length: 20 },
+      (_, i) => `X${String.fromCharCode(65 + i)}/bottom_nav_4`,
+    ).sort(),
     unordered: true,
     run: async (port) => {
       await Promise.all(
@@ -447,6 +521,9 @@ function describeRow(row: unknown): unknown {
     ),
   };
 }
+
+const keysOf = (rows: StoredAppChromeCell[]) =>
+  rows.map((row) => `${String(row.market)}/${String(row.slot)}`);
 
 const describeRows = (rows: StoredAppChromeCell[]) => rows.map(describeRow);
 
@@ -540,7 +617,7 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
   }
 
   it('has the scenarios the Part asks for', () => {
-    expect(SCENARIOS.length).toBeGreaterThanOrEqual(19);
+    expect(SCENARIOS).toHaveLength(20);
   });
 
   describe('every read answers the same on both stores', () => {
@@ -550,6 +627,15 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
         const { mongo, postgres } = await both(scenario.run);
         expectNoStoreFields(postgres);
         const mongoRows = withoutMongoStoreFields(mongo);
+        // The writes must have left rows: two identical empty answers would
+        // otherwise pass. Checked on each store before they are compared.
+        for (const rows of [mongoRows, postgres]) {
+          expect(rows).toHaveLength(scenario.rows);
+          const found = keysOf(rows);
+          expect(scenario.unordered ? [...found].sort() : found).toEqual(
+            scenario.keys,
+          );
+        }
         if (scenario.unordered) {
           expect(describeRows(bySet(mongoRows))).toEqual(
             describeRows(bySet(postgres)),
@@ -682,6 +768,20 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
         'BOTTOM_NAV_4',
         'Bottom_Nav_4',
       ]);
+    });
+
+    it('a lone surrogate comes back as U+FFFD on both stores: the round trip is lossy', async () => {
+      const scenario = SCENARIOS.find((s) => s.name.startsWith('a lone'))!;
+      const { mongo, postgres } = await both(scenario.run);
+      // The input is "a", U+D800, "b". Both stores replace the unpaired
+      // surrogate with the replacement character U+FFFD (found by running it).
+      // The text is not kept. The stores agree, so this is not a difference
+      // between them, but the value that comes back is not the value written.
+      for (const rows of [withoutMongoStoreFields(mongo), postgres]) {
+        expect(rows).toHaveLength(1);
+        expect(rows[0].destination).toBe('a\ufffdb');
+        expect(rows[0].destination).not.toBe('a\ud800b');
+      }
     });
 
     it('20 identical upserts leave one row with the same content, on both', async () => {
