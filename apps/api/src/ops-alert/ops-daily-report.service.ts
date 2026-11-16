@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import { PosthogPersonDeletionPort } from 'src/analytics/posthog-person-deletion.port';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import {
   CANONICAL_APPROVED_CONVERSION_STATUS,
@@ -220,6 +221,34 @@ export interface OpsDailyReportInput {
    * so a caller that predates it reads as "not handed"; `null` when unreadable.
    */
   readonly pointsOwed?: PointsOwedSection | null;
+  /**
+   * #6645: erased members whose analytics deletion is waiting, or closed
+   * without proof, or failed. Optional so a caller that predates it reads as
+   * "not handed"; `null` when the queue could not be read.
+   */
+  readonly privacyDeletions?: PrivacyDeletionsSection | null;
+}
+
+/**
+ * #6645: the privacy-deletion queue in counts and one age. The drain is run by
+ * hand, so this report is the signal that rows are waiting. Never an id, a
+ * hash, an error text or a token.
+ */
+export interface PrivacyDeletionsSection {
+  /** Rows still waiting (`pending` or `leased`). */
+  readonly waiting: number;
+  /** Whole days since the oldest waiting row was requested; null when none. */
+  readonly oldestDays: number | null;
+  /** Waiting rows requested more than 14 days ago (the operating document's limit). */
+  readonly olderThan14Days: number;
+  readonly withErrors: number;
+  /** Waiting rows whose deletion was not yet asked of the provider. */
+  readonly notAsked: number;
+  readonly noPersonFound: number;
+  readonly personAbsentEventsUnverified: number;
+  /** Closed with no check: closed before checks existed, or by a tombstone. */
+  readonly unchecked: number;
+  readonly failed: number;
 }
 
 /** #3100: the owed-points counts and the mode the nightly points job runs in. */
@@ -555,6 +584,35 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     vars.pointsOwed = COULD_NOT_READ;
   }
 
+  // 7. #6645: erased members' analytics deletions that are waiting, closed
+  // without proof, or failed. Counts and one age only; never a row in the
+  // table. The waiting count is always given, so a quiet day reads as 0; the
+  // rest only when there is something to say.
+  if (input.privacyDeletions) {
+    const p = input.privacyDeletions;
+    vars.privacyDeletionsWaiting = String(p.waiting);
+    if (p.waiting > 0) {
+      if (p.oldestDays !== null) {
+        vars.privacyDeletionsOldestDays = String(p.oldestDays);
+      }
+      vars.privacyDeletionsOver14 = String(p.olderThan14Days);
+      vars.privacyDeletionsWithErrors = String(p.withErrors);
+      vars.privacyDeletionsNotAsked = String(p.notAsked);
+    }
+    if (p.noPersonFound > 0) {
+      vars.privacyDeletionsNoPerson = String(p.noPersonFound);
+    }
+    if (p.personAbsentEventsUnverified > 0) {
+      vars.privacyDeletionsEventsUnverified = String(
+        p.personAbsentEventsUnverified,
+      );
+    }
+    if (p.unchecked > 0) vars.privacyDeletionsUnchecked = String(p.unchecked);
+    if (p.failed > 0) vars.privacyDeletionsFailed = String(p.failed);
+  } else if (input.privacyDeletions === null) {
+    vars.privacyDeletionsWaiting = COULD_NOT_READ;
+  }
+
   if (table.length > MAX_TABLE_ROWS) {
     vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
   }
@@ -565,7 +623,8 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
  * The 06:00 daily ops report (#2878). REPORT ONLY: it reads missing-order
  * claims, offers, tap records, (#3133) the order-notice log, (#3107 D36) the
  * status of each order a waiting postback names, and (#3100)
- * approved purchases still without their GGQ points, counted, never listed. It
+ * approved purchases still without their GGQ points, counted, never listed, and
+ * (#6645) the privacy-deletion queue, counted. It
  * writes nothing but the delivery ledger row `OpsAlertService` keeps for every
  * alert.
  *
@@ -585,6 +644,8 @@ export class OpsDailyReportService {
     @Inject(FAILED_TAPS_READER) private readonly taps: FailedTapsReader,
     // #3133 C1 — read only: the notice totals for yesterday.
     private readonly partnerNotices: PartnerOrderNoticeService,
+    // #6645 — read only: the privacy-deletion queue, in counts.
+    private readonly deletions: PosthogPersonDeletionPort,
   ) {}
 
   async sendDailyReport(
@@ -601,6 +662,7 @@ export class OpsDailyReportService {
       involveNotices,
       awaitingPull,
       pointsOwed,
+      privacyDeletions,
     ] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
       this.section('claims near the partner deadline', () =>
@@ -632,6 +694,7 @@ export class OpsDailyReportService {
         this.readAwaitingPull(window.yesterdayStart, window.todayStart),
       ),
       this.section('purchases owed points', () => this.readPointsOwed(now)),
+      this.section('privacy deletions', () => this.readPrivacyDeletions(now)),
     ]);
 
     const { vars, table } = buildOpsDailyReport({
@@ -644,6 +707,7 @@ export class OpsDailyReportService {
       involveNotices,
       awaitingPull,
       pointsOwed,
+      privacyDeletions,
       partnerRecordSync: partnerRecordSyncMode(),
     });
     // Sent every day, including a quiet one: the report arriving is how the
@@ -944,6 +1008,32 @@ export class OpsDailyReportService {
         cronEnabled: isLegacyCronEnabled(),
         repair: process.env.PURCHASE_PAYOUT_REPAIR,
       }),
+    };
+  }
+
+  /**
+   * #6645: the privacy-deletion queue through its port, one read. The port
+   * reads no identifying field; the age is in whole days, rounded down, from
+   * this run's clock (the script `posthog-deletion-queue-state` counts the same
+   * way).
+   */
+  private async readPrivacyDeletions(
+    now: Date,
+  ): Promise<PrivacyDeletionsSection> {
+    const queue = await this.deletions.summarize(now);
+    const oldest = queue.waiting.oldestRequestedAt;
+    return {
+      waiting: queue.waiting.count,
+      oldestDays: oldest
+        ? Math.max(0, Math.floor((now.getTime() - oldest.getTime()) / DAY_MS))
+        : null,
+      olderThan14Days: queue.waiting.olderThan14Days,
+      withErrors: queue.waiting.withErrors,
+      notAsked: queue.waiting.notAsked,
+      noPersonFound: queue.closed.noPersonFound,
+      personAbsentEventsUnverified: queue.closed.personAbsentEventsUnverified,
+      unchecked: queue.closed.unchecked,
+      failed: queue.failed,
     };
   }
 

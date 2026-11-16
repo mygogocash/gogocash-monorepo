@@ -23,7 +23,10 @@ import { NotificationSkipCounterService } from 'src/notification/notification-sk
 import { NotificationSkipCount } from 'src/notification/schemas/notification-skip-count.schema';
 import { SchedulerLock } from 'src/common/scheduler-lock/scheduler-lock.schema';
 import { SchedulerLockService } from 'src/common/scheduler-lock/scheduler-lock.service';
+import { PosthogPersonDeletionPort } from 'src/analytics/posthog-person-deletion.port';
+import { PosthogPersonDeletion } from 'src/analytics/schemas/posthog-person-deletion.schema';
 import { OpsAlertModule } from './ops-alert.module';
+import { OpsDailyReportService } from './ops-daily-report.service';
 import { OpsAlertService } from './ops-alert.service';
 import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
 import { SchedulerHeartbeat } from './schemas/scheduler-heartbeat.schema';
@@ -89,6 +92,9 @@ describe('OpsAlertModule wiring', () => {
       })
       .overrideProvider(getModelToken(UntaggedOrderAlertSettings.name))
       .useValue({ findById: jest.fn(), findByIdAndUpdate: jest.fn() })
+      // #6645: the privacy-deletion queue, read for the daily report.
+      .overrideProvider(getModelToken(PosthogPersonDeletion.name))
+      .useValue({ aggregate: jest.fn() })
       // #5813: the skip counter's model, from NotificationSkipCounterModule.
       .overrideProvider(getModelToken(NotificationSkipCount.name))
       .useValue({})
@@ -138,6 +144,27 @@ describe('OpsAlertModule wiring', () => {
     expect(moduleRef.get(ShopOrdersWatchRunsService)).toBeInstanceOf(
       ShopOrdersWatchRunsService,
     );
+    // #6645: the daily report resolves with the privacy-deletion port, and the
+    // port is the one the module registers, not a stub.
+    const report = moduleRef.get(OpsDailyReportService);
+    expect(report).toBeInstanceOf(OpsDailyReportService);
+    expect(
+      (report as unknown as { deletions?: unknown }).deletions,
+    ).toBeInstanceOf(PosthogPersonDeletionPort);
+  });
+
+  // #6645: the module registers the queue's model and port itself rather than
+  // importing AnalyticsModule, which would bring PdpaModule and its member
+  // models in and defeat the "cannot resolve a User" rule below.
+  it('registers the privacy-deletion port and does not import AnalyticsModule (#6645)', () => {
+    expect(providersOf(OpsAlertModule)).toContainEqual(
+      expect.objectContaining({ provide: PosthogPersonDeletionPort }),
+    );
+    expect(
+      importsOf(OpsAlertModule).map((i) =>
+        typeof i === 'function' ? i.name : '',
+      ),
+    ).not.toContain('AnalyticsModule');
   });
 
   // #5813: `OpsAlertService` takes the skip counter as `@Optional()`, so a
@@ -219,6 +246,8 @@ describe('OpsAlertModule wiring', () => {
         })
         .overrideProvider(getModelToken(UntaggedOrderAlertSettings.name))
         .useValue({ findById: jest.fn(), findByIdAndUpdate: jest.fn() })
+        .overrideProvider(getModelToken(PosthogPersonDeletion.name))
+        .useValue({ aggregate: jest.fn() })
         .overrideProvider(getModelToken(NotificationSkipCount.name))
         .useValue({})
         .overrideProvider(EmailService)

@@ -55,6 +55,43 @@ export type PosthogPersonDeletionRow = {
   updatedAt?: Date;
 };
 
+/**
+ * The queue in numbers (#6645), for the daily ops report. Counts and at most
+ * one date; never a field taken from a row. Every row lands in exactly one of
+ * `waiting.count`, the four `closed` counts, `failed` and `other`.
+ */
+export type PosthogPersonDeletionSummary = {
+  /** Rows with status `pending` or `leased`. */
+  waiting: {
+    count: number;
+    /** The earliest `requested_at` among waiting rows only; null when none. */
+    oldestRequestedAt: Date | null;
+    /** Requested strictly more than 14 days before the caller's `now`. */
+    olderThan14Days: number;
+    /** `error_count` above 0. A row with no `error_count` has no error. */
+    withErrors: number;
+    /** A `vendor_job_id` is stored: a request was sent to the provider. */
+    asked: number;
+    notAsked: number;
+  };
+  /** Rows with status `suppressed` or `completed`, by how they were closed. */
+  closed: {
+    /** `verification: 'provider_completed'`, the only proof. */
+    proven: number;
+    noPersonFound: number;
+    personAbsentEventsUnverified: number;
+    /**
+     * No `verification` (closed before it existed, or by `suppress`), or a
+     * label this code does not know.
+     */
+    unchecked: number;
+  };
+  /** Status `failed`. Only the old code wrote it; nothing retries these. */
+  failed: number;
+  /** Any other status. */
+  other: number;
+};
+
 /** What a claim sets on the row it takes. */
 export type PosthogPersonDeletionClaim = {
   /** The caller's fresh token. Every later token-checked write must present it. */
@@ -106,6 +143,14 @@ export abstract class PosthogPersonDeletionPort {
 
   /** How many rows have status `pending` or `leased`. */
   abstract countQueued(): Promise<number>;
+
+  /**
+   * Read only: the queue in numbers (`PosthogPersonDeletionSummary`), from one
+   * aggregation that reads no identifying field. The age of a row is compared
+   * with the caller's `now`; the adapter reads no clock. An empty collection
+   * answers zeros and a null date. A store failure throws.
+   */
+  abstract summarize(now: Date): Promise<PosthogPersonDeletionSummary>;
 
   /**
    * Claims at most one row and returns it as the claim left it (the new

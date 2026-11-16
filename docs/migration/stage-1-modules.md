@@ -29,15 +29,15 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2700 | 467 | - | - | - |
-| Moved, in adapter files | 141 | 9 | - | - | - |
+| All model calls | 2701 | 467 | - | - | - |
+| Moved, in adapter files | 142 | 9 | - | - | - |
 | Remaining | 2559 | 458 | 429.7 | 443.0 | 955.5 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
 | Remaining, not in locked files | 1841 | 306 | 306.8 | 316.2 | 682.1 |
 | Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
 | Remaining, in folders not on the lint list | 2549 | 457 | 428.1 | 441.3 | 952.0 |
 
-Totals: 2700 model calls in 101 folders, 141 moved (in adapter files), 2559 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 429.7, 443.0, 955.5.
+Totals: 2701 model calls in 101 folders, 142 moved (in adapter files), 2559 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 429.7, 443.0, 955.5.
 
 Also: 212 distinct model names in 298 files.
 
@@ -128,8 +128,8 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/transactions | 20 | 0 | 20 | 0 | 7 | 2 | no | no | 3.0 | 3.1 | 6.7 |  |
 | ads | 20 | 11 | 9 | 1 | 2 | 3 | no | partly (9 direct calls left) | 1.4 | 1.5 | 3.2 |  |
 | admin/member-merge | 19 | 0 | 19 | 8 | 9 | 2 | no | no | 3.7 | 3.8 | 8.1 |  |
+| analytics | 19 | 18 | 1 | 0 | 3 | 3 | no | no | 0.1 | 0.2 | 0.3 |  |
 | gototrack | 19 | 0 | 19 | 0 | 6 | 1 | no | no | 2.8 | 2.9 | 6.3 |  |
-| analytics | 18 | 17 | 1 | 0 | 3 | 3 | no | no | 0.1 | 0.2 | 0.3 |  |
 | product-access | 18 | 0 | 18 | 0 | 3 | 2 | no | no | 2.7 | 2.8 | 6.0 |  |
 | tasks | 18 | 0 | 18 | 0 | 5 | 3 | no | no | 2.7 | 2.8 | 6.0 |  |
 | admin/payout-details-expiry | 16 | 0 | 16 | 3 | 2 | 1 | yes | no | 2.7 | 2.8 | 6.0 |  |
@@ -565,15 +565,15 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/member-merge | Point | 1 | 0 |
 | admin/member-merge | UserAdmin | 1 | 0 |
 | admin/member-merge | WithdrawMethod | 1 | 0 |
+| analytics | PosthogPersonDeletion | 12 | 0 |
+| analytics | AnalyticsOutbox | 6 | 0 |
+| analytics | Conversion | 1 | 0 |
 | gototrack | GototrackActivationEvent | 6 | 0 |
 | gototrack | GototrackUserSettings | 5 | 0 |
 | gototrack | GototrackDetectionEvent | 3 | 0 |
 | gototrack | GototrackMerchant | 2 | 0 |
 | gototrack | GototrackScreenshotJob | 2 | 0 |
 | gototrack | Offer | 1 | 0 |
-| analytics | PosthogPersonDeletion | 11 | 0 |
-| analytics | AnalyticsOutbox | 6 | 0 |
-| analytics | Conversion | 1 | 0 |
 | product-access | ProductAccessGrant | 7 | 0 |
 | product-access | ProductAccess | 6 | 0 |
 | product-access | User | 5 | 0 |

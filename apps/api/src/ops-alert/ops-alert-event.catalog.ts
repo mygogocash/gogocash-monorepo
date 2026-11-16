@@ -245,6 +245,25 @@ export interface OpsAlertVars {
   /** #3100: the nightly points job, in words: paying, reporting only, or off. */
   readonly pointsJob?: string;
   /**
+   * #6645: erased members' analytics deletions. The waiting count is always
+   * given (or `DAILY_REPORT_COULD_NOT_READ`); the others only when above zero
+   * (the first four only while something is waiting). Counts and whole days
+   * only, never a member, an id, a hash or an error text.
+   */
+  readonly privacyDeletionsWaiting?: string;
+  /** Whole days since the oldest waiting deletion was requested. */
+  readonly privacyDeletionsOldestDays?: string;
+  /** Waiting more than 14 days, the limit the operating document sets. */
+  readonly privacyDeletionsOver14?: string;
+  readonly privacyDeletionsWithErrors?: string;
+  readonly privacyDeletionsNotAsked?: string;
+  /** Closed without proof: no person found; person gone, events not checked. */
+  readonly privacyDeletionsNoPerson?: string;
+  readonly privacyDeletionsEventsUnverified?: string;
+  /** Closed with no check at all. */
+  readonly privacyDeletionsUnchecked?: string;
+  readonly privacyDeletionsFailed?: string;
+  /**
    * #3133 — a closed-vocabulary cause code, e.g. `ingest_exception`. A code,
    * never an error message or free text from a partner.
    */
@@ -571,6 +590,7 @@ function hasDailyReportData(vars: OpsAlertVars): boolean {
     vars.failedTaps,
     vars.involveNotices,
     vars.pointsOwed,
+    vars.privacyDeletionsWaiting,
   ].some((v) => (v?.trim() ?? '') !== '');
 }
 
@@ -586,6 +606,7 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
     vars.postbacksAwaitingPull,
     vars.postbacksAwaitingPullConfirmed,
     vars.pointsOwed,
+    vars.privacyDeletionsWaiting,
   ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
 
@@ -705,7 +726,9 @@ function staleLinks(vars: OpsAlertVars): number {
  *     were not recorded because the tap writer was saturated (#3109);
  *  4. (#3133 C1) yesterday's Involve order notices by outcome;
  *  5. (#3100) approved member purchases still without their GGQ points, counted
- *     and whether the nightly points job is paying.
+ *     and whether the nightly points job is paying;
+ *  6. (#6645) erased members' analytics deletions that are waiting for the
+ *     provider (the drain is run by hand), closed without proof, or failed.
  *
  * REPORT ONLY: it changes nothing. Sent every morning, a quiet one included,
  * so a missing report is itself the signal that the worker is down. Counts
@@ -745,6 +768,16 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     const owedPoints = owedPointsInReach(vars);
     if (owedPoints > 0)
       parts.push(`up to ${owedPoints} purchase(s) still without points`);
+    const deletionsWaiting = countOf(vars.privacyDeletionsWaiting);
+    if (deletionsWaiting > 0) {
+      parts.push(
+        `${deletionsWaiting} privacy deletion(s) waiting at the analytics provider`,
+      );
+    }
+    const deletionsFailed = countOf(vars.privacyDeletionsFailed);
+    if (deletionsFailed > 0) {
+      parts.push(`${deletionsFailed} privacy deletion(s) failed`);
+    }
     if (parts.length > 0) return `Daily ops report — ${parts.join(', ')}`;
     if (dailyReportUnreadable(vars)) {
       return 'Daily ops report — some numbers could not be read';
@@ -821,6 +854,35 @@ const dailyOpsReport: OpsAlertEventDefinition = {
       5,
     ),
     ...optionalRow('Nightly points job', vars.pointsJob, 5),
+    ...optionalRow(
+      'Erased members waiting for analytics deletion',
+      vars.privacyDeletionsWaiting,
+      6,
+    ),
+    ...optionalRow(
+      'Oldest has waited (whole days)',
+      vars.privacyDeletionsOldestDays,
+      6,
+    ),
+    ...optionalRow('Waiting more than 14 days', vars.privacyDeletionsOver14, 6),
+    ...optionalRow('Waiting with errors', vars.privacyDeletionsWithErrors, 6),
+    ...optionalRow(
+      'Not yet asked of the analytics provider',
+      vars.privacyDeletionsNotAsked,
+      6,
+    ),
+    ...optionalRow(
+      'Closed without proof, no person found',
+      vars.privacyDeletionsNoPerson,
+      6,
+    ),
+    ...optionalRow(
+      'Closed without proof, person gone but events not checked',
+      vars.privacyDeletionsEventsUnverified,
+      6,
+    ),
+    ...optionalRow('Closed with no check', vars.privacyDeletionsUnchecked, 6),
+    ...optionalRow('Failed deletions', vars.privacyDeletionsFailed, 6),
   ],
   // One table for all three sections: the first column says which.
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
@@ -910,6 +972,22 @@ const dailyOpsReport: OpsAlertEventDefinition = {
         "Of those, the ones outside the nightly job's reach need a one-time catch-up.",
       );
     }
+    // #6645: the drain is run by hand, so this email is the only signal.
+    if (countOf(vars.privacyDeletionsWaiting) > 0) {
+      if (countOf(vars.privacyDeletionsOver14) > 0) {
+        out.push(
+          `${countOf(vars.privacyDeletionsOver14)} are past 14 days, the limit the operating document sets: "Any row older than 14 days is a PDPA SLA breach".`,
+        );
+      }
+      out.push(
+        "Run the privacy deletion drain by hand: the analytics provider's key is kept off the hosting platform, so nothing runs it by itself. Send this email to a developer (ticket #6645).",
+      );
+    }
+    if (countOf(vars.privacyDeletionsFailed) > 0) {
+      out.push(
+        'Failed deletions: nothing retries these. Send this email to a developer (ticket #6645).',
+      );
+    }
     if (dailyReportUnreadable(vars)) {
       out.push(
         'Some numbers could not be read. The worker logs say why. Send this email to a developer.',
@@ -917,6 +995,23 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     }
     if (out.length === 0 && hasDailyReportData(vars)) {
       out.push('Nothing needs action today.');
+    }
+    // #6645: closed without proof is for information. These rows are not
+    // waiting and nothing retries them, so they never block the quiet line.
+    if (countOf(vars.privacyDeletionsNoPerson) > 0) {
+      out.push(
+        'Closed without proof, no person found: twice, a day apart, the analytics provider had no person for these erased members. Their events were not checked, so their deletion is not proven.',
+      );
+    }
+    if (countOf(vars.privacyDeletionsEventsUnverified) > 0) {
+      out.push(
+        'Closed without proof, person gone but events not checked: the person is gone at the analytics provider, but the deletion of their events could not be confirmed.',
+      );
+    }
+    if (countOf(vars.privacyDeletionsUnchecked) > 0) {
+      out.push(
+        'Closed with no check: these were closed before deletions were checked, so nothing confirms the analytics provider finished them.',
+      );
     }
     return out;
   },

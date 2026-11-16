@@ -2,6 +2,11 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { POSTHOG_PERSON_DELETION_PORT_PROVIDER } from 'src/analytics/posthog-person-deletion.mongo.adapter';
+import {
+  PosthogPersonDeletion,
+  PosthogPersonDeletionSchema,
+} from 'src/analytics/schemas/posthog-person-deletion.schema';
 import { EmailModule } from 'src/email/email.module';
 import { NotificationSkipCounterModule } from 'src/notification/notification-skip-counter.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
@@ -150,6 +155,14 @@ import {
       // #3133 F2: one saved record per shop orders watch day. Its only index
       // is `_id` (`autoIndex` is off), so there is no migration.
       { name: ShopOrdersWatchRun.name, schema: ShopOrdersWatchRunSchema },
+      // #6645: the privacy-deletion queue, read in counts for the daily
+      // report. Registered here, with its port below, rather than importing
+      // AnalyticsModule: that brings PdpaModule and its member models in, and
+      // this module must not be able to resolve a User.
+      {
+        name: PosthogPersonDeletion.name,
+        schema: PosthogPersonDeletionSchema,
+      },
       // #4955 — admin-editable untagged alert level / on-off (env fallback).
       {
         name: UntaggedOrderAlertSettings.name,
@@ -173,6 +186,9 @@ import {
     // through the Offer model's connection by collection name, so no new
     // model is registered here and TrackingTapModule is not imported.
     { provide: FAILED_TAPS_READER, useClass: TrackingTapsFailedTapsReader },
+    // #6645: read only. The adapter is stateless, so a second registration of
+    // it here beside AnalyticsModule's own is harmless.
+    POSTHOG_PERSON_DELETION_PORT_PROVIDER,
     OpsDailyReportService,
     OpsDailyReportCron,
     WithdrawSlaReminderService,

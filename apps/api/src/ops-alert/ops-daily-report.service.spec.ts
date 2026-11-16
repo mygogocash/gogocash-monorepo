@@ -4,6 +4,7 @@ import {
   memberPurchasePointsOwedFilter,
   purchaseAwardWindow,
 } from 'src/point/purchase-payout-repair';
+import type { PosthogPersonDeletionSummary } from 'src/analytics/posthog-person-deletion.port';
 import { renderOpsAlertEvent } from './ops-alert-event.catalog';
 import { OpsAlertService } from './ops-alert.service';
 import { type FailedTapsReader } from './failed-taps.reader';
@@ -27,6 +28,26 @@ const NOTICE_TOTALS = {
   held: 1,
   dropped: 0,
   save_failed: 1,
+};
+
+/** #6645: a queue with nothing in it. */
+const EMPTY_QUEUE: PosthogPersonDeletionSummary = {
+  waiting: {
+    count: 0,
+    oldestRequestedAt: null,
+    olderThan14Days: 0,
+    withErrors: 0,
+    asked: 0,
+    notAsked: 0,
+  },
+  closed: {
+    proven: 0,
+    noPersonFound: 0,
+    personAbsentEventsUnverified: 0,
+    unchecked: 0,
+  },
+  failed: 0,
+  other: 0,
 };
 
 // 06:00 Bangkok on 28 Sep 2026 is 23:00 UTC on 27 Sep.
@@ -133,6 +154,9 @@ function harness(opts?: {
   /** #3107 D36: the order rows the confirmed check reads. */
   awaitingPullOrders?: unknown[];
   awaitingPullOrdersError?: Error;
+  /** #6645: what the privacy-deletion queue summary answers. */
+  queue?: PosthogPersonDeletionSummary;
+  queueError?: Error;
 }) {
   const aggregate = jest.fn((pipeline: Array<Record<string, any>>) => ({
     toArray: async () => {
@@ -198,6 +222,10 @@ function harness(opts?: {
   const awaitingPull =
     opts?.awaitingPull ??
     jest.fn().mockResolvedValue({ postbacks: 0, orders: [] });
+  const summarize = jest.fn(async () => {
+    if (opts?.queueError) throw opts.queueError;
+    return opts?.queue ?? EMPTY_QUEUE;
+  });
   const service = new OpsDailyReportService(
     offerModel as never,
     opts?.opsAlerts ?? ({ dispatch } as never),
@@ -206,6 +234,7 @@ function harness(opts?: {
       totalsBetween: noticeTotals,
       awaitingPullBetween: awaitingPull,
     } as never,
+    { summarize } as never,
   );
   return {
     service,
@@ -219,6 +248,7 @@ function harness(opts?: {
     countDocuments,
     awaitingPull,
     conversionFind,
+    summarize,
   };
 }
 
@@ -1399,5 +1429,259 @@ describe('buildOpsDailyReport > #3107 D36 waiting postbacks', () => {
       postbacksAwaitingPullConfirmed: '1',
     });
     expect(table).toEqual([]);
+  });
+});
+
+/**
+ * #6645 step 2: the report says when an erased member's analytics deletion is
+ * waiting. The drain is run by hand (the provider's key is not on the hosting
+ * platform), so this email is the only signal. Counts and ages only.
+ */
+describe('#6645 > privacy deletions in the daily report', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const queue = (
+    over: Partial<{
+      waiting: Partial<PosthogPersonDeletionSummary['waiting']>;
+      closed: Partial<PosthogPersonDeletionSummary['closed']>;
+      failed: number;
+      other: number;
+    }>,
+  ): PosthogPersonDeletionSummary => ({
+    waiting: { ...EMPTY_QUEUE.waiting, ...over.waiting },
+    closed: { ...EMPTY_QUEUE.closed, ...over.closed },
+    failed: over.failed ?? 0,
+    other: over.other ?? 0,
+  });
+
+  /** Every other section quiet, so only this section decides the closing lines. */
+  const QUIET_DAY = {
+    claims: [],
+    offers: [SOLO],
+    failedTaps: {
+      failedTaps: async () => ({
+        available: true as const,
+        total: 0,
+        groups: [],
+      }),
+      droppedTaps: async () => 0,
+    } as FailedTapsReader,
+    noticeTotals: jest.fn().mockResolvedValue({
+      ...NOTICE_TOTALS,
+      total: 3,
+      saved: 3,
+      held: 0,
+      dropped: 0,
+      save_failed: 0,
+    }),
+  };
+
+  /** The report as the reader gets it: the vars, rendered, for this section. */
+  async function render(opts: Parameters<typeof harness>[0]) {
+    const { service, dispatch, summarize } = harness(opts);
+    await service.sendDailyReport(NOW);
+    const input = dispatch.mock.calls[0][0];
+    const rendered = renderOpsAlertEvent(
+      'ops.daily.report',
+      input.vars,
+      input.table,
+    );
+    const rows = rendered.rows
+      .filter((r) => r.group === 6)
+      .map((r) => `${r.label} : ${r.value}`);
+    return { input, rendered, rows, summarize };
+  }
+
+  const WAITING_LINES = {
+    over14:
+      '4 are past 14 days, the limit the operating document sets: "Any row older than 14 days is a PDPA SLA breach".',
+    action:
+      "Run the privacy deletion drain by hand: the analytics provider's key is kept off the hosting platform, so nothing runs it by itself. Send this email to a developer (ticket #6645).",
+  };
+
+  it('given rows waiting > then every number is in the message, with the line that says to run the drain by hand', async () => {
+    const { input, rendered, rows, summarize } = await render({
+      ...QUIET_DAY,
+      queue: queue({
+        waiting: {
+          count: 9,
+          // 20 days and 3 hours: 20 whole days.
+          oldestRequestedAt: new Date(NOW.getTime() - 20 * DAY - 3 * 3600_000),
+          olderThan14Days: 4,
+          withErrors: 2,
+          asked: 5,
+          notAsked: 4,
+        },
+      }),
+    });
+
+    expect(summarize).toHaveBeenCalledWith(NOW);
+    expect(input.vars).toMatchObject({
+      privacyDeletionsWaiting: '9',
+      privacyDeletionsOldestDays: '20',
+      privacyDeletionsOver14: '4',
+      privacyDeletionsWithErrors: '2',
+      privacyDeletionsNotAsked: '4',
+    });
+    expect(rows).toEqual([
+      'Erased members waiting for analytics deletion : 9',
+      'Oldest has waited (whole days) : 20',
+      'Waiting more than 14 days : 4',
+      'Waiting with errors : 2',
+      'Not yet asked of the analytics provider : 4',
+    ]);
+    expect(rendered.subject).toContain(
+      '9 privacy deletion(s) waiting at the analytics provider',
+    );
+    expect(rendered.closingLines).toEqual([
+      WAITING_LINES.over14,
+      WAITING_LINES.action,
+    ]);
+    // Counts only: no member, id, hash or token reaches the report.
+    expect(JSON.stringify(input)).not.toMatch(/distinct|hash|token|uuid/i);
+  });
+
+  it('given rows waiting but none past 14 days > then it leaves the 14-day line out and still says to run the drain', async () => {
+    const { input, rendered } = await render({
+      ...QUIET_DAY,
+      queue: queue({
+        waiting: {
+          count: 1,
+          oldestRequestedAt: new Date(NOW.getTime() - 2 * DAY),
+          notAsked: 1,
+        },
+      }),
+    });
+    expect(input.vars.privacyDeletionsOver14).toBe('0');
+    expect(input.vars.privacyDeletionsOldestDays).toBe('2');
+    expect(rendered.closingLines).toEqual([WAITING_LINES.action]);
+  });
+
+  it('given nothing waiting and nothing closed without proof > then it shows one count of zero and the report says nothing needs action', async () => {
+    const { input, rendered, rows } = await render({
+      ...QUIET_DAY,
+      queue: queue({ closed: { proven: 12 } }),
+    });
+    expect(input.vars.privacyDeletionsWaiting).toBe('0');
+    for (const key of [
+      'privacyDeletionsOldestDays',
+      'privacyDeletionsOver14',
+      'privacyDeletionsWithErrors',
+      'privacyDeletionsNotAsked',
+      'privacyDeletionsNoPerson',
+      'privacyDeletionsEventsUnverified',
+      'privacyDeletionsUnchecked',
+      'privacyDeletionsFailed',
+    ]) {
+      expect(input.vars[key]).toBeUndefined();
+    }
+    expect(rows).toEqual(['Erased members waiting for analytics deletion : 0']);
+    expect(rendered.subject).not.toContain('privacy deletion');
+    expect(rendered.closingLines).toEqual(['Nothing needs action today.']);
+  });
+
+  it('given only rows closed without proof > then it counts each kind with one line on what it means, and does not call the day quiet of them', async () => {
+    const { input, rendered, rows } = await render({
+      ...QUIET_DAY,
+      queue: queue({
+        closed: {
+          proven: 30,
+          noPersonFound: 3,
+          personAbsentEventsUnverified: 2,
+          unchecked: 11,
+        },
+      }),
+    });
+    expect(input.vars).toMatchObject({
+      privacyDeletionsWaiting: '0',
+      privacyDeletionsNoPerson: '3',
+      privacyDeletionsEventsUnverified: '2',
+      privacyDeletionsUnchecked: '11',
+    });
+    expect(input.vars.privacyDeletionsFailed).toBeUndefined();
+    expect(rows).toEqual([
+      'Erased members waiting for analytics deletion : 0',
+      'Closed without proof, no person found : 3',
+      'Closed without proof, person gone but events not checked : 2',
+      'Closed with no check : 11',
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'Nothing needs action today.',
+      'Closed without proof, no person found: twice, a day apart, the analytics provider had no person for these erased members. Their events were not checked, so their deletion is not proven.',
+      'Closed without proof, person gone but events not checked: the person is gone at the analytics provider, but the deletion of their events could not be confirmed.',
+      'Closed with no check: these were closed before deletions were checked, so nothing confirms the analytics provider finished them.',
+    ]);
+  });
+
+  it('given only failed rows > then it counts them, says nothing retries them, and asks for a developer', async () => {
+    const { input, rendered, rows } = await render({
+      ...QUIET_DAY,
+      queue: queue({ failed: 3 }),
+    });
+    expect(input.vars).toMatchObject({
+      privacyDeletionsWaiting: '0',
+      privacyDeletionsFailed: '3',
+    });
+    expect(rows).toEqual([
+      'Erased members waiting for analytics deletion : 0',
+      'Failed deletions : 3',
+    ]);
+    expect(rendered.subject).toContain('3 privacy deletion(s) failed');
+    expect(rendered.closingLines).toEqual([
+      'Failed deletions: nothing retries these. Send this email to a developer (ticket #6645).',
+    ]);
+  });
+
+  it('given the queue cannot be read > then the report still goes out and says the section could not be read', async () => {
+    const { service, dispatch } = harness({
+      queueError: new Error('mongo timeout'),
+    });
+    await expect(service.sendDailyReport(NOW)).resolves.toEqual({
+      status: 'sent',
+    });
+    const input = dispatch.mock.calls[0][0];
+    expect(input.vars.privacyDeletionsWaiting).toBe('Could not be read');
+    expect(input.vars.privacyDeletionsOldestDays).toBeUndefined();
+    expect(input.vars.unsentClaims).toBe('4');
+    const rendered = renderOpsAlertEvent(
+      'ops.daily.report',
+      input.vars,
+      input.table,
+    );
+    expect(rendered.text).toContain(
+      'Erased members waiting for analytics deletion : Could not be read',
+    );
+    expect(rendered.closingLines).toContain(
+      'Some numbers could not be read. The worker logs say why. Send this email to a developer.',
+    );
+  });
+
+  it('keeps the table to what it listed before: this section adds no row', async () => {
+    const withQueue = harness({
+      queue: queue({
+        waiting: { count: 2, oldestRequestedAt: NOW, notAsked: 2 },
+        failed: 1,
+      }),
+    });
+    const without = harness();
+    await withQueue.service.sendDailyReport(NOW);
+    await without.service.sendDailyReport(NOW);
+    expect(withQueue.dispatch.mock.calls[0][0].table).toEqual(
+      without.dispatch.mock.calls[0][0].table,
+    );
+  });
+
+  it('buildOpsDailyReport > leaves the section out when not handed, and marks it when it could not be read', () => {
+    const base = {
+      claims: { total: 0, shops: [] },
+      refresh: { pairs: 0, rows: [] },
+      failedTaps: { available: false as const },
+    };
+    expect(
+      buildOpsDailyReport(base).vars.privacyDeletionsWaiting,
+    ).toBeUndefined();
+    expect(
+      buildOpsDailyReport({ ...base, privacyDeletions: null }).vars
+        .privacyDeletionsWaiting,
+    ).toBe('Could not be read');
   });
 });

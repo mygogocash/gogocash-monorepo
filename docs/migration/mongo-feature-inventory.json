@@ -21,11 +21,11 @@
     "expression-filter": "An object key `$expr`."
   },
   "counts": {
-    "aggregation": 120,
+    "aggregation": 121,
     "aggregation with $lookup": 44,
     "aggregation with $facet": 13,
     "aggregation with $unionWith": 5,
-    "aggregation built outside the call": 28,
+    "aggregation built outside the call": 29,
     "aggregation the scan could not follow": 0,
     "raw-driver": 245,
     "expiry-index": 33,
@@ -727,6 +727,17 @@
         "$limit",
         "$sort"
       ],
+      "pipeline": "followed"
+    },
+    {
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.summarize",
+      "ordinal": 1,
+      "stages": [
+        "$project",
+        "$group"
+      ],
+      "nestedStages": [],
       "pipeline": "followed"
     },
     {

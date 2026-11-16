@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import {
   MongoPosthogPersonDeletionAdapter,
   POSTHOG_PERSON_DELETION_PORT_PROVIDER,
+  summaryPipeline,
 } from './posthog-person-deletion.mongo.adapter';
 import { PosthogPersonDeletionPort } from './posthog-person-deletion.port';
 
@@ -99,6 +100,140 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     await expect(adapterOver(model).countQueued()).resolves.toBe(4);
     expect(model.countDocuments).toHaveBeenCalledWith({
       status: { $in: ['pending', 'leased'] },
+    });
+  });
+
+  describe('summarize', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const group = {
+      _id: null,
+      waiting: 5,
+      oldest: new Date('2026-11-01T00:00:00.000Z'),
+      olderThan14: 2,
+      withErrors: 1,
+      asked: 3,
+      proven: 7,
+      noPerson: 2,
+      absent: 1,
+      unchecked: 4,
+      failed: 6,
+      other: 1,
+    };
+
+    it('sends one aggregation, with a time limit, and answers the counts as the port shape', async () => {
+      const model = { aggregate: jest.fn(async () => [group]) };
+
+      const answer = await adapterOver(model).summarize(NOW);
+
+      expect(model.aggregate).toHaveBeenCalledTimes(1);
+      expect(model.aggregate).toHaveBeenCalledWith(summaryPipeline(NOW), {
+        maxTimeMS: 20_000,
+      });
+      expect(answer).toEqual({
+        waiting: {
+          count: 5,
+          oldestRequestedAt: new Date('2026-11-01T00:00:00.000Z'),
+          olderThan14Days: 2,
+          withErrors: 1,
+          asked: 3,
+          notAsked: 2,
+        },
+        closed: {
+          proven: 7,
+          noPersonFound: 2,
+          personAbsentEventsUnverified: 1,
+          unchecked: 4,
+        },
+        failed: 6,
+        other: 1,
+      });
+    });
+
+    it('answers zeros and a null date when the aggregation answers nothing', async () => {
+      const model = { aggregate: jest.fn(async () => []) };
+      await expect(adapterOver(model).summarize(NOW)).resolves.toEqual({
+        waiting: {
+          count: 0,
+          oldestRequestedAt: null,
+          olderThan14Days: 0,
+          withErrors: 0,
+          asked: 0,
+          notAsked: 0,
+        },
+        closed: {
+          proven: 0,
+          noPersonFound: 0,
+          personAbsentEventsUnverified: 0,
+          unchecked: 0,
+        },
+        failed: 0,
+        other: 0,
+      });
+    });
+
+    it('answers a null oldest date when the group has none', async () => {
+      const model = {
+        aggregate: jest.fn(async () => [{ ...group, oldest: null }]),
+      };
+      expect(
+        (await adapterOver(model).summarize(NOW)).waiting.oldestRequestedAt,
+      ).toBeNull();
+    });
+
+    it('projects first, reads only the five fields it counts on, and never names an identifying field', () => {
+      const pipeline = summaryPipeline(NOW);
+      expect(pipeline).toHaveLength(2);
+      expect(Object.keys(pipeline[0])).toEqual(['$project']);
+      expect(Object.keys(pipeline[1])).toEqual(['$group']);
+      const read = new Set(
+        [...JSON.stringify(pipeline[0]).matchAll(/"\$([a-z_]+)"/g)]
+          .map((m) => m[1])
+          .filter(
+            (name) =>
+              (/^[a-z]+(_[a-z]+)*$/.test(name) && name.includes('_')) ||
+              ['status', 'verification'].includes(name),
+          ),
+      );
+      expect([...read].sort()).toEqual([
+        'error_count',
+        'requested_at',
+        'status',
+        'vendor_job_id',
+        'verification',
+      ]);
+      const text = JSON.stringify(pipeline);
+      for (const identifying of [
+        'distinct_id',
+        'user_id_hash',
+        'last_error',
+        'lease_token',
+        'vendor_person_uuids',
+        'vendor_receipt',
+      ]) {
+        expect(text).not.toContain(identifying);
+      }
+    });
+
+    it('cuts at 14 days before the given now, with a strict comparison, and reads no clock', () => {
+      const cutoff = new Date(NOW.getTime() - 14 * DAY);
+      const text = JSON.stringify(summaryPipeline(NOW));
+      expect(text).toContain(JSON.stringify(cutoff));
+      expect(JSON.stringify(summaryPipeline(NOW))).toContain('"$lt"');
+      expect(JSON.stringify(summaryPipeline(NOW))).not.toContain('"$lte"');
+      expect(JSON.stringify(summaryPipeline(NOW))).not.toContain('$$NOW');
+      expect(JSON.stringify(summaryPipeline(NOW))).not.toContain(
+        '$$CLUSTER_TIME',
+      );
+    });
+
+    it('lets a store failure out', async () => {
+      const failure = new Error('store down');
+      const model = {
+        aggregate: jest.fn(async () => {
+          throw failure;
+        }),
+      };
+      await expect(adapterOver(model).summarize(NOW)).rejects.toBe(failure);
     });
   });
 
@@ -393,6 +528,7 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
       findOneAndUpdate: boom,
       updateOne: boom,
       countDocuments: boom,
+      aggregate: boom,
       findOne: () => ({ lean: boom }),
     };
     const adapter = adapterOver(model);
@@ -402,6 +538,7 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     await expect(adapter.suppress('m', NOW)).rejects.toBe(failure);
     await expect(adapter.isSuppressed('m')).rejects.toBe(failure);
     await expect(adapter.countQueued()).rejects.toBe(failure);
+    await expect(adapter.summarize(NOW)).rejects.toBe(failure);
     await expect(
       adapter.claimNext({ leaseToken: 't', now: NOW, leaseExpiresAt: EXPIRES }),
     ).rejects.toBe(failure);

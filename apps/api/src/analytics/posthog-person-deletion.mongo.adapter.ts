@@ -1,11 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, Types } from 'mongoose';
+import type { Model, PipelineStage, Types } from 'mongoose';
 
 import {
   PosthogPersonDeletionPort,
   type PosthogPersonDeletionClaim,
   type PosthogPersonDeletionRow,
+  type PosthogPersonDeletionSummary,
   type PosthogPersonDeletionWrite,
 } from './posthog-person-deletion.port';
 import {
@@ -21,6 +22,187 @@ import {
  * itself before the move, argument for argument. None is awaited through
  * `.exec()`: a Mongoose query is awaited as it was.
  */
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The operating document's limit: a row older than this is a breach. */
+const OVERDUE_DAYS = 14;
+/** A slow count must not stall the daily report. */
+const SUMMARY_MAX_TIME_MS = 20_000;
+
+/** The group stage's answer: one row, or none for an empty collection. */
+type SummaryGroup = {
+  waiting: number;
+  oldest: Date | null;
+  olderThan14: number;
+  withErrors: number;
+  asked: number;
+  proven: number;
+  noPerson: number;
+  absent: number;
+  unchecked: number;
+  failed: number;
+  other: number;
+};
+
+/**
+ * The one aggregation behind `summarize`. Stage 1 keeps only what is counted
+ * on: a fixed label for the status and for the way a row was closed, two
+ * booleans and the request date. No id, hash, error text, token or UUID
+ * survives it. Stage 2 sums. The cut date comes from the caller's `now`.
+ */
+export function summaryPipeline(now: Date): PipelineStage[] {
+  const cutoff = new Date(now.getTime() - OVERDUE_DAYS * DAY_MS);
+  const is = (field: string, label: string) => ({
+    $cond: [{ $eq: [field, label] }, 1, 0],
+  });
+  const waiting = { $eq: ['$bucket', 'waiting'] };
+  return [
+    {
+      $project: {
+        _id: 0,
+        bucket: {
+          $switch: {
+            branches: [
+              {
+                case: { $in: ['$status', ['pending', 'leased']] },
+                then: 'waiting',
+              },
+              {
+                case: { $in: ['$status', ['suppressed', 'completed']] },
+                then: 'closed',
+              },
+              { case: { $eq: ['$status', 'failed'] }, then: 'failed' },
+            ],
+            default: 'other',
+          },
+        },
+        closedAs: {
+          $switch: {
+            branches: [
+              {
+                case: { $eq: ['$verification', 'provider_completed'] },
+                then: 'proven',
+              },
+              {
+                case: { $eq: ['$verification', 'no_person_found'] },
+                then: 'noPerson',
+              },
+              {
+                case: {
+                  $eq: ['$verification', 'person_absent_events_unverified'],
+                },
+                then: 'absent',
+              },
+            ],
+            default: 'unchecked',
+          },
+        },
+        asked: {
+          $and: [
+            { $eq: [{ $type: '$vendor_job_id' }, 'string'] },
+            { $ne: ['$vendor_job_id', ''] },
+          ],
+        },
+        hasError: {
+          $and: [{ $isNumber: '$error_count' }, { $gt: ['$error_count', 0] }],
+        },
+        requested: {
+          $cond: [
+            { $eq: [{ $type: '$requested_at' }, 'date'] },
+            '$requested_at',
+            null,
+          ],
+        },
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        waiting: { $sum: is('$bucket', 'waiting') },
+        oldest: {
+          $min: { $cond: [waiting, '$requested', null] },
+        },
+        olderThan14: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  waiting,
+                  { $ne: ['$requested', null] },
+                  { $lt: ['$requested', cutoff] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        withErrors: {
+          $sum: { $cond: [{ $and: [waiting, '$hasError'] }, 1, 0] },
+        },
+        asked: { $sum: { $cond: [{ $and: [waiting, '$asked'] }, 1, 0] } },
+        proven: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$bucket', 'closed'] },
+                  { $eq: ['$closedAs', 'proven'] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        noPerson: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$bucket', 'closed'] },
+                  { $eq: ['$closedAs', 'noPerson'] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        absent: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$bucket', 'closed'] },
+                  { $eq: ['$closedAs', 'absent'] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        unchecked: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$bucket', 'closed'] },
+                  { $eq: ['$closedAs', 'unchecked'] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        failed: { $sum: is('$bucket', 'failed') },
+        other: { $sum: is('$bucket', 'other') },
+      },
+    },
+  ];
+}
+
 @Injectable()
 export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort {
   constructor(
@@ -92,6 +274,35 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
     return this.model.countDocuments({
       status: { $in: ['pending', 'leased'] },
     });
+  }
+
+  async summarize(now: Date): Promise<PosthogPersonDeletionSummary> {
+    const groups = (await this.model.aggregate(summaryPipeline(now), {
+      maxTimeMS: SUMMARY_MAX_TIME_MS,
+    })) as SummaryGroup[];
+    // An empty collection groups to nothing: every count is zero.
+    const g = groups[0];
+    const n = (value: number | undefined) => (value ? value : 0);
+    const waiting = n(g?.waiting);
+    const asked = n(g?.asked);
+    return {
+      waiting: {
+        count: waiting,
+        oldestRequestedAt: g?.oldest instanceof Date ? g.oldest : null,
+        olderThan14Days: n(g?.olderThan14),
+        withErrors: n(g?.withErrors),
+        asked,
+        notAsked: waiting - asked,
+      },
+      closed: {
+        proven: n(g?.proven),
+        noPersonFound: n(g?.noPerson),
+        personAbsentEventsUnverified: n(g?.absent),
+        unchecked: n(g?.unchecked),
+      },
+      failed: n(g?.failed),
+      other: n(g?.other),
+    };
   }
 
   async claimNext(

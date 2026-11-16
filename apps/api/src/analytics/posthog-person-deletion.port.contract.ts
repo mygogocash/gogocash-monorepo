@@ -1309,6 +1309,285 @@ export function describePosthogPersonDeletionPortContract(
       });
     });
 
+    describe('summarize', () => {
+      const DAY = 24 * 60 * 60 * 1000;
+      const ZEROS = {
+        waiting: {
+          count: 0,
+          oldestRequestedAt: null,
+          olderThan14Days: 0,
+          withErrors: 0,
+          asked: 0,
+          notAsked: 0,
+        },
+        closed: {
+          proven: 0,
+          noPersonFound: 0,
+          personAbsentEventsUnverified: 0,
+          unchecked: 0,
+        },
+        failed: 0,
+        other: 0,
+      };
+      const summaryOf = (over: {
+        waiting?: Partial<typeof ZEROS.waiting>;
+        closed?: Partial<typeof ZEROS.closed>;
+        failed?: number;
+        other?: number;
+      }) => ({
+        waiting: { ...ZEROS.waiting, ...over.waiting },
+        closed: { ...ZEROS.closed, ...over.closed },
+        failed: over.failed ?? 0,
+        other: over.other ?? 0,
+      });
+      /** A row requested `days` days before NOW unless it says otherwise. */
+      const at = (days: number) => new Date(NOW.getTime() - days * DAY);
+
+      it('answers zeros and a null date for an empty collection', async () => {
+        await expect(h.port().summarize(NOW)).resolves.toEqual(ZEROS);
+      });
+
+      it('puts one row of every kind in exactly one bucket', async () => {
+        await h.seed([
+          row({ status: 'pending', requested_at: at(1) }),
+          row({ status: 'leased', lease_token: 't', requested_at: at(1) }),
+          row({
+            status: 'suppressed',
+            verification: 'provider_completed',
+            requested_at: at(1),
+          }),
+          row({
+            status: 'suppressed',
+            verification: 'no_person_found',
+            requested_at: at(1),
+          }),
+          row({
+            status: 'suppressed',
+            verification: 'person_absent_events_unverified',
+            requested_at: at(1),
+          }),
+          row({ status: 'suppressed', requested_at: at(1) }),
+          row({ status: 'completed', requested_at: at(1) }),
+          row({ status: 'failed', requested_at: at(1) }),
+          row({ status: 'archived', requested_at: at(1) }),
+        ]);
+        const answer = await h.port().summarize(NOW);
+        expect(answer).toEqual(
+          summaryOf({
+            waiting: {
+              count: 2,
+              oldestRequestedAt: at(1),
+              notAsked: 2,
+            },
+            closed: {
+              proven: 1,
+              noPersonFound: 1,
+              personAbsentEventsUnverified: 1,
+              unchecked: 2,
+            },
+            failed: 1,
+            other: 1,
+          }),
+        );
+        const w = answer.waiting;
+        const c = answer.closed;
+        expect(
+          w.count +
+            c.proven +
+            c.noPersonFound +
+            c.personAbsentEventsUnverified +
+            c.unchecked +
+            answer.failed +
+            answer.other,
+        ).toBe(9);
+      });
+
+      it('counts a leased row as waiting', async () => {
+        await h.seed([
+          row({ status: 'leased', lease_token: 't', requested_at: at(3) }),
+        ]);
+        const answer = await h.port().summarize(NOW);
+        expect(answer.waiting.count).toBe(1);
+        expect(answer.waiting.oldestRequestedAt).toEqual(at(3));
+      });
+
+      it('counts a closed row with a label it does not know as unchecked', async () => {
+        await h.seed([
+          row({
+            status: 'suppressed',
+            verification: 'something_else',
+            requested_at: at(1),
+          }),
+        ]);
+        await expect(h.port().summarize(NOW)).resolves.toEqual(
+          summaryOf({ closed: { unchecked: 1 } }),
+        );
+      });
+
+      it('counts a waiting row as older than 14 days only when it is strictly more: exactly 14 days is not, one millisecond more is', async () => {
+        await h.seed([
+          row({ status: 'pending', requested_at: at(14) }),
+          row({
+            status: 'pending',
+            requested_at: new Date(at(14).getTime() + 1),
+          }),
+          row({
+            status: 'pending',
+            requested_at: new Date(at(14).getTime() - 1),
+          }),
+        ]);
+        const answer = await h.port().summarize(NOW);
+        expect(answer.waiting.count).toBe(3);
+        expect(answer.waiting.olderThan14Days).toBe(1);
+      });
+
+      it('leaves a closed row out of the older-than-14-days count', async () => {
+        await h.seed([
+          row({
+            status: 'suppressed',
+            verification: 'provider_completed',
+            requested_at: at(40),
+          }),
+          row({ status: 'failed', requested_at: at(40) }),
+        ]);
+        expect((await h.port().summarize(NOW)).waiting.olderThan14Days).toBe(0);
+      });
+
+      it('reads the age against the caller clock and never the store clock', async () => {
+        await h.seed([row({ status: 'pending', requested_at: at(10) })]);
+        const later = new Date(NOW.getTime() + 5 * DAY);
+        expect((await h.port().summarize(NOW)).waiting.olderThan14Days).toBe(0);
+        expect((await h.port().summarize(later)).waiting.olderThan14Days).toBe(
+          1,
+        );
+      });
+
+      it('counts a waiting row with errors, and a row with no error_count or 0 as no error', async () => {
+        await h.seed([
+          row({ status: 'pending', requested_at: at(1) }),
+          row({ status: 'pending', error_count: 0, requested_at: at(1) }),
+          row({ status: 'pending', error_count: 1, requested_at: at(1) }),
+          row({
+            status: 'leased',
+            lease_token: 't',
+            error_count: 5,
+            requested_at: at(1),
+          }),
+          row({ status: 'failed', error_count: 9, requested_at: at(1) }),
+        ]);
+        const answer = await h.port().summarize(NOW);
+        expect(answer.waiting.count).toBe(4);
+        expect(answer.waiting.withErrors).toBe(2);
+      });
+
+      it('splits waiting rows into asked (a vendor_job_id is stored) and not asked', async () => {
+        await h.seed([
+          row({
+            status: 'pending',
+            vendor_job_id: 'requested:2026-11-10T00:00:00.000Z',
+            requested_at: at(1),
+          }),
+          row({
+            status: 'leased',
+            lease_token: 't',
+            vendor_job_id: 'requested:2026-11-11T00:00:00.000Z',
+            requested_at: at(1),
+          }),
+          row({ status: 'pending', requested_at: at(1) }),
+          row({
+            status: 'suppressed',
+            vendor_job_id: 'requested:2026-11-09T00:00:00.000Z',
+            requested_at: at(1),
+          }),
+        ]);
+        const answer = await h.port().summarize(NOW);
+        expect(answer.waiting.count).toBe(3);
+        expect(answer.waiting.asked).toBe(2);
+        expect(answer.waiting.notAsked).toBe(1);
+      });
+
+      it('answers the earliest requested_at among waiting rows only: an older closed row does not move it', async () => {
+        await h.seed([
+          row({ status: 'pending', requested_at: at(5) }),
+          row({ status: 'leased', lease_token: 't', requested_at: at(9) }),
+          row({ status: 'pending', requested_at: at(2) }),
+          row({ status: 'suppressed', requested_at: at(60) }),
+          row({ status: 'failed', requested_at: at(70) }),
+        ]);
+        expect(
+          (await h.port().summarize(NOW)).waiting.oldestRequestedAt,
+        ).toEqual(at(9));
+      });
+
+      it('answers a null oldest date when nothing is waiting', async () => {
+        await h.seed([row({ status: 'failed', requested_at: at(60) })]);
+        expect(
+          (await h.port().summarize(NOW)).waiting.oldestRequestedAt,
+        ).toBeNull();
+      });
+
+      it('answers numbers and at most one date, and no string taken from a row', async () => {
+        const secrets = [
+          'distinct-id-SECRET-1',
+          'user-hash-SECRET-2',
+          'last-error-SECRET-3 token=abc',
+          'lease-token-SECRET-4',
+          '0f8fad5b-d9cb-469f-a165-70867728950e',
+          'requested:2026-11-10T00:00:00.000Z',
+        ];
+        await h.seed([
+          row({
+            distinct_id: secrets[0],
+            user_id_hash: secrets[1],
+            status: 'leased',
+            last_error: secrets[2],
+            lease_token: secrets[3],
+            vendor_person_uuids: [secrets[4]],
+            vendor_job_id: secrets[5],
+            error_count: 3,
+            requested_at: at(20),
+          }),
+          row({
+            distinct_id: 'distinct-id-SECRET-7',
+            user_id_hash: 'user-hash-SECRET-8',
+            status: 'suppressed',
+            verification: 'provider_completed',
+            last_error: 'last-error-SECRET-9',
+            requested_at: at(20),
+          }),
+        ]);
+        const answer = await h.port().summarize(NOW);
+        const text = JSON.stringify(answer);
+        for (const secret of [...secrets, 'SECRET', 'hash', 'token']) {
+          expect(text).not.toContain(secret);
+        }
+        const leaves: unknown[] = [];
+        const walk = (value: unknown) => {
+          if (value instanceof Date || value === null) leaves.push(value);
+          else if (typeof value === 'object')
+            Object.values(value as object).forEach(walk);
+          else leaves.push(value);
+        };
+        walk(answer);
+        for (const leaf of leaves) {
+          expect(
+            typeof leaf === 'number' || leaf instanceof Date || leaf === null,
+          ).toBe(true);
+        }
+        expect(leaves.filter((leaf) => leaf instanceof Date)).toHaveLength(1);
+      });
+
+      it('writes nothing', async () => {
+        await h.seed([
+          row({ status: 'pending', requested_at: at(20), error_count: 1 }),
+          row({ status: 'suppressed', requested_at: at(20) }),
+        ]);
+        const before = await h.stored();
+        await h.port().summarize(NOW);
+        expect(await h.stored()).toEqual(before);
+      });
+    });
+
     describe('a store failure', () => {
       it('throws from every method and never answers null, false, 0 or lost', async () => {
         const broken = h.brokenPort();
@@ -1319,6 +1598,7 @@ export function describePosthogPersonDeletionPortContract(
         await expect(broken.suppress('m', NOW)).rejects.toThrow();
         await expect(broken.isSuppressed('m')).rejects.toThrow();
         await expect(broken.countQueued()).rejects.toThrow();
+        await expect(broken.summarize(NOW)).rejects.toThrow();
         await expect(broken.claimNext(claimAt(NOW))).rejects.toThrow();
         await expect(
           broken.recordAttempt(id, 't', { personUuids: ['u'] }),
