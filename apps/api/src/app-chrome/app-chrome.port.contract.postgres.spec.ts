@@ -2,6 +2,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import {
+  externalPostgresConfigured,
   postgresTestSkipReason,
   startTestPostgres,
   type TestPostgres,
@@ -199,80 +200,91 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
     isTimeLimitError: isStatementTimeout,
   }));
 
-  describe('the limit test with a store that is far away', () => {
-    const INJECTED_MS = 40;
-    const OLD_FIXED_BOUND_MS = LIMIT_MS + 2 * SLOW_MS_PER_ROW + 150;
-    let delayedDb: Kysely<any>;
-    let allowance: number;
+  // Only on the throwaway local server. These tests add a known delay to
+  // each round trip to stand in for a remote store. On a server that is
+  // really remote the delay would come on top of its own latency (seen on a
+  // hosted preview database, 16 Nov 2026: about 40 ms a round trip), and the
+  // tests would measure the sum.
+  const describeInjectedLatency = externalPostgresConfigured()
+    ? describe.skip
+    : describe;
+  describeInjectedLatency(
+    'the limit test with a store that is far away',
+    () => {
+      const INJECTED_MS = 40;
+      const OLD_FIXED_BOUND_MS = LIMIT_MS + 2 * SLOW_MS_PER_ROW + 150;
+      let delayedDb: Kysely<any>;
+      let allowance: number;
 
-    beforeAll(async () => {
-      const delayed = withLatency(server.newPool(), INJECTED_MS);
-      delayedDb = kyselyOn(delayed);
-      allowance = await measureRoundTripAllowance(delayed);
-    });
+      beforeAll(async () => {
+        const delayed = withLatency(server.newPool(), INJECTED_MS);
+        delayedDb = kyselyOn(delayed);
+        allowance = await measureRoundTripAllowance(delayed);
+      });
 
-    afterAll(async () => {
-      await delayedDb?.destroy();
-    });
+      afterAll(async () => {
+        await delayedDb?.destroy();
+      });
 
-    const timeLimitedRead = async (port: AppChromePort) => {
-      const started = Date.now();
-      const error = await port.listCells({ maxTimeMS: LIMIT_MS }).then(
-        () => undefined,
-        (caught: unknown) => caught,
-      );
-      return { error, elapsed: Date.now() - started };
-    };
+      const timeLimitedRead = async (port: AppChromePort) => {
+        const started = Date.now();
+        const error = await port.listCells({ maxTimeMS: LIMIT_MS }).then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+        return { error, elapsed: Date.now() - started };
+      };
 
-    it('measures an allowance that follows the injected latency', () => {
-      // Four trips at 40 ms, with the safety factor, is about 240 ms.
-      expect(allowance).toBeGreaterThanOrEqual(
-        LIMITED_READ_ROUND_TRIPS * INJECTED_MS,
-      );
-      expect(allowance).toBeLessThan(
-        2 * LIMITED_READ_ROUND_TRIPS * INJECTED_MS,
-      );
-    });
+      it('measures an allowance that follows the injected latency', () => {
+        // Four trips at 40 ms, with the safety factor, is about 240 ms.
+        expect(allowance).toBeGreaterThanOrEqual(
+          LIMITED_READ_ROUND_TRIPS * INJECTED_MS,
+        );
+        expect(allowance).toBeLessThan(
+          2 * LIMITED_READ_ROUND_TRIPS * INJECTED_MS,
+        );
+      });
 
-    it('passes the real adapter with 40 ms on every round trip', async () => {
-      const port = new PostgresAppChromeAdapter(
-        delayedDb.withSchema(slowSchema),
-      );
-      const bound = limitReadBound(SLOW_MS_PER_ROW, allowance);
-      const { error, elapsed } = await timeLimitedRead(port);
-      console.info(
-        `limit test with ${INJECTED_MS} ms per round trip: elapsed ${elapsed} ms, old fixed bound ${OLD_FIXED_BOUND_MS} ms, new bound ${bound} ms`,
-      );
-      expect(isStatementTimeout(error)).toBe(true);
-      expect(elapsed).toBeLessThan(bound);
-    });
+      it('passes the real adapter with 40 ms on every round trip', async () => {
+        const port = new PostgresAppChromeAdapter(
+          delayedDb.withSchema(slowSchema),
+        );
+        const bound = limitReadBound(SLOW_MS_PER_ROW, allowance);
+        const { error, elapsed } = await timeLimitedRead(port);
+        console.info(
+          `limit test with ${INJECTED_MS} ms per round trip: elapsed ${elapsed} ms, old fixed bound ${OLD_FIXED_BOUND_MS} ms, new bound ${bound} ms`,
+        );
+        expect(isStatementTimeout(error)).toBe(true);
+        expect(elapsed).toBeLessThan(bound);
+      });
 
-    it('still fails an adapter that applies the limit three times too large', async () => {
-      const real = new PostgresAppChromeAdapter(
-        delayedDb.withSchema(slowSchema),
-      );
-      const mutant = {
-        listCells: (options: { maxTimeMS?: number } = {}) =>
-          real.listCells(
-            options.maxTimeMS === undefined
-              ? options
-              : { maxTimeMS: options.maxTimeMS * 3 },
-          ),
-      } as AppChromePort;
-      const bound = limitReadBound(SLOW_MS_PER_ROW, allowance);
-      const { error, elapsed } = await timeLimitedRead(mutant);
-      expect(isStatementTimeout(error)).toBe(true);
-      // The contract's check is `elapsed < bound`; the mutant breaks it.
-      expect(elapsed).toBeGreaterThanOrEqual(bound);
-    });
+      it('still fails an adapter that applies the limit three times too large', async () => {
+        const real = new PostgresAppChromeAdapter(
+          delayedDb.withSchema(slowSchema),
+        );
+        const mutant = {
+          listCells: (options: { maxTimeMS?: number } = {}) =>
+            real.listCells(
+              options.maxTimeMS === undefined
+                ? options
+                : { maxTimeMS: options.maxTimeMS * 3 },
+            ),
+        } as AppChromePort;
+        const bound = limitReadBound(SLOW_MS_PER_ROW, allowance);
+        const { error, elapsed } = await timeLimitedRead(mutant);
+        expect(isStatementTimeout(error)).toBe(true);
+        // The contract's check is `elapsed < bound`; the mutant breaks it.
+        expect(elapsed).toBeGreaterThanOrEqual(bound);
+      });
 
-    it('fails, saying the server is too far away, when the allowance would let a three times larger limit pass', () => {
-      expect(limitReadBound(SLOW_MS_PER_ROW)).toBe(550);
-      expect(() => limitReadBound(SLOW_MS_PER_ROW, 350)).toThrow(
-        /too far away to test the limit/,
-      );
-    });
-  });
+      it('fails, saying the server is too far away, when the allowance would let a three times larger limit pass', () => {
+        expect(limitReadBound(SLOW_MS_PER_ROW)).toBe(550);
+        expect(() => limitReadBound(SLOW_MS_PER_ROW, 350)).toThrow(
+          /too far away to test the limit/,
+        );
+      });
+    },
+  );
 
   it('keeps the chrome table and its unique (market, slot) constraint', async () => {
     const result = await reads.query(
