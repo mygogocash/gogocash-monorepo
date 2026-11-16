@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 
@@ -172,6 +173,7 @@ async function exchangeMobileAuthCode({
     method: "POST",
   });
 
+  reportMaintenancePauseFromResponse(response);
   if (!response.ok) {
     throw new Error("Auth callback exchange failed.");
   }

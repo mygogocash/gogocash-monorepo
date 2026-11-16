@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
@@ -138,6 +139,7 @@ export async function repairConsentAccountLinkOnce({
       method: "POST",
       signal: controller.signal,
     });
+    reportMaintenancePauseFromResponse(response);
     if (!isCurrentAttempt(accountKey, attempt) || !response.ok) {
       return false;
     }

@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { Platform } from "react-native";
 
 import { readClientBuildHeaders } from "@mobile/api/clientBuildHeader";
@@ -289,6 +290,7 @@ export async function exchangeTelegramAuth({
     method: "POST",
   });
 
+  reportMaintenancePauseFromResponse(response);
   const body = (await response.json().catch(() => ({}))) as BackendLoginResponse & {
     message?: string;
   };

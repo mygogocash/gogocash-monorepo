@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { Platform } from "react-native";
 
 import { readClientBuildHeaders } from "@mobile/api/clientBuildHeader";
@@ -883,6 +884,7 @@ export async function exchangeLineAuth({
     throw new LineAuthExchangeError("provider-unavailable", 0);
   }
 
+  reportMaintenancePauseFromResponse(response);
   const body = (await response
     .json()
     .catch(() => ({}))) as BackendLoginResponse & {

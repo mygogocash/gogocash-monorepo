@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { deepLinkRoutes } from "@mobile/config/mobileAppConfig";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 
@@ -121,6 +122,7 @@ export async function prepareNativeSocialBrowserLogin(input: {
       method: "POST",
     },
   );
+  reportMaintenancePauseFromResponse(response);
   if (!response.ok) {
     throw new Error("Native auth initialization failed.");
   }
@@ -300,6 +302,7 @@ export async function mintMobileAuthHandoff(input: {
     },
   );
 
+  reportMaintenancePauseFromResponse(response);
   if (!response.ok) {
     throw new Error("Mobile auth handoff mint failed.");
   }

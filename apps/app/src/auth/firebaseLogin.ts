@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { readClientBuildHeaders } from "@mobile/api/clientBuildHeader";
 import type { MobileSession } from "@mobile/auth/session";
 import {
@@ -264,6 +265,7 @@ export async function exchangeFirebaseIdToken({
     });
   }
 
+  reportMaintenancePauseFromResponse(response);
   // A body of JSON `null` (or a non-object) mid-restart must not reach the
   // mapper as-is, where reading `.token` off it would throw a TypeError.
   const parsed: unknown = await response.json().catch(() => null);

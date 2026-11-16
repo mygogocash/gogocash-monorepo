@@ -19,6 +19,11 @@ import {
 import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
 import { CLIENT_BUILD_HEADER } from "@mobile/api/clientBuildHeader";
 import {
+  readRetryAfterFromResponse,
+  reportMaintenancePauseIfAny,
+  signalMaintenanceWritesResumed,
+} from "@mobile/maintenance/maintenanceWrites";
+import {
   MISSING_ORDER_ALREADY_TRACKED_CODE,
   isMissingOrderTrackedStatus,
   type MissingOrderTrackedStatus,
@@ -167,6 +172,8 @@ export type XhrLike = {
   onabort: (() => void) | null;
   onerror: (() => void) | null;
   onload: (() => void) | null;
+  /** Optional: only used to read `Retry-After` from the maintenance 503. */
+  getResponseHeader?(name: string): string | null;
   open(method: string, url: string): void;
   responseText: string;
   send(body: unknown): void;
@@ -264,6 +271,16 @@ async function withReadTimeout<T>(
     return await Promise.race([operation, timeout]);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** `Retry-After` off an XHR, for the maintenance 503. A missing reader is fine. */
+function readXhrRetryAfter(xhr: XhrLike): string | null {
+  try {
+    const value = xhr.getResponseHeader?.("Retry-After");
+    return typeof value === "string" ? value : null;
+  } catch {
+    return null;
   }
 }
 
@@ -418,6 +435,13 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         });
         const responseBody = await parseResponseBody(response);
         if (!response.ok || !responseBody || typeof responseBody !== "object") {
+          // #6406 — a refresh refused by the write freeze tells the notice why.
+          // The result stays null, exactly as for any other failed refresh.
+          reportMaintenancePauseIfAny({
+            status: response.status,
+            body: responseBody,
+            retryAfter: readRetryAfterFromResponse(response),
+          });
           return null;
         }
 
@@ -680,6 +704,15 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           requestLegalAcceptanceRecheck();
         }
 
+        // #6406 — the write freeze answers 503 with a fixed code. Same reasoning
+        // as the 428 above: it is a fact about the server, not one endpoint.
+        // Only that exact answer signals; every other 503 is untouched.
+        reportMaintenancePauseIfAny({
+          status: response.status,
+          body: responseBody,
+          retryAfter: readRetryAfterFromResponse(response),
+        });
+
         emitApiRequestFailed({
           endpointGroup,
           latencyMs,
@@ -705,6 +738,8 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       }
 
       emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
+      // #6406 — a write that went through means writes are open again.
+      if (method !== "GET") signalMaintenanceWritesResumed();
       onSuccess(token);
       return responseBody as TResponse;
     } catch (error) {
@@ -824,6 +859,15 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           requestLegalAcceptanceRecheck();
         }
 
+        // #6406 — the write freeze answers 503 with a fixed code. Same reasoning
+        // as the 428 above: it is a fact about the server, not one endpoint.
+        // Only that exact answer signals; every other 503 is untouched.
+        reportMaintenancePauseIfAny({
+          status: response.status,
+          body: responseBody,
+          retryAfter: readRetryAfterFromResponse(response),
+        });
+
         emitApiRequestFailed({
           endpointGroup,
           latencyMs,
@@ -856,6 +900,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       }
 
       emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
+      signalMaintenanceWritesResumed();
       onSuccess(token);
       return responseBody as TResponse;
     } catch (error) {
@@ -933,46 +978,49 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     const endpointGroup = toEndpointGroup(path);
     const startedAt = Date.now();
 
-    let raw: { bodyText: string; status: number };
+    let raw: { bodyText: string; retryAfter: string | null; status: number };
     try {
       if (signal?.aborted) {
         throw createUploadAbortError();
       }
-      raw = await new Promise<{ bodyText: string; status: number }>(
-        (resolvePromise, rejectPromise) => {
-          const xhr = new XhrCtor();
-          const abortFromSignal = () => xhr.abort();
-          const detach = () =>
-            signal?.removeEventListener("abort", abortFromSignal);
-          xhr.open("POST", buildUrl(baseUrl, path));
-          // Content-Type is deliberately NOT set: XHR writes the multipart
-          // boundary itself, exactly as fetch does on the sibling path.
-          for (const [name, value] of Object.entries(headers)) {
-            xhr.setRequestHeader(name, value);
-          }
-          if (xhr.upload) {
-            xhr.upload.onprogress = (event) =>
-              onUploadProgress?.(event.loaded, event.total);
-          }
-          xhr.onload = () => {
-            detach();
-            resolvePromise({
-              bodyText: xhr.responseText ?? "",
-              status: xhr.status,
-            });
-          };
-          xhr.onerror = () => {
-            detach();
-            rejectPromise(new Error("Network request failed"));
-          };
-          xhr.onabort = () => {
-            detach();
-            rejectPromise(createUploadAbortError());
-          };
-          signal?.addEventListener("abort", abortFromSignal);
-          xhr.send(formData);
-        },
-      );
+      raw = await new Promise<{
+        bodyText: string;
+        retryAfter: string | null;
+        status: number;
+      }>((resolvePromise, rejectPromise) => {
+        const xhr = new XhrCtor();
+        const abortFromSignal = () => xhr.abort();
+        const detach = () =>
+          signal?.removeEventListener("abort", abortFromSignal);
+        xhr.open("POST", buildUrl(baseUrl, path));
+        // Content-Type is deliberately NOT set: XHR writes the multipart
+        // boundary itself, exactly as fetch does on the sibling path.
+        for (const [name, value] of Object.entries(headers)) {
+          xhr.setRequestHeader(name, value);
+        }
+        if (xhr.upload) {
+          xhr.upload.onprogress = (event) =>
+            onUploadProgress?.(event.loaded, event.total);
+        }
+        xhr.onload = () => {
+          detach();
+          resolvePromise({
+            bodyText: xhr.responseText ?? "",
+            retryAfter: readXhrRetryAfter(xhr),
+            status: xhr.status,
+          });
+        };
+        xhr.onerror = () => {
+          detach();
+          rejectPromise(new Error("Network request failed"));
+        };
+        xhr.onabort = () => {
+          detach();
+          rejectPromise(createUploadAbortError());
+        };
+        signal?.addEventListener("abort", abortFromSignal);
+        xhr.send(formData);
+      });
     } catch (error) {
       // A member-initiated cancel is a DISTINCT outcome, never remapped to
       // NETWORK_ERROR — mirrors the fetch path's AbortError passthrough.
@@ -1040,6 +1088,13 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         requestLegalAcceptanceRecheck();
       }
 
+      // #6406 — same one-place maintenance signal as both sibling paths.
+      reportMaintenancePauseIfAny({
+        status: raw.status,
+        body: responseBody,
+        retryAfter: raw.retryAfter,
+      });
+
       emitApiRequestFailed({
         endpointGroup,
         latencyMs,
@@ -1072,6 +1127,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     }
 
     emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
+    signalMaintenanceWritesResumed();
     onSuccess(token);
     return responseBody as TResponse;
   }
