@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/activity?locale=klingon"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "175",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"af-Qj+rRKb+FVXmnTW8RO/BZFhNPCY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "locale must be one of the following values: en, th, vi",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/notifications/activity?locale=[redacted]"
+    }
+  }
+}

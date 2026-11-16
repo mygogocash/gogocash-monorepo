@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/activity?limit=2&page=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1662",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"67e-IMv95R58oCugWTR9f+zU8z3pc8A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 2,
+      "limit": 2,
+      "total": 7,
+      "totalPages": 4,
+      "data": [
+        {
+          "id": "639900000000000000000104",
+          "eventKey": "cashback.confirmed",
+          "category": "money",
+          "title": "เงินคืน ยอดเงินของคุณ ของคุณได้รับการยืนยันแล้ว",
+          "body": "ร้านค้า ยืนยันคำสั่งซื้อของคุณแล้ว เงินคืน ยอดเงินของคุณ จึงได้รับการยืนยัน ยอดนี้ถูกเพิ่มเข้ายอดที่ถอนได้ของคุณแล้ว หากต้องการถอนเงิน เปิดเมนูถอนเงินในแอป GoGoCash",
+          "locale": "th",
+          "occurredAt": "2026-11-03T10:00:00.000Z",
+          "path": "/wallet"
+        },
+        {
+          "id": "639900000000000000000102",
+          "eventKey": "withdrawal.paid",
+          "category": "money",
+          "title": "เราโอนเงินที่ถอน 2.00 USDT ให้คุณแล้ว",
+          "body": "เราโอนเงิน 2.00 USDT ไปยังบัญชีรับเงินของคุณแล้ว การถอนเงินของคุณเสร็จสมบูรณ์ หากยังไม่เห็นเงินเข้า โปรดตรวจสอบข้อมูลบัญชีรับเงินในแอป GoGoCash แล้วติดต่อฝ่ายสนับสนุนพร้อมแจ้งเลขอ้างอิงด้านล่าง วิธีรับเงิน: bank",
+          "locale": "th",
+          "occurredAt": "2026-11-02T10:00:00.000Z",
+          "path": "/wallet"
+        }
+      ]
+    }
+  }
+}

@@ -6,6 +6,7 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { EmailModule } from 'src/email/email.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { NotificationActivityService } from './notification-activity.service';
+import { NOTIFICATION_DELIVERY_PORT_PROVIDER } from './notification-delivery.mongo.adapter';
 import { NotificationController } from './notification.controller';
 import { NOTIFICATION_PREFERENCE_PORT_PROVIDER } from './notification-preference.mongo.adapter';
 import { NotificationPreferenceService } from './notification-preference.service';
@@ -62,8 +63,10 @@ import {
     NOTIFICATION_PREFERENCE_PORT_PROVIDER,
     PUSH_DEVICE_PORT_PROVIDER,
     NotificationPreferenceService,
-    // Read side of the same ledger NotificationService writes. Not exported:
-    // only this module's controller serves the member's Activity list.
+    // Read side of the same ledger NotificationService writes, through its
+    // port (#6400 Part 4). Not exported: only this module's controller serves
+    // the member's Activity list.
+    NOTIFICATION_DELIVERY_PORT_PROVIDER,
     NotificationActivityService,
     PushDeviceService,
     ExpoPushAdapter,

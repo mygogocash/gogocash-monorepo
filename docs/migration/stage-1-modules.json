@@ -12,7 +12,7 @@
     "model calls that pass a session": 467,
     "module folders": 101,
     "distinct models": 212,
-    "files with a model call": 297
+    "files with a model call": 298
   },
   "modules": [
     {
@@ -1424,14 +1424,14 @@
       "module": "notification",
       "calls": 43,
       "passingSession": 0,
-      "movedCalls": 4,
+      "movedCalls": 6,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 7,
-      "files": 10,
+      "files": 11,
       "models": [
         {
           "model": "NotificationDelivery",
@@ -4111,27 +4111,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2617,
+        "calls": 2615,
         "passingSession": 458,
         "lockedCalls": 718,
-        "lockedPercent": "27.4",
+        "lockedPercent": "27.5",
         "parts": [
-          "438.4",
-          "451.9",
-          "974.8"
+          "438.1",
+          "451.6",
+          "974.2"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1899,
+        "calls": 1897,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "315.4",
-          "325.1",
-          "701.4"
+          "315.2",
+          "324.8",
+          "700.7"
         ]
       },
       {
@@ -4150,14 +4150,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 770,
+        "calls": 768,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.7",
         "parts": [
-          "115.2",
-          "118.8",
-          "256.2"
+          "114.9",
+          "118.5",
+          "255.6"
         ]
       },
       {
