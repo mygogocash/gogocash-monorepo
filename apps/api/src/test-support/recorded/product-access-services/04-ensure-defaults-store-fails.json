@@ -1,0 +1,55 @@
+{
+  "call": {
+    "method": "ensureDefaults",
+    "store": "down"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [
+      [
+        "product_access_seed_skipped: mongo down"
+      ]
+    ],
+    "logs": [],
+    "access": [],
+    "grants": [],
+    "users": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

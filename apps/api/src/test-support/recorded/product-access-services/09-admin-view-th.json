@@ -1,0 +1,185 @@
+{
+  "call": {
+    "method": "getAdminView",
+    "access": "TH"
+  },
+  "output": {
+    "spend": {
+      "product": "spend",
+      "mode": "allowlist",
+      "grant_count": 2
+    },
+    "compare": {
+      "product": "compare",
+      "mode": "allowlist",
+      "grant_count": 1,
+      "api_brake_on": false
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "access": [],
+    "grants": [],
+    "users": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {
+          "product": "spend"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {
+          "product": "compare"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {
+          "product": "spend"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        },
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {
+          "product": "compare"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        },
+        "maxTimeMS": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "507f1f77bcf86cd799439011"
+                  },
+                  {
+                    "$oid": "507f1f77bcf86cd799439012"
+                  },
+                  {
+                    "$oid": "507f1f77bcf86cd799439013"
+                  },
+                  {
+                    "$oid": "507f1f77bcf86cd799439099"
+                  }
+                ]
+              },
+              "market": {
+                "$in": [
+                  "TH",
+                  null
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "maxTimeMS": 5000
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "507f1f77bcf86cd799439011"
+                  },
+                  {
+                    "$oid": "507f1f77bcf86cd799439012"
+                  }
+                ]
+              },
+              "market": {
+                "$in": [
+                  "TH",
+                  null
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "maxTimeMS": 5000
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

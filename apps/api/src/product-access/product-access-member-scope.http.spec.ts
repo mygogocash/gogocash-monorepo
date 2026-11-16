@@ -17,6 +17,7 @@ import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
 import { User } from '../user/schemas/user.schema';
 import { AdminProductAccessController } from './admin-product-access.controller';
+import { PRODUCT_ACCESS_PORT_PROVIDER } from './product-access.mongo.adapter';
 import { ProductAccessSummaryService } from './product-access-summary.service';
 import { ProductAccessService } from './product-access.service';
 import { ProductAccessGrant } from './schemas/product-access-grant.schema';
@@ -221,6 +222,7 @@ describe('Product access members follow the admin countries over HTTP (#5302)', 
       providers: [
         Reflector,
         AdminScopeService,
+        PRODUCT_ACCESS_PORT_PROVIDER,
         ProductAccessService,
         { provide: getModelToken(AdminRegion.name), useValue: regionModel },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },

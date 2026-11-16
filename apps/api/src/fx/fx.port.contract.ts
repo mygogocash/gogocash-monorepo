@@ -238,6 +238,16 @@ export function describeFxPortContract(
       expect(healthOf(await h.storedHealth(), id)).toBeUndefined();
     });
 
+    it('keeps a health row that still lists a pair when its last failure is not after at', async () => {
+      const port = h.port();
+      const id = 'fallback-fx-refused:IDR';
+      await port.noteHealthRefusal(id, ['IDR:USD'], T0);
+      await port.deleteClearedRefusals([id], T0);
+      const kept = healthOf(await h.storedHealth(), id);
+      expect(pairsOf(kept)).toEqual(['IDR:USD']);
+      expect(kept?.last_failed_at).toEqual(T0);
+    });
+
     it('throws from every method when the database fails, never an empty or duplicate answer', async () => {
       const port = h.brokenPort();
       const saved = write();

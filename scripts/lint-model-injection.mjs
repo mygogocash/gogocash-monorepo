@@ -127,6 +127,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6396 Part 1
   'media',
   'fx',
+  // #6396 Part 2. User reads stay on the named exceptions below (#6399).
+  'product-access',
   // #6400 Part 1
   'problem-report',
 ]);
@@ -160,6 +162,18 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6403',
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
+  },
+  {
+    file: 'product-access/product-access.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'find (the grants list and the country member filter), countDocuments (how many listed members are in the admin countries) and exists (the member must be in those countries) stay on User until the user module moves (#6399).',
+  },
+  {
+    file: 'product-access/product-access-summary.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'The reach summary aggregates User by market until the user module moves (#6399).',
   },
 ]);
 

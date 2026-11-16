@@ -1,0 +1,104 @@
+{
+  "call": {
+    "method": "removeGrant",
+    "user": "507f1f77bcf86cd799439011",
+    "access": "TH"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "access": [],
+    "grants": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b0000000000000000000a1"
+          },
+          "product": "spend",
+          "user_id": {
+            "$oid": "507f1f77bcf86cd799439011"
+          },
+          "granted_by": "admin-seed",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "507f1f77bcf86cd799439011"
+          },
+          "market": {
+            "$in": [
+              "TH",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "maxTimeMS": null
+      },
+      {
+        "op": "delete",
+        "collection": "product_access_grants",
+        "filter": {
+          "product": "spend",
+          "user_id": {
+            "$oid": "507f1f77bcf86cd799439011"
+          }
+        },
+        "limit": 1
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

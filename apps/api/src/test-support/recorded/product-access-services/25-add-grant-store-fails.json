@@ -1,0 +1,69 @@
+{
+  "call": {
+    "method": "addGrant",
+    "store": "down"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down",
+    "status": null,
+    "response": null
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "access": [],
+    "grants": [],
+    "users": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "507f1f77bcf86cd799439011"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

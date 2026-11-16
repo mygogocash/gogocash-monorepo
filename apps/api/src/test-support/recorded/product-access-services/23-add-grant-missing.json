@@ -1,0 +1,72 @@
+{
+  "call": {
+    "method": "addGrant",
+    "user": "507f1f77bcf86cd799439099"
+  },
+  "output": {
+    "threw": "NotFoundException",
+    "message": "This member is not in your countries, or their account is gone. Nothing was added.",
+    "status": 404,
+    "response": {
+      "code": "USER_NOT_FOUND",
+      "message": "This member is not in your countries, or their account is gone. Nothing was added."
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "access": [],
+    "grants": [],
+    "users": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "507f1f77bcf86cd799439099"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

@@ -35,7 +35,7 @@
     "populate": 30,
     "increment": 109,
     "find-and-update": 333,
-    "upsert": 257,
+    "upsert": 255,
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,
@@ -5582,8 +5582,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.setMode",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.upsertMode",
       "count": 1
     },
     {
@@ -7802,26 +7802,20 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.addGrant",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.insertGrantIfAbsent",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.ensureCompareOff",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.upsertCompareOff",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.ensureSpendFromEnvOrOff",
-      "count": 2
-    },
-    {
-      "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.setMode",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.upsertMode",
       "count": 2
     },
     {

@@ -17,6 +17,7 @@ import { AdminProductAccessController } from './admin-product-access.controller'
 import { ProductAccessGate } from './product-access-gate';
 import { ProductAccessMeController } from './product-access-me.controller';
 import { ProductAccessSummaryService } from './product-access-summary.service';
+import { PRODUCT_ACCESS_PORT_PROVIDER } from './product-access.mongo.adapter';
 import { ProductAccessService } from './product-access.service';
 import {
   ProductAccessGrant,
@@ -47,6 +48,7 @@ import {
   ],
   controllers: [AdminProductAccessController, ProductAccessMeController],
   providers: [
+    PRODUCT_ACCESS_PORT_PROVIDER,
     ProductAccessService,
     // #4921: who (product access) and where (the country's app menu
     // switch), the one check Spend and Compare call.

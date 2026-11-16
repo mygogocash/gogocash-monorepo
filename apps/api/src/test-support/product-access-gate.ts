@@ -7,6 +7,7 @@ import type {
   ProductAccessProduct,
 } from '../product-access/can-use-product';
 import { ProductAccessGate } from '../product-access/product-access-gate';
+import { MongoProductAccessAdapter } from '../product-access/product-access.mongo.adapter';
 import { ProductAccessService } from '../product-access/product-access.service';
 import { MongoUserReadAdapter } from '../user/user-read.mongo.adapter';
 import type { UserReadPort } from '../user/user-read.port';
@@ -120,8 +121,7 @@ export function productAccessGateOver(seed: ProductAccessGateSeed) {
   };
 
   const access = new ProductAccessService(
-    accessModel as never,
-    grantModel as never,
+    new MongoProductAccessAdapter(accessModel as never, grantModel as never),
     {} as never,
   );
   const appChrome = new AppChromeService(

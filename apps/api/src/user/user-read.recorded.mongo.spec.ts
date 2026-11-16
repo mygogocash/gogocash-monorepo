@@ -14,6 +14,7 @@ import { MongoAppChromeAdapter } from 'src/app-chrome/app-chrome.mongo.adapter';
 import { AppChromeService } from 'src/app-chrome/app-chrome.service';
 import { WelcomeEmailService } from 'src/notification/welcome-email.service';
 import { ProductAccessGate } from 'src/product-access/product-access-gate';
+import { MongoProductAccessAdapter } from 'src/product-access/product-access.mongo.adapter';
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import {
   localMongoDatabaseUri,
@@ -299,8 +300,10 @@ describeLocalMongo(
         switches;
       const entryModel = { find: () => switches };
       const access = new ProductAccessService(
-        accessModel as never,
-        grantModel as never,
+        new MongoProductAccessAdapter(
+          accessModel as never,
+          grantModel as never,
+        ),
         {} as never,
       );
       const chrome = new AppChromeService(

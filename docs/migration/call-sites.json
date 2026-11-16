@@ -9,28 +9,28 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2700,
+    "model calls": 2697,
     "model calls that pass a session": 467,
     "injected models": 760,
-    "files that inject models": 253,
+    "files that inject models": 254,
     "raw driver rows": 245,
     "aggregation rows": 120,
     "populate calls": 30
   },
   "byMethod": [
     {
-      "method": "findOne",
-      "calls": 570,
-      "inTransaction": 117
-    },
-    {
       "method": "find",
       "calls": 569,
       "inTransaction": 28
     },
     {
+      "method": "findOne",
+      "calls": 569,
+      "inTransaction": 117
+    },
+    {
       "method": "updateOne",
-      "calls": 328,
+      "calls": 327,
       "inTransaction": 51
     },
     {
@@ -45,7 +45,7 @@
     },
     {
       "method": "create",
-      "calls": 166,
+      "calls": 165,
       "inTransaction": 55
     },
     {
@@ -306,11 +306,6 @@
       "inTransaction": 0
     },
     {
-      "module": "product-access",
-      "calls": 18,
-      "inTransaction": 0
-    },
-    {
       "module": "tasks",
       "calls": 18,
       "inTransaction": 0
@@ -329,6 +324,11 @@
       "module": "admin/subscriptions",
       "calls": 15,
       "inTransaction": 5
+    },
+    {
+      "module": "product-access",
+      "calls": 15,
+      "inTransaction": 0
     },
     {
       "module": "admin/shop-links",

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoProductAccessAdapter } from './product-access.mongo.adapter';
 import { ProductAccessService } from './product-access.service';
 
 const USER = '507f1f77bcf86cd799439011';
@@ -99,8 +100,7 @@ function makeService(seed: {
     exists: jest.fn(),
   };
   return new ProductAccessService(
-    accessModel as never,
-    grantModel as never,
+    new MongoProductAccessAdapter(accessModel as never, grantModel as never),
     userModel as never,
   );
 }
