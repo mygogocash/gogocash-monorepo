@@ -7,6 +7,7 @@ import {
 
 import type { FallbackFxRefusal } from './fallback-fx-sanity';
 import { FallbackFxRefusalAlertService } from './fallback-fx-refusal-alert.service';
+import { MongoFxAdapter } from './fx.mongo.adapter';
 import {
   FxSourceHealth,
   FxSourceHealthSchema,
@@ -64,9 +65,10 @@ suite('Fallback FX refusal rows on a real Mongo (#5907 review L1)', () => {
   beforeEach(async () => {
     await healthModel.deleteMany({});
     dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
-    service = new FallbackFxRefusalAlertService(healthModel, {
-      dispatch,
-    } as never);
+    service = new FallbackFxRefusalAlertService(
+      new MongoFxAdapter({} as never, healthModel),
+      { dispatch } as never,
+    );
   });
 
   afterAll(async () => {

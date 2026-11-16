@@ -20,6 +20,7 @@ import {
 import { changedRowsIn } from 'src/test-support/recorded-rows';
 
 import { DiscoverController } from './discover.controller';
+import { DISCOVER_SECTION_PORT_PROVIDER } from './discover-section.mongo.adapter';
 import { DiscoverService } from './discover.service';
 import {
   DiscoverSection,
@@ -49,7 +50,12 @@ import {
     AdminScopeModule,
   ],
   controllers: [DiscoverController],
-  providers: [DiscoverService, AdminActivityService, RolesGuard],
+  providers: [
+    DiscoverService,
+    DISCOVER_SECTION_PORT_PROVIDER,
+    AdminActivityService,
+    RolesGuard,
+  ],
 })
 class DiscoverRecordedModule {}
 

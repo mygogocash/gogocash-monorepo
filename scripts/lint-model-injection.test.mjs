@@ -173,7 +173,8 @@ test('the command line exits 1 with one line per finding, and 0 when clean', () 
 test('the repository passes with its own list, and every exception names a ticket', () => {
   const run = spawnSync(process.execPath, [script], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
-  for (const mod of MODULES_BEHIND_THE_LAYER) assert.match(mod, /^[a-z0-9-]+$/);
+  for (const mod of MODULES_BEHIND_THE_LAYER)
+    assert.match(mod, /^[a-z0-9-]+(\/[a-z0-9-]+)*$/);
   for (const e of EXCEPTIONS) {
     assert.match(e.ticket, /^#\d+$/);
     assert.ok(e.why && e.file && e.call);
@@ -1250,6 +1251,218 @@ test('a doc.save.bind( call outside an adapter is refused, whether called at onc
     assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
       { file: 'widget/widget.service.ts', line: 2, token: '.save(' },
       { file: 'widget/widget.service.ts', line: 3, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a destructured or catch binding that shadows a 'save' const is not reported, while the real doc[k]() call still is (#6583 F2)", () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "const SAVE_KEY = 'save';",
+      "const ARRAY_KEY = 'save';",
+      'export async function shadowedObject(doc, obj) {',
+      '  const { SAVE_KEY } = obj;',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function shadowedArray(doc, list) {',
+      '  const [ARRAY_KEY] = list;',
+      '  await doc[ARRAY_KEY]();',
+      '}',
+      'export async function shadowedParam(doc, { SAVE_KEY }) {',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function shadowedForOf(doc, items) {',
+      '  for (const { SAVE_KEY } of items) await doc[SAVE_KEY]();',
+      '}',
+      'export async function shadowedCatch(doc, work) {',
+      '  try {',
+      '    await work();',
+      '  } catch (SAVE_KEY) {',
+      '    await doc[SAVE_KEY]();',
+      '  }',
+      '  try {',
+      '    await work();',
+      '  } catch ({ SAVE_KEY }) {',
+      '    await doc[SAVE_KEY]();',
+      '  }',
+      '}',
+      'export async function real(doc) {',
+      '  await doc[SAVE_KEY]();',
+      '  await doc[ARRAY_KEY]();',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 30, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 31, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a doc[k as any]() call with 'save' held in a const is refused (#6583 F2, pins N19)", () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "const k = 'save';",
+      'export async function go(doc: any) {',
+      '  await doc[k as any]();',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 3, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a shadow hides a 'save' const only inside its own scope, and doc[k]() just outside it is still refused (#6557 R3)", () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "const SAVE_KEY = 'save';",
+      "const ARRAY_KEY = 'save';",
+      'export async function blockDestructure(doc, obj, list, items) {',
+      '  {',
+      '    const { SAVE_KEY } = obj;',
+      '    await doc[SAVE_KEY]();',
+      '  }',
+      '  await doc[SAVE_KEY]();',
+      '  if (list) {',
+      '    const [ARRAY_KEY] = list;',
+      '    await doc[ARRAY_KEY]();',
+      '  }',
+      '  await doc[ARRAY_KEY]();',
+      '  for (const { SAVE_KEY } of items) await doc[SAVE_KEY]();',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function nestedFunctionShadow(doc) {',
+      '  async function inner(d, { SAVE_KEY }) {',
+      '    await d[SAVE_KEY]();',
+      '  }',
+      '  await inner(doc, {});',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function catchIdentifierBoundary(doc, work) {',
+      '  try {',
+      '    await doc[SAVE_KEY]();',
+      '    await work();',
+      '  } catch (SAVE_KEY) {',
+      '    await doc[SAVE_KEY]();',
+      '  } finally {',
+      '    await doc[SAVE_KEY]();',
+      '  }',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function catchDestructureBoundary(doc, work) {',
+      '  try {',
+      '    await work();',
+      '  } catch ({ SAVE_KEY }) {',
+      '    await doc[SAVE_KEY]();',
+      '  }',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function functionAndClassDeclBoundary(doc) {',
+      '  {',
+      '    function SAVE_KEY() {}',
+      '    await doc[SAVE_KEY]();',
+      '  }',
+      '  await doc[SAVE_KEY]();',
+      '  {',
+      '    class SAVE_KEY {}',
+      '    await doc[SAVE_KEY]();',
+      '  }',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function siblingFunctionDecl(doc) {',
+      '  function SAVE_KEY() {}',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function siblingClassDecl(doc) {',
+      '  class ARRAY_KEY {}',
+      '  await doc[ARRAY_KEY]();',
+      '}',
+      'export async function afterDeclarations(doc) {',
+      '  await doc[SAVE_KEY]();',
+      '  await doc[ARRAY_KEY]();',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 8, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 13, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 15, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 22, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 26, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 31, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 33, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 41, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 48, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 53, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 64, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 65, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a var shadow inside a class static block does not hide a 'save' const outside it (#6557 R2)", () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "const SAVE_KEY = 'save';",
+      "const PLAIN_KEY = 'save';",
+      'export class ModuleStatic {',
+      '  static {',
+      "    var { SAVE_KEY } = { SAVE_KEY: 'other' };",
+      '    void docRef[SAVE_KEY]();',
+      '  }',
+      '  static {',
+      "    var PLAIN_KEY = 'other';",
+      '    void docRef[PLAIN_KEY]();',
+      '  }',
+      '}',
+      'export async function afterModuleStatic(doc) {',
+      '  await doc[SAVE_KEY]();',
+      '  await doc[PLAIN_KEY]();',
+      '}',
+      'export async function fnWithOuterConst(doc, obj) {',
+      '  class Inner {',
+      '    static {',
+      '      var { SAVE_KEY } = obj;',
+      '      void doc[SAVE_KEY]();',
+      '    }',
+      '  }',
+      '  await doc[SAVE_KEY]();',
+      '}',
+      'export async function fnWithLocalConst(doc, obj) {',
+      "  const LOCAL_KEY = 'save';",
+      '  class Inner {',
+      '    static {',
+      '      var { LOCAL_KEY } = obj;',
+      '      void doc[LOCAL_KEY]();',
+      '    }',
+      '  }',
+      '  await doc[LOCAL_KEY]();',
+      '}',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 14, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 15, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 24, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 34, token: '.save(' },
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -11,8 +11,8 @@
   "counts": {
     "model calls": 2699,
     "model calls that pass a session": 466,
-    "injected models": 766,
-    "files that inject models": 250,
+    "injected models": 765,
+    "files that inject models": 248,
     "raw driver rows": 245,
     "aggregation rows": 119,
     "populate calls": 30
@@ -20,7 +20,7 @@
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 571,
+      "calls": 570,
       "inTransaction": 117
     },
     {
@@ -30,7 +30,7 @@
     },
     {
       "method": "updateOne",
-      "calls": 326,
+      "calls": 327,
       "inTransaction": 50
     },
     {
