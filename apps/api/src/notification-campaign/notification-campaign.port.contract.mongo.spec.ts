@@ -1,0 +1,95 @@
+import mongoose, { type Connection, type Model } from 'mongoose';
+
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from 'src/test-support/local-mongo-uri';
+import { createFailingView } from 'src/test-support/mongo-port-contract';
+
+import { MongoNotificationCampaignAdapter } from './notification-campaign.mongo.adapter';
+import { describeNotificationCampaignPortContract } from './notification-campaign.port.contract';
+import {
+  NotificationCampaignDoc,
+  NotificationCampaignSchema,
+} from './schemas/notification-campaign.schema';
+
+/**
+ * #6400 Part 7: the notification campaign port on a REAL MongoDB replica set. Skipped
+ * unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
+ */
+const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
+const describeLocalMongo = baseMongoUri ? describe : describe.skip;
+
+describeLocalMongo(
+  'MongoNotificationCampaignAdapter on a real MongoDB (#6400)',
+  () => {
+    jest.setTimeout(60_000);
+    const database = `data_access_campaign_${process.pid}_${Date.now()}`;
+    let connection: Connection;
+    let model: Model<NotificationCampaignDoc>;
+    let broken: Model<NotificationCampaignDoc>;
+
+    beforeAll(async () => {
+      connection = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+          autoIndex: false,
+          autoCreate: false,
+        })
+        .asPromise();
+      model = connection.model(
+        NotificationCampaignDoc.name,
+        NotificationCampaignSchema,
+      ) as never;
+      await model.createCollection();
+      await model.createIndexes();
+      await createFailingView(
+        connection,
+        model.collection.name,
+        'notification_campaigns_failing',
+      );
+      broken = connection.model(
+        `${NotificationCampaignDoc.name}Failing`,
+        NotificationCampaignSchema,
+        'notification_campaigns_failing',
+      ) as never;
+    });
+
+    afterAll(async () => {
+      await connection?.dropDatabase().catch(() => undefined);
+      await connection?.close();
+    });
+
+    describeNotificationCampaignPortContract('MongoDB', () => ({
+      port: () => new MongoNotificationCampaignAdapter(model as never),
+      reset: async () => {
+        await model.deleteMany({});
+      },
+      store: async (campaign) => {
+        await connection
+          .collection(model.collection.name)
+          .insertOne({ ...campaign });
+      },
+      brokenPort: () => new MongoNotificationCampaignAdapter(broken as never),
+    }));
+
+    it('keeps the notification_campaigns collection name and its indexes', async () => {
+      expect(model.collection.name).toBe('notification_campaigns');
+      const indexes = await model.collection.indexes();
+      expect(
+        indexes.map(({ name, key, unique }) => ({ name, key, unique })),
+      ).toEqual([
+        { name: '_id_', key: { _id: 1 }, unique: undefined },
+        {
+          name: 'notification_campaigns_market_recent',
+          key: { market: 1, createdAt: -1 },
+          unique: undefined,
+        },
+        {
+          name: 'notification_campaigns_schedule_due',
+          key: { status: 1, scheduled_at: 1, schedule_lease_expires_at: 1 },
+          unique: undefined,
+        },
+      ]);
+    });
+  },
+);

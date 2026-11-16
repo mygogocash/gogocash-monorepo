@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates?limit=0"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-Ja48lAdVLTuRRC6pJvbs7ynFrLc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must not be less than 1",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/notifications/updates?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "cursors": []
+  }
+}

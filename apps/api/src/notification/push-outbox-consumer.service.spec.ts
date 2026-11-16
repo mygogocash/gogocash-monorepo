@@ -1,11 +1,13 @@
 import { Types } from 'mongoose';
 
+import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
 import type { PushDispatcherService } from './push-dispatcher.service';
 import {
   PUSH_RETRY_MAX_ATTEMPTS,
   PushOutboxConsumerService,
   pushRetryBackoffMs,
 } from './push-outbox-consumer.service';
+import { MongoPushOutboxAdapter } from './push-outbox.mongo.adapter';
 import type { PushSendResult } from './push-transport';
 
 const NOW = new Date('2026-08-30T09:00:00.000Z');
@@ -31,6 +33,14 @@ function row(overrides: Partial<Row> = {}): Row {
   };
 }
 
+// The model hands back a hydrated document, which the adapter turns plain with
+// `toObject`: the stand-in row has the same method.
+function hydrated(fields: Row): Row {
+  return Object.defineProperty({ ...fields }, 'toObject', {
+    value: () => ({ ...fields }),
+  });
+}
+
 function buildHarness(args: {
   leased?: Row | null;
   device?: Record<string, unknown> | null;
@@ -41,7 +51,9 @@ function buildHarness(args: {
   const outboxModel = {
     // The lease bumps `attempts` before delivery, exactly as Mongo's $inc does.
     findOneAndUpdate: jest.fn(async () =>
-      leasedRow ? { ...leasedRow, attempts: leasedRow.attempts } : null,
+      leasedRow
+        ? hydrated({ ...leasedRow, attempts: leasedRow.attempts })
+        : null,
     ),
     updateOne: jest.fn().mockResolvedValue({}),
     deleteMany: jest.fn().mockResolvedValue({}),
@@ -70,8 +82,8 @@ function buildHarness(args: {
 
   return {
     service: new PushOutboxConsumerService(
-      outboxModel as never,
-      deviceModel as never,
+      new MongoPushOutboxAdapter(outboxModel as never),
+      new MongoPushDeviceAdapter(deviceModel as never),
       dispatcher,
     ),
     outboxModel,
@@ -147,7 +159,7 @@ describe('PushOutboxConsumerService.scheduledDrain', () => {
     process.env.PUSH_ENABLED = '1';
     const h = buildHarness({ result: outcome('sent') });
     h.outboxModel.findOneAndUpdate
-      .mockResolvedValueOnce({ ...h.leasedRow, attempts: 1 })
+      .mockResolvedValueOnce(hydrated({ ...h.leasedRow!, attempts: 1 }))
       .mockResolvedValueOnce(null);
 
     await h.service.scheduledDrain();

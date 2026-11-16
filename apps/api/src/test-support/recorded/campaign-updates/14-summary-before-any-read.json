@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-cache",
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "\"4f386835c8fa58a294f696195ef27237\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "unread_count": 5,
+      "has_more_unread": false,
+      "latest": {
+        "id": "65b100000010000000000000",
+        "title": "TH title 10",
+        "sent_at": "2026-11-09T10:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "cursors": []
+  }
+}

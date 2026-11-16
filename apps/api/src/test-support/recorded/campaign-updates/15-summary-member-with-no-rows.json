@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-cache",
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "\"db5147bcdbe7897fa020bf233a4fe06d\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "unread_count": 0,
+      "has_more_unread": false,
+      "latest": null
+    }
+  },
+  "effects": {
+    "cursors": []
+  }
+}

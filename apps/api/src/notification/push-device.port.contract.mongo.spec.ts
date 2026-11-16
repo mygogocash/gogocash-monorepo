@@ -11,7 +11,7 @@ import { describePushDevicePortContract } from './push-device.port.contract';
 import { PushDevice, PushDeviceSchema } from './schemas/push-device.schema';
 
 /**
- * #6400 Part 2: the push device port on a REAL MongoDB replica set. Skipped
+ * #6400 Parts 2 and 5: the push device port on a REAL MongoDB replica set. Skipped
  * unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -33,6 +33,9 @@ describeLocalMongo('MongoPushDeviceAdapter on a real MongoDB (#6400)', () => {
       .asPromise();
     devices = connection.model(PushDevice.name, PushDeviceSchema) as never;
     await devices.createCollection();
+    // The schema has autoIndex off (the unique token index is staged by its
+    // own migration, and production has it), so the unique fence is made here.
+    await devices.createIndexes();
     await createFailingView(
       connection,
       devices.collection.name,
@@ -65,10 +68,40 @@ describeLocalMongo('MongoPushDeviceAdapter on a real MongoDB (#6400)', () => {
         last_seen_at: new Date(),
       });
     },
+    stored: () =>
+      connection.collection(devices.collection.name).find({}).toArray(),
     brokenPort: () => new MongoPushDeviceAdapter(broken as never),
   }));
 
-  it('keeps the pushdevices collection name', () => {
+  it('keeps the pushdevices collection name and its two indexes', async () => {
     expect(devices.collection.name).toBe('pushdevices');
+    const indexes = await devices.collection.indexes();
+    expect(
+      indexes.map(({ name, key, unique, partialFilterExpression }) => ({
+        name,
+        key,
+        unique,
+        partialFilterExpression,
+      })),
+    ).toEqual([
+      {
+        name: '_id_',
+        key: { _id: 1 },
+        unique: undefined,
+        partialFilterExpression: undefined,
+      },
+      {
+        name: 'user_id_1',
+        key: { user_id: 1 },
+        unique: undefined,
+        partialFilterExpression: undefined,
+      },
+      {
+        name: 'uniq_push_device_token',
+        key: { token: 1 },
+        unique: true,
+        partialFilterExpression: { token: { $type: 'string', $gt: '' } },
+      },
+    ]);
   });
 });
