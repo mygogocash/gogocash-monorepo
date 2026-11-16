@@ -1767,6 +1767,37 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
       );
     });
 
+    // #6400 Part 22 review, L1: nothing pinned the status an edit is saved
+    // with when it carries a schedule.
+    it('saves an edit that carries a schedule as scheduled, with its time and its approved count', async () => {
+      const h = harness({ campaign: PUSH_ONLY });
+      await h.service.update(
+        String(CAMPAIGN_ID),
+        {
+          name: 'Push',
+          copy: { en: { title: 'News', body: 'Body' } },
+          audience: {},
+          channels: ['push'],
+          scheduled_at: '2026-08-30T10:00:00.000Z',
+          expected_recipient_count: 3,
+        } as never,
+        undefined,
+        'TH',
+        'author-1',
+      );
+      expect(h.campaigns.saveEdits).toHaveBeenCalledTimes(1);
+      expect(h.campaigns.saveEdits).toHaveBeenCalledWith(
+        CAMPAIGN_ID,
+        'TH',
+        ['draft', 'scheduled', 'review_required'],
+        expect.objectContaining({
+          status: 'scheduled',
+          scheduled_at: new Date('2026-08-30T10:00:00.000Z'),
+          scheduled_recipient_count: 3,
+        }),
+      );
+    });
+
     it('when an explicit send starts, so the sent row keeps reading true', async () => {
       const h = harness({
         userCount: 3,
