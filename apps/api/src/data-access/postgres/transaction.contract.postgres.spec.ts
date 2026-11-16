@@ -7,6 +7,7 @@ import {
 } from 'src/test-support/local-postgres';
 import { describeTransactionContract } from '../transaction.contract';
 import type { TransactionToken } from '../transaction.port';
+import { generatePrismaClient } from './generate-prisma-client';
 import {
   PostgresTransactionAdapter,
   isPostgresUniqueViolation,
@@ -47,6 +48,7 @@ describePostgres('PostgresTransactionAdapter on PostgreSQL (#6408)', () => {
   let reads: Pool;
 
   beforeAll(async () => {
+    generatePrismaClient();
     server = await startTestPostgres();
     schema = await server.createSchema('tx');
     pool = server.newPool(4);

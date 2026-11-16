@@ -1,5 +1,6 @@
-import type { Pool } from 'pg';
 import type { ClientSession, Connection } from 'mongoose';
+import pg from 'pg';
+import type { Pool } from 'pg';
 
 import {
   postgresTestSkipReason,
@@ -12,6 +13,7 @@ import {
   MongoTransactionAdapter,
   mongoSessionOf,
 } from '../transaction.mongo.adapter';
+import { generatePrismaClient } from './generate-prisma-client';
 import { sqlStateOf } from './transaction-retry';
 import {
   LOCK_TIMEOUT,
@@ -23,8 +25,8 @@ import {
   isPostgresUniqueViolation,
   postgresClientOf,
   postgresDuplicateIn,
+  type PostgresTransactionClient,
 } from './transaction.postgres.adapter';
-import type { Prisma } from '../../../prisma/generated/client';
 
 /**
  * What the shared contract does not pin: Prisma's three error shapes, the
@@ -38,7 +40,9 @@ if (skipReason !== null) {
 }
 
 const TABLE = 'tx_adapter_rows';
+const LEDGER = 'tx_adapter_ledger';
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const plainPools: pg.Pool[] = [];
 
 function pgError(message: string, code: string): Error {
   return Object.assign(new Error(message), { code, severity: 'ERROR' });
@@ -86,6 +90,7 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
   let reads: Pool;
 
   beforeAll(async () => {
+    generatePrismaClient();
     server = await startTestPostgres();
     schema = await server.createSchema('txad');
     reads = server.newPool(2);
@@ -96,9 +101,33 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
          CONSTRAINT uniq_key UNIQUE (key)
        )`,
     );
+    await reads.query(
+      `CREATE TABLE "${schema}".${LEDGER} (
+         account text NOT NULL,
+         amount integer NOT NULL
+       )`,
+    );
   });
 
   afterAll(async () => {
+    for (const pool of plainPools) {
+      const clients =
+        (
+          pool as unknown as {
+            _clients?: Array<{
+              connection?: { stream?: { destroy(): void } };
+            }>;
+          }
+        )._clients ?? [];
+      for (const client of clients) {
+        try {
+          client.connection?.stream?.destroy();
+        } catch {
+          // Already closed.
+        }
+      }
+      await pool.end().catch(() => undefined);
+    }
     await server?.stop();
   });
 
@@ -124,6 +153,43 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
     );
     return Number(result.rows[0].value);
   };
+  const countLedger = async (account: string) => {
+    const result = await reads.query(
+      `SELECT count(*)::int AS n FROM "${schema}".${LEDGER} WHERE account = $1`,
+      [account],
+    );
+    return result.rows[0].n as number;
+  };
+  const plainPool = (max: number): Pool => {
+    const options: pg.PoolConfig = { ...reads.options, max };
+    delete options.Client;
+    const pool = new pg.Pool(options);
+    pool.on('error', () => undefined);
+    plainPools.push(pool);
+    return pool;
+  };
+  const loseCommitReply = (pool: Pool): void => {
+    const connect = pool.connect.bind(pool);
+    pool.connect = (async () => {
+      const client = await connect();
+      const query = client.query.bind(client);
+      client.query = ((...args: unknown[]) => {
+        if (statementOf(args[0]) !== 'COMMIT') {
+          return (query as (...a: unknown[]) => unknown)(...args);
+        }
+        const stream = (
+          client as unknown as {
+            connection: { stream: { pause(): void; destroy(): void } };
+          }
+        ).connection.stream;
+        stream.pause();
+        const pending = (query as (...a: unknown[]) => unknown)(...args);
+        setTimeout(() => stream.destroy(), 300);
+        return pending;
+      }) as typeof client.query;
+      return client;
+    }) as Pool['connect'];
+  };
 
   it('runs fn at repeatable read', async () => {
     const port = new PostgresTransactionAdapter(server.newPool(1));
@@ -133,6 +199,9 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
     });
     expect(level).toBe('repeatable read');
     expect(LOCK_TIMEOUT).toBe('6s');
+    expect(TRANSACTION_MAX_WAIT_MS).toBeGreaterThanOrEqual(2_000);
+    expect(TRANSACTION_MAX_WAIT_MS).toBeLessThan(15_000);
+    expect(TRANSACTION_TIMEOUT_MS).toBeGreaterThan(6_000);
   });
 
   it('leaves no session source after a commit, a rollback and a retried run', async () => {
@@ -443,7 +512,7 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
       );
       const elapsed = Date.now() - started;
       expect(elapsed).toBeGreaterThan(TRANSACTION_MAX_WAIT_MS - 50);
-      expect(elapsed).toBeLessThan(TRANSACTION_MAX_WAIT_MS + 1_000);
+      expect(elapsed).toBeLessThan(TRANSACTION_MAX_WAIT_MS + 3_000);
       holder.release();
       await pool.query('SELECT 1');
       expect(checkedOut(pool)).toBe(0);
@@ -454,7 +523,7 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
   describe('a client kept after run', () => {
     it('cannot write after a commit or a rollback, including inside a later run', async () => {
       const port = new PostgresTransactionAdapter(server.newPool(1));
-      let afterCommit!: Prisma.TransactionClient;
+      let afterCommit!: PostgresTransactionClient;
       await port.run(async (tx) => {
         afterCommit = postgresClientOf(tx);
         await afterCommit.$executeRawUnsafe(
@@ -469,7 +538,7 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
       expect(await count('held-commit')).toBe(1);
       expect(await count('held-commit-after')).toBe(0);
 
-      let afterRollback!: Prisma.TransactionClient;
+      let afterRollback!: PostgresTransactionClient;
       await expect(
         port.run(async (tx) => {
           afterRollback = postgresClientOf(tx);
@@ -615,20 +684,33 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
       expect(await count('synthetic-23505')).toBe(0);
     });
 
-    it('lets EPIPE after a duplicate reach the caller, and turns 25P02 into the duplicate', async () => {
+    it('ends with the duplicate when the connection fails after it, and turns 25P02 into the duplicate', async () => {
       const port = new PostgresTransactionAdapter(server.newPool(1));
-      const pipe = Object.assign(new Error('pipe'), { code: 'EPIPE' });
-      let runs = 0;
-      await expect(
-        port.run(async (tx) => {
-          runs += 1;
-          postgresDuplicateIn(tx, new Error('duplicate'));
-          throw pipe;
-        }),
-      ).rejects.toBe(pipe);
-      expect(runs).toBe(1);
+      const failures = [
+        Object.assign(new Error('pipe'), { code: 'EPIPE' }),
+        Object.assign(new Error('reset'), { code: 'ECONNRESET' }),
+        new Error('Connection terminated unexpectedly'),
+        Object.assign(
+          new Error('Unable to start a transaction in the given time.'),
+          { code: 'P2028' },
+        ),
+      ];
+      for (const failure of failures) {
+        let runs = 0;
+        let stored: unknown;
+        const outcome = await port
+          .run(async (tx) => {
+            runs += 1;
+            stored = postgresDuplicateIn(tx, new Error('duplicate'));
+            throw failure;
+          })
+          .catch((error: unknown) => error);
+        expect(outcome).toBe(stored);
+        expect(outcome).toBeInstanceOf(DuplicateKeyError);
+        expect(runs).toBe(1);
+      }
 
-      runs = 0;
+      let runs = 0;
       let stored: unknown;
       const after = await port
         .run(async (tx) => {
@@ -638,6 +720,18 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
         })
         .catch((error: unknown) => error);
       expect(after).toBe(stored);
+      expect(runs).toBe(1);
+
+      runs = 0;
+      const own = new Error('planned');
+      const reached = await port
+        .run(async (tx) => {
+          runs += 1;
+          postgresDuplicateIn(tx, new Error('duplicate'));
+          throw own;
+        })
+        .catch((error: unknown) => error);
+      expect(reached).toBe(own);
       expect(runs).toBe(1);
     });
   });
@@ -678,5 +772,191 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
     expect(Date.now() - started).toBeLessThan(ROLLBACK_BOUND_MS + 2_000);
     expect(await count('rollback-hang')).toBe(0);
     expect(checkedOut(pool)).toBe(0);
+  });
+
+  it('does not run fn again when COMMIT was sent and its reply was lost', async () => {
+    const cases: Array<{
+      name: string;
+      pool: Pool;
+      write: (tx: TransactionToken) => Promise<unknown>;
+      rows: () => Promise<number>;
+    }> = [
+      {
+        name: 'plain-ledger',
+        pool: plainPool(1),
+        write: (tx) =>
+          q(
+            tx,
+            `INSERT INTO "${schema}".${LEDGER} (account, amount) VALUES ('plain-ledger', 100)`,
+          ),
+        rows: () => countLedger('plain-ledger'),
+      },
+      {
+        name: 'helper-unique',
+        pool: server.newPool(1),
+        write: (tx) => insert(tx, 'commit-reply-lost'),
+        rows: () => count('commit-reply-lost'),
+      },
+      {
+        name: 'helper-ledger',
+        pool: server.newPool(1),
+        write: (tx) =>
+          q(
+            tx,
+            `INSERT INTO "${schema}".${LEDGER} (account, amount) VALUES ('helper-ledger', 100)`,
+          ),
+        rows: () => countLedger('helper-ledger'),
+      },
+    ];
+    for (const item of cases) {
+      loseCommitReply(item.pool);
+      const port = new PostgresTransactionAdapter(item.pool);
+      let runs = 0;
+      const outcome = await port
+        .run(async (tx) => {
+          runs += 1;
+          await item.write(tx);
+          return 'value';
+        })
+        .then(
+          (value) => value,
+          (error: unknown) => error,
+        );
+      await sleep(200);
+      expect({ name: item.name, outcome, runs }).toMatchObject({
+        name: item.name,
+        runs: 1,
+      });
+      expect(outcome).not.toBe('value');
+      expect(runs).toBe(1);
+      expect(await item.rows()).toBe(1);
+      expect(checkedOut(item.pool)).toBe(0);
+    }
+  });
+
+  it('serves a burst on a pool of 10 without a maxWait refusal', async () => {
+    const pool = server.newPool(10);
+    const port = new PostgresTransactionAdapter(pool);
+    await Promise.all(
+      Array.from({ length: 10 }, () =>
+        port.run((tx) =>
+          postgresClientOf(tx).$executeRawUnsafe('SELECT pg_sleep(0.05)'),
+        ),
+      ),
+    );
+    const results = await Promise.allSettled(
+      Array.from({ length: 40 }, () =>
+        port.run((tx) =>
+          postgresClientOf(tx).$executeRawUnsafe('SELECT pg_sleep(0.2)'),
+        ),
+      ),
+    );
+    const refused = results.flatMap((result) =>
+      result.status === 'rejected'
+        ? [String((result.reason as Error).message).slice(0, 120)]
+        : [],
+    );
+    expect(refused).toEqual([]);
+  });
+
+  it('bounds a ROLLBACK that never answers on a reused connection', async () => {
+    const pool = server.newPool(1);
+    let pauseRollback = false;
+    const connect = pool.connect.bind(pool);
+    pool.connect = (async () => {
+      const client = await connect();
+      const query = client.query.bind(client);
+      client.query = ((...args: unknown[]) => {
+        if (pauseRollback && statementOf(args[0]) === 'ROLLBACK') {
+          pauseRollback = false;
+          const stream = (
+            client as unknown as {
+              connection: { stream: { pause(): void; destroy(): void } };
+            }
+          ).connection.stream;
+          stream.pause();
+        }
+        return (query as (...a: unknown[]) => unknown)(...args);
+      }) as typeof client.query;
+      return client;
+    }) as Pool['connect'];
+    const port = new PostgresTransactionAdapter(pool);
+    await port.run((tx) => insert(tx, 'rollback-reuse-warm'));
+    pauseRollback = true;
+    const started = Date.now();
+    await expect(
+      port.run(async (tx) => {
+        await insert(tx, 'rollback-reuse-open');
+        throw new Error('planned');
+      }),
+    ).rejects.toBeTruthy();
+    const elapsed = Date.now() - started;
+    expect(elapsed).toBeGreaterThan(ROLLBACK_BOUND_MS - 500);
+    expect(elapsed).toBeLessThan(ROLLBACK_BOUND_MS + 1_500);
+    expect(await count('rollback-reuse-open')).toBe(0);
+    const thirdStarted = Date.now();
+    await port.run((tx) => insert(tx, 'rollback-reuse-next'));
+    expect(Date.now() - thirdStarted).toBeLessThan(2_000);
+    expect(await count('rollback-reuse-warm')).toBe(1);
+    expect(await count('rollback-reuse-next')).toBe(1);
+    expect(checkedOut(pool)).toBe(0);
+  });
+
+  it('returns the committed value when the COMMIT reply arrived before a FATAL', async () => {
+    const pool = plainPool(1);
+    const connect = pool.connect.bind(pool);
+    pool.connect = (async () => {
+      const client = await connect();
+      const query = client.query.bind(client);
+      client.query = ((...args: unknown[]) => {
+        const pending = (query as (...a: unknown[]) => unknown)(...args);
+        if (statementOf(args[0]) === 'COMMIT') {
+          Promise.resolve(pending).then(
+            () => {
+              client.emit(
+                'error',
+                Object.assign(
+                  new Error(
+                    'terminating connection due to administrator command',
+                  ),
+                  { code: '57P01', severity: 'FATAL' },
+                ),
+              );
+            },
+            () => undefined,
+          );
+        }
+        return pending;
+      }) as typeof client.query;
+      return client;
+    }) as Pool['connect'];
+    const port = new PostgresTransactionAdapter(pool);
+    let runs = 0;
+    const value = await port.run(async (tx) => {
+      runs += 1;
+      await insert(tx, 'commit-then-fatal');
+      return 'committed-value';
+    });
+    expect(value).toBe('committed-value');
+    expect(runs).toBe(1);
+    expect(await count('commit-then-fatal')).toBe(1);
+  });
+
+  it('refuses a COMMIT sent through postgresClientOf and commits nothing', async () => {
+    const pool = plainPool(1);
+    const port = new PostgresTransactionAdapter(pool);
+    let runs = 0;
+    await expect(
+      port.run(async (tx) => {
+        runs += 1;
+        await insert(tx, 'control-before');
+        await postgresClientOf(tx).$executeRawUnsafe('COMMIT');
+        await insert(tx, 'control-after');
+        throw new Error('planned');
+      }),
+    ).rejects.toThrow(/must not commit/);
+    expect(runs).toBe(1);
+    expect(await count('control-before')).toBe(0);
+    expect(await count('control-after')).toBe(0);
   });
 });

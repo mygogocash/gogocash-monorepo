@@ -72,26 +72,26 @@ Prisma section of `spikes/neon-library-test/RESULTS.md` is on the branch
 - A partial unique index needs a preview feature.
 
 **Generating the client.** `npm run prisma:generate -w gogocash-api` writes it to
-`apps/api/prisma/generated` (committed, so `tsc` can resolve it). Nothing runs
-it at install: the root `postinstall` stays admin-only, because
+`apps/api/node_modules/.generated/prisma` (git-ignored). Nothing runs it at
+install: the root `postinstall` stays admin-only, because
 `apps/admin/Dockerfile` copies only `apps/admin` before `npm ci` and a step for
 another workspace fails that build (a test in
-`scripts/dependency-hygiene.test.mjs` pins it). The spec runs the script in
-`beforeAll`, so the committed client is never older than `schema.prisma`.
-`PostgresTransactionAdapter` imports `Prisma.TransactionClient` from that
-folder. The spec still loads the client with a run-time `import()`. The script
-downloads no binary: it points the CLI at a stub for the schema engine, which
-`prisma generate` never runs. Run `npx prisma migrate ...` or `db pull` without
-the stub and the CLI fetches the real engine.
+`scripts/dependency-hygiene.test.mjs` pins it). The PostgreSQL specs run the
+script in `beforeAll`, so the client is never missing and never older than
+`schema.prisma`, whatever `node_modules` cache CI restored. No file imports the
+generated client's types, so `tsc` passes on a tree where it was never
+generated. `PostgresTransactionAdapter` uses a structural type,
+`PostgresTransactionClient`, and loads the client with a run-time `import()`
+when `run` is called. The script downloads no binary: it points the CLI at a
+stub for the schema engine, which `prisma generate` never runs. Run
+`npx prisma migrate ...` or `db pull` without the stub and the CLI fetches the
+real engine.
 
-**Follow-up for the first PR where the running API loads the client.** Name:
-"Prisma client for product use". The transaction adapter already imports the
-generated type, and loads the client only when `run` is called. Wiring that
-client into the API image still has to move the output under `src/` (so `swc`
-compiles it) and run generate before build, in the `apps/api` scripts and in
-`apps/api/Dockerfile`. `apps/api/Dockerfile` installs with `--ignore-scripts`.
-That PR must decide the wiring together with the CI cache key for
-`node_modules`, which lives under the founder-locked `.depot/`.
+**Follow-up, Part 3b-2.** The build and the API image still need a generate
+step. The output has to be where the image can load it, because `swc` compiles
+only `src/` and `apps/api/Dockerfile` installs with `--ignore-scripts`. That PR
+decides the wiring together with the CI cache key for `node_modules`, which
+lives under the founder-locked `.depot/`.
 
 **Image size (follow-up for the first adapter PR).** The API image copies the
 whole build-stage `node_modules`, so the 95 development packages the lockfile

@@ -66,11 +66,9 @@ describe('Prisma transaction error shapes', () => {
     expect(
       sqlStateOf(Object.assign(new Error('planned'), { code: '40001' })),
     ).toBe('40001');
-    expect(
-      isRetryableTransactionError(
-        Object.assign(new Error('pipe'), { code: 'EPIPE' }),
-      ),
-    ).toBe(false);
+    const pipe = Object.assign(new Error('pipe'), { code: 'EPIPE' });
+    expect(sqlStateOf(pipe)).toBeUndefined();
+    expect(isRetryableTransactionError(pipe)).toBe(false);
     expect(
       sqlStateOf(Object.assign(new Error('raw'), { code: 'P2010' })),
     ).toBeUndefined();

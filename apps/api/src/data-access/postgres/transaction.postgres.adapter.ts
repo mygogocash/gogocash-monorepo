@@ -1,10 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomInt } from 'node:crypto';
 import path from 'node:path';
 
 import { PrismaPg } from '@prisma/adapter-pg';
+import type { Sql } from '@prisma/client/runtime/client';
 import type { Pool, PoolClient } from 'pg';
 
-import type { Prisma } from '../../../prisma/generated/client';
 import { DuplicateKeyError } from '../duplicate-key.error';
 import { TransactionPort, type TransactionToken } from '../transaction.port';
 import { isRetryableTransactionError, sqlStateOf } from './transaction-retry';
@@ -22,11 +23,17 @@ const BACKOFF_GROWTH = 1.5;
 const BACKOFF_MAX_MS = 500;
 
 /**
- * Prisma's interactive-transaction limits, passed on every run. Prisma's own
- * defaults are 2 s to obtain a connection and 5 s for the transaction, and
- * neither cancels a statement that is already waiting on a lock.
+ * Prisma's interactive-transaction limits, passed on every run. Neither
+ * cancels a statement that is already waiting on a lock: `lock_timeout`
+ * does, and it is shorter than `TRANSACTION_TIMEOUT_MS`.
+ *
+ * `maxWait` covers taking a connection and `BEGIN`. Prisma's default is
+ * 2 s. The pool reaps an idle connection after 10 s, so the next money
+ * write opens a new one inside this wait, and a cold connect can take
+ * longer than 2 s. 5 s stays under the pool's 15 s connection timeout.
+ * `run` does not retry the refusal: nothing has started.
  */
-export const TRANSACTION_MAX_WAIT_MS = 500;
+export const TRANSACTION_MAX_WAIT_MS = 5_000;
 export const TRANSACTION_TIMEOUT_MS = 12_000;
 
 /**
@@ -45,27 +52,55 @@ const PRISMA_UNIQUE = 'P2002';
 const ENDED = 'the Postgres transaction has ended';
 const NOT_OURS = 'not a PostgreSQL transaction token';
 
-const CLIENT_FILE = path.join(__dirname, '../../../prisma/generated/client.ts');
+const CLIENT_FILE = path.join(
+  __dirname,
+  '../../../node_modules/.generated/prisma/client.ts',
+);
 
-interface PrismaHandle {
+/**
+ * The Prisma client members this adapter uses. Structural on purpose: nothing
+ * imports the generated client, so `tsc` passes before `prisma generate`.
+ * `Sql` is the installed runtime's type. `postgresClientOf` returns this.
+ */
+export interface PostgresTransactionClient {
+  $executeRaw(
+    query: TemplateStringsArray | Sql,
+    ...values: unknown[]
+  ): Promise<number>;
+  $queryRaw<T = unknown>(
+    query: TemplateStringsArray | Sql,
+    ...values: unknown[]
+  ): Promise<T>;
+  $executeRawUnsafe(query: string, ...values: unknown[]): Promise<number>;
+  $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): Promise<T>;
   $transaction<T>(
-    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    fn: (tx: PostgresTransactionClient) => Promise<T>,
     options: { maxWait: number; timeout: number },
   ): Promise<T>;
 }
 
 interface AttemptStore {
   reject(error: unknown): void;
+  /** Set when `fn` settles. COMMIT and ROLLBACK happen after that. */
+  fnSettled: boolean;
+}
+
+/** Per checkout. `pg-pool` replaces `client.release` on every acquire. */
+interface Checkout {
+  settled: boolean;
+  drop(): void;
 }
 
 interface Live {
-  readonly client: Prisma.TransactionClient;
+  readonly client: PostgresTransactionClient;
   readonly state: { closed: boolean };
 }
 
-const HANDLES = new WeakMap<Pool, Promise<PrismaHandle>>();
+const HANDLES = new WeakMap<Pool, Promise<PostgresTransactionClient>>();
 const ARMED = new WeakSet<Pool>();
 const QUERY_WRAPPED = new WeakSet<PoolClient>();
+const CHECKOUT = new WeakMap<PoolClient, Checkout>();
+const LISTENER = new WeakMap<PoolClient, (error?: Error) => void>();
 const attemptStore = new AsyncLocalStorage<AttemptStore>();
 
 /**
@@ -87,10 +122,11 @@ class PostgresTransactionToken implements TransactionToken {
 }
 
 function backoffMs(failedRuns: number): number {
-  return (
-    Math.random() *
-    Math.min(BACKOFF_INITIAL_MS * BACKOFF_GROWTH ** failedRuns, BACKOFF_MAX_MS)
+  const cap = Math.min(
+    BACKOFF_INITIAL_MS * BACKOFF_GROWTH ** failedRuns,
+    BACKOFF_MAX_MS,
   );
+  return randomInt(0, Math.floor(cap) + 1);
 }
 
 function statementOf(arg: unknown): string {
@@ -120,16 +156,27 @@ function destroyClient(client: PoolClient): void {
  * call throws before it can reach the connection: the client `fn` kept must
  * not write in autocommit, and must not write inside a later run.
  */
+function refusesControl(arg: unknown): boolean {
+  const text = statementOf(arg);
+  if (/^(COMMIT|ROLLBACK|BEGIN|END|ABORT|START)\b/.test(text)) return true;
+  return /^SET\b/.test(text) && !/^SET\s+LOCAL\b/.test(text);
+}
+
 function guardClient(
-  tx: Prisma.TransactionClient,
+  tx: PostgresTransactionClient,
   state: { closed: boolean },
-): Prisma.TransactionClient {
+): PostgresTransactionClient {
   return new Proxy(tx, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
         if (state.closed) throw new Error(ENDED);
+        if (refusesControl(args[0])) {
+          throw new Error(
+            'a transaction function must not commit, roll back, or set a session parameter',
+          );
+        }
         return Reflect.apply(value, target, args);
       };
     },
@@ -138,27 +185,36 @@ function guardClient(
 
 function arm(client: PoolClient): void {
   const store = attemptStore.getStore();
-  let settled = false;
+  const previous = LISTENER.get(client);
+  if (previous) client.removeListener('error', previous);
   const release = client.release.bind(client);
-  const drop = () => {
-    destroyClient(client);
-    try {
-      release(true);
-    } catch {
-      // The pool already dropped it.
-    }
+  const checkout: Checkout = {
+    settled: false,
+    drop() {
+      destroyClient(client);
+      try {
+        release(true);
+      } catch {
+        // The pool already dropped it.
+      }
+    },
   };
+  CHECKOUT.set(client, checkout);
   const onDead = (error?: Error) => {
-    if (settled) return;
-    settled = true;
+    const current = CHECKOUT.get(client);
+    // After fn settles, Prisma's COMMIT or ROLLBACK result decides. A reply
+    // that already arrived must not be reported as a failure.
+    if (!current || current.settled || store?.fnSettled) return;
+    current.settled = true;
     client.removeListener('error', onDead);
-    drop();
+    current.drop();
     store?.reject(
       error instanceof Error
         ? error
         : new Error('the Postgres connection closed'),
     );
   };
+  LISTENER.set(client, onDead);
   client.on('error', onDead);
   if (!QUERY_WRAPPED.has(client)) {
     const query = client.query.bind(client);
@@ -170,9 +226,10 @@ function arm(client: PoolClient): void {
       let timer: NodeJS.Timeout | undefined;
       const hung = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
-          if (!settled) {
-            settled = true;
-            drop();
+          const current = CHECKOUT.get(client);
+          if (current && !current.settled) {
+            current.settled = true;
+            current.drop();
           }
           reject(new Error('ROLLBACK did not finish'));
         }, ROLLBACK_BOUND_MS);
@@ -187,7 +244,8 @@ function arm(client: PoolClient): void {
     QUERY_WRAPPED.add(client);
   }
   client.release = ((err?: boolean | Error) => {
-    settled = true;
+    const current = CHECKOUT.get(client);
+    if (current) current.settled = true;
     client.removeListener('error', onDead);
     return release(err as never);
   }) as typeof client.release;
@@ -208,12 +266,14 @@ function watch(pool: Pool): void {
   }) as typeof pool.connect;
 }
 
-function handleFor(pool: Pool): Promise<PrismaHandle> {
+function handleFor(pool: Pool): Promise<PostgresTransactionClient> {
   const existing = HANDLES.get(pool);
   if (existing) return existing;
   const created = import(CLIENT_FILE).then((mod) => {
     const generated = mod as {
-      PrismaClient: new (options: { adapter: unknown }) => PrismaHandle;
+      PrismaClient: new (options: {
+        adapter: unknown;
+      }) => PostgresTransactionClient;
     };
     return new generated.PrismaClient({
       adapter: new PrismaPg(pool as never),
@@ -230,7 +290,7 @@ function handleFor(pool: Pool): Promise<PrismaHandle> {
  */
 export function postgresClientOf(
   tx: TransactionToken,
-): Prisma.TransactionClient {
+): PostgresTransactionClient {
   const poisoned = POISONED.get(tx);
   if (poisoned) throw poisoned;
   const live = LIVE.get(tx);
@@ -263,9 +323,29 @@ export function postgresDuplicateIn(
   return error;
 }
 
+const CONNECTION_CODE = new Set([
+  'EPIPE',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+]);
+
+function isConnectionError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const record = error as { code?: unknown; message?: unknown };
+  if (record.code === 'P2028') return true;
+  if (typeof record.code === 'string' && CONNECTION_CODE.has(record.code)) {
+    return true;
+  }
+  const message = typeof record.message === 'string' ? record.message : '';
+  return /connection terminated|connection closed/i.test(message);
+}
+
 function isStoreError(error: unknown): boolean {
   return (
-    !(error instanceof DuplicateKeyError) && sqlStateOf(error) !== undefined
+    !(error instanceof DuplicateKeyError) &&
+    (sqlStateOf(error) !== undefined || isConnectionError(error))
   );
 }
 
@@ -320,14 +400,15 @@ export class PostgresTransactionAdapter extends TransactionPort {
   }
 
   private once<T>(
-    prisma: PrismaHandle,
+    prisma: PostgresTransactionClient,
     fn: (tx: TransactionToken) => Promise<T>,
   ): Promise<T> {
     let rejectLoss: (error: unknown) => void = () => undefined;
     const loss = new Promise<never>((_resolve, reject) => {
       rejectLoss = reject;
     });
-    return attemptStore.run({ reject: rejectLoss }, () => {
+    const store: AttemptStore = { reject: rejectLoss, fnSettled: false };
+    return attemptStore.run(store, () => {
       const transaction = prisma.$transaction(
         async (tx) => {
           const state = { closed: false };
@@ -355,6 +436,7 @@ export class PostgresTransactionAdapter extends TransactionPort {
             }
             throw error;
           } finally {
+            store.fnSettled = true;
             state.closed = true;
             LIVE.delete(token);
             POISONED.delete(token);

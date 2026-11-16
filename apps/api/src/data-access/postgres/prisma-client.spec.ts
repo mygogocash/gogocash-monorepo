@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -9,16 +8,19 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
+import { generatePrismaClient } from './generate-prisma-client';
 
 /**
- * The generated client lives in prisma/generated (see prisma/schema.prisma),
- * which nothing generates at install time. This spec generates it itself in
- * `beforeAll`, so it never depends on install order, on a restored
- * node_modules cache, or on a client older than schema.prisma.
+ * The generated client lives in node_modules/.generated (see
+ * prisma/schema.prisma), which nothing generates at install time. This spec
+ * generates it itself in `beforeAll`, so it never depends on install order, on
+ * a restored node_modules cache, or on a client older than schema.prisma.
  *
- * This spec still loads the client with a run-time `import()` and types the
- * little it uses through the local interfaces below. The transaction adapter
- * is the file that imports `Prisma.TransactionClient` from the generated client.
+ * Because the client may not exist when `tsc` runs, no file may import its
+ * TYPES: the spec loads it with a run-time `import()` and types the little it
+ * uses through the local interfaces below (the casts stop at this file).
+ * Revisit when product code first imports the client (follow-up in
+ * knowledge/practice/data-access-pattern.md).
  */
 interface PrismaTx {
   $queryRawUnsafe<T>(query: string): Promise<T>;
@@ -36,11 +38,17 @@ type PrismaClientConstructor = new (options: {
 }) => PrismaClientLike;
 
 const API_DIR = path.resolve(__dirname, '../../..');
-const GENERATED_DIR = path.join(API_DIR, 'prisma', 'generated');
+const GENERATED_DIR = path.join(
+  API_DIR,
+  'node_modules',
+  '.generated',
+  'prisma',
+);
 
 /**
  * #6602 (D6 on #6341): Prisma 7.10.1 enters apps/api with an empty schema.
- * Nothing in src/ imports the client except this spec. It proves three things:
+ * Nothing in src/ imports the generated client's types. The transaction
+ * adapter loads this same client at run time. It proves three things:
  * the client works over `@prisma/adapter-pg` on a real PostgreSQL 18, the
  * three packages are exactly the reviewed version, and no query engine binary
  * is present or loaded.
@@ -90,18 +98,9 @@ if (skipReason !== null) {
 }
 
 beforeAll(() => {
-  // The same npm script a developer runs. It downloads no binary (see
-  // prisma/schema-engine-disabled.cjs) and always rewrites the client.
-  // Output is kept and printed only when generation fails.
-  const result = spawnSync('npm', ['run', 'prisma:generate'], {
-    cwd: API_DIR,
-    encoding: 'utf8',
-    timeout: 110_000,
-  });
-  if (result.status !== 0) {
-    console.error(`${result.stdout}\n${result.stderr}\n${result.error ?? ''}`);
-  }
-  expect(result.status).toBe(0);
+  // Shared with the adapter specs so two workers cannot write the client at
+  // once. It downloads no binary (see prisma/schema-engine-disabled.cjs).
+  generatePrismaClient();
 }, 120_000);
 
 describe('Prisma 7.10.1 packages', () => {
