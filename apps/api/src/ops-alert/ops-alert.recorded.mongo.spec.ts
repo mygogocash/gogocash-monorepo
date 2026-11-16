@@ -363,8 +363,14 @@ describeLocalMongo('ops-alert jobs and admin routes, recorded (#6401)', () => {
     }
   });
 
-  it('44-flow-health-failed', () =>
-    replay('44-flow-health-failed', job('flow-health-failed')));
+  it('44-flow-health-failed', async () => {
+    jest.setSystemTime(new Date('2026-11-15T05:02:00.000Z'));
+    try {
+      await replay('44-flow-health-failed', job('flow-health-failed'));
+    } finally {
+      jest.setSystemTime(new Date('2026-11-15T05:00:00.000Z'));
+    }
+  });
 
   it('make recorded-worker heartbeat stale', async () => {
     await connection()

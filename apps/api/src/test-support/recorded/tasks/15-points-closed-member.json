@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/update-points/recorded-tasks-secret"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "22",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16-4wJcMAZaae+DiXdTT1lVunq/C+E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "scanned": 2,
+      "held": 2
+    }
+  },
+  "effects": {
+    "referralpayouts": [],
+    "conversions": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "656004000000000000000003"
+          },
+          "conversion_id": 9003,
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "prov-9003",
+          "offer_id": 101,
+          "merchant_id": 501,
+          "offer_name": "Shop Alpha",
+          "user_id": {
+            "$oid": "656003000000000000000004"
+          },
+          "aff_sub1": "user_id:656003000000000000000004",
+          "conversion_status": "approved",
+          "currency": "USD",
+          "sale_amount": 10,
+          "payout": 20,
+          "datetime_conversion": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "legacy_point_reconciliation_status": "ready",
+          "legacy_point_reconciliation_version": 1,
+          "legacy_point_amount": 90,
+          "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-9003",
+          "purchase_points_held_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "purchase_points_hold_reason": "closed",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "quests": [],
+    "legacyrewardmanifests": [],
+    "PointService.addPointsToUser": [],
+    "ConversionIngestService": [],
+    "InvolveService.getConversionAll": [],
+    "ControllerDelegates": []
+  }
+}

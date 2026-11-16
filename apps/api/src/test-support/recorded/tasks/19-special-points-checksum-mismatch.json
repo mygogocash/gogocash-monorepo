@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/get-spacial-point-next-round/recorded-tasks-secret"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-Fcv7lhAoONW3Vn8DwGoP+m/V85s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/tasks/get-spacial-point-next-round/recorded-tasks-secret"
+    }
+  },
+  "effects": {
+    "referralpayouts": [],
+    "conversions": [],
+    "quests": [],
+    "legacyrewardmanifests": [],
+    "PointService.addPointsToUser": [],
+    "ConversionIngestService": [],
+    "InvolveService.getConversionAll": [],
+    "ControllerDelegates": []
+  }
+}

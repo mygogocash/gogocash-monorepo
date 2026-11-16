@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/update-conversions/recorded-tasks-secret"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "referralpayouts": [],
+    "conversions": [],
+    "quests": [],
+    "legacyrewardmanifests": [],
+    "PointService.addPointsToUser": [],
+    "ConversionIngestService": [],
+    "InvolveService.getConversionAll": [],
+    "ControllerDelegates": [
+      [
+        "JobService.syncConversion"
+      ]
+    ]
+  }
+}

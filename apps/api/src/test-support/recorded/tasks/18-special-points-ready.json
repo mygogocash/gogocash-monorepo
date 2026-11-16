@@ -1,0 +1,117 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/get-spacial-point-next-round/recorded-tasks-secret"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "referralpayouts": [],
+    "conversions": [],
+    "quests": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "656006000000000000000001"
+          },
+          "campaign_revision": 1,
+          "config_revision": 1,
+          "reward_model": "legacy_v1",
+          "timezone": "Asia/Bangkok",
+          "audience": {
+            "kind": "all",
+            "tier_ids": []
+          },
+          "reward_caps": {
+            "max_awards_per_user": null,
+            "max_referrals_per_user": null
+          },
+          "tasks": [],
+          "start_date": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-10-31T23:59:59.000Z"
+          },
+          "status": "close",
+          "reward_status": false,
+          "reward_distribution_mode": "campaign_end",
+          "reward_distribution_delay_days": 0,
+          "reward_distribution_scheduled_at": null,
+          "rewards": [],
+          "facebook_page": "",
+          "facebook_post": "",
+          "line": "",
+          "legacy_payout_reconciliation_status": "ready",
+          "legacy_payout_reconciliation_version": 1,
+          "legacy_payout_config_checksum": "2339759224481f0ca092e0b2ec742fca2ccce02a689dc27d1f3fa658281e53d5",
+          "legacy_special_point_completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "legacyrewardmanifests": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "656007000000000000000001"
+          },
+          "manifest_key": "legacy:quest:656006000000000000000001:manifest:special-next-round",
+          "quest_id": {
+            "$oid": "656006000000000000000001"
+          },
+          "reward_type": "special-next-round",
+          "reconciliation_version": 1,
+          "status": "completed",
+          "recipients": [
+            {
+              "user_id": {
+                "$oid": "656003000000000000000005"
+              },
+              "payout_key": "legacy:quest:656006000000000000000001:special-next-round:user:656003000000000000000005",
+              "amount": 150
+            },
+            {
+              "user_id": {
+                "$oid": "656003000000000000000006"
+              },
+              "payout_key": "legacy:quest:656006000000000000000001:special-next-round:user:656003000000000000000006",
+              "amount": 80,
+              "excluded": true,
+              "exclusion_reason": "reviewed out"
+            }
+          ],
+          "quest_config_checksum": "2339759224481f0ca092e0b2ec742fca2ccce02a689dc27d1f3fa658281e53d5",
+          "manifest_hash": "64b2db75a24ef6d5ba4a3abb12b6d09125d9f15032ed4f515fea22af48002877",
+          "completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "PointService.addPointsToUser": [
+      [
+        "656003000000000000000005",
+        150,
+        0,
+        "special_point_quest",
+        "legacy:quest:656006000000000000000001:special-next-round:user:656003000000000000000005"
+      ]
+    ],
+    "ConversionIngestService": [],
+    "InvolveService.getConversionAll": [],
+    "ControllerDelegates": []
+  }
+}
