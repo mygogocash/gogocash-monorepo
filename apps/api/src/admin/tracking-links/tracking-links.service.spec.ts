@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { TrackingLinksService } from './tracking-links.service';
 
@@ -39,7 +40,7 @@ describe('TrackingLinksService (#2882)', () => {
     givenLinks([]);
     service = new TrackingLinksService(
       deeplinkModel as never,
-      userModel as never,
+      new MongoUserReadAdapter(userModel as never),
       offerModel as never,
     );
   });

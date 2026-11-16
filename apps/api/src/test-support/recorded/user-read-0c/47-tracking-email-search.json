@@ -1,0 +1,30 @@
+{
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "$oid": "63990c000000000000000005"
+      }
+    ]
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "email": {
+          "$options": "i",
+          "$regex": "a\\.b"
+        }
+      },
+      "find": "users",
+      "limit": 500,
+      "projection": {
+        "_id": 1
+      }
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

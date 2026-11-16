@@ -161,4 +161,9 @@ regexes = [
   # generic-api-key treats `FOO_ENABLED=true` as a high-entropy key assignment;
   # these are public config names, never credentials.
   '''(?i)^[A-Z0-9_]*(ENABLED|DISABLED)=(true|false)$''',
+  # Public MyCashback buyer-id fixture (TrueMoney phone shape). Already used in
+  # *.spec.ts, which the path allowlist skips. The recorded service answer in
+  # user-read-0c/50-linked-found.json names the field "key", so generic-api-key
+  # captures this exact string. It is not a credential. Do not widen the pattern.
+  '''^tmn\.0812345678$''',
 ]

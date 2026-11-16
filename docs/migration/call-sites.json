@@ -9,10 +9,10 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2698,
+    "model calls": 2690,
     "model calls that pass a session": 467,
-    "injected models": 754,
-    "files that inject models": 251,
+    "injected models": 747,
+    "files that inject models": 250,
     "raw driver rows": 245,
     "aggregation rows": 120,
     "populate calls": 30
@@ -25,7 +25,7 @@
     },
     {
       "method": "find",
-      "calls": 569,
+      "calls": 561,
       "inTransaction": 28
     },
     {
@@ -132,7 +132,7 @@
     },
     {
       "module": "user",
-      "calls": 131,
+      "calls": 132,
       "inTransaction": 6
     },
     {
@@ -247,7 +247,7 @@
     },
     {
       "module": "admin/membership",
-      "calls": 25,
+      "calls": 24,
       "inTransaction": 8
     },
     {
@@ -286,11 +286,6 @@
       "inTransaction": 10
     },
     {
-      "module": "admin/transactions",
-      "calls": 20,
-      "inTransaction": 0
-    },
-    {
       "module": "ads",
       "calls": 20,
       "inTransaction": 1
@@ -299,6 +294,11 @@
       "module": "admin/member-merge",
       "calls": 19,
       "inTransaction": 8
+    },
+    {
+      "module": "admin/transactions",
+      "calls": 19,
+      "inTransaction": 0
     },
     {
       "module": "gototrack",
@@ -326,14 +326,14 @@
       "inTransaction": 0
     },
     {
-      "module": "admin/subscriptions",
-      "calls": 15,
-      "inTransaction": 5
-    },
-    {
       "module": "admin/shop-links",
       "calls": 14,
       "inTransaction": 1
+    },
+    {
+      "module": "admin/subscriptions",
+      "calls": 14,
+      "inTransaction": 5
     },
     {
       "module": "admin/user-admin",
@@ -361,11 +361,6 @@
       "inTransaction": 1
     },
     {
-      "module": "admin/universal-search",
-      "calls": 10,
-      "inTransaction": 0
-    },
-    {
       "module": "involve-xtra",
       "calls": 10,
       "inTransaction": 0
@@ -387,6 +382,11 @@
     },
     {
       "module": "admin/notifications",
+      "calls": 8,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/universal-search",
       "calls": 8,
       "inTransaction": 0
     },
@@ -446,11 +446,6 @@
       "inTransaction": 0
     },
     {
-      "module": "admin/lookup",
-      "calls": 6,
-      "inTransaction": 0
-    },
-    {
       "module": "admin/session",
       "calls": 6,
       "inTransaction": 0
@@ -501,7 +496,7 @@
       "inTransaction": 0
     },
     {
-      "module": "admin/tracking-links",
+      "module": "admin/lookup",
       "calls": 4,
       "inTransaction": 0
     },
@@ -522,6 +517,11 @@
     },
     {
       "module": "admin/scope",
+      "calls": 3,
+      "inTransaction": 0
+    },
+    {
+      "module": "admin/tracking-links",
       "calls": 3,
       "inTransaction": 0
     },
@@ -587,11 +587,6 @@
     },
     {
       "module": "admin/affiliate-catalog",
-      "calls": 1,
-      "inTransaction": 0
-    },
-    {
-      "module": "admin/member-lookup",
       "calls": 1,
       "inTransaction": 0
     },

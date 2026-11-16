@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { SubscriptionsService } from './subscriptions.service';
 
 /*
@@ -46,7 +47,7 @@ describe('SubscriptionsService plan saves, with their event (#3960)', () => {
 
   function serviceOver(planModel: Record<string, unknown>) {
     return new SubscriptionsService(
-      {} as never,
+      new MongoUserReadAdapter({} as never),
       {
         db: { startSession: jest.fn().mockResolvedValue(session) },
         ...planModel,

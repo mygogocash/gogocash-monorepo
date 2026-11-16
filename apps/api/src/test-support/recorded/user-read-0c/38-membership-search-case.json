@@ -1,0 +1,43 @@
+{
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "$oid": "63990c000000000000000005"
+      },
+      {
+        "$oid": "63990c000000000000000007"
+      }
+    ]
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "$or": [
+          {
+            "email": {
+              "$options": "i",
+              "$regex": "MI\\.XED"
+            }
+          },
+          {
+            "username": {
+              "$options": "i",
+              "$regex": "MI\\.XED"
+            }
+          }
+        ]
+      },
+      "find": "users",
+      "maxTimeMS": 5000,
+      "projection": {
+        "_id": 1
+      }
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

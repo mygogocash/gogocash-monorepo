@@ -6,6 +6,7 @@ import {
   ADMIN_V2_LOOKUP_PAGE_SIZE,
 } from '@gogocash/contracts';
 
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { CONVERSION_ORDER_NUMBER_KEYS_INDEX } from 'src/withdraw/schemas/conversion.schema';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { AdminLookupService } from './admin-lookup.service';
@@ -346,7 +347,7 @@ function setup(
   const withdraws = fakeModel(data.withdraws ?? WITHDRAWS);
   const claims = fakeModel(data.claims ?? CLAIMS);
   const service = new AdminLookupService(
-    users as never,
+    new MongoUserReadAdapter(users as never),
     conversions as never,
     withdraws as never,
     claims as never,

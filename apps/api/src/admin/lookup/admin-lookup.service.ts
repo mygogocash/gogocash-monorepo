@@ -15,12 +15,11 @@ import {
 } from '@gogocash/contracts';
 
 import { canonicalConversionStatus } from 'src/common/conversion-status';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { mongoFilter, mongoNumberOrTextIn } from 'src/common/mongo-query';
 import {
-  mongoFilter,
-  mongoIn,
-  mongoNumberOrTextIn,
-} from 'src/common/mongo-query';
+  UserReadPort,
+  type AdminLookupMemberQuery,
+} from 'src/user/user-read.port';
 import {
   TRACKED_ORDER_PROJECTION,
   normalizeClaimOrderNumber,
@@ -28,7 +27,6 @@ import {
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { resolveMerchantOrderIdentity } from 'src/quest-task-engine/merchant-order-claim';
 import { maskTail } from 'src/user/mycashback-backfill-claims';
-import { User } from 'src/user/schemas/user.schema';
 import {
   CONVERSION_ORDER_NUMBER_KEYS_FIELD,
   CONVERSION_ORDER_NUMBER_KEYS_INDEX,
@@ -39,7 +37,6 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
   mergeMarketScope,
-  mergeMemberMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
@@ -59,16 +56,6 @@ const PHONE_SHAPE = /^\+?[\d\s\-()]+$/;
 const PHONE_PUNCTUATION = /[\s\-()]/g;
 /** Fewer digits than this reads as a name or an ID, not a phone number. */
 const PHONE_MIN_DIGITS = 3;
-
-const MEMBER_PROJECTION = {
-  _id: 1,
-  username: 1,
-  email: 1,
-  mobile: 1,
-  verified_phone_e164: 1,
-  market: 1,
-  disabled: 1,
-} as const;
 
 /** What the order-number reader needs, plus scope and the member. */
 const CONVERSION_PROJECTION = `${TRACKED_ORDER_PROJECTION} user_id market`;
@@ -96,7 +83,7 @@ type Row = Record<string, unknown>;
 type MemberSearch = {
   /** The match every row gets, or `name_or_email` to tell them apart per row. */
   kind: AdminV2LookupMemberMatch | 'name_or_email';
-  filter: Row;
+  query: AdminLookupMemberQuery;
 };
 
 type FoundRecord = {
@@ -157,7 +144,7 @@ export class AdminLookupService {
   private readonly logger = new Logger(AdminLookupService.name);
 
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    private readonly users: UserReadPort,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     @InjectModel(Withdraw.name)
@@ -204,22 +191,13 @@ export class AdminLookupService {
     access: AdminGeoAccess,
   ): Promise<AdminV2LookupMember[]> {
     const search = memberSearch(q);
-    const rows = (await this.userModel
-      .find(
-        mergeMemberMarketScope(
-          mongoFilter({ ...search.filter, anonymized_at: null }),
-          access.countrySet,
-        ),
-      )
-      .select(MEMBER_PROJECTION)
-      .sort({ _id: -1 })
-      .limit(READ_LIMIT)
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec()) as unknown as Row[];
+    const rows = await this.users.findAdminLookupMembers(
+      search.query,
+      access.countrySet,
+    );
     return rows.map((row) =>
       toMember(
-        row,
+        row as unknown as Row,
         search.kind === 'name_or_email' ? nameOrEmail(row, q) : search.kind,
       ),
     );
@@ -285,20 +263,10 @@ export class AdminLookupService {
     access: AdminGeoAccess,
   ): Promise<Map<string, string | null>> {
     if (ownerIds.length === 0) return new Map();
-    const owners = (await this.userModel
-      .find(
-        mergeMemberMarketScope(
-          mongoFilter({
-            _id: mongoIn(ownerIds.map((id) => new Types.ObjectId(id))),
-          }),
-          access.countrySet,
-        ),
-      )
-      .select({ _id: 1, market: 1 })
-      .limit(ownerIds.length)
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec()) as unknown as Row[];
+    const owners = await this.users.findMemberMarketsByIdsInScope(
+      ownerIds,
+      access.countrySet,
+    );
     return new Map(
       owners.flatMap((row) => {
         const id = hexId(row._id);
@@ -363,53 +331,45 @@ export class AdminLookupService {
 /** The member branch a query reads, and its filter. */
 function memberSearch(q: string): MemberSearch {
   if (OBJECT_ID_HEX.test(q)) {
-    return { kind: 'user_id', filter: { _id: new Types.ObjectId(q) } };
+    return { kind: 'user_id', query: { kind: 'id', id: q } };
   }
   if (q.includes('@')) {
-    return { kind: 'email', filter: { $or: emailStartsWith(q) } };
+    return {
+      kind: 'email',
+      query: {
+        kind: 'emailPrefix',
+        values: uniqueStrings([q, q.toLowerCase()]),
+      },
+    };
   }
   const compact = q.replace(PHONE_PUNCTUATION, '');
   const digits = compact.replace(/\D/g, '').length;
   if (PHONE_SHAPE.test(q) && digits >= PHONE_MIN_DIGITS) {
-    return { kind: 'phone', filter: { $or: phoneStartsWith(compact) } };
+    return {
+      kind: 'phone',
+      query: { kind: 'phonePrefix', forms: phonePrefixForms(compact) },
+    };
   }
   return {
     kind: 'name_or_email',
-    filter: {
-      $or: [
-        { username: { $regex: escapeRegexLiteral(q), $options: 'i' } },
-        ...emailStartsWith(q),
-      ],
+    query: {
+      kind: 'usernameOrEmailPrefix',
+      username: q,
+      emailPrefixes: uniqueStrings([q, q.toLowerCase()]),
     },
   };
 }
 
 /**
- * Emails that start with the text as typed or in lower case. Registration
- * keeps an email as typed and later writers store it in lower case; an
- * anchored, case-kept pattern is a range read of `email_1`.
- */
-function emailStartsWith(q: string): Row[] {
-  return uniqueStrings([q, q.toLowerCase()]).map((form) => ({
-    email: { $regex: `^${escapeRegexLiteral(form)}` },
-  }));
-}
-
-/**
  * Stored phone numbers that start with the typed digits. A Thai number is
  * stored as 0… or +66…, so a start in one form is also tried in the other.
- * `verified_phone_e164` holds only the + form.
+ * The port anchors each form. `verified_phone_e164` holds only the + form.
  */
-function phoneStartsWith(compact: string): Row[] {
+function phonePrefixForms(compact: string): string[] {
   const forms = [compact];
   if (/^0\d/.test(compact)) forms.push(`+66${compact.slice(1)}`);
   if (compact.startsWith('+66')) forms.push(`0${compact.slice(3)}`);
-  return uniqueStrings(forms).flatMap((form) => {
-    const prefix = { $regex: `^${escapeRegexLiteral(form)}` };
-    return form.startsWith('+')
-      ? [{ mobile: prefix }, { verified_phone_e164: prefix }]
-      : [{ mobile: prefix }];
-  });
+  return uniqueStrings(forms);
 }
 
 /** A name search also tries the email: say which one this row matched. */

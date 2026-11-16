@@ -129,6 +129,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'fx',
   // #6400 Part 1
   'problem-report',
+  // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
+  'admin/member-lookup',
 ]);
 
 /**

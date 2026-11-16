@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { MemberLookupService } from './member-lookup.service';
 
@@ -220,7 +221,9 @@ const NONE = { member: null, ambiguous: false };
 
 function setup() {
   const users = fakeUsers(SEED);
-  const service = new MemberLookupService(users as never);
+  const service = new MemberLookupService(
+    new MongoUserReadAdapter(users as never),
+  );
   const answer = async (q: string, access: AdminGeoAccess = HQ_ACCESS) =>
     (await service.lookup(q, access)).response;
   return { service, answer, ...users };

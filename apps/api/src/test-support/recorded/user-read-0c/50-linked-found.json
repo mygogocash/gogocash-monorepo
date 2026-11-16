@@ -1,0 +1,39 @@
+{
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "ids": [
+          "63990c0000000000000000a1",
+          "63990c00000000000000000f"
+        ],
+        "key": "tmn.0812345678"
+      }
+    ]
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "mycashback_linked_ids": {
+          "$in": [
+            {
+              "$oid": "63990c0000000000000000a1"
+            }
+          ]
+        },
+        "mycashback_linked_ids.0": {
+          "$exists": true
+        }
+      },
+      "find": "users",
+      "projection": {
+        "mycashback_linked_ids": 1
+      }
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

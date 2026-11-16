@@ -13,6 +13,8 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { User } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { UserReadPort } from 'src/user/user-read.port';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
@@ -100,6 +102,10 @@ async function makeApp() {
       MemberLookupService,
       AdminScopeService,
       { provide: getModelToken(User.name), useValue: userModel },
+      {
+        provide: UserReadPort,
+        useValue: new MongoUserReadAdapter(userModel as never),
+      },
       { provide: getModelToken(AdminRegion.name), useValue: adminRegionModel },
       {
         provide: getModelToken(UserAdmin.name),

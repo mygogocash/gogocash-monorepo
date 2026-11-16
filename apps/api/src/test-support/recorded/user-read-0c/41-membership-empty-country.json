@@ -1,0 +1,39 @@
+{
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "$or": [
+          {
+            "email": {
+              "$options": "i",
+              "$regex": "a\\.b"
+            }
+          },
+          {
+            "username": {
+              "$options": "i",
+              "$regex": "a\\.b"
+            }
+          }
+        ],
+        "market": {
+          "$in": []
+        }
+      },
+      "find": "users",
+      "maxTimeMS": 5000,
+      "projection": {
+        "_id": 1
+      }
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

@@ -14,6 +14,7 @@ import {
   Conversion,
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import type {
@@ -109,7 +110,7 @@ describeLocalMongo('transaction flag source on a real Mongo (#5305)', () => {
       withdrawWrites as never,
       activity,
       {} as never,
-      {} as never,
+      new MongoUserReadAdapter({} as never),
     );
 
   /**

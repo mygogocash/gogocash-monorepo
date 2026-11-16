@@ -1,0 +1,54 @@
+{
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "hit": {
+          "_id": "63990c000000000000000009",
+          "email": "n***@example.com",
+          "mobile": "***0000",
+          "username": "NullMarket"
+        },
+        "seed": "member",
+        "userId": "63990c000000000000000009"
+      }
+    ]
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "$or": [
+          {
+            "email": {
+              "$in": [
+                "null.market@example.com"
+              ]
+            }
+          }
+        ],
+        "market": {
+          "$in": [
+            "TH",
+            null
+          ]
+        }
+      },
+      "find": "users",
+      "limit": 5,
+      "maxTimeMS": 3000,
+      "projection": {
+        "_id": 1,
+        "email": 1,
+        "market": 1,
+        "mobile": 1,
+        "username": 1,
+        "verified_phone_e164": 1
+      }
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

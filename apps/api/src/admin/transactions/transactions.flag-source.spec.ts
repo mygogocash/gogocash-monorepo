@@ -21,6 +21,7 @@ import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter'
 import { systemFlag } from 'src/common/transaction-flag-source';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 
 import {
   AdminActivityService,
@@ -315,7 +316,7 @@ function harness(
     withdraws.model as never,
     activity as never,
     {} as never,
-    {} as never,
+    new MongoUserReadAdapter({} as never),
   );
   return { service, conversions, withdraws, activity, events };
 }
@@ -912,7 +913,7 @@ describe('Every new transaction.flag event names the row market (#5305)', () => 
       storeOver(WITHDRAWALS).model as never,
       activity,
       {} as never,
-      {} as never,
+      new MongoUserReadAdapter({} as never),
     );
     await service.flagTransaction(
       id('c23'),
@@ -949,7 +950,7 @@ describe('Every new transaction.flag event names the row market (#5305)', () => 
       storeOver(WITHDRAWALS).model as never,
       activity,
       {} as never,
-      {} as never,
+      new MongoUserReadAdapter({} as never),
     );
     await expect(
       service.flagTransaction(

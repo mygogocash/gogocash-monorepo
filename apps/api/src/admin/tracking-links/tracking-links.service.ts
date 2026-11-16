@@ -1,19 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import {
-  mongoCaseInsensitiveRegex,
-  mongoFilter,
-  requireObjectId,
-} from 'src/common/mongo-query';
+import { mongoFilter, requireObjectId } from 'src/common/mongo-query';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
-import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import {
   HQ_ACCESS,
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 
@@ -57,8 +52,7 @@ export class TrackingLinksService {
   constructor(
     @InjectModel(Deeplink.name)
     private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    private readonly users: UserReadPort,
     @InjectModel(Offer.name)
     private readonly offerModel: Model<Offer>,
   ) {}
@@ -84,10 +78,9 @@ export class TrackingLinksService {
       if (OBJECT_ID_HEX.test(search)) {
         or.push({ user_id: new Types.ObjectId(search) });
       }
-      const byEmail = await this.userIds(
-        { email: mongoCaseInsensitiveRegex(search) },
-        MAX_EMAIL_MATCHES,
-      );
+      const byEmail = (
+        await this.users.listMemberIdsByEmailSearch(search, MAX_EMAIL_MATCHES)
+      ).map((id) => new Types.ObjectId(String(id)));
       if (byEmail.length) or.push({ user_id: { $in: byEmail } });
       and.push({ $or: or });
     }
@@ -95,7 +88,9 @@ export class TrackingLinksService {
     if (!isHqCountrySet(access.countrySet)) {
       and.push({
         user_id: {
-          $in: await this.userIds(mergeMarketScope({}, access.countrySet)),
+          $in: (
+            await this.users.listMemberIdsInMarketScope(access.countrySet)
+          ).map((id) => new Types.ObjectId(String(id))),
         },
       });
     }
@@ -118,16 +113,6 @@ export class TrackingLinksService {
       data: rows.map((row) => toListRow(row, offerNames)),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
-  }
-
-  private async userIds(
-    match: Record<string, unknown>,
-    cap?: number,
-  ): Promise<Types.ObjectId[]> {
-    let find = this.userModel.find(mongoFilter(match)).select('_id');
-    if (cap) find = find.limit(cap);
-    const users = (await find.lean().exec()) as { _id: unknown }[];
-    return users.map((u) => new Types.ObjectId(String(u._id)));
   }
 
   private async offerNames(rows: LinkRow[]): Promise<Map<number, string>> {

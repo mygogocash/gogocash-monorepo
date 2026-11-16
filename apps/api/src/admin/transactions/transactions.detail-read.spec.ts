@@ -13,6 +13,7 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -260,6 +261,7 @@ beforeEach(() => {
 function modelOver(docs: readonly Doc[], down: () => boolean = () => false) {
   const chain = (answer: () => unknown) => {
     const query = {
+      select: () => query,
       sort: () => query,
       limit: () => query,
       lean: () => query,
@@ -301,7 +303,7 @@ function harness(moreWithdrawals: readonly Doc[] = []) {
     withdrawals as never,
     adminActivity,
     accounts as never,
-    members as never,
+    new MongoUserReadAdapter(members as never),
   );
   return {
     service,

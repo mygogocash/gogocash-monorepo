@@ -1,6 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
 
 import {
   adminV2MemberName,
@@ -9,15 +7,17 @@ import {
   type AdminV2MemberLookupResponse,
 } from '@gogocash/contracts';
 
-import { mongoFilter, mongoIn } from 'src/common/mongo-query';
 import {
   normalizeThaiPhone,
   storedPhoneVariants,
 } from 'src/user/mycashback-claim';
-import { User } from 'src/user/schemas/user.schema';
+import {
+  UserReadPort,
+  type ExactMemberLookupQuery,
+  type ExactMemberLookupRow,
+} from 'src/user/user-read.port';
 import {
   isEmptyCountryAssignment,
-  mergeMemberMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 
@@ -26,31 +26,10 @@ const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 const PHONE_PUNCTUATION = /[\s\-()]/g;
 /** A phone number once those are gone: an optional + and 8 to 15 digits. */
 const PHONE_DIGITS = /^\+?\d{8,15}$/;
-/** Two rows tell one member from more than one. */
-const MATCH_LIMIT = 2;
-/** A slow plan fails instead of holding the pool, as in the universal search. */
-const READ_MAX_TIME_MS = 3_000;
-
-/** The fields the answer shows. No email, phone or market leaves Mongo. */
-const MEMBER_PROJECTION = {
-  _id: 1,
-  username: 1,
-  disabled: 1,
-  wallet_frozen: 1,
-  wallet_frozen_at: 1,
-} as const;
-
-type MemberRow = {
-  _id: unknown;
-  username?: unknown;
-  disabled?: unknown;
-  wallet_frozen?: unknown;
-  wallet_frozen_at?: unknown;
-};
 
 type LookupMatch = {
   kind: AdminV2MemberLookupMatch;
-  filter: Record<string, unknown>;
+  query: ExactMemberLookupQuery;
 };
 
 /** The answer, plus the ids of the accounts that matched, for the access log only. */
@@ -83,27 +62,17 @@ export type MemberLookupResult = {
  */
 @Injectable()
 export class MemberLookupService {
-  constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-  ) {}
+  constructor(private readonly users: UserReadPort) {}
 
   async lookup(q: string, access: AdminGeoAccess): Promise<MemberLookupResult> {
     const match = lookupMatch(q);
     if (!match || isEmptyCountryAssignment(access.countrySet)) {
       return { response: { member: null, ambiguous: false }, matchedIds: [] };
     }
-    const rows = (await this.userModel
-      .find(
-        mergeMemberMarketScope(
-          mongoFilter({ ...match.filter, anonymized_at: null }),
-          access.countrySet,
-        ),
-      )
-      .select(MEMBER_PROJECTION)
-      .limit(MATCH_LIMIT)
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec()) as unknown as MemberRow[];
+    const rows = await this.users.findMembersForExactLookup(
+      match.query,
+      access.countrySet,
+    );
     const matchedIds = rows.map((row) => String(row._id));
     if (rows.length > 1) {
       return { response: { member: null, ambiguous: true }, matchedIds };
@@ -122,31 +91,23 @@ export class MemberLookupService {
 /** The field the search names and its exact values; null when it names none. */
 function lookupMatch(q: string): LookupMatch | null {
   if (OBJECT_ID_HEX.test(q)) {
-    return { kind: 'user_id', filter: { _id: new Types.ObjectId(q) } };
+    return { kind: 'user_id', query: { kind: 'id', id: q } };
   }
   if (q.includes('@')) {
     return {
       kind: 'email',
-      filter: { email: mongoIn(unique([q, q.toLowerCase()])) },
+      query: { kind: 'email', values: unique([q, q.toLowerCase()]) },
     };
   }
   const phone = q.replace(PHONE_PUNCTUATION, '');
   if (!PHONE_DIGITS.test(phone)) return null;
   const e164 = normalizeThaiPhone(phone);
   const forms = unique([phone, ...(e164 ? storedPhoneVariants(e164) : [])]);
-  return {
-    kind: 'phone',
-    filter: {
-      $or: [
-        { mobile: mongoIn(forms) },
-        { verified_phone_e164: mongoIn(forms) },
-      ],
-    },
-  };
+  return { kind: 'phone', query: { kind: 'phone', forms } };
 }
 
 function toHit(
-  row: MemberRow,
+  row: ExactMemberLookupRow,
   matchedBy: AdminV2MemberLookupMatch,
 ): AdminV2MemberLookupHit {
   const walletFrozen = row.wallet_frozen === true;

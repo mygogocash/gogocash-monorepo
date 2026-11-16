@@ -25,10 +25,11 @@ const PRESENT = '639900000000000000000001';
 const MCB = '6399000000000000000000a1';
 
 /**
- * Fifty rows at 50 ms: an unbounded market read takes at least 2.5 seconds,
- * and one bounded at 2 seconds stops inside that.
+ * One hundred and twenty rows at 50 ms: an unbounded read takes 6 seconds,
+ * so both the 2 second market limit and the 5 second GoGoPass limit stop
+ * inside that cost.
  */
-const SLOW_ROWS = 50;
+const SLOW_ROWS = 120;
 const SLOW_MS_PER_ROW = 50;
 
 function isObjectId(value: unknown): value is { toHexString(): string } {
@@ -42,6 +43,11 @@ function isObjectId(value: unknown): value is { toHexString(): string } {
 
 function plain(value: unknown): unknown {
   if (value instanceof Date) return { $date: value.toISOString() };
+  if (value instanceof RegExp) {
+    return value.flags
+      ? { $regex: value.source, $options: value.flags }
+      : { $regex: value.source };
+  }
   if (isObjectId(value)) return { $oid: value.toHexString() };
   if (Array.isArray(value)) return value.map(plain);
   if (value && typeof value === 'object') {
@@ -95,8 +101,8 @@ describeLocalMongo('MongoUserReadAdapter on a real MongoDB (#6399)', () => {
       downSample = error;
     }
     // A find by _id would otherwise touch one row. The member document
-    // looks up a slow view, so the 2 second limit is tested the way
-    // app-chrome tests its limit: one createSlowView, many rows.
+    // looks up a slow view, so the 2 second and 5 second limits are tested
+    // the way app-chrome tests its limit: one createSlowView, many rows.
     await connection
       .collection('users_slow_cost')
       .insertMany(
@@ -379,6 +385,313 @@ describeLocalMongo('MongoUserReadAdapter on a real MongoDB (#6399)', () => {
         filter: { mycashback_linked_ids: { $oid: MCB } },
         projection: { _id: 1, market: 1 },
         maxTimeMS: null,
+      }),
+    ]);
+  });
+
+  /**
+   * Part 0c list finds. `sort` is recorded as present or absent: a BSON
+   * sort document's keys are not enumerable, so the value is not compared.
+   */
+  async function listReads(body: () => Promise<unknown>) {
+    const seen: unknown[] = [];
+    const listener = (event: CommandEvent) => {
+      if (event.commandName !== 'find') return;
+      if (event.command.find !== 'users') return;
+      seen.push({
+        commandName: event.commandName,
+        find: event.command.find,
+        filter: plain(event.command.filter),
+        projection: plain(event.command.projection ?? null),
+        limit: event.command.limit ?? null,
+        maxTimeMS: event.command.maxTimeMS ?? null,
+        singleBatch: event.command.singleBatch === true,
+        sort: Object.prototype.hasOwnProperty.call(event.command, 'sort'),
+        $readPreference: plain(event.command.$readPreference ?? null),
+      });
+    };
+    connection.getClient().on('commandStarted', listener);
+    try {
+      await body();
+    } finally {
+      connection.getClient().off('commandStarted', listener);
+    }
+    return seen;
+  }
+
+  function listCommand(over: Record<string, unknown>) {
+    return {
+      commandName: 'find',
+      find: 'users',
+      limit: null,
+      maxTimeMS: null,
+      singleBatch: false,
+      sort: false,
+      $readPreference: null,
+      ...over,
+    };
+  }
+
+  const lookupProjection = {
+    _id: 1,
+    disabled: 1,
+    email: 1,
+    market: 1,
+    mobile: 1,
+    username: 1,
+    verified_phone_e164: 1,
+  };
+
+  it('admin lookup sends the anchored email prefix, the member scope, and the page cap', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await listReads(() =>
+      port.findAdminLookupMembers(
+        { kind: 'emailPrefix', values: ['Ada.Prefix@', 'ada.prefix@'] },
+        'all',
+      ),
+    );
+    expect(seen).toEqual([
+      listCommand({
+        filter: {
+          $or: [
+            { email: { $regex: '^Ada\\.Prefix@' } },
+            { email: { $regex: '^ada\\.prefix@' } },
+          ],
+          anonymized_at: null,
+        },
+        projection: lookupProjection,
+        limit: 11,
+        maxTimeMS: 3000,
+        sort: true,
+      }),
+    ]);
+  });
+
+  it('admin lookup keeps a username contains unanchored and a phone prefix on mobile only until it starts with +', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const username = await listReads(() =>
+      port.findAdminLookupMembers(
+        {
+          kind: 'usernameOrEmailPrefix',
+          username: 'Mi.xed',
+          emailPrefixes: ['Mi.xed', 'mi.xed'],
+        },
+        ['TH'],
+      ),
+    );
+    expect(username).toEqual([
+      listCommand({
+        filter: {
+          $or: [
+            { username: { $regex: 'Mi\\.xed', $options: 'i' } },
+            { email: { $regex: '^Mi\\.xed' } },
+            { email: { $regex: '^mi\\.xed' } },
+          ],
+          anonymized_at: null,
+          market: { $in: ['TH'] },
+        },
+        projection: lookupProjection,
+        limit: 11,
+        maxTimeMS: 3000,
+        sort: true,
+      }),
+    ]);
+    const phone = await listReads(() =>
+      port.findAdminLookupMembers(
+        { kind: 'phonePrefix', forms: ['089999', '+6689999'] },
+        ['VN'],
+      ),
+    );
+    expect(phone).toEqual([
+      listCommand({
+        filter: {
+          $or: [
+            { mobile: { $regex: '^089999' } },
+            { mobile: { $regex: '^\\+6689999' } },
+            { verified_phone_e164: { $regex: '^\\+6689999' } },
+          ],
+          anonymized_at: null,
+          market: { $in: ['VN'] },
+        },
+        projection: lookupProjection,
+        limit: 11,
+        maxTimeMS: 3000,
+        sort: true,
+      }),
+    ]);
+  });
+
+  it('owner markets send no query for an empty id list', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await listReads(() =>
+      port.findMemberMarketsByIdsInScope([], ['TH']),
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it('exact lookup sends the whole email and hides contact columns', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await listReads(() =>
+      port.findMembersForExactLookup(
+        { kind: 'email', values: ['Exact.Mail@Example.com'] },
+        ['TH'],
+      ),
+    );
+    expect(seen).toEqual([
+      listCommand({
+        filter: {
+          anonymized_at: null,
+          email: { $in: ['Exact.Mail@Example.com'] },
+          market: { $in: ['TH'] },
+        },
+        projection: {
+          _id: 1,
+          disabled: 1,
+          username: 1,
+          wallet_frozen: 1,
+          wallet_frozen_at: 1,
+        },
+        limit: 2,
+        maxTimeMS: 3000,
+      }),
+    ]);
+  });
+
+  it('universal search sends the caller limit and folds a missing market', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await listReads(() =>
+      port.listMembersForUniversalSearch(
+        [{ kind: 'email', values: ['Ada.Prefix@Example.com'] }],
+        5,
+        ['TH'],
+      ),
+    );
+    expect(seen).toEqual([
+      listCommand({
+        filter: {
+          $or: [{ email: { $in: ['Ada.Prefix@Example.com'] } }],
+          market: { $in: ['TH', null] },
+        },
+        projection: {
+          _id: 1,
+          email: 1,
+          market: 1,
+          mobile: 1,
+          username: 1,
+          verified_phone_e164: 1,
+        },
+        limit: 5,
+        maxTimeMS: 3000,
+      }),
+    ]);
+  });
+
+  it('universal search by ids uses the caller limit, not the id count', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const ids = Array.from({ length: 21 }, () => PRESENT);
+    const seen = await listReads(() =>
+      port.findUniversalSearchMembersByIds(ids, 20, 'all'),
+    );
+    expect(seen).toEqual([
+      listCommand({
+        filter: { _id: { $in: ids.map((id) => ({ $oid: id })) } },
+        projection: {
+          _id: 1,
+          email: 1,
+          market: 1,
+          mobile: 1,
+          username: 1,
+          verified_phone_e164: 1,
+        },
+        limit: 20,
+        maxTimeMS: 3000,
+      }),
+    ]);
+  });
+
+  it('membership search sends the contains and the 5 second limit', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await listReads(() =>
+      port.listMemberIdsBySearchAndMarket(
+        { kind: 'emailOrUsername', text: 'a.b' },
+        ['TH'],
+      ),
+    );
+    expect(seen).toEqual([
+      listCommand({
+        filter: {
+          $or: [
+            { email: { $regex: 'a\\.b', $options: 'i' } },
+            { username: { $regex: 'a\\.b', $options: 'i' } },
+          ],
+          market: { $in: ['TH', null] },
+        },
+        projection: { _id: 1 },
+        maxTimeMS: 5000,
+      }),
+    ]);
+  });
+
+  it('subscription filter sends no time limit and no row cap', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await listReads(() =>
+      port.filterMemberIdsInScope(
+        [PRESENT],
+        { kind: 'emailOrUsername', text: 'a.b' },
+        'all',
+      ),
+    );
+    expect(seen).toEqual([
+      listCommand({
+        filter: {
+          $or: [
+            { email: { $regex: 'a\\.b', $options: 'i' } },
+            { username: { $regex: 'a\\.b', $options: 'i' } },
+          ],
+          _id: { $in: [{ $oid: PRESENT }] },
+        },
+        projection: { _id: 1 },
+      }),
+    ]);
+  });
+
+  it('tracking email search sends the caller cap and no market', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await listReads(() =>
+      port.listMemberIdsByEmailSearch('a.b', 500),
+    );
+    expect(seen).toEqual([
+      listCommand({
+        filter: { email: { $regex: 'a\\.b', $options: 'i' } },
+        projection: { _id: 1 },
+        limit: 500,
+      }),
+    ]);
+  });
+
+  it('tracking market scope sends no cap and no time limit', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await listReads(() => port.listMemberIdsInMarketScope(['TH']));
+    expect(seen).toEqual([
+      listCommand({
+        filter: { market: { $in: ['TH', null] } },
+        projection: { _id: 1 },
+      }),
+    ]);
+  });
+
+  it('linked MyCashback owners repeat the partial index filter', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await listReads(() =>
+      port.findMembersByLinkedMyCashbackIds([MCB]),
+    );
+    expect(seen).toEqual([
+      listCommand({
+        filter: {
+          mycashback_linked_ids: { $in: [{ $oid: MCB }] },
+          'mycashback_linked_ids.0': { $exists: true },
+        },
+        projection: { mycashback_linked_ids: 1 },
       }),
     ]);
   });

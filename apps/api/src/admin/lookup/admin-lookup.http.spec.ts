@@ -19,6 +19,8 @@ import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter'
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { UserReadPort } from 'src/user/user-read.port';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -143,6 +145,10 @@ async function makeApp() {
       AdminLookupService,
       AdminScopeService,
       { provide: getModelToken(User.name), useValue: userModel.model },
+      {
+        provide: UserReadPort,
+        useValue: new MongoUserReadAdapter(userModel.model as never),
+      },
       {
         provide: getModelToken(Conversion.name),
         useValue: conversionModel.model,

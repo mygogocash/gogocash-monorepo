@@ -1,0 +1,64 @@
+{
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "_id": "63990c000000000000000001",
+        "email": "A***@Example.com",
+        "market": "TH",
+        "mobile": "***1111",
+        "username": "AdaUser"
+      },
+      {
+        "_id": "63990c000000000000000009",
+        "email": "n***@example.com",
+        "mobile": "***0000",
+        "username": "NullMarket"
+      }
+    ]
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$in": [
+            {
+              "$oid": "63990c000000000000000001"
+            },
+            {
+              "$oid": "63990c000000000000000008"
+            },
+            {
+              "$oid": "63990c000000000000000009"
+            },
+            {
+              "$oid": "63990c000000000000000099"
+            }
+          ]
+        },
+        "market": {
+          "$in": [
+            "TH",
+            null
+          ]
+        }
+      },
+      "find": "users",
+      "limit": 4,
+      "maxTimeMS": 3000,
+      "projection": {
+        "_id": 1,
+        "email": 1,
+        "market": 1,
+        "mobile": 1,
+        "username": 1,
+        "verified_phone_e164": 1
+      }
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

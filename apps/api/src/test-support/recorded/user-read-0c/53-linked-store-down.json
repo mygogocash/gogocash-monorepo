@@ -1,0 +1,32 @@
+{
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "mycashback_linked_ids": {
+          "$in": [
+            {
+              "$oid": "63990c0000000000000000a1"
+            }
+          ]
+        },
+        "mycashback_linked_ids.0": {
+          "$exists": true
+        }
+      },
+      "find": "users_down",
+      "projection": {
+        "mycashback_linked_ids": 1
+      }
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

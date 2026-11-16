@@ -8,11 +8,11 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2698,
+    "model calls": 2690,
     "model calls that pass a session": 467,
-    "module folders": 101,
+    "module folders": 100,
     "distinct models": 212,
-    "files with a model call": 298
+    "files with a model call": 297
   },
   "modules": [
     {
@@ -357,9 +357,9 @@
     },
     {
       "module": "user",
-      "calls": 131,
+      "calls": 132,
       "passingSession": 6,
-      "movedCalls": 9,
+      "movedCalls": 10,
       "movedPassingSession": 0,
       "lockedCalls": 33,
       "lockedPassingSession": 1,
@@ -370,7 +370,7 @@
       "models": [
         {
           "model": "User",
-          "calls": 70,
+          "calls": 71,
           "passingSession": 6
         },
         {
@@ -1957,7 +1957,7 @@
     },
     {
       "module": "admin/membership",
-      "calls": 25,
+      "calls": 24,
       "passingSession": 8,
       "movedCalls": 0,
       "movedPassingSession": 0,
@@ -1985,7 +1985,7 @@
         },
         {
           "model": "User",
-          "calls": 3,
+          "calls": 2,
           "passingSession": 0
         },
         {
@@ -2266,56 +2266,6 @@
       ]
     },
     {
-      "module": "admin/transactions",
-      "calls": 20,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 7,
-      "files": 2,
-      "models": [
-        {
-          "model": "Conversion",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "Conversion or Withdraw",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "Withdraw",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "activityModel",
-          "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "User",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "UserMyCashback",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "withdrawModel or conversionModel",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "ads",
       "calls": 20,
       "passingSession": 1,
@@ -2395,6 +2345,51 @@
         },
         {
           "model": "WithdrawMethod",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/transactions",
+      "calls": 19,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 2,
+      "models": [
+        {
+          "model": "Conversion",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion or Withdraw",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "activityModel",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "withdrawModel or conversionModel",
           "calls": 1,
           "passingSession": 0
         }
@@ -2571,36 +2566,6 @@
       ]
     },
     {
-      "module": "admin/subscriptions",
-      "calls": 15,
-      "passingSession": 5,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 3,
-      "files": 1,
-      "models": [
-        {
-          "model": "Subscription",
-          "calls": 8,
-          "passingSession": 0
-        },
-        {
-          "model": "SubscriptionPlan",
-          "calls": 6,
-          "passingSession": 5
-        },
-        {
-          "model": "User",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "admin/shop-links",
       "calls": 14,
       "passingSession": 1,
@@ -2632,6 +2597,31 @@
           "model": "InvolveShop",
           "calls": 1,
           "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/subscriptions",
+      "calls": 14,
+      "passingSession": 5,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "Subscription",
+          "calls": 8,
+          "passingSession": 0
+        },
+        {
+          "model": "SubscriptionPlan",
+          "calls": 6,
+          "passingSession": 5
         }
       ]
     },
@@ -2762,51 +2752,6 @@
           "model": "AdminActivityEvent",
           "calls": 10,
           "passingSession": 1
-        }
-      ]
-    },
-    {
-      "module": "admin/universal-search",
-      "calls": 10,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 6,
-      "files": 1,
-      "models": [
-        {
-          "model": "Conversion",
-          "calls": 3,
-          "passingSession": 0
-        },
-        {
-          "model": "TrackingTap",
-          "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "User",
-          "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "MissionOrder",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "WalletAdjustment",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "Withdraw",
-          "calls": 1,
-          "passingSession": 0
         }
       ]
     },
@@ -2965,6 +2910,46 @@
         },
         {
           "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/universal-search",
+      "calls": 8,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 1,
+      "models": [
+        {
+          "model": "Conversion",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "TrackingTap",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "MissionOrder",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "WalletAdjustment",
           "calls": 1,
           "passingSession": 0
         },
@@ -3276,41 +3261,6 @@
       ]
     },
     {
-      "module": "admin/lookup",
-      "calls": 6,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 4,
-      "files": 1,
-      "models": [
-        {
-          "model": "Conversion",
-          "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "User",
-          "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "MissionOrder",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "Withdraw",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "admin/session",
       "calls": 6,
       "passingSession": 0,
@@ -3561,7 +3511,7 @@
       ]
     },
     {
-      "module": "admin/tracking-links",
+      "module": "admin/lookup",
       "calls": 4,
       "passingSession": 0,
       "movedCalls": 0,
@@ -3574,17 +3524,17 @@
       "files": 1,
       "models": [
         {
-          "model": "Deeplink",
+          "model": "Conversion",
           "calls": 2,
           "passingSession": 0
         },
         {
-          "model": "Offer",
+          "model": "MissionOrder",
           "calls": 1,
           "passingSession": 0
         },
         {
-          "model": "User",
+          "model": "Withdraw",
           "calls": 1,
           "passingSession": 0
         }
@@ -3680,6 +3630,31 @@
         },
         {
           "model": "UserAdmin",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/tracking-links",
+      "calls": 3,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "Deeplink",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Offer",
           "calls": 1,
           "passingSession": 0
         }
@@ -3961,26 +3936,6 @@
       ]
     },
     {
-      "module": "admin/member-lookup",
-      "calls": 1,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 1,
-      "files": 1,
-      "models": [
-        {
-          "model": "User",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "admin/rejection-reasons",
       "calls": 1,
       "passingSession": 0,
@@ -4086,27 +4041,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2559,
+        "calls": 2550,
         "passingSession": 458,
         "lockedCalls": 718,
-        "lockedPercent": "28.1",
+        "lockedPercent": "28.2",
         "parts": [
-          "429.7",
-          "443.0",
-          "955.5"
+          "428.4",
+          "441.6",
+          "952.6"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1841,
+        "calls": 1832,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "306.8",
-          "316.2",
-          "682.1"
+          "305.4",
+          "314.8",
+          "679.1"
         ]
       },
       {
@@ -4125,41 +4080,41 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 716,
+        "calls": 709,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.8",
         "parts": [
-          "107.2",
-          "110.4",
-          "238.2"
+          "106.1",
+          "109.4",
+          "235.9"
         ]
       },
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1843,
+        "calls": 1841,
         "passingSession": 458,
         "lockedCalls": 705,
         "lockedPercent": "38.3",
         "parts": [
-          "322.6",
-          "332.5",
-          "717.3"
+          "322.3",
+          "332.2",
+          "716.6"
         ]
       }
     ],
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 486,
+        "units": 480,
         "partsWithout": [
-          "173.7",
-          "295.2"
+          "171.6",
+          "291.6"
         ],
         "partsWith": [
-          "407.0",
-          "668.3"
+          "402.0",
+          "660.0"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
@@ -4178,14 +4133,14 @@
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 486,
+        "units": 480,
         "partsWithout": [
-          "173.7",
-          "546.8"
+          "171.6",
+          "540.0"
         ],
         "partsWith": [
-          "407.0",
-          "1083.8"
+          "402.0",
+          "1070.4"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },

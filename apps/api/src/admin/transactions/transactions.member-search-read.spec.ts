@@ -13,6 +13,7 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { isAdminReadAction } from '../activity/admin-activity-read';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
@@ -356,6 +357,7 @@ describe('Transactions search by User ID is a personal-data read (#5303)', () =>
     const modelOver = (docs: unknown[]) => ({
       find: jest.fn(() => {
         const chain = {
+          select: () => chain,
           sort: () => chain,
           limit: () => chain,
           lean: () => chain,
@@ -372,7 +374,7 @@ describe('Transactions search by User ID is a personal-data read (#5303)', () =>
       adminActivity as never,
       // A User ID search reads no MyCashback account and no linked member.
       modelOver([]) as never,
-      modelOver([]) as never,
+      new MongoUserReadAdapter(modelOver([]) as never),
     );
     const controller = new TransactionsController(
       service,

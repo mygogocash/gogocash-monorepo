@@ -6,6 +6,7 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import { Types } from 'mongoose';
 import { AdminActivityService } from '../activity/admin-activity.service';
 
@@ -60,6 +61,7 @@ describe('TransactionsService', () => {
         // #5341 review round 1: who a MyCashback phone sub names.
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         { provide: getModelToken(User.name), useValue: {} },
+        { provide: UserReadPort, useValue: {} },
       ],
     }).compile();
 

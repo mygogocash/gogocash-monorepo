@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+
 import {
   HQ_ACCESS,
   SEA_ADMIN_REGION,
@@ -258,7 +260,7 @@ function build() {
     ),
   };
   const service = new SubscriptionsService(
-    userModel as never,
+    new MongoUserReadAdapter(userModel as never),
     subscriptionPlanModel as never,
     subscriptionModel as never,
     { append: jest.fn() } as never,

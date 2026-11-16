@@ -1,0 +1,48 @@
+{
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "$or": [
+          {
+            "email": {
+              "$regex": "^Ada\\.Prefix@"
+            }
+          },
+          {
+            "email": {
+              "$regex": "^ada\\.prefix@"
+            }
+          }
+        ],
+        "anonymized_at": null,
+        "market": {
+          "$in": [
+            "VN"
+          ]
+        }
+      },
+      "find": "users",
+      "limit": 11,
+      "maxTimeMS": 3000,
+      "projection": {
+        "_id": 1,
+        "disabled": 1,
+        "email": 1,
+        "market": 1,
+        "mobile": 1,
+        "username": 1,
+        "verified_phone_e164": 1
+      },
+      "sort": {}
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}
