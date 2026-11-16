@@ -126,6 +126,25 @@ export abstract class AnalyticsOutboxPort {
   ): Promise<AnalyticsOutboxWrite>;
 
   /**
+   * Hands the row back for a later claim WITHOUT counting the claim: as
+   * `markRetryable` (`status: 'retryable'`, `available_at`, `last_error` and
+   * `error_class` set, token and expiry removed), and `attempts` is brought
+   * back down by 1, the one the claim added. For a hand-back that is not a
+   * failed delivery (the erased-member check could not be made): any number of
+   * them leaves `attempts` where it was, so they never push a healthy row
+   * toward quarantine. Same match and same `'lost'` as `markCompleted`.
+   */
+  abstract parkUntil(
+    id: Types.ObjectId,
+    leaseToken: string,
+    park: {
+      readonly availableAt: Date;
+      readonly message: string;
+      readonly errorClass: string;
+    },
+  ): Promise<AnalyticsOutboxWrite>;
+
+  /**
    * Gives up on the row: `status: 'quarantined'`, `last_error` and
    * `error_class` set, and the token and expiry removed. Same match and same
    * `'lost'` as `markCompleted`.

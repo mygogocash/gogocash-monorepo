@@ -1,5 +1,9 @@
 import { Logger } from '@nestjs/common';
 
+jest.mock('src/common/legacy-cron-gate', () => ({
+  isLegacyCronEnabled: jest.fn(() => false),
+}));
+
 import {
   ERASED_MEMBER_LIMIT,
   ERASED_MEMBER_REFRESH_MS,
@@ -62,16 +66,41 @@ describe('ErasedMemberRegistry', () => {
       expect(registry.onModuleInit()).toBeUndefined();
     });
 
-    it('answers has true for a loaded id and false for another, with no database read', async () => {
+    it('answers has true from memory for a loaded id with no database read, and holds from memory only', async () => {
       const port = buildPort(['erased-1']);
       const registry = new ErasedMemberRegistry(port as never);
       await registry.refresh();
 
       await expect(registry.has('erased-1')).resolves.toBe(true);
-      await expect(registry.has('member-2')).resolves.toBe(false);
       expect(port.isErased).not.toHaveBeenCalled();
       expect(registry.holds('erased-1')).toBe(true);
       expect(registry.holds('member-2')).toBe(false);
+      expect(port.isErased).not.toHaveBeenCalled();
+    });
+
+    // #6645 review M1: the set can be up to 5 minutes old, and a member erased
+    // on another instance since is not in it. The queued paths never answer
+    // "not erased" from memory.
+    it('loaded and under the limit, an id the set does not hold is read from the store: erased there means true', async () => {
+      const port = buildPort(['erased-1']);
+      port.isErased.mockResolvedValue(true);
+      const registry = new ErasedMemberRegistry(port as never);
+      await registry.refresh();
+
+      await expect(registry.has('erased-elsewhere')).resolves.toBe(true);
+      expect(port.isErased).toHaveBeenCalledTimes(1);
+      expect(port.isErased).toHaveBeenCalledWith('erased-elsewhere');
+      // The direct path still reads memory only, so it does not see it yet.
+      expect(registry.holds('erased-elsewhere')).toBe(false);
+    });
+
+    it('loaded and under the limit, a member the store does not know is exactly one point read and false', async () => {
+      const port = buildPort(['erased-1']);
+      const registry = new ErasedMemberRegistry(port as never);
+      await registry.refresh();
+
+      await expect(registry.has('member-2')).resolves.toBe(false);
+      expect(port.isErased).toHaveBeenCalledTimes(1);
     });
 
     it('picks up a new id at the next refresh', async () => {
@@ -89,28 +118,26 @@ describe('ErasedMemberRegistry', () => {
       expect(registry.holds('erased-2')).toBe(true);
     });
 
-    it('refreshes again every 5 minutes on a timer, and stops it when the module is destroyed', async () => {
-      jest.useFakeTimers();
-      try {
-        const port = buildPort(['erased-1']);
-        const registry = new ErasedMemberRegistry(port as never);
-        registry.onModuleInit();
-        await jest.advanceTimersByTimeAsync(0);
-        expect(port.listErasedDistinctIds).toHaveBeenCalledTimes(1);
+    it('refreshes again every 5 minutes through the scheduler decorator, named and with that interval', () => {
+      const method = ErasedMemberRegistry.prototype.refreshOnInterval;
+      expect(Reflect.getMetadata('SCHEDULE_INTERVAL_OPTIONS', method)).toEqual({
+        timeout: ERASED_MEMBER_REFRESH_MS,
+      });
+      expect(Reflect.getMetadata('SCHEDULER_NAME', method)).toBe(
+        'erased-member-registry',
+      );
+    });
 
-        await jest.advanceTimersByTimeAsync(ERASED_MEMBER_REFRESH_MS - 1);
-        expect(port.listErasedDistinctIds).toHaveBeenCalledTimes(1);
-        await jest.advanceTimersByTimeAsync(1);
-        expect(port.listErasedDistinctIds).toHaveBeenCalledTimes(2);
-        await jest.advanceTimersByTimeAsync(ERASED_MEMBER_REFRESH_MS);
-        expect(port.listErasedDistinctIds).toHaveBeenCalledTimes(3);
+    // The refresh reads and fills this process's memory only. It must run on an
+    // instance whose legacy cron switch is off (the mock above answers false).
+    it('the scheduled refresh runs when the legacy cron switch is off', async () => {
+      const port = buildPort(['erased-1']);
+      const registry = new ErasedMemberRegistry(port as never);
 
-        registry.onModuleDestroy();
-        await jest.advanceTimersByTimeAsync(ERASED_MEMBER_REFRESH_MS * 3);
-        expect(port.listErasedDistinctIds).toHaveBeenCalledTimes(3);
-      } finally {
-        jest.useRealTimers();
-      }
+      await registry.refreshOnInterval();
+
+      expect(port.listErasedDistinctIds).toHaveBeenCalledTimes(1);
+      expect(registry.holds('erased-1')).toBe(true);
     });
   });
 
@@ -190,7 +217,7 @@ describe('ErasedMemberRegistry', () => {
   });
 
   describe('when the limit was hit', () => {
-    it('falls back to the point read for an id it does not hold, and not for one it holds', async () => {
+    it('reads the store for an id it does not hold, and not for one it holds', async () => {
       const port = buildPort(['erased-1'], true);
       port.isErased.mockImplementation(async (id: string) => id === 'erased-2');
       const registry = new ErasedMemberRegistry(port as never);
@@ -224,20 +251,6 @@ describe('ErasedMemberRegistry', () => {
       expect(warnings[0]).toContain('2');
       expect(logs.join('\n')).not.toContain('erased-secret');
     });
-
-    it('stops falling back once a later refresh is under the limit', async () => {
-      const port = buildPort(['erased-1'], true);
-      const registry = new ErasedMemberRegistry(port as never);
-      await registry.refresh();
-      port.listErasedDistinctIds.mockResolvedValue({
-        ids: ['erased-1'],
-        truncated: false,
-      });
-      await registry.refresh();
-
-      await expect(registry.has('member-3')).resolves.toBe(false);
-      expect(port.isErased).not.toHaveBeenCalled();
-    });
   });
 
   describe('when a refresh fails', () => {
@@ -253,7 +266,7 @@ describe('ErasedMemberRegistry', () => {
 
       expect(registry.isLoaded()).toBe(true);
       await expect(registry.has('erased-secret-1')).resolves.toBe(true);
-      await expect(registry.has('member-2')).resolves.toBe(false);
+      expect(registry.holds('member-2')).toBe(false);
       expect(port.isErased).not.toHaveBeenCalled();
       expect(logs.some((l) => /refresh failed/i.test(l))).toBe(true);
       expect(logs.join('\n')).not.toContain('erased-secret');

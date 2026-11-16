@@ -306,7 +306,7 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
 
   async isErased(distinctId: string): Promise<boolean> {
     const row = await this.model
-      .findOne({ distinct_id: distinctId }, { _id: 1 })
+      .findOne({ distinct_id: distinctId }, { distinct_id: 1, _id: 0 })
       .lean();
     return Boolean(row);
   }
@@ -320,10 +320,11 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
       );
     }
     // One more than asked: the extra row is how a hit limit is told apart from
-    // a set that is exactly `limit` long.
+    // a set that is exactly `limit` long. Sorted by `distinct_id` and projected
+    // to it alone, so the unique index covers the read: no document is fetched.
     const rows = (await this.model
       .find({}, { distinct_id: 1, _id: 0 })
-      .sort({ _id: 1 })
+      .sort({ distinct_id: 1 })
       .limit(limit + 1)
       .lean()) as Array<{ distinct_id: string }>;
     return {

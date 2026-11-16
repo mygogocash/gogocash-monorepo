@@ -84,8 +84,8 @@ export class AnalyticsOutboxConsumerService {
     if (!leased) return false;
 
     // #6645: a member who asked to be erased gets nothing sent, however long
-    // the row waited. The registry answers from memory when it can vouch for
-    // the id, else with one point read.
+    // the row waited. The registry answers true from memory, else with one
+    // point read of the store (the set may be up to 5 minutes old).
     if (this.erased) {
       let erased: boolean;
       try {
@@ -93,9 +93,12 @@ export class AnalyticsOutboxConsumerService {
       } catch {
         // Cannot tell: never send. The row goes back for a later claim with the
         // usual back-off, so it is neither lost nor sent to an erased member.
-        // No text of the error is stored: it may carry the filter value.
+        // `parkUntil`, not `markRetryable`: this is not a failed delivery, so
+        // the claim is not counted, and a run of database blips cannot push a
+        // healthy row to the attempt limit. No text of the error is stored: it
+        // may carry the filter value.
         const attempts = Math.max(1, Number(leased.attempts ?? 1));
-        await this.port.markRetryable(leased._id, leaseToken, {
+        await this.port.parkUntil(leased._id, leaseToken, {
           availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
           message: 'erased-member check failed; will retry',
           errorClass: 'erased_check_failed',

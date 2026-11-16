@@ -8,7 +8,7 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2705,
+    "model calls": 2706,
     "model calls that pass a session": 467,
     "module folders": 101,
     "distinct models": 212,
@@ -1947,9 +1947,9 @@
     },
     {
       "module": "analytics",
-      "calls": 26,
+      "calls": 27,
       "passingSession": 0,
-      "movedCalls": 25,
+      "movedCalls": 26,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
@@ -1965,7 +1965,7 @@
         },
         {
           "model": "AnalyticsOutbox",
-          "calls": 7,
+          "calls": 8,
           "passingSession": 0
         },
         {

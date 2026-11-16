@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { ErasedMemberRegistry } from './erased-member-registry';
 import { PersonProfileSyncService } from './person-profile-sync.service';
 
 const mockIdentify = jest.fn();
@@ -97,5 +98,51 @@ describe('PersonProfileSyncService and an erased member', () => {
     await expect(service.runSync()).rejects.toThrow('db down');
     expect(mockIdentify).not.toHaveBeenCalled();
     expect(mockShutdown).toHaveBeenCalled();
+  });
+
+  describe('with the real registry, loaded and under its limit, holding a stale set', () => {
+    const build = async (isErased: jest.Mock) => {
+      const store = {
+        listErasedDistinctIds: jest
+          .fn()
+          .mockResolvedValue({ ids: [], truncated: false }),
+        isErased,
+      };
+      const real = new ErasedMemberRegistry(store as never);
+      await real.refresh();
+      const exec = jest
+        .fn()
+        .mockResolvedValue([rowFor(keptA), rowFor(erasedId), rowFor(keptB)]);
+      return new PersonProfileSyncService(
+        {
+          aggregate: jest.fn(() => ({ allowDiskUse: () => ({ exec }) })),
+        } as never,
+        real,
+      );
+    };
+
+    it('skips a member erased on another instance since the load (the store says erased) and identifies the others', async () => {
+      const isErased = jest.fn(
+        async (id: string) => id === erasedId.toString(),
+      );
+      const stale = await build(isErased);
+
+      await stale.runSync(new Date('2026-07-27T05:00:00.000Z'));
+
+      expect(mockIdentify.mock.calls.map((c) => c[0].distinctId)).toEqual([
+        keptA.toString(),
+        keptB.toString(),
+      ]);
+      expect(isErased).toHaveBeenCalledTimes(3);
+      expect(
+        logs.find((l) => l.includes('person-profile sync completed')),
+      ).toContain('skipped_erased=1');
+    });
+
+    it('fails the run, identifying nobody, when a point read fails', async () => {
+      const stale = await build(jest.fn().mockRejectedValue(new Error('down')));
+      await expect(stale.runSync()).rejects.toThrow('down');
+      expect(mockIdentify).not.toHaveBeenCalled();
+    });
   });
 });

@@ -51,4 +51,34 @@ describe('PosthogPersonDeletionService.enqueueDeletion and the registry', () => 
       service.enqueueDeletion({ distinctId: 'member-1' }),
     ).resolves.toBe(stored);
   });
+
+  describe('the warning when the drain has no key', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('warns once, names the variable, says the rows are kept and that an operator drains them by hand, with the runbook, and never says they drain once the key is bound', async () => {
+      const { Logger } = require('@nestjs/common');
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const before = process.env.POSTHOG_PERSONAL_API_KEY;
+      delete process.env.POSTHOG_PERSONAL_API_KEY;
+      const port = { countQueued: jest.fn().mockResolvedValue(3) };
+      const service = new PosthogPersonDeletionService(port as never);
+      try {
+        await service.processDue();
+        await service.processDue();
+      } finally {
+        if (before !== undefined) process.env.POSTHOG_PERSONAL_API_KEY = before;
+      }
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      const text = String(warn.mock.calls[0][0]);
+      expect(text).toContain('POSTHOG_PERSONAL_API_KEY');
+      expect(text).toMatch(/cannot drain/);
+      expect(text).toContain('Rows are preserved');
+      expect(text).toContain('by hand');
+      expect(text).toContain('docs/runbooks/posthog-deletion-drain.md');
+      expect(text).not.toMatch(/drain once/);
+    });
+  });
 });

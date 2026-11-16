@@ -29,15 +29,15 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2705 | 467 | - | - | - |
-| Moved, in adapter files | 214 | 11 | - | - | - |
+| All model calls | 2706 | 467 | - | - | - |
+| Moved, in adapter files | 215 | 11 | - | - | - |
 | Remaining | 2491 | 456 | 419.4 | 432.3 | 932.5 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
 | Remaining, not in locked files | 1773 | 304 | 296.4 | 305.5 | 659.0 |
 | Remaining, in folders on the lint list | 44 | 1 | 6.7 | 6.9 | 14.9 |
 | Remaining, in folders not on the lint list | 2447 | 455 | 412.7 | 425.4 | 917.6 |
 
-Totals: 2705 model calls in 101 folders, 214 moved (in adapter files), 2491 remaining, 456 of them passing a session, 718 remaining in locked files, 44 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 419.4, 432.3, 932.5.
+Totals: 2706 model calls in 101 folders, 215 moved (in adapter files), 2491 remaining, 456 of them passing a session, 718 remaining in locked files, 44 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 419.4, 432.3, 932.5.
 
 Also: 212 distinct model names in 300 files.
 
@@ -117,7 +117,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | pdpa | 31 | 11 | 20 | 0 | 23 | 3 | no | partly (20 direct calls left) | 3.0 | 3.1 | 6.7 |  |
 | admin/search | 28 | 0 | 28 | 0 | 4 | 1 | no | no | 4.2 | 4.3 | 9.3 |  |
 | admin/credit-scores | 27 | 0 | 27 | 0 | 5 | 1 | no | no | 4.0 | 4.2 | 9.0 |  |
-| analytics | 26 | 25 | 1 | 0 | 3 | 3 | no | no | 0.1 | 0.2 | 0.3 |  |
+| analytics | 27 | 26 | 1 | 0 | 3 | 3 | no | no | 0.1 | 0.2 | 0.3 |  |
 | admin/membership | 25 | 0 | 25 | 8 | 5 | 3 | no | no | 4.6 | 4.7 | 10.1 |  |
 | admin/wallets | 24 | 0 | 24 | 14 | 4 | 2 | yes | no | 5.0 | 5.2 | 11.2 |  |
 | admin/brand-pages | 23 | 0 | 23 | 1 | 4 | 3 | no | no | 3.5 | 3.7 | 7.9 |  |
@@ -508,7 +508,7 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/credit-scores | CreditScoreConfig | 2 | 0 |
 | admin/credit-scores | Membership | 1 | 0 |
 | analytics | PosthogPersonDeletion | 18 | 0 |
-| analytics | AnalyticsOutbox | 7 | 0 |
+| analytics | AnalyticsOutbox | 8 | 0 |
 | analytics | Conversion | 1 | 0 |
 | admin/membership | Membership | 10 | 2 |
 | admin/membership | MembershipTier | 7 | 6 |

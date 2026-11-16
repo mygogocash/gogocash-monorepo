@@ -708,6 +708,88 @@ export function describeAnalyticsOutboxPortContract(
       });
     });
 
+    describe('parkUntil', () => {
+      const park = (availableAt: Date) => ({
+        availableAt,
+        message: 'erased-member check failed; will retry',
+        errorClass: 'erased_check_failed',
+      });
+
+      it('hands the row back for a later claim without counting the claim: retryable, attempts as before the claim, the token and expiry removed', async () => {
+        const [id] = await h.seed([
+          row({ status: 'pending', attempts: 2, available_at: MS(-1) }),
+        ]);
+        const claimed = await h.port().claimNext(claimAt(NOW, 'holder'));
+        expect(claimed?.attempts).toBe(3);
+
+        await expect(
+          h.port().parkUntil(id, 'holder', park(MS(5_000))),
+        ).resolves.toBe('applied');
+
+        const stored = await storedBy(id);
+        expect(stored).toMatchObject({
+          status: 'retryable',
+          attempts: 2,
+          available_at: MS(5_000),
+          last_error: 'erased-member check failed; will retry',
+          error_class: 'erased_check_failed',
+        });
+        expect(stored.lease_token).toBeUndefined();
+        expect(stored.lease_expires_at).toBeUndefined();
+      });
+
+      it('ten blips in a row leave attempts where they were, and the row is claimable again each time', async () => {
+        const [id] = await h.seed([
+          row({ status: 'pending', attempts: 0, available_at: MS(-1) }),
+        ]);
+        for (let i = 0; i < 10; i += 1) {
+          const at = MS(i * 10_000);
+          const claimed = await h.port().claimNext(claimAt(at, `t-${i}`));
+          expect(String(claimed?._id)).toBe(String(id));
+          await h.port().parkUntil(id, `t-${i}`, park(at));
+        }
+        expect((await storedBy(id)).attempts).toBe(0);
+      });
+
+      it('a real failure still counts: markRetryable keeps the claim', async () => {
+        const [id] = await h.seed([
+          row({ status: 'pending', attempts: 0, available_at: MS(-1) }),
+        ]);
+        await h.port().claimNext(claimAt(NOW, 'holder'));
+        await h.port().markRetryable(id, 'holder', {
+          availableAt: MS(1),
+          message: 'HTTP 500',
+          errorClass: 'server_error',
+        });
+        expect((await storedBy(id)).attempts).toBe(1);
+      });
+
+      it('with the wrong token changes nothing and answers lost', async () => {
+        const [id] = await h.seed([
+          row({
+            status: 'leased',
+            attempts: 1,
+            lease_token: 'holder',
+            lease_expires_at: MS(LEASE_MS),
+          }),
+        ]);
+        await expect(
+          h.port().parkUntil(id, 'not-the-holder', park(MS(1))),
+        ).resolves.toBe('lost');
+        expect(await storedBy(id)).toMatchObject({
+          status: 'leased',
+          attempts: 1,
+          lease_token: 'holder',
+        });
+      });
+
+      it('answers lost for a row that is gone', async () => {
+        await expect(
+          h.port().parkUntil(new Types.ObjectId(), 'holder', park(MS(1))),
+        ).resolves.toBe('lost');
+      });
+    });
+
     describe('enqueue', () => {
       // A duplicate may move `updatedAt`: MongoDB's Mongoose `timestamps` adds
       // `$set: { updatedAt }` to the upsert, and it did before the move. The
@@ -955,6 +1037,13 @@ export function describeAnalyticsOutboxPortContract(
         await expect(broken.claimNext(claimAt(NOW))).rejects.toThrow();
         await expect(broken.markCompleted(id, 't', NOW)).rejects.toThrow();
         await expect(broken.discard(id, 't')).rejects.toThrow();
+        await expect(
+          broken.parkUntil(id, 't', {
+            availableAt: NOW,
+            message: 'm',
+            errorClass: 'e',
+          }),
+        ).rejects.toThrow();
         await expect(
           broken.markQuarantined(id, 't', { message: 'm', errorClass: 'e' }),
         ).rejects.toThrow();

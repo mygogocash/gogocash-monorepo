@@ -177,12 +177,17 @@ export class AnalyticsService implements OnModuleDestroy {
 
     // #6645: a member who asked to be erased is not sent, to the provider or to
     // the outbox. Memory only: this is a hot, fire-and-forget path, so there is
-    // no awaited database read here. The limit, stated plainly: while the
-    // registry is not loaded yet, or for an id past its 50,000-id limit, or for
-    // a member erased on another instance within the last refresh interval
-    // (5 minutes), `holds` is false and the event is sent as before. The outbox
-    // consumer checks again before it delivers a queued row.
-    if (this.erased?.holds(distinctId)) return;
+    // no awaited database read here. The limit, stated plainly: before the
+    // registry's first successful load on this instance, for an id past its
+    // 50,000-id limit, and for a member erased on another instance within the
+    // last refresh interval (5 minutes), `holds` is false and the event is sent
+    // as before. If the erasure's own `enqueueDeletion` call fails, no row
+    // exists and nothing is guarded. The outbox consumer reads the database for
+    // any id the set does not hold before it delivers a queued row. The check is
+    // repeated, in memory, right before each real send below, because awaited
+    // steps run in between and an erasure can land during them.
+    const erased = () => this.erased?.holds(distinctId) === true;
+    if (erased()) return;
 
     // Never forward the outbox routing key to a destination as an event
     // property — it exists only to dedupe the outbox row.
@@ -233,13 +238,16 @@ export class AnalyticsService implements OnModuleDestroy {
 
     // 1. PostHog — capture() returns void in posthog-node v5 (D13); do not await.
     if (this.client && allowedDestinations.includes('PH')) {
+      // Re-check: the consent lookup above was awaited.
+      if (erased()) return;
       const routedThroughOutbox =
         this.outbox &&
         isAnalyticsOutboxEnabled() &&
         MONEY_AUTHORITATIVE_EVENTS.has(event) &&
         (await this.tryEnqueueOutbox(event, distinctId, insertId, payload));
 
-      if (!routedThroughOutbox) {
+      // Re-check: the outbox enqueue was awaited.
+      if (!routedThroughOutbox && !erased()) {
         try {
           if (this.debug) {
             this.logger.debug(`capture:${event} distinct_id=${distinctId}`);
@@ -264,8 +272,9 @@ export class AnalyticsService implements OnModuleDestroy {
     // Deliberately NOT awaited: outbound Google must not add latency.
     // Consent already resolved once above (shared with PH).
     if (
-      allowedDestinations.includes('GA') ||
-      allowedDestinations.includes('Ads')
+      !erased() &&
+      (allowedDestinations.includes('GA') ||
+        allowedDestinations.includes('Ads'))
     ) {
       // Explicit `.catch()`, not a bare `void`: this promise escapes the
       // enclosing await chain, so no call site could ever catch it, and an

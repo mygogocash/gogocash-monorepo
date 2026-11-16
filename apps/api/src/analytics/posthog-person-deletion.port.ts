@@ -25,12 +25,14 @@ import type {
  *
  * What consults a row (#6645 step 5): `isErased` and `listErasedDistinctIds`
  * answer from the row's existence, in any status, and the analytics send paths
- * (the outbox consumer, the profile sync, the direct capture and identify) stop
- * for an erased member through `ErasedMemberRegistry`. Covered: a delayed outbox
- * delivery and the nightly sync. Remaining: a direct capture within one refresh
- * interval (5 minutes) of the erasure on an instance other than the one that
- * erased the member, and any direct capture for an id past the registry's limit
- * (50,000 erased members).
+ * stop for an erased member through `ErasedMemberRegistry`. The outbox consumer
+ * and the profile sync read the database (`isErased`) for any id the registry's
+ * in-memory set does not hold, so they are covered even for a member erased a
+ * moment ago on another instance. The direct `capture` and `identify` read memory
+ * only, and remain uncovered before the registry's first load on an instance,
+ * within one refresh interval (5 minutes) of an erasure on another instance, and
+ * for an id past the registry's limit (50,000 erased members). If the erasure's
+ * own `enqueueDeletion` call fails, no row exists and nothing is guarded.
  */
 
 /**
@@ -192,7 +194,7 @@ export abstract class PosthogPersonDeletionPort {
    * else from a row. At most `limit` ids come back (a positive integer; any
    * other value is refused with an error). `truncated` is true when more rows
    * exist than `limit`, so a caller never takes a cut list for the whole set.
-   * The order is by creation (`_id`), so the answer is stable between calls. A
+   * The order is by `distinct_id` (the unique index covers the read), so the answer is stable between calls. A
    * store failure throws.
    */
   abstract listErasedDistinctIds(

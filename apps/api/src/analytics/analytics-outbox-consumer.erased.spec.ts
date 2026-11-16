@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 
 import { AnalyticsOutboxConsumerService } from './analytics-outbox-consumer.service';
+import { ErasedMemberRegistry } from './erased-member-registry';
 
 jest.mock('src/common/legacy-cron-gate', () => ({
   isLegacyCronEnabled: jest.fn(() => true),
@@ -34,6 +35,7 @@ describe('AnalyticsOutboxConsumerService and an erased member', () => {
       markCompleted: jest.fn().mockResolvedValue('applied'),
       markQuarantined: jest.fn().mockResolvedValue('applied'),
       markRetryable: jest.fn().mockResolvedValue('applied'),
+      parkUntil: jest.fn().mockResolvedValue('applied'),
       discard: jest.fn().mockResolvedValue('applied'),
     };
     registry = { has: jest.fn().mockResolvedValue(false) };
@@ -133,7 +135,7 @@ describe('AnalyticsOutboxConsumerService and an erased member', () => {
     expect(order).toEqual(['claim', 'ask', 'send']);
   });
 
-  it('never sends when the registry fails: the row is handed back for a later claim, not dropped and not quarantined', async () => {
+  it('never sends when the registry fails: the row is parked without counting the claim, not dropped, not quarantined, not counted as a retry', async () => {
     registry.has.mockRejectedValue(new Error('db down erased-secret-id'));
 
     await expect(service.drainOne()).resolves.toBe(true);
@@ -142,7 +144,8 @@ describe('AnalyticsOutboxConsumerService and an erased member', () => {
     expect(port.discard).not.toHaveBeenCalled();
     expect(port.markCompleted).not.toHaveBeenCalled();
     expect(port.markQuarantined).not.toHaveBeenCalled();
-    expect(port.markRetryable).toHaveBeenCalledWith(
+    expect(port.markRetryable).not.toHaveBeenCalled();
+    expect(port.parkUntil).toHaveBeenCalledWith(
       'row-1',
       expect.any(String),
       expect.objectContaining({
@@ -151,9 +154,83 @@ describe('AnalyticsOutboxConsumerService and an erased member', () => {
       }),
     );
     expect(logs.join('\n')).not.toContain('erased-secret-id');
-    expect(port.markRetryable.mock.calls[0][2].message).not.toContain(
+    expect(port.parkUntil.mock.calls[0][2].message).not.toContain(
       'erased-secret-id',
     );
+  });
+
+  it('ten blips in a row park ten times and never reach the retry or quarantine write, however many attempts the row has', async () => {
+    registry.has.mockRejectedValue(new Error('db down'));
+    port.claimNext.mockResolvedValue(row({ attempts: 10 }));
+
+    for (let i = 0; i < 10; i += 1) {
+      await expect(service.drainOne()).resolves.toBe(true);
+    }
+
+    expect(port.parkUntil).toHaveBeenCalledTimes(10);
+    expect(port.markRetryable).not.toHaveBeenCalled();
+    expect(port.markQuarantined).not.toHaveBeenCalled();
+  });
+
+  it('a real delivery failure still counts: it goes through markRetryable', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 500 });
+
+    await expect(service.drainOne()).resolves.toBe(true);
+
+    expect(port.markRetryable).toHaveBeenCalledTimes(1);
+    expect(port.parkUntil).not.toHaveBeenCalled();
+  });
+
+  describe('with the real registry, loaded and under its limit, holding a stale set', () => {
+    let store: { listErasedDistinctIds: jest.Mock; isErased: jest.Mock };
+    let real: ErasedMemberRegistry;
+
+    beforeEach(async () => {
+      store = {
+        listErasedDistinctIds: jest
+          .fn()
+          .mockResolvedValue({ ids: ['someone-else'], truncated: false }),
+        isErased: jest.fn().mockResolvedValue(false),
+      };
+      real = new ErasedMemberRegistry(store as never);
+      await real.refresh();
+      expect(real.isLoaded()).toBe(true);
+      service = new AnalyticsOutboxConsumerService(
+        port as never,
+        { pruneDelivered: jest.fn() } as never,
+        real,
+      );
+    });
+
+    it('a member erased on another instance since the load (not in the set, the store says erased) is discarded and nothing is sent', async () => {
+      store.isErased.mockResolvedValue(true);
+
+      await expect(service.drainOne()).resolves.toBe(true);
+
+      expect(store.isErased).toHaveBeenCalledWith('erased-secret-id');
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(port.discard).toHaveBeenCalledTimes(1);
+      expect(port.markCompleted).not.toHaveBeenCalled();
+    });
+
+    it('a member the store does not know is delivered as before, after exactly one point read', async () => {
+      await expect(service.drainOne()).resolves.toBe(true);
+
+      expect(store.isErased).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(port.markCompleted).toHaveBeenCalledTimes(1);
+      expect(port.discard).not.toHaveBeenCalled();
+    });
+
+    it('a member in the set is discarded with no point read', async () => {
+      port.claimNext.mockResolvedValue(row({ distinct_id: 'someone-else' }));
+
+      await service.drainOne();
+
+      expect(store.isErased).not.toHaveBeenCalled();
+      expect(port.discard).toHaveBeenCalledTimes(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   it('does nothing extra when no registry is wired: a consumer built the old way delivers', async () => {

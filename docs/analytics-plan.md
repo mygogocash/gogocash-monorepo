@@ -51,13 +51,18 @@ provider's own status rows say the event deletion completed. Only that outcome
 gives a row up: a failing request is retried with a doubling wait. Do not
 re-implement it.
 
-A member who asked to be erased is also kept out of analytics from then on: the
-outbox consumer discards a queued event for an erased member, the nightly
-profile sync skips the member, and the direct `capture` and `identify` drop it
-(`ErasedMemberRegistry`, #6645 step 5). Two gaps remain: a direct capture within
-5 minutes of the erasure on an instance other than the one that erased the
-member, and a direct capture for an id past the registry's limit of 50,000
-erased members.
+A member who asked to be erased is also kept out of analytics from then on
+(`ErasedMemberRegistry`, #6645 step 5). The outbox consumer and the nightly
+profile sync read the database (one point read) for any id the registry's
+in-memory set does not hold, so a queued event or a sync for an erased member is
+stopped even when the member was erased on another instance a moment ago: the
+consumer discards the row, the sync skips the member. The direct `capture` and
+`identify` read memory only and drop an id the set holds. Three gaps remain on
+the direct path: before the registry's first successful load on an instance, for
+an erasure on another instance within 5 minutes (the refresh interval), and for
+an id past the registry's limit of 50,000 erased members. And if the erasure's
+own `enqueueDeletion` call fails, no row exists and nothing is guarded: that is
+the existing manual-backfill case.
 
 Nothing runs the drain by itself in production. The provider's personal API key
 (`POSTHOG_PERSONAL_API_KEY`) must never be stored on the hosting platform: not in

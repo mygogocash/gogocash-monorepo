@@ -6,6 +6,7 @@ import type { AnalyticsContext } from './analytics-context';
 const mockCapture = jest.fn();
 const mockIdentify = jest.fn();
 const mockShutdown = jest.fn();
+const mockGa4Send = jest.fn();
 const mockGetGrantedPurposes = jest.fn();
 
 jest.mock('posthog-node', () => ({
@@ -20,7 +21,7 @@ jest.mock('posthog-node', () => ({
 jest.mock('./destinations/ga4-measurement-protocol', () => ({
   GA4MeasurementProtocolDestination: jest.fn().mockImplementation(() => ({
     configured: true,
-    sendEvent: jest.fn().mockResolvedValue(undefined),
+    sendEvent: mockGa4Send,
     flush: jest.fn().mockResolvedValue(undefined),
   })),
 }));
@@ -57,6 +58,7 @@ describe('AnalyticsService and an erased member', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGa4Send.mockResolvedValue(undefined);
     process.env = { ...ORIGINAL_ENV, POSTHOG_KEY: 'test-key' };
     delete process.env.SERVER_ANALYTICS_CONSENT_GATE;
     delete process.env.RAILWAY_ENVIRONMENT_NAME;
@@ -151,5 +153,106 @@ describe('AnalyticsService and an erased member', () => {
     );
     await plain.capture('page_view', context('erased-user'), PAGE);
     expect(mockCapture).toHaveBeenCalledTimes(1);
+  });
+
+  // #6645 review L1: the check before the awaited steps is not enough, an
+  // erasure can land while they run. It is repeated, in memory, right before
+  // each real send.
+  describe('an erasure that lands while the awaited steps run', () => {
+    const erasedLater = () => {
+      const state = { erased: false };
+      registry.holds.mockImplementation(
+        (id: string) => state.erased && id === 'late-user',
+      );
+      return state;
+    };
+    const pendingConsent = () => {
+      let release!: () => void;
+      mockGetGrantedPurposes.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = () =>
+              resolve({
+                ok: true,
+                purposes: new Set([
+                  'essential',
+                  'product_analytics',
+                  'session_replay',
+                  'marketing_analytics',
+                ]),
+              });
+          }),
+      );
+      return () => release();
+    };
+
+    it('sends nothing to PostHog when the id is added during the consent lookup', async () => {
+      const state = erasedLater();
+      const release = pendingConsent();
+      const sent = build().capture('page_view', context('late-user'), PAGE);
+
+      state.erased = true;
+      release();
+      await sent;
+
+      expect(mockCapture).not.toHaveBeenCalled();
+    });
+
+    it('enqueues nothing to the outbox and sends nothing to GA when the id is added during the consent lookup', async () => {
+      process.env.ANALYTICS_OUTBOX_ENABLED = 'true';
+      const state = erasedLater();
+      const release = pendingConsent();
+      const sent = build().capture('withdraw_requested', context('late-user'), {
+        ...WITHDRAW,
+        insertId: 'withdraw:2:requested',
+      });
+
+      state.erased = true;
+      release();
+      await sent;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      expect(outbox.enqueueMoneyEvent).not.toHaveBeenCalled();
+      expect(mockCapture).not.toHaveBeenCalled();
+      expect(mockGa4Send).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing to GA when the id is added while the outbox enqueue is pending', async () => {
+      process.env.ANALYTICS_OUTBOX_ENABLED = 'true';
+      const state = erasedLater();
+      let finish!: () => void;
+      outbox.enqueueMoneyEvent.mockImplementation(
+        () => new Promise((resolve) => (finish = () => resolve({}))),
+      );
+      const sent = build().capture('withdraw_requested', context('late-user'), {
+        ...WITHDRAW,
+        insertId: 'withdraw:3:requested',
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(outbox.enqueueMoneyEvent).toHaveBeenCalledTimes(1);
+
+      state.erased = true;
+      finish();
+      await sent;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      expect(mockGa4Send).not.toHaveBeenCalled();
+    });
+
+    it('still sends for a member who is not erased (the repeated check is not a block)', async () => {
+      erasedLater();
+      await build().capture('page_view', context('other-user'), PAGE);
+      expect(mockCapture).toHaveBeenCalledTimes(1);
+    });
+
+    it('never reads the database in any of these checks', async () => {
+      const state = erasedLater();
+      const release = pendingConsent();
+      const sent = build().capture('page_view', context('late-user'), PAGE);
+      state.erased = true;
+      release();
+      await sent;
+      expect(registry.has).not.toHaveBeenCalled();
+    });
   });
 });

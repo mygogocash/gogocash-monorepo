@@ -1,53 +1,51 @@
-import {
-  Injectable,
-  Logger,
-  type OnModuleDestroy,
-  type OnModuleInit,
-} from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Interval } from '@nestjs/schedule';
 
 import { PosthogPersonDeletionPort } from './posthog-person-deletion.port';
 
-/** The most ids the registry holds. Past it, `has` reads the store per id. */
+/** The most ids the registry holds. Past it, `holds` cannot see an id. */
 export const ERASED_MEMBER_LIMIT = 50_000;
 /** How often the set is read again from the store. */
 export const ERASED_MEMBER_REFRESH_MS = 5 * 60_000;
 
 /**
- * The set of members who asked to be erased, in memory, so an analytics send
- * path can ask "is this member erased?" without a database read (#6645 step 5).
- * It holds the `distinct_id` of every row in `posthog_person_deletions`,
- * whatever its status: a row means the member asked.
+ * The set of members who asked to be erased, in memory, so the hot direct
+ * analytics paths can ask "is this member erased?" without a database read
+ * (#6645 step 5). It holds the `distinct_id` of every row in
+ * `posthog_person_deletions`, whatever its status: a row means the member asked.
  *
  * Two ways to ask:
- * - `has(id)` is for paths that can wait (the outbox consumer, the profile
- *   sync). It never answers "not erased" from a set that cannot vouch for the
- *   id: before the first successful load, or after a load that hit the limit
- *   for an id it does not hold, it awaits one point read (`isErased`). A failed
- *   point read throws to the caller.
- * - `holds(id)` is for the hot direct paths (`capture`, `identify`). It reads
- *   memory only and answers true only for an id in the set. That is the
- *   remaining gap: before the first load, and for an id past the limit, it
- *   answers false and the event is sent as before.
+ * - `has(id)` is for the paths that can wait (the outbox consumer, the profile
+ *   sync). In the set: true. Otherwise it ALWAYS awaits one point read of the
+ *   store (`isErased`), in any registry state, because the set can be one
+ *   refresh interval (5 minutes) old and a member erased on another instance
+ *   since is not in it. A failed point read throws to the caller.
+ * - `holds(id)` is for the hot direct paths (`capture`, `identify`, the outbox
+ *   enqueue). It reads memory only and answers true only for an id in the set.
+ *   Its remaining gaps: before the registry's first successful load on this
+ *   instance, for an erasure on another instance within the last refresh
+ *   interval, and for an id past the limit of 50,000. There it answers false
+ *   and the event is sent as before. If the erasure's own `enqueueDeletion` call
+ *   fails, no row exists and nothing is guarded (the existing manual-backfill
+ *   case).
  *
  * Refresh: a load at module start and then every 5 minutes. It is read only
  * and fills this process's own memory, so it runs on EVERY instance that sends
  * analytics. It is deliberately not behind the legacy cron switch
  * (`CRON_ENABLED=false`, which makes one stack the single owner of write jobs):
- * an instance with that switch off still sends analytics and needs the set
- * (a per-replica cache). A
+ * an instance with that switch off still sends analytics and needs the set. A
  * failed refresh keeps the last good set, warns without any id, and is tried
  * again at the next interval. `add` puts an id in at once on the instance that
  * erased the member. Nothing here logs an id.
  */
 @Injectable()
-export class ErasedMemberRegistry implements OnModuleInit, OnModuleDestroy {
+export class ErasedMemberRegistry implements OnModuleInit {
   private readonly logger = new Logger(ErasedMemberRegistry.name);
   private ids = new Set<string>();
   private loaded = false;
   private truncated = false;
   private warnedTruncated = false;
   private inflight: Promise<void> | null = null;
-  private timer: NodeJS.Timeout | null = null;
   /**
    * Ids `add` was given. Kept for the life of the process and merged into every
    * refresh: a row is never deleted (one row per member, for ever), and a read
@@ -57,25 +55,22 @@ export class ErasedMemberRegistry implements OnModuleInit, OnModuleDestroy {
 
   constructor(private readonly port: PosthogPersonDeletionPort) {}
 
-  /**
-   * Starts the first load without making the module start wait for it, and the
-   * refresh every 5 minutes. A plain timer, not a scheduler decorator: the
-   * decorators are the legacy-cron kind, each one listed in the scheduled-job
-   * inventory and gated by `CRON_ENABLED`, and this refresh is neither a job
-   * that writes nor one that may be single-owned. The timer is unref'd, so it
-   * never holds the process open, and `refresh` never rejects.
-   */
+  /** Starts the first load without making the module start wait for it. */
   onModuleInit(): void {
     void this.refresh();
-    this.timer = setInterval(() => {
-      void this.refresh();
-    }, ERASED_MEMBER_REFRESH_MS);
-    this.timer.unref();
   }
 
-  onModuleDestroy(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+  /**
+   * The refresh every 5 minutes. Deliberately NOT gated by the legacy cron
+   * switch (exempted in the legacy-cron-gate sweep as a per-replica cache
+   * refresher): the set lives in this process's memory, so every instance that
+   * sends analytics needs its own, whatever its `CRON_ENABLED`. This file holds
+   * exactly this one scheduled site; nothing else may be scheduled here.
+   * `refresh` never rejects.
+   */
+  @Interval('erased-member-registry', ERASED_MEMBER_REFRESH_MS)
+  async refreshOnInterval(): Promise<void> {
+    await this.refresh();
   }
 
   /** True once a refresh has succeeded at least once. */
@@ -101,12 +96,15 @@ export class ErasedMemberRegistry implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Whether the member asked to be erased. Answers from memory when the set can
-   * vouch for the id, else awaits one point read. Throws when that read fails.
+   * Whether the member asked to be erased, for the paths that can wait. In the
+   * set: true, from memory. Otherwise ALWAYS one point read of the store
+   * (`isErased`, a read on the unique index), whatever the registry's state:
+   * the set can be up to one refresh interval old, and a member erased on
+   * another instance since is not in it. Throws when that read fails; it is
+   * never answered "not erased" on a guess.
    */
   async has(distinctId: string): Promise<boolean> {
     if (this.ids.has(distinctId)) return true;
-    if (this.loaded && !this.truncated) return false;
     return this.port.isErased(distinctId);
   }
 

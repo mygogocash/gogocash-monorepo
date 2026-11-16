@@ -274,13 +274,19 @@ export type EnqueueDeletionInput = {
  *
  * What stops a late event from re-creating the person (#6645 step 5): every
  * send path asks `ErasedMemberRegistry`, which holds the `distinct_id` of every
- * row here. The outbox consumer discards a queued event for an erased member,
- * the nightly profile sync skips the member, and the direct `capture` and
- * `identify` drop it. `enqueueDeletion` adds the id to the registry at once on
- * the instance that erased the member. What remains uncovered: a direct capture
- * on another instance within one refresh interval (5 minutes) of the erasure,
- * and a direct capture for an id past the registry's limit of 50,000 erased
- * members (the queued paths still read the database for those).
+ * row here. The outbox consumer and the nightly profile sync read the database
+ * (one point read, `isErased`) for any id the in-memory set does not hold, so a
+ * queued event or a sync for an erased member is stopped even when the member
+ * was erased on another instance a moment ago: the consumer discards the row,
+ * the sync skips the member. The direct `capture` and `identify` read memory
+ * only (they are hot, fire-and-forget paths) and drop an id the set holds.
+ * `enqueueDeletion` adds the id to the registry at once on the instance that
+ * erased the member. What remains uncovered on the direct path: before the
+ * registry's first successful load on an instance, a direct capture on another
+ * instance within one refresh interval (5 minutes) of the erasure, and an id
+ * past the registry's limit of 50,000 erased members. And if the erasure's own
+ * `enqueueDeletion` call fails, no row exists and nothing is guarded (the
+ * existing manual-backfill case).
  */
 @Injectable()
 export class PosthogPersonDeletionService {
@@ -352,8 +358,9 @@ export class PosthogPersonDeletionService {
    * while every log stays clean.
    *
    * Rows are deliberately NOT consumed here (no lease, no `attempts` increment),
-   * so they still drain retroactively once the key is bound. This only makes the
-   * gap visible. Fires at most once per process so a 60s interval cannot spam.
+   * so they stay queued for the drain (run by hand where the key is not stored
+   * on the hosting platform, see docs/runbooks/posthog-deletion-drain.md). This
+   * only makes the gap visible. Fires at most once per process so a 60s interval cannot spam.
    */
   private warnedMissingCredentials = false;
 
@@ -367,7 +374,9 @@ export class PosthogPersonDeletionService {
         `${pending} PostHog person-deletion row(s) are queued but cannot drain: ` +
           'POSTHOG_PERSONAL_API_KEY and/or POSTHOG_PROJECT_ID is unset on this ' +
           'instance. Erased accounts still have a PostHog person until it is bound. ' +
-          'Rows are preserved and will drain once it is.',
+          'Rows are preserved. Where the key is not stored on the hosting ' +
+          'platform, an operator drains them by hand: ' +
+          'docs/runbooks/posthog-deletion-drain.md.',
       );
     } catch {
       // Never let an observability count break the drain path.
