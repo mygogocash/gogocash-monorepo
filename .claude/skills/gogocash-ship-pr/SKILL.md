@@ -168,8 +168,12 @@ a PR adds, which also catches a rebase or a `--no-verify` commit
 (`scripts/check-conflict-markers.mjs`).
 
 **Generated inventories.** The call-site lists are per-module rows
-(`docs/migration/call-sites.rows.jsonl` and `stage-1-modules.rows.jsonl`), so
-two PRs that touch different modules merge without a conflict (#6667). Never
+(`docs/migration/call-sites.rows.jsonl` and `stage-1-modules.rows.jsonl`) and
+the Mongo feature inventory is per-file rows
+(`docs/migration/mongo-feature-inventory.rows.jsonl`), so two PRs that touch
+different modules or files merge without a conflict (#6667). A new file's row
+that lands directly before a row another PR changed still conflicts:
+regenerate, as below. Never
 merge a generated list by hand. After EVERY merge of `main`, conflict or not,
 regenerate from the merged code and check: two PRs that each move a call in the
 same module can merge cleanly into a row that is wrong by one, and only the
@@ -184,9 +188,17 @@ npm test -w gogocash-api -- --no-cache src/audit
 ```
 
 Do not commit the totals files (`call-sites.md`, `stage-1-modules.md`,
-`*.totals.json`) in an ordinary PR: the plain command does not write them. They
-are refreshed with `npm run audit:call-sites -w gogocash-api -- --totals` only
-in the last PR of a merge batch.
+`mongo-feature-inventory.md`, `*.totals.json`) in an ordinary PR: the plain
+commands do not write them. They are refreshed with
+`npm run audit:call-sites -w gogocash-api -- --totals` and
+`npm run audit:mongo-feature-inventory -w gogocash-api -- --totals` only in the
+last PR of a merge batch.
+
+A branch built before the Mongo feature inventory was split still carries
+`docs/migration/mongo-feature-inventory.json`. After merging `main`, remove it
+(`git rm`) if the merge left it, take `main`'s copy of the page
+`mongo-feature-inventory.md` if the merge reports a conflict there, run the
+plain command, and commit the rows file.
 
 If `MODULES_BEHIND_THE_LAYER` in `scripts/lint-model-injection.mjs` conflicts,
 keep both sides' entries and run `node scripts/lint-model-injection.mjs`.

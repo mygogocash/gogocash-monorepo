@@ -1,0 +1,66 @@
+{
+  "call": {
+    "service": "UserIdentityService",
+    "method": "findByProviderExternal",
+    "provider": "minipay",
+    "external": "0xABC"
+  },
+  "output": {
+    "result": {
+      "user_id": "639906000000000000000001"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "identities": [],
+    "memberships": [],
+    "permits": [],
+    "billing": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "user_identities",
+        "filter": {
+          "provider": "minipay",
+          "external_user_id": "0xabc",
+          "released": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "user_identities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_enrollment_permits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_billing_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

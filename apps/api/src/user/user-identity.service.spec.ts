@@ -1,6 +1,7 @@
 import { ConflictException, Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoUserIdentityAdapter } from './user-identity.mongo.adapter';
 import { UserIdentityService } from './user-identity.service';
 
 /**
@@ -68,7 +69,9 @@ describe('UserIdentityService', () => {
       },
     );
 
-    const service = new UserIdentityService(model as any);
+    const service = new UserIdentityService(
+      new MongoUserIdentityAdapter(model as never),
+    );
     return { service, model, store };
   }
 
@@ -126,6 +129,32 @@ describe('UserIdentityService', () => {
           external_user_id: '0xabc',
         }),
       ).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
+  describe('link() when the unique index refuses the insert', () => {
+    it('throws the same ConflictException, and does not re-attribute for the loser', async () => {
+      const identities = {
+        findActive: jest.fn().mockResolvedValue(null),
+        insertActive: jest.fn().mockResolvedValue('duplicate'),
+      };
+      const reattributor = { reattributeQuarantined: jest.fn() };
+      const service = new UserIdentityService(
+        identities as never,
+        reattributor as never,
+      );
+
+      const attempt = service.link({
+        user_id: new Types.ObjectId(),
+        provider: 'minipay',
+        external_user_id: '0xABC',
+      });
+
+      await expect(attempt).rejects.toBeInstanceOf(ConflictException);
+      await expect(attempt).rejects.toThrow(
+        'This identity is already linked to another GoGoCash member.',
+      );
+      expect(reattributor.reattributeQuarantined).not.toHaveBeenCalled();
     });
   });
 
@@ -279,7 +308,10 @@ describe('UserIdentityService', () => {
           throw new Error('partner scan failed');
         }),
       };
-      const service = new UserIdentityService(model, reattributor as never);
+      const service = new UserIdentityService(
+        new MongoUserIdentityAdapter(model as never),
+        reattributor as never,
+      );
       const warn = jest
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
