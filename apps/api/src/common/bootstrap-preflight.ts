@@ -9,6 +9,10 @@ import {
   describePlayIntegrityMode,
   playIntegrityDecoderAlarm,
 } from '../play-integrity/play-integrity-mode';
+import {
+  describeDataStoreConfig,
+  resolveDataStoreConfig,
+} from '../config/data-store.config';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -23,6 +27,7 @@ export function runBootstrapPreflight(): {
   logger?: NonNullable<ReturnType<typeof resolveNestLoggerForPostHog>>;
 } {
   assertProductionClosedWithdrawalContainment();
+  const dataStore = resolveDataStoreConfig();
   // Single-owner audit line: which of the shared-DB singleton resources this
   // instance holds (see scheduler-ownership.ts). Must stay one greppable line.
   Logger.log(describeSchedulerOwnership(), 'Bootstrap');
@@ -30,6 +35,7 @@ export function runBootstrapPreflight(): {
   // SHARED preflight: the worker runs the withdrawal crons, so both entry
   // points must state which mode they booted in.
   Logger.log(describePayoutValidationMode(), 'Bootstrap');
+  Logger.log(describeDataStoreConfig(dataStore), 'Bootstrap');
   const posthogLogger = resolveNestLoggerForPostHog();
   return posthogLogger ? { logger: posthogLogger } : {};
 }

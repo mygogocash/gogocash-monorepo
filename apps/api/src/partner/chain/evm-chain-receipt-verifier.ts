@@ -269,7 +269,7 @@ export class EvmChainReceiptVerifier implements CeloActionVerifier {
         chain_id: input.chain_id,
         tx_hash: input.tx_hash.toLowerCase(),
         log_index: input.log_index,
-        event_id: '', // populated by the ingest service caller if it wants — verifier only needs the pin.
+        event_id: input.event_id,
         token_address: tokenAddress,
         recipient: decoded.to,
         amount_minor: decoded.value.toString(),

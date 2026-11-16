@@ -654,6 +654,49 @@ describe('PartnerIngestService', () => {
       expect(chainVerifier.verify).toHaveBeenCalledTimes(1);
     });
 
+    it('given chain_receipt > then passes the partner event_id to the verifier (#6587)', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const chainVerifier: CeloActionVerifier = {
+        verify: jest.fn().mockResolvedValue({
+          ok: false,
+          reason: 'WASH_TRANSFER',
+          detail: 'self-transfer',
+        }),
+      };
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+        { chainVerifier },
+      );
+
+      await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-pass-through',
+            action_key: 'transfer',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+            tx_hash:
+              '0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+            log_index: 2,
+            chain_id: 42_220,
+          },
+        ],
+      });
+
+      expect(chainVerifier.verify).toHaveBeenCalledWith(
+        expect.objectContaining({ event_id: 'evt-pass-through' }),
+      );
+    });
+
     it('given chain_receipt action and null chain_config > then fails closed', async () => {
       const model = new InMemoryReceiptModel();
       const findIdentity = jest.fn(

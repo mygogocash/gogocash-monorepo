@@ -28,6 +28,12 @@ export interface AppChromeContractHarness {
   slowPort(): AppChromePort;
   msPerRow: number;
   slowReadMs: number;
+  /**
+   * Time the limit test allows for the network round trips of a limited read,
+   * on top of the limit itself. Measured by a store that is not on this
+   * machine; leave it out (0) for a store that is.
+   */
+  roundTripAllowanceMs?: number;
   /** True for the error the database raises when a read passes its limit. */
   isTimeLimitError(error: unknown): boolean;
 }
@@ -40,8 +46,27 @@ const T1 = new Date('2026-11-02T05:06:07.008Z');
  * for the round trip. The database checks the limit between rows, so it stops
  * within one row of the limit; the test allows two.
  */
-const LIMIT_MS = 300;
+export const LIMIT_MS = 300;
 const MARGIN_MS = 150;
+/** A limit applied this many times too large must still fail the test. */
+const TOO_LARGE_FACTOR = 3;
+
+/**
+ * The time the bounded read must finish inside: the limit, two rows, the
+ * margin and the harness's round trip allowance. The allowance must never let
+ * a read with a limit three times too large pass (that read takes at least
+ * `TOO_LARGE_FACTOR * LIMIT_MS`), so a bound at or above that throws: the
+ * store is too far away to test the limit, and the test fails.
+ */
+export function limitReadBound(msPerRow: number, allowanceMs = 0): number {
+  const bound = LIMIT_MS + 2 * msPerRow + MARGIN_MS + allowanceMs;
+  if (bound >= TOO_LARGE_FACTOR * LIMIT_MS) {
+    throw new Error(
+      `the server is too far away to test the limit: a round trip allowance of ${allowanceMs} ms makes the bound ${bound} ms, which is not below ${TOO_LARGE_FACTOR * LIMIT_MS} ms, the time a limit ${TOO_LARGE_FACTOR} times too large would take`,
+    );
+  }
+  return bound;
+}
 
 function cell(overrides: Partial<AppChromeCell> = {}): AppChromeCell {
   return {
@@ -191,7 +216,7 @@ export function describeAppChromePortContract(
     // reads with a limit for the product-access gate (#4921). No recorded
     // route reaches it, so this test is the only proof the limit survives.
     it('readPublicChrome limit: a read with maxTimeMS stops at that limit and throws, never waits or falls back', async () => {
-      const bound = LIMIT_MS + 2 * h.msPerRow + MARGIN_MS;
+      const bound = limitReadBound(h.msPerRow, h.roundTripAllowanceMs);
       // Only the limit can end the read inside the bound: the whole read is
       // slower than it.
       expect(h.slowReadMs).toBeGreaterThan(bound);
@@ -205,6 +230,10 @@ export function describeAppChromePortContract(
       expect(error).toBeDefined();
       expect(h.isTimeLimitError(error)).toBe(true);
       // A limit applied larger than asked (three times, say) runs past this.
+      // With a round trip allowance, a limit applied twice too large is no
+      // longer always caught on a slow link, because the bound can then sit at
+      // or above the time such a read takes. Three times too large is still
+      // caught: `limitReadBound` throws before the bound can reach that time.
       expect(elapsed).toBeLessThan(bound);
     });
 

@@ -9,6 +9,7 @@ import {
 } from "@/components/quest/questTaskEditor";
 import { usePermissions } from "@/hooks/usePermissions";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import {
   fetchAdminQuests,
   fetchQuestEffectiveTasks,
@@ -103,8 +104,11 @@ const ROOT = "relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5";
  */
 export default function QuestTasksPage() {
   const [nowMs] = useState(() => Date.now());
-  const { can } = usePermissions();
-  const mayWrite = can("quest:manage");
+  const { apiRole, can } = usePermissions();
+  // `PATCH /point/admin-quest/:id/tasks` is `@Roles('superadmin')` with no
+  // permission way round, so only a Super Admin edits tasks (#6549), as in
+  // the classic editor.
+  const mayWrite = can("quest:manage") && isSuperadminApiRole(apiRole);
   const queryClient = useQueryClient();
 
   const listQ = useQuery({

@@ -123,6 +123,7 @@ function baseInput(
 ): CeloActionVerifierInput {
   return {
     partner_key: 'minipay',
+    event_id: 'evt-1',
     action_key: 'transfer',
     chain_id: CELO_CHAIN_ID,
     tx_hash: '0xdeadbeef',

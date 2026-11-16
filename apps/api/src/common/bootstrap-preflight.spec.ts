@@ -18,13 +18,29 @@ import {
  * of Railway deploy logs.
  */
 describe('runBootstrapPreflight', () => {
+  const ENV_KEYS = [
+    'NODE_ENV',
+    'RAILWAY_ENVIRONMENT_NAME',
+    'DATA_STORE',
+    'POSTGRES_PRODUCTION_ENABLED',
+    'POSTGRES_URL',
+  ] as const;
+  const saved: Record<string, string | undefined> = {};
   let logSpy: jest.SpyInstance;
 
   beforeEach(() => {
+    for (const key of ENV_KEYS) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
     logSpy = jest.spyOn(Logger, 'log').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
+    for (const key of ENV_KEYS) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
     logSpy.mockRestore();
   });
 
@@ -49,6 +65,25 @@ describe('runBootstrapPreflight', () => {
           /^payout-validation mode=(enforce|shadow) config=(unset|empty|known|unrecognized)$/,
         ),
       ]),
+    );
+  });
+
+  it('given DATA_STORE unset > then logs mongo default and allows boot', () => {
+    runBootstrapPreflight();
+    expect(loggedLines()).toEqual(
+      expect.arrayContaining([
+        'data-store store=mongo postgres_production=off',
+      ]),
+    );
+  });
+
+  it('given production with DATA_STORE=postgres and switch off > then refuses boot', () => {
+    process.env.NODE_ENV = 'production';
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgres://pguser:pgpass@pg.example.com:5432/app?sslmode=require';
+    expect(() => runBootstrapPreflight()).toThrow(
+      /POSTGRES_PRODUCTION_ENABLED/,
     );
   });
 

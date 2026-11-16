@@ -290,6 +290,95 @@ Five data points, all **D** (derived from the commits named above), per call mov
 
 **An uncertainty the re-plan has to resolve (arithmetic, not a forecast).** The per-call and per-model readings of a folder differ by its calls per model divided by the calls per model of the merged modules (about 3, pooled). A folder with 12 or more calls on one model is priced about four times higher by a per-call rate than by a per-model rate. For `admin/search`, 24 calls on 3 models, the factor is about 2.7 (24 x 67.0 over 3 x 201).
 
+## Measured: two folders with writes, partner and notification (#6557)
+
+Dated 16 Nov 2026. Two more folders were moved on throwaway local branches that were never pushed, with the rules settled on #6557 as recipe steps (plain rows and intent writes; a named result for a duplicate key outside a transaction; row claims and raw collection access). The method and units are those of the `admin/search` measurement above: hand-written lines added plus deleted from `git diff --numstat`, generated files apart, contract suites as their own bucket, divided by calls moved. A second agent recounted each measurement from its commits. The throwaway heads were `14a6c34a9` (`partner`, cut from main `af0bcce82`) and `198ffe736` (`notification`, cut from main `8714359aa`). The full tables are in the comments of 16 Nov on #6557.
+
+Line and call counts are **M** (counted from those commits with `git diff --numstat` and by reading the call sites); the per-call rates are **D** (lines divided by calls moved).
+
+| Point                                  | Calls in the folder | Calls moved | Port methods | Lines without contract suites |  with | Per call (without / with) |
+| -------------------------------------- | ------------------: | ----------: | -----------: | ----------------------------: | ----: | ------------------------- |
+| `admin/search` (#6540, for comparison) |                  28 |          24 |           19 |                           599 | 1,276 | 25.0 / 53.2               |
+| `partner`                              |                  29 |          22 |           19 |                         1,096 | 2,350 | 49.8 / 106.8              |
+| `notification`                         |                  46 |          40 |           31 |                         1,916 | 3,666 | 47.9 / 91.7               |
+
+**What the two add.** A folder with writes, saves, duplicate-key reads or row claims costs about twice `admin/search` per call moved: 1.9 to 2.0 times without contract suites, 1.7 to 2.0 times with. `admin/search` is the only plain-read folder measured, and it is the cheapest point on this page: the three merged modules cost 54 to 81 lines per call without contract suites, so against them the two new folders are no dearer. The two new folders agree with each other: 49.8 against 47.9 without contract suites (4 percent apart), and 106.8 against 91.7 with (about 15 percent apart).
+
+**What each rule turned into a recipe step.**
+
+| Rule                                                                                                   | `partner`                                                                                                                                                                                                                                                                 | `notification`                                                      |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Plain recipe                                                                                           | 19 of 19 calls moved                                                                                                                                                                                                                                                      | 26 of 26                                                            |
+| A load-change-save (rule 1): the load is one of the folder's calls, the `.save()` is outside the count | 1 of 2 loads moved: the credential revoke, whose old save and new method send the same update (recorded from the driver). The registry load and its save are blocked: the save carries a version guard only when an array changed, so moving it needs a fix-first change. | none in the folder                                                  |
+| A duplicate-key read outside a transaction (rule 2)                                                    | 2 of 2                                                                                                                                                                                                                                                                    | 7 of 7                                                              |
+| A row claim (rule 3)                                                                                   | none                                                                                                                                                                                                                                                                      | 7 of 7, with the same queries                                       |
+| `createIndexes()` at run time and a raw index-readiness read (rule 3)                                  | none                                                                                                                                                                                                                                                                      | 3 of 3 (not in the scan's 46)                                       |
+| Operator index migration scripts (rule 3)                                                              | none                                                                                                                                                                                                                                                                      | 3 files, 583 lines, left as scripts                                 |
+| A model owned by another module                                                                        | 6 calls blocked (`QuestOutbox`)                                                                                                                                                                                                                                           | 6 calls blocked (`User`), 7 with one helper the scan does not count |
+
+**The main blocker is the same in both: a model another module owns.** Neither folder can be put on the lint's list of modules behind the layer until that model has a port, or the call is a named exception: `partner` would need 6 named exceptions today and `notification` 5. The rules of #6557 removed the earlier blockers (duplicate keys, claims, raw access, and saves that carry no guard); the one save left is blocked by a guard that must be fixed first. The foreign model is about the order in which modules move, not about a rule.
+
+**Limits, so the figures are not over-read.**
+
+- `partner`: a 180-line spec that records the commands of the two saves is outside the 2,350. With it the rates are 58.0 and 115.0. The 22 calls are 19 plain, 2 duplicate-key reads and the revoke's load; the 7 not moved are the 6 on `QuestOutbox` and the registry load. The revoke's `.save()` itself is in the lines and not in the 22; counted as a 23rd operation the rates are 47.7 and 102.2.
+- `notification`: one existing spec changed. It asserts a module's exact provider list, and the move adds a provider. Read strictly (a call whose move changes an expectation is blocked) the figures are 39 calls, about 3,335 lines, and about 45.5 and 85.5 per call. The shared row-claim contract named by the pattern page did not exist yet, so a 135-line stand-in is in the contract bucket; left out, the rate with contract suites is 88.3.
+- Time is not given. An agent did each move in minutes, which says nothing about an engineer's time. The rates are in lines, as everywhere on this page.
+- Two folders. Neither has a transaction or a money write, so these figures say nothing about the money rate, which is measured above (`daily-checkin`) and on #6558 (the Point port).
+
+## Measured: one module end to end on Postgres, app-chrome (#6589)
+
+Dated 16 Nov 2026. Asked for by the founder's re-plan decision of 16 Nov ("re-plan: A", #6529): before buying the rest of the layer, what does one module cost on Postgres? `app-chrome` was chosen because it is fully behind the layer with no named exception. Its MongoDB side is the `app-chrome` row of the table above.
+
+The work is three stacked Draft pull requests, not merged when this was written: #6591 (the Postgres adapter, a migration, a test helper), #6593 (parity with MongoDB), #6596 (the same tests made safe to run on a hosted server, at commit `fd1ccd803`). All three were cut from main `ddcc57824`. Lines are hand-written lines added plus deleted from `git diff --numstat`, the lockfile apart (**M**); splits and ratios are **D**; "paid once" against "paid per module" is a judgement (**J**). A second agent recounted every figure from the commits.
+
+**Nothing in the running API changed.** No service, controller or module file is in any of the three diffs. The Postgres adapter is constructed only by tests.
+
+### What it cost
+
+| Bucket                                                                                          |     Lines | Paid                                                                        |
+| ----------------------------------------------------------------------------------------------- | --------: | --------------------------------------------------------------------------- |
+| Library declarations (`pg`, `kysely`)                                                           |         6 | once                                                                        |
+| Test helper for a throwaway or hosted PostgreSQL, with its redaction, and the helper's own spec |     1,818 | once, for the test side                                                     |
+| Server-facts probe                                                                              |       220 | once                                                                        |
+| Runbook                                                                                         |       181 | once                                                                        |
+| Migration and the function that applies it                                                      |        54 | per module                                                                  |
+| The adapter                                                                                     |       142 | per module                                                                  |
+| The shared contract run on Postgres                                                             |       140 | per module                                                                  |
+| Parity with MongoDB, and the recorded responses replayed on Postgres                            |     1,035 | per module, though about 210 of these lines are generic and would be shared |
+| **Whole slice**                                                                                 | **3,596** |                                                                             |
+
+Paid once: 2,225 as bucketed, or about 2,435 if the generic part of the parity test is moved there. Per module: 1,371, or about 1,161.
+
+### Next to the MongoDB side of the same module
+
+|                              | Without test suites | With the contract run | With parity and recorded checks |
+| ---------------------------- | ------------------: | --------------------: | ------------------------------: |
+| MongoDB side (the row above) |                 243 |                   550 |            not done for MongoDB |
+| Postgres side                |                 196 |                   336 |                           1,371 |
+
+This is not like for like, and the fair reading is this: for the same three-method module, the Postgres adapter cost 336 lines **on top of** a port and a shared contract that already existed, against 550 on MongoDB when the port, the service rewrite and that contract were also being written. The shared contract ran against Postgres without a change to it. Postgres also needed parity and recorded checks that the MongoDB move never had.
+
+### What it showed
+
+- **The layer's promise held for this module.** The contract written for the MongoDB adapter passed on Postgres unchanged: 11 of 11 on a throwaway PostgreSQL 18 and on Neon `preview` through its pooled endpoint. On the direct endpoint it passed in three runs and failed one timing test once (555 ms against a bound of 550, with the right error): the bound had no allowance for a remote server's round trips. With a measured allowance for those round trips (about 37 ms each from this machine) it then passed six runs of six, three on each endpoint. The allowance has a price: the test still catches a limit applied three times too large, no longer always one applied twice too large, and it cannot run at all from more than about 58 ms a round trip away.
+- **Same answers.** 20 parity scenarios and the module's 11 recorded HTTP responses were identical on both stores, locally and on both Neon endpoints (47 of 47 each).
+- **Two real differences, pinned in the tests.** MongoDB rows carry `_id` and `__v`, Postgres rows do not; MongoDB stores the NUL character in a string, Postgres refuses it. Neither is reachable through the service today.
+- **Neon's collation is not a risk for this module.** PostgreSQL 18, `C.UTF-8`, deterministic: text keys compare exactly, as on MongoDB.
+- **Most of the review effort went to the test helper, not the module.** Nine commits: three builds and six review fixes, five of the six on the helper. Five security review rounds found seven ways the helper could have printed something about a hosted server or weakened TLS, all fixed before any hosted run.
+
+### What it does not show
+
+- **A transaction on Postgres.** There is no Postgres `TransactionPort`. Nothing here says what the money paths cost.
+- **The production foundation.** No pool for the running API, no migration runner (the function here applies one named file and keeps no record), no boot refusal, no selection of an adapter at run time. That is #6408. So "paid once" above is a floor for the test side, not the one-off cost of Stage 2.
+- **A dual run or a data copy.**
+- **A larger module.** One model, three port methods, a handful of rows. The parity test's cost will not scale with the number of calls in a simple way, and nobody has measured a second module.
+
+### Limits
+
+- One module, on one hosted database. Multiplying 1,371 by the number of modules would be wrong in both directions: a larger module has more to check, and a second module would reuse the generic part of the tests.
+- The parity and recorded tests do not run in CI. They need both stores at once and were run by hand.
+- Time is not given: an agent did the work, which says nothing about an engineer's time.
+
 ## The options (for the founder)
 
 Status: the planner's draft for a decision. Nothing here is decided. This section holds no count that moves. Every number of every option is in the "Options" section of [stage-1-modules.md](stage-1-modules.md), which is regenerated with the scan. Below, "row a" to "row d4" mean the rows of that section with those letters: a is all remaining calls; b1 and b2 split them into calls outside and inside locked files; c1 and c2 split them into calls in folders with no session call and in folders with at least one; d1 to d4 give the units (a model in a folder, or a model name across the API) that remain to be ported, as a range of Parts. A test fails if this section states a count of modules or calls.
