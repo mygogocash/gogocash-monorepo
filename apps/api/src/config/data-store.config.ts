@@ -1,6 +1,11 @@
 import { URL } from 'node:url';
 
 import { isProductionDeployment } from '../customer-billing/revenuecat-deployment-environment';
+import {
+  driverRereadsConnectionString,
+  POSTGRES_URL_DRIVER_MESSAGES,
+  readDriverPostgresUrl,
+} from '../data-access/postgres/read-driver-url';
 
 export type DataStoreKind = 'mongo' | 'postgres';
 export type PostgresSslMode = 'require' | 'verify-ca' | 'verify-full';
@@ -102,7 +107,10 @@ function parseBoundedInt(
   return parsed;
 }
 
-function validatePostgresUrl(rawUrl: string | undefined): {
+function validatePostgresUrl(
+  rawUrl: string | undefined,
+  env: NodeJS.ProcessEnv,
+): {
   url: string;
   sslMode: PostgresSslMode;
 } {
@@ -114,6 +122,11 @@ function validatePostgresUrl(rawUrl: string | undefined): {
   }
 
   const trimmed = rawUrl.trim();
+  // Before Node's parser: a space or a bad `%` makes `pg` re-encode the
+  // string and miss `sslmode`, while `URL` can still report TLS.
+  if (driverRereadsConnectionString(trimmed)) {
+    throw new Error(POSTGRES_URL_DRIVER_MESSAGES.escape);
+  }
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
@@ -153,6 +166,23 @@ function validatePostgresUrl(rawUrl: string | undefined): {
       'POSTGRES_URL channel_binding must be prefer or require when specified',
     );
   }
+  if (!parsed.username || !parsed.password || parsed.pathname.length <= 1) {
+    throw new Error(
+      'POSTGRES_URL must name a host, a user, a password and a database',
+    );
+  }
+  if (env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+    throw new Error(
+      'NODE_TLS_REJECT_UNAUTHORIZED=0 is set: Postgres will not connect without checking the certificate',
+    );
+  }
+  // The driver's own reading. Extra query keys, a host the two parsers
+  // disagree on, and a TLS setting that would skip the certificate check
+  // are refused here. Nothing about the string is attached to the error.
+  readDriverPostgresUrl(trimmed, parsed, {
+    allowRootCert: () => false,
+    messages: POSTGRES_URL_DRIVER_MESSAGES,
+  });
 
   return { url: trimmed, sslMode: sslModes[0] as PostgresSslMode };
 }
@@ -183,7 +213,7 @@ export function resolveDataStoreConfig(
     );
   }
 
-  const { url, sslMode } = validatePostgresUrl(env.POSTGRES_URL);
+  const { url, sslMode } = validatePostgresUrl(env.POSTGRES_URL, env);
   return {
     store,
     postgresProductionEnabled,
