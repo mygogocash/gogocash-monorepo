@@ -1,0 +1,32 @@
+{
+  "call": {
+    "service": "MediaOriginalArchiveService",
+    "method": "archiveOriginal",
+    "folder": "brands",
+    "objectKey": "brands/empty.webp",
+    "servedUrl": "https://media.gogocash.co/brands/empty.webp",
+    "file": "image/png empty"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [
+      [
+        "Original archive skipped for brands/empty.webp: Upload file is empty"
+      ]
+    ],
+    "drive": [],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "media_original_archive",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

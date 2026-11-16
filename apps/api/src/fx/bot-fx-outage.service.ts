@@ -4,12 +4,12 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, type PipelineStage } from 'mongoose';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import { BOT_FX_SOURCE, configureBotFxOutcomeSink } from './bot-fx-rates';
-import { FxSourceHealth } from './schemas/fx-source-health.schema';
+import { FxPort } from './fx.port';
+
+export { outageAfterFailure, outageRestartsAt } from './fx-health-update';
 
 /**
  * BOT failing this long in a row, while switched on, raises the ops alert.
@@ -19,62 +19,8 @@ import { FxSourceHealth } from './schemas/fx-source-health.schema';
  */
 const BOT_FX_OUTAGE_ALERT_AFTER_MS = 24 * 60 * 60 * 1000;
 
-/**
- * A failure more than this long after the previous one starts the count again.
- * Inside the gap the failures form one run, so the outage is continuous. A
- * longer silence (the switch off, or no FX lookup) says nothing about the time
- * since, so the earlier failure cannot stand for a whole day. While BOT fails
- * under steady FX traffic it is asked about every 10 minutes (the helper
- * cache), far inside this bound. Lookups spaced wider than this never reach
- * the alert: that is the trade-off of the gap.
- */
-const BOT_FX_OUTAGE_GAP_MS = 6 * 60 * 60 * 1000;
-
-/** Stand-in for a missing `last_failed_at`: older than any gap. */
-const NO_FAILURE_YET = new Date(0);
-
 function errorName(error: unknown): string {
   return error instanceof Error ? error.name : 'UnknownError';
-}
-
-/**
- * The pipeline condition "a failure at `at` starts a new count": the row's
- * last failure is more than the gap before it, or there is none. Read before
- * `outageAfterFailure` moves `last_failed_at`; the fallback refusal row uses
- * it to start its list of refused pairs again with the count (#5907 L1).
- */
-export function outageRestartsAt(at: Date): Record<string, unknown> {
-  const quietSince = new Date(at.getTime() - BOT_FX_OUTAGE_GAP_MS);
-  return {
-    $lt: [{ $ifNull: ['$last_failed_at', NO_FAILURE_YET] }, quietSince],
-  };
-}
-
-/**
- * The outage row after one more BOT failure at `at`, as one aggregation
- * pipeline update, so the API and the worker agree on the start without a read
- * first. The start restarts at `at` when the last failure is more than the gap
- * before it (or there is none); otherwise the earliest start is kept. The last
- * failure only moves forward. Every operand is a date, so no result depends on
- * how Mongo orders a missing field. `FallbackFxRefusalAlertService` keeps each
- * refused fallback currency's episode with the same update and gap (#5869 R7).
- */
-export function outageAfterFailure(at: Date): PipelineStage[] {
-  const lastFailed = { $ifNull: ['$last_failed_at', NO_FAILURE_YET] };
-  return [
-    {
-      $set: {
-        failing_since: {
-          $cond: [
-            outageRestartsAt(at),
-            at,
-            { $min: [{ $ifNull: ['$failing_since', at] }, at] },
-          ],
-        },
-        last_failed_at: { $max: [lastFailed, at] },
-      },
-    },
-  ];
 }
 
 /**
@@ -101,8 +47,7 @@ export class BotFxOutageService implements OnModuleInit, OnModuleDestroy {
   private alertedDay: string | null = null;
 
   constructor(
-    @InjectModel(FxSourceHealth.name)
-    private readonly healthModel: Model<FxSourceHealth>,
+    private readonly fx: FxPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -124,7 +69,7 @@ export class BotFxOutageService implements OnModuleInit, OnModuleDestroy {
   /** BOT answered with a fresh rate: an outage, if one was recorded, is over on every server. */
   async recordAnswer(at: Date): Promise<void> {
     try {
-      await this.healthModel.deleteOne({ _id: BOT_FX_SOURCE }).exec();
+      await this.fx.deleteHealth(BOT_FX_SOURCE);
     } catch (error) {
       this.logger.warn(
         `bot_fx_health_clear_failed at=${at.toISOString()} reason=${errorName(error)}`,
@@ -141,16 +86,7 @@ export class BotFxOutageService implements OnModuleInit, OnModuleDestroy {
   async recordFailure(reason: string, at: Date): Promise<void> {
     let failingSince: Date | null = null;
     try {
-      // Mongoose 9 rejects an aggregation-pipeline update unless
-      // updatePipeline is set.
-      const row = await this.healthModel
-        .findOneAndUpdate({ _id: BOT_FX_SOURCE }, outageAfterFailure(at), {
-          upsert: true,
-          returnDocument: 'after',
-          updatePipeline: true,
-        })
-        .lean()
-        .exec();
+      const row = await this.fx.noteHealthFailure(BOT_FX_SOURCE, at);
       failingSince =
         row?.failing_since instanceof Date ? row.failing_since : null;
     } catch (error) {
