@@ -167,6 +167,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'common/scheduler-lock',
   // #6401 Part 3. The calls still in this folder are exceptions below.
   'ops-alert',
+  // #6398 Part 1. The Offer read for a tap's countries stays an exception below.
+  'tracking-tap',
 ]);
 
 /**
@@ -372,6 +374,12 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(Offer.name)',
     ticket: '#6463',
     why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
+  },
+  {
+    file: 'tracking-tap/tracking-tap.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6463',
+    why: 'A tap records the countries of its offer, read from the offers collection, and the offer module moves behind the layer in #6463.',
   },
   ...[
     'User.name',

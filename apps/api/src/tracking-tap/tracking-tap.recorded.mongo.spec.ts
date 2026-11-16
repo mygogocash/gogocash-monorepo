@@ -13,7 +13,9 @@ import {
 } from 'src/test-support/recorded-service-call';
 
 import { TrackingTap, TrackingTapSchema } from './schemas/tracking-tap.schema';
+import { MongoTrackingTapDropCountAdapter } from './tracking-tap-drop-count.mongo.adapter';
 import { TrackingTapMemberDataService } from './tracking-tap-member-data.service';
+import { MongoTrackingTapAdapter } from './tracking-tap.mongo.adapter';
 import {
   TRACKING_TAP_MAX_IN_FLIGHT,
   TrackingTapService,
@@ -118,9 +120,15 @@ describeLocalMongo(
     );
 
     const buildService = (tapModel: unknown = taps) =>
-      new TrackingTapService(tapModel as never, offers as never);
+      new TrackingTapService(
+        new MongoTrackingTapAdapter(tapModel as never),
+        new MongoTrackingTapDropCountAdapter(tapModel as never),
+        offers as never,
+      );
     const buildMemberData = (tapModel: unknown = taps) =>
-      new TrackingTapMemberDataService(tapModel as never);
+      new TrackingTapMemberDataService(
+        new MongoTrackingTapAdapter(tapModel as never),
+      );
 
     async function tap(
       service: TrackingTapService,
