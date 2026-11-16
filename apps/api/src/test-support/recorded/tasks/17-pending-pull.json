@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/update-status-conversions-is-pending/recorded-tasks-secret"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "referralpayouts": [],
+    "conversions": [],
+    "quests": [],
+    "legacyrewardmanifests": [],
+    "PointService.addPointsToUser": [],
+    "ConversionIngestService": [
+      [
+        "upsertFromAuthoritativePull",
+        {
+          "conversion_id": 9301,
+          "conversion_status": "approved"
+        },
+        "involve"
+      ],
+      [
+        "upsertFromAuthoritativePull",
+        {
+          "conversion_id": 9302,
+          "conversion_status": "rejected"
+        },
+        "involve"
+      ]
+    ],
+    "InvolveService.getConversionAll": [
+      [
+        {
+          "page": 1,
+          "limit": 100
+        },
+        {
+          "conversion_id": "9301|9302",
+          "conversion_status": "approved|rejected"
+        }
+      ],
+      [
+        {
+          "page": 2,
+          "limit": 100
+        },
+        {
+          "conversion_id": "9301|9302",
+          "conversion_status": "approved|rejected"
+        }
+      ]
+    ],
+    "ControllerDelegates": []
+  }
+}

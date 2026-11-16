@@ -1,0 +1,133 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/update-points/recorded-tasks-secret"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "22",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16-j5uYVGfxataD5B70aOx4vUJM00E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "scanned": 1,
+      "held": 0
+    }
+  },
+  "effects": {
+    "referralpayouts": [
+      {
+        "idempotency_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9001",
+        "bonus_amount": 2.1,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "percent": 15,
+        "referee_id": "656003000000000000000002",
+        "referrer_id": "656003000000000000000001",
+        "source_amount": 20,
+        "source_conversion_id": 9001,
+        "source_net_cashback": 14,
+        "source_payout_key": "legacy:purchase:conversion:involve:default:prov-9001",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      }
+    ],
+    "conversions": [
+      {
+        "op": "inserted",
+        "row": {
+          "referral_bonus_payout_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9001",
+          "adv_sub1": "referral_bonus:source_conversion:9001",
+          "aff_sub1": "user_id:656003000000000000000001",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": -221985469103239,
+          "conversion_status": "pending",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "currency": "USD",
+          "datetime_conversion": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "flagged": false,
+          "lifecycle_transition_version": 0,
+          "merchant_id": 0,
+          "offer_id": 0,
+          "offer_name": "referral_bonus_conversion",
+          "payout": 2.1,
+          "provider_account": "default",
+          "provider_conversion_id": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9001",
+          "quest_synthetic_reward": false,
+          "referral_bonus_source_conversion_id": 9001,
+          "sale_amount": 0,
+          "source": "involve",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "656003000000000000000001"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "656004000000000000000001"
+          },
+          "conversion_id": 9001,
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "prov-9001",
+          "offer_id": 101,
+          "merchant_id": 501,
+          "offer_name": "Shop Alpha",
+          "user_id": {
+            "$oid": "656003000000000000000002"
+          },
+          "aff_sub1": "user_id:656003000000000000000002",
+          "conversion_status": "approved",
+          "currency": "USD",
+          "sale_amount": 10,
+          "payout": 20,
+          "datetime_conversion": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "legacy_point_reconciliation_status": "completed",
+          "legacy_point_reconciliation_version": 1,
+          "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-9001",
+          "legacy_point_amount": 350,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "add_point": true,
+          "legacy_point_completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "referral_bonus_dispatch_attempts": 0,
+          "referral_bonus_dispatch_percent": 15,
+          "referral_bonus_dispatch_status": "settled",
+          "referral_bonus_dispatch_outcome": "paid",
+          "referral_bonus_dispatch_settled_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "quests": [],
+    "legacyrewardmanifests": [],
+    "PointService.addPointsToUser": [
+      [
+        "656003000000000000000002",
+        350,
+        9001,
+        null,
+        "legacy:purchase:conversion:involve:default:prov-9001"
+      ]
+    ],
+    "ConversionIngestService": [],
+    "InvolveService.getConversionAll": [],
+    "ControllerDelegates": []
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/update-conversions-paid-to-approved/recorded-tasks-secret"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-QDeLHyopKRZsIp/ZX49iQ+GnRko\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "acknowledged": true,
+      "scanned": 2,
+      "matchedCount": 2,
+      "modifiedCount": 1,
+      "not_upserted": [
+        "656004000000000000000006"
+      ],
+      "skipped_changed_underfoot": []
+    }
+  },
+  "effects": {
+    "referralpayouts": [],
+    "conversions": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "656004000000000000000004"
+          },
+          "conversion_id": 9201,
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "inv-9201",
+          "offer_id": 101,
+          "merchant_id": 501,
+          "offer_name": "Shop Alpha",
+          "conversion_status": "Paid",
+          "sale_amount": 200,
+          "payout": 10,
+          "partner_status": "paid",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "656004000000000000000006"
+          },
+          "source": "involve",
+          "offer_id": 101,
+          "merchant_id": 501,
+          "offer_name": "Shop Alpha",
+          "conversion_status": "  paid  ",
+          "sale_amount": 100,
+          "payout": 5,
+          "partner_status": "paid",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "quests": [],
+    "legacyrewardmanifests": [],
+    "PointService.addPointsToUser": [],
+    "ConversionIngestService": [
+      [
+        "upsertConversion",
+        {
+          "conversion_id": 9201,
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "inv-9201",
+          "offer_id": 101,
+          "merchant_id": 501,
+          "offer_name": "Shop Alpha",
+          "conversion_status": "approved",
+          "sale_amount": 200,
+          "payout": 10
+        },
+        {
+          "adapter": "admin",
+          "authoritative": true
+        }
+      ],
+      [
+        "upsertConversion",
+        {
+          "source": "involve",
+          "offer_id": 101,
+          "merchant_id": 501,
+          "offer_name": "Shop Alpha",
+          "conversion_status": "approved",
+          "sale_amount": 100,
+          "payout": 5
+        },
+        {
+          "adapter": "admin",
+          "authoritative": true
+        }
+      ]
+    ],
+    "InvolveService.getConversionAll": [],
+    "ControllerDelegates": []
+  }
+}
