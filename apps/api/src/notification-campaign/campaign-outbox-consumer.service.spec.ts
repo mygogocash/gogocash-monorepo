@@ -14,6 +14,7 @@ const CAMPAIGN_ID = new Types.ObjectId();
  */
 function harness(options: {
   batch?: Record<string, unknown> | null;
+  /** The send state the port answers; `null` is a campaign with no row. */
   campaign?: Record<string, unknown> | null;
   users?: Types.ObjectId[];
   optedIn?: Types.ObjectId[];
@@ -47,18 +48,12 @@ function harness(options: {
     args: unknown[];
   }> = [];
   const enqueued: Record<string, unknown>[] = [];
-  const campaignUpdates: Record<string, unknown>[] = [];
+  /** Every `finishSending` the service made, as it was given. */
+  const finishes: Array<{ id: unknown; sendToken: string; at: unknown }> = [];
+  /** Every `addDispatched` the service made, as it was given. */
+  const dispatchedAdds: Array<{ id: unknown; count: number }> = [];
   let statusReads = 0;
-
-  const baseCampaign = {
-    _id: CAMPAIGN_ID,
-    market: 'TH',
-    status: 'sending',
-    send_token: sendToken,
-    copy: { en: { title: 'EN', body: 'EN body' } },
-    audience: {},
-    ...(options.campaign ?? {}),
-  };
+  const statusReadIds: unknown[] = [];
 
   const leasedRow =
     options.batch === null
@@ -95,19 +90,35 @@ function harness(options: {
     pruneCompleted: jest.fn().mockResolvedValue(0),
   };
 
-  const campaignModel = {
-    findById: jest.fn(() => ({
-      select: () => ({
-        lean: () => {
-          statusReads += 1;
-          const override = options.onStatusRead?.(statusReads);
-          return Promise.resolve({ ...baseCampaign, ...(override ?? {}) });
-        },
-      }),
-    })),
-    updateOne: jest.fn((_filter: unknown, update: Record<string, unknown>) => {
-      campaignUpdates.push(update);
-      return Promise.resolve({ modifiedCount: 1 });
+  // The notification campaign port (#6400 Part 19). Its queries are pinned in
+  // `notification-campaign.mongo.adapter.spec.ts` and the shared contract. The
+  // fake answers the row the test describes (or `null`), and records what the
+  // service asked: the id read, the count added, the token and time given to
+  // the compare-and-set.
+  const baseCampaign = {
+    _id: CAMPAIGN_ID,
+    market: 'TH',
+    status: 'sending',
+    send_token: sendToken,
+    copy: { en: { title: 'EN', body: 'EN body' } },
+    audience: {},
+    ...(options.campaign ?? {}),
+  };
+  const campaignData = {
+    readSendState: jest.fn((id: unknown) => {
+      statusReads += 1;
+      statusReadIds.push(id);
+      if (options.campaign === null) return Promise.resolve(null);
+      const override = options.onStatusRead?.(statusReads);
+      return Promise.resolve({ ...baseCampaign, ...(override ?? {}) });
+    }),
+    addDispatched: jest.fn((id: unknown, count: number) => {
+      dispatchedAdds.push({ id, count });
+      return Promise.resolve();
+    }),
+    finishSending: jest.fn((id: unknown, token: string, at: unknown) => {
+      finishes.push({ id, sendToken: token, at });
+      return Promise.resolve<'applied' | 'lost'>('applied');
     }),
   };
 
@@ -238,7 +249,7 @@ function harness(options: {
 
   const service = new CampaignOutboxConsumerService(
     outbox as never,
-    campaignModel as never,
+    campaignData as never,
     recipients as never,
     userModel as never,
     preferences as never,
@@ -260,7 +271,10 @@ function harness(options: {
     outboxWrites,
     leasedId: leasedRow?._id,
     enqueued,
-    campaignUpdates,
+    finishes,
+    dispatchedAdds,
+    campaignData,
+    statusReadIds,
     outbox,
     recipients,
     claims,
@@ -598,9 +612,12 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
 
     await h.service.drainOne();
 
-    expect(h.campaignUpdates[h.campaignUpdates.length - 1]).toMatchObject({
-      $set: expect.objectContaining({ status: 'sent' }),
-    });
+    // The campaign is marked sent through the port's compare-and-set, under
+    // the send token the batch carries (the `$set` document is pinned in the
+    // adapter spec and the contract).
+    expect(h.finishes).toEqual([
+      { id: CAMPAIGN_ID, sendToken: 'token-1', at: expect.any(Date) },
+    ]);
     expect(h.campaigns.enqueueBatch).not.toHaveBeenCalled();
   });
 
@@ -611,13 +628,11 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     await h.service.drainOne();
 
     expect(h.campaigns.enqueueBatch).not.toHaveBeenCalled();
-    expect(
-      h.campaignUpdates.some(
-        (update) =>
-          (update.$set as Record<string, unknown> | undefined)?.status ===
-          'sent',
-      ),
-    ).toBe(true);
+    expect(h.finishes).toHaveLength(1);
+    expect(h.finishes[0]).toMatchObject({
+      id: CAMPAIGN_ID,
+      sendToken: 'token-1',
+    });
   });
 
   it('chains the next batch from the last id of a full page', async () => {
@@ -678,13 +693,11 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
     expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
     expect(h.recipients.claimMember).toHaveBeenCalledTimes(2);
     expect(lastWrite(h)).toEqual({ method: 'complete' });
-    expect(
-      h.campaignUpdates.some(
-        (update) =>
-          (update.$set as Record<string, unknown> | undefined)?.status ===
-          'sent',
-      ),
-    ).toBe(true);
+    expect(h.finishes).toHaveLength(1);
+    expect(h.finishes[0]).toMatchObject({
+      id: CAMPAIGN_ID,
+      sendToken: 'token-1',
+    });
   });
 
   it('does not park an inbox + push campaign on the push kill switch', async () => {
@@ -1994,5 +2007,139 @@ describe('CampaignOutboxConsumerService delivery and preference port arguments (
 
       expect(h.updates.deliver).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('CampaignOutboxConsumerService campaign port arguments (#6400 Part 19)', () => {
+  const WALL = new Date('2026-11-16T12:00:00.000Z');
+  const GIVEN_NOW = new Date('2026-11-16T10:00:00.000Z');
+
+  beforeEach(() => {
+    process.env.PUSH_ENABLED = '1';
+    jest.useFakeTimers({ now: WALL, doNotFake: ['nextTick', 'setImmediate'] });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    delete process.env.PUSH_ENABLED;
+  });
+
+  it('reads the send state of the batch campaign by its id, before the batch and before every chunk of 25', async () => {
+    const users = Array.from({ length: 30 }, () => new Types.ObjectId());
+    const h = harness({ users, optedIn: users });
+
+    await h.service.drainOne(GIVEN_NOW);
+
+    // One read before the batch, one per chunk (25 and 5).
+    expect(h.statusReadIds).toEqual([CAMPAIGN_ID, CAMPAIGN_ID, CAMPAIGN_ID]);
+  });
+
+  it('settles a batch as not live when the campaign has no row, and sends nothing', async () => {
+    const user = new Types.ObjectId();
+    const h = harness({ users: [user], optedIn: [user], campaign: null });
+
+    await h.service.drainOne(GIVEN_NOW);
+
+    // The `{ _id }` default has no status and no token, so it is not live.
+    expect(h.statusReads()).toBe(1);
+    expect(h.dispatched).toEqual([]);
+    expect(h.recipients.claimMember).not.toHaveBeenCalled();
+    expect(h.campaignData.addDispatched).not.toHaveBeenCalled();
+    expect(h.campaignData.finishSending).not.toHaveBeenCalled();
+    expect(h.outbox.settle).toHaveBeenCalledWith(
+      h.leasedId,
+      expect.any(String),
+      'completed',
+      { at: WALL, errorClass: 'campaign_cancelled' },
+    );
+  });
+
+  it('settles as not live when the row is gone between chunks, not an error', async () => {
+    const users = Array.from({ length: 40 }, () => new Types.ObjectId());
+    const h = harness({ users, optedIn: users });
+    h.campaignData.readSendState.mockImplementation(() => {
+      const reads = h.campaignData.readSendState.mock.calls.length;
+      return Promise.resolve(
+        reads >= 3
+          ? null
+          : {
+              _id: CAMPAIGN_ID,
+              status: 'sending',
+              send_token: 'token-1',
+              copy: { en: { title: 'EN', body: 'EN body' } },
+              audience: {},
+              market: 'TH',
+            },
+      );
+    });
+
+    await expect(h.service.drainOne(GIVEN_NOW)).resolves.toBe(true);
+
+    expect(h.dispatched).toHaveLength(25);
+    expect(h.campaigns.enqueueBatch).not.toHaveBeenCalled();
+    expect(h.outbox.settle).toHaveBeenCalledWith(
+      h.leasedId,
+      expect.any(String),
+      'completed',
+      { at: WALL, errorClass: 'campaign_cancelled' },
+    );
+  });
+
+  it('adds the dispatched count of the batch to its campaign once, after the batch', async () => {
+    const users = Array.from({ length: 3 }, () => new Types.ObjectId());
+    const h = harness({ users, optedIn: users });
+
+    await h.service.drainOne(GIVEN_NOW);
+
+    expect(h.dispatchedAdds).toEqual([{ id: CAMPAIGN_ID, count: 3 }]);
+  });
+
+  it('does not add to the dispatched count when nothing was dispatched', async () => {
+    const users = Array.from({ length: 3 }, () => new Types.ObjectId());
+    // Nobody opted in to push: every member is skipped and nothing dispatches.
+    const h = harness({ users, optedIn: [] });
+
+    await h.service.drainOne(GIVEN_NOW);
+
+    expect(h.dispatched).toEqual([]);
+    expect(h.campaignData.addDispatched).not.toHaveBeenCalled();
+    // The short page still finishes the campaign.
+    expect(h.campaignData.finishSending).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the finish the wall clock, not the now the drain was given', async () => {
+    const h = harness({ users: [], optedIn: [] });
+
+    await h.service.drainOne(GIVEN_NOW);
+
+    expect(h.campaignData.finishSending).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      'token-1',
+      WALL,
+    );
+  });
+
+  it('does not treat a lost finish as an error: the batch is still settled', async () => {
+    const h = harness({ users: [], optedIn: [] });
+    h.campaignData.finishSending.mockResolvedValue('lost');
+
+    await expect(h.service.drainOne(GIVEN_NOW)).resolves.toBe(true);
+
+    expect(h.outbox.settle).toHaveBeenCalledWith(
+      h.leasedId,
+      expect.any(String),
+      'completed',
+      { at: WALL, errorClass: 'drained' },
+    );
+  });
+
+  it('lets a failure of the finish through, as the model write did, and leaves the batch unsettled', async () => {
+    const h = harness({ users: [], optedIn: [] });
+    const boom = new Error('mongo unreachable');
+    h.campaignData.finishSending.mockRejectedValue(boom);
+
+    await expect(h.service.drainOne(GIVEN_NOW)).rejects.toBe(boom);
+
+    expect(h.outbox.settle).not.toHaveBeenCalled();
   });
 });
