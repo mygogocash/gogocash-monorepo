@@ -12,6 +12,7 @@ import {
   PosthogPersonDeletion,
   PosthogPersonDeletionSchema,
 } from './schemas/posthog-person-deletion.schema';
+import { ANALYTICS_OUTBOX_PORT_PROVIDER } from './analytics-outbox.mongo.adapter';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { AnalyticsOutboxConsumerService } from './analytics-outbox-consumer.service';
 import { TelemetryShutdownService } from './telemetry-shutdown.service';
@@ -35,6 +36,7 @@ import {
     PersonProfileSyncService,
     PosthogPersonDeletionService,
     AnalyticsOutboxService,
+    ANALYTICS_OUTBOX_PORT_PROVIDER,
     AnalyticsOutboxConsumerService,
     // Runs onApplicationShutdown (the LAST hook in app.close()) so the OTLP
     // exporters outlive every onModuleDestroy flush — see the service comment.
