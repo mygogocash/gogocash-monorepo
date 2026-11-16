@@ -1,14 +1,15 @@
-import { expectPlainRow } from 'src/test-support/mongo-port-contract';
+import { expectExactPortRow } from 'src/test-support/mongo-port-contract';
 
 import type { SavedItemsMemberDataPort } from './saved-items-member-data.port';
 
 /**
  * The contract every SavedItemsMemberDataPort adapter keeps (#6397 Part 2).
  *
- * Export is this member's rows, oldest first. Erasure deletes every row of
- * this member and reports the count, or zero when there were none. A store
- * failure throws; it is never an empty export or a zero count standing in
- * for a failure.
+ * Export is this member's rows, oldest first. Each row is exactly kind,
+ * ref and createdAt, with no bson value. Another member's matching row is
+ * not included. Erasure deletes every row of this member and reports the
+ * count, or zero when there were none. A store failure throws; it is never
+ * an empty export or a zero count standing in for a failure.
  */
 export interface SavedItemsMemberDataContractHarness {
   port(): SavedItemsMemberDataPort;
@@ -55,15 +56,30 @@ export function describeSavedItemsMemberDataPortContract(
       await h.insertSaved({
         userId: OTHER,
         kind: 'shop',
+        ref: '101',
+        createdAt: earlier,
+      });
+      await h.insertSaved({
+        userId: OTHER,
+        kind: 'product',
+        ref: 'kettle',
+        createdAt: earlier,
+      });
+      await h.insertSaved({
+        userId: OTHER,
+        kind: 'shop',
         ref: '999',
         createdAt: earlier,
       });
       const rows = await h.port().listForExport(USER);
       expect(rows).toHaveLength(2);
-      expectPlainRow(rows);
       expect(rows.map((row) => row.ref)).toEqual(['kettle', '101']);
       expect(rows[0]?.createdAt).toEqual(earlier);
       expect(rows[1]?.kind).toBe('shop');
+      for (const row of rows) {
+        expectExactPortRow(row, ['createdAt', 'kind', 'ref']);
+      }
+      await expect(h.countSaved(OTHER)).resolves.toBe(3);
     });
 
     it('lists nothing for a member with no rows', async () => {

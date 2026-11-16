@@ -1,4 +1,4 @@
-import { expectPlainRow } from 'src/test-support/mongo-port-contract';
+import { expectExactPortRow } from 'src/test-support/mongo-port-contract';
 
 import type { SavedItemsPort, SavedWriteResult } from './saved-items.port';
 
@@ -9,8 +9,10 @@ import type { SavedItemsPort, SavedWriteResult } from './saved-items.port';
  * A shop that is not in the catalogue is false. A save the unique fence
  * already holds does not become a second row. Two writers of the same key
  * at once leave one row, and both calls answer 'inserted' or 'duplicate'.
- * A page is newest first and does not carry the member id. A store failure
- * throws; it is never false, zero, or an empty page.
+ * Every member-keyed call is seeded with another member's matching row,
+ * which stays untouched and is not returned. A page is newest first, and
+ * each row is exactly ref and createdAt, with no bson value. A store
+ * failure throws; it is never false, zero, or an empty page.
  */
 export interface SavedItemsContractHarness {
   port(): SavedItemsPort;
@@ -55,24 +57,46 @@ export function describeSavedItemsPortContract(
     });
 
     it('says whether this member already saved this ref', async () => {
+      const at = new Date('2026-11-01T00:00:00.000Z');
       await h.insertSaved({
         userId: USER,
         kind: 'shop',
         ref: '101',
-        createdAt: new Date('2026-11-01T00:00:00.000Z'),
+        createdAt: at,
+      });
+      await h.insertSaved({
+        userId: OTHER,
+        kind: 'shop',
+        ref: '101',
+        createdAt: at,
+      });
+      await h.insertSaved({
+        userId: OTHER,
+        kind: 'shop',
+        ref: '102',
+        createdAt: at,
+      });
+      await h.insertSaved({
+        userId: OTHER,
+        kind: 'product',
+        ref: '101',
+        createdAt: at,
       });
       await expect(
         h.port().itemExists({ userId: USER, kind: 'shop', ref: '101' }),
       ).resolves.toBe(true);
       await expect(
-        h.port().itemExists({ userId: USER, kind: 'shop', ref: '102' }),
-      ).resolves.toBe(false);
-      await expect(
         h.port().itemExists({ userId: OTHER, kind: 'shop', ref: '101' }),
+      ).resolves.toBe(true);
+      await expect(
+        h.port().itemExists({ userId: USER, kind: 'shop', ref: '102' }),
       ).resolves.toBe(false);
       await expect(
         h.port().itemExists({ userId: USER, kind: 'product', ref: '101' }),
       ).resolves.toBe(false);
+      await expect(h.countSaved(USER, 'shop')).resolves.toBe(1);
+      await expect(h.countSaved(OTHER, 'shop')).resolves.toBe(2);
+      await expect(h.countSaved(OTHER, 'product')).resolves.toBe(1);
     });
 
     it('counts one kind for one member', async () => {
@@ -96,19 +120,36 @@ export function describeSavedItemsPortContract(
       });
       await expect(h.port().countKind(USER, 'shop')).resolves.toBe(1);
       await expect(h.port().countKind(USER, 'product')).resolves.toBe(1);
+      await expect(h.port().countKind(OTHER, 'shop')).resolves.toBe(1);
+      await expect(h.countSaved(USER, 'shop')).resolves.toBe(1);
+      await expect(h.countSaved(OTHER, 'shop')).resolves.toBe(1);
     });
 
     it('inserts a new row once', async () => {
       const key = { userId: USER, kind: 'product' as const, ref: 'earbuds' };
+      await h.insertSaved({
+        userId: OTHER,
+        kind: 'product',
+        ref: 'earbuds',
+        createdAt: new Date('2026-11-01T00:00:00.000Z'),
+      });
       await expect(h.port().insertIfAbsent(key)).resolves.toBe('inserted');
       await expect(h.countSaved(USER, 'product')).resolves.toBe(1);
+      await expect(h.countSaved(OTHER, 'product')).resolves.toBe(1);
       const again = await h.port().insertIfAbsent(key);
       expect(isWrite(again)).toBe(true);
       await expect(h.countSaved(USER, 'product')).resolves.toBe(1);
+      await expect(h.countSaved(OTHER, 'product')).resolves.toBe(1);
     });
 
     it('leaves one row when two writers upsert the same key at once', async () => {
       const key = { userId: USER, kind: 'shop' as const, ref: '2422275' };
+      await h.insertSaved({
+        userId: OTHER,
+        kind: 'shop',
+        ref: '2422275',
+        createdAt: new Date('2026-11-01T00:00:00.000Z'),
+      });
       const [first, second] = await Promise.all([
         h.port().insertIfAbsent(key),
         h.port().insertIfAbsent(key),
@@ -116,17 +157,27 @@ export function describeSavedItemsPortContract(
       expect(isWrite(first)).toBe(true);
       expect(isWrite(second)).toBe(true);
       await expect(h.countSaved(USER, 'shop')).resolves.toBe(1);
+      await expect(h.countSaved(OTHER, 'shop')).resolves.toBe(1);
     });
 
     it('deletes one row and succeeds when the row is already gone', async () => {
       const key = { userId: USER, kind: 'shop' as const, ref: '101' };
+      const at = new Date('2026-11-01T00:00:00.000Z');
       await h.insertSaved({
         ...key,
-        createdAt: new Date('2026-11-01T00:00:00.000Z'),
+        createdAt: at,
+      });
+      await h.insertSaved({
+        userId: OTHER,
+        kind: 'shop',
+        ref: '101',
+        createdAt: at,
       });
       await h.port().deleteOne(key);
       await expect(h.countSaved(USER, 'shop')).resolves.toBe(0);
+      await expect(h.countSaved(OTHER, 'shop')).resolves.toBe(1);
       await expect(h.port().deleteOne(key)).resolves.toBeUndefined();
+      await expect(h.countSaved(OTHER, 'shop')).resolves.toBe(1);
     });
 
     it('pages newest first and does not return the member id', async () => {
@@ -155,18 +206,32 @@ export function describeSavedItemsPortContract(
       await h.insertSaved({
         userId: OTHER,
         kind: 'shop',
+        ref: 'older-id',
+        createdAt: new Date('2026-11-03T00:00:00.000Z'),
+      });
+      await h.insertSaved({
+        userId: OTHER,
+        kind: 'shop',
         ref: 'other',
         createdAt: new Date('2026-11-03T00:00:00.000Z'),
       });
       const page = await h.port().page(USER, 'shop', 1, 1);
       expect(page.total).toBe(3);
       expect(page.rows).toHaveLength(1);
-      expectPlainRow(page.rows[0]);
+      expectExactPortRow(page.rows[0], ['createdAt', 'ref']);
       expect(page.rows[0]?.ref).toBe('older-id');
       expect(page.rows[0]?.createdAt).toEqual(same);
-      expect(page.rows[0]).not.toHaveProperty('user_id');
-      expect(page.rows[0]).not.toHaveProperty('kind');
-      expect(page.rows[0]).not.toHaveProperty('updatedAt');
+      const all = await h.port().page(USER, 'shop', 0, 10);
+      expect(all.total).toBe(3);
+      expect(all.rows.map((row) => row.ref)).toEqual([
+        'newer-id',
+        'older-id',
+        'older-time',
+      ]);
+      for (const row of all.rows) {
+        expectExactPortRow(row, ['createdAt', 'ref']);
+      }
+      await expect(h.countSaved(OTHER, 'shop')).resolves.toBe(2);
     });
 
     it('throws when the shop catalogue cannot be read', async () => {
