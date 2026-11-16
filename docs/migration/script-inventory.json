@@ -1,10 +1,10 @@
 {
   "counts": {
-    "rows": 176,
+    "rows": 178,
     "apiScripts": 146,
-    "rootScripts": 30,
-    "keepAndPort": 176,
-    "keepAndPortReadOnly": 51,
+    "rootScripts": 32,
+    "keepAndPort": 178,
+    "keepAndPortReadOnly": 53,
     "keepAndPortWriting": 125,
     "keepAndPortWritingOnlyThroughImports": 55,
     "retire": 0,
@@ -2219,6 +2219,26 @@
       "reason": "A test: it follows mongo-test-replset.mjs."
     },
     {
+      "file": "scripts/ops/posthog-deletion-queue-state.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: document."
+    },
+    {
+      "file": "scripts/ops/posthog-deletion-queue-state.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows posthog-deletion-queue-state.mjs."
+    },
+    {
       "file": "scripts/ops/tiktok-shop-1525-audit.mjs",
       "writes": true,
       "writesBecause": [
@@ -2252,10 +2272,11 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
+        "another script",
         "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: document."
+      "reason": "Named by: another script, document."
     },
     {
       "file": "scripts/ops/usage-census.test.mjs",

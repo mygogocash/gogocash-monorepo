@@ -17,7 +17,10 @@ import pg from 'pg';
 // The `.ts` suffix is required: the signal spec loads this file as native
 // ESM (`node --input-type=module`), which does not resolve an extensionless
 // TypeScript import. Jest and `tsc` accept it (`allowImportingTsExtensions`).
+import { redactedDriverError } from '../data-access/postgres/redacted-driver-error.ts';
 import { readDriverPostgresUrl } from '../data-access/postgres/read-driver-url.ts';
+
+export { redactedDriverError };
 
 /**
  * A PostgreSQL for the specs of the Postgres adapters (#6589).
@@ -39,7 +42,8 @@ import { readDriverPostgresUrl } from '../data-access/postgres/read-driver-url.t
  * Nothing here prints the address. A raw `pg` error can hold the host, the
  * user, the database or a role name, and Jest prints error messages into CI
  * logs. So EVERY error that leaves a pool of the helper, or a client checked
- * out of one, is replaced by `redactedDriverError`: a fixed step text, the
+ * out of one, is replaced by `redactedDriverError` (the copy in
+ * data-access/postgres, shared with the production pool): a fixed step text, the
  * error code, and for a server error the constraint name and the SQLSTATE
  * class. Never the message, detail, hint, where, schema, table, column,
  * routine or cause. This holds in both modes, so the local runs exercise the
@@ -284,63 +288,6 @@ const CLIENT_STEP = 'a connection of the test database failed';
 const POOL_STEP = 'closing the test database pool failed';
 const POOL_LABEL = '[test database pool]';
 const CLIENT_LABEL = '[test database client]';
-
-/** A SQLSTATE, or a Node code such as ENOTFOUND. */
-const CODE_SHAPE = /^[A-Za-z0-9_]{1,16}$/;
-const SQLSTATE_SHAPE = /^[0-9A-Z]{5}$/;
-/** A constraint name; anything stranger is dropped, not printed. */
-const CONSTRAINT_SHAPE = /^[A-Za-z0-9_$]{1,63}$/;
-
-/** Errors this file made, so a second pass leaves them as they are. */
-const redacted = new WeakSet<object>();
-
-function textField(error: unknown, name: string): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  try {
-    const value = (error as Record<string, unknown>)[name];
-    return typeof value === 'string' ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * A new error for a failed step. It holds the fixed `step` text and the
- * driver's `code` (a SQLSTATE or a Node code such as ENOTFOUND). For a server
- * error it also holds the constraint name and the SQLSTATE class. It never
- * holds the driver's message, detail, hint, where, schema, table, column,
- * routine or cause: all of them can carry the host, a user, a database, a role
- * or a table name.
- *
- * `code` and `constraint` stay readable for a caller that tests them: 57014
- * (the time limit), 22021 (a NUL character) and 23505 (a unique violation).
- */
-export function redactedDriverError(step: string, error: unknown): Error {
-  if (typeof error === 'object' && error !== null && redacted.has(error)) {
-    return error as Error;
-  }
-  const rawCode = textField(error, 'code');
-  const code =
-    rawCode !== undefined && CODE_SHAPE.test(rawCode) ? rawCode : undefined;
-  const rawConstraint = textField(error, 'constraint');
-  const constraint =
-    rawConstraint !== undefined && CONSTRAINT_SHAPE.test(rawConstraint)
-      ? rawConstraint
-      : undefined;
-  const sqlstateClass =
-    code !== undefined && SQLSTATE_SHAPE.test(code)
-      ? code.slice(0, 2)
-      : undefined;
-  let message = `${step}: ${code ?? 'no code'}`;
-  if (sqlstateClass) message += ` (class ${sqlstateClass})`;
-  if (constraint) message += `, constraint ${constraint}`;
-  const result = new Error(message);
-  if (code !== undefined) Object.assign(result, { code });
-  if (constraint !== undefined) Object.assign(result, { constraint });
-  if (sqlstateClass !== undefined) Object.assign(result, { sqlstateClass });
-  redacted.add(result);
-  return result;
-}
 
 /**
  * Runs the cleanup on a normal exit and on SIGINT, SIGTERM and SIGHUP, then

@@ -1,0 +1,11 @@
+{
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "User not found"
+    }
+  },
+  "reads": []
+}

@@ -1,0 +1,177 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000003/purge",
+    "body": {
+      "request_key": "purge-retired-seed-01",
+      "expected_revision": 2
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "236",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ec-LXbMWA9H4aCmWKR9TpcZ4VHgz2M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "request_key": "purge-retired-seed-01",
+      "operation": "purge",
+      "category_id": "646200000000000000000003",
+      "purged": true,
+      "cleanup_scheduled": 0,
+      "reference_counts": {
+        "offer_policy_category_id": 0,
+        "offer_categories_normalized": 0,
+        "unique_offers": 0
+      }
+    }
+  },
+  "effects": {
+    "categories": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000003"
+          },
+          "name": "Old Archive",
+          "name_normalized": "old archive",
+          "icon_key": "default",
+          "lifecycle_status": "retired",
+          "revision": 2,
+          "retired_at": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          },
+          "purge_after": {
+            "$date": "2026-10-31T00:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000013"
+          },
+          "category_id": {
+            "$oid": "646200000000000000000003"
+          },
+          "terms": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Retired policy terms that stay hidden."
+            }
+          },
+          "createdAt": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_category_sources": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000023"
+          },
+          "category_id": {
+            "$oid": "646200000000000000000003"
+          },
+          "source": "policy-admin",
+          "source_key": "old archive",
+          "request_key": "seed-retired",
+          "active": false,
+          "tombstoned": true,
+          "revision": 3,
+          "retired_at": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:56:00.000Z"
+          },
+          "purged_at": {
+            "$date": "2026-11-15T05:56:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_lifecycle_commands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af9497001020304050015e1"
+          },
+          "request_key": "purge-retired-seed-01",
+          "payload_hash": "4eeccdabbbc1ef042d15ccdedc714c6e2b3c4d2dc29a0709e6db7543691aaec4",
+          "category_id": {
+            "$oid": "646200000000000000000003"
+          },
+          "operation": "purge",
+          "status": "committed",
+          "attempt_token": "00000000-0000-4000-8000-000000000011",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:56:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:56:00.000Z"
+          },
+          "response": {
+            "request_key": "purge-retired-seed-01",
+            "operation": "purge",
+            "category_id": "646200000000000000000003",
+            "purged": true,
+            "cleanup_scheduled": 0,
+            "reference_counts": {
+              "offer_policy_category_id": 0,
+              "offer_categories_normalized": 0,
+              "unique_offers": 0
+            }
+          }
+        }
+      }
+    ],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000041"
+          },
+          "key": "category-integrity",
+          "migration_version": 2,
+          "status": "ready",
+          "write_epoch": 11,
+          "applied_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:56:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_cleanup": []
+  }
+}

@@ -4,7 +4,11 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
-import { createFailingView } from 'src/test-support/mongo-port-contract';
+import {
+  createFailingView,
+  createSlowView,
+  isMaxTimeMSExpired,
+} from 'src/test-support/mongo-port-contract';
 
 import { User, UserSchema } from './schemas/user.schema';
 import { MongoUserReadAdapter } from './user-read.mongo.adapter';
@@ -18,6 +22,14 @@ const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 const PRESENT = '639900000000000000000001';
+const MCB = '6399000000000000000000a1';
+
+/**
+ * Fifty rows at 50 ms: an unbounded market read takes at least 2.5 seconds,
+ * and one bounded at 2 seconds stops inside that.
+ */
+const SLOW_ROWS = 50;
+const SLOW_MS_PER_ROW = 50;
 
 function isObjectId(value: unknown): value is { toHexString(): string } {
   return (
@@ -57,6 +69,8 @@ describeLocalMongo('MongoUserReadAdapter on a real MongoDB (#6399)', () => {
   let connection: Connection;
   let users: Model<User>;
   let broken: Model<User>;
+  let slow: Model<User>;
+  let downSample: unknown;
 
   beforeAll(async () => {
     connection = await mongoose
@@ -74,6 +88,47 @@ describeLocalMongo('MongoUserReadAdapter on a real MongoDB (#6399)', () => {
       `${User.name}Failing`,
       UserSchema,
       'users_failing',
+    ) as unknown as Model<User>;
+    try {
+      await broken.findOne({}).lean();
+    } catch (error) {
+      downSample = error;
+    }
+    // A find by _id would otherwise touch one row. The member document
+    // looks up a slow view, so the 2 second limit is tested the way
+    // app-chrome tests its limit: one createSlowView, many rows.
+    await connection
+      .collection('users_slow_cost')
+      .insertMany(
+        Array.from({ length: SLOW_ROWS }, (_, index) => ({ n: index })),
+      );
+    await createSlowView(
+      connection,
+      'users_slow_cost',
+      'users_slow_cost_view',
+      SLOW_MS_PER_ROW,
+    );
+    await connection.collection('users_slow_seed').insertOne({
+      _id: new Types.ObjectId(PRESENT),
+      id_firebase: PRESENT,
+      market: 'TH',
+    });
+    await connection.db!.createCollection('users_slow', {
+      viewOn: 'users_slow_seed',
+      pipeline: [
+        {
+          $lookup: {
+            from: 'users_slow_cost_view',
+            pipeline: [{ $count: 'n' }],
+            as: 'slow',
+          },
+        },
+      ],
+    });
+    slow = connection.model(
+      `${User.name}Slow`,
+      UserSchema,
+      'users_slow',
     ) as unknown as Model<User>;
   });
 
@@ -98,6 +153,15 @@ describeLocalMongo('MongoUserReadAdapter on a real MongoDB (#6399)', () => {
       await users.collection.insertOne(row as never);
     },
     brokenPort: () => new MongoUserReadAdapter(broken as never),
+    slowPort: () => new MongoUserReadAdapter(slow as never),
+    msPerRow: SLOW_MS_PER_ROW,
+    slowReadMs: SLOW_ROWS * SLOW_MS_PER_ROW,
+    isTimeLimitError: isMaxTimeMSExpired,
+    isStoreDownError: (error) =>
+      error instanceof Error &&
+      downSample instanceof Error &&
+      error.name === downSample.name &&
+      error.message === downSample.message,
   }));
 
   async function readsDuring(body: () => Promise<unknown>) {
@@ -113,6 +177,7 @@ describeLocalMongo('MongoUserReadAdapter on a real MongoDB (#6399)', () => {
         limit: event.command.limit ?? null,
         maxTimeMS: event.command.maxTimeMS ?? null,
         singleBatch: event.command.singleBatch === true,
+        $readPreference: plain(event.command.$readPreference ?? null),
       });
     };
     connection.getClient().on('commandStarted', listener);
@@ -160,6 +225,7 @@ describeLocalMongo('MongoUserReadAdapter on a real MongoDB (#6399)', () => {
         limit: 1,
         maxTimeMS: null,
         singleBatch: true,
+        $readPreference: null,
       },
     ]);
   });
@@ -178,6 +244,7 @@ describeLocalMongo('MongoUserReadAdapter on a real MongoDB (#6399)', () => {
         limit: 1,
         maxTimeMS: 2000,
         singleBatch: true,
+        $readPreference: null,
       },
     ]);
   });
@@ -196,7 +263,123 @@ describeLocalMongo('MongoUserReadAdapter on a real MongoDB (#6399)', () => {
         limit: 1,
         maxTimeMS: null,
         singleBatch: true,
+        $readPreference: null,
       },
+    ]);
+  });
+
+  function command(over: Record<string, unknown>) {
+    return {
+      commandName: 'find',
+      find: 'users',
+      limit: 1,
+      singleBatch: true,
+      $readPreference: null,
+      ...over,
+    };
+  }
+
+  it('the terms read sends today select and no time limit', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await readsDuring(() => port.findTermsAcceptanceById(PRESENT));
+    expect(seen).toEqual([
+      command({
+        filter: { _id: { $oid: PRESENT } },
+        projection: {
+          age_attested_at: 1,
+          terms_accepted_at: 1,
+          terms_content_sha256_accepted: 1,
+          terms_version_accepted: 1,
+        },
+        maxTimeMS: null,
+      }),
+    ]);
+  });
+
+  it('the GoGoPass member read sends today select and maxTimeMS 5000', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await readsDuring(() => port.findGoGoPassMemberById(PRESENT));
+    expect(seen).toEqual([
+      command({
+        filter: { _id: { $oid: PRESENT } },
+        projection: {
+          _id: 1,
+          anonymized_at: 1,
+          market: 1,
+          username: 1,
+        },
+        maxTimeMS: 5000,
+      }),
+    ]);
+  });
+
+  it('the claim subject sends today hydrated select', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await readsDuring(() =>
+      port.findMyCashbackClaimSubjectById(PRESENT),
+    );
+    expect(seen).toEqual([
+      command({
+        filter: { _id: { $oid: PRESENT } },
+        projection: {
+          anonymized_at: 1,
+          country: 1,
+          deletion_requested_at: 1,
+          disabled: 1,
+          market: 1,
+        },
+        maxTimeMS: null,
+      }),
+    ]);
+  });
+
+  it('the member summary sends today findOne select', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await readsDuring(() => port.findMemberSummaryById(PRESENT));
+    expect(seen).toEqual([
+      command({
+        filter: { _id: { $oid: PRESENT } },
+        projection: {
+          anonymized_at: 1,
+          createdAt: 1,
+          deletion_scheduled_for: 1,
+          disabled: 1,
+          email_verified: 1,
+          market: 1,
+          membership_tier: 1,
+          merged_into_user_id: 1,
+          mycashback_linked_ids: 1,
+          verified_phone_e164: 1,
+          wallet_frozen: 1,
+        },
+        maxTimeMS: null,
+      }),
+    ]);
+  });
+
+  it('the activity id read sends today select', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await readsDuring(() => port.findActivityMemberById(PRESENT));
+    expect(seen).toEqual([
+      command({
+        filter: { _id: { $oid: PRESENT } },
+        projection: { _id: 1, market: 1 },
+        maxTimeMS: null,
+      }),
+    ]);
+  });
+
+  it('the activity link read sends the owner filter', async () => {
+    const port = new MongoUserReadAdapter(users as never);
+    const seen = await readsDuring(() =>
+      port.findActivityMemberByMyCashbackId(MCB),
+    );
+    expect(seen).toEqual([
+      command({
+        filter: { mycashback_linked_ids: { $oid: MCB } },
+        projection: { _id: 1, market: 1 },
+        maxTimeMS: null,
+      }),
     ]);
   });
 });

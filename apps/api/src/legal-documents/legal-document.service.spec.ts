@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import type { UserReadPort } from 'src/user/user-read.port';
 import {
   assertLegalMarkdown,
   canonicalizeLegalMarkdown,
@@ -554,24 +555,19 @@ describe('legal document content boundary', () => {
         }),
       ),
     };
-    const userModel = {
-      findById: jest.fn().mockReturnValue({
-        select: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({
-            terms_version_accepted: '2.2',
-            age_attested_at: new Date('2026-07-01T00:00:00.000Z'),
-          }),
-        }),
-      }),
-    };
+    const findTermsAcceptanceById = jest.fn().mockResolvedValue({
+      terms_version_accepted: '2.2',
+      age_attested_at: new Date('2026-07-01T00:00:00.000Z'),
+    });
     const service = new LegalDocumentService(
       {} as never,
       revisionModel as never,
       {} as never,
       {} as never,
-      userModel as never,
       {} as never,
       {} as never,
+      {} as never,
+      { findTermsAcceptanceById } as unknown as UserReadPort,
     );
 
     await expect(
@@ -590,6 +586,9 @@ describe('legal document content boundary', () => {
         acceptedAt: null,
       },
     });
+    expect(findTermsAcceptanceById).toHaveBeenCalledWith(
+      '507f1f77bcf86cd799439011',
+    );
   });
 });
 

@@ -13,6 +13,7 @@ import { NotificationPreferenceService } from './notification-preference.service
 import { NotificationSkipCounterModule } from './notification-skip-counter.module';
 import { NotificationService } from './notification.service';
 import { ExpoPushAdapter } from './expo-push.adapter';
+import { EXPO_RECEIPT_PORT_PROVIDER } from './expo-receipt.mongo.adapter';
 import { ExpoReceiptReconcilerService } from './expo-receipt-reconciler.service';
 import { LineNotifyTransport } from './line-notify.transport';
 import { PUSH_DEVICE_PORT_PROVIDER } from './push-device.mongo.adapter';
@@ -71,6 +72,8 @@ import {
     NotificationActivityService,
     PushDeviceService,
     ExpoPushAdapter,
+    // #6400 Part 12: the reconciler claims and settles its tickets through this port.
+    EXPO_RECEIPT_PORT_PROVIDER,
     ExpoReceiptReconcilerService,
     WebPushAdapter,
     PushDispatcherService,

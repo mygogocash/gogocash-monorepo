@@ -9,6 +9,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { UserDataModule } from 'src/user/user-data.module';
 import { LegalDocumentAdminController } from './legal-document-admin.controller';
 import { LegalDocumentController } from './legal-document.controller';
 import { LegalDocumentService } from './legal-document.service';
@@ -37,6 +38,7 @@ import {
     AdminRoleModule,
     AdminScopeModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
+    UserDataModule,
     MongooseModule.forFeature([
       { name: LegalDocument.name, schema: LegalDocumentSchema },
       { name: LegalDocumentRevision.name, schema: LegalDocumentRevisionSchema },

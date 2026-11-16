@@ -1,0 +1,154 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000001/delete-content",
+    "body": {
+      "request_key": "del-content-shopping-01",
+      "expected_revision": 2
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "270",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10e-e/W7FTY05DPT4CU/XQwH+yFHKMk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "request_key": "del-content-shopping-01",
+      "operation": "delete-content",
+      "category": {
+        "_id": "646200000000000000000001",
+        "name": "Shopping",
+        "name_normalized": "shopping",
+        "lifecycle_status": "active",
+        "revision": 3,
+        "icon_key": "shopping"
+      },
+      "policy_deleted": true,
+      "cleanup_scheduled": 0
+    }
+  },
+  "effects": {
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000001"
+          },
+          "name": "Shopping",
+          "name_normalized": "shopping",
+          "icon_key": "shopping",
+          "lifecycle_status": "active",
+          "revision": 3,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:39:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "a8e9d21da21d580a88ab2788"
+          },
+          "category_id": {
+            "$oid": "646200000000000000000001"
+          },
+          "banner": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Earn up to 8% cashback on every order."
+            },
+            "content_source": "custom"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:21:00.000Z"
+          },
+          "terms": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Cashback is tracked within 48 hours.",
+              "th": "Cashback tracked in TH."
+            },
+            "content_source": "custom"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:21:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af945740102030405000f3d"
+          },
+          "request_key": "del-content-shopping-01",
+          "payload_hash": "c4569f43c3aed1072149eb76935ec511364b8fd6d0038344ff027da5d440df22",
+          "category_id": {
+            "$oid": "646200000000000000000001"
+          },
+          "operation": "delete-content",
+          "status": "committed",
+          "attempt_token": "00000000-0000-4000-8000-000000000003",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:39:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:39:00.000Z"
+          },
+          "response": {
+            "request_key": "del-content-shopping-01",
+            "operation": "delete-content",
+            "category": {
+              "_id": "646200000000000000000001",
+              "name": "Shopping",
+              "name_normalized": "shopping",
+              "lifecycle_status": "active",
+              "revision": 3,
+              "icon_key": "shopping"
+            },
+            "policy_deleted": true,
+            "cleanup_scheduled": 0
+          }
+        }
+      }
+    ],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000041"
+          },
+          "key": "category-integrity",
+          "migration_version": 2,
+          "status": "ready",
+          "write_epoch": 7,
+          "applied_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:39:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_cleanup": []
+  }
+}

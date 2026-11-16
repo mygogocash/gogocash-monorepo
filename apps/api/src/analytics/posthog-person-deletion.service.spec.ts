@@ -10,16 +10,17 @@ jest.mock('src/common/legacy-cron-gate', () => ({
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 
-function buildModel() {
-  const findOneAndUpdate = jest.fn();
-  const findOne = jest.fn();
-  const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
-  const countDocuments = jest.fn().mockResolvedValue(0);
+function buildPort() {
   return {
-    findOneAndUpdate,
-    findOne,
-    updateOne,
-    countDocuments,
+    enqueue: jest.fn(),
+    suppress: jest.fn(),
+    isSuppressed: jest.fn(),
+    countQueued: jest.fn().mockResolvedValue(0),
+    claimNext: jest.fn(),
+    recordVendorJob: jest.fn().mockResolvedValue('applied'),
+    markPending: jest.fn().mockResolvedValue('applied'),
+    markRetry: jest.fn().mockResolvedValue('applied'),
+    markFailed: jest.fn().mockResolvedValue('applied'),
   };
 }
 
@@ -49,7 +50,7 @@ describe('resolvePostHogApiHost', () => {
 
 describe('PosthogPersonDeletionService', () => {
   const ORIGINAL_ENV = process.env;
-  let model: ReturnType<typeof buildModel>;
+  let port: ReturnType<typeof buildPort>;
   let service: PosthogPersonDeletionService;
   let fetchMock: jest.Mock;
 
@@ -60,8 +61,8 @@ describe('PosthogPersonDeletionService', () => {
     process.env.POSTHOG_PROJECT_ID = '214303';
     process.env.POSTHOG_HOST = 'https://us.i.posthog.com';
     (isLegacyCronEnabled as jest.Mock).mockReturnValue(true);
-    model = buildModel();
-    service = new PosthogPersonDeletionService(model as never);
+    port = buildPort();
+    service = new PosthogPersonDeletionService(port as never);
     fetchMock = jest.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
     jest
@@ -75,7 +76,7 @@ describe('PosthogPersonDeletionService', () => {
 
   describe('enqueueDeletion', () => {
     it('given a fresh distinct id > then upserts a pending row with a hashed user id', async () => {
-      model.findOneAndUpdate.mockResolvedValue({
+      port.enqueue.mockResolvedValue({
         distinct_id: 'user-1',
         status: 'pending',
       });
@@ -85,18 +86,11 @@ describe('PosthogPersonDeletionService', () => {
         userId: 'user-1',
       });
 
-      expect(model.findOneAndUpdate).toHaveBeenCalledWith(
-        { distinct_id: 'user-1' },
-        expect.objectContaining({
-          $setOnInsert: expect.objectContaining({
-            distinct_id: 'user-1',
-            user_id_hash: actorKeyForUserId('user-1'),
-            status: 'pending',
-            attempts: 0,
-          }),
-        }),
-        { upsert: true, returnDocument: 'after' },
-      );
+      expect(port.enqueue).toHaveBeenCalledWith({
+        distinctId: 'user-1',
+        userIdHash: actorKeyForUserId('user-1'),
+        now: expect.any(Date),
+      });
       expect(result.status).toBe('pending');
     });
 
@@ -104,78 +98,92 @@ describe('PosthogPersonDeletionService', () => {
       await expect(
         service.enqueueDeletion({ distinctId: '   ' }),
       ).rejects.toThrow(/non-empty distinctId/);
-      expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(port.enqueue).not.toHaveBeenCalled();
     });
 
     it('given a distinct id that already has a row > then the upsert never resets it to pending', async () => {
-      // $setOnInsert only fires when the document is newly created — Mongo
-      // itself enforces "never re-arm an existing row", this test documents
-      // that no $set of status is ever issued by enqueueDeletion.
-      model.findOneAndUpdate.mockResolvedValue({
+      // The port's enqueue only sets fields on insert (the adapter spec and the
+      // contract pin that), so "never re-arm an existing row" holds as long as
+      // enqueueDeletion asks for nothing but an enqueue.
+      port.enqueue.mockResolvedValue({
         distinct_id: 'user-1',
         status: 'suppressed',
       });
 
       await service.enqueueDeletion({ distinctId: 'user-1' });
 
-      const [, update] = model.findOneAndUpdate.mock.calls[0];
-      expect(Object.keys(update)).toEqual(['$setOnInsert']);
+      expect(port.enqueue).toHaveBeenCalledTimes(1);
+      expect(port.enqueue).toHaveBeenCalledWith({
+        distinctId: 'user-1',
+        userIdHash: undefined,
+        now: expect.any(Date),
+      });
+      expect(port.suppress).not.toHaveBeenCalled();
+      expect(port.markPending).not.toHaveBeenCalled();
+      expect(port.markRetry).not.toHaveBeenCalled();
+      expect(port.markFailed).not.toHaveBeenCalled();
     });
   });
 
   describe('suppress', () => {
     it('given a distinct id > then marks it suppressed and stamps completed_at', async () => {
-      model.findOneAndUpdate.mockResolvedValue({
+      port.suppress.mockResolvedValue({
         distinct_id: 'user-2',
         status: 'suppressed',
       });
 
       const result = await service.suppress('user-2', 'manual ops action');
 
-      expect(model.findOneAndUpdate).toHaveBeenCalledWith(
-        { distinct_id: 'user-2' },
-        expect.objectContaining({
-          $set: expect.objectContaining({
-            status: 'suppressed',
-            completed_at: expect.any(Date),
-            last_error: 'manual ops action',
-          }),
-        }),
-        { upsert: true, returnDocument: 'after' },
+      expect(port.suppress).toHaveBeenCalledWith(
+        'user-2',
+        expect.any(Date),
+        'manual ops action',
       );
       expect(result.status).toBe('suppressed');
     });
 
     it('given no prior enqueue > then still creates the tombstone (upsert)', async () => {
-      model.findOneAndUpdate.mockResolvedValue({
+      port.suppress.mockResolvedValue({
         distinct_id: 'user-3',
         status: 'suppressed',
       });
 
       await service.suppress('user-3');
 
-      const [, update] = model.findOneAndUpdate.mock.calls[0];
-      expect(update.$setOnInsert.distinct_id).toBe('user-3');
+      // The port's suppress is the upsert: it creates the row when none exists.
+      expect(port.suppress).toHaveBeenCalledWith(
+        'user-3',
+        expect.any(Date),
+        undefined,
+      );
+    });
+
+    it('given a reason over 1000 characters > then passes only the first 1000', async () => {
+      port.suppress.mockResolvedValue({ status: 'suppressed' });
+
+      await service.suppress('user-3', 'x'.repeat(1_500));
+
+      expect(port.suppress.mock.calls[0][2]).toBe('x'.repeat(1_000));
+    });
+
+    it('given a blank distinct id > then throws without touching the store', async () => {
+      await expect(service.suppress('  ')).rejects.toThrow(
+        /non-empty distinctId/,
+      );
+      expect(port.suppress).not.toHaveBeenCalled();
     });
   });
 
   describe('isSuppressed', () => {
     it('given a completed or suppressed row > then returns true', async () => {
-      model.findOne.mockReturnValue({
-        lean: jest.fn().mockResolvedValue({ status: 'suppressed' }),
-      });
+      port.isSuppressed.mockResolvedValue(true);
 
       await expect(service.isSuppressed('user-4')).resolves.toBe(true);
-      expect(model.findOne).toHaveBeenCalledWith({
-        distinct_id: 'user-4',
-        status: { $in: ['completed', 'suppressed'] },
-      });
+      expect(port.isSuppressed).toHaveBeenCalledWith('user-4');
     });
 
     it('given no matching terminal row > then returns false', async () => {
-      model.findOne.mockReturnValue({
-        lean: jest.fn().mockResolvedValue(null),
-      });
+      port.isSuppressed.mockResolvedValue(false);
 
       await expect(service.isSuppressed('user-5')).resolves.toBe(false);
     });
@@ -194,14 +202,14 @@ describe('PosthogPersonDeletionService', () => {
       (isLegacyCronEnabled as jest.Mock).mockReturnValue(false);
 
       await expect(service.processDue()).resolves.toBe(false);
-      expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(port.claimNext).not.toHaveBeenCalled();
     });
 
     it('given missing PostHog credentials > then never leases a row', async () => {
       delete process.env.POSTHOG_PERSONAL_API_KEY;
 
       await expect(service.processDue()).resolves.toBe(false);
-      expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(port.claimNext).not.toHaveBeenCalled();
     });
 
     // The unconfigured skip used to be entirely silent, which is the worst
@@ -212,7 +220,7 @@ describe('PosthogPersonDeletionService', () => {
         .spyOn(require('@nestjs/common').Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
       delete process.env.POSTHOG_PERSONAL_API_KEY;
-      model.countDocuments.mockResolvedValue(3);
+      port.countQueued.mockResolvedValue(3);
 
       await expect(service.processDue()).resolves.toBe(false);
       await expect(service.processDue()).resolves.toBe(false);
@@ -222,7 +230,7 @@ describe('PosthogPersonDeletionService', () => {
       expect(warn.mock.calls[0][0]).toMatch(/POSTHOG_PERSONAL_API_KEY/);
       // Preserved, not consumed: no lease, no attempts increment, so they still
       // drain retroactively once the key is bound.
-      expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(port.claimNext).not.toHaveBeenCalled();
     });
 
     it('given missing credentials and an empty queue > then stays quiet', async () => {
@@ -230,7 +238,7 @@ describe('PosthogPersonDeletionService', () => {
         .spyOn(require('@nestjs/common').Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
       delete process.env.POSTHOG_PERSONAL_API_KEY;
-      model.countDocuments.mockResolvedValue(0);
+      port.countQueued.mockResolvedValue(0);
 
       await expect(service.processDue()).resolves.toBe(false);
 
@@ -243,19 +251,36 @@ describe('PosthogPersonDeletionService', () => {
         .spyOn(require('@nestjs/common').Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
       delete process.env.POSTHOG_PERSONAL_API_KEY;
-      model.countDocuments.mockRejectedValue(new Error('mongo down'));
+      port.countQueued.mockRejectedValue(new Error('mongo down'));
 
       await expect(service.processDue()).resolves.toBe(false);
     });
 
     it('given no due row > then returns false', async () => {
-      model.findOneAndUpdate.mockResolvedValue(null);
+      port.claimNext.mockResolvedValue(null);
 
       await expect(service.processDue()).resolves.toBe(false);
     });
 
+    it('given a due row > then claims it with a fresh token, the caller now and a 60 s lease', async () => {
+      port.claimNext.mockResolvedValue(null);
+      const now = new Date('2026-11-16T12:00:00.000Z');
+
+      await service.processDue(now);
+      await service.processDue(now);
+
+      const [first] = port.claimNext.mock.calls[0];
+      const [second] = port.claimNext.mock.calls[1];
+      expect(first).toEqual({
+        leaseToken: expect.any(String),
+        now,
+        leaseExpiresAt: new Date('2026-11-16T12:01:00.000Z'),
+      });
+      expect(second.leaseToken).not.toBe(first.leaseToken);
+    });
+
     it('given a fresh pending row > then fires bulk_delete and reschedules a status poll', async () => {
-      model.findOneAndUpdate.mockResolvedValue(leasedRow());
+      port.claimNext.mockResolvedValue(leasedRow());
       fetchMock.mockResolvedValue({ ok: true, status: 200 });
 
       await expect(service.processDue()).resolves.toBe(true);
@@ -275,24 +300,50 @@ describe('PosthogPersonDeletionService', () => {
         delete_events: true,
       });
       // Not yet confirmed — rescheduled as pending, never marked suppressed.
-      expect(model.updateOne).toHaveBeenCalledWith(
-        { _id: 'row-1' },
-        expect.objectContaining({
-          $set: expect.objectContaining({
-            vendor_job_id: expect.stringContaining('requested:'),
-          }),
-        }),
+      expect(port.recordVendorJob).toHaveBeenCalledWith(
+        'row-1',
+        expect.stringContaining('requested:'),
       );
-      expect(model.updateOne).toHaveBeenCalledWith(
-        { _id: 'row-1', lease_token: expect.any(String) },
-        expect.objectContaining({
-          $set: expect.objectContaining({ status: 'pending' }),
-        }),
+      expect(port.markPending).toHaveBeenCalledWith(
+        'row-1',
+        expect.any(String),
+        expect.any(Date),
       );
+      expect(port.suppress).not.toHaveBeenCalled();
+    });
+
+    it('given a row claimed with a token > then every later write presents that same token', async () => {
+      port.claimNext.mockResolvedValue(leasedRow());
+      fetchMock.mockResolvedValue({ ok: true, status: 200 });
+
+      await service.processDue();
+
+      const token = port.claimNext.mock.calls[0][0].leaseToken;
+      expect(port.markPending.mock.calls[0][1]).toBe(token);
+    });
+
+    it('given a reschedule after an unconfirmed poll > then available_at is now plus the backoff for the attempt count', async () => {
+      const now = new Date('2026-11-16T12:00:00.000Z');
+      fetchMock.mockResolvedValue({ ok: true, status: 200 });
+      for (const [attempts, backoffMs] of [
+        [1, 30_000],
+        [2, 60_000],
+        [5, 480_000],
+        [9, 7_680_000],
+        // The exponent stops at 8, so the 6 h cap is never reached.
+        [40, 7_680_000],
+      ]) {
+        port.markPending.mockClear();
+        port.claimNext.mockResolvedValue(leasedRow({ attempts }));
+        await service.processDue(now);
+        expect(port.markPending.mock.calls[0][2]).toEqual(
+          new Date(now.getTime() + backoffMs),
+        );
+      }
     });
 
     it('given a row already requested from the vendor > then polls deletion_status and suppresses once cleared', async () => {
-      model.findOneAndUpdate.mockResolvedValue(
+      port.claimNext.mockResolvedValue(
         leasedRow({ vendor_job_id: 'requested:2026-07-01T00:00:00.000Z' }),
       );
       fetchMock.mockResolvedValue({
@@ -309,18 +360,17 @@ describe('PosthogPersonDeletionService', () => {
           headers: { Authorization: 'Bearer phx_test_secret' },
         }),
       );
-      // suppress() upserts via findOneAndUpdate — second call after the lease.
-      expect(model.findOneAndUpdate).toHaveBeenCalledWith(
-        { distinct_id: 'user-6' },
-        expect.objectContaining({
-          $set: expect.objectContaining({ status: 'suppressed' }),
-        }),
-        { upsert: true, returnDocument: 'after' },
+      // The terminal step: suppress, with no reason, after the lease.
+      expect(port.suppress).toHaveBeenCalledWith(
+        'user-6',
+        expect.any(Date),
+        undefined,
       );
+      expect(port.markPending).not.toHaveBeenCalled();
     });
 
     it('given deletion_status still lists the distinct id > then stays pending for another poll', async () => {
-      model.findOneAndUpdate.mockResolvedValueOnce(
+      port.claimNext.mockResolvedValueOnce(
         leasedRow({ vendor_job_id: 'requested:2026-07-01T00:00:00.000Z' }),
       );
       fetchMock.mockResolvedValue({
@@ -333,48 +383,54 @@ describe('PosthogPersonDeletionService', () => {
 
       await expect(service.processDue()).resolves.toBe(true);
 
-      expect(model.updateOne).toHaveBeenCalledWith(
-        { _id: 'row-1', lease_token: expect.any(String) },
-        expect.objectContaining({
-          $set: expect.objectContaining({ status: 'pending' }),
-        }),
+      expect(port.markPending).toHaveBeenCalledWith(
+        'row-1',
+        expect.any(String),
+        expect.any(Date),
       );
-      // Only ONE findOneAndUpdate — the lease. suppress() was never reached.
-      expect(model.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      // Only the lease. suppress() was never reached.
+      expect(port.claimNext).toHaveBeenCalledTimes(1);
+      expect(port.suppress).not.toHaveBeenCalled();
     });
 
     it('given the vendor call fails below max attempts > then backs off but stays retryable', async () => {
-      model.findOneAndUpdate.mockResolvedValue(leasedRow({ attempts: 2 }));
+      port.claimNext.mockResolvedValue(leasedRow({ attempts: 2 }));
       fetchMock.mockResolvedValue({ ok: false, status: 500 });
+      const now = new Date('2026-11-16T12:00:00.000Z');
 
-      await expect(service.processDue()).resolves.toBe(true);
+      await expect(service.processDue(now)).resolves.toBe(true);
 
-      expect(model.updateOne).toHaveBeenCalledWith(
-        { _id: 'row-1', lease_token: expect.any(String) },
-        expect.objectContaining({
-          $set: expect.objectContaining({
-            status: 'pending',
-            last_error: expect.stringContaining('HTTP 500'),
-          }),
-        }),
-      );
+      expect(port.markRetry).toHaveBeenCalledWith('row-1', expect.any(String), {
+        availableAt: new Date(now.getTime() + 60_000),
+        message: expect.stringContaining('HTTP 500'),
+      });
       // Never leaks the personal API key into the persisted error.
-      const [, update] = model.updateOne.mock.calls[0];
-      expect(update.$set.last_error).not.toContain('phx_test_secret');
+      const [, , retry] = port.markRetry.mock.calls[0];
+      expect(retry.message).not.toContain('phx_test_secret');
+      expect(port.markFailed).not.toHaveBeenCalled();
     });
 
     it('given the vendor call fails at max attempts > then marks failed instead of retrying forever', async () => {
-      model.findOneAndUpdate.mockResolvedValue(leasedRow({ attempts: 8 }));
+      port.claimNext.mockResolvedValue(leasedRow({ attempts: 8 }));
       fetchMock.mockResolvedValue({ ok: false, status: 500 });
 
       await expect(service.processDue()).resolves.toBe(true);
 
-      expect(model.updateOne).toHaveBeenCalledWith(
-        { _id: 'row-1', lease_token: expect.any(String) },
-        expect.objectContaining({
-          $set: expect.objectContaining({ status: 'failed' }),
-        }),
+      expect(port.markFailed).toHaveBeenCalledWith(
+        'row-1',
+        expect.any(String),
+        expect.stringContaining('HTTP 500'),
       );
+      expect(port.markRetry).not.toHaveBeenCalled();
+    });
+
+    it('given a failure with a long message > then persists only its first 1000 characters', async () => {
+      port.claimNext.mockResolvedValue(leasedRow({ attempts: 2 }));
+      fetchMock.mockRejectedValue(new Error('x'.repeat(1_500)));
+
+      await service.processDue();
+
+      expect(port.markRetry.mock.calls[0][2].message).toBe('x'.repeat(1_000));
     });
   });
 });

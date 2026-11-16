@@ -1,0 +1,26 @@
+{
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "63990b000000000000000001"
+        }
+      },
+      "find": "users_down",
+      "limit": 1,
+      "projection": {
+        "age_attested_at": 1,
+        "terms_accepted_at": 1,
+        "terms_content_sha256_accepted": 1,
+        "terms_version_accepted": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}

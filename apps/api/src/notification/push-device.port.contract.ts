@@ -9,7 +9,7 @@ import type {
 } from './push-device.port';
 
 /**
- * The contract every `PushDevicePort` adapter keeps (#6400 Parts 2, 5 and 10).
+ * The contract every `PushDevicePort` adapter keeps (#6400 Parts 2, 5, 10 and 13).
  * The MongoDB adapter runs it now; a later adapter runs the same suite. The
  * race cases pin what the old service code did, not what would be better.
  */
@@ -18,6 +18,8 @@ export interface PushDeviceContractHarness {
   reset(): Promise<void>;
   /** Registers a device for the member, outside the port. */
   storeDevice(userId: Types.ObjectId, token: string): Promise<void>;
+  /** Stores one row as given (every field is the test's), outside the port. */
+  storeRaw(row: Record<string, unknown>): Promise<Types.ObjectId>;
   /** Every stored row, outside the port. */
   stored(): Promise<Array<Record<string, unknown>>>;
   /** A port whose database fails every read and refuses every write. */
@@ -303,6 +305,199 @@ export function describePushDevicePortContract(
       expect(await h.stored()).toEqual([]);
     });
 
+    describe('the dispatcher and reconciler calls (#6400 Part 13)', () => {
+      const MARKED = new Date('2026-11-10T00:00:00.000Z');
+      const raw = (userId: Types.ObjectId, token: string, extra = {}) =>
+        h.storeRaw({
+          user_id: userId,
+          transport: 'expo',
+          token,
+          platform: 'ios',
+          locale: 'en',
+          last_seen_at: AT,
+          ...extra,
+        });
+      const idsOf = (rows: Array<Record<string, unknown>>) =>
+        rows.map((r) => String(r._id)).sort();
+      const refusedOrNothing = <T>(call: () => Promise<T>) =>
+        call().then(
+          (value) => value,
+          () => 'refused' as const,
+        );
+
+      it('listForUser answers every device of the member as plain rows, and nothing of another member', async () => {
+        const a = await raw(member, 'mine-1');
+        const web = await raw(member, SUBSCRIPTION.endpoint, {
+          transport: 'web',
+          platform: 'web',
+          subscription: SUBSCRIPTION,
+          endpoint_refused_at: MARKED,
+        });
+        const b = await raw(member, 'mine-2', { locale: 'th' });
+        await raw(other, 'theirs-1');
+        await raw(other, 'theirs-2');
+        const rows = await h.port().listForUser(member);
+        expect(rows).toHaveLength(3);
+        for (const row of rows) expectPlainRow(row);
+        expect(idsOf(rows as never)).toEqual([a, web, b].map(String).sort());
+        expect(rows.every((r) => String(r.user_id) === String(member))).toBe(
+          true,
+        );
+        const webRow = rows.find((r) => String(r._id) === String(web));
+        expect(webRow).toMatchObject({
+          transport: 'web',
+          token: SUBSCRIPTION.endpoint,
+          subscription: SUBSCRIPTION,
+          endpoint_refused_at: MARKED,
+        });
+        const thRow = rows.find((r) => String(r._id) === String(b));
+        expect(thRow).toMatchObject({ locale: 'th', last_seen_at: AT });
+      });
+
+      it('listForUser keeps only the fields a row holds (no defaults, no subscription on an expo row)', async () => {
+        const legacy = await h.storeRaw({
+          user_id: member,
+          transport: 'expo',
+          token: 'legacy',
+        });
+        const [row] = await h.port().listForUser(member);
+        expect(row._id).toEqual(legacy);
+        expect(row).not.toHaveProperty('subscription');
+        expect(row).not.toHaveProperty('locale');
+        expect(row).not.toHaveProperty('last_seen_at');
+        expect(row).not.toHaveProperty('endpoint_refused_at');
+      });
+
+      it('listForUser answers an empty list for a member with no device, even when others have some', async () => {
+        await raw(other, 'theirs');
+        await expect(h.port().listForUser(member)).resolves.toEqual([]);
+      });
+
+      it('deleteById removes exactly that row and answers true, then false', async () => {
+        const mine = await raw(member, 'mine-1');
+        const sameMember = await raw(member, 'mine-2');
+        const theirs = await raw(other, 'theirs-1');
+        await expect(h.port().deleteById(mine)).resolves.toBe(true);
+        expect(idsOf(await h.stored())).toEqual(
+          [sameMember, theirs].map(String).sort(),
+        );
+        await expect(h.port().deleteById(mine)).resolves.toBe(false);
+        await expect(h.port().deleteById(new Types.ObjectId())).resolves.toBe(
+          false,
+        );
+        expect(await h.stored()).toHaveLength(2);
+      });
+
+      it('deleteById removes the row by its id alone, even when another member registered the device since the push (kept as the old code had it)', async () => {
+        // The reconciler held the device id from the send; by the time the
+        // receipt says "not registered" the same handset may belong to
+        // another member. The old `deleteOne({ _id })` deleted it anyway,
+        // and this pins that. It is a known weakness, not a wanted rule.
+        const first = savedRow(
+          await h.port().upsertByToken(TOKEN, change(member)),
+        );
+        savedRow(await h.port().upsertByToken(TOKEN, change(other)));
+        await expect(h.port().deleteById(first._id)).resolves.toBe(true);
+        expect(await h.stored()).toEqual([]);
+      });
+
+      it('a delete by an id that is missing (undefined or null, which the type forbids) removes nothing', async () => {
+        await raw(member, 'mine');
+        await raw(other, 'theirs');
+        // An adapter may refuse or may match nothing. It must never read a
+        // missing id as "every row" or as "the first row".
+        for (const missing of [undefined, null]) {
+          const outcome = await refusedOrNothing(() =>
+            h.port().deleteById(missing as never),
+          );
+          expect(['refused', false]).toContain(outcome);
+        }
+        expect(await h.stored()).toHaveLength(2);
+      });
+
+      it('deleteByIds removes exactly the rows named and answers how many went', async () => {
+        const a = await raw(member, 'a');
+        const b = await raw(other, 'b');
+        const keep1 = await raw(member, 'keep-1');
+        const keep2 = await raw(other, 'keep-2');
+        await expect(
+          h.port().deleteByIds([a, b, new Types.ObjectId()]),
+        ).resolves.toBe(2);
+        expect(idsOf(await h.stored())).toEqual(
+          [keep1, keep2].map(String).sort(),
+        );
+        await expect(h.port().deleteByIds([a, b])).resolves.toBe(0);
+      });
+
+      it('deleteByIds with an empty list, or a missing one, removes nothing', async () => {
+        await raw(member, 'mine');
+        await raw(other, 'theirs');
+        await expect(h.port().deleteByIds([])).resolves.toBe(0);
+        for (const missing of [undefined, null, [undefined], [null]]) {
+          const outcome = await refusedOrNothing(() =>
+            h.port().deleteByIds(missing as never),
+          );
+          expect(['refused', 0]).toContain(outcome);
+        }
+        expect(await h.stored()).toHaveLength(2);
+      });
+
+      it('markEndpointRefused marks the named web rows not yet marked, answers how many, and touches nothing else', async () => {
+        const unmarked = await raw(member, 'https://web/1', {
+          transport: 'web',
+          platform: 'web',
+        });
+        const unmarkedOther = await raw(other, 'https://web/2', {
+          transport: 'web',
+          platform: 'web',
+        });
+        const already = await raw(member, 'https://web/3', {
+          transport: 'web',
+          platform: 'web',
+          endpoint_refused_at: MARKED,
+        });
+        const expo = await raw(member, 'expo-token');
+        const notNamed = await raw(member, 'https://web/4', {
+          transport: 'web',
+          platform: 'web',
+        });
+        await expect(
+          h
+            .port()
+            .markEndpointRefused(
+              [unmarked, unmarkedOther, already, expo, new Types.ObjectId()],
+              LATER,
+            ),
+        ).resolves.toBe(2);
+        const by = async (id: Types.ObjectId) =>
+          (await h.stored()).find((r) => String(r._id) === String(id))!;
+        expect((await by(unmarked)).endpoint_refused_at).toEqual(LATER);
+        expect((await by(unmarkedOther)).endpoint_refused_at).toEqual(LATER);
+        expect((await by(already)).endpoint_refused_at).toEqual(MARKED);
+        expect(await by(expo)).not.toHaveProperty('endpoint_refused_at');
+        expect(await by(notNamed)).not.toHaveProperty('endpoint_refused_at');
+        expect(await h.stored()).toHaveLength(5);
+        // A second call marks nothing: every named web row has its mark.
+        await expect(
+          h.port().markEndpointRefused([unmarked, unmarkedOther], AT),
+        ).resolves.toBe(0);
+        expect((await by(unmarked)).endpoint_refused_at).toEqual(LATER);
+      });
+
+      it('markEndpointRefused with an empty list, or a missing one, changes nothing', async () => {
+        await raw(member, 'https://web/1', { transport: 'web' });
+        await expect(h.port().markEndpointRefused([], LATER)).resolves.toBe(0);
+        for (const missing of [undefined, null, [undefined], [null]]) {
+          const outcome = await refusedOrNothing(() =>
+            h.port().markEndpointRefused(missing as never, LATER),
+          );
+          expect(['refused', 0]).toContain(outcome);
+        }
+        const [only] = await h.stored();
+        expect(only).not.toHaveProperty('endpoint_refused_at');
+      });
+    });
+
     it('every method throws when the database fails, never a quiet answer', async () => {
       const broken = h.brokenPort();
       await expect(broken.hasAnyFor(member)).rejects.toThrow();
@@ -316,6 +511,10 @@ export function describePushDevicePortContract(
       await expect(
         broken.deleteByTokenAndUser(TOKEN, member),
       ).rejects.toThrow();
+      await expect(broken.listForUser(member)).rejects.toThrow();
+      await expect(broken.deleteById(member)).rejects.toThrow();
+      await expect(broken.deleteByIds([member])).rejects.toThrow();
+      await expect(broken.markEndpointRefused([member], AT)).rejects.toThrow();
     });
   });
 }

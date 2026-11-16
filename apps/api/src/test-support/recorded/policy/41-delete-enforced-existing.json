@@ -1,0 +1,136 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/policy/category/646200000000000000000002"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-sVfJQj54VHOAwj+hmq8RTMGcte8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "deleted": true
+    }
+  },
+  "effects": {
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "name": "Food & Dining",
+          "name_normalized": "food & dining",
+          "icon_key": "food",
+          "lifecycle_status": "active",
+          "revision": 4,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:42:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "6cc6c9ef2cd18ecf7e1eb56a"
+          },
+          "category_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:22:00.000Z"
+          },
+          "terms": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Updated food and dining cashback terms."
+            }
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:30:00.000Z"
+          },
+          "banner": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Dining rewards banner."
+            }
+          }
+        }
+      }
+    ],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af946280102030405001069"
+          },
+          "request_key": "legacy-delete:646200000000000000000002:3:00000000-0000-4000-8000-000000000004",
+          "payload_hash": "f5b9ad876524f39ede3dc6f358a24a667f59dc48db43cb019ae73e6379edaff3",
+          "category_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "operation": "delete-content",
+          "status": "committed",
+          "attempt_token": "00000000-0000-4000-8000-000000000005",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:42:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:42:00.000Z"
+          },
+          "response": {
+            "request_key": "legacy-delete:646200000000000000000002:3:00000000-0000-4000-8000-000000000004",
+            "operation": "delete-content",
+            "category": {
+              "_id": "646200000000000000000002",
+              "name": "Food & Dining",
+              "name_normalized": "food & dining",
+              "lifecycle_status": "active",
+              "revision": 4,
+              "icon_key": "food"
+            },
+            "policy_deleted": true,
+            "cleanup_scheduled": 0
+          }
+        }
+      }
+    ],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000041"
+          },
+          "key": "category-integrity",
+          "migration_version": 2,
+          "status": "ready",
+          "write_epoch": 8,
+          "applied_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:42:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_cleanup": []
+  }
+}

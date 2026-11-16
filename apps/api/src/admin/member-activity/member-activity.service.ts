@@ -29,6 +29,7 @@ import { Point } from 'src/point/schemas/point.schema';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
@@ -313,6 +314,7 @@ export class MemberActivityService {
     private readonly signInsData: MemberSignInService,
     // #5723 slice 2.4: the member's delivery ledger rows (Messages tab).
     private readonly messagesData: MemberMessagesService,
+    private readonly users: UserReadPort,
   ) {}
 
   async list(
@@ -472,11 +474,7 @@ export class MemberActivityService {
       throw new BadRequestException({ message: 'User not found' });
     }
     const objectId = new Types.ObjectId(id);
-    let user = (await this.userModel
-      .findById(objectId)
-      .select('_id market')
-      .lean()
-      .exec()) as (MemberRef & { market?: unknown }) | null;
+    let user = await this.users.findActivityMemberById(objectId.toHexString());
 
     if (!user) {
       const myCashback = await this.userMyCashbackModel
@@ -487,11 +485,9 @@ export class MemberActivityService {
       if (myCashback) {
         const linkFilter = buildMyCashbackLinkOwnerFilter(myCashback._id);
         user = linkFilter
-          ? ((await this.userModel
-              .findOne(linkFilter)
-              .select('_id market')
-              .lean()
-              .exec()) as (MemberRef & { market?: unknown }) | null)
+          ? await this.users.findActivityMemberByMyCashbackId(
+              String(myCashback._id),
+            )
           : null;
         if (!user) {
           assertInScope([], access.countrySet);

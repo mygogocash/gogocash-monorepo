@@ -1,0 +1,53 @@
+{
+  "output": {
+    "ok": true,
+    "value": {
+      "heldMarket": "TH",
+      "summary": {
+        "counts": {
+          "conversions": 0,
+          "withdrawals": 0
+        },
+        "flags": {
+          "deletion_scheduled": false,
+          "email_verified": true,
+          "linked_mycashback": false,
+          "phone_verified": true,
+          "wallet_frozen": false
+        },
+        "id": "63990b000000000000000001",
+        "market": "TH",
+        "member_since_day": "2026-07-18",
+        "membership": "gogopass",
+        "money": [],
+        "status": "active"
+      }
+    }
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "63990b000000000000000001"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "projection": {
+        "anonymized_at": 1,
+        "createdAt": 1,
+        "deletion_scheduled_for": 1,
+        "disabled": 1,
+        "email_verified": 1,
+        "market": 1,
+        "membership_tier": 1,
+        "merged_into_user_id": 1,
+        "mycashback_linked_ids": 1,
+        "verified_phone_e164": 1,
+        "wallet_frozen": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}

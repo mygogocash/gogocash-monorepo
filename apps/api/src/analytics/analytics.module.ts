@@ -7,6 +7,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { AnalyticsService } from './analytics.service';
 import { PersonProfileSyncService } from './person-profile-sync.service';
+import { POSTHOG_PERSON_DELETION_PORT_PROVIDER } from './posthog-person-deletion.mongo.adapter';
 import { PosthogPersonDeletionService } from './posthog-person-deletion.service';
 import {
   PosthogPersonDeletion,
@@ -35,6 +36,7 @@ import {
     AnalyticsService,
     PersonProfileSyncService,
     PosthogPersonDeletionService,
+    POSTHOG_PERSON_DELETION_PORT_PROVIDER,
     AnalyticsOutboxService,
     ANALYTICS_OUTBOX_PORT_PROVIDER,
     AnalyticsOutboxConsumerService,
