@@ -194,3 +194,34 @@ describe('CustomerBillingService subscription status', () => {
     });
   });
 });
+
+describe('CustomerBillingService checkout attempt key (#6459)', () => {
+  const dto = { interval: 'month', locale: 'en', tier: 'plus' } as const;
+
+  it('passes the caller attempt key on to the provider', async () => {
+    const { provider, service } = makeService();
+    await service.createCheckoutSession('user-1', dto, 'attempt-0001-aaaa');
+    expect(provider.createCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptKey: 'attempt-0001-aaaa' }),
+    );
+  });
+
+  it('passes no attempt key when the caller sent none', async () => {
+    const { provider, service } = makeService();
+    await service.createCheckoutSession('user-1', dto);
+    expect(provider.createCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptKey: undefined }),
+    );
+  });
+
+  it.each(['short', 'has space in it', 'x'.repeat(129), 'a@b.co-12345'])(
+    'refuses a malformed attempt key (%s) before any provider call',
+    async (bad) => {
+      const { provider, service } = makeService();
+      await expect(
+        service.createCheckoutSession('user-1', dto, bad),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(provider.createCheckoutSession).not.toHaveBeenCalled();
+    },
+  );
+});

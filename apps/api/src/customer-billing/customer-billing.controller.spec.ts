@@ -137,4 +137,17 @@ describe('CustomerBillingController', () => {
       attempt.attemptId,
     );
   });
+
+  it('hands the Idempotency-Key header to the checkout service as the attempt key (#6459)', async () => {
+    await controller.createCheckoutSession(
+      reqWithUser('u1'),
+      { tier: 'plus', interval: 'month' },
+      'attempt-0001-aaaa',
+    );
+    expect(service.createCheckoutSession).toHaveBeenCalledWith(
+      'u1',
+      { tier: 'plus', interval: 'month' },
+      'attempt-0001-aaaa',
+    );
+  });
 });

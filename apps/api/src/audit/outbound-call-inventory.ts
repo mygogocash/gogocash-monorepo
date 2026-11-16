@@ -375,7 +375,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     kind: 'payment provider',
     calls: 'Stripe: creates checkout and portal sessions; reads customers',
     repeatGuard:
-      'no key: a repeat creates a second checkout or portal session; no money moves until the member pays',
+      'idempotency key: a checkout carries a hash of the member, price, tier, interval, both return URLs and the app attempt id (the Idempotency-Key header) as the Stripe idempotency key, so a retry gets the first session; the app sends no attempt id yet, and without one no key is sent. A portal session carries none on purpose: the link is short lived and a replayed key would return an old one',
     inTransaction: false,
   },
   'email/email.service.ts': {
@@ -560,7 +560,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     calls:
       'LINE and Messenger: sends a support message; member LINE notifications use the same push call',
     repeatGuard:
-      'no key: a LINE reply and a Messenger send carry no retry key, so a repeat sends a second message; a LINE push carries one, and a member notification also claims a delivery row first',
+      'no key: a LINE reply cannot carry a retry key (LINE answers 400 to the header on the reply call) and a Messenger send has none that is verified, so a repeat sends a second message; a LINE push carries a stored retry key and treats 409 as delivered, a staff reply claims its row first, and a member notification also claims a delivery row first',
     inTransaction: false,
   },
   'telegram-bot/telegram-auth.controller.ts': {

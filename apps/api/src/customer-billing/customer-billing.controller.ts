@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Post,
   Req,
   UnauthorizedException,
@@ -32,10 +33,12 @@ export class CustomerBillingController {
   createCheckoutSession(
     @Req() req: Request,
     @Body() body: CreateCheckoutSessionDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
     return this.customerBillingService.createCheckoutSession(
       getAuthenticatedUserId(req),
       body,
+      idempotencyKey,
     );
   }
 

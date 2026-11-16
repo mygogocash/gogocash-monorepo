@@ -18,6 +18,11 @@ export type CreateCheckoutSessionInput = {
   interval: CustomerBillingInterval;
   successUrl: string;
   cancelUrl: string;
+  /**
+   * The id the app made for this one purchase attempt (its Idempotency-Key
+   * header). Absent when the caller sent none; then no key is sent to Stripe.
+   */
+  attemptKey?: string;
 };
 
 export type CreateBillingPortalSessionInput = {
