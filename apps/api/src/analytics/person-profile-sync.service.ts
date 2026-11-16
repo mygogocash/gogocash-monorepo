@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
@@ -15,6 +15,7 @@ import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { createPostHogClient } from './create-posthog-client';
+import { ErasedMemberRegistry } from './erased-member-registry';
 
 const ACTIVE_WINDOW_DAYS = 90;
 const PRODUCT_ANALYTICS_ALIASES = purposeCodeAliases('product_analytics');
@@ -129,6 +130,7 @@ export class PersonProfileSyncService {
   constructor(
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
+    @Optional() private readonly erased?: ErasedMemberRegistry,
   ) {}
 
   @Cron(CronExpression.EVERY_DAY_AT_5AM)
@@ -173,10 +175,19 @@ export class PersonProfileSyncService {
     try {
       const rows = await this.aggregateActiveProfiles(now);
       let synced = 0;
+      let skippedErased = 0;
 
       for (const row of rows) {
         const distinctId = row._id?.toString?.();
         if (!distinctId) continue;
+
+        // #6645: identify would re-create the person of a member who asked to
+        // be erased. A registry failure throws and fails this run (it is tried
+        // again tomorrow): it never identifies on a guess.
+        if (this.erased && (await this.erased.has(distinctId))) {
+          skippedErased += 1;
+          continue;
+        }
 
         const properties = buildPersonProfileProperties(row, now);
         this.assertNoForbiddenKeys(properties);
@@ -185,7 +196,9 @@ export class PersonProfileSyncService {
       }
 
       await client.flush();
-      this.logger.log(`person-profile sync completed synced=${synced}`);
+      this.logger.log(
+        `person-profile sync completed synced=${synced} skipped_erased=${skippedErased}`,
+      );
       return { synced };
     } finally {
       try {

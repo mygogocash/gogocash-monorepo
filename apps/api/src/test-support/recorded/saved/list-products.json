@@ -1,0 +1,70 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "listProducts",
+    "userId": "639700000000000000000014",
+    "query": {
+      "page": 1,
+      "limit": 1
+    }
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "page": 1,
+      "limit": 1,
+      "total": 2,
+      "totalPages": 2,
+      "data": [
+        {
+          "ref": "earbuds",
+          "savedAt": "2026-11-06T00:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "saved_items",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "639700000000000000000014"
+              },
+              "kind": "product"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000014"
+          },
+          "kind": "product"
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": {
+          "ref": 1,
+          "createdAt": 1
+        }
+      }
+    ]
+  }
+}

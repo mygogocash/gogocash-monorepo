@@ -1,0 +1,64 @@
+{
+  "call": {
+    "method": "listGrants",
+    "product": "compare"
+  },
+  "output": {
+    "grants": []
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "access": [],
+    "grants": [],
+    "users": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {
+          "product": "compare"
+        },
+        "limit": 200,
+        "sort": {
+          "createdAt": -1
+        },
+        "projection": null,
+        "maxTimeMS": 5000
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

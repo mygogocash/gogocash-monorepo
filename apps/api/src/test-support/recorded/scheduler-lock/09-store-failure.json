@@ -1,0 +1,26 @@
+{
+  "call": {
+    "service": "SchedulerLockService",
+    "method": "tryAcquire",
+    "lockKey": "recorded-scheduler:v1"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "network down"
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "scheduler_locks",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

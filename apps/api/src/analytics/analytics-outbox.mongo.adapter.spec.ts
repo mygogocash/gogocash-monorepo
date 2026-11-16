@@ -134,6 +134,54 @@ describe('MongoAnalyticsOutboxAdapter queries', () => {
     );
   });
 
+  it('discard: deleteOne on the id and the token, answered applied or lost', async () => {
+    const model = { deleteOne: jest.fn(async () => ({ deletedCount: 1 })) };
+
+    await expect(adapterOver(model).discard(ID, 'tok')).resolves.toBe(
+      'applied',
+    );
+    expect(model.deleteOne).toHaveBeenCalledWith({
+      _id: ID,
+      lease_token: 'tok',
+    });
+    model.deleteOne.mockResolvedValueOnce({ deletedCount: 0 } as never);
+    await expect(adapterOver(model).discard(ID, 'tok')).resolves.toBe('lost');
+  });
+
+  it('parkUntil: updateOne on the id and the token, retryable, attempts down by 1 to undo the claim, token and expiry unset', async () => {
+    const model = { updateOne: jest.fn(async () => ({ matchedCount: 1 })) };
+
+    await expect(
+      adapterOver(model).parkUntil(ID, 'tok', {
+        availableAt: EXPIRES,
+        message: 'erased-member check failed; will retry',
+        errorClass: 'erased_check_failed',
+      }),
+    ).resolves.toBe('applied');
+
+    expect(model.updateOne).toHaveBeenCalledWith(
+      { _id: ID, lease_token: 'tok' },
+      {
+        $set: {
+          status: 'retryable',
+          available_at: EXPIRES,
+          last_error: 'erased-member check failed; will retry',
+          error_class: 'erased_check_failed',
+        },
+        $inc: { attempts: -1 },
+        $unset: { lease_token: 1, lease_expires_at: 1 },
+      },
+    );
+    model.updateOne.mockResolvedValueOnce({ matchedCount: 0 } as never);
+    await expect(
+      adapterOver(model).parkUntil(ID, 'tok', {
+        availableAt: EXPIRES,
+        message: 'm',
+        errorClass: 'e',
+      }),
+    ).resolves.toBe('lost');
+  });
+
   it('answers lost when no row matched', async () => {
     const model = { updateOne: jest.fn(async () => ({ matchedCount: 0 })) };
     await expect(
@@ -226,6 +274,9 @@ describe('MongoAnalyticsOutboxAdapter queries', () => {
       deleteMany: jest.fn(async () => {
         throw failure;
       }),
+      deleteOne: jest.fn(async () => {
+        throw failure;
+      }),
     };
     const adapter = adapterOver(model);
     await expect(
@@ -244,6 +295,14 @@ describe('MongoAnalyticsOutboxAdapter queries', () => {
       adapter.claimNext({ leaseToken: 't', now: NOW, leaseExpiresAt: EXPIRES }),
     ).rejects.toBe(failure);
     await expect(adapter.markCompleted(ID, 't', NOW)).rejects.toBe(failure);
+    await expect(adapter.discard(ID, 't')).rejects.toBe(failure);
+    await expect(
+      adapter.parkUntil(ID, 't', {
+        availableAt: NOW,
+        message: 'm',
+        errorClass: 'e',
+      }),
+    ).rejects.toBe(failure);
     await expect(
       adapter.markQuarantined(ID, 't', { message: 'm', errorClass: 'e' }),
     ).rejects.toBe(failure);

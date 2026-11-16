@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/pdpa/consent/account-link",
+    "headers": {
+      "x-recorded-sub": "665f1c2e9b3a7d0012345678"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-E7SIpA5eXiq9CDxfEO60UpMtP/c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "linked": false
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "email": [],
+    "storage": [],
+    "analytics": []
+  }
+}

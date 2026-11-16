@@ -1,0 +1,131 @@
+{
+  "call": {
+    "service": "GolinkResolveService",
+    "method": "resolve",
+    "url": "https://notabrand.test/",
+    "country": "TH"
+  },
+  "output": {
+    "status": "unmatched",
+    "reason": "no_catalog_match",
+    "brand_token": "notabrand",
+    "was_short_link": false,
+    "offer": null
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "offer_name": {
+                    "$options": "i",
+                    "$regex": "notabrand"
+                  }
+                },
+                {
+                  "offer_name_display": {
+                    "$options": "i",
+                    "$regex": "notabrand"
+                  }
+                },
+                {
+                  "lookup_value": {
+                    "$options": "i",
+                    "$regex": "notabrand"
+                  }
+                }
+              ]
+            }
+          ],
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": 20,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "lookup_value": 1,
+          "merchant_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "product_type": 1,
+          "source": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "merchant_domains": {
+            "$in": [
+              "notabrand.test",
+              "www.notabrand.test"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "lookup_value": 1,
+          "merchant_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "product_type": 1,
+          "source": 1
+        }
+      }
+    ]
+  }
+}

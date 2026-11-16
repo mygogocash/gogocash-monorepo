@@ -21,11 +21,11 @@
     "expression-filter": "An object key `$expr`."
   },
   "counts": {
-    "aggregation": 120,
+    "aggregation": 121,
     "aggregation with $lookup": 44,
     "aggregation with $facet": 13,
     "aggregation with $unionWith": 5,
-    "aggregation built outside the call": 28,
+    "aggregation built outside the call": 29,
     "aggregation the scan could not follow": 0,
     "raw-driver": 245,
     "expiry-index": 33,
@@ -33,9 +33,9 @@
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
-    "increment": 109,
+    "increment": 112,
     "find-and-update": 333,
-    "upsert": 257,
+    "upsert": 255,
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,
@@ -730,6 +730,17 @@
       "pipeline": "followed"
     },
     {
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.summarize",
+      "ordinal": 1,
+      "stages": [
+        "$project",
+        "$group"
+      ],
+      "nestedStages": [],
+      "pipeline": "followed"
+    },
+    {
       "file": "apps/api/src/brand/brand-affiliate-index.migration.ts",
       "enclosing": "uniqueConflicts",
       "ordinal": 1,
@@ -1049,8 +1060,8 @@
       "pipeline": "in call"
     },
     {
-      "file": "apps/api/src/ops-alert/partner-order-notice.service.ts",
-      "enclosing": "PartnerOrderNoticeService.totalsBetween",
+      "file": "apps/api/src/ops-alert/partner-order-notice.mongo.adapter.ts",
+      "enclosing": "MongoPartnerOrderNoticeAdapter.outcomeCounts",
       "ordinal": 1,
       "stages": [
         "$match",
@@ -1060,8 +1071,8 @@
       "pipeline": "in call"
     },
     {
-      "file": "apps/api/src/ops-alert/partner-order-notice.service.ts",
-      "enclosing": "PartnerOrderNoticeService.awaitingPullBetween",
+      "file": "apps/api/src/ops-alert/partner-order-notice.mongo.adapter.ts",
+      "enclosing": "MongoPartnerOrderNoticeAdapter.awaitingPullGroups",
       "ordinal": 1,
       "stages": [
         "$match",
@@ -2061,8 +2072,8 @@
       "target": "RATE_LIMIT_HITS_COLLECTION"
     },
     {
-      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.service.ts",
-      "enclosing": "AuthProviderAvailabilityService.reportMarketIndexReadiness",
+      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.mongo.adapter.ts",
+      "enclosing": "MongoAuthProviderAvailabilityAdapter.listIndexes",
       "ordinal": 1,
       "via": "indexes",
       "target": ""
@@ -2257,6 +2268,13 @@
       "target": ""
     },
     {
+      "file": "apps/api/src/notification/notification-preference.mongo.adapter.ts",
+      "enclosing": "MongoNotificationPreferenceAdapter.inAppMarketingMemberIds",
+      "ordinal": 1,
+      "via": "distinct",
+      "target": ""
+    },
+    {
       "file": "apps/api/src/notification/notification-skip-count-index.migration.ts",
       "enclosing": "migrateNotificationSkipCountIndex",
       "ordinal": 1,
@@ -2290,13 +2308,6 @@
       "ordinal": 1,
       "via": "collection()",
       "target": "PUSH_DEVICE_TOKEN_INDEX.collection"
-    },
-    {
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.inboxEligibleIds",
-      "ordinal": 1,
-      "via": "distinct",
-      "target": ""
     },
     {
       "file": "apps/api/src/notification-campaign/notification-campaign-audience-audit.ts",
@@ -2446,64 +2457,64 @@
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 1,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 2,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 3,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 4,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 5,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 6,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 7,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 8,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 9,
       "via": "indexes",
       "target": ""
@@ -3962,8 +3973,8 @@
     },
     {
       "kind": "bulk-write",
-      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.service.ts",
-      "enclosing": "AuthProviderAvailabilityService.writeCells",
+      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.mongo.adapter.ts",
+      "enclosing": "MongoAuthProviderAvailabilityAdapter.writeCells",
       "count": 1
     },
     {
@@ -4082,14 +4093,14 @@
     },
     {
       "kind": "distinct",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.channelOptedInIds",
+      "file": "apps/api/src/notification/notification-preference.mongo.adapter.ts",
+      "enclosing": "MongoNotificationPreferenceAdapter.inAppMarketingMemberIds",
       "count": 1
     },
     {
       "kind": "distinct",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.inboxEligibleIds",
+      "file": "apps/api/src/notification/notification-preference.mongo.adapter.ts",
+      "enclosing": "MongoNotificationPreferenceAdapter.optedInMemberIds",
       "count": 1
     },
     {
@@ -4244,8 +4255,8 @@
     },
     {
       "kind": "expression-filter",
-      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.service.ts",
-      "enclosing": "SchedulerLockService.tryAcquire",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerLockAdapter.compareAndTake",
       "count": 1
     },
     {
@@ -4946,9 +4957,15 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.service.ts",
-      "enclosing": "SchedulerLockService.tryAcquire",
-      "count": 2
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerLockAdapter.compareAndTake",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerLockAdapter.createIfAbsent",
+      "count": 1
     },
     {
       "kind": "find-and-update",
@@ -5144,8 +5161,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.drainOne",
+      "file": "apps/api/src/notification-campaign/campaign-outbox.mongo.adapter.ts",
+      "enclosing": "MongoCampaignOutboxAdapter.claimNext",
       "count": 1
     },
     {
@@ -5258,14 +5275,14 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/pdpa/pdpa-consent.service.ts",
-      "enclosing": "PdpaConsentService.linkConsentToUser",
+      "file": "apps/api/src/pdpa/pdpa-consent.mongo.adapter.ts",
+      "enclosing": "MongoPdpaConsentAdapter.upsertAccountLink",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/play-integrity/play-integrity-challenge.service.ts",
-      "enclosing": "PlayIntegrityChallengeService.consume",
+      "file": "apps/api/src/play-integrity/play-integrity.mongo.adapter.ts",
+      "enclosing": "MongoPlayIntegrityAdapter.consumeIssuedChallenge",
       "count": 1
     },
     {
@@ -5474,8 +5491,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.fenceReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.writeEpoch",
       "count": 1
     },
     {
@@ -5582,8 +5599,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.setMode",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.upsertMode",
       "count": 1
     },
     {
@@ -6278,8 +6295,26 @@
     },
     {
       "kind": "increment",
+      "file": "apps/api/src/analytics/analytics-outbox.mongo.adapter.ts",
+      "enclosing": "MongoAnalyticsOutboxAdapter.parkUntil",
+      "count": 1
+    },
+    {
+      "kind": "increment",
       "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
       "enclosing": "MongoPosthogPersonDeletionAdapter.claimNext",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.markRetry",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.recordRequest",
       "count": 1
     },
     {
@@ -6314,8 +6349,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/common/scheduler-lock/scheduler-fence.ts",
-      "enclosing": "assertInSession",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerLockAdapter.assertInSession",
       "count": 1
     },
     {
@@ -6376,12 +6411,18 @@
       "kind": "increment",
       "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
       "enclosing": "CampaignOutboxConsumerService.drainOne",
-      "count": 2
+      "count": 1
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.parkUntil",
+      "file": "apps/api/src/notification-campaign/campaign-outbox.mongo.adapter.ts",
+      "enclosing": "MongoCampaignOutboxAdapter.claimNext",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/notification-campaign/campaign-outbox.mongo.adapter.ts",
+      "enclosing": "MongoCampaignOutboxAdapter.parkUntil",
       "count": 1
     },
     {
@@ -6518,8 +6559,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.fenceReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.writeEpoch",
       "count": 1
     },
     {
@@ -7370,8 +7411,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.service.ts",
-      "enclosing": "AuthProviderAvailabilityService.writeCells",
+      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.mongo.adapter.ts",
+      "enclosing": "MongoAuthProviderAvailabilityAdapter.writeCells",
       "count": 1
     },
     {
@@ -7418,8 +7459,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.service.ts",
-      "enclosing": "SchedulerLockService.tryAcquire",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerLockAdapter.createIfAbsent",
       "count": 1
     },
     {
@@ -7640,14 +7681,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/ops-alert/scheduled-flow-health.service.ts",
-      "enclosing": "ScheduledFlowHealthService.stamp",
+      "file": "apps/api/src/ops-alert/scheduler-health.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerHealthAdapter.recordBeat",
       "count": 1
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/ops-alert/scheduler-heartbeat.writer.ts",
-      "enclosing": "SchedulerHeartbeatWriter.beat",
+      "file": "apps/api/src/ops-alert/scheduler-health.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerHealthAdapter.stampFlow",
       "count": 1
     },
     {
@@ -7670,14 +7711,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/pdpa/pdpa-consent.service.ts",
-      "enclosing": "PdpaConsentService.linkConsentToUser",
+      "file": "apps/api/src/pdpa/pdpa-consent.mongo.adapter.ts",
+      "enclosing": "MongoPdpaConsentAdapter.upsertAccountLink",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/pdpa/pdpa-export.service.ts",
-      "enclosing": "PdpaExportService.claimExportSlot",
+      "file": "apps/api/src/pdpa/pdpa-export.mongo.adapter.ts",
+      "enclosing": "MongoPdpaExportAdapter.claimSlot",
       "count": 1
     },
     {
@@ -7802,26 +7843,20 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.addGrant",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.insertGrantIfAbsent",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.ensureCompareOff",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.upsertCompareOff",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.ensureSpendFromEnvOrOff",
-      "count": 2
-    },
-    {
-      "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.setMode",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.upsertMode",
       "count": 2
     },
     {
@@ -7928,8 +7963,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/saved/saved-items.service.ts",
-      "enclosing": "SavedItemsService.save",
+      "file": "apps/api/src/saved/saved-items.mongo.adapter.ts",
+      "enclosing": "MongoSavedItemsAdapter.insertIfAbsent",
       "count": 2
     },
     {

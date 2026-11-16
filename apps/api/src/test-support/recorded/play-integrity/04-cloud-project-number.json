@@ -1,0 +1,77 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/play-integrity/challenge",
+    "body": {
+      "action": "withdraw.create"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-ZjsHu+sN7igC73GsdvOH1zloMBE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "enabled": true,
+      "nonce": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE",
+      "expires_at": "2026-11-15T05:05:00.000Z",
+      "cloud_project_number": "123456789012"
+    }
+  },
+  "effects": {
+    "trace": {
+      "commands": [
+        {
+          "op": "insert",
+          "collection": "play_integrity_challenges",
+          "documents": [
+            {
+              "nonce_hash": "57491b2903419cf22204e18f7a9f18d7b880859763409949e51f9b5baa662f3f",
+              "user_id": {
+                "$oid": "64b0000000000000000000a1"
+              },
+              "action": "withdraw.create",
+              "status": "issued",
+              "expires_at": {
+                "$date": "2026-11-15T05:05:00.000Z"
+              },
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "__v": 0
+            }
+          ]
+        }
+      ],
+      "challenges": [
+        {
+          "op": "inserted",
+          "row": {
+            "nonce_hash": "57491b2903419cf22204e18f7a9f18d7b880859763409949e51f9b5baa662f3f",
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            },
+            "action": "withdraw.create",
+            "status": "issued",
+            "expires_at": {
+              "$date": "2026-11-15T05:05:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "verdicts": []
+    }
+  }
+}

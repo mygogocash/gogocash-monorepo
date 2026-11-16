@@ -1,0 +1,171 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/missing-order",
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "search": "ORD-3003"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "356",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"164-EK6MtK+f0JiDIUfLvyo87vUlBwg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "total": 1,
+      "totalPages": 1,
+      "data": [
+        {
+          "id": "655577d20000000000000000",
+          "merchantName": "Recorded Shop",
+          "orderId": "ORD-3003",
+          "orderAmount": 1250.5,
+          "currency": "THB",
+          "purchaseDate": "2026-11-10T00:00:00.000Z",
+          "remarks": "Recorded claim.",
+          "status": "pending",
+          "submittedDate": "2026-11-15T05:00:00.000Z",
+          "resolvedAt": null,
+          "rejectionReasonType": null
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "$or": [
+            {
+              "order_id": {
+                "$regex": "ORD-3003",
+                "$options": "i"
+              }
+            },
+            {
+              "orderId": {
+                "$regex": "ORD-3003",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655577a10000000000000000"
+          }
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655577aa0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655577a10000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "email": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "order_id": {
+                    "$regex": "ORD-3003",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "orderId": {
+                    "$regex": "ORD-3003",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "user_id": {
+                "$oid": "655577a10000000000000000"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "favoriteoffers": [],
+    "missionorders": [],
+    "rate_limit_hits": []
+  }
+}

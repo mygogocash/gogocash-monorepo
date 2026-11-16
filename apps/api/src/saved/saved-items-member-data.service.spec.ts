@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoSavedItemsMemberDataAdapter } from './saved-items-member-data.mongo.adapter';
 import { SavedItemsMemberDataService } from './saved-items-member-data.service';
 
 const USER_ID = '507f1f77bcf86cd799439011';
@@ -11,7 +12,9 @@ function makeService(rows: unknown[] = []) {
     find: jest.fn().mockReturnValue({ sort }),
     deleteMany: jest.fn().mockResolvedValue({ deletedCount: 2 }),
   };
-  const service = new SavedItemsMemberDataService(savedModel as never);
+  const service = new SavedItemsMemberDataService(
+    new MongoSavedItemsMemberDataAdapter(savedModel as never),
+  );
   return { service, savedModel, sort };
 }
 

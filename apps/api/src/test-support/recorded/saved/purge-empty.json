@@ -1,0 +1,29 @@
+{
+  "call": {
+    "service": "SavedItemsMemberDataService",
+    "method": "purgeForUser",
+    "userId": "639700000000000000000018"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "items": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000018"
+          }
+        },
+        "limit": 0
+      }
+    ]
+  }
+}

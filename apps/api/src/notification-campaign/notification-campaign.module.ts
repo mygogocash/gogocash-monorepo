@@ -17,6 +17,7 @@ import {
 import { CountriesModule } from 'src/countries/countries.module';
 import { EmailModule } from 'src/email/email.module';
 import { NOTIFICATION_DELIVERY_PORT_PROVIDER } from 'src/notification/notification-delivery.mongo.adapter';
+import { NOTIFICATION_PREFERENCE_PORT_PROVIDER } from 'src/notification/notification-preference.mongo.adapter';
 import { NOTIFICATION_SKIP_COUNT_PORT_PROVIDER } from 'src/notification/notification-skip-count.mongo.adapter';
 import { NotificationModule } from 'src/notification/notification.module';
 import {
@@ -49,6 +50,8 @@ import { AdminEmailsController } from './admin-emails.controller';
 import { AdminEmailsService } from './admin-emails.service';
 import { CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER } from './campaign-inbox-cursor.mongo.adapter';
 import { CAMPAIGN_INBOX_ITEM_PORT_PROVIDER } from './campaign-inbox-item.mongo.adapter';
+import { CAMPAIGN_OUTBOX_PORT_PROVIDER } from './campaign-outbox.mongo.adapter';
+import { CAMPAIGN_RECIPIENT_PORT_PROVIDER } from './campaign-recipient.mongo.adapter';
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
 import { CampaignUpdatesController } from './campaign-updates.controller';
 import { CampaignUpdatesService } from './campaign-updates.service';
@@ -138,6 +141,11 @@ import {
     // ports (#6400 Part 6); the models behind them stay registered above for
     // the other services of this module.
     NOTIFICATION_DELIVERY_PORT_PROVIDER,
+    // The outbox consumer takes and gives back its promotional push cap slots
+    // through the delivery port above, and reads the members' push, email and
+    // in-app marketing choices through this port (#6400 Part 18); the models
+    // behind both stay registered above for the adapters.
+    NOTIFICATION_PREFERENCE_PORT_PROVIDER,
     OPS_ALERT_DELIVERY_PORT_PROVIDER,
     NOTIFICATION_SKIP_COUNT_PORT_PROVIDER,
     AdminEmailPreviewService,
@@ -150,6 +158,15 @@ import {
     CAMPAIGN_INBOX_ITEM_PORT_PROVIDER,
     CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER,
     NOTIFICATION_CAMPAIGN_PORT_PROVIDER,
+    // The outbox consumer claims and settles its batches through this port
+    // (#6400 Part 15), and NotificationCampaignService sets up its indexes,
+    // enqueues its batches and ends a cancelled campaign's rows through it
+    // (Part 16); the model behind it stays registered above for the adapter.
+    CAMPAIGN_OUTBOX_PORT_PROVIDER,
+    // The outbox consumer claims each member and records what was sent through
+    // this port, and NotificationCampaignService builds its index (#6400
+    // Part 17); the model behind it stays registered above for the adapter.
+    CAMPAIGN_RECIPIENT_PORT_PROVIDER,
     // Writes inbox items during fan-out and serves every member read of them.
     CampaignUpdatesService,
     // Drains `campaign_outbox` on an @Interval. Gated by CRON_ENABLED (which

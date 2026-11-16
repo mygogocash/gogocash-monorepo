@@ -1,0 +1,60 @@
+{
+  "call": {
+    "service": "SchedulerLockService",
+    "method": "renew",
+    "lockKey": "recorded-scheduler:v1"
+  },
+  "output": {
+    "returned": true
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "rows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "recorded-scheduler:v1",
+          "counter": 1,
+          "owner_token": "00000000-0000-4000-8000-000000000001",
+          "expires_at": {
+            "$fresh": true
+          },
+          "incarnation": "00000000-0000-4000-8000-000000000003"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "scheduler_locks",
+        "filter": {
+          "_id": "recorded-scheduler:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000001"
+        },
+        "update": [
+          {
+            "$set": {
+              "expires_at": {
+                "$add": [
+                  "$$NOW",
+                  60000
+                ]
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "scheduler_locks",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

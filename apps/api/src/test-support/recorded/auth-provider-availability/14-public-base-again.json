@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/auth/provider-availability"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "62",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3e-UlqQIUrDVZyxBT2fsUxKnNQD/XI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ios": {
+        "apple": true,
+        "google": true
+      },
+      "android": {
+        "google": true
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "rows": [],
+    "audit": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/pdpa/consent/account-link"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-2yjFQG41Pg6LBrqJqrrMvx35Ybs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your session has expired. Please sign in again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/pdpa/consent/account-link"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "email": [],
+    "storage": [],
+    "analytics": []
+  }
+}
