@@ -23,6 +23,7 @@ import { NotificationSkipCounterService } from 'src/notification/notification-sk
 import { NotificationSkipCount } from 'src/notification/schemas/notification-skip-count.schema';
 import { SchedulerLock } from 'src/common/scheduler-lock/scheduler-lock.schema';
 import { SchedulerLockService } from 'src/common/scheduler-lock/scheduler-lock.service';
+import { MongoPosthogPersonDeletionAdapter } from 'src/analytics/posthog-person-deletion.mongo.adapter';
 import { PosthogPersonDeletionPort } from 'src/analytics/posthog-person-deletion.port';
 import { PosthogPersonDeletion } from 'src/analytics/schemas/posthog-person-deletion.schema';
 import { OpsAlertModule } from './ops-alert.module';
@@ -144,13 +145,13 @@ describe('OpsAlertModule wiring', () => {
     expect(moduleRef.get(ShopOrdersWatchRunsService)).toBeInstanceOf(
       ShopOrdersWatchRunsService,
     );
-    // #6645: the daily report resolves with the privacy-deletion port, and the
-    // port is the one the module registers, not a stub.
+    // #6645: the daily report resolves with the privacy-deletion port, and it
+    // is the real MongoDB adapter the module registers, not a stub.
     const report = moduleRef.get(OpsDailyReportService);
     expect(report).toBeInstanceOf(OpsDailyReportService);
     expect(
       (report as unknown as { deletions?: unknown }).deletions,
-    ).toBeInstanceOf(PosthogPersonDeletionPort);
+    ).toBeInstanceOf(MongoPosthogPersonDeletionAdapter);
   });
 
   // #6645: the module registers the queue's model and port itself rather than

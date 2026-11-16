@@ -39,6 +39,7 @@ const EMPTY_QUEUE: PosthogPersonDeletionSummary = {
     withErrors: 0,
     asked: 0,
     notAsked: 0,
+    withoutRequestedAt: 0,
   },
   closed: {
     proven: 0,
@@ -1529,9 +1530,9 @@ describe('#6645 > privacy deletions in the daily report', () => {
       'Waiting with errors : 2',
       'Not yet asked of the analytics provider : 4',
     ]);
-    expect(rendered.subject).toContain(
-      '9 privacy deletion(s) waiting at the analytics provider',
-    );
+    expect(rendered.subject).toContain('9 privacy deletion(s) waiting');
+    // Rows not yet asked wait on us, not on the provider.
+    expect(rendered.subject).not.toContain('analytics provider');
     expect(rendered.closingLines).toEqual([
       WAITING_LINES.over14,
       WAITING_LINES.action,
@@ -1608,7 +1609,7 @@ describe('#6645 > privacy deletions in the daily report', () => {
       'Nothing needs action today.',
       'Closed without proof, no person found: twice, a day apart, the analytics provider had no person for these erased members. Their events were not checked, so their deletion is not proven.',
       'Closed without proof, person gone but events not checked: the person is gone at the analytics provider, but the deletion of their events could not be confirmed.',
-      'Closed with no check: these were closed before deletions were checked, so nothing confirms the analytics provider finished them.',
+      'Closed with no recorded check: these were closed without a recorded check, so nothing confirms the deletion.',
     ]);
   });
 
@@ -1628,6 +1629,59 @@ describe('#6645 > privacy deletions in the daily report', () => {
     expect(rendered.subject).toContain('3 privacy deletion(s) failed');
     expect(rendered.closingLines).toEqual([
       'Failed deletions: nothing retries these. Send this email to a developer (ticket #6645).',
+    ]);
+  });
+
+  it('given only rows with a status the report does not know > then it shows them, says so, and does not call the day quiet', async () => {
+    const { input, rendered, rows } = await render({
+      ...QUIET_DAY,
+      queue: queue({ other: 2 }),
+    });
+    expect(input.vars).toMatchObject({
+      privacyDeletionsWaiting: '0',
+      privacyDeletionsOther: '2',
+    });
+    expect(rows).toEqual([
+      'Erased members waiting for analytics deletion : 0',
+      'Rows with an unknown status : 2',
+    ]);
+    expect(rendered.subject).toContain(
+      '2 privacy deletion(s) with an unknown status',
+    );
+    expect(rendered.subject).not.toContain('nothing needs action');
+    expect(rendered.closingLines).toEqual([
+      'Rows with an unknown status: these rows have a status the report does not know. Send this email to a developer (ticket #6645).',
+    ]);
+  });
+
+  it('given waiting rows with no request date > then it counts them, says their age is unknown, and still says to run the drain', async () => {
+    const { input, rendered, rows } = await render({
+      ...QUIET_DAY,
+      queue: queue({
+        waiting: {
+          count: 2,
+          oldestRequestedAt: null,
+          withoutRequestedAt: 2,
+          notAsked: 2,
+        },
+      }),
+    });
+    expect(input.vars).toMatchObject({
+      privacyDeletionsWaiting: '2',
+      privacyDeletionsNoDate: '2',
+      privacyDeletionsOver14: '0',
+    });
+    expect(input.vars.privacyDeletionsOldestDays).toBeUndefined();
+    expect(rows).toEqual([
+      'Erased members waiting for analytics deletion : 2',
+      'Waiting more than 14 days : 0',
+      'Waiting with errors : 0',
+      'Not yet asked of the analytics provider : 2',
+      'Waiting with no request date : 2',
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'Waiting with no request date: their age is unknown, so they may already be past 14 days.',
+      WAITING_LINES.action,
     ]);
   });
 

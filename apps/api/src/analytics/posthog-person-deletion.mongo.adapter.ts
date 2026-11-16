@@ -35,6 +35,7 @@ type SummaryGroup = {
   olderThan14: number;
   withErrors: number;
   asked: number;
+  noDate: number;
   proven: number;
   noPerson: number;
   absent: number;
@@ -46,7 +47,8 @@ type SummaryGroup = {
 /**
  * The one aggregation behind `summarize`. Stage 1 keeps only what is counted
  * on: a fixed label for the status and for the way a row was closed, two
- * booleans and the request date. No id, hash, error text, token or UUID
+ * booleans (one read from `vendor_requests_sent`, which itself never leaves
+ * this stage) and the request date. No id, hash, error text, token or UUID
  * survives it. Stage 2 sums. The cut date comes from the caller's `now`.
  */
 export function summaryPipeline(now: Date): PipelineStage[] {
@@ -96,10 +98,23 @@ export function summaryPipeline(now: Date): PipelineStage[] {
             default: 'unchecked',
           },
         },
+        // A request was sent when its answer was recorded (`vendor_job_id`) or
+        // when the count written before every send is above 0
+        // (`vendor_requests_sent`): the answer may never have been read.
         asked: {
-          $and: [
-            { $eq: [{ $type: '$vendor_job_id' }, 'string'] },
-            { $ne: ['$vendor_job_id', ''] },
+          $or: [
+            {
+              $and: [
+                { $eq: [{ $type: '$vendor_job_id' }, 'string'] },
+                { $ne: ['$vendor_job_id', ''] },
+              ],
+            },
+            {
+              $and: [
+                { $isNumber: '$vendor_requests_sent' },
+                { $gt: ['$vendor_requests_sent', 0] },
+              ],
+            },
           ],
         },
         hasError: {
@@ -140,6 +155,11 @@ export function summaryPipeline(now: Date): PipelineStage[] {
           $sum: { $cond: [{ $and: [waiting, '$hasError'] }, 1, 0] },
         },
         asked: { $sum: { $cond: [{ $and: [waiting, '$asked'] }, 1, 0] } },
+        noDate: {
+          $sum: {
+            $cond: [{ $and: [waiting, { $eq: ['$requested', null] }] }, 1, 0],
+          },
+        },
         proven: {
           $sum: {
             $cond: [
@@ -293,6 +313,7 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
         withErrors: n(g?.withErrors),
         asked,
         notAsked: waiting - asked,
+        withoutRequestedAt: n(g?.noDate),
       },
       closed: {
         proven: n(g?.proven),

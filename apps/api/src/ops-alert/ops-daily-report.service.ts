@@ -244,11 +244,15 @@ export interface PrivacyDeletionsSection {
   readonly withErrors: number;
   /** Waiting rows whose deletion was not yet asked of the provider. */
   readonly notAsked: number;
+  /** Waiting rows with no usable request date: their age is unknown. */
+  readonly withoutRequestedAt: number;
   readonly noPersonFound: number;
   readonly personAbsentEventsUnverified: number;
   /** Closed with no check: closed before checks existed, or by a tombstone. */
   readonly unchecked: number;
   readonly failed: number;
+  /** Rows with a status this code does not know. */
+  readonly other: number;
 }
 
 /** #3100: the owed-points counts and the mode the nightly points job runs in. */
@@ -598,6 +602,9 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
       vars.privacyDeletionsOver14 = String(p.olderThan14Days);
       vars.privacyDeletionsWithErrors = String(p.withErrors);
       vars.privacyDeletionsNotAsked = String(p.notAsked);
+      if (p.withoutRequestedAt > 0) {
+        vars.privacyDeletionsNoDate = String(p.withoutRequestedAt);
+      }
     }
     if (p.noPersonFound > 0) {
       vars.privacyDeletionsNoPerson = String(p.noPersonFound);
@@ -609,6 +616,7 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     }
     if (p.unchecked > 0) vars.privacyDeletionsUnchecked = String(p.unchecked);
     if (p.failed > 0) vars.privacyDeletionsFailed = String(p.failed);
+    if (p.other > 0) vars.privacyDeletionsOther = String(p.other);
   } else if (input.privacyDeletions === null) {
     vars.privacyDeletionsWaiting = COULD_NOT_READ;
   }
@@ -1030,10 +1038,12 @@ export class OpsDailyReportService {
       olderThan14Days: queue.waiting.olderThan14Days,
       withErrors: queue.waiting.withErrors,
       notAsked: queue.waiting.notAsked,
+      withoutRequestedAt: queue.waiting.withoutRequestedAt,
       noPersonFound: queue.closed.noPersonFound,
       personAbsentEventsUnverified: queue.closed.personAbsentEventsUnverified,
       unchecked: queue.closed.unchecked,
       failed: queue.failed,
+      other: queue.other,
     };
   }
 

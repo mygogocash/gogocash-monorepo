@@ -70,9 +70,20 @@ export type PosthogPersonDeletionSummary = {
     olderThan14Days: number;
     /** `error_count` above 0. A row with no `error_count` has no error. */
     withErrors: number;
-    /** A `vendor_job_id` is stored: a request was sent to the provider. */
+    /**
+     * A request was sent to the provider: a `vendor_job_id` is stored (an
+     * answer was read) or `vendor_requests_sent` is a number above 0 (written
+     * before every send, so a request may have gone out whose answer was never
+     * recorded).
+     */
     asked: number;
+    /** `count - asked`: no request is known to have been sent. */
     notAsked: number;
+    /**
+     * Waiting rows whose `requested_at` is missing or not a date. They cannot
+     * be aged, so `oldestRequestedAt` and `olderThan14Days` do not see them.
+     */
+    withoutRequestedAt: number;
   };
   /** Rows with status `suppressed` or `completed`, by how they were closed. */
   closed: {

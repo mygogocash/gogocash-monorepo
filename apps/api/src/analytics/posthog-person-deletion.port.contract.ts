@@ -1319,6 +1319,7 @@ export function describePosthogPersonDeletionPortContract(
           withErrors: 0,
           asked: 0,
           notAsked: 0,
+          withoutRequestedAt: 0,
         },
         closed: {
           proven: 0,
@@ -1506,6 +1507,66 @@ export function describePosthogPersonDeletionPortContract(
         expect(answer.waiting.notAsked).toBe(1);
       });
 
+      it('counts a waiting row as asked when a request was sent (vendor_requests_sent above 0) even if no answer was recorded', async () => {
+        await h.seed([
+          row({
+            status: 'pending',
+            vendor_requests_sent: 1,
+            requested_at: at(1),
+          }),
+          row({
+            status: 'leased',
+            lease_token: 't',
+            vendor_requests_sent: 3,
+            vendor_job_id: 'requested:2026-11-10T00:00:00.000Z',
+            requested_at: at(1),
+          }),
+        ]);
+        const answer = await h.port().summarize(NOW);
+        expect(answer.waiting.count).toBe(2);
+        expect(answer.waiting.asked).toBe(2);
+        expect(answer.waiting.notAsked).toBe(0);
+      });
+
+      it.each([
+        ['vendor_requests_sent is 0', { vendor_requests_sent: 0 }],
+        [
+          'vendor_requests_sent is a string',
+          { vendor_requests_sent: '2' as unknown as number },
+        ],
+        ['vendor_requests_sent is missing', {}],
+        ['vendor_job_id is empty', { vendor_job_id: '' }],
+      ])('does not count a waiting row as asked when %s', async (_n, over) => {
+        await h.seed([
+          row({ status: 'pending', requested_at: at(1), ...over }),
+        ]);
+        const answer = await h.port().summarize(NOW);
+        expect(answer.waiting.asked).toBe(0);
+        expect(answer.waiting.notAsked).toBe(1);
+      });
+
+      it('counts a waiting row with no usable requested_at as without a date, and leaves it out of the oldest date and the 14-day count', async () => {
+        await h.seed([
+          row({ status: 'pending', requested_at: undefined as never }),
+          row({
+            status: 'leased',
+            lease_token: 't',
+            requested_at: null as never,
+          }),
+          row({
+            status: 'pending',
+            requested_at: 'a long time ago' as unknown as Date,
+          }),
+          row({ status: 'pending', requested_at: at(3) }),
+          row({ status: 'suppressed', requested_at: undefined as never }),
+        ]);
+        const answer = await h.port().summarize(NOW);
+        expect(answer.waiting.count).toBe(4);
+        expect(answer.waiting.withoutRequestedAt).toBe(3);
+        expect(answer.waiting.olderThan14Days).toBe(0);
+        expect(answer.waiting.oldestRequestedAt).toEqual(at(3));
+      });
+
       it('answers the earliest requested_at among waiting rows only: an older closed row does not move it', async () => {
         await h.seed([
           row({ status: 'pending', requested_at: at(5) }),
@@ -1544,6 +1605,7 @@ export function describePosthogPersonDeletionPortContract(
             lease_token: secrets[3],
             vendor_person_uuids: [secrets[4]],
             vendor_job_id: secrets[5],
+            vendor_requests_sent: 2,
             error_count: 3,
             requested_at: at(20),
           }),

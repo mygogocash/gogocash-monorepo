@@ -257,12 +257,16 @@ export interface OpsAlertVars {
   readonly privacyDeletionsOver14?: string;
   readonly privacyDeletionsWithErrors?: string;
   readonly privacyDeletionsNotAsked?: string;
+  /** Waiting rows with no usable request date, so their age is unknown. */
+  readonly privacyDeletionsNoDate?: string;
   /** Closed without proof: no person found; person gone, events not checked. */
   readonly privacyDeletionsNoPerson?: string;
   readonly privacyDeletionsEventsUnverified?: string;
-  /** Closed with no check at all. */
+  /** Closed with no recorded check (before checks existed, a tombstone, or an unknown label). */
   readonly privacyDeletionsUnchecked?: string;
   readonly privacyDeletionsFailed?: string;
+  /** Rows with a status the report does not know. */
+  readonly privacyDeletionsOther?: string;
   /**
    * #3133 — a closed-vocabulary cause code, e.g. `ingest_exception`. A code,
    * never an error message or free text from a partner.
@@ -770,8 +774,12 @@ const dailyOpsReport: OpsAlertEventDefinition = {
       parts.push(`up to ${owedPoints} purchase(s) still without points`);
     const deletionsWaiting = countOf(vars.privacyDeletionsWaiting);
     if (deletionsWaiting > 0) {
+      parts.push(`${deletionsWaiting} privacy deletion(s) waiting`);
+    }
+    const deletionsOther = countOf(vars.privacyDeletionsOther);
+    if (deletionsOther > 0) {
       parts.push(
-        `${deletionsWaiting} privacy deletion(s) waiting at the analytics provider`,
+        `${deletionsOther} privacy deletion(s) with an unknown status`,
       );
     }
     const deletionsFailed = countOf(vars.privacyDeletionsFailed);
@@ -872,6 +880,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
       6,
     ),
     ...optionalRow(
+      'Waiting with no request date',
+      vars.privacyDeletionsNoDate,
+      6,
+    ),
+    ...optionalRow(
       'Closed without proof, no person found',
       vars.privacyDeletionsNoPerson,
       6,
@@ -883,6 +896,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ),
     ...optionalRow('Closed with no check', vars.privacyDeletionsUnchecked, 6),
     ...optionalRow('Failed deletions', vars.privacyDeletionsFailed, 6),
+    ...optionalRow(
+      'Rows with an unknown status',
+      vars.privacyDeletionsOther,
+      6,
+    ),
   ],
   // One table for all three sections: the first column says which.
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
@@ -979,6 +997,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
           `${countOf(vars.privacyDeletionsOver14)} are past 14 days, the limit the operating document sets: "Any row older than 14 days is a PDPA SLA breach".`,
         );
       }
+      if (countOf(vars.privacyDeletionsNoDate) > 0) {
+        out.push(
+          'Waiting with no request date: their age is unknown, so they may already be past 14 days.',
+        );
+      }
       out.push(
         "Run the privacy deletion drain by hand: the analytics provider's key is kept off the hosting platform, so nothing runs it by itself. Send this email to a developer (ticket #6645).",
       );
@@ -986,6 +1009,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (countOf(vars.privacyDeletionsFailed) > 0) {
       out.push(
         'Failed deletions: nothing retries these. Send this email to a developer (ticket #6645).',
+      );
+    }
+    if (countOf(vars.privacyDeletionsOther) > 0) {
+      out.push(
+        'Rows with an unknown status: these rows have a status the report does not know. Send this email to a developer (ticket #6645).',
       );
     }
     if (dailyReportUnreadable(vars)) {
@@ -1010,7 +1038,7 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     }
     if (countOf(vars.privacyDeletionsUnchecked) > 0) {
       out.push(
-        'Closed with no check: these were closed before deletions were checked, so nothing confirms the analytics provider finished them.',
+        'Closed with no recorded check: these were closed without a recorded check, so nothing confirms the deletion.',
       );
     }
     return out;

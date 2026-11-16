@@ -112,6 +112,7 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
       olderThan14: 2,
       withErrors: 1,
       asked: 3,
+      noDate: 1,
       proven: 7,
       noPerson: 2,
       absent: 1,
@@ -137,6 +138,7 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
           withErrors: 1,
           asked: 3,
           notAsked: 2,
+          withoutRequestedAt: 1,
         },
         closed: {
           proven: 7,
@@ -159,6 +161,7 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
           withErrors: 0,
           asked: 0,
           notAsked: 0,
+          withoutRequestedAt: 0,
         },
         closed: {
           proven: 0,
@@ -180,7 +183,7 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
       ).toBeNull();
     });
 
-    it('projects first, reads only the five fields it counts on, and never names an identifying field', () => {
+    it('projects first, reads only the six fields it counts on, and never names an identifying field', () => {
       const pipeline = summaryPipeline(NOW);
       expect(pipeline).toHaveLength(2);
       expect(Object.keys(pipeline[0])).toEqual(['$project']);
@@ -199,6 +202,7 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
         'requested_at',
         'status',
         'vendor_job_id',
+        'vendor_requests_sent',
         'verification',
       ]);
       const text = JSON.stringify(pipeline);

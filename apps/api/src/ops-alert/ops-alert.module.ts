@@ -187,7 +187,9 @@ import {
     // model is registered here and TrackingTapModule is not imported.
     { provide: FAILED_TAPS_READER, useClass: TrackingTapsFailedTapsReader },
     // #6645: read only. The adapter is stateless, so a second registration of
-    // it here beside AnalyticsModule's own is harmless.
+    // it here beside AnalyticsModule's own is harmless. This module binds the
+    // MongoDB adapter itself: when the port gets a Postgres adapter, switch
+    // this provider and the model above together with the analytics module.
     POSTHOG_PERSON_DELETION_PORT_PROVIDER,
     OpsDailyReportService,
     OpsDailyReportCron,
