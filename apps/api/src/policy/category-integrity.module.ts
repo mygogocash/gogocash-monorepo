@@ -4,9 +4,15 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { MediaModule } from 'src/media/media.module';
 
 import { CategoryIntegrityService } from './category-integrity.service';
+import {
+  MongoPolicyIntegrityFenceAdapter,
+  POLICY_FENCE_CALLER_SESSION_PROVIDER,
+  POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
+} from './policy-integrity-fence.mongo.adapter';
 import { PolicyIntegrityFenceService } from './policy-integrity-fence.service';
 import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
@@ -67,6 +73,10 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
     ]),
   ],
   providers: [
+    MongoPolicyIntegrityFenceAdapter,
+    POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
+    POLICY_FENCE_CALLER_SESSION_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     PolicyIntegrityFenceService,
     CategoryIntegrityService,
     PolicyMediaAssetRegistryService,

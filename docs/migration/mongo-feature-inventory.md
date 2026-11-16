@@ -134,7 +134,7 @@ MongoDB deletes these rows by itself. Postgres does not. A time of 0 means the f
 | apps/api/src/quest-provisional-score/quest-provisional-score.operator-runtime.ts | 50 |
 | apps/api/src/admin/member-merge/member-merge-record-movers.ts | 22 |
 | apps/api/src/tasks/legacy-reward-reconciliation.mongo.ts | 16 |
-| apps/api/src/policy/policy-integrity-fence.service.ts | 9 |
+| apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts | 9 |
 | apps/api/src/admin/missing-orders/missing-orders.cli.ts | 8 |
 | apps/api/src/tasks/legacy-reward-manifest-resolution.mongo.ts | 7 |
 | apps/api/src/involve/involve.service.ts | 6 |

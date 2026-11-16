@@ -499,8 +499,8 @@
       "module": "policy",
       "calls": 128,
       "passingSession": 95,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
+      "movedCalls": 2,
+      "movedPassingSession": 1,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
@@ -4086,27 +4086,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2567,
-        "passingSession": 458,
+        "calls": 2565,
+        "passingSession": 457,
         "lockedCalls": 718,
         "lockedPercent": "28.0",
         "parts": [
-          "430.9",
-          "444.2",
-          "958.2"
+          "430.5",
+          "443.8",
+          "957.3"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1849,
-        "passingSession": 306,
+        "calls": 1847,
+        "passingSession": 305,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "308.0",
-          "317.4",
-          "684.8"
+          "307.6",
+          "317.0",
+          "683.9"
         ]
       },
       {
@@ -4138,14 +4138,14 @@
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1843,
-        "passingSession": 458,
+        "calls": 1841,
+        "passingSession": 457,
         "lockedCalls": 705,
         "lockedPercent": "38.3",
         "parts": [
-          "322.6",
-          "332.5",
-          "717.3"
+          "322.2",
+          "332.1",
+          "716.4"
         ]
       }
     ],
@@ -4223,16 +4223,16 @@
         "ratio": "6.5"
       },
       {
-        "folder": "policy",
-        "calls": 128,
-        "models": 10,
-        "ratio": "12.8"
-      },
-      {
         "folder": "involve",
         "calls": 126,
         "models": 14,
         "ratio": "9.0"
+      },
+      {
+        "folder": "policy",
+        "calls": 126,
+        "models": 10,
+        "ratio": "12.6"
       },
       {
         "folder": "user",

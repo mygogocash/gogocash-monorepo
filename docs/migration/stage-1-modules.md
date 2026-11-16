@@ -30,14 +30,14 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
 | All model calls | 2698 | 467 | - | - | - |
-| Moved, in adapter files | 131 | 9 | - | - | - |
-| Remaining | 2567 | 458 | 430.9 | 444.2 | 958.2 |
+| Moved, in adapter files | 133 | 10 | - | - | - |
+| Remaining | 2565 | 457 | 430.5 | 443.8 | 957.3 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1849 | 306 | 308.0 | 317.4 | 684.8 |
+| Remaining, not in locked files | 1847 | 305 | 307.6 | 317.0 | 683.9 |
 | Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2557 | 457 | 429.3 | 442.5 | 954.7 |
+| Remaining, in folders not on the lint list | 2555 | 456 | 428.9 | 442.1 | 953.8 |
 
-Totals: 2698 model calls in 101 folders, 131 moved (in adapter files), 2567 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 430.9, 444.2, 958.2.
+Totals: 2698 model calls in 101 folders, 133 moved (in adapter files), 2565 remaining, 457 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 430.5, 443.8, 957.3.
 
 Also: 212 distinct model names in 301 files.
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2567 | 458 | 718 | 28.0 | 430.9 | 444.2 | 958.2 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1849 | 306 | 0 | 0.0 | 308.0 | 317.4 | 684.8 |
+| a. All remaining calls | Every call not yet in an adapter file | 2565 | 457 | 718 | 28.0 | 430.5 | 443.8 | 957.3 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1847 | 305 | 0 | 0.0 | 307.6 | 317.0 | 683.9 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
 | c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 724 | 0 | 13 | 1.8 | 108.3 | 111.7 | 240.9 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1843 | 458 | 705 | 38.3 | 322.6 | 332.5 | 717.3 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1841 | 457 | 705 | 38.3 | 322.2 | 332.1 | 716.4 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -79,8 +79,8 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | withdraw | 199 | 20 | 9.9 |
 | point | 186 | 16 | 11.6 |
 | admin | 149 | 23 | 6.5 |
-| policy | 128 | 10 | 12.8 |
 | involve | 126 | 14 | 9.0 |
+| policy | 126 | 10 | 12.6 |
 | user | 122 | 25 | 4.9 |
 | offer | 106 | 25 | 4.2 |
 | support-inbox | 106 | 9 | 11.8 |
@@ -95,7 +95,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | point | 188 | 2 | 186 | 12 | 16 | 16 | yes | no | 29.1 | 30.0 | 64.6 |  |
 | admin | 149 | 0 | 149 | 31 | 23 | 5 | no | no | 25.5 | 26.2 | 56.6 |  |
 | user | 131 | 9 | 122 | 6 | 25 | 21 | partly (33) | no | 18.9 | 19.5 | 42.0 |  |
-| policy | 128 | 0 | 128 | 95 | 10 | 7 | no | no | 28.9 | 29.7 | 64.2 |  |
+| policy | 128 | 2 | 126 | 94 | 10 | 7 | no | no | 28.5 | 29.3 | 63.3 |  |
 | involve | 126 | 0 | 126 | 3 | 14 | 12 | no | no | 19.2 | 19.8 | 42.6 |  |
 | quest-task-engine | 110 | 7 | 103 | 66 | 18 | 10 | partly (4) | no | 22.2 | 22.8 | 49.3 |  |
 | offer | 106 | 0 | 106 | 12 | 25 | 6 | no | no | 17.1 | 17.6 | 38.0 |  |

@@ -15,6 +15,12 @@ import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
 import { OfferService } from '../src/offer/offer.service';
 import { StoredMediaService } from '../src/media/stored-media.service';
 import { CategoryIntegrityService } from '../src/policy/category-integrity.service';
+import { TRANSACTION_PORT_PROVIDER } from '../src/data-access/transaction.mongo.adapter';
+import {
+  MongoPolicyIntegrityFenceAdapter,
+  POLICY_FENCE_CALLER_SESSION_PROVIDER,
+  POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
+} from '../src/policy/policy-integrity-fence.mongo.adapter';
 import { PolicyIntegrityFenceService } from '../src/policy/policy-integrity-fence.service';
 import { PolicyMediaAssetRegistryService } from '../src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from '../src/policy/policy-media-cleanup.service';
@@ -190,6 +196,10 @@ suite('CategoryIntegrityService — real Mongo rs0 races', () => {
         ]),
       ],
       providers: [
+        MongoPolicyIntegrityFenceAdapter,
+        POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
+        POLICY_FENCE_CALLER_SESSION_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         PolicyIntegrityFenceService,
         CategoryIntegrityService,
         PolicyMediaAssetRegistryService,

@@ -1,0 +1,24 @@
+{
+  "call": {
+    "service": "PolicyIntegrityFenceService",
+    "method": "assertReady",
+    "cached": true
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

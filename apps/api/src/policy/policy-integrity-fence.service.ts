@@ -1,43 +1,29 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, Model } from 'mongoose';
+import type { ClientSession } from 'mongoose';
 
-import { Category } from 'src/offer/schemas/category.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 
-import {
-  inspectPolicyTransactionCapability,
-  policyTransactionsUnsupportedError,
-} from './policy-transaction-capability';
-import {
-  PolicyCategorySource,
-  PolicyCategorySourceDocument,
-} from './schemas/policy-category-source.schema';
-import {
-  PolicyIntegrityState,
-  PolicyIntegrityStateDocument,
-} from './schemas/policy-integrity-state.schema';
-import {
-  PolicyLifecycleCommand,
-  PolicyLifecycleCommandDocument,
-} from './schemas/policy-lifecycle-command.schema';
-import {
-  PolicyMediaAssetRegistry,
-  PolicyMediaAssetRegistryDocument,
-} from './schemas/policy-media-asset-registry.schema';
-import {
-  PolicyMediaCleanup,
-  PolicyMediaCleanupDocument,
-} from './schemas/policy-media-cleanup.schema';
-import {
-  PolicyMediaWriteCommand,
-  PolicyMediaWriteCommandDocument,
-} from './schemas/policy-media-write-command.schema';
-import { Policy, PolicyDocument } from './schemas/policy.schema';
+import { PolicyIntegrityFencePort } from './policy-integrity-fence.port';
+import { PolicyFenceCallerSession } from './policy-integrity-fence.session';
+import { policyTransactionsUnsupportedError } from './policy-transaction-capability';
 
 export const CATEGORY_INTEGRITY_STATE_KEY = 'category-integrity';
 export const CATEGORY_INTEGRITY_MIGRATION_VERSION = 2;
 const READINESS_CACHE_MS = 10_000;
+
+function isTransactionToken(
+  scope: ClientSession | TransactionToken,
+): scope is TransactionToken {
+  return (
+    typeof scope === 'object' &&
+    scope !== null &&
+    (scope as TransactionToken).kind === 'transaction-token'
+  );
+}
 
 function hasExactIndex(
   indexes: Array<Record<string, unknown>>,
@@ -80,7 +66,10 @@ export function policyIntegrityReadinessError(
 
 /**
  * Shared readiness check and transaction latch for every policy-integrity
- * mutation. It deliberately knows only persistence topology and schemas.
+ * mutation. Persistence lives on `PolicyIntegrityFencePort`. Callers that
+ * still pass a `ClientSession` use `PolicyFenceCallerSession` until they
+ * move (#6402, #6463, #6464, #6398). `mongoSessionOf` is that bridge for
+ * `withIntegrityMutation`: the session stays inside the token's transaction.
  */
 @Injectable()
 export class PolicyIntegrityFenceService {
@@ -89,23 +78,9 @@ export class PolicyIntegrityFenceService {
     | { checkedAt: number; ready: false; error: ServiceUnavailableException };
 
   constructor(
-    @InjectConnection() private readonly connection: Connection,
-    @InjectModel(Category.name) private readonly categoryModel: Model<Category>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Policy.name)
-    private readonly policyModel: Model<PolicyDocument>,
-    @InjectModel(PolicyCategorySource.name)
-    private readonly sourceModel: Model<PolicyCategorySourceDocument>,
-    @InjectModel(PolicyIntegrityState.name)
-    private readonly stateModel: Model<PolicyIntegrityStateDocument>,
-    @InjectModel(PolicyLifecycleCommand.name)
-    private readonly commandModel: Model<PolicyLifecycleCommandDocument>,
-    @InjectModel(PolicyMediaWriteCommand.name)
-    private readonly writeCommandModel: Model<PolicyMediaWriteCommandDocument>,
-    @InjectModel(PolicyMediaCleanup.name)
-    private readonly cleanupModel: Model<PolicyMediaCleanupDocument>,
-    @InjectModel(PolicyMediaAssetRegistry.name)
-    private readonly registryModel: Model<PolicyMediaAssetRegistryDocument>,
+    private readonly fence: PolicyIntegrityFencePort,
+    private readonly callerSessions: PolicyFenceCallerSession,
+    private readonly transactions: TransactionPort,
   ) {}
 
   async assertReady(force = false): Promise<void> {
@@ -119,26 +94,18 @@ export class PolicyIntegrityFenceService {
       if ('error' in this.readinessCache) throw this.readinessCache.error;
     }
 
-    const capability = await inspectPolicyTransactionCapability(
-      this.connection,
-    );
+    const capability = await this.fence.transactionCapability();
     if (!capability.supported) {
-      // Topology/txn failures use POLICY_TRANSACTIONS_UNSUPPORTED — not the
-      // integrity-migration code — so ops chase the RS/Atlas runbook (#407).
+      // Topology/txn failures use POLICY_TRANSACTIONS_UNSUPPORTED, not the
+      // integrity-migration code, so ops chase the RS/Atlas runbook (#407).
       const error = new ServiceUnavailableException(
         policyTransactionsUnsupportedError(capability),
       );
       this.readinessCache = { checkedAt: now, ready: false, error };
       throw error;
     }
-    const marker = await this.stateModel
-      .findOne({
-        key: CATEGORY_INTEGRITY_STATE_KEY,
-        status: 'ready',
-        migration_version: CATEGORY_INTEGRITY_MIGRATION_VERSION,
-      })
-      .lean();
-    if (!marker) {
+    const marker = await this.fence.readyMarker();
+    if (marker !== 'present') {
       const error = policyIntegrityReadinessError(
         'Durable migration marker is absent or stale',
       );
@@ -148,17 +115,7 @@ export class PolicyIntegrityFenceService {
 
     let inventories: Array<Array<Record<string, unknown>>>;
     try {
-      inventories = (await Promise.all([
-        this.categoryModel.collection.indexes(),
-        this.offerModel.collection.indexes(),
-        this.sourceModel.collection.indexes(),
-        this.stateModel.collection.indexes(),
-        this.policyModel.collection.indexes(),
-        this.commandModel.collection.indexes(),
-        this.writeCommandModel.collection.indexes(),
-        this.cleanupModel.collection.indexes(),
-        this.registryModel.collection.indexes(),
-      ])) as Array<Array<Record<string, unknown>>>;
+      inventories = await this.fence.indexInventories();
     } catch {
       const error = policyIntegrityReadinessError(
         'Required index inventory failed',
@@ -327,40 +284,41 @@ export class PolicyIntegrityFenceService {
     this.readinessCache = { checkedAt: now, ready: true };
   }
 
-  async fenceReady(session: ClientSession): Promise<void> {
-    const marker = await this.stateModel
-      .findOneAndUpdate(
-        {
-          key: CATEGORY_INTEGRITY_STATE_KEY,
-          status: 'ready',
-          migration_version: CATEGORY_INTEGRITY_MIGRATION_VERSION,
-        },
-        { $inc: { write_epoch: 1 } },
-        { returnDocument: 'after', session },
-      )
-      .lean();
-    if (!marker) {
+  async fenceReady(session: ClientSession): Promise<void>;
+  async fenceReady(tx: TransactionToken): Promise<void>;
+  async fenceReady(scope: ClientSession | TransactionToken): Promise<void> {
+    const outcome = isTransactionToken(scope)
+      ? await this.fence.incrementWriteEpoch(scope)
+      : await this.callerSessions.incrementWriteEpochInSession(scope);
+    if (outcome !== 'incremented') {
       throw policyIntegrityReadinessError(
         'Migration marker changed during the mutation',
       );
     }
   }
 
+  /**
+   * One transaction for a caller that already speaks the token. `fn` follows
+   * the transaction port's rules: it may run more than once, and it does not
+   * catch a database error.
+   */
+  async withIntegrityMutationWithTx<T>(
+    fn: (tx: TransactionToken) => Promise<T>,
+  ): Promise<T> {
+    await this.assertReady();
+    return this.transactions.run(async (tx) => {
+      await this.fenceReady(tx);
+      return fn(tx);
+    });
+  }
+
+  /**
+   * The session bridge. Unmoved callers still receive the `ClientSession`
+   * of this transaction (`mongoSessionOf`). The epoch write uses the token.
+   */
   async withIntegrityMutation<T>(
     writer: (session: ClientSession) => Promise<T>,
   ): Promise<T> {
-    await this.assertReady();
-    const session = await this.connection.startSession();
-    let result: T | undefined;
-    try {
-      await session.withTransaction(async () => {
-        result = undefined;
-        await this.fenceReady(session);
-        result = await writer(session);
-      });
-    } finally {
-      await session.endSession();
-    }
-    return result as T;
+    return this.withIntegrityMutationWithTx((tx) => writer(mongoSessionOf(tx)));
   }
 }

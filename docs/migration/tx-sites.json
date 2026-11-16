@@ -7,9 +7,9 @@
   },
   "counts": {
     "opening": 55,
-    "wrapper": 44,
+    "wrapper": 45,
     "wrapper-caller": 92,
-    "unresolved": 43
+    "unresolved": 45
   },
   "wrappers": [
     {
@@ -174,6 +174,11 @@
     },
     {
       "name": "withIntegrityMutation",
+      "file": "policy/policy-integrity-fence.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "withIntegrityMutationWithTx",
       "file": "policy/policy-integrity-fence.service.ts",
       "reach": "public"
     },
@@ -2557,18 +2562,30 @@
     {
       "kind": "wrapper",
       "file": "policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.withIntegrityMutation",
-      "via": "withTransaction",
+      "enclosing": "PolicyIntegrityFenceService.withIntegrityMutationWithTx",
+      "via": "TransactionPort.run",
       "ordinal": 1,
-      "models": [
-        "stateModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.fenceReady",
+        "PolicyIntegrityFencePort.incrementWriteEpoch",
+        "fn",
+        "this.fenceReady"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/policy-integrity-fence.service.ts",
+      "enclosing": "PolicyIntegrityFenceService.withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
         "writer"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",

@@ -1,11 +1,14 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
 import {
   CATEGORY_INTEGRITY_MIGRATION_VERSION,
   CategoryIntegrityService,
   normalizeCategoryIdentity,
 } from './category-integrity.service';
+import { MongoPolicyIntegrityFenceAdapter } from './policy-integrity-fence.mongo.adapter';
 import { PolicyIntegrityFenceService } from './policy-integrity-fence.service';
 
 const CATEGORY_ID = new Types.ObjectId('507f1f77bcf86cd799439011');
@@ -339,7 +342,7 @@ function makeHarness(
     processRequest: jest.fn().mockResolvedValue({ deleted: 0, pending: 0 }),
   };
 
-  const integrityFence = new PolicyIntegrityFenceService(
+  const fenceAdapter = new MongoPolicyIntegrityFenceAdapter(
     connection,
     categoryModel,
     offerModel,
@@ -350,6 +353,11 @@ function makeHarness(
     writeCommandModel,
     cleanupModel,
     registryModel,
+  );
+  const integrityFence = new PolicyIntegrityFenceService(
+    fenceAdapter,
+    fenceAdapter,
+    new MongoTransactionAdapter(connection),
   );
   const service = new CategoryIntegrityService(
     connection,
