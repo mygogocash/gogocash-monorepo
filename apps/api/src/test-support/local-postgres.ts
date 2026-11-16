@@ -10,6 +10,7 @@ import {
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { inspect } from 'node:util';
 
 import pg from 'pg';
 
@@ -30,15 +31,30 @@ import pg from 'pg';
  *
  * Without either, `postgresTestSkipReason` says why and the spec skips.
  *
- * Nothing here prints the address. A raw `pg` error can hold the host or the
- * user, and Jest prints error messages into CI logs. So every connection
- * failure is rethrown through `redactedDriverError`: a fixed step text and the
- * error code, never the message, the cause or the address. The helper hands
- * out no address; a pool it returns holds one, but not in an enumerable
- * field, so `console.log(pool)` does not show it.
+ * Nothing here prints the address. A raw `pg` error can hold the host, the
+ * user, the database or a role name, and Jest prints error messages into CI
+ * logs. So EVERY error that leaves a pool of the helper, or a client checked
+ * out of one, is replaced by `redactedDriverError`: a fixed step text, the
+ * error code, and for a server error the constraint name and the SQLSTATE
+ * class. Never the message, detail, hint, where, schema, table, column,
+ * routine or cause. This holds in both modes, so the local runs exercise the
+ * same path as a hosted run, and every consumer of `code` or `constraint` is
+ * proven on the redacted error. The cost: a local failure shows a code, not
+ * the server's sentence.
+ *
+ * The helper hands out no address. A pool or client it returns holds one, but
+ * not in an enumerable field, and `util.inspect` and `JSON.stringify` show a
+ * fixed label.
  */
 
 const DEFAULT_PG18_BIN = '/opt/homebrew/opt/postgresql@18/bin';
+
+/**
+ * Every schema the helper creates starts with this text, then eight random
+ * hex characters, `_`, and the label. A person cleans up a run that was
+ * killed by looking for it.
+ */
+export const TEST_SCHEMA_PREFIX = 'app_chrome_test_';
 const LOCAL_USER = 'chrome_test';
 
 /**
@@ -86,22 +102,67 @@ export interface TestPostgres {
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 const CONNECT_STEP = 'connecting to the test database failed';
+const QUERY_STEP = 'a statement on the test database failed';
+const CLIENT_STEP = 'a connection of the test database failed';
+const POOL_STEP = 'closing the test database pool failed';
+const POOL_LABEL = '[test database pool]';
+const CLIENT_LABEL = '[test database client]';
+
+/** A SQLSTATE, or a Node code such as ENOTFOUND. */
+const CODE_SHAPE = /^[A-Za-z0-9_]{1,16}$/;
+const SQLSTATE_SHAPE = /^[0-9A-Z]{5}$/;
+/** A constraint name; anything stranger is dropped, not printed. */
+const CONSTRAINT_SHAPE = /^[A-Za-z0-9_$]{1,63}$/;
+
+/** Errors this file made, so a second pass leaves them as they are. */
+const redacted = new WeakSet<object>();
+
+function textField(error: unknown, name: string): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  try {
+    const value = (error as Record<string, unknown>)[name];
+    return typeof value === 'string' ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * A new error for a failed step. It holds the fixed `step` text and the
- * driver's `code` (a SQLSTATE or a Node code such as ENOTFOUND). It never
- * holds the driver's message, its `cause` or the address: all of them can
- * carry the host or the user.
+ * driver's `code` (a SQLSTATE or a Node code such as ENOTFOUND). For a server
+ * error it also holds the constraint name and the SQLSTATE class. It never
+ * holds the driver's message, detail, hint, where, schema, table, column,
+ * routine or cause: all of them can carry the host, a user, a database, a role
+ * or a table name.
+ *
+ * `code` and `constraint` stay readable for a caller that tests them: 57014
+ * (the time limit), 22021 (a NUL character) and 23505 (a unique violation).
  */
 export function redactedDriverError(step: string, error: unknown): Error {
-  const raw =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? error.code
+  if (typeof error === 'object' && error !== null && redacted.has(error)) {
+    return error as Error;
+  }
+  const rawCode = textField(error, 'code');
+  const code =
+    rawCode !== undefined && CODE_SHAPE.test(rawCode) ? rawCode : undefined;
+  const rawConstraint = textField(error, 'constraint');
+  const constraint =
+    rawConstraint !== undefined && CONSTRAINT_SHAPE.test(rawConstraint)
+      ? rawConstraint
       : undefined;
-  const code = typeof raw === 'string' && raw !== '' ? raw : undefined;
-  const result = new Error(`${step}: ${code ?? 'no code'}`);
-  // The code stays readable for a caller that tests it, such as 57014.
-  return code ? Object.assign(result, { code }) : result;
+  const sqlstateClass =
+    code !== undefined && SQLSTATE_SHAPE.test(code)
+      ? code.slice(0, 2)
+      : undefined;
+  let message = `${step}: ${code ?? 'no code'}`;
+  if (sqlstateClass) message += ` (class ${sqlstateClass})`;
+  if (constraint) message += `, constraint ${constraint}`;
+  const result = new Error(message);
+  if (code !== undefined) Object.assign(result, { code });
+  if (constraint !== undefined) Object.assign(result, { constraint });
+  if (sqlstateClass !== undefined) Object.assign(result, { sqlstateClass });
+  redacted.add(result);
+  return result;
 }
 
 /**
@@ -142,25 +203,151 @@ export function registerCleanup(
   return { cleanUp: once, remove };
 }
 
-/**
- * Makes a pool throw `redactedDriverError` when it cannot connect. `connect`
- * and `query` take the promise form only. A failed statement keeps its own
- * error: that error comes from the server after sign-in and holds no address.
- */
-function guardPool(pool: pg.Pool): pg.Pool {
-  const connect = pool.connect.bind(pool) as () => Promise<pg.PoolClient>;
-  const safeConnect = async (): Promise<pg.PoolClient> => {
-    try {
-      return await connect();
-    } catch (error) {
-      throw redactedDriverError(CONNECT_STEP, error);
+type AnyFunction = (...args: unknown[]) => unknown;
+
+/** Takes what a prototype method needs: the class and a replacement. */
+function replaceMethod(target: object, name: string, value: AnyFunction): void {
+  Object.defineProperty(target, name, {
+    value,
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
+}
+
+/** Out of sight for `console.log`, Jest and `JSON.stringify`. */
+function hideFields(target: object, names: readonly string[]): void {
+  for (const name of names) {
+    if (Object.prototype.hasOwnProperty.call(target, name)) {
+      Object.defineProperty(target, name, { enumerable: false });
     }
-  };
-  const query = async (...args: unknown[]): Promise<unknown> => {
-    const client = await safeConnect();
+  }
+}
+
+/** Show a fixed label to `util.inspect` and `JSON.stringify`. */
+function labelObject(target: object, label: string): void {
+  replaceMethod(target, inspect.custom as unknown as string, () => label);
+  replaceMethod(target, 'toJSON', () => label);
+}
+
+/**
+ * A `pg` client whose every error is a `redactedDriverError`: the failed
+ * statement (promise or callback form), the `error` event, and a failed
+ * connection. Statements as streams or cursors (a `Submittable`) are refused,
+ * because their errors reach listeners the helper cannot wrap. A server
+ * notice is dropped: it can name an object. The pool of the helper builds
+ * its clients from this class, so a client from `pool.connect()` and the one
+ * Kysely uses are both covered.
+ */
+class GuardedClient extends pg.Client {
+  constructor(config?: string | pg.ClientConfig) {
+    super(config);
+    // A connection error with no listener would end the process with the
+    // error. The error reaches the caller of the statement as well.
+    this.on('error', () => undefined);
+    hideFields(this, [
+      'connectionParameters',
+      'user',
+      'database',
+      'port',
+      'host',
+      'password',
+      'ssl',
+      'connection',
+    ]);
+  }
+}
+
+const clientQuery = pg.Client.prototype.query as unknown as AnyFunction;
+const clientEmit = pg.Client.prototype.emit as unknown as AnyFunction;
+
+replaceMethod(
+  GuardedClient.prototype,
+  'query',
+  function (this: pg.Client, ...args: unknown[]): unknown {
+    const first = args[0];
+    if (
+      typeof first === 'object' &&
+      first !== null &&
+      typeof (first as { submit?: unknown }).submit === 'function'
+    ) {
+      throw redactedDriverError(
+        'a streamed statement on the test database is not supported',
+        undefined,
+      );
+    }
+    const last = args[args.length - 1];
     try {
-      const run = client.query as (...rest: unknown[]) => Promise<unknown>;
-      const result = await run.apply(client, args);
+      if (typeof last === 'function') {
+        const callback = last as AnyFunction;
+        args[args.length - 1] = (error: unknown, ...rest: unknown[]) =>
+          callback(
+            error ? redactedDriverError(QUERY_STEP, error) : error,
+            ...rest,
+          );
+        return clientQuery.apply(this, args);
+      }
+      return Promise.resolve(clientQuery.apply(this, args)).then(
+        (value) => value,
+        (error: unknown) => {
+          throw redactedDriverError(QUERY_STEP, error);
+        },
+      );
+    } catch (error) {
+      throw redactedDriverError(QUERY_STEP, error);
+    }
+  },
+);
+
+replaceMethod(
+  GuardedClient.prototype,
+  'emit',
+  function (this: pg.Client, event: unknown, ...args: unknown[]): unknown {
+    if (event === 'notice') return false;
+    if (event === 'error') {
+      return clientEmit.call(
+        this,
+        'error',
+        redactedDriverError(CLIENT_STEP, args[0]),
+        ...args.slice(1),
+      );
+    }
+    return clientEmit.call(this, event, ...args);
+  },
+);
+labelObject(GuardedClient.prototype, CLIENT_LABEL);
+
+/**
+ * A pool of `GuardedClient`s that throws `redactedDriverError` for every
+ * failure: `connect`, `query` (both forms), `end` and the `error` event. The
+ * helper's own guard sits on top of the client's, so the error of a
+ * connection that failed before there was a client is covered too.
+ */
+function newGuardedPool(config: pg.PoolConfig): pg.Pool {
+  const pool = new pg.Pool({
+    ...config,
+    Client: GuardedClient,
+  } as pg.PoolConfig);
+  const connect = pool.connect.bind(pool) as AnyFunction;
+  const safeConnect = (callback?: unknown): unknown => {
+    if (typeof callback === 'function') {
+      const done = callback as AnyFunction;
+      connect((error: unknown, ...rest: unknown[]) =>
+        done(error ? redactedDriverError(CONNECT_STEP, error) : error, ...rest),
+      );
+      return undefined;
+    }
+    return (connect() as Promise<pg.PoolClient>).then(
+      (client) => client,
+      (error: unknown) => {
+        throw redactedDriverError(CONNECT_STEP, error);
+      },
+    );
+  };
+  const run = async (args: unknown[]): Promise<unknown> => {
+    const client = (await safeConnect()) as pg.PoolClient;
+    try {
+      const result = await (client.query as AnyFunction).apply(client, args);
       client.release();
       return result;
     } catch (error) {
@@ -168,10 +355,40 @@ function guardPool(pool: pg.Pool): pg.Pool {
       throw error;
     }
   };
+  const query = (...args: unknown[]): unknown => {
+    const last = args[args.length - 1];
+    if (typeof last === 'function') {
+      const callback = last as AnyFunction;
+      void run(args.slice(0, -1)).then(
+        (result) => callback(undefined, result),
+        (error: unknown) => callback(error),
+      );
+      return undefined;
+    }
+    return run(args);
+  };
+  const end = pool.end.bind(pool) as () => Promise<void>;
+  const emit = pool.emit.bind(pool) as AnyFunction;
   pool.connect = safeConnect as typeof pool.connect;
   pool.query = query as typeof pool.query;
+  pool.end = (async () => {
+    try {
+      await end();
+    } catch (error) {
+      throw redactedDriverError(POOL_STEP, error);
+    }
+  }) as typeof pool.end;
+  pool.emit = ((event: unknown, ...args: unknown[]) =>
+    event === 'error'
+      ? emit(
+          'error',
+          redactedDriverError(CLIENT_STEP, args[0]),
+          ...args.slice(1),
+        )
+      : emit(event, ...args)) as typeof pool.emit;
   // `options` holds the address. Out of sight for `console.log` and Jest.
-  Object.defineProperty(pool, 'options', { enumerable: false });
+  hideFields(pool, ['options']);
+  labelObject(pool, POOL_LABEL);
   return pool;
 }
 
@@ -200,13 +417,17 @@ function ended(child: ChildProcess, ms: number): Promise<void> {
   });
 }
 
-interface LocalServer {
+/**
+ * A throwaway server. Exported for the helper's own spec, which needs an
+ * address to stand in for a hosted one. Never print `url`.
+ */
+export interface LocalServer {
   /** The address, built field by field so no line holds user and password. */
   url: string;
   stop(): Promise<void>;
 }
 
-async function startLocalServer(bin: string): Promise<LocalServer> {
+export async function startLocalServer(bin: string): Promise<LocalServer> {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'app-chrome-postgres-'));
   let server: ChildProcess | undefined;
   const cleanUp = (): void => {
@@ -374,7 +595,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
       : null;
   // The value is read here and held in this closure; nothing prints it.
   const connectionString = local ? local.url : process.env.POSTGRES_TEST_URL;
-  const prefix = `app_chrome_test_${randomBytes(4).toString('hex')}`;
+  const prefix = `${TEST_SCHEMA_PREFIX}${randomBytes(4).toString('hex')}`;
   // `enableChannelBinding` is read by `pg` but missing from its type package.
   const poolOptions = (max: number): pg.PoolConfig => {
     const options = {
@@ -390,7 +611,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
   const schemas: string[] = [];
 
   const newPool = (max = 4): pg.Pool => {
-    const pool = guardPool(new pg.Pool(poolOptions(max)));
+    const pool = newGuardedPool(poolOptions(max));
     // A pool with no error listener turns a dropped idle connection into an
     // uncaught error.
     pool.on('error', () => undefined);
@@ -398,14 +619,32 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     return pool;
   };
 
+  // A hosted server has no folder to delete, so a signal must drop the
+  // schemas. The local server's own guard (in `startLocalServer`) handles its
+  // signals, and the pools go with the process.
+  const guard =
+    source === 'url'
+      ? registerCleanup(
+          () => undefined,
+          () => stop(),
+        )
+      : undefined;
+
   const stop = async (): Promise<void> => {
+    guard?.remove();
+    let failed = 0;
     try {
       if (schemas.length > 0) {
-        const pool = guardPool(new pg.Pool(poolOptions(1)));
+        const pool = newGuardedPool(poolOptions(1));
         pool.on('error', () => undefined);
         try {
-          for (const schema of schemas) {
-            await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+          for (const schema of schemas.splice(0)) {
+            // Each schema on its own: one failure leaves the others dropped.
+            await pool
+              .query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
+              .catch(() => {
+                failed += 1;
+              });
           }
         } finally {
           await pool.end().catch(() => undefined);
@@ -414,6 +653,11 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     } finally {
       await Promise.all(pools.map((pool) => pool.end().catch(() => undefined)));
       await local?.stop();
+    }
+    if (failed > 0) {
+      throw new Error(
+        `${failed} test schema(s) could not be dropped; drop them by the prefix ${TEST_SCHEMA_PREFIX}`,
+      );
     }
   };
 
@@ -426,8 +670,10 @@ export async function startTestPostgres(): Promise<TestPostgres> {
       }
       const schema = `${prefix}_${label}`;
       const pool = newPool(1);
-      await pool.query(`CREATE SCHEMA "${schema}"`);
+      // Listed first: a CREATE that fails after the server made the schema
+      // (a timeout, say) is still dropped, and `IF EXISTS` covers the rest.
       schemas.push(schema);
+      await pool.query(`CREATE SCHEMA "${schema}"`);
       return schema;
     },
     stop,

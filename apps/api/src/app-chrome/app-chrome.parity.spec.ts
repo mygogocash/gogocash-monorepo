@@ -31,8 +31,10 @@ import {
  * unique constraint under any deterministic collation still compares text
  * exactly, so keys that differ by case or by Unicode form stay distinct. Only
  * a non-deterministic collation would fold them. No scenario depends on text
- * order, because the adapter orders rows by an internal id. The hosted
- * database's collation is not tested here and must be checked there.
+ * order, because the adapter orders rows by an internal id. On a server named by
+ * `POSTGRES_TEST_URL` the scenarios for case and for Unicode form run on that
+ * server's own collation, and `postgres-server-facts.spec.ts` states the
+ * answer for it.
  */
 
 /**
@@ -56,10 +58,11 @@ import {
  *
  * Needs a real MongoDB (QA_LOCAL_MONGO_URI, a loopback URI: `npm run
  * test:mongo -w gogocash-api -- src/app-chrome/app-chrome.parity.spec.ts`)
- * and the throwaway PostgreSQL 18 of `local-postgres.ts` (PG18_BIN). When
- * either is missing, the whole file skips. `POSTGRES_TEST_URL` is ignored on
- * purpose: this spec never runs on a hosted server. Plain `npx jest` skips it
- * for lack of MongoDB, which is what CI does.
+ * and a PostgreSQL: the throwaway one of `local-postgres.ts` (PG18_BIN), or the
+ * server `POSTGRES_TEST_URL` names (the helper never prints it, and every
+ * table lives in a random schema it drops). The MongoDB side stays local. When
+ * either store is missing, the whole file skips. Plain `npx jest` skips it for
+ * lack of MongoDB, which is what CI does.
  */
 
 /** A difference between the two stores that this spec found and pins. */
@@ -94,9 +97,6 @@ const mongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 function skipReason(): string | null {
   if (!mongoUri) {
     return 'no real MongoDB: QA_LOCAL_MONGO_URI is not a loopback URI (use npm run test:mongo)';
-  }
-  if (process.env.POSTGRES_TEST_URL) {
-    return 'POSTGRES_TEST_URL is set; the parity spec runs on the throwaway PostgreSQL only';
   }
   const postgres = postgresTestSkipReason();
   return postgres === null ? null : `no PostgreSQL: ${postgres}`;

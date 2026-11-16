@@ -46,16 +46,16 @@ jest.mock('@gogocash/contracts', () => {
  * loopback QA_LOCAL_MONGO_URI (`npm run test:mongo`) and the throwaway
  * PostgreSQL 18 of `local-postgres.ts`. The port's provider is replaced in
  * this test module only; `app-chrome.module.ts` is untouched.
- * `POSTGRES_TEST_URL` is ignored on purpose: no hosted server here.
+ * The PostgreSQL is the throwaway one, or the server `POSTGRES_TEST_URL`
+ * names. The helper prints nothing about that server, and the table lives in a
+ * random schema that the helper drops.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const skipReason: string | null = !baseMongoUri
   ? 'no real MongoDB: QA_LOCAL_MONGO_URI is not a loopback URI (use npm run test:mongo)'
-  : process.env.POSTGRES_TEST_URL
-    ? 'POSTGRES_TEST_URL is set; this spec runs on the throwaway PostgreSQL only'
-    : ((reason) => (reason === null ? null : `no PostgreSQL: ${reason}`))(
-        postgresTestSkipReason(),
-      );
+  : ((reason) => (reason === null ? null : `no PostgreSQL: ${reason}`))(
+      postgresTestSkipReason(),
+    );
 const describeBoth = skipReason === null ? describe : describe.skip;
 if (skipReason !== null) {
   console.warn(`[app-chrome recorded postgres spec] skipped: ${skipReason}`);
