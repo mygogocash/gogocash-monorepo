@@ -97,6 +97,10 @@ The piped lines below are allowed ONLY if this printed exactly `1` and nothing
 else: no `x` on a line of its own, nothing before the `1`, and the line returned
 by itself.
 
+The check holds for the environment and the service it was run against. Before
+the piped line is used on production, run the same harmless line once with
+`-e production` and the production service: it sends one letter and no key.
+
 If the `x` is echoed back, or the line does not return, press Ctrl-C and use the
 fallback. Do not run the piped lines: if `railway ssh` attaches a terminal, bytes
 that arrive before the command switches the echo off are printed, and a piped key
