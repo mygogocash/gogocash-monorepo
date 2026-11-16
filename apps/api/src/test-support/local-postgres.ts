@@ -24,11 +24,18 @@ import pg from 'pg';
  *   else on the server.
  * - Otherwise the helper starts a throwaway PostgreSQL 18 from the binaries
  *   of `PG18_BIN` (default: Homebrew's `postgresql@18`). The server lives in a
- *   private temporary folder, listens on localhost only on a free port, has
+ *   private temporary folder, listens on 127.0.0.1 only, on a free port, has
  *   TLS with a self-signed certificate and password sign-in, and is deleted
  *   afterwards. It never touches a PostgreSQL service on the machine.
  *
  * Without either, `postgresTestSkipReason` says why and the spec skips.
+ *
+ * Nothing here prints the address. A raw `pg` error can hold the host or the
+ * user, and Jest prints error messages into CI logs. So every connection
+ * failure is rethrown through `redactedDriverError`: a fixed step text and the
+ * error code, never the message, the cause or the address. The helper hands
+ * out no address; a pool it returns holds one, but not in an enumerable
+ * field, so `console.log(pool)` does not show it.
  */
 
 const DEFAULT_PG18_BIN = '/opt/homebrew/opt/postgresql@18/bin';
@@ -75,6 +82,97 @@ export interface TestPostgres {
   createSchema(label: string): Promise<string>;
   /** Drops the schemas, closes the pools and removes the server. */
   stop(): Promise<void>;
+}
+
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+const CONNECT_STEP = 'connecting to the test database failed';
+
+/**
+ * A new error for a failed step. It holds the fixed `step` text and the
+ * driver's `code` (a SQLSTATE or a Node code such as ENOTFOUND). It never
+ * holds the driver's message, its `cause` or the address: all of them can
+ * carry the host or the user.
+ */
+export function redactedDriverError(step: string, error: unknown): Error {
+  const raw =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? error.code
+      : undefined;
+  const code = typeof raw === 'string' && raw !== '' ? raw : undefined;
+  const result = new Error(`${step}: ${code ?? 'no code'}`);
+  // The code stays readable for a caller that tests it, such as 57014.
+  return code ? Object.assign(result, { code }) : result;
+}
+
+/**
+ * Runs the cleanup on a normal exit and on SIGINT, SIGTERM and SIGHUP, then
+ * re-raises the signal so the process still ends with that signal's status.
+ * `cleanUp` is guarded to run once. `remove` takes the handlers away; call it
+ * when the server is stopped normally so repeated starts do not stack
+ * listeners.
+ */
+export function registerCleanup(
+  cleanUp: () => void,
+  stop: () => Promise<void>,
+): { cleanUp: () => void; remove: () => void } {
+  let done = false;
+  const once = (): void => {
+    if (done) return;
+    done = true;
+    cleanUp();
+  };
+  const handlers = SIGNALS.map((signal) => {
+    const handler = (): void => {
+      remove();
+      // The handlers are gone, so the signal ends the process the usual way.
+      void stop()
+        .catch(() => undefined)
+        .finally(() => process.kill(process.pid, signal));
+    };
+    return [signal, handler] as const;
+  });
+  const remove = (): void => {
+    process.removeListener('exit', once);
+    for (const [signal, handler] of handlers) {
+      process.removeListener(signal, handler);
+    }
+  };
+  process.once('exit', once);
+  for (const [signal, handler] of handlers) process.on(signal, handler);
+  return { cleanUp: once, remove };
+}
+
+/**
+ * Makes a pool throw `redactedDriverError` when it cannot connect. `connect`
+ * and `query` take the promise form only. A failed statement keeps its own
+ * error: that error comes from the server after sign-in and holds no address.
+ */
+function guardPool(pool: pg.Pool): pg.Pool {
+  const connect = pool.connect.bind(pool) as () => Promise<pg.PoolClient>;
+  const safeConnect = async (): Promise<pg.PoolClient> => {
+    try {
+      return await connect();
+    } catch (error) {
+      throw redactedDriverError(CONNECT_STEP, error);
+    }
+  };
+  const query = async (...args: unknown[]): Promise<unknown> => {
+    const client = await safeConnect();
+    try {
+      const run = client.query as (...rest: unknown[]) => Promise<unknown>;
+      const result = await run.apply(client, args);
+      client.release();
+      return result;
+    } catch (error) {
+      client.release(true);
+      throw error;
+    }
+  };
+  pool.connect = safeConnect as typeof pool.connect;
+  pool.query = query as typeof pool.query;
+  // `options` holds the address. Out of sight for `console.log` and Jest.
+  Object.defineProperty(pool, 'options', { enumerable: false });
+  return pool;
 }
 
 function freePort(): Promise<number> {
@@ -130,17 +228,18 @@ async function startLocalServer(bin: string): Promise<LocalServer> {
       // Nothing more can be done: the folder is in the temp directory.
     }
   };
-  // A last resort when a worker dies without running `afterAll`.
-  process.once('exit', cleanUp);
+  // A last resort when a worker dies without running `afterAll`, and the
+  // answer to SIGINT, SIGTERM and SIGHUP.
+  const guard = registerCleanup(cleanUp, () => stop());
   const stop = async (): Promise<void> => {
-    process.removeListener('exit', cleanUp);
+    guard.remove();
     try {
       server?.kill('SIGQUIT');
     } catch {
       // Already gone.
     }
     if (server) await ended(server, 5_000);
-    cleanUp();
+    guard.cleanUp();
   };
 
   try {
@@ -180,7 +279,9 @@ async function startLocalServer(bin: string): Promise<LocalServer> {
         '-subj',
         '/CN=localhost',
         '-addext',
-        'subjectAltName=DNS:localhost',
+        // The helper connects to 127.0.0.1, and `verify-full` checks the
+        // certificate against that address, so it needs an IP name.
+        'subjectAltName=DNS:localhost,IP:127.0.0.1',
         '-keyout',
         key,
         '-out',
@@ -199,7 +300,7 @@ async function startLocalServer(bin: string): Promise<LocalServer> {
         '-p',
         String(port),
         '-c',
-        'listen_addresses=localhost',
+        'listen_addresses=127.0.0.1',
         '-c',
         'unix_socket_directories=',
         '-c',
@@ -228,7 +329,7 @@ async function startLocalServer(bin: string): Promise<LocalServer> {
       serverGone ??= `postgres ended before it was ready (code ${code}, signal ${signal})`;
     });
 
-    const url = new URL('postgres://localhost/postgres');
+    const url = new URL('postgres://127.0.0.1/postgres');
     url.port = String(port);
     url.username = LOCAL_USER;
     url.password = password;
@@ -246,10 +347,7 @@ async function startLocalServer(bin: string): Promise<LocalServer> {
         await client.end().catch(() => undefined);
         if (serverGone) throw new Error(serverGone);
         if (Date.now() > deadline) {
-          const code = (error as { code?: string }).code;
-          throw new Error(
-            `the local server did not start: ${code ?? 'no code'}`,
-          );
+          throw redactedDriverError('the local server did not start', error);
         }
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
@@ -279,14 +377,20 @@ export async function startTestPostgres(): Promise<TestPostgres> {
   const prefix = `app_chrome_test_${randomBytes(4).toString('hex')}`;
   // `enableChannelBinding` is read by `pg` but missing from its type package.
   const poolOptions = (max: number): pg.PoolConfig => {
-    const options = { connectionString, max, enableChannelBinding: true };
+    const options = {
+      connectionString,
+      max,
+      enableChannelBinding: true,
+      // A host that does not answer fails in seconds, not minutes.
+      connectionTimeoutMillis: 15_000,
+    };
     return options;
   };
   const pools: pg.Pool[] = [];
   const schemas: string[] = [];
 
   const newPool = (max = 4): pg.Pool => {
-    const pool = new pg.Pool(poolOptions(max));
+    const pool = guardPool(new pg.Pool(poolOptions(max)));
     // A pool with no error listener turns a dropped idle connection into an
     // uncaught error.
     pool.on('error', () => undefined);
@@ -297,7 +401,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
   const stop = async (): Promise<void> => {
     try {
       if (schemas.length > 0) {
-        const pool = new pg.Pool(poolOptions(1));
+        const pool = guardPool(new pg.Pool(poolOptions(1)));
         pool.on('error', () => undefined);
         try {
           for (const schema of schemas) {
