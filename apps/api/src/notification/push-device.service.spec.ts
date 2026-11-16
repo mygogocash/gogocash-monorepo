@@ -1,3 +1,4 @@
+import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
 import { BadRequestException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -48,7 +49,7 @@ function createDeviceModel() {
           delete next[field];
         }
         rows.set(filter.token, next);
-        return next;
+        return { ...next, toObject: () => ({ ...next }) };
       },
     ),
     deleteOne: jest.fn(
@@ -82,7 +83,7 @@ function build(locale?: string) {
   const userModel = createUserModel(locale);
   const service = new PushDeviceService(
     userModel as never,
-    deviceModel as never,
+    new MongoPushDeviceAdapter(deviceModel as never),
   );
   return { service, deviceModel, userModel };
 }

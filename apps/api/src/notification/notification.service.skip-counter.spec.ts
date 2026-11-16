@@ -1,3 +1,6 @@
+import { MongoNotificationSkipCountAdapter } from './notification-skip-count.mongo.adapter';
+import { MongoNotificationPreferenceAdapter } from './notification-preference.mongo.adapter';
+import { MongoNotificationDeliveryAdapter } from './notification-delivery.mongo.adapter';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -132,8 +135,8 @@ function build(args: Args = {}) {
   const counter = args.counter ?? { record: jest.fn() };
   const service = new NotificationService(
     userModel as never,
-    preferenceModel as never,
-    deliveryModel as never,
+    new MongoNotificationPreferenceAdapter(preferenceModel as never),
+    new MongoNotificationDeliveryAdapter(deliveryModel as never),
     emailService as never,
     branded as never,
     args.omitPush ? undefined : ({ dispatchToUser } as never),
@@ -441,12 +444,12 @@ describe('NotificationService counts every skip decision (#5813)', () => {
           })),
         }),
       } as never,
-      {
+      new MongoNotificationPreferenceAdapter({
         findOne: jest.fn().mockReturnValue({
           lean: jest.fn().mockResolvedValue(null),
         }),
-      } as never,
-      h.deliveryModel as never,
+      } as never),
+      new MongoNotificationDeliveryAdapter(h.deliveryModel as never),
       h.emailService as never,
       {} as never,
     );
@@ -603,14 +606,16 @@ describe('with the real counter: one upsert per skip, on the Bangkok day, and no
   function realCounter() {
     const exec = jest.fn().mockResolvedValue({});
     const updateOne = jest.fn(() => ({ exec }));
-    const counter = new NotificationSkipCounterService({
-      updateOne,
-      collection: {
-        indexes: jest
-          .fn()
-          .mockResolvedValue([{ name: '_id_', key: { _id: 1 } }, UNIQUE]),
-      },
-    } as never);
+    const counter = new NotificationSkipCounterService(
+      new MongoNotificationSkipCountAdapter({
+        updateOne,
+        collection: {
+          indexes: jest
+            .fn()
+            .mockResolvedValue([{ name: '_id_', key: { _id: 1 } }, UNIQUE]),
+        },
+      } as never),
+    );
     return { counter, updateOne };
   }
 

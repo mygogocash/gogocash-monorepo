@@ -1,3 +1,5 @@
+import { MongoExpoPushReceiptAdapter } from './expo-push-receipt.mongo.adapter';
+import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
 import { Types } from 'mongoose';
 
 import type { ExpoPushAdapter } from './expo-push.adapter';
@@ -50,7 +52,9 @@ function harness(
     findOneAndUpdate: jest
       .fn()
       .mockResolvedValueOnce(
-        options.leased === undefined ? null : options.leased,
+        options.leased === undefined || options.leased === null
+          ? null
+          : { ...options.leased, toObject: () => ({ ...options.leased }) },
       )
       .mockResolvedValue(null),
     updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
@@ -63,8 +67,8 @@ function harness(
   const adapter = { readReceipts } as unknown as ExpoPushAdapter;
   return {
     service: new ExpoReceiptReconcilerService(
-      receiptModel as never,
-      deviceModel as never,
+      new MongoExpoPushReceiptAdapter(receiptModel as never),
+      new MongoPushDeviceAdapter(deviceModel as never),
       adapter,
     ),
     receiptModel,
@@ -131,7 +135,7 @@ describe('ExpoReceiptReconcilerService.scheduledReconcile', () => {
     h.receiptModel.findOneAndUpdate
       .mockImplementationOnce(async () => {
         delete process.env.PUSH_ENABLED;
-        return leased;
+        return { ...leased, toObject: () => ({ ...leased }) };
       })
       .mockResolvedValueOnce(null);
 
@@ -166,10 +170,13 @@ describe('ExpoReceiptReconcilerService.scheduledReconcile', () => {
     const h = harness();
     h.receiptModel.findOneAndUpdate.mockReset();
     h.receiptModel.findOneAndUpdate
-      .mockImplementationOnce(async () => first)
+      .mockImplementationOnce(async () => ({
+        ...first,
+        toObject: () => ({ ...first }),
+      }))
       .mockImplementationOnce(async () => {
         delete process.env.PUSH_ENABLED;
-        return second;
+        return { ...second, toObject: () => ({ ...second }) };
       })
       .mockResolvedValue(null);
     h.receiptModel.updateOne

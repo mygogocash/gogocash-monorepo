@@ -1,3 +1,4 @@
+import { MongoPushDeviceAdapter } from 'src/notification/push-device.mongo.adapter';
 import { randomUUID } from 'node:crypto';
 
 import { ConflictException, ForbiddenException } from '@nestjs/common';
@@ -937,7 +938,7 @@ describeWithMongo(
       // account; the closed account itself is refused (review L-D1).
       const devicesService = new PushDeviceService(
         models.users as never,
-        models.pushDevices as never,
+        new MongoPushDeviceAdapter(models.pushDevices as never),
       );
       await expect(
         devicesService.registerDevice(KEPT.toHexString(), {

@@ -1,3 +1,5 @@
+import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
+import { MongoPushOutboxAdapter } from './push-outbox.mongo.adapter';
 import { Types } from 'mongoose';
 
 import type { PushDispatcherService } from './push-dispatcher.service';
@@ -41,7 +43,13 @@ function buildHarness(args: {
   const outboxModel = {
     // The lease bumps `attempts` before delivery, exactly as Mongo's $inc does.
     findOneAndUpdate: jest.fn(async () =>
-      leasedRow ? { ...leasedRow, attempts: leasedRow.attempts } : null,
+      leasedRow
+        ? {
+            ...leasedRow,
+            attempts: leasedRow.attempts,
+            toObject: () => ({ ...leasedRow }),
+          }
+        : null,
     ),
     updateOne: jest.fn().mockResolvedValue({}),
     deleteMany: jest.fn().mockResolvedValue({}),
@@ -70,8 +78,8 @@ function buildHarness(args: {
 
   return {
     service: new PushOutboxConsumerService(
-      outboxModel as never,
-      deviceModel as never,
+      new MongoPushOutboxAdapter(outboxModel as never),
+      new MongoPushDeviceAdapter(deviceModel as never),
       dispatcher,
     ),
     outboxModel,
@@ -147,7 +155,11 @@ describe('PushOutboxConsumerService.scheduledDrain', () => {
     process.env.PUSH_ENABLED = '1';
     const h = buildHarness({ result: outcome('sent') });
     h.outboxModel.findOneAndUpdate
-      .mockResolvedValueOnce({ ...h.leasedRow, attempts: 1 })
+      .mockResolvedValueOnce({
+        ...h.leasedRow,
+        attempts: 1,
+        toObject: () => ({ ...h.leasedRow, attempts: 1 }),
+      })
       .mockResolvedValueOnce(null);
 
     await h.service.scheduledDrain();

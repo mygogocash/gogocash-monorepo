@@ -1,3 +1,5 @@
+import { MongoNotificationPreferenceAdapter } from './notification-preference.mongo.adapter';
+import { MongoNotificationDeliveryAdapter } from './notification-delivery.mongo.adapter';
 import { Logger } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
@@ -86,8 +88,8 @@ describeLocalMongo(
       sendEmail = jest.fn().mockResolvedValue({ providerMessageId: 'msg-1' });
       const notifications = new NotificationService(
         userModel,
-        preferenceModel,
-        deliveryModel,
+        new MongoNotificationPreferenceAdapter(preferenceModel),
+        new MongoNotificationDeliveryAdapter(deliveryModel),
         { sendEmail } as never,
         new BrandedEmailRenderer({
           get: () => 'https://logo.test/gogocash-logo.png',

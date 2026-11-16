@@ -1,3 +1,4 @@
+import { MongoNotificationSkipCountAdapter } from './notification-skip-count.mongo.adapter';
 import { Logger } from '@nestjs/common';
 import mongoose, { type Connection, type Model } from 'mongoose';
 
@@ -80,7 +81,10 @@ describeLocalMongo(
     const raw = () =>
       connection.db!.collection(NOTIFICATION_SKIP_COUNT_COLLECTION);
     /** A new counter: it has not looked for the key yet, as after a restart. */
-    const counter = () => new NotificationSkipCounterService(model);
+    const counter = () =>
+      new NotificationSkipCounterService(
+        new MongoNotificationSkipCountAdapter(model as never),
+      );
     const collections = async () =>
       (await connection.db!.listCollections().toArray()).map((c) => c.name);
 

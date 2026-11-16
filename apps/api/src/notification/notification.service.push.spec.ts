@@ -1,3 +1,5 @@
+import { MongoNotificationPreferenceAdapter } from './notification-preference.mongo.adapter';
+import { MongoNotificationDeliveryAdapter } from './notification-delivery.mongo.adapter';
 import { Logger } from '@nestjs/common';
 import {
   isNotificationActivityEventKey,
@@ -102,8 +104,8 @@ function buildHarness(
   // assertions.
   const service = new NotificationService(
     userModel as never,
-    preferenceModel as never,
-    deliveryModel as never,
+    new MongoNotificationPreferenceAdapter(preferenceModel as never),
+    new MongoNotificationDeliveryAdapter(deliveryModel as never),
     {} as never,
     {} as never,
     args.omitDispatcher ? undefined : dispatcher,

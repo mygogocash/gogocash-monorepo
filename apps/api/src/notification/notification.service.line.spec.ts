@@ -1,3 +1,5 @@
+import { MongoNotificationPreferenceAdapter } from './notification-preference.mongo.adapter';
+import { MongoNotificationDeliveryAdapter } from './notification-delivery.mongo.adapter';
 import { Logger } from '@nestjs/common';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -79,8 +81,8 @@ function buildHarness(
 
   const service = new NotificationService(
     userModel as never,
-    preferenceModel as never,
-    deliveryModel as never,
+    new MongoNotificationPreferenceAdapter(preferenceModel as never),
+    new MongoNotificationDeliveryAdapter(deliveryModel as never),
     {} as never,
     {} as never,
     undefined,

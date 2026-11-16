@@ -1,3 +1,7 @@
+import { MongoNotificationPreferenceAdapter } from './notification-preference.mongo.adapter';
+import { NotificationPreferencePort } from './notification-preference.port';
+import { MongoNotificationDeliveryAdapter } from './notification-delivery.mongo.adapter';
+import { NotificationDeliveryPort } from './notification-delivery.port';
 import { Logger } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
@@ -350,12 +354,15 @@ async function buildReal(
       WelcomeEmailService,
       { provide: getModelToken(User.name), useValue: userModel },
       {
-        provide: getModelToken(NotificationPreference.name),
-        useValue: {
+        provide: NotificationPreferencePort,
+        useValue: new MongoNotificationPreferenceAdapter({
           findOne: jest.fn(() => ({ lean: async () => preference })),
-        },
+        } as never),
       },
-      { provide: getModelToken(NotificationDelivery.name), useValue: ledger },
+      {
+        provide: NotificationDeliveryPort,
+        useValue: new MongoNotificationDeliveryAdapter(ledger as never),
+      },
       { provide: EmailService, useValue: { sendEmail } },
       {
         provide: BrandedEmailRenderer,

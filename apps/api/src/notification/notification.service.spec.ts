@@ -1,3 +1,7 @@
+import { MongoNotificationPreferenceAdapter } from './notification-preference.mongo.adapter';
+import { NotificationPreferencePort } from './notification-preference.port';
+import { MongoNotificationDeliveryAdapter } from './notification-delivery.mongo.adapter';
+import { NotificationDeliveryPort } from './notification-delivery.port';
 import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -95,12 +99,14 @@ async function buildHarness(overrides?: {
       NotificationService,
       { provide: getModelToken(User.name), useValue: userModel },
       {
-        provide: getModelToken(NotificationPreference.name),
-        useValue: preferenceModel,
+        provide: NotificationPreferencePort,
+        useValue: new MongoNotificationPreferenceAdapter(
+          preferenceModel as never,
+        ),
       },
       {
-        provide: getModelToken(NotificationDelivery.name),
-        useValue: deliveryModel,
+        provide: NotificationDeliveryPort,
+        useValue: new MongoNotificationDeliveryAdapter(deliveryModel as never),
       },
       ...(overrides?.resend
         ? [

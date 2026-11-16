@@ -1,3 +1,5 @@
+import { MongoNotificationDeliveryAdapter } from './notification-delivery.mongo.adapter';
+import { NotificationDeliveryPort } from './notification-delivery.port';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import mongoose, { Types } from 'mongoose';
@@ -86,8 +88,10 @@ async function buildService(
       NotificationActivityService,
       { provide: getModelToken(User.name), useValue: harness.userModel },
       {
-        provide: getModelToken(NotificationDelivery.name),
-        useValue: harness.deliveryModel,
+        provide: NotificationDeliveryPort,
+        useValue: new MongoNotificationDeliveryAdapter(
+          harness.deliveryModel as never,
+        ),
       },
     ],
   }).compile();

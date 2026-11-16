@@ -1,3 +1,5 @@
+import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
+import { MongoPushOutboxAdapter } from './push-outbox.mongo.adapter';
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
@@ -93,8 +95,8 @@ function buildHarness(args: {
 
   return {
     service: new PushDispatcherService(
-      deviceModel as never,
-      outboxModel as never,
+      new MongoPushDeviceAdapter(deviceModel as never),
+      new MongoPushOutboxAdapter(outboxModel as never),
       expo,
       web,
       receiptReconciler as never,

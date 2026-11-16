@@ -1,3 +1,7 @@
+import { MongoNotificationDeliveryAdapter } from 'src/notification/notification-delivery.mongo.adapter';
+import { NotificationDeliveryPort } from 'src/notification/notification-delivery.port';
+import { MongoNotificationPreferenceAdapter } from 'src/notification/notification-preference.mongo.adapter';
+import { NotificationPreferencePort } from 'src/notification/notification-preference.port';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
@@ -66,8 +70,8 @@ async function sentEmail(
         },
       },
       {
-        provide: getModelToken(NotificationPreference.name),
-        useValue: {
+        provide: NotificationPreferencePort,
+        useValue: new MongoNotificationPreferenceAdapter({
           findOne: jest.fn(() =>
             lean({
               user_id: USER_ID,
@@ -75,14 +79,14 @@ async function sentEmail(
               line_enabled: false,
             }),
           ),
-        },
+        } as never),
       },
       {
-        provide: getModelToken(NotificationDelivery.name),
-        useValue: {
+        provide: NotificationDeliveryPort,
+        useValue: new MongoNotificationDeliveryAdapter({
           create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
           updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
-        },
+        } as never),
       },
       { provide: EmailService, useValue: { sendEmail } },
       { provide: BrandedEmailRenderer, useValue: renderer() },
