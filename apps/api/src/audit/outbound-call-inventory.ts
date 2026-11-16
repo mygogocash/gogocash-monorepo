@@ -375,7 +375,7 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     kind: 'payment provider',
     calls: 'Stripe: creates checkout and portal sessions; reads customers',
     repeatGuard:
-      'idempotency key: a checkout carries a hash of the member, price, tier, interval, both return URLs and the app attempt id (the Idempotency-Key header) as the Stripe idempotency key, so a retry gets the first session; the app sends no attempt id yet, and without one no key is sent. A portal session carries none on purpose: the link is short lived and a replayed key would return an old one',
+      'idempotency key: a checkout carries a hash of the member, email, price, tier, interval, both return URLs and the app attempt id (the Idempotency-Key header) as the Stripe idempotency key, so a retry gets the first session; the app sends no attempt id yet, and without one no key is sent. Client contract: one new attempt id per tap on the pay button; reuse it only to retry that same request when no answer came (a timeout or network failure); make a new one after any answer from the server, error or success, and after returning from checkout, because Stripe replays the saved answer for a repeated key for at least 24 hours. A portal session carries none on purpose: the link is short lived and a replayed key would return an old one',
     inTransaction: false,
   },
   'email/email.service.ts': {

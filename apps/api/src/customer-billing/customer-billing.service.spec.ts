@@ -224,4 +224,55 @@ describe('CustomerBillingService checkout attempt key (#6459)', () => {
       expect(provider.createCheckoutSession).not.toHaveBeenCalled();
     },
   );
+
+  it('trims a header with surrounding whitespace and accepts it', async () => {
+    const { provider, service } = makeService();
+    await service.createCheckoutSession(
+      'user-1',
+      dto,
+      '  attempt-0001-aaaa \t',
+    );
+    expect(provider.createCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptKey: 'attempt-0001-aaaa' }),
+    );
+  });
+
+  it.each(['', '   ', '\t \n'])(
+    'counts an empty or blank header (%j) as absent: no key, no error',
+    async (blank) => {
+      const { provider, service } = makeService();
+      await service.createCheckoutSession('user-1', dto, blank);
+      expect(provider.createCheckoutSession).toHaveBeenCalledWith(
+        expect.objectContaining({ attemptKey: undefined }),
+      );
+    },
+  );
+
+  it('refuses a duplicated header, which arrives as "a, b", with 400', async () => {
+    const { provider, service } = makeService();
+    await expect(
+      service.createCheckoutSession(
+        'user-1',
+        dto,
+        'attempt-0001, attempt-0002',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(provider.createCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  it.each([7, 129])('refuses a key of %i characters', async (length) => {
+    const { provider, service } = makeService();
+    await expect(
+      service.createCheckoutSession('user-1', dto, 'k'.repeat(length)),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(provider.createCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  it.each([8, 128])('accepts a key of %i characters', async (length) => {
+    const { provider, service } = makeService();
+    await service.createCheckoutSession('user-1', dto, 'k'.repeat(length));
+    expect(provider.createCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptKey: 'k'.repeat(length) }),
+    );
+  });
 });

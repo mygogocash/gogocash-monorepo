@@ -59,6 +59,7 @@ describe('StripeCustomerBillingProvider checkout idempotency key (#6459)', () =>
     ['tier', { tier: 'pro' as const }],
     ['interval', { interval: 'year' as const }],
     ['member', { userId: 'user-2' }],
+    ['email', { customerEmail: 'new-address@gogocash.co' }],
     ['success url', { successUrl: 'https://app.gogocash.co/th/membership' }],
     ['cancel url', { cancelUrl: 'https://app.gogocash.co/th/membership' }],
   ])('changes the key when the %s changes', async (_name, change) => {
@@ -68,6 +69,16 @@ describe('StripeCustomerBillingProvider checkout idempotency key (#6459)', () =>
     expect(keyOf(create, 0)).not.toBe(keyOf(create, 1));
   });
 
+  it('gives the same key for the same email', async () => {
+    const { provider, create } = makeProvider();
+    await provider.createCheckoutSession(BASE);
+    await provider.createCheckoutSession({
+      ...BASE,
+      customerEmail: 'member@gogocash.co',
+    });
+    expect(keyOf(create, 0)).toBe(keyOf(create, 1));
+  });
+
   it('is an opaque hash: no member id, email or attempt id inside it', async () => {
     const { provider, create } = makeProvider();
     await provider.createCheckoutSession(BASE);
@@ -75,6 +86,7 @@ describe('StripeCustomerBillingProvider checkout idempotency key (#6459)', () =>
     expect(key).toMatch(/^[0-9a-f]{64}$/);
     expect(key).not.toContain('user-1');
     expect(key).not.toContain('attempt-0001');
+    expect(key).not.toContain('member@gogocash.co');
   });
 
   it('sends no key when the caller gave no attempt id (first send unchanged)', async () => {

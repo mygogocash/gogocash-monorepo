@@ -14,15 +14,23 @@ import type {
 
 /**
  * The Idempotency-Key Stripe gets for one checkout attempt: a hash of the
- * member, the price, the tier, the interval, both return URLs and the id the
- * app made for this attempt.
+ * member, the member's email, the price, the tier, the interval, both return
+ * URLs and the id the app made for this attempt.
  *
  * The same attempt sent again (a retry after a timeout) gives the same key, so
- * Stripe hands back the first session. A new attempt carries a new app id, so
- * a member who walked away and starts again gets a fresh session, not the old
- * one. Stripe refuses a reused key whose parameters differ, so every parameter
- * is in the hash: a changed price or URL is a different key. It is a hash so
- * no member id or attempt id is sent as the key itself.
+ * Stripe hands back the first session. Stripe refuses a reused key whose
+ * parameters differ, so every parameter that can change between two sends of
+ * one attempt is in the hash (the email is one: a member can change it). The
+ * other request fields are fixed or built from these. It is a hash so no
+ * member id, email or attempt id is sent as the key itself.
+ *
+ * Client contract. The client makes one new attempt id for each tap on the pay
+ * button. It reuses that id only to retry the same request automatically when
+ * no answer came (a timeout or a network failure). It makes a new id after any
+ * answer from the server, error or success, and after the member returns from
+ * checkout. Stripe replays the saved answer, errors included, for a repeated
+ * key for at least 24 hours, so a reused id would give the member the same
+ * answer again and they would be stuck.
  */
 function checkoutIdempotencyKey(input: CreateCheckoutSessionInput): string {
   return createHash('sha256')
@@ -30,6 +38,7 @@ function checkoutIdempotencyKey(input: CreateCheckoutSessionInput): string {
       JSON.stringify([
         'customer-billing-checkout',
         input.userId,
+        input.customerEmail,
         input.priceId,
         input.tier,
         input.interval,
