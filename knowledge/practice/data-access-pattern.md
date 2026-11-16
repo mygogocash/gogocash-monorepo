@@ -150,9 +150,14 @@ const result = await this.sectionModel.updateOne(
 return result.matchedCount === 1 ? 'replaced' : 'stale';
 ```
 
-When a reorder leaves the items in their current order, send no update at
-all, as the old `save()` did: `__v` and `updatedAt` stay unchanged, no
-activity row is written, and the request still answers 200.
+Skip the update only when neither any item's position nor its stored
+`sort_order` would change (every position already holds the same
+`offer_id`, `custom_title` and `sort_order` that the reorder would
+store), as the old `save()` did: `__v` and `updatedAt` stay unchanged, no
+activity row is written, and the request still answers 200. When a
+reorder keeps the same order but changes a stored `sort_order` (for
+example, an added item still storing `999`), send the guarded update as
+today.
 
 The reason for the rule: Postgres has no live document to save, and an
 explicit update is one `UPDATE ... WHERE` on both stores.

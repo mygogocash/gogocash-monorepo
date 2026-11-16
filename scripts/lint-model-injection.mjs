@@ -260,7 +260,7 @@ export function findCalls(file, source) {
     let at = node.parent;
     while (at) {
       if (isVar) {
-        if (ts.isFunctionLike(at) || ts.isSourceFile(at) || ts.isModuleBlock(at)) return at;
+        if (ts.isFunctionLike(at) || ts.isClassStaticBlockDeclaration(at) || ts.isSourceFile(at) || ts.isModuleBlock(at)) return at;
       } else if (
         ts.isBlock(at) ||
         ts.isSourceFile(at) ||
