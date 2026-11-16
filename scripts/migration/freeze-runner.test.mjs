@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
   existsSync,
 } from "node:fs";
@@ -22,6 +23,7 @@ import {
   waitForExit,
 } from "../mongo-test-replset.mjs";
 import {
+  DEFAULT_HOLD_SECONDS,
   READ_PREFERENCE,
   apiReadUri,
   classify,
@@ -80,8 +82,8 @@ function isMissingBinary(error) {
   );
 }
 
-function replicaTest(name, fn) {
-  test(name, { timeout: 180_000 }, async (t) => {
+function replicaTest(name, fn, timeout = 180_000) {
+  test(name, { timeout }, async (t) => {
     const reason = hostSkipReason();
     if (reason) {
       t.skip(reason);
@@ -106,7 +108,7 @@ function runnerEnv(handle, hold) {
   return env;
 }
 
-function startRunner(handle, args, hold, { confirm = true } = {}) {
+function startRunner(handle, args, hold, { confirm = true, defaultHold = false } = {}) {
   const full = [...args];
   if (
     confirm &&
@@ -114,8 +116,10 @@ function startRunner(handle, args, hold, { confirm = true } = {}) {
   ) {
     full.push(`--confirm-target=${handle.host}`);
   }
+  const env = runnerEnv(handle, hold);
+  if (defaultHold) delete env.FREEZE_HOLD_SECONDS;
   const child = spawn(process.execPath, [RUNNER, ...full], {
-    env: runnerEnv(handle, hold),
+    env,
     stdio: ["ignore", "pipe", "pipe"],
   });
   handle.track(child);
@@ -421,8 +425,8 @@ function listen() {
   });
 }
 
-function spawnRunner(args, env) {
-  const child = spawn(process.execPath, [RUNNER, ...args], {
+function spawnRunner(args, env, script = RUNNER) {
+  const child = spawn(process.execPath, [script, ...args], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -479,6 +483,9 @@ describe("freeze runner rules", () => {
       "UriMissing",
     );
     assert.equal(classify(new Error("plain")).codeName, "Error");
+    const timedOut = Object.assign(new Error("socket"), { name: "MongoNetworkTimeoutError" });
+    assert.equal(classify(timedOut).transient, true);
+    assert.equal(classify(timedOut).codeName, "MongoNetworkTimeoutError");
   });
 
   test("only a step-down refusal proves the freeze", () => {
@@ -523,11 +530,11 @@ describe("freeze runner rules", () => {
     );
   });
 
-  test("confirm-target matches the URI host or its replica set name", () => {
+  test("confirm-target matches the URI host", () => {
     const uri = "mongodb://root:secret@db.example:27017/gogocash?replicaSet=rs0&authSource=admin";
     assert.equal(confirmMatches(uri, "db.example:27017"), true);
     assert.equal(confirmMatches(uri, "DB.example:27017"), true);
-    assert.equal(confirmMatches(uri, "rs0"), true);
+    assert.equal(confirmMatches(uri, "rs0"), false);
     assert.equal(confirmMatches(uri, "rs1"), false);
     assert.equal(confirmMatches(uri, "db.example"), false);
     assert.equal(confirmMatches(uri, "root:secret@db.example:27017"), false);
@@ -544,6 +551,30 @@ describe("freeze runner rules", () => {
     });
     assert.throws(() => parseArgs(["--nope"]), /UnknownArgument/);
     assert.throws(() => parseArgs(["--dry-run", "--abort"]), /UnknownArgument/);
+  });
+
+  test("confirm-target refuses the replica set name for mongo-staging.railway.internal", () => {
+    const uri =
+      "mongodb://root:secret@mongo-staging.railway.internal:27017/gogocash?replicaSet=rs0&authSource=admin";
+    assert.equal(confirmMatches(uri, "rs0"), false);
+    assert.equal(confirmMatches(uri, "mongo-staging.railway.internal:27017"), true);
+  });
+
+  test("confirm-target refuses the replica set name for mongodb.railway.internal", () => {
+    const uri =
+      "mongodb://root:secret@mongodb.railway.internal:27017/gogocash?replicaSet=rs0&authSource=admin";
+    assert.equal(confirmMatches(uri, "rs0"), false);
+    assert.equal(confirmMatches(uri, "mongodb.railway.internal:27017"), true);
+  });
+
+  test("confirm-target refuses the replica set name for a multi-host URI", () => {
+    const uri =
+      "mongodb://root:secret@mongo-a.internal:27017,mongo-b.internal:27017/gogocash?replicaSet=rs0";
+    assert.equal(confirmMatches(uri, "rs0"), false);
+    assert.equal(
+      confirmMatches(uri, "mongo-a.internal:27017,mongo-b.internal:27017"),
+      true,
+    );
   });
 
   test("the copy reads through a replica set with secondaryPreferred", () => {
@@ -611,7 +642,10 @@ describe("freeze runner rules", () => {
   });
 
   test("the hold is at least 15s and the step-down lasts that long", () => {
-    assert.equal(holdSeconds({}), 60);
+    assert.equal(DEFAULT_HOLD_SECONDS, 3600);
+    assert.equal(holdSeconds({}), 3600);
+    assert.ok(renewalPlan(DEFAULT_HOLD_SECONDS).alarmAfterMs > 70_000);
+    assert.equal(stepDownSeconds(DEFAULT_HOLD_SECONDS), DEFAULT_HOLD_SECONDS);
     assert.equal(holdSeconds({ FREEZE_HOLD_SECONDS: "15" }), 15);
     assert.throws(() => holdSeconds({ FREEZE_HOLD_SECONDS: "14" }), /BadHold/);
     assert.throws(() => holdSeconds({ FREEZE_HOLD_SECONDS: "1" }), /BadHold/);
@@ -648,7 +682,7 @@ describe("freeze runner rules", () => {
       assert.match(missingResult.text, /failed: ConfirmTarget/);
       assert.match(
         missingResult.text,
-        /--confirm-target must match the URI host or its replica set name/,
+        /--confirm-target must match the URI host\n/,
       );
       assert.equal(server.hits(), 0);
       const badHold = spawnRunner(
@@ -664,6 +698,66 @@ describe("freeze runner rules", () => {
       assert.equal(noUriResult.code, 1);
       assert.match(noUriResult.text, /failed: UriMissing/);
       assert.doesNotMatch(noUriResult.text, /failed: Error\b/);
+    } finally {
+      await server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("confirm-target equal to the replica set name opens no connection", async () => {
+    const server = await listen();
+    const dir = mkdtempSync(path.join(os.tmpdir(), "freeze-confirm-"));
+    const uriFile = path.join(dir, "uri");
+    writeFileSync(
+      uriFile,
+      `mongodb://127.0.0.1:${server.port}/gogocash?replicaSet=rs0\n`,
+      { mode: 0o600 },
+    );
+    try {
+      const run = spawnRunner(
+        ["--confirm-target=rs0"],
+        cleanEnv({ FREEZE_MONGO_URI_FILE: uriFile }),
+      );
+      const result = await run.done(12_000);
+      assert.equal(result.code, 1, scrub(result.text));
+      assert.match(result.text, /failed: ConfirmTarget/);
+      assert.equal(server.hits(), 0);
+      assertClean(result.text);
+    } finally {
+      await server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a symlinked start path runs the runner", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "freeze-link-"));
+    const link = path.join(dir, "freeze-runner.mjs");
+    symlinkSync(RUNNER, link);
+    const server = await listen();
+    const uriFile = path.join(dir, "uri");
+    writeFileSync(uriFile, `mongodb://127.0.0.1:${server.port}/?directConnection=true\n`, {
+      mode: 0o600,
+    });
+    try {
+      const dry = spawnRunner(
+        ["--dry-run"],
+        cleanEnv({ FREEZE_MONGO_URI_FILE: uriFile }),
+        link,
+      );
+      const dryResult = await dry.done();
+      assert.equal(dryResult.code, 0, scrub(dryResult.text));
+      assert.match(dryResult.text, /dry-run: no change/);
+      assert.equal(server.hits(), 0);
+      const abort = spawnRunner(
+        ["--abort", `--confirm-target=127.0.0.1:${server.port}`],
+        cleanEnv({ FREEZE_MONGO_URI_FILE: uriFile }),
+        link,
+      );
+      const abortResult = await abort.done(12_000);
+      assert.notEqual(abortResult.code, 0, scrub(abortResult.text));
+      assert.match(abortResult.text, /freeze-runner: failed: /);
+      assert.notEqual(abortResult.text.trim(), "");
+      assert.equal(server.hits() > 0, true);
     } finally {
       await server.close();
       rmSync(dir, { recursive: true, force: true });
@@ -1005,6 +1099,169 @@ describe("freeze runner on one member", { concurrency: 1 }, () => {
         await client.db("admin").command({ replSetFreeze: 0 }).catch(() => {});
         await client.db("admin").command({ replSetStepUp: 1 }).catch(() => {});
         await client.close();
+      }
+    });
+  });
+
+  replicaTest("a 70s stall does not lapse the default hold", async () => {
+    await withServer(async (handle) => {
+      await seed(handle.uri);
+      const run = startRunner(handle, [], 0, { defaultHold: true });
+      await untilText(run, /step: frozen/, 45_000);
+      assert.match(run.text(), new RegExp(`step: hold: ok \\(${DEFAULT_HOLD_SECONDS}s`));
+      run.child.kill("SIGSTOP");
+      try {
+        await sleep(70_000);
+        const during = await expectRefused(handle.uri);
+        assert.equal(during.ok, false, scrub(run.text()));
+        assert.equal(during.codeName, "NotWritablePrimary");
+      } finally {
+        if (run.child.exitCode === null && run.child.signalCode === null) {
+          run.child.kill("SIGCONT");
+        }
+      }
+      await sleep(3_000);
+      assert.doesNotMatch(run.text(), /LAPSED/);
+      assert.equal(run.child.exitCode, null, scrub(run.text()));
+      const still = await expectRefused(handle.uri);
+      assert.equal(still.ok, false);
+      assert.equal(still.codeName, "NotWritablePrimary");
+      assertClean(run.text());
+    });
+  }, 210_000);
+
+  replicaTest("a slow read does not report frozen after the hold lapsed", async () => {
+    await withServer(async (handle) => {
+      const client = await connect(handle.uri);
+      try {
+        for (const name of ["items", "more", "third", "fourth", "fifth"]) {
+          await client.db("gogocash").collection(name).insertOne({ n: 1 });
+        }
+      } finally {
+        await client.close();
+      }
+      await restartMember(handle, ["--setParameter", "enableTestCommands=1"]);
+      await waitUntilPrimary(handle.uri);
+      const admin = await connect(handle.uri);
+      try {
+        await admin.db("admin").command({
+          configureFailPoint: "failCommand",
+          mode: { times: 10 },
+          data: {
+            failCommands: ["find"],
+            blockConnection: true,
+            blockTimeMS: 1_500,
+          },
+        });
+        const run = startRunner(handle, [], 15);
+        await untilText(run, /step: frozen/, 60_000);
+        assert.doesNotMatch(run.text(), /LAPSED/);
+        const refused = await expectRefused(handle.uri);
+        assert.equal(refused.ok, false, scrub(run.text()));
+        assert.equal(refused.codeName, "NotWritablePrimary");
+        assertClean(run.text());
+      } finally {
+        await admin
+          .db("admin")
+          .command({ configureFailPoint: "failCommand", mode: "off" })
+          .catch(() => {});
+        await admin.close();
+      }
+    });
+  });
+
+  replicaTest("a lost step-down reply does not leave the member read-only", async () => {
+    await withServer(async (handle) => {
+      await restartMember(handle, ["--setParameter", "enableTestCommands=1"]);
+      await waitUntilPrimary(handle.uri);
+      const admin = await connect(handle.uri);
+      try {
+        await admin.db("admin").command({
+          configureFailPoint: "failCommand",
+          mode: { times: 1 },
+          data: {
+            failCommands: ["replSetStepDown"],
+            blockConnection: true,
+            blockTimeMS: 23_000,
+          },
+        });
+        const run = startRunner(handle, [], 40);
+        const deadline = Date.now() + 45_000;
+        let frozen = false;
+        while (Date.now() < deadline) {
+          if (/step: frozen/.test(run.text())) {
+            frozen = true;
+            break;
+          }
+          if (run.child.exitCode !== null) break;
+          await sleep(200);
+        }
+        if (frozen) {
+          const refused = await expectRefused(handle.uri);
+          assert.equal(refused.ok, false, scrub(run.text()));
+          assert.equal(refused.codeName, "NotWritablePrimary");
+          assert.doesNotMatch(run.text(), /failed: MongoNetworkTimeoutError/);
+          assert.doesNotMatch(run.text(), /StillPrimary/);
+          run.child.kill("SIGTERM");
+          await finished(run, 15_000);
+        } else {
+          const result = await finished(run, 10_000);
+          assert.match(result.text, /step: release hold: ok/, scrub(result.text));
+          assert.doesNotMatch(result.text, /StillPrimary/);
+          assert.doesNotMatch(result.text, /failed: MongoNetworkTimeoutError/);
+          const writeDeadline = Date.now() + 8_000;
+          let restored = false;
+          while (Date.now() < writeDeadline) {
+            const write = await probeWrite(handle.uri);
+            if (write.ok) {
+              restored = true;
+              break;
+            }
+            await sleep(300);
+          }
+          assert.equal(restored, true, scrub(result.text));
+        }
+      } finally {
+        await admin
+          .db("admin")
+          .command({ configureFailPoint: "failCommand", mode: "off" })
+          .catch(() => {});
+        await admin.close();
+      }
+    });
+  });
+
+  replicaTest("the read proof uses the replica-set connection", async () => {
+    await withServer(async (handle) => {
+      await seed(handle.uri);
+      await restartMember(handle, ["--setParameter", "enableTestCommands=1"]);
+      await waitUntilPrimary(handle.uri);
+      const admin = await connect(handle.uri);
+      try {
+        await admin.db("admin").command({
+          configureFailPoint: "failCommand",
+          mode: { times: 5 },
+          data: {
+            failCommands: ["find"],
+            appName: "freeze-runner-api-read",
+            errorCode: 13,
+            namespace: "gogocash.items",
+          },
+        });
+        const run = startRunner(handle, [], 15);
+        const result = await finished(run, 30_000);
+        assert.equal(result.code, 1, scrub(result.text));
+        assert.match(result.text, /step: prove read: error \(Unauthorized\)/);
+        assert.doesNotMatch(result.text, /step: frozen/);
+        assert.match(result.text, /step: release hold: ok/);
+        assertClean(result.text);
+        assert.equal(await shopCount(handle.uri), 3);
+      } finally {
+        await admin
+          .db("admin")
+          .command({ configureFailPoint: "failCommand", mode: "off" })
+          .catch(() => {});
+        await admin.close();
       }
     });
   });

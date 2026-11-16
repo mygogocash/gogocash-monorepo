@@ -15,26 +15,30 @@
  *
  * The URI is FREEZE_MONGO_URI, or the file FREEZE_MONGO_URI_FILE names.
  * It is never a command-line argument, and it is never printed. Every run
- * except --dry-run requires --confirm-target=<host-or-replica-set>, and that
- * value must be the URI host or its replicaSet name. --dry-run opens no
- * connection. Output is counts, states and error codes.
+ * except --dry-run requires --confirm-target=<host>, and that value must be
+ * one of the URI's hosts. The replica set name is not enough: every
+ * environment here uses rs0. --dry-run opens no connection. Output is
+ * counts, states and error codes.
  *
  * The refused write is one insert on a direct connection. The read, after the
  * hold is in place, lists the copy's collections and reads one document from
  * each on a replica-set connection with readPreference=secondaryPreferred,
  * which is how the API reads during the freeze. Zero collections is not ok.
  *
- * FREEZE_HOLD_SECONDS (default 60, minimum 15, maximum 3600) is how long each
- * freeze lasts. The process renews it every 2s and says the margin. If a
- * renewal does not land before the margin runs out, the run alarms and exits.
- * SIGHUP, SIGINT and SIGTERM say that the hold will lapse and writes return.
+ * FREEZE_HOLD_SECONDS (default 3600, minimum 15, maximum 3600) is how long
+ * each freeze lasts. The default is the longest hold, so a stall, a killed
+ * process or a closed terminal does not let writes return during the copy.
+ * --abort lifts it at once. The process renews the hold every 2s and says
+ * the margin. If a renewal does not land before the margin runs out, the
+ * run alarms and exits. SIGHUP, SIGINT and SIGTERM say that the hold will
+ * lapse and writes return.
  *
- *   node scripts/migration/freeze-runner.mjs --confirm-target=<host-or-replica-set>
- *   node scripts/migration/freeze-runner.mjs --abort --confirm-target=<host-or-replica-set>
+ *   node scripts/migration/freeze-runner.mjs --confirm-target=<host>
+ *   node scripts/migration/freeze-runner.mjs --abort --confirm-target=<host>
  *   node scripts/migration/freeze-runner.mjs --dry-run
  */
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,7 +53,7 @@ const { MongoClient } = createRequire(
 const READ_DB = "freeze_probe";
 const SKIP_DB = new Set(["admin", "local", "config", READ_DB]);
 export const READ_PREFERENCE = "secondaryPreferred";
-export const DEFAULT_HOLD_SECONDS = 60;
+export const DEFAULT_HOLD_SECONDS = 3600;
 export const MIN_HOLD_SECONDS = 15;
 export const MAX_HOLD_SECONDS = 3600;
 const RENEW_MS = 2_000;
@@ -131,6 +135,7 @@ export function classify(error) {
   const transient =
     name === "MongoServerSelectionError" ||
     name === "MongoNetworkError" ||
+    name === "MongoNetworkTimeoutError" ||
     name === "MongoPoolClearedError" ||
     name === "MongoNotConnectedError";
   if (transient) return { codeName: name, refusal: false, transient: true };
@@ -142,6 +147,7 @@ function transientName(codeName) {
   return (
     codeName === "MongoServerSelectionError" ||
     codeName === "MongoNetworkError" ||
+    codeName === "MongoNetworkTimeoutError" ||
     codeName === "MongoPoolClearedError" ||
     codeName === "MongoNotConnectedError"
   );
@@ -247,7 +253,6 @@ export function confirmMatches(uri, confirm) {
   if (!value) return false;
   const target = uriTargets(uri);
   if (!target) return false;
-  if (target.replicaSet && target.replicaSet === value) return true;
   const host = value.toLowerCase();
   if (target.hosts.length === 1 && target.hosts[0] === host) return true;
   if (target.hosts.length > 1 && target.hosts.join(",") === host) return true;
@@ -382,6 +387,7 @@ async function connectApi(uri, setName) {
     readPreference: READ_PREFERENCE,
     serverSelectionTimeoutMS: 8_000,
     socketTimeoutMS: 20_000,
+    appName: "freeze-runner-api-read",
   });
   await client.connect();
   return client;
@@ -406,14 +412,19 @@ async function stepDown(client, hold) {
     if (!kind.transient && !kind.refusal) throw error;
   }
   const deadline = Date.now() + 5_000;
+  let sawWritablePrimary = false;
   for (;;) {
     try {
       const state = await hello(client);
       if (state.isWritablePrimary !== true) return;
+      sawWritablePrimary = true;
     } catch (error) {
       if (!retryable(error)) throw error;
     }
-    if (Date.now() > deadline) throw coded("StillPrimary");
+    if (Date.now() > deadline) {
+      // A lost reply is not proof the member is still primary.
+      throw coded(sawWritablePrimary ? "StillPrimary" : "StepDownUnconfirmed");
+    }
     await sleep(50);
   }
 }
@@ -621,13 +632,21 @@ async function userDatabaseNames(client) {
     .filter((name) => typeof name === "string" && !SKIP_DB.has(name));
 }
 
-async function readCollections(client, names) {
+async function readCollections(client, names, renew) {
   let collections = 0;
   let documents = 0;
   for (const name of names) {
+    if (renew) {
+      const stopped = await renew();
+      if (stopped) return { stopped };
+    }
     const cols = await client.db(name).listCollections({}, { nameOnly: true }).toArray();
     for (const col of cols) {
       if (typeof col.name !== "string" || col.name.startsWith("system.")) continue;
+      if (renew) {
+        const stopped = await renew();
+        if (stopped) return { stopped };
+      }
       collections += 1;
       const doc = await client
         .db(name)
@@ -645,9 +664,12 @@ async function proveRead(uri, setName, conn, clock, mark, io, signal) {
   let api = null;
   try {
     api = await connectApi(uri, setName);
+    const renew = () => maintain(uri, conn, clock, mark, io, signal);
     const names = await userDatabaseNames(conn.client);
-    const direct = await readCollections(conn.client, names);
-    const viaApi = await readCollections(api, names);
+    const direct = await readCollections(conn.client, names, renew);
+    if (direct.stopped) return { stopped: direct.stopped, api };
+    const viaApi = await readCollections(api, names, renew);
+    if (viaApi.stopped) return { stopped: viaApi.stopped, api };
     if (
       direct.collections !== viaApi.collections ||
       direct.documents !== viaApi.documents
@@ -658,12 +680,27 @@ async function proveRead(uri, setName, conn, clock, mark, io, signal) {
         codeName: "ReadMismatch",
         collections: 0,
         documents: 0,
+        api,
       };
     }
     if (viaApi.collections === 0) {
-      return { ok: false, empty: true, codeName: "NoCollections", ...viaApi };
+      return {
+        ok: false,
+        empty: true,
+        codeName: "NoCollections",
+        collections: viaApi.collections,
+        documents: viaApi.documents,
+        api,
+      };
     }
-    return { ok: true, empty: false, codeName: "ok", ...viaApi };
+    return {
+      ok: true,
+      empty: false,
+      codeName: "ok",
+      collections: viaApi.collections,
+      documents: viaApi.documents,
+      api,
+    };
   } catch (error) {
     return {
       ok: false,
@@ -671,9 +708,8 @@ async function proveRead(uri, setName, conn, clock, mark, io, signal) {
       codeName: classify(error).codeName,
       collections: 0,
       documents: 0,
+      api,
     };
-  } finally {
-    if (api) await api.close().catch(() => {});
   }
 }
 
@@ -737,8 +773,9 @@ async function runFreeze(uri, hold, io, signal) {
     say(io, "step: members: 1");
     const setName = typeof state.setName === "string" ? state.setName : "";
     if (!setName) throw coded("NoSetName");
-    await stepDown(conn.client, hold);
+    // The command can land after its reply is lost. Any later exit releases.
     stepped = true;
+    await stepDown(conn.client, hold);
     say(io, "step: step-down: ok");
     try {
       await freezeFor(conn.client, hold);
@@ -782,31 +819,53 @@ async function runFreeze(uri, hold, io, signal) {
       return 1;
     }
     const read = await proveRead(uri, setName, conn, clock, mark, io, signal);
-    if (read.stopped) {
-      const done = await finish(uri, held, read.stopped, io, signal);
-      held = done.held;
-      return done.code;
-    }
-    if (!read.ok) {
+    let closing = null;
+    const closeRead = () => {
+      if (!read.api) return closing ?? Promise.resolve();
+      const client = read.api;
+      read.api = null;
+      closing = client.close().catch(() => {});
+      return closing;
+    };
+    try {
+      if (read.stopped) {
+        const done = await finish(uri, held, read.stopped, io, signal);
+        held = done.held;
+        return done.code;
+      }
+      if (!read.ok) {
+        say(
+          io,
+          read.empty
+            ? "step: prove read: no collections"
+            : `step: prove read: error (${read.codeName})`,
+        );
+        held = false;
+        await releaseFresh(uri, io);
+        return 1;
+      }
+      const kept = await maintain(uri, conn, clock, mark, io, signal);
+      if (kept) {
+        const done = await finish(uri, held, kept, io, signal);
+        held = done.held;
+        return done.code;
+      }
       say(
         io,
-        read.empty
-          ? "step: prove read: no collections"
-          : `step: prove read: error (${read.codeName})`,
+        `step: prove read: ok (collections: ${read.collections}, documents: ${read.documents})`,
       );
-      held = false;
-      await releaseFresh(uri, io);
-      return 1;
+      say(io, "step: frozen");
+      // The replica-set client's close waits out its server selection. That
+      // wait must not sit inside the lease the frozen line has to be true for.
+      const pendingClose = closeRead();
+      const watched = await watch(uri, conn, clock, mark, io, signal);
+      await pendingClose;
+      const done = await finish(uri, held, watched, io, signal);
+      held = done.held;
+      return done.code;
+    } finally {
+      await closeRead();
     }
-    say(
-      io,
-      `step: prove read: ok (collections: ${read.collections}, documents: ${read.documents})`,
-    );
-    say(io, "step: frozen");
-    const watched = await watch(uri, conn, clock, mark, io, signal);
-    const done = await finish(uri, held, watched, io, signal);
-    held = done.held;
-    return done.code;
   } catch (error) {
     if (held || stepped) {
       held = false;
@@ -864,7 +923,16 @@ export async function main(argv, env, io, signal = { stopped: false }) {
 }
 
 const here = fileURLToPath(import.meta.url);
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(here)) {
+
+function sameInvokedFile(invoked, modulePath) {
+  try {
+    return realpathSync(invoked) === realpathSync(modulePath);
+  } catch {
+    return false;
+  }
+}
+
+if (process.argv[1] && sameInvokedFile(process.argv[1], here)) {
   const signal = { stopped: false, name: "" };
   const stop = (name) => {
     signal.stopped = true;
@@ -884,7 +952,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(here)) {
       const codeName = classify(error).codeName;
       if (codeName === "ConfirmTarget") {
         process.stderr.write(
-          "freeze-runner: --confirm-target must match the URI host or its replica set name\n",
+          "freeze-runner: --confirm-target must match the URI host\n",
         );
       }
       process.stderr.write(`freeze-runner: failed: ${codeName}\n`);
