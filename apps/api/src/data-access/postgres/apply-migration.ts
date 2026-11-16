@@ -11,8 +11,9 @@ const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
  * (the transaction's `search_path`). A statement that fails undoes the whole
  * file.
  *
- * This is all the Postgres specs need. It is not a migration framework: it
- * keeps no record of what ran and has no order. That is another ticket.
+ * The adapter specs use this for one known file. `migration-runner.ts`
+ * applies the folder in order, records each file, and refuses a gap or a
+ * file that changed after it was applied.
  */
 export async function applyMigrationFile(
   db: Kysely<unknown>,

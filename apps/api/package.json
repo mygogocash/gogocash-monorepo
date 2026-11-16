@@ -203,6 +203,7 @@
     "test:debug": "node --experimental-vm-modules --inspect-brk -r ./scripts/register-swc-runtime.cjs node_modules/.bin/jest --runInBand",
     "test:e2e": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --config ./test/jest-e2e.json",
     "test:mongo": "node ../../scripts/mongo-test-replset.mjs",
+    "test:pg": "node ../../scripts/postgres-test.mjs",
     "test:watch": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --watch",
     "typecheck": "tsc --noEmit",
     "audit:payout-identifier-validation": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-payout-identifier-validation.ts",
