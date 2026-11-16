@@ -15,6 +15,7 @@ import {
   type OpsAlertEventKey,
   type OpsAlertVars,
 } from './ops-alert-event.catalog';
+import { isDuplicateKeyError } from './scheduler-health.mongo.adapter';
 import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
 
 export type OpsAlertStatus =
@@ -45,15 +46,6 @@ export interface OpsAlertInput {
 
 /** Cheap structural check. Real deliverability is Resend's job, not ours. */
 const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-export function isDuplicateKeyError(err: unknown): boolean {
-  return (
-    !!err &&
-    typeof err === 'object' &&
-    'code' in err &&
-    (err as { code?: number }).code === 11000
-  );
-}
 
 /**
  * Fan-out point for INTERNAL operations alerts to the ops mailbox.

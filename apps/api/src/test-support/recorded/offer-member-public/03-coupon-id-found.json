@@ -1,0 +1,120 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon-id/655577aa0000000000000000"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "348",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15c-CI6GACZyBzuyGIrhg1uTj8hlO7U\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "655577b40000000000000000",
+        "name": "Recorded 50",
+        "code": "REC50",
+        "code_enabled": true,
+        "offer_id": {
+          "_id": "655577aa0000000000000000",
+          "offer_name": "Recorded Shop",
+          "offer_name_display": "Recorded Shop"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-11-30",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": false,
+        "remaining_quantity": null
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "archived_at": {
+            "$exists": false
+          },
+          "offer_id": {
+            "$oid": "655577aa0000000000000000"
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "name": 1,
+          "description": 1,
+          "code": 1,
+          "code_enabled": 1,
+          "offer_id": 1,
+          "start_date": 1,
+          "end_date": 1,
+          "start_time": 1,
+          "end_time": 1,
+          "eligibility": 1,
+          "min_spend": 1,
+          "min_spend_currency": 1,
+          "max_cap": 1,
+          "max_cap_enabled": 1,
+          "max_cap_currency": 1,
+          "discount": 1,
+          "discount_type": 1,
+          "discount_currency": 1,
+          "quantity": 1,
+          "unlimited_amount_enabled": 1,
+          "one_time_use_enabled": 1,
+          "usage_per_user": 1,
+          "terms_and_conditions": 1,
+          "disabled": 1,
+          "quantity_used": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655577aa0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1,
+          "brand_id": 1
+        }
+      }
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/favorite/655577aa0000000000000000",
+    "body": {}
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "655577a10000000000000000"
+          },
+          "offer_id": {
+            "$oid": "655577aa0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "delete",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "655577a10000000000000000"
+          },
+          "offer_id": {
+            "$oid": "655577aa0000000000000000"
+          }
+        },
+        "limit": 1
+      }
+    ],
+    "favoriteoffers": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "655577c80000000000000000"
+          },
+          "user_id": {
+            "$oid": "655577a10000000000000000"
+          },
+          "offer_id": {
+            "$oid": "655577aa0000000000000000"
+          }
+        }
+      }
+    ],
+    "missionorders": [],
+    "rate_limit_hits": []
+  }
+}

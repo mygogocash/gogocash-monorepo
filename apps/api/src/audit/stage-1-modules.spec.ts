@@ -1,16 +1,20 @@
 import { readFileSync } from 'node:fs';
 
 import { scanCallSites } from './call-site-inventory';
+import { parseRows } from './inventory-rows';
 import {
   buildStage1Modules,
   loadStage1Inputs,
   PER_UNIT_BAND,
   PER_UNIT_BAND_WITH_MONEY,
   renderStage1ModulesMarkdown,
-  serializeStage1Modules,
-  STAGE_1_MODULES_JSON_PATH,
+  serializeStage1Rows,
+  serializeStage1Totals,
   STAGE_1_MODULES_MARKDOWN_PATH,
   STAGE_1_REPLAN_PATH,
+  STAGE_1_ROWS_PATH,
+  STAGE_1_TOTALS_JSON_PATH,
+  type ModuleRow,
 } from './stage-1-modules';
 
 const FOLDER_A = `
@@ -124,9 +128,39 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       ).toEqual(['y', 'z']);
     });
 
+    it('writes the rows in module name order with an empty line between them, and a change in one module touches only its line (#6667)', () => {
+      // `z` has more calls than `y`: count order would put it first.
+      const files = (extra: string) => [
+        { file: 'apps/api/src/z/z.service.ts', text: FOLDER_A },
+        { file: 'apps/api/src/y/y.service.ts', text: FOLDER_B },
+        { file: 'apps/api/src/x/x.service.ts', text: extra },
+      ];
+      const build = (extra: string) =>
+        serializeStage1Rows(
+          buildStage1Modules(scanCallSites(files(extra)).sites, never),
+        );
+      const before = build(FOLDER_B);
+      const lines = before.slice(0, -1).split('\n');
+      expect(
+        parseRows<{ module: string }>(before).map((r) => r.module),
+      ).toEqual(['x', 'y', 'z']);
+      lines.forEach((line, i) => {
+        if (i % 2 === 1) expect(line).toBe('');
+      });
+      const after = build(BY_NAME).slice(0, -1).split('\n');
+      const changed = after
+        .map((line, i) => (line === lines[i] ? -1 : i))
+        .filter((i) => i >= 0);
+      expect(changed).toEqual([0]);
+    });
+
     it('holds counts only: no file, function or line', () => {
-      const text = serializeStage1Modules(table);
-      expect(text).not.toMatch(/a\.service|AService|enclosing|"line"/);
+      for (const text of [
+        serializeStage1Rows(table),
+        serializeStage1Totals(table),
+      ]) {
+        expect(text).not.toMatch(/a\.service|AService|enclosing|"line"/);
+      }
     });
   });
 
@@ -142,21 +176,65 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       );
     });
 
-    it('have rows in a total order: calls descending, then name', () => {
-      const rows = table.modules.map((m) => [m.calls, m.module] as const);
-      const sorted = [...rows].sort(
-        (a, b) => b[0] - a[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0),
+    const committedRows = () =>
+      parseRows<ModuleRow>(readFileSync(STAGE_1_ROWS_PATH, 'utf8'));
+
+    it('have rows in module name order, one per folder, never in count order (#6667)', () => {
+      const names = committedRows().map((m) => m.module);
+      expect(names).toEqual(
+        [...new Set(fresh.sites.map((s) => s.module))].sort(),
       );
-      expect(rows).toEqual(sorted);
+      expect(new Set(names).size).toBe(names.length);
     });
 
-    it('match a fresh scan (stale? run: npm run audit:call-sites -w gogocash-api)', () => {
-      expect(readFileSync(STAGE_1_MODULES_JSON_PATH, 'utf8')).toBe(
-        serializeStage1Modules(table),
+    it('rows match a fresh scan (stale? run: npm run audit:call-sites -w gogocash-api)', () => {
+      expect(readFileSync(STAGE_1_ROWS_PATH, 'utf8')).toBe(
+        serializeStage1Rows(table),
       );
-      expect(readFileSync(STAGE_1_MODULES_MARKDOWN_PATH, 'utf8')).toBe(
-        renderStage1ModulesMarkdown(table, inputs),
+    });
+
+    it('rows are the source of the totals: a fresh table counts what the committed rows add up to (#6667)', () => {
+      const rows = committedRows();
+      const sum = (pick: (m: ModuleRow) => number) =>
+        rows.reduce((n, m) => n + pick(m), 0);
+      expect(sum((m) => m.calls)).toBe(table.counts['model calls']);
+      expect(sum((m) => m.passingSession)).toBe(
+        table.counts['model calls that pass a session'],
       );
+      expect(rows).toHaveLength(table.counts['module folders']);
+      expect(sum((m) => m.calls - m.movedCalls)).toBe(
+        table.options.rows[0].calls,
+      );
+    });
+
+    it('rows hold no field computed across modules', () => {
+      const allowed = [
+        'calls',
+        'distinctModels',
+        'files',
+        'lockedCalls',
+        'lockedPassingSession',
+        'lockedRemainingCalls',
+        'lockedRemainingPassingSession',
+        'models',
+        'module',
+        'movedCalls',
+        'movedPassingSession',
+        'passingSession',
+      ];
+      for (const row of committedRows()) {
+        expect(Object.keys(row).sort()).toEqual(allowed);
+      }
+    });
+
+    it('totals files and the page are written on request: not compared with a scan, but they say so (#6667)', () => {
+      const page = readFileSync(STAGE_1_MODULES_MARKDOWN_PATH, 'utf8');
+      expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
+        /--totals[\s\S]*may be behind the rows|may be behind the rows[\s\S]*--totals/i,
+      );
+      expect(() =>
+        JSON.parse(readFileSync(STAGE_1_TOTALS_JSON_PATH, 'utf8')),
+      ).not.toThrow();
     });
 
     it('are linked, not copied, by the hand-written page (so a new model call never edits it)', () => {
@@ -324,8 +402,9 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
         [...scanCallSites(OPTION_FILES).sites].reverse(),
         locked,
       );
-      expect(serializeStage1Modules(reversed)).toBe(
-        serializeStage1Modules(table),
+      expect(serializeStage1Rows(reversed)).toBe(serializeStage1Rows(table));
+      expect(serializeStage1Totals(reversed)).toBe(
+        serializeStage1Totals(table),
       );
     });
 
@@ -341,8 +420,11 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       expect(after.counts['model calls']).toBe(table.counts['model calls'] + 1);
       expect(after.options.rows[0].calls).toBe(row('a.').calls + 1);
       const mask = (text: string) => text.replace(/\d+/g, '#');
-      expect(mask(serializeStage1Modules(after))).toBe(
-        mask(serializeStage1Modules(table)),
+      expect(mask(serializeStage1Rows(after))).toBe(
+        mask(serializeStage1Rows(table)),
+      );
+      expect(mask(serializeStage1Totals(after))).toBe(
+        mask(serializeStage1Totals(table)),
       );
       const block = (t: typeof table) => {
         const md = renderStage1ModulesMarkdown(t, inputs);
