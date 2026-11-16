@@ -1,0 +1,88 @@
+{
+  "call": {
+    "method": "recordSuccess",
+    "flow": "affiliate_tracking_link"
+  },
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            }
+          ],
+          "offer_id": 4242
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "tracking_taps",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T04:59:59.975Z"
+          },
+          "flow": "affiliate_tracking_link",
+          "partner": "involve",
+          "user_id": {
+            "$oid": "64b000000000000000000001"
+          },
+          "offer_id": 4242,
+          "merchant_id": 7,
+          "shop_id": "shop-1",
+          "countries": [
+            "TH",
+            "SG"
+          ],
+          "result": "success",
+          "latency_ms": 25,
+          "client_platform": "android",
+          "client_version": "1.0.10",
+          "expires_at": {
+            "$date": "2027-02-13T04:59:59.975Z"
+          }
+        }
+      }
+    ],
+    "stubDropCalls": [],
+    "rows": [
+      {
+        "_id": "fixed:65f000000000000000000a01",
+        "occurred_at": "2026-11-15T04:59:59.975Z",
+        "flow": "affiliate_tracking_link",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "offer_id": 4242,
+        "merchant_id": 7,
+        "shop_id": "shop-1",
+        "countries": [
+          "TH",
+          "SG"
+        ],
+        "result": "success",
+        "latency_ms": 25,
+        "client_platform": "android",
+        "client_version": "1.0.10",
+        "expires_at": "2027-02-13T04:59:59.975Z"
+      }
+    ],
+    "dropRows": []
+  }
+}
