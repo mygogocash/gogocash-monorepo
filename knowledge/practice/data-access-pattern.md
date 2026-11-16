@@ -498,7 +498,10 @@ main red, as #6494 and #6514 did.
   [stage-1-modules.rows.jsonl](../../docs/migration/stage-1-modules.rows.jsonl).
   A module's row changes when its calls move or merge, and a spec compares the
   rows with a fresh scan. Two Parts that touch different modules change
-  different lines and merge without a conflict.
+  different lines and merge without a conflict. Two Parts in the SAME module
+  can still conflict, or merge cleanly into a row that is wrong by one (both
+  wrote the same new line): after every merge of main, run the plain command
+  again and check `git status`.
   `npm run audit:call-sites -w gogocash-api -- --totals` also rewrites the
   whole-API totals and pages ([call-sites.md](../../docs/migration/call-sites.md),
   `call-sites.totals.json`, `stage-1-modules.md`, `stage-1-modules.totals.json`).
