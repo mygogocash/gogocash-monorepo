@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/policy/aggregate-capability"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "43",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2b-IKWaTjGo56HvuIlvINv3mMMtbYg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "supported": true,
+      "topology": "replica-set"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

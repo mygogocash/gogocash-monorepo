@@ -3980,8 +3980,8 @@
     },
     {
       "kind": "bulk-write",
-      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "enclosing": "CampaignUpdatesService.deliver",
+      "file": "apps/api/src/notification-campaign/campaign-inbox-item.mongo.adapter.ts",
+      "enclosing": "MongoCampaignInboxItemAdapter.deliver",
       "count": 1
     },
     {
@@ -4700,20 +4700,20 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.enqueueDeletion",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.claimNext",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.processDue",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.enqueue",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.suppress",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.suppress",
       "count": 1
     },
     {
@@ -6278,8 +6278,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.processDue",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.claimNext",
       "count": 1
     },
     {
@@ -7334,14 +7334,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.enqueueDeletion",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.enqueue",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.suppress",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.suppress",
       "count": 2
     },
     {
@@ -7586,15 +7586,15 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "enclosing": "CampaignUpdatesService.deliver",
-      "count": 2
+      "file": "apps/api/src/notification-campaign/campaign-inbox-cursor.mongo.adapter.ts",
+      "enclosing": "MongoCampaignInboxCursorAdapter.write",
+      "count": 1
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "enclosing": "CampaignUpdatesService.write",
-      "count": 1
+      "file": "apps/api/src/notification-campaign/campaign-inbox-item.mongo.adapter.ts",
+      "enclosing": "MongoCampaignInboxItemAdapter.deliver",
+      "count": 2
     },
     {
       "kind": "upsert",

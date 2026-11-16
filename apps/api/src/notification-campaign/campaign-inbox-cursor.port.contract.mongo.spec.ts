@@ -76,11 +76,22 @@ describeLocalMongo(
             .find({}, { projection: { user_id: 1 } })
             .toArray()
         ).map((row) => row.user_id) as never,
+      storedReadThrough: async (user) => {
+        const row = await connection
+          .collection(model.collection.name)
+          .findOne({ user_id: user }, { projection: { read_through_at: 1 } });
+        return (row?.read_through_at as Date | undefined) ?? null;
+      },
       brokenPort: () => new MongoCampaignInboxCursorAdapter(broken as never),
     }));
 
-    it('keeps the campaign_inbox_cursors collection name and its indexes', async () => {
+    it('keeps the campaign_inbox_cursors collection name and its indexes, and ensureIndexes builds exactly them again', async () => {
       expect(model.collection.name).toBe('campaign_inbox_cursors');
+      await model.collection.dropIndexes();
+      expect(await model.collection.indexes()).toHaveLength(1);
+      const adapter = new MongoCampaignInboxCursorAdapter(model as never);
+      await adapter.ensureIndexes();
+      await adapter.ensureIndexes();
       const indexes = await model.collection.indexes();
       expect(
         indexes.map(({ name, key, unique }) => ({ name, key, unique })),

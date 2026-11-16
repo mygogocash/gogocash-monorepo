@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy",
+    "body": {
+      "category_id": "not-a-mongo-id",
+      "extra_field": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-BBIYTtuNNaaHOTJn+9N3av4CR/0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property extra_field should not exist, category_id must be a mongodb id",
+      "timestamp": "2026-11-15T05:11:00.000Z",
+      "path": "/policy"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

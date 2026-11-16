@@ -86,6 +86,68 @@ export function describeNotificationCampaignPortContract(
       ]);
     });
 
+    describe('the member feed view (#6400 Part 9)', () => {
+      it('lists nothing for no ids, and for ids with no campaign', async () => {
+        await h.store({ _id: new Types.ObjectId(), status: 'sent' });
+        await expect(h.port().listMemberViewByIds([])).resolves.toEqual([]);
+        await expect(
+          h.port().listMemberViewByIds([new Types.ObjectId()]),
+        ).resolves.toEqual([]);
+      });
+
+      it('lists only the asked campaigns as plain rows of the member fields, with no operator field', async () => {
+        const [a, b, c] = [1, 2, 3].map(
+          (n) => new Types.ObjectId(`65f10000000000000000000${n}`),
+        );
+        const copy = {
+          en: { title: 'New shops', body: 'Look.', cta_label: 'Go' },
+        };
+        const expires = new Date('2026-12-01T00:00:00Z');
+        const retracted = new Date('2026-11-10T00:00:00Z');
+        await h.store({
+          _id: a,
+          name: 'internal',
+          status: 'sent',
+          channels: ['inbox', 'push'],
+          category: 'promotional',
+          copy,
+          path: '/wallet',
+          expires_at: expires,
+          retracted_at: retracted,
+          approved_by: 'admin-2',
+          retract_reason: 'staff note',
+          audience: { kind: 'all' },
+        });
+        await h.store({ _id: b, status: 'cancelled' });
+        await h.store({ _id: c, status: 'sent', channels: ['inbox'] });
+
+        const rows = await h
+          .port()
+          .listMemberViewByIds([a, b, new Types.ObjectId()]);
+
+        expectPlainRow(rows);
+        expect(sortedByKey(rows)).toEqual([
+          {
+            _id: a,
+            status: 'sent',
+            channels: ['inbox', 'push'],
+            category: 'promotional',
+            copy,
+            path: '/wallet',
+            expires_at: expires,
+            retracted_at: retracted,
+          },
+          { _id: b, status: 'cancelled' },
+        ]);
+      });
+
+      it('throws on a database failure, never an empty answer', async () => {
+        await expect(
+          h.brokenPort().listMemberViewByIds([new Types.ObjectId()]),
+        ).rejects.toThrow();
+      });
+    });
+
     it('throws on a database failure, never an empty answer', async () => {
       await expect(
         h.brokenPort().listCopyByIds([new Types.ObjectId()]),
