@@ -12,7 +12,7 @@
     "model calls that pass a session": 466,
     "module folders": 101,
     "distinct models": 211,
-    "files with a model call": 297
+    "files with a model call": 296
   },
   "modules": [
     {
@@ -507,20 +507,20 @@
     },
     {
       "module": "user",
-      "calls": 123,
+      "calls": 125,
       "passingSession": 6,
-      "movedCalls": 0,
+      "movedCalls": 3,
       "movedPassingSession": 0,
       "lockedCalls": 33,
       "lockedPassingSession": 1,
       "lockedRemainingCalls": 33,
       "lockedRemainingPassingSession": 1,
       "distinctModels": 25,
-      "files": 20,
+      "files": 21,
       "models": [
         {
           "model": "User",
-          "calls": 62,
+          "calls": 64,
           "passingSession": 6
         },
         {
@@ -1422,7 +1422,7 @@
     },
     {
       "module": "notification",
-      "calls": 44,
+      "calls": 43,
       "passingSession": 0,
       "movedCalls": 4,
       "movedPassingSession": 0,
@@ -1431,7 +1431,7 @@
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 7,
-      "files": 11,
+      "files": 10,
       "models": [
         {
           "model": "NotificationDelivery",
@@ -1454,12 +1454,12 @@
           "passingSession": 0
         },
         {
-          "model": "User",
-          "calls": 6,
+          "model": "NotificationPreference",
+          "calls": 5,
           "passingSession": 0
         },
         {
-          "model": "NotificationPreference",
+          "model": "User",
           "calls": 5,
           "passingSession": 0
         },
@@ -2457,7 +2457,7 @@
     },
     {
       "module": "product-access",
-      "calls": 19,
+      "calls": 18,
       "passingSession": 0,
       "movedCalls": 0,
       "movedPassingSession": 0,
@@ -2466,7 +2466,7 @@
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 3,
-      "files": 3,
+      "files": 2,
       "models": [
         {
           "model": "ProductAccessGrant",
@@ -2480,7 +2480,7 @@
         },
         {
           "model": "User",
-          "calls": 6,
+          "calls": 5,
           "passingSession": 0
         }
       ]
@@ -4106,27 +4106,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2627,
+        "calls": 2624,
         "passingSession": 458,
         "lockedCalls": 718,
-        "lockedPercent": "27.3",
+        "lockedPercent": "27.4",
         "parts": [
-          "439.9",
-          "453.4",
-          "978.2"
+          "439.5",
+          "453.0",
+          "977.2"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1909,
+        "calls": 1906,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "316.9",
-          "326.7",
-          "704.7"
+          "316.5",
+          "326.2",
+          "703.7"
         ]
       },
       {
@@ -4145,27 +4145,27 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 779,
+        "calls": 777,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.7",
         "parts": [
-          "116.6",
-          "120.2",
-          "259.2"
+          "116.3",
+          "119.9",
+          "258.5"
         ]
       },
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1848,
+        "calls": 1847,
         "passingSession": 458,
         "lockedCalls": 705,
-        "lockedPercent": "38.1",
+        "lockedPercent": "38.2",
         "parts": [
-          "323.3",
-          "333.3",
-          "719.0"
+          "323.2",
+          "333.1",
+          "718.6"
         ]
       }
     ],
@@ -4256,7 +4256,7 @@
       },
       {
         "folder": "user",
-        "calls": 123,
+        "calls": 122,
         "models": 25,
         "ratio": "4.9"
       },

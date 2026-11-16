@@ -13,6 +13,8 @@ import {
   settleOnFakeClock,
 } from 'src/email/testing/fake-resend';
 import { MyCashbackClaimService } from './mycashback-claim.service';
+import { MongoUserReadAdapter } from './user-read.mongo.adapter';
+import type { UserReadPort } from './user-read.port';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   verifyFirebaseIdToken: jest.fn(),
@@ -43,6 +45,7 @@ describe('MyCashbackClaimService transition cutoff', () => {
     process.env.MYCASHBACK_CLAIM_ENABLED = 'true';
     service = new MyCashbackClaimService(
       otpModel as never,
+      new MongoUserReadAdapter(userModel as never),
       userModel as never,
       myCashbackModel as never,
       emailService as never,
@@ -92,6 +95,43 @@ describe('MyCashbackClaimService transition cutoff', () => {
       expect(verifyFirebaseIdToken).not.toHaveBeenCalled();
     },
   );
+
+  it('checks the member through UserReadPort', async () => {
+    const existsById = jest.fn().mockResolvedValue(true);
+    const users = {
+      existsById,
+      findMarketById: jest.fn(),
+      findEmailVerifiedById: jest.fn(),
+    } as UserReadPort;
+    const direct = new MyCashbackClaimService(
+      otpModel as never,
+      users,
+      userModel as never,
+      myCashbackModel as never,
+      emailService as never,
+    );
+    jest
+      .spyOn(
+        direct as unknown as { assertNewLinkingClosed: () => void },
+        'assertNewLinkingClosed',
+      )
+      .mockImplementation(() => undefined);
+    myCashbackModel.find.mockReturnValue({
+      select: () => ({
+        limit: () => ({
+          lean: () => ({ exec: async () => [] }),
+        }),
+      }),
+    });
+
+    await direct.requestEmailClaim(
+      '507f1f77bcf86cd799439011',
+      'owner@example.com',
+    );
+
+    expect(existsById).toHaveBeenCalledWith('507f1f77bcf86cd799439011');
+    expect(userModel.exists).not.toHaveBeenCalled();
+  });
 
   /**
    * #5722 slice 1.1 (audit row M2): the claim code lives 10 minutes, and the
@@ -148,6 +188,7 @@ describe('MyCashbackClaimService transition cutoff', () => {
     const claimServiceSendingWith = (real: EmailService) => {
       const claims = new MyCashbackClaimService(
         otpModel as never,
+        new MongoUserReadAdapter(userModel as never),
         userModel as never,
         myCashbackModel as never,
         real,
@@ -253,6 +294,7 @@ describe('MyCashbackClaimService transition cutoff', () => {
     ) => {
       const claims = new MyCashbackClaimService(
         store as never,
+        new MongoUserReadAdapter(userModel as never),
         userModel as never,
         myCashbackModel as never,
         {

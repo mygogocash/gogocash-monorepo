@@ -596,6 +596,7 @@ describe('UserService', () => {
         { returnDocument: 'after', runValidators: true },
       );
       expect(outboxUpdateOne).not.toHaveBeenCalled();
+      expect(rawOutboxUpdateOne).not.toHaveBeenCalled();
     });
 
     /*
@@ -744,6 +745,7 @@ describe('UserService', () => {
         }),
       );
       expect(outboxUpdateOne).not.toHaveBeenCalled();
+      expect(rawOutboxUpdateOne).not.toHaveBeenCalled();
     });
 
     it('claimVerifiedPhone > given an unrelated persistence failure > then preserves the original failure', async () => {

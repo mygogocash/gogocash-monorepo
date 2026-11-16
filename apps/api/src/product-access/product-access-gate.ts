@@ -1,9 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { AppChromeService } from '../app-chrome/app-chrome.service';
-import { User } from '../user/schemas/user.schema';
+import { UserReadPort } from '../user/user-read.port';
 import { DEFAULT_MARKET } from '../utils/market';
 
 import type { ProductAccessProduct } from './can-use-product';
@@ -11,9 +9,9 @@ import { ProductAccessService } from './product-access.service';
 
 const OBJECT_ID_HEX = /^[a-f0-9]{24}$/i;
 /**
- * Review L3: each of the gate's two reads (one member by id, the small
- * market_app_chrome collection) is bounded, like the repo's other customer
- * reads (`TERMS_CATEGORY_READ_MAX_TIME_MS`).
+ * Review L3: the switch read is bounded, like the repo's other customer
+ * reads (`TERMS_CATEGORY_READ_MAX_TIME_MS`). The member read carries the
+ * same 2 second bound inside `UserReadPort.findMarketById`.
  */
 const GATE_READ_MAX_TIME_MS = 2_000;
 
@@ -48,8 +46,7 @@ export class ProductAccessGate {
   constructor(
     private readonly access: ProductAccessService,
     private readonly appChrome: AppChromeService,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    private readonly users: UserReadPort,
   ) {}
 
   async allows(
@@ -78,9 +75,10 @@ export class ProductAccessGate {
     // judged as a member by one check and as a visitor by the other.
     const memberId = typeof userId === 'string' ? userId.trim() : '';
     if (memberId && !OBJECT_ID_HEX.test(memberId)) return null;
-    // Review L3: both reads are bounded and run together; the switches do not
-    // depend on the market until they are resolved. A read that fails or
-    // times out throws, so it never lets anyone in.
+    // Review L3: both reads are bounded and run together. The member bound
+    // is on the port. The switches do not depend on the market until they
+    // are resolved. A read that fails or times out throws, so it never
+    // lets anyone in.
     const [market, chromeFor] = await Promise.all([
       memberId ? this.memberMarket(memberId) : visitorMarket(guestCountry),
       this.appChrome.readPublicChrome({ maxTimeMS: GATE_READ_MAX_TIME_MS }),
@@ -95,11 +93,7 @@ export class ProductAccessGate {
 
   /** The member's stored market; null refuses. */
   private async memberMarket(id: string): Promise<string | null> {
-    const row = (await this.userModel
-      .findById(id)
-      .select({ market: 1 })
-      .maxTimeMS(GATE_READ_MAX_TIME_MS)
-      .lean()) as { market?: unknown } | null;
+    const row = await this.users.findMarketById(id);
     if (!row) return null;
     if (row.market === undefined || row.market === null) return DEFAULT_MARKET;
     return typeof row.market === 'string' ? row.market : null;

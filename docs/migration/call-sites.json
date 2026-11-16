@@ -11,8 +11,8 @@
   "counts": {
     "model calls": 2697,
     "model calls that pass a session": 466,
-    "injected models": 765,
-    "files that inject models": 250,
+    "injected models": 764,
+    "files that inject models": 249,
     "raw driver rows": 245,
     "aggregation rows": 119,
     "populate calls": 30
@@ -142,7 +142,7 @@
     },
     {
       "module": "user",
-      "calls": 123,
+      "calls": 125,
       "inTransaction": 6
     },
     {
@@ -202,7 +202,7 @@
     },
     {
       "module": "notification",
-      "calls": 44,
+      "calls": 43,
       "inTransaction": 0
     },
     {
@@ -307,7 +307,7 @@
     },
     {
       "module": "product-access",
-      "calls": 19,
+      "calls": 18,
       "inTransaction": 0
     },
     {

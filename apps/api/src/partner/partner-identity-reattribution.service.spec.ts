@@ -233,6 +233,63 @@ describe('PartnerIdentityReattributionService', () => {
       // outcome=quarantined forever and partner retries returned duplicate.
       expect(receiptModel.updateMany).not.toHaveBeenCalled();
     });
+
+    it('does not treat a neighbouring evt-2 outbox row as matching evt and creates the outbox row for evt', async () => {
+      const rows: ReceiptRow[] = [
+        {
+          _id: RECEIPT_ID,
+          partner_key: 'minipay',
+          credential_env: 'live',
+          event_id: 'evt',
+          action_key: 'signup',
+          outcome: 'quarantined',
+          quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+          user_id: null,
+          identity_provider: 'minipay',
+          external_user_id: '0xabc',
+          occurred_at: new Date('2026-07-30T10:00:00.000Z'),
+          amount_minor: null,
+          tx_hash: null,
+          log_index: null,
+          chain_id: null,
+          config_revision: 3,
+        },
+      ];
+      const receiptModel = makeReceiptModel(rows);
+      const outboxModel = makeOutboxModel();
+      outboxModel.rows.push({
+        source_type: 'partner_action',
+        source_event_id: 'partner:minipay:evt-2',
+        aggregate_id: USER_ID.toHexString(),
+        event_type: 'partner_action_recorded',
+        status: 'pending',
+      });
+      const service = await makeService({
+        receiptModel,
+        outboxModel,
+        registry: makeRegistry(),
+      });
+
+      const promoted = await service.reattributeQuarantined({
+        userId: USER_ID,
+        provider: 'minipay',
+        externalUserId: '0xabc',
+      });
+
+      expect(promoted).toBe(1);
+      expect(rows[0]).toMatchObject({
+        outcome: 'accepted',
+        quarantine_reason: null,
+        user_id: USER_ID,
+      });
+      expect(outboxModel.create).toHaveBeenCalledTimes(1);
+      expect(outboxModel.rows).toHaveLength(2);
+      expect(
+        outboxModel.rows.some(
+          (row) => row.source_event_id === 'partner:minipay:evt',
+        ),
+      ).toBe(true);
+    });
   });
 
   describe('reattributeQuarantined > given a sandbox identity quarantine > then accepts without outbox', () => {
