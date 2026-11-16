@@ -1,4 +1,3 @@
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Interface, type TransactionReceipt } from 'ethers';
 
@@ -9,7 +8,8 @@ import {
   type CeloRpcProvider,
   type CeloRpcProviderFactory,
 } from './evm-chain-receipt-verifier';
-import { PartnerChainClaim } from '../schemas/partner-chain-claim.schema';
+import { MongoPartnerChainClaimAdapter } from '../partner-chain-claim.mongo.adapter';
+import { PartnerChainClaimPort } from '../partner-chain-claim.port';
 
 const CELO_CHAIN_ID = 42_220;
 const ALLOWLISTED_TOKEN = '0xceb0000000000000000000000000000000000001';
@@ -108,7 +108,10 @@ async function makeVerifier(
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       EvmChainReceiptVerifier,
-      { provide: getModelToken(PartnerChainClaim.name), useValue: model },
+      {
+        provide: PartnerChainClaimPort,
+        useValue: new MongoPartnerChainClaimAdapter(model as never),
+      },
       {
         provide: CELO_RPC_PROVIDER_FACTORY,
         useValue: makeProviderFactory(provider),

@@ -4,9 +4,10 @@ import { Types } from 'mongoose';
 
 import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 
+import { MongoPartnerEventReceiptAdapter } from './partner-event-receipt.mongo.adapter';
+import { PartnerEventReceiptPort } from './partner-event-receipt.port';
 import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
 import { PartnerRegistryService } from './partner-registry.service';
-import { PartnerEventReceipt } from './schemas/partner-event-receipt.schema';
 
 const USER_ID = new Types.ObjectId();
 const RECEIPT_ID = new Types.ObjectId();
@@ -158,8 +159,10 @@ async function makeService(input: {
     providers: [
       PartnerIdentityReattributionService,
       {
-        provide: getModelToken(PartnerEventReceipt.name),
-        useValue: input.receiptModel,
+        provide: PartnerEventReceiptPort,
+        useValue: new MongoPartnerEventReceiptAdapter(
+          input.receiptModel as never,
+        ),
       },
       {
         provide: getModelToken(QuestOutbox.name),

@@ -1,10 +1,10 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { hashSecret } from './partner-crypto';
 import { PartnerCredentialService } from './partner-credential.service';
-import { PartnerCredential } from './schemas/partner-credential.schema';
+import { MongoPartnerCredentialAdapter } from './partner-credential.mongo.adapter';
+import { PartnerCredentialPort } from './partner-credential.port';
 
 /**
  * In-memory stand-in for the PartnerCredential collection. Persists rows
@@ -22,6 +22,7 @@ class InMemoryModel {
     this.rows.push(row);
     return {
       ...row,
+      toObject: () => ({ ...row }),
       save: async () => row,
     };
   });
@@ -48,6 +49,7 @@ class InMemoryModel {
     const doc = match
       ? {
           ...match,
+          toObject: () => ({ ...match }),
           save: async () => {
             Object.assign(match, doc);
             return doc;
@@ -75,7 +77,10 @@ async function makeService(
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       PartnerCredentialService,
-      { provide: getModelToken(PartnerCredential.name), useValue: model },
+      {
+        provide: PartnerCredentialPort,
+        useValue: new MongoPartnerCredentialAdapter(model as never),
+      },
     ],
   }).compile();
   return moduleRef.get(PartnerCredentialService);

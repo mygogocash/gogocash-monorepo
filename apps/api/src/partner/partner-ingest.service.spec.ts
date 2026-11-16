@@ -10,10 +10,11 @@ import type { CeloActionVerifier } from './chain/celo-action-verifier';
 import { CELO_ACTION_VERIFIER } from './chain/celo-action-verifier';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
+import { MongoPartnerEventReceiptAdapter } from './partner-event-receipt.mongo.adapter';
+import { PartnerEventReceiptPort } from './partner-event-receipt.port';
 import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
 import { PartnerIngestService } from './partner-ingest.service';
 import { PartnerRegistryService } from './partner-registry.service';
-import { PartnerEventReceipt } from './schemas/partner-event-receipt.schema';
 
 /**
  * In-memory stand-in for the PartnerEventReceipt collection. We need:
@@ -262,7 +263,10 @@ async function makeService(
   const breaker = overrides?.breaker ?? passingBreaker();
   const providers: Provider[] = [
     PartnerIngestService,
-    { provide: getModelToken(PartnerEventReceipt.name), useValue: model },
+    {
+      provide: PartnerEventReceiptPort,
+      useValue: new MongoPartnerEventReceiptAdapter(model as never),
+    },
     { provide: getModelToken(QuestOutbox.name), useValue: outboxModel },
     { provide: PartnerRegistryService, useValue: registry },
     { provide: UserIdentityService, useValue: identities },

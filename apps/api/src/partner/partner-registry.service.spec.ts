@@ -10,6 +10,8 @@ import {
   MINIPAY_DRAFT_ACTIONS,
   MINIPAY_PARTNER_KEY,
 } from './partner-program.contract';
+import { MongoPartnerAppAdapter } from './partner-app.mongo.adapter';
+import { PartnerAppPort } from './partner-app.port';
 import { PartnerRegistryService } from './partner-registry.service';
 import { PartnerApp } from './schemas/partner-app.schema';
 
@@ -37,11 +39,20 @@ function makeModel(): MockModel {
   };
 }
 
+/** A stand-in for a hydrated document: the adapter reads it with `toObject()`. */
+function hydrated<T extends object>(row: T): T & { toObject: () => T } {
+  return { ...row, toObject: () => ({ ...row }) };
+}
+
 async function makeService(model: MockModel): Promise<PartnerRegistryService> {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       PartnerRegistryService,
       { provide: getModelToken(PartnerApp.name), useValue: model },
+      {
+        provide: PartnerAppPort,
+        useValue: new MongoPartnerAppAdapter(model as never),
+      },
     ],
   }).compile();
   return moduleRef.get(PartnerRegistryService);
@@ -190,6 +201,7 @@ describe('PartnerRegistryService', () => {
       model.create.mockImplementation(async (arg: unknown) => {
         return {
           ...(arg as object),
+          toObject: () => ({ ...(arg as object) }),
         };
       });
 
@@ -232,22 +244,24 @@ describe('PartnerRegistryService', () => {
           },
         }),
       });
-      model.findOneAndUpdate.mockResolvedValue({
-        partner_key: MINIPAY_PARTNER_KEY,
-        status: 'draft',
-        identity: { primary: 'wallet_address' },
-        auth_mode: 'hmac',
-        actions: [...MINIPAY_DRAFT_ACTIONS],
-        deeplink_key: MINIPAY_PARTNER_KEY,
-        config_revision: 5,
-        daily_point_cap: null,
-        chain_config: null,
-        ingest_limits: {
-          max_batch: 100,
-          max_body_bytes: 262_144,
-          replay_window_hours: 24,
-        },
-      });
+      model.findOneAndUpdate.mockResolvedValue(
+        hydrated({
+          partner_key: MINIPAY_PARTNER_KEY,
+          status: 'draft',
+          identity: { primary: 'wallet_address' },
+          auth_mode: 'hmac',
+          actions: [...MINIPAY_DRAFT_ACTIONS],
+          deeplink_key: MINIPAY_PARTNER_KEY,
+          config_revision: 5,
+          daily_point_cap: null,
+          chain_config: null,
+          ingest_limits: {
+            max_batch: 100,
+            max_body_bytes: 262_144,
+            replay_window_hours: 24,
+          },
+        }),
+      );
 
       const result = await service.seedMiniPayDraft();
       expect(result.created).toBe(false);
