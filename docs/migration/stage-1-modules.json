@@ -12,7 +12,7 @@
     "model calls that pass a session": 467,
     "module folders": 101,
     "distinct models": 212,
-    "files with a model call": 298
+    "files with a model call": 300
   },
   "modules": [
     {
@@ -1264,14 +1264,14 @@
       "module": "notification-campaign",
       "calls": 50,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 5,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 9,
-      "files": 5,
+      "files": 7,
       "models": [
         {
           "model": "NotificationCampaignDoc",
@@ -4106,27 +4106,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2610,
+        "calls": 2605,
         "passingSession": 458,
         "lockedCalls": 718,
-        "lockedPercent": "27.5",
+        "lockedPercent": "27.6",
         "parts": [
-          "437.4",
-          "450.8",
-          "972.5"
+          "436.6",
+          "450.1",
+          "970.9"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1892,
+        "calls": 1887,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "314.4",
-          "324.1",
-          "699.1"
+          "313.7",
+          "323.3",
+          "697.4"
         ]
       },
       {
@@ -4145,14 +4145,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 763,
+        "calls": 758,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.7",
         "parts": [
-          "114.2",
-          "117.7",
-          "253.9"
+          "113.4",
+          "116.9",
+          "252.2"
         ]
       },
       {
