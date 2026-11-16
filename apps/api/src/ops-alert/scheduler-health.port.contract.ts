@@ -11,10 +11,11 @@ import type {
  * The contract every `SchedulerHealthPort` adapter keeps (#6401 Part 3).
  * The MongoDB adapter runs it now; a Postgres adapter runs the same suite.
  *
- * A store failure throws an error whose message is not the unfinished-port
- * sentinel. The red run points both ports at a stub that throws that
- * sentinel, so those tests fail on the assertion until a real adapter is
- * wired. Data is synthetic.
+ * A store failure rejects with an error whose message is not the unfinished-port
+ * sentinel. A fulfilled promise fails this helper, so an adapter that swallows
+ * the store error cannot pass. The red run points both ports at a stub that
+ * throws that sentinel, so those tests fail on the assertion until a real
+ * adapter is wired. Data is synthetic.
  */
 const UNBUILT_PORT_SENTINEL = 'scheduler-health port is not built';
 
@@ -55,12 +56,12 @@ const FAILED_STAMP: FlowHealthStamp = {
 };
 
 async function expectStoreFailure(run: () => Promise<unknown>): Promise<void> {
-  const error = await run().then(
-    (value) => new Error(`resolved with ${JSON.stringify(value)}`),
-    (caught: unknown) => caught,
-  );
-  expect(error).toBeInstanceOf(Error);
-  expect((error as Error).message).not.toContain(UNBUILT_PORT_SENTINEL);
+  const pending = run();
+  await expect(pending).rejects.toBeInstanceOf(Error);
+  await pending.catch((caught: unknown) => {
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).not.toContain(UNBUILT_PORT_SENTINEL);
+  });
 }
 
 export function describeSchedulerHealthPortContract(
