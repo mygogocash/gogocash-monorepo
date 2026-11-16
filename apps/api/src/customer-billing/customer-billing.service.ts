@@ -44,14 +44,19 @@ export class CustomerBillingService {
   async createCheckoutSession(
     userId: string,
     dto: CreateCheckoutSessionDto,
+    rawAttemptKey?: string,
   ): Promise<{ url: string }> {
+    // An empty header counts as no header.
+    const attemptKey = rawAttemptKey?.trim() || undefined;
     assertValidCheckoutInput(dto);
+    assertValidAttemptKey(attemptKey);
     this.assertEnabled();
     const priceId = this.resolvePriceId(dto.tier, dto.interval);
     const user = await this.getBillingUser(userId);
     const locale = normalizeLocale(dto.locale);
     const origin = normalizeOrigin(this.options.frontendUrl);
     const session = await this.provider.createCheckoutSession({
+      attemptKey,
       cancelUrl: `${origin}/${locale}/membership?checkout=cancel`,
       customerEmail: user.email,
       interval: dto.interval,
@@ -210,4 +215,16 @@ function isBillingTier(value: string): value is CustomerBillingTier {
 
 function isBillingInterval(value: string): value is CustomerBillingInterval {
   return value === 'month' || value === 'year';
+}
+
+const ATTEMPT_KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
+
+/** The app's id for one purchase attempt: an opaque token, never an address. */
+function assertValidAttemptKey(attemptKey: string | undefined) {
+  if (attemptKey === undefined) return;
+  if (!ATTEMPT_KEY_PATTERN.test(attemptKey)) {
+    throw new BadRequestException(
+      'Idempotency-Key must be 8 to 128 letters, digits, dashes or underscores',
+    );
+  }
 }

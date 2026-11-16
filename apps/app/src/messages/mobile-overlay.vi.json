@@ -2332,5 +2332,6 @@
   "authSocialLoginHeldGoogle": "Tài khoản Google này đã được dùng cho một tài khoản GoGoCash. Hãy đăng nhập bằng phương thức ban đầu, sau đó liên kết Google từ Hồ sơ.",
   "authSocialLoginHeldFacebook": "Tài khoản Facebook này đã được dùng cho một tài khoản GoGoCash. Hãy đăng nhập bằng phương thức ban đầu, sau đó liên kết Facebook từ Hồ sơ.",
   "authSocialLoginHeldOther": "Cách đăng nhập này đã được dùng cho một tài khoản GoGoCash. Hãy đăng nhập bằng phương thức ban đầu.",
-  "mobilePdpaExportEmailUnconfirmed": "Chúng tôi không thể xác nhận email xuất dữ liệu của bạn đã được gửi. Hãy kiểm tra hộp thư đến và thư mục spam; bạn có thể yêu cầu lại sau 24 giờ."
+  "mobilePdpaExportEmailUnconfirmed": "Chúng tôi không thể xác nhận email xuất dữ liệu của bạn đã được gửi. Hãy kiểm tra hộp thư đến và thư mục spam; bạn có thể yêu cầu lại sau 24 giờ.",
+  "maintenanceWritesPausedNotice": "GoGoCash đang chuyển sang một hệ thống nhanh hơn. Bạn vẫn có thể xem nội dung như bình thường. Việc lưu thay đổi và đăng nhập sẽ tạm dừng trong thời gian ngắn. Vui lòng thử lại sau."
 }

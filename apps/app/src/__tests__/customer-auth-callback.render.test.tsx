@@ -47,6 +47,16 @@ vi.mock("@mobile/auth/session", () => ({
     operation({ id: Symbol("test-mobile-auth") }),
 }));
 
+// The code exchange reads the pending handoff from secure storage. A fixed
+// pending handoff lets the real exchange run against a stubbed fetch.
+vi.mock("@mobile/auth/nativeSocialBrowserHandoff", () => ({
+  consumePendingMobileAuthHandoff: vi.fn(() => Promise.resolve()),
+  requirePendingMobileAuthHandoff: vi.fn(() =>
+    Promise.resolve({ callbackPath: "/", verifier: "b".repeat(64) }),
+  ),
+}));
+
+import { subscribeMaintenanceWrites } from "@mobile/maintenance/maintenanceWrites";
 import { CustomerAuthCallbackScreen } from "@mobile/screens/CustomerAuthCallbackScreen";
 
 beforeEach(() => {
@@ -91,5 +101,50 @@ describe("CustomerAuthCallbackScreen (render)", () => {
     expect(hapticsSuccess).not.toHaveBeenCalled();
     // Sanity: the expired-state copy renders.
     expect(screen.getByText("Sign-in link expired")).toBeTruthy();
+  });
+
+  // #6406 Part 2 review: this exchange is a direct fetch to our API, so it
+  // raises the maintenance signal itself and still ends on the same screen.
+  describe("code exchange during the write freeze", () => {
+    const code = "a".repeat(64);
+    const state = "c".repeat(32);
+
+    async function runExchange(response: Response) {
+      const events: unknown[] = [];
+      const off = subscribeMaintenanceWrites((event) => events.push(event));
+      vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(response)));
+      searchParams.current = { code, state };
+      try {
+        render(createElement(CustomerAuthCallbackScreen));
+        await waitFor(() => {
+          expect(screen.getByText("Sign-in failed")).toBeTruthy();
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      } finally {
+        off();
+        vi.unstubAllGlobals();
+      }
+      return events;
+    }
+
+    it("signals paused on the maintenance 503 and still shows the failed state", async () => {
+      const events = await runExchange(
+        new Response(
+          JSON.stringify({ statusCode: 503, code: "MAINTENANCE_WRITES_PAUSED" }),
+          { headers: { "Retry-After": "30" }, status: 503 },
+        ),
+      );
+      expect(events).toEqual([{ kind: "paused", retryAfterSeconds: 30 }]);
+      expect(hapticsError).toHaveBeenCalledTimes(1);
+      expect(hapticsSuccess).not.toHaveBeenCalled();
+    });
+
+    it("does not signal on another 503 and shows the same failed state", async () => {
+      const events = await runExchange(
+        new Response(JSON.stringify({ message: "down" }), { status: 503 }),
+      );
+      expect(events).toEqual([]);
+      expect(hapticsError).toHaveBeenCalledTimes(1);
+    });
   });
 });

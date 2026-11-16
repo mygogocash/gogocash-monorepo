@@ -1,3 +1,5 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
+
 export type PhoneLinkErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
   | "CURRENT_PHONE_MISMATCH"
@@ -169,6 +171,7 @@ export async function linkVerifiedPhone({
       },
       method: "POST",
     });
+    reportMaintenancePauseFromResponse(response);
     const payload = await response.json().catch(() => null);
 
     if (!response.ok) {
@@ -269,6 +272,7 @@ export async function proveCurrentPhone({
       },
       method: "POST",
     });
+    reportMaintenancePauseFromResponse(response);
     const payload = await response.json().catch(() => null);
 
     if (!response.ok) {

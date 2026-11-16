@@ -102,11 +102,13 @@ export async function recordCookieConsent(
         body: JSON.stringify(payload),
       },
     );
+    reportMaintenancePauseFromResponse(response);
     return response.ok;
   } catch {
     return false;
   }
 }
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import type { MobileApiRequestOptions } from "@mobile/api/client";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 import {

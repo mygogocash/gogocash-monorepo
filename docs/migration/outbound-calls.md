@@ -66,7 +66,7 @@ counted above.
 | `withdraw/withdraw.service.ts` | `create` | `utils/helper.ts` | The rates are read before the lock opens (`warmWithdrawRates`, #6458 Part 3), and every rate read inside passes `cacheOnly` with that request's warm-up: `fetchExchangeRates` answers it from the warm-up's tables and returns before any fetch, store read or shared-table read. The scan follows calls by name and cannot see that early return. |
 | `withdraw/withdraw.service.ts` | `getSign` | `utils/helper.ts` | The rates are read before the lock opens (`warmWithdrawRates`, #6458 Part 3), and every rate read inside passes `cacheOnly` with that request's warm-up: `fetchExchangeRates` answers it from the warm-up's tables and returns before any fetch, store read or shared-table read. The scan follows calls by name and cannot see that early return. |
 
-## No key (12)
+## No key (11)
 
 A repeat of these has a real effect. None of them moves money. Each is a
 candidate for its own ticket; none is changed here.
@@ -78,11 +78,10 @@ candidate for its own ticket; none is changed here.
 | `analytics/destinations/ga4-measurement-protocol.ts` | analytics | Google Analytics 4: posts events | no key: a repeat counts a second analytics event |
 | `analytics/logging.ts` | analytics | PostHog: exports log lines | no key: a repeat exports a log line twice |
 | `analytics/tracing.ts` | analytics | PostHog: exports trace spans | no key: a repeat exports a span twice |
-| `customer-billing/stripe-customer-billing.provider.ts` | payment provider | Stripe: creates checkout and portal sessions; reads customers | no key: a repeat creates a second checkout or portal session; no money moves until the member pays |
 | `google-drive/google-drive.service.ts` | storage | Google Drive: uploads, shares, reads and deletes a file | no key: a repeated upload makes a second file |
 | `media/r2-object-storage.service.ts` | storage | R2: puts, gets, lists and deletes objects | no key: an upload builds a fresh key, so a repeat makes a second object. A put at a key the caller chose overwrites the same object |
 | `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
-| `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply and a Messenger send carry no retry key, so a repeat sends a second message; a LINE push carries one, and a member notification also claims a delivery row first |
+| `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply cannot carry a retry key (LINE answers 400 to the header on the reply call) and a Messenger send has none that is verified, so a repeat sends a second message; a LINE push carries a stored retry key and treats 409 as delivered, a staff reply claims its row first, and a member notification also claims a delivery row first |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |
 | `telegram-bot/telegram-bot.update.ts` | notification | Telegram: replies to bot commands | no key: a repeat sends a second reply |
 
@@ -124,7 +123,7 @@ candidate for its own ticket; none is changed here.
 | `auth/firebase-admin.provider.ts` | sign-in provider | Firebase: builds the admin clients and verifies an id token. Callers reach Firebase through `getAdminAuth()` and `getSecondaryAdminAuth()` | read only: a repeat changes nothing |
 | `catalog/providers/stripe-commerce-payment.provider.ts` | payment provider | Stripe: creates a checkout session for an order | idempotency key: the order key is sent as the Stripe idempotency key |
 | `customer-billing/revenuecat-entitlement.provider.ts` | partner read | RevenueCat: reads a subscriber entitlement | read only: a repeat changes nothing |
-| `customer-billing/stripe-customer-billing.provider.ts` | payment provider | Stripe: creates checkout and portal sessions; reads customers | no key: a repeat creates a second checkout or portal session; no money moves until the member pays |
+| `customer-billing/stripe-customer-billing.provider.ts` | payment provider | Stripe: creates checkout and portal sessions; reads customers | idempotency key: a checkout carries a hash of the member, email, price, tier, interval, both return URLs and the app attempt id (the Idempotency-Key header) as the Stripe idempotency key, so a retry gets the first session; the app sends no attempt id yet, and without one no key is sent. Client contract: one new attempt id per tap on the pay button; reuse it only to retry that same request when no answer came (a timeout or network failure); make a new one after any answer from the server, error or success, and after returning from checkout, because Stripe replays the saved answer for a repeated key for at least 24 hours. A portal session carries none on purpose: the link is short lived and a replayed key would return an old one |
 | `email/email.service.ts` | email | Resend: sends an email | idempotency key: a key built from the delivery ledger key is sent as Idempotency-Key; a send with no ledger key gets a fresh key and is not guarded |
 | `email/resend.provider.ts` | client only | Builds the Resend client | read only: a repeat changes nothing |
 | `fx/bot-fx-rates.ts` | partner read | Bank of Thailand: reads exchange rates | read only: a repeat changes nothing |
@@ -148,7 +147,7 @@ candidate for its own ticket; none is changed here.
 | `share/share-logo.ts` | partner read | An allowlisted host: reads a shop logo | read only: a repeat changes nothing |
 | `spend/mappers/parse-spend-file.ts` | tooling | The text reader for payment slips: may download its language data on first use (not verified) | read only: a repeat changes nothing |
 | `spend/salt-edge.client.ts` | partner write | Salt Edge: creates and deletes a customer, opens a connect session, reads data | no key: a repeat asks for a second customer or connect session; the customer call sends a stable identifier, and whether Salt Edge refuses a duplicate is not verified |
-| `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply and a Messenger send carry no retry key, so a repeat sends a second message; a LINE push carries one, and a member notification also claims a delivery row first |
+| `support-inbox/support-provider-client.ts` | notification | LINE and Messenger: sends a support message; member LINE notifications use the same push call | no key: a LINE reply cannot carry a retry key (LINE answers 400 to the header on the reply call) and a Messenger send has none that is verified, so a repeat sends a second message; a LINE push carries a stored retry key and treats 409 as delivered, a staff reply claims its row first, and a member notification also claims a delivery row first |
 | `telegram-bot/telegram-auth.controller.ts` | client only | Serves a login page; the fetch is browser code inside it | read only: a repeat changes nothing |
 | `telegram-bot/telegram-bot.module.ts` | notification | Telegram: starts the long poller that asks for updates, when a real bot token is set | read only: the poll itself changes nothing; the handlers it feeds reply through `telegram-bot.update.ts`, which has its own row |
 | `telegram-bot/telegram-bot.service.ts` | notification | Telegram: sends login and register messages | no key: a repeat sends a second message |

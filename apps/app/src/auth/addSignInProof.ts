@@ -1,3 +1,4 @@
+import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
 import { isProfilePhoneLinkSupported } from "@mobile/auth/phoneLink";
 import type { TelegramAuthPayload } from "@mobile/auth/telegramLogin";
 
@@ -342,6 +343,7 @@ async function requestStepUp(
   } catch {
     throw new StepUpError("AUTH_SERVICE_UNAVAILABLE");
   }
+  reportMaintenancePauseFromResponse(response);
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw stepUpError(response.status, payload);
   return payload;
