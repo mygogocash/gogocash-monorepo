@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoSavedItemsAdapter } from './saved-items.mongo.adapter';
 import {
   SAVED_ITEMS_PER_KIND_CAP,
   SavedItemsService,
@@ -55,8 +56,7 @@ function makeService(options?: {
     listShopsByIds: jest.fn().mockResolvedValue(options?.liveShops ?? []),
   };
   const service = new SavedItemsService(
-    savedModel as never,
-    shopModel as never,
+    new MongoSavedItemsAdapter(savedModel as never, shopModel as never),
     explore as never,
   );
   return { service, savedModel, shopModel, explore, chain };

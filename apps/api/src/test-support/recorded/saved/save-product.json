@@ -1,0 +1,108 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "saveProduct",
+    "userId": "639700000000000000000014",
+    "ref": "earbuds"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "saved": true,
+      "kind": "product",
+      "ref": "earbuds"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [
+      {
+        "op": "inserted",
+        "row": {
+          "ref": "earbuds",
+          "kind": "product",
+          "user_id": {
+            "$oid": "639700000000000000000014"
+          },
+          "createdAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "saved_items",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "639700000000000000000014"
+              },
+              "kind": "product"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000014"
+          },
+          "kind": "product",
+          "ref": "earbuds"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000014"
+          },
+          "kind": "product",
+          "ref": "earbuds"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "user_id": {
+              "$oid": "639700000000000000000014"
+            },
+            "kind": "product",
+            "ref": "earbuds",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      }
+    ]
+  }
+}

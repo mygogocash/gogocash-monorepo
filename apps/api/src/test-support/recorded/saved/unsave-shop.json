@@ -1,0 +1,54 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "unsaveShop",
+    "userId": "639700000000000000000011",
+    "shopId": 303
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "saved": false,
+      "kind": "shop",
+      "ref": "303"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "639700000000000000000122"
+          },
+          "user_id": {
+            "$oid": "639700000000000000000011"
+          },
+          "kind": "shop",
+          "ref": "303",
+          "createdAt": {
+            "$date": "2026-11-03T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-03T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000011"
+          },
+          "kind": "shop",
+          "ref": "303"
+        },
+        "limit": 1
+      }
+    ]
+  }
+}

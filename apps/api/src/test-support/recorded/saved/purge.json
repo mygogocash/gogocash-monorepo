@@ -1,0 +1,68 @@
+{
+  "call": {
+    "service": "SavedItemsMemberDataService",
+    "method": "purgeForUser",
+    "userId": "639700000000000000000017"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "items": 2
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "639700000000000000000151"
+          },
+          "user_id": {
+            "$oid": "639700000000000000000017"
+          },
+          "kind": "shop",
+          "ref": "2422275",
+          "createdAt": {
+            "$date": "2026-11-03T01:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-03T01:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "639700000000000000000152"
+          },
+          "user_id": {
+            "$oid": "639700000000000000000017"
+          },
+          "kind": "product",
+          "ref": "earbuds",
+          "createdAt": {
+            "$date": "2026-11-03T02:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-03T02:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000017"
+          }
+        },
+        "limit": 0
+      }
+    ]
+  }
+}
