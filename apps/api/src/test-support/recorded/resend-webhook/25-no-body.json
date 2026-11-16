@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/resend",
+    "headers": {
+      "content-type": "application/octet-stream"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "135",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"87-pzLxC8uGZzXnQjKujSzbpXFm+BM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Invalid email delivery event signature.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/webhooks/resend"
+    }
+  },
+  "effects": {
+    "resend_webhook_events": [],
+    "notificationdeliveries": [],
+    "opsalertdeliveries": [],
+    "users": []
+  }
+}
