@@ -7,6 +7,7 @@ import {
   postgresClientOf,
   postgresDuplicateIn,
 } from 'src/data-access/postgres/transaction.postgres.adapter';
+import { uniqueViolationName } from 'src/data-access/postgres/unique-violation-name';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import {
@@ -61,40 +62,6 @@ const SELECT_COLUMNS = raw(
 );
 
 /**
- * The constraint or index a unique violation names, read from the shapes it
- * arrives in:
- * 1. a real driver error, `@prisma/adapter-pg` converts a 23505 into a
- *    driver-adapter error whose `cause.constraint.index` is the name, and
- *    Prisma puts that error at `meta.driverAdapterError` (`P2010` for a raw
- *    statement);
- * 2. a `constraint` property on the error itself (the `pg` error's field);
- * 3. the test helper's redacted error, which the adapter does not recognise as
- *    a driver error, so Prisma keeps only its message, which ends with
- *    `, constraint <name>`.
- * An error that names no constraint gives `undefined`, and the caller then
- * does not treat it as its own duplicate.
- */
-export function uniqueViolationName(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const record = error as {
-    constraint?: unknown;
-    message?: unknown;
-    meta?: {
-      driverAdapterError?: { cause?: { constraint?: { index?: unknown } } };
-    };
-  };
-  const index = record.meta?.driverAdapterError?.cause?.constraint?.index;
-  if (typeof index === 'string') return index;
-  if (typeof record.constraint === 'string') return record.constraint;
-  if (typeof record.message === 'string') {
-    return /, constraint ([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(
-      record.message,
-    )?.[1];
-  }
-  return undefined;
-}
-
-/**
  * `DailyCheckinPort` on PostgreSQL through Prisma (#6602 Part 3). It does the
  * same as `MongoDailyCheckinAdapter`, one raw statement for each call that one
  * sends, every value a bound parameter. Today only tests build it: no module
@@ -126,7 +93,10 @@ export class DailyCheckinPostgresAdapter extends DailyCheckinPort {
    * Newest day first. `day_key` is `COLLATE "C"`, so the order and the `<=`
    * bound are MongoDB's byte order on every server. As in the MongoDB adapter,
    * the bound applies whenever `throughDay` is given: an empty string bounds
-   * to nothing (the service never passes one).
+   * to nothing (the service never passes one). A `limit` that is NaN or
+   * infinite means no limit, as with MongoDB: Mongoose casts it to `null` and
+   * the driver then sends none. It is left out of the statement here, and not
+   * bound, because Prisma's JSON parameters turn NaN and Infinity into null.
    */
   async findRecentForMember(
     userId: Types.ObjectId,
@@ -138,17 +108,24 @@ export class DailyCheckinPostgresAdapter extends DailyCheckinPort {
       options.throughDay !== undefined
         ? sql`AND day_key <= ${options.throughDay}`
         : empty;
+    const limit = Number.isFinite(options.limit)
+      ? sql`LIMIT ${options.limit}`
+      : empty;
     const rows = await client.$queryRaw<CheckinRow[]>(
       sql`SELECT ${SELECT_COLUMNS} FROM ${this.table}
           WHERE user_id = ${userId.toHexString()} ${bound}
-          ORDER BY day_key DESC
-          LIMIT ${options.limit}`,
+          ORDER BY day_key DESC ${limit}`,
     );
     return rows.map(toStored);
   }
 
   async insert(row: NewDailyCheckin, tx: TransactionToken): Promise<void> {
     const client = postgresClientOf(tx);
+    // The instant is bound as ISO text with its `Z` and cast, never as a
+    // `Date`: `@prisma/adapter-pg` 7.10.1 sends a `Date` as the UTC wall time
+    // with no offset, which the server reads in the session's TimeZone (under
+    // Asia/Bangkok the stored instant came out 7 hours early, under
+    // America/New_York 5 hours late).
     try {
       await client.$executeRaw(
         sql`INSERT INTO ${this.table} (${INSERT_COLUMNS})
@@ -163,7 +140,7 @@ export class DailyCheckinPostgresAdapter extends DailyCheckinPort {
               ${row.schedule_version},
               ${row.point_idempotency_key},
               NULL,
-              ${new Date()}
+              ${new Date().toISOString()}::timestamptz
             )`,
       );
     } catch (error) {

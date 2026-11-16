@@ -314,6 +314,8 @@ function textField(error: unknown, name: string): string | undefined {
  *
  * `code` and `constraint` stay readable for a caller that tests them: 57014
  * (the time limit), 22021 (a NUL character) and 23505 (a unique violation).
+ * A server error also carries `severity: 'ERROR'`, a constant and not the
+ * server's value, so `@prisma/adapter-pg` recognises it as a driver error.
  */
 export function redactedDriverError(step: string, error: unknown): Error {
   if (typeof error === 'object' && error !== null && redacted.has(error)) {
@@ -337,7 +339,13 @@ export function redactedDriverError(step: string, error: unknown): Error {
   const result = new Error(message);
   if (code !== undefined) Object.assign(result, { code });
   if (constraint !== undefined) Object.assign(result, { constraint });
-  if (sqlstateClass !== undefined) Object.assign(result, { sqlstateClass });
+  if (sqlstateClass !== undefined) {
+    // A fixed text, not the server's: `@prisma/adapter-pg` takes an error with
+    // a string `code`, `message` and `severity` for a driver error and then
+    // maps a 23505 to its `cause.constraint.index`. Without this field the
+    // adapter does not recognise the error and Prisma keeps only its message.
+    Object.assign(result, { sqlstateClass, severity: 'ERROR' });
+  }
   redacted.add(result);
   return result;
 }

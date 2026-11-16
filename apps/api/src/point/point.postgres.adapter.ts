@@ -7,6 +7,7 @@ import {
   postgresClientOf,
   postgresDuplicateIn,
 } from 'src/data-access/postgres/transaction.postgres.adapter';
+import { uniqueViolationName } from 'src/data-access/postgres/unique-violation-name';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import {
@@ -61,40 +62,6 @@ const SELECT_COLUMNS = raw(
    created_at AT TIME ZONE 'UTC' AS created_at,
    updated_at AT TIME ZONE 'UTC' AS updated_at`,
 );
-
-/**
- * The constraint or index a unique violation names, read from the shapes it
- * arrives in:
- * 1. a real driver error, `@prisma/adapter-pg` converts a 23505 into a
- *    driver-adapter error whose `cause.constraint.index` is the name, and
- *    Prisma puts that error at `meta.driverAdapterError` (`P2010` for a raw
- *    statement);
- * 2. a `constraint` property on the error itself (the `pg` error's field);
- * 3. the test helper's redacted error, which the adapter does not recognise as
- *    a driver error, so Prisma keeps only its message, which ends with
- *    `, constraint <name>`.
- * An error that names no constraint gives `undefined`, and the caller then
- * does not treat it as its own duplicate.
- */
-export function uniqueViolationName(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const record = error as {
-    constraint?: unknown;
-    message?: unknown;
-    meta?: {
-      driverAdapterError?: { cause?: { constraint?: { index?: unknown } } };
-    };
-  };
-  const index = record.meta?.driverAdapterError?.cause?.constraint?.index;
-  if (typeof index === 'string') return index;
-  if (typeof record.constraint === 'string') return record.constraint;
-  if (typeof record.message === 'string') {
-    return /, constraint ([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(
-      record.message,
-    )?.[1];
-  }
-  return undefined;
-}
 
 /**
  * `PointPort` on PostgreSQL through Prisma (#6602 Part 4). It does what
@@ -153,8 +120,12 @@ export class PointPostgresAdapter extends PointPort {
       row.referral_id === undefined
         ? null
         : encodeId(row.referral_id, 'referral_id');
-    // Set once, from the application clock, as Mongoose does.
-    const now = new Date();
+    // Set once, from the application clock, as Mongoose does. Bound as ISO
+    // text with its `Z` and cast, never as a `Date`: `@prisma/adapter-pg`
+    // 7.10.1 sends a `Date` as the UTC wall time with no offset, which the
+    // server reads in the session's TimeZone (the instant shifts by the
+    // offset whenever that is not UTC).
+    const now = new Date().toISOString();
     const client = postgresClientOf(tx);
     try {
       const saved = await client.$queryRaw<PointRow[]>(
@@ -173,8 +144,8 @@ export class PointPostgresAdapter extends PointPort {
               ${row.type},
               ${row.action},
               ${row.idempotency_key},
-              ${now},
-              ${now}
+              ${now}::timestamptz,
+              ${now}::timestamptz
             )
             RETURNING ${SELECT_COLUMNS}`,
       );

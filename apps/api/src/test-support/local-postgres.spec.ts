@@ -150,10 +150,16 @@ describe('redactedDriverError on server errors', () => {
         'table',
         'column',
         'routine',
-        'severity',
       ]) {
         expect(field in result).toBe(false);
       }
+      // `severity` is a constant, not the server's, and nothing else is added.
+      expect((result as { severity?: string }).severity).toBe('ERROR');
+      expect(Object.keys(result).sort()).toEqual(
+        ['code', 'sqlstateClass', 'severity']
+          .concat(constraint === undefined ? [] : ['constraint'])
+          .sort(),
+      );
     },
   );
 

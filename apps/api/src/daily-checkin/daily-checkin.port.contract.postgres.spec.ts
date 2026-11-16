@@ -2,21 +2,27 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { PrismaPg } from '@prisma/adapter-pg';
+import { raw, sqltag as sql } from '@prisma/client/runtime/client';
 import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { PostgresTransactionAdapter } from 'src/data-access/postgres/transaction.postgres.adapter';
+import { uniqueViolationName } from 'src/data-access/postgres/unique-violation-name';
 import {
   postgresTestSkipReason,
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
+import {
+  SESSION_TIME_ZONES,
+  withSessionTimeZone,
+} from 'src/test-support/session-time-zone';
 
 import {
   DailyCheckinPostgresAdapter,
   type DailyCheckinPrisma,
-  uniqueViolationName,
 } from './daily-checkin.postgres.adapter';
+import type { NewDailyCheckin } from './daily-checkin.port';
 import { describeDailyCheckinPortContract } from './daily-checkin.port.contract';
 
 /**
@@ -77,6 +83,7 @@ describePostgres('DailyCheckinPostgresAdapter on PostgreSQL (#6602)', () => {
   let reads: Pool;
   let migrations: Pool;
   let prisma: PrismaHandle;
+  let PrismaClientCtor: new (options: { adapter: unknown }) => PrismaHandle;
 
   beforeAll(async () => {
     server = await startTestPostgres();
@@ -93,6 +100,7 @@ describePostgres('DailyCheckinPostgresAdapter on PostgreSQL (#6602)', () => {
     )) as {
       PrismaClient: new (options: { adapter: unknown }) => PrismaHandle;
     };
+    PrismaClientCtor = generated.PrismaClient;
     prisma = new generated.PrismaClient({
       adapter: new PrismaPg(server.newPool(4) as never),
     });
@@ -205,57 +213,186 @@ describePostgres('DailyCheckinPostgresAdapter on PostgreSQL (#6602)', () => {
       { attname: 'next_day_key', collname: 'C' },
     ]);
   });
+
+  describe('stored instants, independent of the session time zone', () => {
+    const FIXED = '2026-11-01T05:00:00.123Z';
+    const FIXED_MS = Date.parse(FIXED);
+
+    beforeEach(async () => {
+      await reads.query(`TRUNCATE "${schema}".${TABLE}`);
+    });
+
+    const newRow = (user: Types.ObjectId, dayKey: string): NewDailyCheckin => ({
+      user_id: user,
+      day_key: dayKey,
+      cycle_id: dayKey,
+      cycle_day: 1,
+      streak_length: 1,
+      points: 5,
+      schedule_version: 'tz-v1',
+      point_idempotency_key: `daily_checkin:${String(user)}:${dayKey}`,
+    });
+
+    /**
+     * Runs `run` with an adapter whose connections (the Prisma client's and
+     * the transaction adapter's) start in `zone`, checked with `SHOW`.
+     */
+    async function onZone(
+      zone: string,
+      run: (ctx: {
+        adapter: DailyCheckinPostgresAdapter;
+        transactions: PostgresTransactionAdapter;
+      }) => Promise<void>,
+    ): Promise<void> {
+      await withSessionTimeZone(zone, async () => {
+        const txPool = server.newPool(1);
+        const client = new PrismaClientCtor({
+          adapter: new PrismaPg(server.newPool(1) as never),
+        });
+        try {
+          const shown = await txPool.query('SHOW TimeZone');
+          expect(shown.rows).toEqual([{ TimeZone: zone }]);
+          expect(await client.$queryRaw(sql`SHOW TimeZone`)).toEqual([
+            { TimeZone: zone },
+          ]);
+          await run({
+            adapter: new DailyCheckinPostgresAdapter(client, schema),
+            transactions: new PostgresTransactionAdapter(txPool),
+          });
+        } finally {
+          await client.$disconnect().catch(() => undefined);
+          await txPool.end().catch(() => undefined);
+        }
+      });
+    }
+
+    /** Writes a row through `pg` with the instant as an explicit timestamptz literal. */
+    const storeAt = (user: Types.ObjectId, dayKey: string, literal: string) =>
+      reads.query(
+        `INSERT INTO "${schema}".${TABLE}
+           (id, user_id, day_key, cycle_id, cycle_day, streak_length, points,
+            schedule_version, point_idempotency_key, created_at)
+         VALUES ($1, $2, $3, $3, 1, 1, 5, 'tz-v1', $4, $5::timestamptz)`,
+        [
+          new Types.ObjectId().toHexString(),
+          user.toHexString(),
+          dayKey,
+          `k:${user.toHexString()}:${dayKey}`,
+          literal,
+        ],
+      );
+
+    it.each(SESSION_TIME_ZONES)(
+      'stores the instant the adapter stamps, whatever the session zone (%s)',
+      async (zone) => {
+        await onZone(zone, async ({ adapter, transactions }) => {
+          const user = new Types.ObjectId();
+          const before = Date.now();
+          await transactions.run((tx) =>
+            adapter.insert(newRow(user, '2026-11-01'), tx),
+          );
+          const after = Date.now();
+          // Read independently of the adapter, as epoch milliseconds.
+          const result = await reads.query(
+            `SELECT floor(extract(epoch from created_at) * 1000)::float8 AS ms
+             FROM "${schema}".${TABLE} WHERE user_id = $1`,
+            [user.toHexString()],
+          );
+          const ms = (result.rows as Array<{ ms: number }>)[0].ms;
+          expect(typeof ms).toBe('number');
+          expect(ms).toBeGreaterThanOrEqual(before);
+          expect(ms).toBeLessThanOrEqual(after);
+          // And what the adapter reads back is the same instant.
+          const [row] = await adapter.listForMember(user);
+          expect(row.createdAt?.getTime()).toBe(ms);
+        });
+      },
+    );
+
+    it.each(SESSION_TIME_ZONES)(
+      'reads an instant written through pg as an explicit timestamptz literal exactly, whatever the session zone (%s)',
+      async (zone) => {
+        await onZone(zone, async ({ adapter }) => {
+          const user = new Types.ObjectId();
+          await storeAt(user, '2026-11-01', FIXED.replace('Z', '+00'));
+          // The same instant written with another offset.
+          await storeAt(user, '2026-11-02', '2026-11-01 12:00:00.123+07');
+          const rows = await adapter.listForMember(user);
+          expect(rows.map((r) => r.createdAt?.getTime())).toEqual([
+            FIXED_MS,
+            FIXED_MS,
+          ]);
+        });
+      },
+    );
+
+    it.each(SESSION_TIME_ZONES)(
+      'floors a microsecond instant to the millisecond on read (%s)',
+      async (zone) => {
+        await onZone(zone, async ({ adapter }) => {
+          const user = new Types.ObjectId();
+          await storeAt(user, '2026-11-01', '2026-11-01T05:00:00.123999+00');
+          const [row] = await adapter.listForMember(user);
+          // KNOWN DIFFERENCE from `timestamptz` (microseconds): a JS Date has
+          // milliseconds, and the driver drops the rest (floor, not round).
+          expect(row.createdAt?.getTime()).toBe(FIXED_MS);
+        });
+      },
+    );
+  });
+
+  describe('a real unique violation', () => {
+    it("reaches the adapter as the driver's own error, with the constraint at meta.driverAdapterError, and is this table's duplicate", async () => {
+      await reads.query(`TRUNCATE "${schema}".${TABLE}`);
+      const user = new Types.ObjectId();
+      const insertRow = () =>
+        prisma.$executeRaw(
+          sql`INSERT INTO ${raw(`"${schema}".${TABLE}`)}
+                (id, user_id, day_key, cycle_id, cycle_day, streak_length,
+                 points, schedule_version, point_idempotency_key)
+              VALUES (${new Types.ObjectId().toHexString()}, ${user.toHexString()},
+                      '2026-11-01', '2026-11-01', 1, 1, 5, 'v', ${new Types.ObjectId().toHexString()})`,
+        );
+      await insertRow();
+      const error = await insertRow().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      // Shape 1, not the bare `constraint` field of the second shape.
+      expect(
+        (
+          error as {
+            meta?: {
+              driverAdapterError?: {
+                cause?: { constraint?: { index?: string } };
+              };
+            };
+          }
+        ).meta?.driverAdapterError?.cause?.constraint?.index,
+      ).toBe('uniq_daily_checkin_user_day');
+      expect(uniqueViolationName(error)).toBe('uniq_daily_checkin_user_day');
+    });
+  });
 });
 
 describe('DailyCheckinPostgresAdapter without a server', () => {
-  it('reads the constraint name from each shape a unique violation arrives in', () => {
-    // A driver error converted by @prisma/adapter-pg (its source builds
-    // `constraint: { index }` from the pg error's `constraint`), as Prisma
-    // puts it at meta.driverAdapterError of a P2010.
-    const real = Object.assign(new Error('Raw query failed'), {
-      code: 'P2010',
-      meta: {
-        driverAdapterError: {
-          cause: {
-            originalCode: '23505',
-            kind: 'UniqueConstraintViolation',
-            constraint: { index: 'uniq_daily_checkin_user_day' },
-          },
-        },
+  it('refuses a limit that is NaN or infinite as no limit, not as `LIMIT NULL` bound by Prisma', async () => {
+    const statements: string[] = [];
+    const client = {
+      $queryRaw: (query: { strings?: readonly string[]; sql?: string }) => {
+        statements.push(query.sql ?? (query.strings ?? []).join('?'));
+        return Promise.resolve([]);
       },
-    });
-    expect(uniqueViolationName(real)).toBe('uniq_daily_checkin_user_day');
-    expect(
-      uniqueViolationName(
-        Object.assign(new Error('x'), {
-          constraint: 'uniq_daily_checkin_user_day',
-        }),
-      ),
-    ).toBe('uniq_daily_checkin_user_day');
-    expect(
-      uniqueViolationName(
-        new Error(
-          'a statement failed: 23505 (class 23), constraint uniq_daily_checkin_user_day',
-        ),
-      ),
-    ).toBe('uniq_daily_checkin_user_day');
-  });
-
-  it("gives no name for an error that names none, so it is not taken as this table's duplicate", () => {
-    expect(uniqueViolationName(new Error('boom'))).toBeUndefined();
-    expect(uniqueViolationName(undefined)).toBeUndefined();
-    expect(
-      uniqueViolationName('constraint uniq_daily_checkin_user_day'),
-    ).toBeUndefined();
-    const fields = {
-      code: 'P2010',
-      meta: {
-        driverAdapterError: {
-          cause: { constraint: { fields: ['user_id', 'day_key'] } },
-        },
-      },
-    };
-    expect(uniqueViolationName(fields)).toBeUndefined();
+      $executeRaw: () => Promise.resolve(0),
+    } as unknown as DailyCheckinPrisma;
+    const adapter = new DailyCheckinPostgresAdapter(client);
+    const user = new Types.ObjectId();
+    for (const limit of [NaN, Infinity, -Infinity]) {
+      await adapter.findRecentForMember(user, { limit });
+    }
+    await adapter.findRecentForMember(user, { limit: 7 });
+    expect(statements.slice(0, 3).every((s) => !/LIMIT/.test(s))).toBe(true);
+    expect(statements[3]).toMatch(/LIMIT/);
   });
 
   it('refuses a schema name that is not a plain lowercase identifier', () => {

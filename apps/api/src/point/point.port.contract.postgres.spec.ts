@@ -2,21 +2,26 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { PrismaPg } from '@prisma/adapter-pg';
+import { raw, sqltag as sql } from '@prisma/client/runtime/client';
 import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { PostgresTransactionAdapter } from 'src/data-access/postgres/transaction.postgres.adapter';
+import { uniqueViolationName } from 'src/data-access/postgres/unique-violation-name';
 import {
   postgresTestSkipReason,
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
+import {
+  SESSION_TIME_ZONES,
+  withSessionTimeZone,
+} from 'src/test-support/session-time-zone';
 
 import { describePointPortContract } from './point.port.contract';
 import { PointKeyTakenError, type NewPoint } from './point.port';
 import {
   PointPostgresAdapter,
-  uniqueViolationName,
   type PointPrisma,
 } from './point.postgres.adapter';
 
@@ -76,6 +81,7 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
   let pool: Pool;
   let reads: Pool;
   let prisma: PrismaHandle;
+  let PrismaClientCtor: new (options: { adapter: unknown }) => PrismaHandle;
 
   beforeAll(async () => {
     server = await startTestPostgres();
@@ -90,6 +96,7 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
     )) as {
       PrismaClient: new (options: { adapter: unknown }) => PrismaHandle;
     };
+    PrismaClientCtor = generated.PrismaClient;
     prisma = new generated.PrismaClient({
       adapter: new PrismaPg(server.newPool(4) as never),
     });
@@ -317,59 +324,179 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
       expect(count.rows).toEqual([{ count: '4' }]);
     });
   });
+
+  describe('stored instants, independent of the session time zone', () => {
+    const FIXED = '2026-11-01T05:00:00.123Z';
+    const FIXED_MS = Date.parse(FIXED);
+
+    beforeEach(async () => {
+      await reads.query(`TRUNCATE "${schema}".${TABLE}`);
+    });
+
+    /**
+     * Runs `run` with an adapter whose connections (the Prisma client's and
+     * the transaction adapter's) start in `zone`, checked with `SHOW`.
+     */
+    async function onZone(
+      zone: string,
+      run: (ctx: {
+        adapter: PointPostgresAdapter;
+        transactions: PostgresTransactionAdapter;
+      }) => Promise<void>,
+    ): Promise<void> {
+      await withSessionTimeZone(zone, async () => {
+        const txPool = server.newPool(1);
+        const client = new PrismaClientCtor({
+          adapter: new PrismaPg(server.newPool(1) as never),
+        });
+        try {
+          const shown = await txPool.query('SHOW TimeZone');
+          expect(shown.rows).toEqual([{ TimeZone: zone }]);
+          expect(await client.$queryRaw(sql`SHOW TimeZone`)).toEqual([
+            { TimeZone: zone },
+          ]);
+          await run({
+            adapter: new PointPostgresAdapter(client, schema),
+            transactions: new PostgresTransactionAdapter(txPool),
+          });
+        } finally {
+          await client.$disconnect().catch(() => undefined);
+          await txPool.end().catch(() => undefined);
+        }
+      });
+    }
+
+    /** Writes a row through `pg` with the instants as explicit timestamptz literals. */
+    const storeAt = (key: string, created: string, updated: string) =>
+      reads.query(
+        `INSERT INTO "${schema}".${TABLE}
+           (id, user_id, user_id_kind, point, type, action, idempotency_key,
+            created_at, updated_at)
+         VALUES ($1, $2, 'objectid', 1, 'add', 'signup', $3,
+                 $4::timestamptz, $5::timestamptz)`,
+        [
+          new Types.ObjectId().toHexString(),
+          new Types.ObjectId().toHexString(),
+          key,
+          created,
+          updated,
+        ],
+      );
+
+    it.each(SESSION_TIME_ZONES)(
+      'stores the instant the adapter stamps in created_at and updated_at, whatever the session zone (%s)',
+      async (zone) => {
+        await onZone(zone, async ({ adapter, transactions }) => {
+          const before = Date.now();
+          const saved = await transactions.run((tx) =>
+            adapter.insert(
+              {
+                user_id: new Types.ObjectId(),
+                point: 10,
+                type: 'add',
+                action: 'purchase',
+                idempotency_key: `tz-${zone}`,
+              },
+              tx,
+            ),
+          );
+          const after = Date.now();
+          // Read independently of the adapter, as epoch milliseconds.
+          const result = await reads.query(
+            `SELECT floor(extract(epoch from created_at) * 1000)::float8 AS created,
+                    floor(extract(epoch from updated_at) * 1000)::float8 AS updated
+             FROM "${schema}".${TABLE} WHERE idempotency_key = $1`,
+            [`tz-${zone}`],
+          );
+          const { created, updated } = (
+            result.rows as Array<{ created: number; updated: number }>
+          )[0];
+          expect(typeof created).toBe('number');
+          expect(created).toBeGreaterThanOrEqual(before);
+          expect(created).toBeLessThanOrEqual(after);
+          expect(updated).toBe(created);
+          // And what the adapter returned and reads back is the same instant.
+          expect(saved.createdAt?.getTime()).toBe(created);
+          expect(saved.updatedAt?.getTime()).toBe(created);
+          const found = await adapter.findByKey(`tz-${zone}`);
+          expect(found?.createdAt?.getTime()).toBe(created);
+          expect(found?.updatedAt?.getTime()).toBe(created);
+        });
+      },
+    );
+
+    it.each(SESSION_TIME_ZONES)(
+      'reads an instant written through pg as an explicit timestamptz literal exactly, whatever the session zone (%s)',
+      async (zone) => {
+        await onZone(zone, async ({ adapter }) => {
+          await storeAt('utc', FIXED.replace('Z', '+00'), FIXED);
+          // The same instant written with another offset.
+          await storeAt(
+            'bkk',
+            '2026-11-01 12:00:00.123+07',
+            '2026-10-31 19:00:00.123-10',
+          );
+          for (const key of ['utc', 'bkk']) {
+            const found = await adapter.findByKey(key);
+            expect(found?.createdAt?.getTime()).toBe(FIXED_MS);
+            expect(found?.updatedAt?.getTime()).toBe(FIXED_MS);
+          }
+        });
+      },
+    );
+
+    it.each(SESSION_TIME_ZONES)(
+      'floors a microsecond instant to the millisecond on read (%s)',
+      async (zone) => {
+        await onZone(zone, async ({ adapter }) => {
+          await storeAt(
+            'micro',
+            '2026-11-01T05:00:00.123999+00',
+            '2026-11-01T05:00:00.123999+00',
+          );
+          const found = await adapter.findByKey('micro');
+          // KNOWN DIFFERENCE from `timestamptz` (microseconds): a JS Date has
+          // milliseconds, and the driver drops the rest (floor, not round).
+          expect(found?.createdAt?.getTime()).toBe(FIXED_MS);
+          expect(found?.updatedAt?.getTime()).toBe(FIXED_MS);
+        });
+      },
+    );
+  });
+
+  describe('a real unique violation', () => {
+    it("reaches the adapter as the driver's own error, with the index at meta.driverAdapterError, and is this table's duplicate", async () => {
+      await reads.query(`TRUNCATE "${schema}".${TABLE}`);
+      const insertRow = () =>
+        prisma.$queryRaw(
+          sql`INSERT INTO ${raw(`"${schema}".${TABLE}`)}
+                (id, user_id, user_id_kind, point, type, action, idempotency_key)
+              VALUES (${new Types.ObjectId().toHexString()}, 'u', 'string',
+                      1, 'add', 'signup', 'same-key')`,
+        );
+      await insertRow();
+      const error = await insertRow().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      // Shape 1, not the bare `constraint` field of the second shape.
+      expect(
+        (
+          error as {
+            meta?: {
+              driverAdapterError?: {
+                cause?: { constraint?: { index?: string } };
+              };
+            };
+          }
+        ).meta?.driverAdapterError?.cause?.constraint?.index,
+      ).toBe('uniq_point_idempotency_key');
+      expect(uniqueViolationName(error)).toBe('uniq_point_idempotency_key');
+    });
+  });
 });
 
 describe('PointPostgresAdapter without a server', () => {
-  it('reads the constraint name from each shape a unique violation arrives in', () => {
-    // A driver error converted by @prisma/adapter-pg (its source builds
-    // `constraint: { index }` from the pg error's `constraint`), as Prisma
-    // puts it at meta.driverAdapterError of a P2010.
-    const real = Object.assign(new Error('Raw query failed'), {
-      code: 'P2010',
-      meta: {
-        driverAdapterError: {
-          cause: {
-            originalCode: '23505',
-            kind: 'UniqueConstraintViolation',
-            constraint: { index: 'uniq_point_idempotency_key' },
-          },
-        },
-      },
-    });
-    expect(uniqueViolationName(real)).toBe('uniq_point_idempotency_key');
-    expect(
-      uniqueViolationName(
-        Object.assign(new Error('x'), {
-          constraint: 'uniq_point_idempotency_key',
-        }),
-      ),
-    ).toBe('uniq_point_idempotency_key');
-    expect(
-      uniqueViolationName(
-        new Error(
-          'a statement failed: 23505 (class 23), constraint uniq_point_idempotency_key',
-        ),
-      ),
-    ).toBe('uniq_point_idempotency_key');
-  });
-
-  it("gives no name for an error that names none, so it is not taken as this table's duplicate", () => {
-    expect(uniqueViolationName(new Error('boom'))).toBeUndefined();
-    expect(uniqueViolationName(undefined)).toBeUndefined();
-    expect(
-      uniqueViolationName('constraint uniq_point_idempotency_key'),
-    ).toBeUndefined();
-    const fields = {
-      code: 'P2010',
-      meta: {
-        driverAdapterError: {
-          cause: { constraint: { fields: ['user_id', 'day_key'] } },
-        },
-      },
-    };
-    expect(uniqueViolationName(fields)).toBeUndefined();
-  });
-
   it('refuses a schema name that is not a plain lowercase identifier', () => {
     const client = {} as never;
     for (const bad of ['', 'A', 'a"b', 'a; DROP TABLE x', '1a', 'a b']) {
