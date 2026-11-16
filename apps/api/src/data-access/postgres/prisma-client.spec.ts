@@ -11,16 +11,14 @@ import {
 } from 'src/test-support/local-postgres';
 
 /**
- * The generated client lives in node_modules/.generated (see
- * prisma/schema.prisma), which nothing generates at install time. This spec
- * generates it itself in `beforeAll`, so it never depends on install order, on
- * a restored node_modules cache, or on a client older than schema.prisma.
+ * The generated client lives in prisma/generated (see prisma/schema.prisma),
+ * which nothing generates at install time. This spec generates it itself in
+ * `beforeAll`, so it never depends on install order, on a restored
+ * node_modules cache, or on a client older than schema.prisma.
  *
- * Because the client may not exist when `tsc` runs, no file may import its
- * TYPES: the spec loads it with a run-time `import()` and types the little it
- * uses through the local interfaces below (the casts stop at this file).
- * Revisit when product code first imports the client (follow-up in
- * knowledge/practice/data-access-pattern.md).
+ * This spec still loads the client with a run-time `import()` and types the
+ * little it uses through the local interfaces below. The transaction adapter
+ * is the file that imports `Prisma.TransactionClient` from the generated client.
  */
 interface PrismaTx {
   $queryRawUnsafe<T>(query: string): Promise<T>;
@@ -38,12 +36,7 @@ type PrismaClientConstructor = new (options: {
 }) => PrismaClientLike;
 
 const API_DIR = path.resolve(__dirname, '../../..');
-const GENERATED_DIR = path.join(
-  API_DIR,
-  'node_modules',
-  '.generated',
-  'prisma',
-);
+const GENERATED_DIR = path.join(API_DIR, 'prisma', 'generated');
 
 /**
  * #6602 (D6 on #6341): Prisma 7.10.1 enters apps/api with an empty schema.

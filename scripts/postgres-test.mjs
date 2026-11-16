@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Runs the Postgres pool specs against a throwaway PostgreSQL 18. The specs
- * start the server through local-postgres.ts.
+ * Runs the Postgres specs against a throwaway PostgreSQL 18. The specs start
+ * the server through local-postgres.ts.
  *
  * PG18_BIN defaults to ~/.cache/gogocash-pg18/pgsql/bin, the official
  * EnterpriseDB binary bundle unpacked there (not a system install). A spec
@@ -44,7 +44,11 @@ if (!/\) 18\./.test(version)) {
   process.exit(1);
 }
 
-const specs = ["src/data-access/postgres/postgres-pool.spec.ts"];
+const specs = [
+  "src/data-access/postgres/postgres-pool.spec.ts",
+  "src/data-access/postgres/transaction.contract.postgres.spec.ts",
+  "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
+];
 
 const child = spawn(
   "npm",

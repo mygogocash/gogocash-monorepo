@@ -16,11 +16,11 @@ the two cannot drift. #6396 onward copies this pattern.
 
 ## Behind the layer today
 
-| Part | Modules | Port |
-| --- | --- | --- |
-| 3 (#6511) | `countries`, `app-chrome`, `home-layout` | `CountriesPort`, `AppChromePort`, `HomeLayoutPort` |
-| 4 (#6517) | `app-open-popup`, `floating-widget` | `AppOpenPopupPort`, `FloatingWidgetPort` (writes through `TransactionPort`) |
-| 5 (#6522) | `ads` (the permit collection only) | `RewardedAdPermitPort` |
+| Part      | Modules                                  | Port                                                                        |
+| --------- | ---------------------------------------- | --------------------------------------------------------------------------- |
+| 3 (#6511) | `countries`, `app-chrome`, `home-layout` | `CountriesPort`, `AppChromePort`, `HomeLayoutPort`                          |
+| 4 (#6517) | `app-open-popup`, `floating-widget`      | `AppOpenPopupPort`, `FloatingWidgetPort` (writes through `TransactionPort`) |
+| 5 (#6522) | `ads` (the permit collection only)       | `RewardedAdPermitPort`                                                      |
 
 Part 1 (#6475) added `TransactionPort` and the lint. Part 2 (#6483) recorded
 the responses every later Part must keep. #6519 hardened the lint and made
@@ -72,26 +72,26 @@ Prisma section of `spikes/neon-library-test/RESULTS.md` is on the branch
 - A partial unique index needs a preview feature.
 
 **Generating the client.** `npm run prisma:generate -w gogocash-api` writes it to
-`apps/api/node_modules/.generated/prisma` (git-ignored). Nothing runs it at
-install: the root `postinstall` stays admin-only, because
+`apps/api/prisma/generated` (committed, so `tsc` can resolve it). Nothing runs
+it at install: the root `postinstall` stays admin-only, because
 `apps/admin/Dockerfile` copies only `apps/admin` before `npm ci` and a step for
 another workspace fails that build (a test in
 `scripts/dependency-hygiene.test.mjs` pins it). The spec runs the script in
-`beforeAll`, so the client is never missing and never older than
-`schema.prisma`, whatever `node_modules` cache CI restored. No file may import
-the client's types yet, so `tsc` passes on a tree where it was never generated;
-the spec loads it with a run-time `import()`. The script downloads no binary: it
-points the CLI at a stub for the schema engine, which `prisma generate` never
-runs. Run `npx prisma migrate ...` or `db pull` without the stub and the CLI
-fetches the real engine.
+`beforeAll`, so the committed client is never older than `schema.prisma`.
+`PostgresTransactionAdapter` imports `Prisma.TransactionClient` from that
+folder. The spec still loads the client with a run-time `import()`. The script
+downloads no binary: it points the CLI at a stub for the schema engine, which
+`prisma generate` never runs. Run `npx prisma migrate ...` or `db pull` without
+the stub and the CLI fetches the real engine.
 
-**Follow-up for the first PR where product code imports the client.** Name:
-"Prisma client for product use". The output must move under `src/`, and a
-generate step must run before build, typecheck and test, in the `apps/api`
-scripts and in `apps/api/Dockerfile`. Reasons: Node will not run TypeScript from
-`node_modules`; `swc` compiles only `src/`; and `apps/api/Dockerfile` installs
-with `--ignore-scripts`. That PR must decide the wiring together with the CI
-cache key for `node_modules`, which lives under the founder-locked `.depot/`.
+**Follow-up for the first PR where the running API loads the client.** Name:
+"Prisma client for product use". The transaction adapter already imports the
+generated type, and loads the client only when `run` is called. Wiring that
+client into the API image still has to move the output under `src/` (so `swc`
+compiles it) and run generate before build, in the `apps/api` scripts and in
+`apps/api/Dockerfile`. `apps/api/Dockerfile` installs with `--ignore-scripts`.
+That PR must decide the wiring together with the CI cache key for
+`node_modules`, which lives under the founder-locked `.depot/`.
 
 **Image size (follow-up for the first adapter PR).** The API image copies the
 whole build-stage `node_modules`, so the 95 development packages the lockfile
@@ -137,6 +137,7 @@ Copy `app-open-popup` for a module without a transaction, and
 
   The test replica set has no fail points, so a view stands in for them
   ([lesson](../../docs/agents/lessons/testing/2026-11-15-a-view-stands-in-for-fail-points-on-the-test-replica-set.md)).
+
 - **Transactions:**
   [transaction.port.ts](../../apps/api/src/data-access/transaction.port.ts),
   [transaction.mongo.adapter.ts](../../apps/api/src/data-access/transaction.mongo.adapter.ts),
@@ -159,6 +160,7 @@ call.
 database document. A read that was lean stays `.lean()`. A read that was
 hydrated stays hydrated, so the schema's casts still apply, and returns
 `.toObject()`.
+
 - **`toObject()` is the value the service saw only when the schema has no
   nested path, getter, transform or Map.** Otherwise the two can differ: a
   nested path with no stored value reads as `{}` on the document and is left
@@ -219,7 +221,7 @@ const result = await this.sectionModel.updateOne(
   { runValidators: true },
 );
 // Zero rows is 'stale': the save's VersionError did not tell a deleted section apart.
-return result.matchedCount === 1 ? 'replaced' : 'stale';
+return result.matchedCount === 1 ? "replaced" : "stale";
 ```
 
 Skip the update only when neither any item's position nor its stored
@@ -241,6 +243,7 @@ is Point-ledger code under the #6403 lint exception:
 `testing/` folder may use the codes, since an in-memory stand-in for MongoDB
 raises MongoDB's own error. Outside a transaction, a write that a unique index
 refuses comes back as a named result:
+
 - `CountriesPort.insert` answers `'inserted' | 'duplicate'`;
 - `RewardedAdPermitPort.issue` answers `'issued' | 'duplicate'`;
 - `consumeDouble` answers `{ outcome: 'duplicate' }`.
@@ -294,6 +297,7 @@ with `duplicateIn` and throws `PointKeyTakenError`, as `PointPort.insert`
 does. With `null`, a store duplicate returns the winner with
 `created: false`. A transient write conflict re-runs the run, as today.
 Every later insert-if-absent write follows the same rule.
+
 - **The lost race may give either outcome, per adapter.** When two writers
   race on a new key, MongoDB gives the loser a duplicate error, or a write
   conflict and a re-run. Postgres's `INSERT ... ON CONFLICT DO NOTHING`
@@ -326,6 +330,7 @@ may run a job, goes through `LeasePort` in `data-access`: `acquire`,
 `renew`, `release`, `assertHeld`, and `assertInRun` as the first write of
 each run. It lands with Q3, with the quest-score gap scan as its first
 user. The port fixes the semantics, not each caller:
+
 - **The database clock decides expiry,** so hosts with skewed clocks agree
   on whether a lease is free. MongoDB reads `$$NOW`, fixed per command. A
   Postgres adapter uses `clock_timestamp()`: `now()` is fixed when the
@@ -370,6 +375,7 @@ belong to the row. The module's port has a `claimNext(owner, now)` or
 `claim(key, owner, now)` intent method, one compare-and-set on the row's own
 status, expiry and token. It runs the shared `describeRowClaimContract`
 (planned):
+
 - a claim marks one row; a held claim is not taken again before its expiry,
   and an expired one is taken;
 - completing or releasing with a stale token changes nothing;
@@ -385,6 +391,7 @@ leases' database clock, not a second principle.
 **Raw collection access stays in adapters.** `model.collection`,
 `connection.db` and `InjectConnection` appear only in an adapter, and each
 use has a home:
+
 - **an index readiness check at run time:** an adapter method on the
   module's port. A Postgres adapter checks the constraint by name against
   the catalog once at start and caches the answer. It is never a constant
@@ -405,6 +412,7 @@ No new lint is needed: in a listed module the lint already refuses
 **The lint list and named exceptions.**
 [lint-model-injection.mjs](../../scripts/lint-model-injection.mjs) runs in
 `npm run lint:ci -w gogocash-api`.
+
 - **What it refuses:** any reference to `InjectModel`, `InjectConnection`,
   `getModelToken`, `getConnectionToken`, `mongoSessionOf`,
   `isMongoDuplicateKey`, `duplicateIn` or `isDuplicateKeyError` other than
@@ -429,13 +437,13 @@ No new lint is needed: in a listed module the lint already refuses
     imported from another file, a const copied from another const
     (`const k = 'save'; const k2 = k; doc[k2]()`), a key held in a `let`,
     `var`, parameter, property or function or built at run time, a tagged
-    template (`` doc.save`...` `` or `` doc[tag`save`]() ``), `.bind(`,
+    template (`` doc.save`...` `` or ``doc[tag`save`]()``), `.bind(`,
     `.call(` or `.apply(` reached by element access (`doc.save['call']()`)
     or alias (`const s = doc.save; s()`), and other document writes
     (`doc.updateOne(...)` or `doc.deleteOne(...)`).
-  The script's header also lists what the name and code scans do not cover,
-  such as a string token (`@Inject('XModel')`) or a code or helper imported
-  under another name from a file it does not read.
+    The script's header also lists what the name and code scans do not cover,
+    such as a string token (`@Inject('XModel')`) or a code or helper imported
+    under another name from a file it does not read.
 - **Listing a module:** add it to `MODULES_BEHIND_THE_LAYER` in the Part that
   moves it.
 - **Named exceptions:** a reference that has to stay, such as one to a
@@ -466,6 +474,7 @@ per recorded set (for example `rewarded-ads/`, and `countries-iso-seed/`
 beside `countries/`). Each module has one `*.recorded.mongo.spec.ts`.
 During a move, never edit a
 recording or the harness. The PR body shows two things on the exact head:
+
 - every `*.recorded.mongo.spec.ts`, plus
   `src/test-support/recorded-response.spec.ts`, passing through
   `npm run test:mongo -w gogocash-api -- <specs>`, once in local time and once
@@ -479,6 +488,7 @@ only proof (`recorded-response.spec.ts` is a plain unit spec and runs in CI).
 **Inventories.** Regenerate and commit them after the move, and again after
 you rebase on or merge main. Two green PRs that each regenerate one can leave
 main red, as #6494 and #6514 did.
+
 - `npm run audit:mongo-feature-inventory -w gogocash-api` updates
   [mongo-feature-inventory.json](../../docs/migration/mongo-feature-inventory.json).
   Rows move from the service to the adapter; kinds and counts stay the same.
@@ -519,6 +529,7 @@ automerged. The owner machine merges it after a passing review and a green
 
 Founder-locked paths follow rule 26 in
 [gogocash-founder-decisions](../../.claude/skills/gogocash-founder-decisions/SKILL.md).
+
 - **What it lifts:** the lock for a P0 or P1 PR on 18 globs (15 from R150,
   plus 3 from R165: `**/multi-link*`, `**/link-suggestion*`,
   `apps/api/src/admin/activity/admin-activity.actor.ts`), among them

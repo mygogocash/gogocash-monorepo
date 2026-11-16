@@ -1,9 +1,9 @@
 // Prisma 7 schema for the PostgreSQL side (#6602, D6 on #6341).
 //
-// Datasource and generator only: there are no models yet, and nothing under
-// src/ imports the generated client except its own spec. The SQL tables are
-// still created by the hand-written migrations in
-// src/data-access/postgres/migrations; Prisma Migrate is not used.
+// Datasource and generator only: there are no models yet. The transaction
+// adapter imports the generated client's transaction type; nothing else under
+// src/ does. The SQL tables are still created by the hand-written migrations
+// in src/data-access/postgres/migrations; Prisma Migrate is not used.
 //
 // Prisma 7 facts this file relies on (Context7 /prisma/web, and the installed
 // prisma 7.10.1 CLI):
@@ -12,14 +12,15 @@
 //   the client gets its connection from a driver adapter (@prisma/adapter-pg).
 //   There is no prisma.config.ts and no connection string in this repository.
 //
-// The client is generated into node_modules (git-ignored) by
+// The client is generated into ./generated (committed) by
 // `npm run prisma:generate -w gogocash-api`. Nothing runs it at install time:
-// prisma-client.spec.ts runs it in beforeAll, so the client is never missing
-// or older than this file. No file may import the client's types until the
-// follow-up in knowledge/practice/data-access-pattern.md moves the output.
+// prisma-client.spec.ts runs it in beforeAll, so a checkout is never older
+// than this file. The transaction adapter imports `Prisma.TransactionClient`
+// from here so `tsc` resolves it without a generate step in CI. The folder is
+// outside `src/`, so lint and prettier do not rewrite the generator's output.
 generator client {
   provider = "prisma-client"
-  output   = "../node_modules/.generated/prisma"
+  output   = "./generated"
 }
 
 datasource db {
