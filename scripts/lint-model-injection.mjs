@@ -8,8 +8,10 @@
  * `mongoSessionOf` (the MongoDB session inside a transaction token,
  * `apps/api/src/data-access`), `isMongoDuplicateKey` or `duplicateIn` (the
  * duplicate-key helpers there, #6557) or `isDuplicateKeyError` (the older
- * helpers that read 11000 for a service, #6557 review) unless its name ends in
- * `.mongo.adapter.ts` (the adapter) or it is a test file. Nor may it hold
+ * helpers that read 11000 for a service, #6557 review), nor call `.save(`
+ * (#6557 Q1A: ports return plain rows and write through intent methods),
+ * unless its name ends in `.mongo.adapter.ts` (the adapter) or it is a test
+ * file. Nor may it hold
  * MongoDB's duplicate-key code as a numeric literal, 11000 or 11001 in any
  * spelling (#6557): an adapter reads it, and a service catches
  * `DuplicateKeyError` inside a transaction or reads a port's named result
@@ -441,6 +443,17 @@ export function findCalls(file, source) {
       // `const K = 'mongoSessionOf'`, `Reflect.get(nm, 'mongoSessionOf')`: a
       // value that names one of the refused names, whatever later holds or reads it.
       report(node.text, node);
+    } else if (ts.isCallExpression(node)) {
+      // #6557 Q1A: refuse `.save(` calls outside adapters; kept out of NAMES
+      // so `'save'` as a string or `save()` as a bare call is allowed.
+      const callee = bare(node.expression);
+      if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'save') {
+        calls.push({
+          line: lineOf(node),
+          token: '.save(',
+          call: `${text(node.expression)}(${node.arguments.map(text).join(',')})`,
+        });
+      }
     }
     ts.forEachChild(node, visit);
   };

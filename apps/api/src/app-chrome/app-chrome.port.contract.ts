@@ -1,5 +1,6 @@
 import type { AppChromeFeatureBadge } from '@gogocash/contracts';
 
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type { AppChromeCell, AppChromePort } from './app-chrome.port';
 
 /**
@@ -72,7 +73,9 @@ export function describeAppChromePortContract(
     });
 
     it('lists nothing from an empty store', async () => {
-      await expect(h.port().listCells()).resolves.toEqual([]);
+      const rows = await h.port().listCells();
+      expectPlainRow(rows);
+      expect(rows).toEqual([]);
     });
 
     it('lists every cell in the order it was first written; a later update does not move it', async () => {
@@ -96,6 +99,7 @@ export function describeAppChromePortContract(
         badged('none', { destination: 'favorites', updated_at: T1 }),
       );
       const rows = await port.listCells();
+      expectPlainRow(rows);
       expect(
         rows.map((row) => `${String(row.market)}.${String(row.slot)}`),
       ).toEqual(['TH.bottom_nav_4', 'VN.feature.spend', 'PH.bottom_nav_4']);
@@ -206,6 +210,7 @@ export function describeAppChromePortContract(
 
     it('a read without maxTimeMS is not bounded: the same slow read answers', async () => {
       const rows = await h.slowPort().listCells();
+      expectPlainRow(rows);
       expect(rows.length).toBeGreaterThan(0);
     });
 

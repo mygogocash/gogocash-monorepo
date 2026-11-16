@@ -32,8 +32,20 @@ export interface TransactionContractHarness {
     tx: TransactionToken,
     key: string,
   ): Promise<'inserted' | 'exists'>;
+  /**
+   * Read the numeric `value` of a row with this key inside the transaction for
+   * an upcoming update (#6557 Q1A). On Postgres, the adapter must lock the row
+   * (`SELECT ... FOR UPDATE`) so a concurrent writer waits instead of reading
+   * stale data; on MongoDB, the snapshot read ensures a concurrent write
+   * raises a write conflict and retries.
+   */
+  readForUpdate(tx: TransactionToken, key: string): Promise<number>;
+  /** Set the numeric `value` of an existing row inside the transaction. */
+  writeValue(tx: TransactionToken, key: string, value: number): Promise<void>;
   /** How many rows with this key are committed (read outside any transaction). */
   committed(key: string): Promise<number>;
+  /** The committed numeric `value` for this key, or null if absent. */
+  committedValue(key: string): Promise<number | null>;
   /** An error the database would retry the whole transaction for. */
   transientError(): Error;
   /**
@@ -316,6 +328,72 @@ export function describeTransactionContract(
         expect(value).toBe('committed');
         expect(await h.committed('dup-next-fresh')).toBe(1);
       });
+    });
+
+    // #6557 Q1A (Postgres note A): two concurrent runs that read then write
+    // the same row must serialise or conflict-and-retry so neither effect is
+    // lost. On MongoDB a snapshot read + write hits a write conflict and
+    // `TransactionPort.run` retries the loser; on Postgres at default READ
+    // COMMITTED the read must lock the row (`SELECT ... FOR UPDATE`), otherwise
+    // the second commit overwrites the first.
+    it('two concurrent runs that read then write the same row: one effect is not lost', async () => {
+      await h.port().run((tx) => h.insert(tx, 'lost-update'));
+      let aReadDone!: () => void;
+      const aHasRead = new Promise<void>((resolve) => {
+        aReadDone = resolve;
+      });
+      let bEnteredRead!: () => void;
+      const bHasEnteredRead = new Promise<void>((resolve) => {
+        bEnteredRead = resolve;
+      });
+      let bReadDone!: () => void;
+      const bHasRead = new Promise<void>((resolve) => {
+        bReadDone = resolve;
+      });
+
+      let aRuns = 0;
+      let bRuns = 0;
+      const runA = h.port().run(async (tx) => {
+        aRuns += 1;
+        const current = await h.readForUpdate(tx, 'lost-update');
+        if (aRuns === 1) {
+          aReadDone();
+          await bHasEnteredRead;
+          // On MongoDB (no read lock), B finishes reading with a pre-write
+          // snapshot in milliseconds before A writes. On Postgres with
+          // `FOR UPDATE`, B blocks inside readForUpdate until A commits, so
+          // a short wait yields instead of deadlocking.
+          await Promise.race([
+            bHasRead,
+            new Promise((resolve) => setTimeout(resolve, 100)),
+          ]);
+        }
+        await h.writeValue(tx, 'lost-update', current + 1);
+      });
+
+      const runB = h.port().run(async (tx) => {
+        bRuns += 1;
+        if (bRuns === 1) {
+          await aHasRead;
+          bEnteredRead();
+          let current: number;
+          try {
+            current = await h.readForUpdate(tx, 'lost-update');
+          } finally {
+            bReadDone();
+          }
+          await runA.catch(() => undefined);
+          await h.writeValue(tx, 'lost-update', current + 10);
+          return;
+        }
+        const current = await h.readForUpdate(tx, 'lost-update');
+        await h.writeValue(tx, 'lost-update', current + 10);
+      });
+
+      await Promise.all([runA, runB]);
+      expect(await h.committedValue('lost-update')).toBe(11);
+      expect(aRuns).toBeGreaterThanOrEqual(1);
+      expect(bRuns).toBeGreaterThanOrEqual(1);
     });
   });
 }

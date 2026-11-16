@@ -1064,3 +1064,67 @@ test('the repository’s one duplicate-key exception is the Point ledger reversa
     ['ads/ad-double-reversal.ts 11000 #6403'],
   );
 });
+
+// #6557 Q1A: outside an adapter in a listed module, `.save(` is refused.
+test('a .save( call outside an adapter in a listed module is refused; adapter, test, unlisted module, bare save(), and string literal are allowed', () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      'export class WidgetService {',
+      '  async update(doc, tx) {',
+      "    const label = 'save';",
+      '    const cfg = { save: true };',
+      '    function save() { return label || cfg; }',
+      '    save();',
+      '    await doc.save();',
+      '    await this.doc.save({ session: tx });',
+      '    await doc.save?.();',
+      '    await (doc.save as any)();',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+    'widget/widget.mongo.adapter.ts': 'export const saveDoc = (doc) => doc.save();\n',
+    'widget/widget.service.spec.ts': 'export const saveDoc = (doc) => doc.save();\n',
+    'other/other.service.ts': 'export const saveDoc = (doc) => doc.save();\n',
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }),
+      [
+        { file: 'widget/widget.service.ts', line: 7, token: '.save(' },
+        { file: 'widget/widget.service.ts', line: 8, token: '.save(' },
+        { file: 'widget/widget.service.ts', line: 9, token: '.save(' },
+        { file: 'widget/widget.service.ts', line: 10, token: '.save(' },
+      ],
+    );
+    assert.deepEqual(
+      findViolations({
+        srcRoot: root,
+        modules: ['widget'],
+        exceptions: [
+          { file: 'widget/widget.service.ts', call: 'doc.save()', ticket: '#6403', why: 'test' },
+          { file: 'widget/widget.service.ts', call: 'this.doc.save({session:tx})', ticket: '#6403', why: 'test' },
+          { file: 'widget/widget.service.ts', call: 'doc.save()', ticket: '#6403', why: 'test' },
+          { file: 'widget/widget.service.ts', call: '(doc.saveasany)()', ticket: '#6403', why: 'test' },
+        ],
+      }),
+      [],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the command line names a .save( call outside a .mongo.adapter.ts file', () => {
+  const root = fixture({ 'widget/widget.service.ts': 'export const go = (doc) => doc.save();\n' });
+  try {
+    const run = spawnSync(process.execPath, [script, '--root', root, '--module', 'widget'], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.equal(
+      run.stderr.trim(),
+      'lint-model-injection: widget/widget.service.ts:1 uses .save( outside a .mongo.adapter.ts file',
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

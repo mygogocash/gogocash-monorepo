@@ -23,12 +23,27 @@ function isDuplicateKey(error: unknown): boolean {
 }
 
 /**
+ * Unwraps a hydrated Mongoose permit to a plain row (`Object.prototype`),
+ * keeping the schema's casts while dropping document methods. Unit specs
+ * and the in-memory fake store already hand back plain objects.
+ */
+function toPlainPermit(
+  doc: RewardedAdPermitDocument | null,
+): StoredRewardedAdPermit | null {
+  if (!doc) return null;
+  return typeof (doc as { toObject?: unknown }).toObject === 'function'
+    ? (doc.toObject() as StoredRewardedAdPermit)
+    : doc;
+}
+
+/**
  * `RewardedAdPermitPort` on MongoDB, the `rewarded_ad_permits` collection
  * (#6395 Part 5). The queries are the ones `RewardedAdsService` and
  * `RewardedAdsDoubleService` ran themselves before the move, call for call:
  * the same filters, updates and options, hydrated reads where they were
- * hydrated (the schema casts `expires_at` and the timestamps) and the one
- * lean read where it was lean.
+ * hydrated (the schema casts `expires_at` and the timestamps, unwrapped via
+ * `.toObject()` so callers see plain rows) and the one lean read where it
+ * was lean.
  */
 @Injectable()
 export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
@@ -49,30 +64,35 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
     }
   }
 
-  findOutstanding(
+  async findOutstanding(
     userId: Types.ObjectId,
     now: Date,
   ): Promise<StoredRewardedAdPermit | null> {
-    return this.permitModel
+    const doc = await this.permitModel
       .findOne({
         user_id: userId,
         status: 'issued',
         expires_at: { $gt: now },
       })
       .exec();
+    return toPlainPermit(doc);
   }
 
-  findByPermitId(permitId: string): Promise<StoredRewardedAdPermit | null> {
-    return this.permitModel.findOne({ permit_id: permitId }).exec();
+  async findByPermitId(
+    permitId: string,
+  ): Promise<StoredRewardedAdPermit | null> {
+    const doc = await this.permitModel.findOne({ permit_id: permitId }).exec();
+    return toPlainPermit(doc);
   }
 
-  findLastConsumed(
+  async findLastConsumed(
     userId: Types.ObjectId,
   ): Promise<StoredRewardedAdPermit | null> {
-    return this.permitModel
+    const doc = await this.permitModel
       .findOne({ user_id: userId, status: 'consumed' })
       .sort({ updatedAt: -1 })
       .exec();
+    return toPlainPermit(doc);
   }
 
   async countConsumedOnDay(
@@ -100,12 +120,12 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
     );
   }
 
-  consumeDailyBonus(
+  async consumeDailyBonus(
     permitId: string,
     now: Date,
     receipt: DailyBonusReceipt,
   ): Promise<StoredRewardedAdPermit | null> {
-    return this.permitModel
+    const doc = await this.permitModel
       .findOneAndUpdate(
         {
           permit_id: permitId,
@@ -122,6 +142,7 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
         { returnDocument: 'after' },
       )
       .exec();
+    return toPlainPermit(doc);
   }
 
   async consumeDouble(
@@ -153,9 +174,8 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
       if (isDuplicateKey(error)) return { outcome: 'duplicate' };
       throw error;
     }
-    return claimed
-      ? { outcome: 'consumed', permit: claimed }
-      : { outcome: 'not_issued' };
+    const permit = toPlainPermit(claimed);
+    return permit ? { outcome: 'consumed', permit } : { outcome: 'not_issued' };
   }
 
   async isGrantConsumed(grantKey: string): Promise<boolean> {
