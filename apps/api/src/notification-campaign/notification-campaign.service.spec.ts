@@ -35,7 +35,7 @@ function harness(
     reachableCount?: number;
     claimWins?: boolean;
     indexError?: Error;
-    /** The outbox port's index setup fails (the campaign model's is `indexError`). */
+    /** The outbox port's index setup fails (the campaign port's is `indexError`). */
     outboxIndexError?: Error;
     /** The recipient port's index setup fails. */
     recipientIndexError?: Error;
@@ -59,15 +59,6 @@ function harness(
   let dueLeaseClaimed = false;
 
   const campaignModel = {
-    find: jest.fn(() => ({
-      sort: () => ({
-        limit: () => ({ lean: () => Promise.resolve([stored]) }),
-      }),
-    })),
-    findOne: jest.fn(() => ({
-      lean: () =>
-        Promise.resolve(options.campaign === null ? null : { ...stored }),
-    })),
     findOneAndUpdate: jest.fn(
       (filter: Record<string, unknown>, update: Record<string, unknown>) => ({
         lean: () => {
@@ -86,16 +77,28 @@ function harness(
         },
       }),
     ),
-    create: jest.fn((doc: Record<string, unknown>) =>
-      Promise.resolve({ toObject: () => ({ _id: CAMPAIGN_ID, ...doc }) }),
-    ),
-    createIndexes: jest.fn(() =>
-      options.indexError
-        ? Promise.reject(options.indexError)
-        : Promise.resolve([]),
-    ),
     updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     ...(options.auditDb ? { db: { db: options.auditDb } } : {}),
+  };
+
+  // The campaign port's four calls this service makes (#6400 Part 21): the
+  // index build, the list, the creation and the read by id and market. What the
+  // adapter sends for each (the filter, sort, limit, `lean`, the document, the
+  // `toObject()`) is pinned in `notification-campaign.mongo.adapter.spec.ts` and
+  // the shared contract.
+  const campaigns = {
+    ensureIndexes: jest.fn(() =>
+      options.indexError
+        ? Promise.reject(options.indexError)
+        : Promise.resolve(),
+    ),
+    listNewestInMarket: jest.fn(() => Promise.resolve([stored])),
+    createCampaign: jest.fn((doc: Record<string, unknown>) =>
+      Promise.resolve({ _id: CAMPAIGN_ID, ...doc }),
+    ),
+    findInMarket: jest.fn(() =>
+      Promise.resolve(options.campaign === null ? null : { ...stored }),
+    ),
   };
 
   // The campaign outbox port (#6400 Part 16). What the adapter sends for each
@@ -156,6 +159,7 @@ function harness(
     recipients as never,
     userModel as never,
     countries as never,
+    campaigns as never,
     updates as never,
   );
 
@@ -163,6 +167,7 @@ function harness(
     service,
     updates,
     campaignModel,
+    campaigns,
     outbox,
     recipients,
     userModel,
@@ -236,7 +241,7 @@ describe('previewAudience', () => {
       undefined,
       'TH',
     );
-    expect(h.campaignModel.create).toHaveBeenCalledWith(
+    expect(h.campaigns.createCampaign).toHaveBeenCalledWith(
       expect.objectContaining({ channels: ['email'] }),
     );
   });
@@ -430,13 +435,13 @@ describe('admin geo scope on reads', () => {
     await expect(h.service.list('VN', TH_ONLY)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    expect(h.campaignModel.find).not.toHaveBeenCalled();
+    expect(h.campaigns.listNewestInMarket).not.toHaveBeenCalled();
   });
 
   it('lists the admin market when no market is given', async () => {
     const h = harness();
     await h.service.list(undefined, VN_ONLY);
-    expect(h.campaignModel.find).toHaveBeenCalledWith({ market: 'VN' });
+    expect(h.campaigns.listNewestInMarket).toHaveBeenCalledWith('VN', 200);
   });
 
   it('lists nothing for an empty country assignment', async () => {
@@ -444,7 +449,7 @@ describe('admin geo scope on reads', () => {
     await expect(h.service.list(undefined, EMPTY)).resolves.toMatchObject({
       campaigns: [],
     });
-    expect(h.campaignModel.find).not.toHaveBeenCalled();
+    expect(h.campaigns.listNewestInMarket).not.toHaveBeenCalled();
   });
 
   it('refuses one campaign from a market outside the admin scope before any read', async () => {
@@ -452,13 +457,13 @@ describe('admin geo scope on reads', () => {
     await expect(
       h.service.get(String(CAMPAIGN_ID), 'VN', TH_ONLY),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
   });
 
   it('leaves HQ reading any market', async () => {
     const h = harness();
     await h.service.list('VN', HQ_ACCESS);
-    expect(h.campaignModel.find).toHaveBeenCalledWith({ market: 'VN' });
+    expect(h.campaigns.listNewestInMarket).toHaveBeenCalledWith('VN', 200);
   });
 });
 
@@ -483,7 +488,7 @@ describe('admin geo scope on writes', () => {
     await expect(
       h.service.send(String(CAMPAIGN_ID), dto, REGION_TH_LA, 'VN', 'sender-1'),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(h.enqueued).toHaveLength(0);
   });
@@ -502,7 +507,7 @@ describe('admin geo scope on writes', () => {
     await expect(
       h.service.approve(String(CAMPAIGN_ID), 'approver-1', REGION_TH_LA, 'VN'),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
@@ -517,7 +522,7 @@ describe('admin geo scope on writes', () => {
         'VN',
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
@@ -544,7 +549,7 @@ describe('admin geo scope on writes', () => {
         'creator-1',
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.create).not.toHaveBeenCalled();
+    expect(h.campaigns.createCampaign).not.toHaveBeenCalled();
   });
 
   it('refuses an update of a campaign in a market outside the region', async () => {
@@ -594,7 +599,7 @@ describe('send', () => {
           'Campaign sending is switched off on this environment, so this send did not start.',
       },
     });
-    expect(h.campaignModel.createIndexes).not.toHaveBeenCalled();
+    expect(h.campaigns.ensureIndexes).not.toHaveBeenCalled();
     expect(h.userModel.countDocuments).not.toHaveBeenCalled();
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
@@ -770,7 +775,7 @@ describe('scheduled send', () => {
         'TH',
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(h.campaignModel.create).not.toHaveBeenCalled();
+    expect(h.campaigns.createCampaign).not.toHaveBeenCalled();
   });
 
   it('starts a due schedule even when push is off so email-only campaigns can fire', async () => {
@@ -1013,7 +1018,7 @@ describe('ensureIndexes', () => {
     const h = harness();
     await h.service.ensureIndexes();
     await h.service.ensureIndexes();
-    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
   });
@@ -1025,7 +1030,9 @@ describe('ensureIndexes', () => {
         releases.push(() => resolve([]));
       });
     const h = harness();
-    h.campaignModel.createIndexes.mockImplementation(held);
+    h.campaigns.ensureIndexes.mockImplementation(
+      held as unknown as () => Promise<void>,
+    );
     h.outbox.ensureIndexes.mockImplementation(
       held as unknown as () => Promise<void>,
     );
@@ -1038,7 +1045,7 @@ describe('ensureIndexes', () => {
     // Let every microtask that could start a later build run first.
     for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
 
-    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(settled).not.toHaveBeenCalled();
@@ -1052,7 +1059,7 @@ describe('ensureIndexes', () => {
     const failure = new Error('recipient index build failed');
     const h = harness({ recipientIndexError: failure });
     await expect(h.service.ensureIndexes()).rejects.toBe(failure);
-    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
   });
@@ -1061,7 +1068,7 @@ describe('ensureIndexes', () => {
     const failure = new Error('outbox index build failed');
     const h = harness({ outboxIndexError: failure });
     await expect(h.service.ensureIndexes()).rejects.toBe(failure);
-    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
   });
@@ -1207,7 +1214,7 @@ describe('create and update — updates fields and authorship', () => {
       'author-1',
     );
 
-    expect(h.campaignModel.create).toHaveBeenCalledWith(
+    expect(h.campaigns.createCampaign).toHaveBeenCalledWith(
       expect.objectContaining({
         channels: ['inbox'],
         category: 'service',
@@ -1238,7 +1245,7 @@ describe('create and update — updates fields and authorship', () => {
       400,
       'CATEGORY_REQUIRED',
     );
-    expect(h.campaignModel.create).not.toHaveBeenCalled();
+    expect(h.campaigns.createCampaign).not.toHaveBeenCalled();
   });
 
   it('refuses an inbox button path outside the allowlist', async () => {
@@ -1588,7 +1595,7 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
         'TH',
         'author-1',
       );
-      expect(h.campaignModel.create).toHaveBeenCalledWith(
+      expect(h.campaigns.createCampaign).toHaveBeenCalledWith(
         expect.objectContaining({ approval_required: true }),
       );
     });
@@ -1964,7 +1971,7 @@ describe('send: pinned to the version the sender saw (#5265)', () => {
   /** Nothing counted, set up, written or queued: no member is reached. */
   function expectNothingStarted(h: ReturnType<typeof harness>) {
     expect(h.userModel.countDocuments).not.toHaveBeenCalled();
-    expect(h.campaignModel.createIndexes).not.toHaveBeenCalled();
+    expect(h.campaigns.ensureIndexes).not.toHaveBeenCalled();
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
     expect(h.outbox.enqueueBatch).not.toHaveBeenCalled();
@@ -2078,7 +2085,7 @@ describe('send: pinned to the version the sender saw (#5265)', () => {
     await expect(send(h, 'not-a-date')).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
     expectNothingStarted(h);
   });
 
@@ -2639,7 +2646,7 @@ describe('send back (#4232)', () => {
         'TH',
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 

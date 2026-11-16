@@ -8,7 +8,7 @@ import type { NotificationCampaignPort } from './notification-campaign.port';
 
 /**
  * The contract every `NotificationCampaignPort` adapter keeps (#6400 Parts 7,
- * 9 and 19). The MongoDB adapter runs it now; a later adapter runs the same
+ * 9, 19 and 21). The MongoDB adapter runs it now; a later adapter runs the same
  * suite. Part 19 adds what `CampaignOutboxConsumerService` did on the
  * campaign: the send-state read, the dispatched-count add and the
  * compare-and-set that marks the campaign sent. Every token here is synthetic.
@@ -30,6 +30,20 @@ export interface NotificationCampaignContractHarness {
   cancel(id: Types.ObjectId): Promise<boolean>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): NotificationCampaignPort;
+  /**
+   * What the service did before Part 21, outside the port: the model's own
+   * `create` of these fields (the `_id` among them), answered through the
+   * document's `toObject()`. Stores the row.
+   */
+  referenceCreate(
+    fields: Record<string, unknown> & { _id: Types.ObjectId },
+  ): Promise<Record<string, unknown>>;
+  /** Drops every index but `_id`, outside the port. */
+  dropIndexes(): Promise<void>;
+  /** The names of the indexes the campaign schema declares, `_id_` apart. */
+  declaredIndexNames(): string[];
+  /** The names of the indexes the store holds now, read outside the port. */
+  indexNames(): Promise<string[]>;
 }
 
 const sortedByKey = <T extends { _id: Types.ObjectId }>(rows: T[]): T[] =>
@@ -602,6 +616,240 @@ export function describeNotificationCampaignPortContract(
               .brokenPort()
               .finishSending(new Types.ObjectId(), randomUUID(), at),
           ).rejects.toThrow();
+        });
+      });
+    });
+
+    describe('the admin service reads, creation and index build (#6400 Part 21)', () => {
+      const at = (iso: string) => new Date(iso);
+      const written = (
+        id: Types.ObjectId,
+        market: string,
+        created: string,
+      ) => ({
+        _id: id,
+        name: `campaign ${String(id)}`,
+        market,
+        status: 'draft',
+        copy: { en: { title: 'T', body: 'B' } },
+        audience: { markets: [market] },
+        createdAt: at(created),
+        updatedAt: at(created),
+      });
+
+      describe('listNewestInMarket', () => {
+        it('answers only the market, newest first by createdAt, as plain rows with every stored field', async () => {
+          const [old, mid, newest, other] = [1, 2, 3, 4].map(
+            (n) => new Types.ObjectId(`65f20000000000000000000${n}`),
+          );
+          await h.store(written(old, 'TH', '2026-01-01T00:00:00Z'));
+          await h.store(written(newest, 'TH', '2026-03-01T00:00:00Z'));
+          await h.store(written(mid, 'TH', '2026-02-01T00:00:00Z'));
+          await h.store(written(other, 'VN', '2026-04-01T00:00:00Z'));
+
+          const rows = await h.port().listNewestInMarket('TH', 10);
+
+          expectPlainRow(rows);
+          expect(rows.map((row) => row._id)).toEqual([newest, mid, old]);
+          expect(rows[0]).toEqual(
+            written(newest, 'TH', '2026-03-01T00:00:00Z'),
+          );
+        });
+
+        it('answers at most the limit, keeping the newest', async () => {
+          const ids = [1, 2, 3].map(
+            (n) => new Types.ObjectId(`65f30000000000000000000${n}`),
+          );
+          for (const [index, id] of ids.entries()) {
+            await h.store(written(id, 'TH', `2026-0${index + 1}-01T00:00:00Z`));
+          }
+
+          const rows = await h.port().listNewestInMarket('TH', 2);
+
+          expect(rows.map((row) => row._id)).toEqual([ids[2], ids[1]]);
+        });
+
+        it('answers [] for a market with no campaign', async () => {
+          await h.store(
+            written(new Types.ObjectId(), 'VN', '2026-01-01T00:00:00Z'),
+          );
+          await expect(h.port().listNewestInMarket('TH', 200)).resolves.toEqual(
+            [],
+          );
+        });
+
+        it('throws on a database failure, never answers []', async () => {
+          await expect(
+            h.brokenPort().listNewestInMarket('TH', 200),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('createCampaign', () => {
+        const fields = (overrides: Record<string, unknown> = {}) => ({
+          name: 'Songkran',
+          market: 'TH',
+          status: 'draft',
+          copy: { en: { title: 'EN', body: 'EN body' } },
+          audience: { markets: ['TH'] },
+          channels: ['push'],
+          approval_required: true,
+          scheduled_at: null,
+          ...overrides,
+        });
+
+        it('stores what was given and answers the stored row as a plain object with its id and stamps', async () => {
+          const row = await h
+            .port()
+            .createCampaign(fields({ path: '/wallet' }));
+
+          expectPlainRow(row);
+          expect(row._id).toBeInstanceOf(Types.ObjectId);
+          expect(row.createdAt).toBeInstanceOf(Date);
+          expect(row.updatedAt).toBeInstanceOf(Date);
+          expect(await h.stored(row._id)).toMatchObject({
+            name: 'Songkran',
+            market: 'TH',
+            status: 'draft',
+            copy: { en: { title: 'EN', body: 'EN body' } },
+            audience: { markets: ['TH'] },
+            channels: ['push'],
+            path: '/wallet',
+            approval_required: true,
+            scheduled_at: null,
+          });
+        });
+
+        it.each([
+          [
+            'every optional field absent and empty nested objects',
+            { copy: {}, audience: {}, channels: undefined },
+          ],
+          [
+            'every optional field present',
+            {
+              path: '/wallet',
+              category: 'promotional',
+              expires_at: new Date('2027-01-01T00:00:00Z'),
+              created_by: 'admin-1',
+              updated_by: 'admin-1',
+              scheduled_recipient_count: 3,
+              scheduled_at: new Date('2026-12-01T00:00:00Z'),
+              status: 'scheduled',
+            },
+          ],
+          ['the plain case', {}],
+        ])(
+          'answers the row the model own create and toObject() gave, key for key (%s)',
+          async (_label, overrides) => {
+            const input = fields(overrides);
+            const row = await h.port().createCampaign(input as never);
+            await h.reset();
+            const reference = await h.referenceCreate({
+              ...input,
+              _id: row._id,
+            });
+
+            expect(Object.keys(row).sort()).toEqual(
+              Object.keys(reference).sort(),
+            );
+            const { createdAt, updatedAt, ...rest } = row;
+            const {
+              createdAt: refCreatedAt,
+              updatedAt: refUpdatedAt,
+              ...refRest
+            } = reference;
+            expect(rest).toEqual(refRest);
+            expect(createdAt).toBeInstanceOf(Date);
+            expect(updatedAt).toBeInstanceOf(Date);
+            expect(refCreatedAt).toBeInstanceOf(Date);
+            expect(refUpdatedAt).toBeInstanceOf(Date);
+          },
+        );
+
+        it('leaves out an empty nested object, as toObject() does, rather than keeping it', async () => {
+          const row = await h
+            .port()
+            .createCampaign(fields({ copy: {}, audience: {} }));
+          const reference = await h.referenceCreate({
+            ...fields({ copy: {}, audience: {} }),
+            _id: new Types.ObjectId(),
+          });
+          expect('copy' in row).toBe('copy' in reference);
+          expect('audience' in row).toBe('audience' in reference);
+        });
+
+        it('throws the validation error for a document the schema refuses, and stores nothing', async () => {
+          for (const bad of [
+            { status: 'not-a-status' },
+            { name: '' },
+            { channels: ['carrier-pigeon'] },
+          ]) {
+            await expect(
+              h.port().createCampaign(fields(bad) as never),
+            ).rejects.toMatchObject({ name: 'ValidationError' });
+          }
+          await expect(h.port().listNewestInMarket('TH', 10)).resolves.toEqual(
+            [],
+          );
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h.brokenPort().createCampaign(fields() as never),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('findInMarket', () => {
+        it('answers the plain row with every stored field for its own market', async () => {
+          const id = new Types.ObjectId();
+          const row = written(id, 'TH', '2026-01-01T00:00:00Z');
+          await h.store({ ...row, path: '/wallet', approved_by: 'admin-2' });
+
+          const found = await h.port().findInMarket(id, 'TH');
+
+          expectPlainRow(found);
+          expect(found).toEqual({
+            ...row,
+            path: '/wallet',
+            approved_by: 'admin-2',
+          });
+        });
+
+        it('answers null for another market campaign and for an unknown id', async () => {
+          const id = new Types.ObjectId();
+          await h.store(written(id, 'VN', '2026-01-01T00:00:00Z'));
+
+          await expect(h.port().findInMarket(id, 'TH')).resolves.toBeNull();
+          await expect(
+            h.port().findInMarket(new Types.ObjectId(), 'VN'),
+          ).resolves.toBeNull();
+        });
+
+        it('throws on a database failure, never answers null', async () => {
+          await expect(
+            h.brokenPort().findInMarket(new Types.ObjectId(), 'TH'),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('ensureIndexes', () => {
+        it('builds the declared indexes, and can be called twice', async () => {
+          await h.dropIndexes();
+          expect(await h.indexNames()).toEqual(['_id_']);
+
+          await h.port().ensureIndexes();
+          await h.port().ensureIndexes();
+
+          expect((await h.indexNames()).sort()).toEqual(
+            ['_id_', ...h.declaredIndexNames()].sort(),
+          );
+          expect(h.declaredIndexNames().length).toBeGreaterThan(0);
+        });
+
+        it('rejects when the store refuses the build', async () => {
+          await expect(h.brokenPort().ensureIndexes()).rejects.toThrow();
         });
       });
     });

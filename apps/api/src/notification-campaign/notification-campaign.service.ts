@@ -59,6 +59,7 @@ import {
 } from './campaign-inbox-rules';
 import { CampaignOutboxPort } from './campaign-outbox.port';
 import { CampaignRecipientPort } from './campaign-recipient.port';
+import { NotificationCampaignPort } from './notification-campaign.port';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import type {
   SaveNotificationCampaignDto,
@@ -318,6 +319,9 @@ export class NotificationCampaignService {
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
     private readonly countries: CountriesService,
+    // The index build, the list, the creation and the read by id and market
+    // (#6400 Part 21). The other writes still use `campaignModel`.
+    private readonly campaigns: NotificationCampaignPort,
     // Needed only to build the inbox indexes before an inbox send starts. A
     // send that includes `inbox` refuses (503) when it is absent.
     @Optional() private readonly updates?: CampaignUpdatesService,
@@ -335,7 +339,7 @@ export class NotificationCampaignService {
    */
   async ensureIndexes(): Promise<void> {
     this.indexSetup ??= Promise.all([
-      this.campaignModel.createIndexes(),
+      this.campaigns.ensureIndexes(),
       this.outbox.ensureIndexes(),
       this.recipients.ensureIndexes(),
     ]).then(
@@ -361,11 +365,10 @@ export class NotificationCampaignService {
     let rows: CampaignRow[] = [];
     if (!isEmptyCountryAssignment(access.countrySet)) {
       const scope = await this.resolveMarket(market, access);
-      rows = (await this.campaignModel
-        .find({ market: scope })
-        .sort({ createdAt: -1 })
-        .limit(200)
-        .lean()) as unknown as CampaignRow[];
+      rows = (await this.campaigns.listNewestInMarket(
+        scope,
+        200,
+      )) as unknown as CampaignRow[];
     }
     return {
       campaigns: (rows ?? []).map(toContract),
@@ -401,7 +404,7 @@ export class NotificationCampaignService {
     const channels = normalizeCampaignChannels(dto.channels);
     this.assertUpdateFields(dto, channels, copy);
 
-    const created = await this.campaignModel.create({
+    const created = await this.campaigns.createCampaign({
       name: dto.name.trim(),
       market: scope,
       status: dto.scheduled_at ? 'scheduled' : 'draft',
@@ -420,7 +423,7 @@ export class NotificationCampaignService {
         : { scheduled_recipient_count: scheduledRecipientCount }),
     });
 
-    return toContract(created.toObject() as unknown as CampaignRow);
+    return toContract(created as unknown as CampaignRow);
   }
 
   /**
@@ -1780,9 +1783,10 @@ export class NotificationCampaignService {
     id: string,
     market: string,
   ): Promise<CampaignRow> {
-    const row = (await this.campaignModel
-      .findOne({ _id: this.toObjectId(id), market })
-      .lean()) as unknown as CampaignRow | null;
+    const row = (await this.campaigns.findInMarket(
+      this.toObjectId(id),
+      market,
+    )) as unknown as CampaignRow | null;
     if (!row) throw new NotFoundException('Campaign not found');
     return row;
   }

@@ -10,7 +10,9 @@ import {
   NotificationCampaignPort,
   type CampaignSendStateRow,
   type CampaignSendWrite,
+  type NewNotificationCampaign,
   type NotificationCampaignCopyRow,
+  type NotificationCampaignRow,
 } from './notification-campaign.port';
 import {
   NotificationCampaignDoc,
@@ -28,7 +30,11 @@ import {
  * `$inc` of `dispatched_count` and the compare-and-set that marks the
  * campaign sent, each sent as the consumer sent it. None is awaited through
  * `.exec()`: a Mongoose query is awaited as it was. The clock is never read
- * here: the time of `sent_at` comes in as an argument.
+ * here: the time of `sent_at` comes in as an argument. For the admin service
+ * (#6400 Part 21): `createIndexes()`, the market `find` sorted newest first,
+ * the `create` answered through `toObject()` (the default options, so an empty
+ * nested object is left out as it was) and the `findOne` on id and market,
+ * each as `NotificationCampaignService` sent it.
  */
 @Injectable()
 export class MongoNotificationCampaignAdapter extends NotificationCampaignPort {
@@ -37,6 +43,37 @@ export class MongoNotificationCampaignAdapter extends NotificationCampaignPort {
     private readonly campaignModel: Model<NotificationCampaignDocument>,
   ) {
     super();
+  }
+
+  async ensureIndexes(): Promise<void> {
+    await this.campaignModel.createIndexes();
+  }
+
+  async listNewestInMarket(
+    market: string,
+    limit: number,
+  ): Promise<NotificationCampaignRow[]> {
+    return (await this.campaignModel
+      .find({ market })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean()) as unknown as NotificationCampaignRow[];
+  }
+
+  async createCampaign(
+    fields: NewNotificationCampaign,
+  ): Promise<NotificationCampaignRow> {
+    const created = await this.campaignModel.create(fields);
+    return created.toObject() as unknown as NotificationCampaignRow;
+  }
+
+  async findInMarket(
+    id: Types.ObjectId,
+    market: string,
+  ): Promise<NotificationCampaignRow | null> {
+    return (await this.campaignModel
+      .findOne({ _id: id, market })
+      .lean()) as unknown as NotificationCampaignRow | null;
   }
 
   async listCopyByIds(

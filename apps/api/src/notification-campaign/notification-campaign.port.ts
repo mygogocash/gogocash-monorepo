@@ -5,19 +5,22 @@ import type { NotificationCampaignDoc } from './schemas/notification-campaign.sc
 
 /**
  * The notification campaigns, as a port of the data-access layer (#6400 Parts
- * 7, 9 and 19).
+ * 7, 9, 19 and 21).
  *
  * Behind the port:
  *  - the member export's read of a campaign's category and copy (Part 7);
  *  - the member feed's read (Part 9);
  *  - the three calls `CampaignOutboxConsumerService` makes on the campaign
  *    while it sends: the send-state read, the dispatched-count add and the
- *    compare-and-set that marks the campaign sent (Part 19).
+ *    compare-and-set that marks the campaign sent (Part 19);
+ *  - four calls `NotificationCampaignService` makes on the campaign: its index
+ *    build, the admin list, the creation and the read by id and market
+ *    (Part 21).
  *
- * Not behind the port: the campaign's own reads and writes in
- * `NotificationCampaignService` (create, list, update, the status changes,
- * the schedule claim, the index setup). That service still injects the model
- * until its own Parts. `AdminEmailsService` does not use the campaign model
+ * Not behind the port: the campaign's own updates in
+ * `NotificationCampaignService` (save, the status changes, the schedule claim
+ * and lease, the review marks, the audit's raw handle). That service still
+ * injects the model for those until its own Parts. `AdminEmailsService` does not use the campaign model
  * at all.
  *
  * `MongoNotificationCampaignAdapter` is the MongoDB side, and every adapter
@@ -59,7 +62,84 @@ export type CampaignSendStateRow = { _id: Types.ObjectId } & Partial<
  */
 export type CampaignSendWrite = 'applied' | 'lost';
 
+/**
+ * One stored campaign as the admin service reads it: every field the schema
+ * declares, each absent when the stored campaign lacks it, with the stamps the
+ * schema maintains. Plain data, never a database document.
+ */
+export type NotificationCampaignRow = { _id: Types.ObjectId } & Partial<
+  NotificationCampaignDoc & { createdAt: Date; updatedAt: Date }
+>;
+
+/**
+ * The fields the service hands over to create a campaign. Everything else
+ * (the send bookkeeping, the review marks) is left to the schema's defaults
+ * and later writes.
+ */
+export type NewNotificationCampaign = Pick<
+  NotificationCampaignDoc,
+  | 'name'
+  | 'market'
+  | 'status'
+  | 'copy'
+  | 'audience'
+  | 'channels'
+  | 'approval_required'
+  | 'scheduled_at'
+> &
+  Partial<
+    Pick<
+      NotificationCampaignDoc,
+      | 'path'
+      | 'category'
+      | 'expires_at'
+      | 'created_by'
+      | 'updated_by'
+      | 'scheduled_recipient_count'
+    >
+  >;
+
 export abstract class NotificationCampaignPort {
+  /**
+   * Builds the indexes the campaign schema declares and resolves when they
+   * exist, also when they already did. Rejects when the store refuses them.
+   * Nothing is deleted.
+   */
+  abstract ensureIndexes(): Promise<void>;
+
+  /**
+   * The newest campaigns of one market, at most `limit`, newest first by
+   * `createdAt`, as plain rows with every stored field. Another market's
+   * campaign never appears. A market with no campaign gives `[]`. A store
+   * failure throws, and is never answered as `[]`.
+   */
+  abstract listNewestInMarket(
+    market: string,
+    limit: number,
+  ): Promise<NotificationCampaignRow[]>;
+
+  /**
+   * Stores one campaign through the schema (defaults, timestamps and
+   * validation apply) and answers the stored row as a plain object, the value
+   * the document's own `toObject()` gives: an empty nested object is left out,
+   * not kept. A document the schema refuses throws the validation error, and
+   * nothing is stored.
+   */
+  abstract createCampaign(
+    fields: NewNotificationCampaign,
+  ): Promise<NotificationCampaignRow>;
+
+  /**
+   * The campaign with this id, only if it belongs to this market, as a plain
+   * row with every stored field. Another market's campaign and an unknown id
+   * answer `null`, never the row. A store failure throws, and is never
+   * answered as `null`.
+   */
+  abstract findInMarket(
+    id: Types.ObjectId,
+    market: string,
+  ): Promise<NotificationCampaignRow | null>;
+
   /**
    * The campaigns with these ids as `{ _id, category, copy }` and nothing
    * else (no operator field ever leaves through it). An id with no campaign

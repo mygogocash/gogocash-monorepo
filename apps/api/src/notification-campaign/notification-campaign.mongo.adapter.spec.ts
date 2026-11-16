@@ -197,4 +197,124 @@ describe('MongoNotificationCampaignAdapter', () => {
       }
     });
   });
+  describe('the admin service reads, creation and index build (#6400 Part 21)', () => {
+    const id = new Types.ObjectId();
+
+    it('builds the indexes with createIndexes() and no argument, and rejects when it rejects', async () => {
+      const model = { createIndexes: jest.fn(() => Promise.resolve([])) };
+      const adapter = new MongoNotificationCampaignAdapter(model as never);
+
+      await expect(adapter.ensureIndexes()).resolves.toBeUndefined();
+      expect(model.createIndexes).toHaveBeenCalledTimes(1);
+      expect(model.createIndexes).toHaveBeenCalledWith();
+
+      const boom = new Error('index build refused');
+      model.createIndexes.mockImplementation(() => Promise.reject(boom));
+      await expect(adapter.ensureIndexes()).rejects.toBe(boom);
+    });
+
+    it('lists with the old find on the market, sorted newest first, limited, and lean, with nothing else chained', async () => {
+      const rows = [{ _id: id }];
+      const query = {
+        sort: jest.fn(() => query),
+        limit: jest.fn(() => query),
+        lean: jest.fn(() => Promise.resolve(rows)),
+        select: jest.fn(),
+      };
+      const model = { find: jest.fn(() => query) };
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).listNewestInMarket(
+          'TH',
+          200,
+        ),
+      ).resolves.toBe(rows);
+
+      expect(model.find).toHaveBeenCalledTimes(1);
+      expect(model.find).toHaveBeenCalledWith({ market: 'TH' });
+      expect(query.sort).toHaveBeenCalledTimes(1);
+      expect(query.sort).toHaveBeenCalledWith({ createdAt: -1 });
+      expect(query.limit).toHaveBeenCalledTimes(1);
+      expect(query.limit).toHaveBeenCalledWith(200);
+      expect(query.lean).toHaveBeenCalledTimes(1);
+      expect(query.lean).toHaveBeenCalledWith();
+      expect(query.select).not.toHaveBeenCalled();
+    });
+
+    it('creates with the model create on exactly the given fields and answers the stored row through toObject() with no option', async () => {
+      const fields = {
+        name: 'Songkran',
+        market: 'TH',
+        status: 'draft',
+        copy: { en: { title: 'EN', body: 'EN body' } },
+        audience: { markets: ['TH'] },
+        channels: ['push'],
+        approval_required: true,
+        scheduled_at: null,
+      };
+      const stored = { _id: id, ...fields };
+      const toObject = jest.fn(() => stored);
+      const model = {
+        create: jest.fn(() => Promise.resolve({ toObject })),
+      };
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).createCampaign(
+          fields,
+        ),
+      ).resolves.toBe(stored);
+
+      expect(model.create).toHaveBeenCalledTimes(1);
+      expect(model.create).toHaveBeenCalledWith(fields);
+      const [handed, ...extra] = model.create.mock.calls[0] as unknown[];
+      expect(handed).toBe(fields);
+      expect(extra).toEqual([]);
+      expect(toObject).toHaveBeenCalledTimes(1);
+      expect(toObject).toHaveBeenCalledWith();
+    });
+
+    it('lets the error of a refused create through, as the same object', async () => {
+      const refused = new Error('validation failed');
+      const model = { create: jest.fn(() => Promise.reject(refused)) };
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).createCampaign(
+          {} as never,
+        ),
+      ).rejects.toBe(refused);
+    });
+
+    it('reads one campaign with the old findOne on the id and the market, and lean', async () => {
+      const row = { _id: id, market: 'TH' };
+      const query = {
+        lean: jest.fn(() => Promise.resolve(row)),
+        select: jest.fn(),
+      };
+      const model = { findOne: jest.fn(() => query) };
+      const adapter = new MongoNotificationCampaignAdapter(model as never);
+
+      await expect(adapter.findInMarket(id, 'TH')).resolves.toBe(row);
+
+      expect(model.findOne).toHaveBeenCalledTimes(1);
+      expect(model.findOne).toHaveBeenCalledWith({ _id: id, market: 'TH' });
+      expect(query.lean).toHaveBeenCalledWith();
+      expect(query.select).not.toHaveBeenCalled();
+
+      query.lean.mockImplementation(() => Promise.resolve(null as never));
+      await expect(adapter.findInMarket(id, 'TH')).resolves.toBeNull();
+    });
+
+    it('lets a store error through from the list and the read', async () => {
+      const boom = new Error('mongo unreachable');
+      const model = {
+        find: jest.fn(() => ({
+          sort: () => ({ limit: () => ({ lean: () => Promise.reject(boom) }) }),
+        })),
+        findOne: jest.fn(() => ({ lean: () => Promise.reject(boom) })),
+      };
+      const adapter = new MongoNotificationCampaignAdapter(model as never);
+
+      await expect(adapter.listNewestInMarket('TH', 200)).rejects.toBe(boom);
+      await expect(adapter.findInMarket(id, 'TH')).rejects.toBe(boom);
+    });
+  });
 });
