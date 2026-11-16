@@ -1,7 +1,6 @@
 import { Global, Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
 
-import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { UserDataModule } from 'src/user/user-data.module';
 import { NotificationModule } from './notification.module';
 import { WelcomeEmailService } from './welcome-email.service';
 
@@ -26,10 +25,7 @@ import { WelcomeEmailService } from './welcome-email.service';
  */
 @Global()
 @Module({
-  imports: [
-    NotificationModule,
-    MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
-  ],
+  imports: [NotificationModule, UserDataModule],
   providers: [WelcomeEmailService],
   exports: [WelcomeEmailService],
 })
