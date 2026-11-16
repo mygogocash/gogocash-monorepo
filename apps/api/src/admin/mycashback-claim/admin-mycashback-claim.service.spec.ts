@@ -15,6 +15,7 @@ import {
 } from 'src/email/testing/fake-resend';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
 import { heldSends, otpRowStore } from 'src/test-support/otp-row-store';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { AdminMyCashbackClaimService } from './admin-mycashback-claim.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 
@@ -69,6 +70,7 @@ describe('AdminMyCashbackClaimService', () => {
     emailService as never,
     adminActivity as never,
     connection as never,
+    new MongoUserReadAdapter(userModel as never),
   );
 
   beforeEach(() => {
@@ -914,6 +916,7 @@ describe('AdminMyCashbackClaimService', () => {
         } as never,
         adminActivity as never,
         connection as never,
+        new MongoUserReadAdapter(userModel as never),
       );
     const request = (claims: AdminMyCashbackClaimService) =>
       claims.requestClaim(

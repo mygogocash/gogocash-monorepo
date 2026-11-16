@@ -34,7 +34,7 @@ describe('fake user read: ObjectId _id cast, and no other cast', () => {
     ).resolves.toBeNull();
     await expect(
       fake.model.exists({ _id: 'not-an-object-id' }),
-    ).resolves.toBeNull();
+    ).rejects.toMatchObject({ name: 'CastError' });
     await expect(fake.model.exists({})).resolves.toEqual({ _id: MEMBER });
   });
 
