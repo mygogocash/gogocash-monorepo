@@ -113,6 +113,34 @@ export function describeCampaignInboxItemPortContract(
       await expect(h.port().listForMember(other)).resolves.toHaveLength(1);
     });
 
+    it('an erasure given no id (undefined or null, which the type forbids) removes no member rows', async () => {
+      await h.store({
+        user_id: member,
+        campaign_id: new Types.ObjectId(),
+        created_at: at(1),
+      });
+      await h.store({
+        user_id: other,
+        campaign_id: new Types.ObjectId(),
+        created_at: at(1),
+      });
+
+      // An adapter may refuse or may match nothing. It must never read a
+      // missing id as "every member".
+      for (const missing of [undefined, null]) {
+        const outcome = await h
+          .port()
+          .deleteForMember(missing as never)
+          .then(
+            (count) => count,
+            () => 'refused' as const,
+          );
+        expect(['refused', 0]).toContain(outcome);
+      }
+
+      expect(await h.stored()).toHaveLength(2);
+    });
+
     it('throws on a database failure, for a read and for an erasure', async () => {
       await expect(h.brokenPort().listForMember(member)).rejects.toThrow();
       await expect(h.brokenPort().deleteForMember(member)).rejects.toThrow();

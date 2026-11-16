@@ -102,6 +102,36 @@ export function describeCampaignInboxCursorPortContract(
       await expect(h.port().findForMember(other)).resolves.not.toBeNull();
     });
 
+    it('an erasure given no id (undefined or null, which the type forbids) removes no member cursor', async () => {
+      await h.store({
+        user_id: member,
+        read_through_at: at(7),
+        createdAt: at(1),
+        updatedAt: at(8),
+      });
+      await h.store({
+        user_id: other,
+        read_through_at: at(3),
+        createdAt: at(1),
+        updatedAt: at(3),
+      });
+
+      // An adapter may refuse or may match nothing. It must never read a
+      // missing id as "every member".
+      for (const missing of [undefined, null]) {
+        const outcome = await h
+          .port()
+          .deleteForMember(missing as never)
+          .then(
+            (count) => count,
+            () => 'refused' as const,
+          );
+        expect(['refused', 0]).toContain(outcome);
+      }
+
+      expect(await h.storedUsers()).toHaveLength(2);
+    });
+
     it('throws on a database failure, for a read and for an erasure', async () => {
       await expect(h.brokenPort().findForMember(member)).rejects.toThrow();
       await expect(h.brokenPort().deleteForMember(member)).rejects.toThrow();
