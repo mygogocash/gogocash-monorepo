@@ -492,10 +492,22 @@ main red, as #6494 and #6514 did.
 - `npm run audit:mongo-feature-inventory -w gogocash-api` updates
   [mongo-feature-inventory.json](../../docs/migration/mongo-feature-inventory.json).
   Rows move from the service to the adapter; kinds and counts stay the same.
-- `npm run audit:call-sites -w gogocash-api` updates
-  [call-sites.md](../../docs/migration/call-sites.md). A module's model-call
-  count changes when calls move or merge, and a spec compares the file with a
-  fresh scan.
+- `npm run audit:call-sites -w gogocash-api` (the plain command, in every
+  Part) updates only the per-module rows,
+  [call-sites.rows.jsonl](../../docs/migration/call-sites.rows.jsonl) and
+  [stage-1-modules.rows.jsonl](../../docs/migration/stage-1-modules.rows.jsonl).
+  A module's row changes when its calls move or merge, and a spec compares the
+  rows with a fresh scan. Two Parts that touch different modules change
+  different lines and merge without a conflict. Two Parts in the SAME module
+  can still conflict, or merge cleanly into a row that is wrong by one (both
+  wrote the same new line): after every merge of main, run the plain command
+  again and check `git status`.
+  `npm run audit:call-sites -w gogocash-api -- --totals` also rewrites the
+  whole-API totals and pages ([call-sites.md](../../docs/migration/call-sites.md),
+  `call-sites.totals.json`, `stage-1-modules.md`, `stage-1-modules.totals.json`).
+  Run it only on the machine that ends a merge batch, in the last pull request
+  of its batch; no spec compares those files, so they may be behind the rows.
+  `apps/api/scripts/prove-inventory-merge.mjs` shows the merge behaviour.
 - `npm run audit:transaction-inventory -w gogocash-api` updates
   [tx-sites.md](../../docs/migration/tx-sites.md). It changes only when a
   transaction moves.

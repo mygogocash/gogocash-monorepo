@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/missing-order",
+    "body": {
+      "page": 1,
+      "limit": 10
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "113",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"71-Ft/m6Zxc2FT/J1hJfa+cqB2s7/s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Missing token",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/missing-order"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

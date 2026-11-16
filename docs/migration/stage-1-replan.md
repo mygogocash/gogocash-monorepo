@@ -2,7 +2,7 @@
 
 Status: a working page for a founder decision. Nothing here is decided. This is Part 1 and Part 2 of the page: the measured rates, the per-folder table and its limits, and, in the last section, the options for the founder. No date is given, and the last section says why.
 
-The per-folder table is generated, not written here. It is in [stage-1-modules.md](stage-1-modules.md) (data in `stage-1-modules.json`) and is rewritten by `npm run audit:call-sites -w gogocash-api`. A test compares it with a fresh scan, and a second test checks that the totals line below is the one in that page.
+The per-folder table is generated, not written here. It is in [stage-1-modules.md](stage-1-modules.md) (its per-folder rows are in `stage-1-modules.rows.jsonl`, its totals in `stage-1-modules.totals.json`). The rows are rewritten by `npm run audit:call-sites -w gogocash-api` in every Part and a test compares them with a fresh scan. The page and the totals are rewritten only by `npm run audit:call-sites -w gogocash-api -- --totals`, by whoever ends a merge batch, so they may be behind the rows. A test checks that the totals line below is not copied from that page.
 
 ## The three rates
 
@@ -53,7 +53,7 @@ The work is on a throwaway branch that is not pushed and never merged: `throwawa
 
 ### How the folders were chosen
 
-Filter on `stage-1-modules.json` (M): no call passing a session, 20 to 60 calls, no moved call yet, no call in a file that matches a founder-locked glob. A short list of folders passes (the generated list holds the counts). They were judged by reading and by `grep` for hydrated `.save()`, duplicate-key reads (code 11000), raw `.collection` access, aggregations and the specs that use `getModelToken`. They were not each tried. The judgement is **D**.
+Filter on `stage-1-modules.rows.jsonl` (M): no call passing a session, 20 to 60 calls, no moved call yet, no call in a file that matches a founder-locked glob. A short list of folders passes (the generated list holds the counts). They were judged by reading and by `grep` for hydrated `.save()`, duplicate-key reads (code 11000), raw `.collection` access, aggregations and the specs that use `getModelToken`. They were not each tried. The judgement is **D**.
 
 | Folder                                         | Why taken or rejected                                                                                                                                                                                                                                                                       |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

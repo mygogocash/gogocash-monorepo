@@ -1,0 +1,141 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/favorite/1/10"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "432",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b0-iT2gfnA9ifZppNUOvKKfuq4txgQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "total": 1,
+      "totalPages": 1,
+      "data": [
+        {
+          "_id": "655577c80000000000000000",
+          "user_id": "655577a10000000000000000",
+          "offer_id": {
+            "_id": "655577aa0000000000000000",
+            "offer_id": 501,
+            "offer_name": "Recorded Shop",
+            "offer_name_display": "Recorded Shop",
+            "status": "approved",
+            "disabled": false,
+            "countries": [
+              "Thailand"
+            ],
+            "categories": "Fashion",
+            "logo": "",
+            "logo_desktop": "",
+            "logo_mobile": "",
+            "logo_circle": "",
+            "banner": "",
+            "banner_mobile": ""
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "655577a10000000000000000"
+          }
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655577aa0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_id": 1,
+          "logo_desktop": 1,
+          "logo": 1,
+          "logo_mobile": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "offer_name_display": 1,
+          "offer_display_tags": 1,
+          "categories": 1,
+          "countries": 1,
+          "is_global": 1,
+          "status": 1,
+          "disabled": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "favoriteoffers",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "655577a10000000000000000"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "favoriteoffers": [],
+    "missionorders": [],
+    "rate_limit_hits": []
+  }
+}

@@ -167,10 +167,14 @@ The pre-commit hook refuses staged markers, and CI refuses markers in the lines
 a PR adds, which also catches a rebase or a `--no-verify` commit
 (`scripts/check-conflict-markers.mjs`).
 
-**Generated inventories.** When the only conflicts are in
-`docs/migration/call-sites.{json,md}` and `docs/migration/stage-1-modules.{json,md}`,
-never merge them by hand. Take either side, then regenerate them from the
-merged code and check:
+**Generated inventories.** The call-site lists are per-module rows
+(`docs/migration/call-sites.rows.jsonl` and `stage-1-modules.rows.jsonl`), so
+two PRs that touch different modules merge without a conflict (#6667). Never
+merge a generated list by hand. After EVERY merge of `main`, conflict or not,
+regenerate from the merged code and check: two PRs that each move a call in the
+same module can merge cleanly into a row that is wrong by one, and only the
+regeneration (or the guard spec in CI) shows it. On a conflict, take either
+side first.
 
 ```bash
 npm run audit:call-sites -w gogocash-api
@@ -178,6 +182,11 @@ npm run audit:mongo-feature-inventory -w gogocash-api
 npm run audit:transaction-inventory -w gogocash-api
 npm test -w gogocash-api -- --no-cache src/audit
 ```
+
+Do not commit the totals files (`call-sites.md`, `stage-1-modules.md`,
+`*.totals.json`) in an ordinary PR: the plain command does not write them. They
+are refreshed with `npm run audit:call-sites -w gogocash-api -- --totals` only
+in the last PR of a merge batch.
 
 If `MODULES_BEHIND_THE_LAYER` in `scripts/lint-model-injection.mjs` conflicts,
 keep both sides' entries and run `node scripts/lint-model-injection.mjs`.
