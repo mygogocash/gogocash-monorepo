@@ -17,10 +17,17 @@ const MAX_BACKOFF_MS = 6 * 60 * 60_000; // 6h cap between retries of an error
 /** Person records go in minutes; the event batch can take one to two weeks. */
 const AFTER_REQUEST_MS = 60 * 60_000;
 const POLL_INTERVAL_MS = 6 * 60 * 60_000;
-/** A first look that finds nobody is looked at again after this long. */
+/**
+ * The gap between two looks that found nobody, and between two repeat requests
+ * for a row whose person PostHog never made a status row for.
+ */
 const SECOND_LOOK_MS = 24 * 60 * 60_000;
-/** Margin for clock skew between PostHog's `created_at` and our request time. */
-const CLOCK_SKEW_MS = 5 * 60_000;
+/**
+ * Margin for clock skew between PostHog's `created_at` and our clock, the same
+ * on both sides: a status row counts from the first request less this margin
+ * up to the claim's time plus this margin.
+ */
+const CLOCK_SKEW_MS = 60_000;
 /** A date-time that carries `Z` or a numeric offset. */
 const HAS_OFFSET = /[T ]\d{2}:\d{2}.*(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
 const UUID_SHAPE =
@@ -72,36 +79,48 @@ export type EnqueueDeletionInput = {
  * lease at `recordAttempt` means the request is not sent. One claim does one of
  * two things.
  *
- * - No answer read yet: find the person (`persons/?distinct_id=`; entries with
- *   no usable `uuid` are an error), add what the lookup found to the UUIDs
+ * - No answer read yet: find the person (`persons/?distinct_id=`; ANY entry with
+ *   no usable `uuid` is an error), add what the lookup found to the UUIDs
  *   already stored, write the attempt, ask for the deletion
  *   (`persons/bulk_delete/`, 202 with a summary whose `deletion_errors` must be
  *   an empty array and whose `persons_found` must be a number) and record the
  *   answer. If the answer reports a person and we knew none, look once more
- *   straight away and store what it finds. If nobody is known and the answer
- *   found none, this is NOT a stopping point (the person may not exist yet, for
+ *   straight away and store what it finds. If nobody is known and that learned
+ *   no UUID, this is NOT a stopping point (the person may not exist yet, for
  *   example for a member erased seconds after an event): check again in 24
- *   hours. Otherwise check again in 1 hour.
- * - Answer read: for each stored UUID read `persons/deletion_status/`. The
- *   provider keeps ONE status row per person UUID, so an older completed row
- *   (a person deleted before and back) stays and must not confirm this
- *   request: only rows created at or after the first request we sent for a
- *   person we had found (less a 5 minute skew margin) count, and only a
- *   `created_at` that carries `Z` or a numeric offset (one without is read in
- *   the server's zone and is "not yet"). The event deletion runs in a weekend
- *   batch, so "completed" can come one to two weeks after the request. Every
- *   UUID needs a counted row and every counted row `completed`
- *   (`provider_completed`); a `pending` row, no counted row, or a row with no
- *   usable `created_at` is "not yet", and the next check is in 6 hours. If the
- *   provider never makes a new row the row stays open and visible for ever:
- *   that is intended. A row with no UUID stored looks the person up again:
- *   there now, the request is sent again; still nobody, the row is done as
- *   `no_person_found` only when our delete call found none AND every request
- *   we sent was answered (the two counters are equal): two looks 24 hours
- *   apart, events not tied to a person not checked. Anything else (a row the
- *   old code sent, an unanswered request, an answer that reported a person) is
- *   `person_absent_events_unverified`: the person record is gone and the event
- *   deletion cannot be checked without its UUID.
+ *   hours, whatever the answer said. Otherwise check again in 1 hour.
+ * - A request answered and no UUID stored: nothing closes the row, and no call
+ *   is made, until 24 hours have passed since the last answered request. That
+ *   time is read from the `requested:<ISO time>` marker on `vendor_job_id` (the
+ *   row's `requested_at` if it does not parse); an earlier claim, after a crash
+ *   or a lost write, only waits until that time. After it the person is looked
+ *   up again: there now, the request is sent again; still nobody, the row is
+ *   done as `no_person_found` only when our delete call found none AND every
+ *   request we sent was answered (the two counters are equal): two looks at
+ *   least 24 hours apart, events not tied to a person not checked. Anything
+ *   else (a row the old code sent, an unanswered request, an answer that
+ *   reported a person) is `person_absent_events_unverified`: the person record
+ *   is gone and the event deletion cannot be checked without its UUID. Only
+ *   `provider_completed` is a proof; the other two are not.
+ * - A request answered and UUIDs stored: for each stored UUID read
+ *   `persons/deletion_status/`. The provider keeps ONE status row per person
+ *   UUID, so an older completed row (a person deleted before and back) must not
+ *   confirm this request, and a request cannot have been made in the future: a
+ *   status row counts only when its `created_at` carries `Z` or a numeric
+ *   offset (one without is read in the server's zone) and lies from the first
+ *   request we sent for a found person, less 60 seconds, up to the claim's
+ *   time plus 60 seconds (the same margin on both sides). The event deletion
+ *   runs in a weekend batch, so "completed" can come one to two weeks after the
+ *   request. The verdict is `completed` (every UUID has counted rows, all
+ *   `completed`: `provider_completed`), `waiting` (every UUID has a counted
+ *   row and one is not `completed`: check again in 6 hours, and NEVER send a
+ *   new request, a repeat could move the row's place in the provider's batch)
+ *   or `unseen` (a UUID has no counted row at all). `unseen` is checked again
+ *   in 6 hours until 24 hours have passed since the last answered request; then
+ *   the request path runs again (lookup, attempt, delete, answer): the
+ *   provider may never have made a row (the two endpoints can disagree for a
+ *   moment), so one repeat request a day at most. A row with UUIDs and no time
+ *   to compare with is `waiting`, never verified.
  *
  * Any error (HTTP, timeout, an answer of the wrong shape, `deletion_errors`
  * with entries) is retried with a doubling back-off, 30 s up to 6 h. A row is
@@ -252,7 +271,13 @@ export class PosthogPersonDeletionService {
     let message = error instanceof Error ? error.message : String(error);
     for (const secret of secrets) {
       for (const form of new Set([secret, encodeURIComponent(secret)])) {
-        if (form) message = message.split(form).join('[redacted]');
+        if (!form) continue;
+        // Case-insensitive: an upper-cased copy is still the key or the id.
+        const pattern = new RegExp(
+          form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+          'gi',
+        );
+        message = message.replace(pattern, '[redacted]');
       }
     }
     // A store error raised while a person uuid was in hand could echo it.
@@ -293,39 +318,77 @@ export class PosthogPersonDeletionService {
       apiKey: auth.apiKey,
     };
     const stored = row.vendor_person_uuids ?? [];
+    // When the last request we got an answer to was sent (the marker, else the
+    // row's own `requested_at`): the 24 hour rules count from here.
+    // (Unused before a request was answered.)
+    const lastAnswered = row.vendor_job_id ? answeredAt(row, now) : now;
+    const dayPassed = now.getTime() >= lastAnswered.getTime() + SECOND_LOOK_MS;
+    const waitUntilDayPassed = () =>
+      this.deletions.markPending(
+        row._id,
+        leaseToken,
+        new Date(lastAnswered.getTime() + SECOND_LOOK_MS),
+      );
+    const again = () => new Date(now.getTime() + POLL_INTERVAL_MS);
 
     if (row.vendor_job_id && stored.length > 0) {
       // Only rows made by our request count. No time to compare with (neither
       // recorded nor on a legacy marker) is "not yet", never verified.
       const since =
         row.vendor_person_requested_at ?? legacyRequestTime(row.vendor_job_id);
-      const confirmed = since
-        ? await this.allUuidsCompleted(call, stored, since)
-        : false;
-      if (confirmed) {
+      const verdict = since
+        ? await this.statusOf(call, stored, since, now)
+        : 'waiting';
+      if (verdict === 'completed') {
         await this.deletions.markDone(row._id, leaseToken, {
           at: now,
           verification: 'provider_completed',
         });
+      } else if (verdict === 'waiting' || !dayPassed) {
+        // Never a new request while PostHog's row is pending: a repeat could
+        // move its place in the provider's batch.
+        await this.deletions.markPending(row._id, leaseToken, again());
       } else {
-        await this.deletions.markPending(
-          row._id,
-          leaseToken,
-          new Date(now.getTime() + POLL_INTERVAL_MS),
-        );
+        // A stored uuid PostHog never made a status row for, a day after the
+        // last answered request: ask again (one request a day at most).
+        await this.requestPath(row, leaseToken, now, call, stored);
       }
       return;
     }
 
+    // Nobody known and a request answered: not a stopping point until a day
+    // has passed since it, whatever happened in between (a crash, a lost write).
+    if (row.vendor_job_id && !dayPassed) {
+      await waitUntilDayPassed();
+      return;
+    }
+
+    await this.requestPath(row, leaseToken, now, call, stored);
+  }
+
+  /**
+   * The request path, used by both branches. Looks the person up, adds what it
+   * finds to the uuids already stored, and either closes the row (nobody known
+   * and a request already answered) or writes the attempt, sends the request,
+   * records the answer and sets the next check.
+   */
+  private async requestPath(
+    row: PosthogPersonDeletionRow,
+    leaseToken: string,
+    now: Date,
+    call: ProviderCall,
+    stored: readonly string[],
+  ): Promise<void> {
     const found = await this.findPersonUuids(call, row.distinct_id);
     // What we know of: what is written on the row first, then what the lookup
     // adds. A row with a uuid written can never end through the "nobody" branch.
     const known = [...stored, ...found.filter((u) => !stored.includes(u))];
 
     if (row.vendor_job_id && known.length === 0) {
-      // A request was answered and nobody is there now. The label says what was
-      // checked: `no_person_found` only when our delete call found nobody AND
-      // every request we sent was answered. Neither outcome is a proof.
+      // A request was answered, a day has passed and nobody is there now. The
+      // label says what was checked: `no_person_found` only when our delete
+      // call found nobody AND every request we sent was answered. Neither
+      // outcome is a proof.
       const sent = row.vendor_requests_sent;
       const read = row.vendor_answers_read;
       await this.deletions.markDone(row._id, leaseToken, {
@@ -365,6 +428,7 @@ export class PosthogPersonDeletionService {
     });
     if (recorded === 'lost') return;
 
+    let learned = known.length > 0;
     if (known.length === 0 && receipt.persons_found > 0) {
       // A person appeared between our two calls: look once more, straight away,
       // so the row can be polled like any other.
@@ -375,19 +439,15 @@ export class PosthogPersonDeletionService {
           personRequestedAt: now,
         });
         if (kept === 'lost') return;
+        learned = true;
       }
     }
 
-    // Nobody known and none found by the delete call: not a stopping point,
-    // look again later.
-    const wait =
-      known.length === 0 && receipt.persons_found === 0
-        ? SECOND_LOOK_MS
-        : AFTER_REQUEST_MS;
+    // Nobody known and no uuid learned: look again after a day, not before.
     await this.deletions.markPending(
       row._id,
       leaseToken,
-      new Date(now.getTime() + wait),
+      new Date(now.getTime() + (learned ? AFTER_REQUEST_MS : SECOND_LOOK_MS)),
     );
   }
 
@@ -438,17 +498,12 @@ export class PosthogPersonDeletionService {
     const uuids: string[] = [];
     for (const result of body.results as unknown[]) {
       const uuid = (result as { uuid?: unknown } | null)?.uuid;
-      if (
-        typeof uuid === 'string' &&
-        uuid.length > 0 &&
-        !uuids.includes(uuid)
-      ) {
-        uuids.push(uuid);
+      if (typeof uuid !== 'string' || uuid.length === 0) {
+        // An entry with no usable uuid is a person we cannot follow: do not
+        // drop it and go on as if it was not there.
+        throw new Error('unexpected answer from persons list');
       }
-    }
-    if (body.results.length > 0 && uuids.length === 0) {
-      // Entries exist and none is usable: do not read that as "nobody".
-      throw new Error('unexpected answer from persons list');
+      if (!uuids.includes(uuid)) uuids.push(uuid);
     }
     return uuids;
   }
@@ -507,20 +562,27 @@ export class PosthogPersonDeletionService {
   }
 
   /**
-   * True only when every UUID has at least one counted status row and every
-   * counted row is `completed`. A counted row is one for that UUID whose
-   * `created_at` parses and is at or after `since` less the skew margin: the
-   * provider keeps one row per person UUID, so an older row is not ours.
-   * A `pending` row, or no counted row, is "not yet". Only the first page of
-   * the answer (newest first, filtered by person UUID) is read; one row per
-   * person UUID means one page is enough.
+   * What PostHog's status rows say about the stored UUIDs. A counted row is one
+   * for that UUID whose `created_at` carries an offset, parses, and lies from
+   * `since` less the margin up to `now` plus the margin: the provider keeps one
+   * row per person UUID, so an older row is not ours, and a request cannot have
+   * been made in the future.
+   * - `completed`: every UUID has counted rows and all are `completed`.
+   * - `waiting`: every UUID has at least one counted row and at least one
+   *   counted row is not `completed`.
+   * - `unseen`: at least one UUID has no counted row at all (and that wins).
+   * Only the first page of the answer (newest first, filtered by person UUID) is
+   * read; one row per person UUID means one page is enough.
    */
-  private async allUuidsCompleted(
+  private async statusOf(
     call: ProviderCall,
     uuids: readonly string[],
     since: Date,
-  ): Promise<boolean> {
+    now: Date,
+  ): Promise<'completed' | 'waiting' | 'unseen'> {
     const earliest = since.getTime() - CLOCK_SKEW_MS;
+    const latest = now.getTime() + CLOCK_SKEW_MS;
+    let waiting = false;
     for (const uuid of uuids) {
       const response = await fetch(
         this.projectUrl(
@@ -551,13 +613,14 @@ export class PosthogPersonDeletionService {
         // A time with no offset is read in the server's zone: not usable.
         if (!HAS_OFFSET.test(row.created_at)) return false;
         const created = Date.parse(row.created_at);
-        return Number.isFinite(created) && created >= earliest;
+        return (
+          Number.isFinite(created) && created >= earliest && created <= latest
+        );
       }) as Array<{ status?: unknown }>;
-      if (rows.length === 0 || !rows.every((r) => r.status === 'completed')) {
-        return false;
-      }
+      if (rows.length === 0) return 'unseen';
+      if (!rows.every((r) => r.status === 'completed')) waiting = true;
     }
-    return true;
+    return waiting ? 'waiting' : 'completed';
   }
 }
 
@@ -569,6 +632,15 @@ function legacyRequestTime(marker: string | undefined): Date | null {
   if (!match) return null;
   const time = Date.parse(match[1]);
   return Number.isFinite(time) ? new Date(time) : null;
+}
+
+/**
+ * When the last request we got an answer to was sent: the time on the
+ * `requested:<ISO time>` marker, else the row's `requested_at`.
+ */
+function answeredAt(row: PosthogPersonDeletionRow, now: Date): Date {
+  // A row always has `requested_at`; `now` only keeps a broken row waiting.
+  return legacyRequestTime(row.vendor_job_id) ?? row.requested_at ?? now;
 }
 
 function count(value: unknown): number {

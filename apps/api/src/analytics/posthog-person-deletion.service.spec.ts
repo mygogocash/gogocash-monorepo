@@ -453,29 +453,20 @@ describe('PosthogPersonDeletionService', () => {
 
         await service.processDue(NOW);
 
+        // No uuid learned by either look: a day, not an hour.
         expect(port.markPending).toHaveBeenCalledWith(
           'row-1',
           token(),
-          new Date(NOW.getTime() + HOUR),
+          new Date(NOW.getTime() + 24 * HOUR),
         );
         expect(port.markDone).not.toHaveBeenCalled();
       });
 
-      it('given result rows without a usable uuid > then only the string uuids are kept', async () => {
+      it('given the same uuid twice in the list > then it is kept once', async () => {
         port.claimNext.mockResolvedValue(leasedRow());
         fetchMock
           .mockResolvedValueOnce(
-            reply({
-              results: [
-                { uuid: 'uuid-a' },
-                { uuid: '' },
-                { id: 3 },
-                null,
-                {
-                  uuid: 9,
-                },
-              ],
-            }),
+            reply({ results: [{ uuid: 'uuid-a' }, { uuid: 'uuid-a' }] }),
           )
           .mockResolvedValueOnce(accepted());
         await service.processDue(NOW);
@@ -826,10 +817,10 @@ describe('PosthogPersonDeletionService', () => {
           expect(port.markDone).toHaveBeenCalledTimes(1);
         });
 
-        it('given a row exactly 5 minutes before the request > then it counts; a millisecond earlier it does not', async () => {
+        it('given a row exactly 60 seconds before the request > then it counts; a millisecond earlier it does not', async () => {
           port.claimNext.mockResolvedValue(sentRow());
           fetchMock.mockResolvedValueOnce(
-            statusRows(['uuid-a', 'completed', '2026-11-16T09:55:00.000Z']),
+            statusRows(['uuid-a', 'completed', '2026-11-16T09:59:00.000Z']),
           );
           await service.processDue(NOW);
           expect(port.markDone).toHaveBeenCalledTimes(1);
@@ -837,7 +828,7 @@ describe('PosthogPersonDeletionService', () => {
           port.markDone.mockClear();
           port.markPending.mockClear();
           fetchMock.mockResolvedValueOnce(
-            statusRows(['uuid-a', 'completed', '2026-11-16T09:54:59.999Z']),
+            statusRows(['uuid-a', 'completed', '2026-11-16T09:58:59.999Z']),
           );
           await service.processDue(NOW);
           expect(port.markDone).not.toHaveBeenCalled();
@@ -877,7 +868,7 @@ describe('PosthogPersonDeletionService', () => {
             statusRows(['uuid-a', 'completed', '2026-11-16T10:30:00Z']),
           );
           await service.processDue(NOW);
-          // 10:30 is before 11:00 minus 5 minutes: not ours.
+          // 10:30 is before 11:00 minus the margin: not ours.
           expect(port.markDone).not.toHaveBeenCalled();
 
           port.claimNext.mockResolvedValue(
@@ -887,7 +878,7 @@ describe('PosthogPersonDeletionService', () => {
             }),
           );
           fetchMock.mockResolvedValueOnce(
-            statusRows(['uuid-a', 'completed', '2026-11-16T10:55:00Z']),
+            statusRows(['uuid-a', 'completed', '2026-11-16T10:59:30Z']),
           );
           await service.processDue(NOW);
           expect(port.markDone).toHaveBeenCalledTimes(1);
@@ -1495,9 +1486,10 @@ describe('PosthogPersonDeletionService', () => {
         // Not the 24 hour look: the stored uuid makes it 1 hour.
         expect(st.row.available_at).toEqual(new Date(at(1).getTime() + HOUR));
 
-        // Claim 3: no status row yet: stays pending, never ends.
+        // Claim 3: no status row yet, less than a day after the last request:
+        // only polls, never ends.
         fetchMock.mockResolvedValueOnce(reply({ results: [] }));
-        await service.processDue(at(2));
+        await service.processDue(new Date(at(1).getTime() + 2 * HOUR));
         expect(urls().pop()).toBe(
           `${BASE}/persons/deletion_status/?person_uuid=uuid-1`,
         );
@@ -1628,7 +1620,8 @@ describe('PosthogPersonDeletionService', () => {
           .mockResolvedValueOnce(persons());
         await service.processDue(at(0));
         expect(st.calls).not.toContain('recordPersons');
-        expect(st.row.available_at).toEqual(new Date(at(0).getTime() + HOUR));
+        // Nobody known and no uuid learned: a day, whatever the answer said.
+        expect(st.row.available_at).toEqual(new Date(at(0).getTime() + DAY));
         fetchMock.mockResolvedValueOnce(persons());
         await service.processDue(at(1));
         expect(st.row).toMatchObject({
@@ -1746,6 +1739,458 @@ describe('PosthogPersonDeletionService', () => {
           expect(port.markDone).toHaveBeenCalledTimes(1);
         },
       );
+    });
+
+    describe('a status row in the future, and the 60 second margin', () => {
+      it('given a completed row dated far in the future > then pending, never verified', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(
+          statusRows(['uuid-a', 'completed', '2099-01-01T00:00:00Z']),
+        );
+        await service.processDue(NOW);
+        expect(port.markDone).not.toHaveBeenCalled();
+      });
+
+      it('given a row exactly now plus 60 seconds > then it counts; 60.001 seconds it does not', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(
+          statusRows(['uuid-a', 'completed', '2026-11-16T12:01:00.000Z']),
+        );
+        await service.processDue(NOW);
+        expect(port.markDone).toHaveBeenCalledTimes(1);
+
+        port.markDone.mockClear();
+        fetchMock.mockResolvedValueOnce(
+          statusRows(['uuid-a', 'completed', '2026-11-16T12:01:00.001Z']),
+        );
+        await service.processDue(NOW);
+        expect(port.markDone).not.toHaveBeenCalled();
+      });
+
+      it('given a completed row 61 seconds before the first request > then it does not count; 60 seconds before it does', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(
+          statusRows(['uuid-a', 'completed', '2026-11-16T09:58:59.000Z']),
+        );
+        await service.processDue(NOW);
+        expect(port.markDone).not.toHaveBeenCalled();
+        fetchMock.mockResolvedValueOnce(
+          statusRows(['uuid-a', 'completed', '2026-11-16T09:59:00.000Z']),
+        );
+        await service.processDue(NOW);
+        expect(port.markDone).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('a lookup with an unusable entry among usable ones', () => {
+      it('given one usable entry and one with no usable uuid > then retries and records nothing', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock.mockResolvedValueOnce(
+          reply({ results: [{ uuid: 'uuid-a' }, { id: 5 }] }),
+        );
+        await service.processDue(NOW);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(port.markRetry.mock.calls[0][2].message).toBe(
+          'unexpected answer from persons list',
+        );
+        expect(port.recordAttempt).not.toHaveBeenCalled();
+        expect(port.recordRequest).not.toHaveBeenCalled();
+        expect(port.markDone).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('redaction is case-insensitive', () => {
+      it('given an upper-cased distinct id and key in an error > then neither is stored or logged', async () => {
+        port.claimNext.mockResolvedValue(sentRow({ distinct_id: 'user-6' }));
+        fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'pending']));
+        port.markPending.mockRejectedValueOnce(
+          new Error('failed for USER-6 with key PHX_TEST_SECRET and User-6'),
+        );
+        await service.processDue(NOW);
+        const { message } = port.markRetry.mock.calls[0][2];
+        for (const secret of ['user-6', 'phx_test_secret']) {
+          expect(message.toLowerCase()).not.toContain(secret);
+          for (const entry of logs) {
+            expect(entry.text.toLowerCase()).not.toContain(secret);
+          }
+        }
+      });
+
+      it('given a distinct id with regex characters > then it is matched literally', async () => {
+        port.claimNext.mockResolvedValue(
+          sentRow({ distinct_id: 'a.b+c(d)[e]*' }),
+        );
+        fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'pending']));
+        port.markPending.mockRejectedValueOnce(
+          new Error('bad A.B+C(D)[E]* and aXb'),
+        );
+        await service.processDue(NOW);
+        expect(port.markRetry.mock.calls[0][2].message).toBe(
+          'bad [redacted] and aXb',
+        );
+      });
+    });
+
+    describe('the 24 hour rule and the repeat request', () => {
+      const DAY = 24 * HOUR;
+      const marker = (d: Date) => `requested:${d.toISOString()}`;
+      const nobody = (overrides: Record<string, unknown> = {}) =>
+        leasedRow({
+          vendor_job_id: marker(NOW),
+          vendor_person_uuids: [],
+          vendor_receipt: {
+            persons_found: 0,
+            persons_queued_for_deletion: 0,
+            events_queued_for_deletion: false,
+          },
+          vendor_requests_sent: 1,
+          vendor_answers_read: 1,
+          ...overrides,
+        });
+      const later = (ms: number) => new Date(NOW.getTime() + ms);
+
+      it('given the request was answered 61 seconds ago and nobody is known > then pending until the marker time plus 24 hours, with no provider call', async () => {
+        port.claimNext.mockResolvedValue(nobody());
+        await service.processDue(later(61_000));
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          later(DAY),
+        );
+        expect(port.markDone).not.toHaveBeenCalled();
+        expect(port.recordAttempt).not.toHaveBeenCalled();
+      });
+
+      it('given 24 hours less a millisecond > then still waiting; at 24 hours it closes no_person_found', async () => {
+        port.claimNext.mockResolvedValue(nobody());
+        await service.processDue(later(DAY - 1));
+        expect(port.markDone).not.toHaveBeenCalled();
+        fetchMock.mockResolvedValueOnce(persons());
+        await service.processDue(later(DAY));
+        expect(port.markDone).toHaveBeenCalledWith(
+          'row-1',
+          expect.any(String),
+          {
+            at: later(DAY),
+            verification: 'no_person_found',
+          },
+        );
+      });
+
+      it('given the same with a receipt of 1 person > then waits 24 hours and closes person_absent_events_unverified', async () => {
+        const row = nobody({
+          vendor_receipt: {
+            persons_found: 1,
+            persons_queued_for_deletion: 1,
+            events_queued_for_deletion: true,
+          },
+        });
+        port.claimNext.mockResolvedValue(row);
+        await service.processDue(later(61_000));
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          later(DAY),
+        );
+        fetchMock.mockResolvedValueOnce(persons());
+        await service.processDue(later(DAY));
+        expect(port.markDone).toHaveBeenCalledWith(
+          'row-1',
+          expect.any(String),
+          {
+            at: later(DAY),
+            verification: 'person_absent_events_unverified',
+          },
+        );
+      });
+
+      it('given a legacy row with an old marker > then it closes at once', async () => {
+        port.claimNext.mockResolvedValue(
+          leasedRow({ vendor_job_id: 'requested:2026-07-01T00:00:00.000Z' }),
+        );
+        fetchMock.mockResolvedValueOnce(persons());
+        await service.processDue(NOW);
+        expect(port.markDone).toHaveBeenCalledWith('row-1', token(), {
+          at: NOW,
+          verification: 'person_absent_events_unverified',
+        });
+      });
+
+      it('given a marker that does not parse > then requested_at is the time', async () => {
+        const requestedAt = later(-2 * HOUR);
+        port.claimNext.mockResolvedValue(
+          nobody({
+            vendor_job_id: 'requested:nonsense',
+            requested_at: requestedAt,
+          }),
+        );
+        await service.processDue(NOW);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          new Date(requestedAt.getTime() + DAY),
+        );
+      });
+
+      it('given the answer said 1 person and the second lookup learned none > then the wait is 24 hours', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons())
+          .mockResolvedValueOnce(accepted({ persons_found: 1 }))
+          .mockResolvedValueOnce(persons());
+        await service.processDue(NOW);
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          new Date(NOW.getTime() + DAY),
+        );
+      });
+
+      describe('a stored uuid', () => {
+        const stored = (overrides: Record<string, unknown> = {}) =>
+          leasedRow({
+            vendor_job_id: marker(NOW),
+            vendor_person_uuids: ['uuid-a'],
+            vendor_person_requested_at: NOW,
+            vendor_requests_sent: 1,
+            vendor_answers_read: 1,
+            vendor_receipt: {
+              persons_found: 0,
+              persons_queued_for_deletion: 0,
+              events_queued_for_deletion: false,
+            },
+            ...overrides,
+          });
+        const statusCalls = () =>
+          fetchMock.mock.calls.filter((c) =>
+            String(c[0]).includes('deletion_status'),
+          );
+
+        it('given no counted status row within 24 hours > then it only polls', async () => {
+          port.claimNext.mockResolvedValue(stored());
+          fetchMock.mockResolvedValueOnce(reply({ results: [] }));
+          await service.processDue(later(DAY - 1));
+          expect(fetchMock).toHaveBeenCalledTimes(1);
+          expect(port.recordAttempt).not.toHaveBeenCalled();
+          expect(port.markPending).toHaveBeenCalledWith(
+            'row-1',
+            token(),
+            new Date(later(DAY - 1).getTime() + 6 * HOUR),
+          );
+        });
+
+        it('given no counted status row after 24 hours > then it looks up, writes the attempt, sends the delete again and ends provider_completed once a counted completed row appears', async () => {
+          port.claimNext.mockResolvedValue(stored());
+          fetchMock
+            .mockResolvedValueOnce(reply({ results: [] }))
+            .mockResolvedValueOnce(persons('uuid-a'))
+            .mockResolvedValueOnce(accepted({ persons_found: 1 }));
+          await service.processDue(later(DAY));
+          expect(
+            fetchMock.mock.calls.map(
+              (c) => String(c[0]).split('/api/projects/214303/')[1],
+            ),
+          ).toEqual([
+            'persons/deletion_status/?person_uuid=uuid-a',
+            'persons/?distinct_id=user-6',
+            'persons/bulk_delete/',
+          ]);
+          expect(port.recordAttempt).toHaveBeenCalledWith('row-1', token(), {
+            personUuids: ['uuid-a'],
+            personRequestedAt: later(DAY),
+          });
+          expect(port.markPending).toHaveBeenCalledWith(
+            'row-1',
+            token(),
+            new Date(later(DAY).getTime() + HOUR),
+          );
+          expect(port.markDone).not.toHaveBeenCalled();
+
+          // Later a counted completed row appears.
+          port.markPending.mockClear();
+          port.claimNext.mockResolvedValue(
+            stored({ vendor_job_id: marker(later(DAY)) }),
+          );
+          fetchMock.mockReset();
+          fetchMock.mockResolvedValueOnce(
+            statusRows([
+              'uuid-a',
+              'completed',
+              later(DAY + 5 * HOUR).toISOString(),
+            ]),
+          );
+          await service.processDue(later(DAY + 6 * HOUR));
+          expect(port.markDone).toHaveBeenCalledWith(
+            'row-1',
+            expect.any(String),
+            {
+              at: later(DAY + 6 * HOUR),
+              verification: 'provider_completed',
+            },
+          );
+        });
+
+        it.each([1, 3, 14, 15, 60])(
+          'given a counted pending row after %i days > then no repeat request, ever',
+          async (days) => {
+            port.claimNext.mockResolvedValue(stored());
+            fetchMock.mockResolvedValueOnce(
+              statusRows(['uuid-a', 'pending', later(HOUR).toISOString()]),
+            );
+            await service.processDue(later(days * DAY));
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(statusCalls()).toHaveLength(1);
+            expect(port.recordAttempt).not.toHaveBeenCalled();
+            expect(port.markPending).toHaveBeenCalledWith(
+              'row-1',
+              token(),
+              new Date(later(days * DAY).getTime() + 6 * HOUR),
+            );
+          },
+        );
+
+        it('given the lease is lost at the repeat attempt > then no delete is sent', async () => {
+          port.claimNext.mockResolvedValue(stored());
+          fetchMock
+            .mockResolvedValueOnce(reply({ results: [] }))
+            .mockResolvedValueOnce(persons('uuid-a'));
+          port.recordAttempt.mockResolvedValue('lost');
+          await service.processDue(later(DAY));
+          expect(
+            fetchMock.mock.calls.filter((c) => c[1]?.method === 'POST'),
+          ).toHaveLength(0);
+          expect(port.recordRequest).not.toHaveBeenCalled();
+          expect(port.markPending).not.toHaveBeenCalled();
+        });
+
+        it('given one stored uuid completed and one unseen > then unseen: the repeat happens after 24 hours and not before', async () => {
+          const two = stored({ vendor_person_uuids: ['uuid-a', 'uuid-b'] });
+          port.claimNext.mockResolvedValue(two);
+          fetchMock
+            .mockResolvedValueOnce(
+              statusRows(['uuid-a', 'completed', later(HOUR).toISOString()]),
+            )
+            .mockResolvedValueOnce(reply({ results: [] }));
+          await service.processDue(later(DAY - 1));
+          expect(port.recordAttempt).not.toHaveBeenCalled();
+          expect(port.markDone).not.toHaveBeenCalled();
+
+          fetchMock.mockReset();
+          fetchMock
+            .mockResolvedValueOnce(
+              statusRows(['uuid-a', 'completed', later(HOUR).toISOString()]),
+            )
+            .mockResolvedValueOnce(reply({ results: [] }))
+            .mockResolvedValueOnce(persons('uuid-a', 'uuid-b'))
+            .mockResolvedValueOnce(accepted({ persons_found: 2 }));
+          await service.processDue(later(DAY));
+          expect(port.recordAttempt).toHaveBeenCalledTimes(1);
+          expect(port.markDone).not.toHaveBeenCalled();
+        });
+
+        it('given one uuid pending and one unseen > then unseen wins', async () => {
+          port.claimNext.mockResolvedValue(
+            stored({ vendor_person_uuids: ['uuid-a', 'uuid-b'] }),
+          );
+          fetchMock
+            .mockResolvedValueOnce(
+              statusRows(['uuid-a', 'pending', later(HOUR).toISOString()]),
+            )
+            .mockResolvedValueOnce(reply({ results: [] }))
+            .mockResolvedValueOnce(persons('uuid-a', 'uuid-b'))
+            .mockResolvedValueOnce(accepted({ persons_found: 2 }));
+          await service.processDue(later(DAY));
+          expect(port.recordAttempt).toHaveBeenCalledTimes(1);
+        });
+
+        it('given a stored uuid and no time to compare with > then it only waits, never asks again', async () => {
+          port.claimNext.mockResolvedValue(
+            stored({
+              vendor_person_requested_at: undefined,
+              vendor_job_id: 'requested:garbage',
+              requested_at: new Date(0),
+            }),
+          );
+          await service.processDue(later(60 * DAY));
+          expect(fetchMock).not.toHaveBeenCalled();
+          expect(port.recordAttempt).not.toHaveBeenCalled();
+          expect(port.markPending).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('given the answer is applied, markPending throws once, and the row is reclaimed 61 seconds later > then it is not closed and no provider call is made', async () => {
+        // The stateful sequence: see the sequences block for the store.
+        const row: Record<string, any> = {
+          _id: 'row-1',
+          distinct_id: 'user-6',
+          status: 'pending',
+          attempts: 0,
+          available_at: new Date(0),
+          requested_at: new Date('2026-11-16T00:00:00.000Z'),
+        };
+        const applied = jest.fn(async () => 'applied');
+        const fake = {
+          claimNext: jest.fn(async ({ now }: { now: Date }) =>
+            row.status === 'pending' && row.available_at <= now
+              ? ((row.status = 'leased'), { ...row })
+              : null,
+          ),
+          recordAttempt: jest.fn(async (_i: unknown, _t: string, a: any) => {
+            row.vendor_requests_sent = (row.vendor_requests_sent ?? 0) + 1;
+            void a;
+            return 'applied';
+          }),
+          recordPersons: applied,
+          recordRequest: jest.fn(async (_i: unknown, _t: string, a: any) => {
+            row.vendor_job_id = a.vendorJobId;
+            row.vendor_receipt = a.receipt;
+            row.vendor_answers_read = (row.vendor_answers_read ?? 0) + 1;
+            return 'applied';
+          }),
+          markPending: jest
+            .fn()
+            .mockRejectedValueOnce(new Error('store down'))
+            .mockImplementation(async (_i: unknown, _t: string, when: Date) => {
+              row.status = 'pending';
+              row.available_at = when;
+              return 'applied';
+            }),
+          markRetry: jest.fn(async (_i: unknown, _t: string, r: any) => {
+            row.status = 'pending';
+            row.available_at = r.availableAt;
+            return 'applied';
+          }),
+          markDone: jest.fn(async (_i: unknown, _t: string, d: any) => {
+            row.status = 'suppressed';
+            row.verification = d.verification;
+            return 'applied';
+          }),
+        };
+        service = new PosthogPersonDeletionService(fake as never);
+        fetchMock
+          .mockResolvedValueOnce(persons())
+          .mockResolvedValueOnce(accepted({ persons_found: 0 }));
+        await service.processDue(NOW);
+        // markPending threw: the row came back via markRetry (30 s).
+        expect(row.vendor_job_id).toBe(marker(NOW));
+
+        fetchMock.mockClear();
+        await service.processDue(later(61_000));
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(row.status).toBe('pending');
+        expect(row.verification).toBeUndefined();
+        expect(row.available_at).toEqual(later(DAY));
+
+        fetchMock.mockResolvedValueOnce(persons());
+        await service.processDue(later(DAY));
+        expect(row).toMatchObject({
+          status: 'suppressed',
+          verification: 'no_person_found',
+        });
+      });
     });
 
     describe('what a store error may not carry', () => {

@@ -208,8 +208,10 @@ export abstract class PosthogPersonDeletionPort {
    * removed. `verified_at` is set to `at` ONLY for `provider_completed`, the one
    * outcome that is a proof (PostHog's own status rows say the event deletion
    * completed). `no_person_found` and `person_absent_events_unverified` end the
-   * row without proving anything and leave `verified_at` unset. Same match and
-   * same `'lost'` as `markPending`.
+   * row without proving anything and leave `verified_at` unset. The service
+   * calls it with the two non-proof labels only when no UUID is stored and 24
+   * hours have passed since the last answered request. Same match and same
+   * `'lost'` as `markPending`.
    */
   abstract markDone(
     id: Types.ObjectId,

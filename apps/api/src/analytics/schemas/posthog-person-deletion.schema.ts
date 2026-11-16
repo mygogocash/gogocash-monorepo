@@ -41,12 +41,19 @@ const PosthogVendorReceiptSchema = new MongooseSchema<PosthogVendorReceipt>(
  *   by our request, all `completed`. This is the only outcome that sets
  *   `verified_at`.
  * - `no_person_found` (NOT a proof of deletion): two looks at least 24 hours
- *   apart found no person for this id, and every deletion request we sent was
- *   answered (`vendor_requests_sent` equals `vendor_answers_read`) with
+ *   apart found no person for this id (the 24 hours count from the last
+ *   answered request, read from the `requested:<ISO time>` marker on
+ *   `vendor_job_id`, else `requested_at`), and every deletion request we sent
+ *   was answered (`vendor_requests_sent` equals `vendor_answers_read`) with
  *   `persons_found` 0. Events that are not tied to a person are not checked.
- * - `person_absent_events_unverified` (NOT a proof): the person record is gone
- *   but the event deletion cannot be checked without its UUID, or a request
- *   went unanswered, or the answer reported a person the lookup never returned.
+ * - `person_absent_events_unverified` (NOT a proof): the same 24 hours passed
+ *   and the person record is gone, but the event deletion cannot be checked
+ *   without its UUID, or a request went unanswered, or the answer reported a
+ *   person the lookup never returned.
+ * A row with a stored UUID never closes this way: it polls the provider's
+ * status rows (counted only from the first request less 60 seconds up to now
+ * plus 60 seconds) and, if the provider never made one, repeats the request once
+ * a day; it never repeats while a counted row is pending.
  * The two non-proofs set `completed_at` and `verification` but no `verified_at`.
  * A `suppressed` row written before this change has no `verified_at` and no
  * `verification`: that is how an operator tells an unverified old row from a
