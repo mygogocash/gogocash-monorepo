@@ -1,0 +1,106 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/policy/category/646200000000000000000002"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11-xfTjIPzH+VlyHjH5bunz0b5obPw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "deleted": false
+    }
+  },
+  "effects": {
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "name": "Food & Dining",
+          "name_normalized": "food & dining",
+          "icon_key": "food",
+          "lifecycle_status": "active",
+          "revision": 5,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:43:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af9466401020304050010cd"
+          },
+          "request_key": "legacy-delete:646200000000000000000002:4:00000000-0000-4000-8000-000000000006",
+          "payload_hash": "c6e5a1d3c36df584879c447e9cbecc7dd1806479d1b82c8c54b90554a2c2f93e",
+          "category_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "operation": "delete-content",
+          "status": "committed",
+          "attempt_token": "00000000-0000-4000-8000-000000000007",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:43:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:43:00.000Z"
+          },
+          "response": {
+            "request_key": "legacy-delete:646200000000000000000002:4:00000000-0000-4000-8000-000000000006",
+            "operation": "delete-content",
+            "category": {
+              "_id": "646200000000000000000002",
+              "name": "Food & Dining",
+              "name_normalized": "food & dining",
+              "lifecycle_status": "active",
+              "revision": 5,
+              "icon_key": "food"
+            },
+            "policy_deleted": false,
+            "cleanup_scheduled": 0
+          }
+        }
+      }
+    ],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000041"
+          },
+          "key": "category-integrity",
+          "migration_version": 2,
+          "status": "ready",
+          "write_epoch": 9,
+          "applied_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:43:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_cleanup": []
+  }
+}

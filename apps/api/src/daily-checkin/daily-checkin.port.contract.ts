@@ -441,7 +441,22 @@ export function describeDailyCheckinPortContract(
             }
             await h.port().fenceFirstClaim(member, tx);
           });
-        const results = await Promise.allSettled([racer(), racer()]);
+        // A run that fails before it arrives (a store that could not open a
+        // transaction, say) would leave the other waiting on the gate until
+        // the test's time limit and hide the real error: open the gate, and
+        // report the error itself.
+        const racing = (run: Promise<void>) =>
+          run.catch((error: unknown) => {
+            release();
+            throw error;
+          });
+        const results = await Promise.allSettled([
+          racing(racer()),
+          racing(racer()),
+        ]);
+        expect(
+          results.flatMap((r) => (r.status === 'rejected' ? [r.reason] : [])),
+        ).toEqual([]);
         expect(results.map((r) => r.status)).toEqual([
           'fulfilled',
           'fulfilled',
@@ -476,7 +491,9 @@ export function describeDailyCheckinPortContract(
           }
           await h.port().fenceFirstClaim(member, tx);
         });
-        await isOpen;
+        // If the late run fails before it opens, waiting on `isOpen` alone
+        // would hang until the test's time limit: race it with the run.
+        await Promise.race([isOpen, late]);
         await fence(member);
         finishOther();
         await expect(late).resolves.toBeUndefined();

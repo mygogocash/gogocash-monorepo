@@ -1,0 +1,1213 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/emails/counts"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "18908",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"49dc-nMQ52GfUVrI6/gpmCwbtqyce2Xg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "window": {
+        "days": 30,
+        "from": "2026-10-16T17:00:00.000Z",
+        "to": "2026-11-15T05:00:00.000Z",
+        "time_zone": "Asia/Bangkok"
+      },
+      "rows": [
+        {
+          "ledger": "member",
+          "event_key": "cashback.tracked",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "cashback.tracked",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "cashback.tracked",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "cashback.confirmed",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "cashback.confirmed",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "cashback.confirmed",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "cashback.confirmed",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.requested",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.requested",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.requested",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.approved",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.approved",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.approved",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.approved",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.paid",
+          "channel": "email",
+          "sent": 3,
+          "failed": 4,
+          "failed_by_kind": [
+            {
+              "kind": "rate_limited",
+              "count": 2
+            },
+            {
+              "kind": "network",
+              "count": 1
+            },
+            {
+              "kind": "unknown",
+              "count": 1
+            }
+          ],
+          "no_outcome": 1,
+          "last_sent_at": "2026-11-15T05:00:02.999Z",
+          "skipped_by_reason": [
+            {
+              "reason": "opted_out",
+              "count": 5
+            },
+            {
+              "reason": "duplicate",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.paid",
+          "channel": "push",
+          "sent": 1,
+          "failed": 1,
+          "failed_by_kind": [
+            {
+              "kind": "unknown",
+              "count": 1
+            }
+          ],
+          "no_outcome": 0,
+          "last_sent_at": "2026-10-24T05:00:03.000Z",
+          "skipped_by_reason": [
+            {
+              "reason": "channel_off",
+              "count": 4
+            }
+          ]
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.paid",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.paid",
+          "channel": "in_app",
+          "sent": 3,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": "2026-10-23T06:00:03.000Z",
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.rejected",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.rejected",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.rejected",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.rejected",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.returned",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.returned",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.returned",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.returned",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_requested",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_requested",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_requested",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_requested",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_reminder",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_reminder",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_reminder",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_reminder",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_expired",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_expired",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_expired",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "withdrawal.payout_details_expired",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "quest.points_earned",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "quest.points_earned",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "quest.points_earned",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "quest.points_earned",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.friend_joined",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.friend_joined",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.friend_joined",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.friend_joined",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_credited",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_credited",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_credited",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_credited",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_taken_back",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_taken_back",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_taken_back",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_taken_back",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_restored",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_restored",
+          "channel": "push",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_restored",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "referral.bonus_restored",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "security.email_changed",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "security.email_changed",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "security.email_changed",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "security.new_sign_in",
+          "channel": "email",
+          "sent": 1,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": "2026-10-30T08:00:03.000Z",
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "security.new_sign_in",
+          "channel": "line",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "security.new_sign_in",
+          "channel": "in_app",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "account.welcome",
+          "channel": "email",
+          "sent": 1,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": "2026-11-03T08:00:03.000Z",
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "member",
+          "event_key": "account.welcome",
+          "channel": "in_app",
+          "sent": 1,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": "2026-11-03T08:00:04.000Z",
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.withdrawal.requested",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.withdrawal.paid",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.withdrawal.sla_due",
+          "channel": "email",
+          "sent": 2,
+          "failed": 1,
+          "failed_by_kind": [
+            {
+              "kind": "rejected",
+              "count": 1
+            }
+          ],
+          "no_outcome": 1,
+          "last_sent_at": "2026-11-05T01:00:03.000Z",
+          "skipped_by_reason": [
+            {
+              "reason": "duplicate",
+              "count": 5
+            }
+          ]
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.withdrawal.sla_overdue",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.withdrawal.payout_details_expired",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.withdrawal.payout_details_expiry_blocked",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.withdrawal.payout_details_notice_undelivered",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.offers.pending_review_batch",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.affiliate.stuck_mint_reservations",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.conversion.attributed_quarantine",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.referral.bonus_pending_overdue",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.conversion.merchant_order_identity_conflict",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.conversion.floor_skipped_member_tag",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.fx.rate_fetch_failed",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.fx.bot_rate_unavailable",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.fx.fallback_rate_refused",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.conversion.involve_notice_silence",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.conversion.save_failed",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.conversion.overdue_confirmation",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.conversion.payment_overdue",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.conversion.partner_reread_unhealthy",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.conversion.untagged_orders",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.tracking.taps_vs_conversions",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.tracking.shop_orders_drop",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.scheduler.heartbeat_stale",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.scheduler.heartbeat_conflict",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.affiliate.tracking_hop_hidden_batch",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.affiliate.involve_mint_quota_warn",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.scheduler.heartbeat_healthy",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.account.erasure_incomplete",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.daily.report",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.affiliate.programme_rules_changed",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.affiliate.catalogue_short_list",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.affiliate.catalogue_brands_hidden",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.affiliate.catalogue_brands_returned",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.affiliate.partner_currency_held",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.archive.partner_orders_failed",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "ops.member_merge.late_sweep_failed",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        }
+      ],
+      "skips_recorded": true,
+      "skips_since": "2026-10-17"
+    }
+  }
+}

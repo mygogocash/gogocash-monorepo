@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000001/purge",
+    "body": {
+      "request_key": "purge-retention-active-01",
+      "expected_revision": 4
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "186",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ba-XBbj8Ng/aN/xZDiPDWwd6i1SrNM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Category cannot be purged before its retention period ends.",
+      "timestamp": "2026-11-15T05:55:00.000Z",
+      "path": "/policy/category/646200000000000000000001/purge"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

@@ -17,13 +17,14 @@ import { Model, Types } from 'mongoose';
 
 import { refuseIfMerged } from 'src/user/merged-account-lock';
 import { User } from 'src/user/schemas/user.schema';
-import { PushDevice } from './schemas/push-device.schema';
+import {
+  PushDevicePort,
+  type PushDeviceChange,
+  type PushDeviceRow,
+} from './push-device.port';
 import { isAllowedWebPushEndpoint } from './web-push-endpoint';
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-
-/** Mongo's duplicate-key error code. */
-const DUPLICATE_KEY = 11000;
 
 /**
  * Expo's own token format. Checked so a client that sends a raw FCM/APNs token
@@ -39,8 +40,7 @@ export class PushDeviceService {
 
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(PushDevice.name)
-    private readonly deviceModel: Model<PushDevice>,
+    private readonly devices: PushDevicePort,
   ) {}
 
   /**
@@ -71,8 +71,7 @@ export class PushDeviceService {
     );
     const locale = await this.resolveLocale(userObjectId, request.locale);
 
-    const document = await this.upsertDevice({
-      token,
+    const document = await this.upsertDevice(token, {
       set: {
         user_id: userObjectId,
         transport,
@@ -83,7 +82,7 @@ export class PushDeviceService {
       },
       // Cleared rather than left stale: a token re-registered on the other
       // transport must not keep VAPID keys a sender could try to encrypt with.
-      unset: subscription ? {} : { subscription: '' },
+      clearSubscription: !subscription,
     });
 
     return { registered: true, device_id: String(document._id) };
@@ -105,12 +104,12 @@ export class PushDeviceService {
     const transport = this.requireTransport(request.transport);
     const token = this.requireUnregisterToken(transport, request);
 
-    const result = await this.deviceModel.deleteOne({
+    const deleted = await this.devices.deleteByTokenAndUser(
       token,
-      user_id: userObjectId,
-    });
+      userObjectId,
+    );
 
-    return { unregistered: (result?.deletedCount ?? 0) > 0 };
+    return { unregistered: deleted };
   }
 
   /**
@@ -122,39 +121,23 @@ export class PushDeviceService {
    * index. By then the row provably exists, so a second update is the correct
    * outcome — the alternative is a 500 on a routine app launch.
    */
-  private async upsertDevice(args: {
-    token: string;
-    set: Record<string, unknown>;
-    unset: Record<string, string>;
-  }): Promise<{ _id: unknown }> {
-    const update = {
-      $set: args.set,
-      ...(Object.keys(args.unset).length > 0 ? { $unset: args.unset } : {}),
-    };
-
-    try {
-      const created = await this.deviceModel.findOneAndUpdate(
-        { token: args.token },
-        update,
-        { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
-      );
-      if (created) return created as { _id: unknown };
-    } catch (error) {
-      if ((error as { code?: number })?.code !== DUPLICATE_KEY) throw error;
+  private async upsertDevice(
+    token: string,
+    change: PushDeviceChange,
+  ): Promise<PushDeviceRow> {
+    const created = await this.devices.upsertByToken(token, change);
+    if (created.outcome === 'saved') return created.row;
+    if (created.outcome === 'duplicate') {
       this.logger.warn(
         'Concurrent push device registration for one token; reapplying as an update.',
       );
     }
 
-    const updated = await this.deviceModel.findOneAndUpdate(
-      { token: args.token },
-      update,
-      { returnDocument: 'after' },
-    );
+    const updated = await this.devices.updateByToken(token, change);
     if (!updated) {
       throw new BadRequestException('Could not register this device.');
     }
-    return updated as { _id: unknown };
+    return updated;
   }
 
   /**

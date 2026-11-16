@@ -7,11 +7,13 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { AnalyticsService } from './analytics.service';
 import { PersonProfileSyncService } from './person-profile-sync.service';
+import { POSTHOG_PERSON_DELETION_PORT_PROVIDER } from './posthog-person-deletion.mongo.adapter';
 import { PosthogPersonDeletionService } from './posthog-person-deletion.service';
 import {
   PosthogPersonDeletion,
   PosthogPersonDeletionSchema,
 } from './schemas/posthog-person-deletion.schema';
+import { ANALYTICS_OUTBOX_PORT_PROVIDER } from './analytics-outbox.mongo.adapter';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { AnalyticsOutboxConsumerService } from './analytics-outbox-consumer.service';
 import { TelemetryShutdownService } from './telemetry-shutdown.service';
@@ -34,7 +36,9 @@ import {
     AnalyticsService,
     PersonProfileSyncService,
     PosthogPersonDeletionService,
+    POSTHOG_PERSON_DELETION_PORT_PROVIDER,
     AnalyticsOutboxService,
+    ANALYTICS_OUTBOX_PORT_PROVIDER,
     AnalyticsOutboxConsumerService,
     // Runs onApplicationShutdown (the LAST hook in app.close()) so the OTLP
     // exporters outlive every onModuleDestroy flush — see the service comment.

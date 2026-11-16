@@ -9,12 +9,12 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2699,
+    "model calls": 2700,
     "model calls that pass a session": 467,
-    "injected models": 766,
-    "files that inject models": 250,
+    "injected models": 759,
+    "files that inject models": 253,
     "raw driver rows": 245,
-    "aggregation rows": 119,
+    "aggregation rows": 120,
     "populate calls": 30
   },
   "byMethod": [
@@ -55,7 +55,7 @@
     },
     {
       "method": "aggregate",
-      "calls": 99,
+      "calls": 100,
       "inTransaction": 1
     },
     {
@@ -181,18 +181,23 @@
       "inTransaction": 2
     },
     {
-      "module": "notification-campaign",
-      "calls": 52,
-      "inTransaction": 0
-    },
-    {
       "module": "admin/referrals",
       "calls": 51,
       "inTransaction": 12
     },
     {
+      "module": "notification-campaign",
+      "calls": 50,
+      "inTransaction": 0
+    },
+    {
       "module": "customer-billing",
       "calls": 47,
+      "inTransaction": 0
+    },
+    {
+      "module": "notification",
+      "calls": 45,
       "inTransaction": 0
     },
     {
@@ -201,13 +206,8 @@
       "inTransaction": 1
     },
     {
-      "module": "notification",
-      "calls": 43,
-      "inTransaction": 0
-    },
-    {
       "module": "ops-alert",
-      "calls": 42,
+      "calls": 43,
       "inTransaction": 0
     },
     {
