@@ -1595,6 +1595,7 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "DailyCheckinPort.insert",
         "this.claimInSession"
       ],
       "unresolved": false

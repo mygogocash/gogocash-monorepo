@@ -258,7 +258,9 @@ describe('transaction inventory', () => {
     expect(claim).toMatchObject({
       unresolved: false,
       models: ['checkinModel'],
-      sessionPassedTo: ['this.claimInSession'],
+      // The check-in write is a port call with the token, read through the
+      // method of the same name in the MongoDB adapter (#6602).
+      sessionPassedTo: ['DailyCheckinPort.insert', 'this.claimInSession'],
     });
   });
 

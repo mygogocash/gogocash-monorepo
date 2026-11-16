@@ -10,6 +10,7 @@ import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { DailyCheckinMemberDataService } from '../daily-checkin-member-data.service';
+import { MongoDailyCheckinAdapter } from '../daily-checkin.mongo.adapter';
 import { DailyCheckinService } from '../daily-checkin.service';
 import {
   DailyCheckin,
@@ -219,10 +220,11 @@ export async function makeHarness(
 
   const capture = jest.fn(async (..._args: unknown[]) => undefined);
   const transactions = new MongoTransactionAdapter(connection);
+  const checkinPort = new MongoDailyCheckinAdapter(checkinModel as never);
   const service = new DailyCheckinService(
-    checkinModel as never,
-    userModel as never,
     // The real adapters, on this harness's own models and connection.
+    checkinPort,
+    userModel as never,
     new MongoPointAdapter(pointModel as never),
     transactions,
     { capture } as never,
@@ -230,7 +232,7 @@ export async function makeHarness(
     // with rewarded ads off, which is a null boost.
     { dailyCheckinBoost: async () => null } as never,
   );
-  const memberData = new DailyCheckinMemberDataService(checkinModel as never);
+  const memberData = new DailyCheckinMemberDataService(checkinPort);
 
   async function drop(): Promise<void> {
     for (const m of [checkinModel, pointModel, userModel]) {
