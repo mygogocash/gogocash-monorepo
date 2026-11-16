@@ -30,14 +30,14 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
 | All model calls | 2700 | 467 | - | - | - |
-| Moved, in adapter files | 95 | 9 | - | - | - |
-| Remaining | 2605 | 458 | 436.6 | 450.1 | 970.9 |
+| Moved, in adapter files | 100 | 9 | - | - | - |
+| Remaining | 2600 | 458 | 435.9 | 449.3 | 969.2 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1887 | 306 | 313.7 | 323.3 | 697.4 |
+| Remaining, not in locked files | 1882 | 306 | 312.9 | 322.5 | 695.7 |
 | Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2595 | 457 | 435.0 | 448.4 | 967.3 |
+| Remaining, in folders not on the lint list | 2590 | 457 | 434.3 | 447.6 | 965.6 |
 
-Totals: 2700 model calls in 101 folders, 95 moved (in adapter files), 2605 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 436.6, 450.1, 970.9.
+Totals: 2700 model calls in 101 folders, 100 moved (in adapter files), 2600 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 435.9, 449.3, 969.2.
 
 Also: 212 distinct model names in 300 files.
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2605 | 458 | 718 | 27.6 | 436.6 | 450.1 | 970.9 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1887 | 306 | 0 | 0.0 | 313.7 | 323.3 | 697.4 |
+| a. All remaining calls | Every call not yet in an adapter file | 2600 | 458 | 718 | 27.6 | 435.9 | 449.3 | 969.2 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1882 | 306 | 0 | 0.0 | 312.9 | 322.5 | 695.7 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 758 | 0 | 13 | 1.7 | 113.4 | 116.9 | 252.2 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 753 | 0 | 13 | 1.7 | 112.7 | 116.2 | 250.6 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1847 | 458 | 705 | 38.2 | 323.2 | 333.1 | 718.6 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 497 | 177.7 to 301.9 | 416.2 to 683.4 |
-| d2. One port per model name across the API, four plain modules | 196 | 70.1 to 119.1 | 164.2 to 269.5 |
-| d3. One port per (folder, model) pair, money module in the band | 497 | 177.7 to 559.1 | 416.2 to 1108.3 |
-| d4. One port per model name across the API, money module in the band | 196 | 70.1 to 220.5 | 164.2 to 437.1 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 496 | 177.3 to 301.3 | 415.4 to 682.0 |
+| d2. One port per model name across the API, four plain modules | 195 | 69.7 to 118.5 | 163.3 to 268.1 |
+| d3. One port per (folder, model) pair, money module in the band | 496 | 177.3 to 558.0 | 415.4 to 1106.1 |
+| d4. One port per model name across the API, money module in the band | 195 | 69.7 to 219.4 | 163.3 to 434.9 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -105,7 +105,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | quest-provisional-score | 64 | 0 | 64 | 23 | 10 | 7 | no | no | 11.9 | 12.3 | 26.5 |  |
 | catalog | 60 | 0 | 60 | 2 | 9 | 2 | yes | no | 9.2 | 9.5 | 20.4 |  |
 | admin/referrals | 51 | 0 | 51 | 12 | 11 | 2 | yes | no | 8.9 | 9.1 | 19.7 |  |
-| notification-campaign | 50 | 5 | 45 | 0 | 9 | 7 | no | no | 6.7 | 6.9 | 15.0 |  |
+| notification-campaign | 50 | 10 | 40 | 0 | 9 | 7 | no | no | 6.0 | 6.2 | 13.3 |  |
 | customer-billing | 47 | 0 | 47 | 0 | 7 | 6 | no | no | 7.0 | 7.2 | 15.6 |  |
 | notification | 45 | 11 | 34 | 0 | 7 | 11 | no | no | 5.1 | 5.2 | 11.3 |  |
 | spend | 45 | 0 | 45 | 1 | 6 | 3 | no | no | 6.8 | 7.0 | 15.2 |  |

@@ -1,6 +1,9 @@
 import { Types } from 'mongoose';
 
+import { MongoCampaignInboxCursorAdapter } from './campaign-inbox-cursor.mongo.adapter';
+import { MongoCampaignInboxItemAdapter } from './campaign-inbox-item.mongo.adapter';
 import { CampaignUpdatesService } from './campaign-updates.service';
+import { MongoNotificationCampaignAdapter } from './notification-campaign.mongo.adapter';
 
 const DAY = 24 * 60 * 60_000;
 
@@ -142,10 +145,12 @@ function harness(
   };
 
   const service = new CampaignUpdatesService(
-    campaignModel as never,
+    new MongoNotificationCampaignAdapter(campaignModel as never),
+    new MongoCampaignInboxItemAdapter(itemModel as never),
+    new MongoCampaignInboxCursorAdapter(cursorModel as never),
+    userModel as never,
     itemModel as never,
     cursorModel as never,
-    userModel as never,
   );
 
   return {

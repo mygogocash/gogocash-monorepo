@@ -76,6 +76,12 @@ describeLocalMongo(
             .find({}, { projection: { user_id: 1 } })
             .toArray()
         ).map((row) => row.user_id) as never,
+      storedReadThrough: async (user) => {
+        const row = await connection
+          .collection(model.collection.name)
+          .findOne({ user_id: user }, { projection: { read_through_at: 1 } });
+        return (row?.read_through_at as Date | undefined) ?? null;
+      },
       brokenPort: () => new MongoCampaignInboxCursorAdapter(broken as never),
     }));
 

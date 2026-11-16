@@ -7586,15 +7586,15 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "enclosing": "CampaignUpdatesService.deliver",
-      "count": 2
+      "file": "apps/api/src/notification-campaign/campaign-inbox-cursor.mongo.adapter.ts",
+      "enclosing": "MongoCampaignInboxCursorAdapter.write",
+      "count": 1
     },
     {
       "kind": "upsert",
       "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "enclosing": "CampaignUpdatesService.write",
-      "count": 1
+      "enclosing": "CampaignUpdatesService.deliver",
+      "count": 2
     },
     {
       "kind": "upsert",
