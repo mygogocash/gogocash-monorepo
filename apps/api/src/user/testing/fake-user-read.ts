@@ -28,6 +28,27 @@ export function castUserId(value: unknown): Types.ObjectId | null {
   return null;
 }
 
+function castError(value: unknown): Error {
+  const error = new Error(
+    `Cast to ObjectId failed for value "${String(value)}" (type ${typeof value}) at path "_id" for model "User"`,
+  );
+  error.name = 'CastError';
+  return error;
+}
+
+function asProjection(
+  next: Record<string, number> | string,
+): Record<string, number> {
+  if (typeof next !== 'string') return next;
+  const fields: Record<string, number> = {};
+  for (const field of next.split(/\s+/)) {
+    if (!field) continue;
+    if (field.startsWith('-')) fields[field.slice(1)] = 0;
+    else fields[field] = 1;
+  }
+  return fields;
+}
+
 function project(
   row: FakeUserRow,
   fields: Record<string, number> | null,
@@ -63,14 +84,14 @@ function queryFor(row: FakeUserRow | null) {
   };
   const query: Record<string, unknown> = {
     ...finished,
-    select: (next: Record<string, number>) => {
-      fields = next;
+    select: (next: Record<string, number> | string) => {
+      fields = asProjection(next);
       return query;
     },
     maxTimeMS: () => query,
     lean: () => {
       asPlain = true;
-      return finished;
+      return query;
     },
   };
   return query;
@@ -101,11 +122,40 @@ export function createFakeUserRead() {
           return rows[0] ? { _id: rows[0]._id } : null;
         }
         const objectId = castUserId(filter._id);
-        if (!objectId) return null;
+        // Mongoose 9 rejects an `_id` that cannot be cast. It does not
+        // answer "no such member".
+        if (!objectId) throw castError(filter._id);
         const found = rows.find((row) => sameObjectId(row._id, objectId));
         return found ? { _id: found._id } : null;
       },
       findById,
+      findOne(filter: Record<string, unknown> | null | undefined) {
+        if (!filter || Object.keys(filter).length === 0) {
+          return queryFor(rows[0] ?? null);
+        }
+        if (Object.prototype.hasOwnProperty.call(filter, '_id')) {
+          return findById(filter._id);
+        }
+        if (
+          Object.prototype.hasOwnProperty.call(filter, 'mycashback_linked_ids')
+        ) {
+          const objectId = castUserId(filter.mycashback_linked_ids);
+          if (!objectId) throw castError(filter.mycashback_linked_ids);
+          const found =
+            rows.find((row) => {
+              const links = row.mycashback_linked_ids;
+              return (
+                Array.isArray(links) &&
+                links.some((item) => {
+                  const cast = castUserId(item);
+                  return cast !== null && sameObjectId(cast, objectId);
+                })
+              );
+            }) ?? null;
+          return queryFor(found);
+        }
+        return queryFor(null);
+      },
     },
     insert(row: FakeUserRow) {
       rows.push(row);

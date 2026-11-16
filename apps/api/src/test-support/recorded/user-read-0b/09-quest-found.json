@@ -1,0 +1,59 @@
+{
+  "output": {
+    "ok": true,
+    "value": {
+      "canonical_provider_identity": "involve:default:conv-recorded",
+      "classification": "quarantined",
+      "conversion_id": {
+        "$oid": "63990b000000000000000011"
+      },
+      "fx": {
+        "as_of": {
+          "$date": "2026-07-10T04:00:00.000Z"
+        },
+        "currency": "THB",
+        "rate": 0,
+        "source": "not_scored"
+      },
+      "merchant_id": 9,
+      "observed_at": {
+        "$date": "2026-07-15T04:00:00.000Z"
+      },
+      "outcome": "apply",
+      "projection_version": 1,
+      "quest_config_hash": "06790464fabf889a6fa226dde5eaf23f9a61aa7d20a768277bff582838f164bf",
+      "quest_id": {
+        "$oid": "63990b000000000000000010"
+      },
+      "reason": "flagged_conversion",
+      "score": 0,
+      "score_active": false,
+      "score_conversion_at": {
+        "$date": "2026-07-10T04:00:00.000Z"
+      },
+      "score_input_hash": "091fc8c59acfcf523a361df7798d5293f88d2c14c52ad1b1fafe9cf15136b6c6",
+      "source_authoritative": false,
+      "source_payload_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "pending",
+      "user_id": {
+        "$oid": "63990b000000000000000001"
+      }
+    }
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "63990b000000000000000001"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "projection": {
+        "_id": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}
