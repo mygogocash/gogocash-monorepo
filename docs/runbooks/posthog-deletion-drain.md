@@ -52,8 +52,19 @@ The owner creates a personal API key at the provider:
 
 The key reaches the command through standard input and nowhere else. It is
 typed at a hidden prompt on the operator's machine, held in one shell variable
-for one command, and piped in. After the run the terminal's scrollback holds
-nothing of it, because it was never printed.
+for one command, and piped in, but only after the check below has passed. After
+the run the terminal's scrollback holds nothing of it, because the command never
+prints it. A terminal, though, echoes what arrives on it before the command has
+switched the echo off. So whether the key may be piped depends on the check in
+"Before anything" below. Nobody pastes terminal output onto a ticket without
+reading it first.
+
+The command sends the key only to `https://us.posthog.com` or
+`https://eu.posthog.com`. It reads the host from `POSTHOG_HOST` the way the
+drain does (an unset variable, or the ingestion hosts `https://us.i.posthog.com`
+and `https://eu.i.posthog.com`, give the first two) and prints it as the
+`provider host:` line, next to the target. Any other host refuses `run --apply`
+before the key is read. No flag or variable loosens this.
 
 The command refuses to start `run --apply` if `POSTHOG_PERSONAL_API_KEY` is
 present in the environment, even empty: a stored key breaks the rule above. It
@@ -75,22 +86,31 @@ D="cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/postho
 ### Before anything: does standard input pass through? (NOT verified)
 
 It is NOT verified that `railway ssh` passes standard input through to the
-command it starts. Check it on the preview environment first with this harmless
-line. It must print `1`:
+command it starts, and it is not known whether `railway ssh` attaches a
+terminal. Run this harmless line on the preview environment first:
 
 ```bash
 printf x | railway ssh -p "$P" -s "$S" -e preview "wc -c"
 ```
 
-If it prints `1`, use the lines below. If it prints `0` or nothing, do not use
-the piped lines. Use the fallback: open an interactive session and run the
-command in it, with no pipe. Standard input is then a terminal, and the command
-asks for the key at its own hidden prompt (nothing is shown as you type):
+The piped lines below are allowed ONLY if this printed exactly `1` and nothing
+else: no `x` on a line of its own, nothing before the `1`, and the line returned
+by itself.
+
+If the `x` is echoed back, or the line does not return, press Ctrl-C and use the
+fallback. Do not run the piped lines: if `railway ssh` attaches a terminal, bytes
+that arrive before the command switches the echo off are printed, and a piped key
+would be printed on your screen and held in its scrollback.
+
+The fallback is an interactive session. Run the command in it with no pipe. Its
+standard input is then a terminal, and the command asks for the key at its own
+hidden prompt. WAIT for the prompt line `Personal API key (nothing is shown as
+you type):` before you type or paste anything: anything typed earlier is echoed.
 
 ```bash
 railway ssh -p "$P" -s "$S" -e production      # interactive session
 cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/posthog-deletion-drain.ts run --apply --project=<project id> --confirm-target=<hosts>/<database>
-# type the key at the prompt, press Enter; then:
+# wait for the prompt line, then type or paste the key and press Enter; then:
 exit
 ```
 
@@ -123,7 +143,8 @@ Dry run first. It reads no key:
 railway ssh -p "$P" -s "$S" -e "$E" "$D run --project=<project id>"
 ```
 
-Then apply, with the hidden prompt. `read -rs` shows nothing as you type, and
+Then apply, with the hidden prompt. Use this piped line only after the check in
+"Before anything" printed exactly `1`; otherwise use the interactive fallback. `read -rs` shows nothing as you type, and
 `printf` is a shell built-in, so the key is in no process argument:
 
 ```bash
@@ -200,6 +221,7 @@ rearmable now
 
 ```text
 target: mongo.railway.internal:27017/gogocash
+provider host: https://us.posthog.com
 mode: run (dry run)
 waiting: 19
 would claim at most 25 time(s). No key is read in a dry run.
@@ -208,6 +230,7 @@ dry run: nothing was claimed. Add --apply and --confirm-target to run.
 
 ```text
 target: mongo.railway.internal:27017/gogocash
+provider host: https://us.posthog.com
 mode: run (apply)
 claims made: 5
   asked: 2
@@ -223,11 +246,58 @@ queue after
   ...the same block as status, without the rearmable lines...
 ```
 
-`stopped` says why the run ended: `no row was due`, `reached --max <n>`, or `a
-claim raised an error (no detail is printed)`.
+`stopped` says why the run ended: `no row was due`, `reached --max <n>`, `repeated
+provider refusals` or `a claim raised an error (no detail is printed)`.
 
 A refusal prints the target, the mode, and one `refused:` line, for example
 `refused: apply requires --confirm-target=<hosts>/<database>.`
+
+### The refusals of `run --apply`
+
+Each stops before the key is read, prints one `refused:` line and exits 2. The
+host line is printed first, so you can see what the command saw.
+
+The host is not one of the two the key may go to (a host is not a secret, so it
+is printed). Ask the owner who changed `POSTHOG_HOST`; do not run again until it
+is fixed:
+
+```text
+target: mongo.railway.internal:27017/gogocash
+provider host: https://attacker.example
+mode: run (apply)
+refused: POSTHOG_HOST resolves to https://attacker.example, which is not https://us.posthog.com or https://eu.posthog.com. The key is sent to that host, so it is not read.
+```
+
+Other host refusals: `POSTHOG_HOST is set but empty` (unset it or name the
+host), and `POSTHOG_HOST in the environment handed to the command differs from
+the process environment the drain reads` (a developer matter, #6645).
+
+The key holds a character that is not printable ASCII (a stray letter, a control
+character, a tab). The key is not printed. Copy it again from the password
+manager:
+
+```text
+refused: the key holds a character outside printable ASCII, so it is not a key.
+```
+
+Also `refused: the key is empty.` and `refused: POSTHOG_PERSONAL_API_KEY is set in
+the environment.` (see "The key").
+
+### Repeated refusals by the provider
+
+A wrong, expired or cut-short key makes every claim end as `http_4xx` or
+`http_429`, and every claim would push one more row's retry wait out. So the run
+stops after 3 claims in a row that end that way, prints `stopped: repeated
+provider refusals` and exits 1. Any other outcome in between resets the count.
+Do not run again until the owner has checked the key, its scopes and the project:
+
+```text
+claims made: 3
+  ...
+  error: 3
+    error class http_4xx: 3
+stopped: repeated provider refusals
+```
 
 ### What each outcome means
 

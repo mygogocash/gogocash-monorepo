@@ -23,6 +23,7 @@ import mongoose from 'mongoose';
 import {
   DRAIN_EXIT,
   DRAIN_USAGE,
+  isProviderApiHost,
   parseDrainArgs,
   runDrainCommand,
   type DrainPort,
@@ -134,6 +135,7 @@ export async function runDrainScript(
       now: () => new Date(),
       target,
       env: io.env,
+      checkHost: isProviderApiHost,
       readKey: () =>
         readKeyFromInput(io.stdin, {
           write: (text) => io.prompt?.(text),

@@ -171,4 +171,32 @@ describe('#6645 > posthog-deletion-drain script', () => {
     expect(text).not.toContain('s3cretpass');
     expect(text).not.toContain('dbuser');
   });
+  it('given POSTHOG_HOST naming another host > then the script refuses run --apply before reading the key, with no flag to loosen it', async () => {
+    const saved = process.env.POSTHOG_HOST;
+    process.env.POSTHOG_HOST = 'https://attacker.example';
+    try {
+      const s = setup({
+        env: {
+          MONGO_URI: URI,
+          POSTHOG_PROJECT_ID: '321',
+          POSTHOG_HOST: 'https://attacker.example',
+        },
+        stdin: `${KEY}\n`,
+      });
+      const code = await runDrainScript(
+        ['run', '--apply', `--confirm-target=${CONFIRM}`],
+        s.io,
+      );
+      expect(code).not.toBe(0);
+      expect(s.advance).not.toHaveBeenCalled();
+      const text = [...s.out, ...s.err].join('\n');
+      expect(text).toContain('provider host: https://attacker.example');
+      expect(text).toContain('refused: POSTHOG_HOST resolves to');
+      expect(text).not.toContain('LEAKTEST');
+      expect(s.close).toHaveBeenCalledTimes(1);
+    } finally {
+      if (saved === undefined) delete process.env.POSTHOG_HOST;
+      else process.env.POSTHOG_HOST = saved;
+    }
+  });
 });

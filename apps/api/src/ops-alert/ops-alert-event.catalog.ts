@@ -548,10 +548,10 @@ const SIGN_OFF = [
   'This is an automated internal GoGoCash operations alert. Do not reply.',
 ];
 
-/** A caller-supplied count as a number; anything unparseable reads as zero. */
 /** The runbook the daily report names when the privacy deletion drain is due (#6645). */
 const PRIVACY_DRAIN_RUNBOOK = 'docs/runbooks/posthog-deletion-drain.md';
 
+/** A caller-supplied count as a number; anything unparseable reads as zero. */
 function countOf(value?: string): number {
   const parsed = Number(value?.trim() ?? '');
   return Number.isFinite(parsed) ? parsed : 0;

@@ -3,13 +3,17 @@ import {
   DRAIN_EXIT,
   DRAIN_MAX_CLAIMS,
   DRAIN_USAGE,
+  isProviderApiHost,
   parseDrainArgs,
   runDrainCommand,
   type DrainDeps,
   type DrainOptions,
 } from './posthog-deletion-drain.command';
 import type { PosthogPersonDeletionSummary } from './posthog-person-deletion.port';
-import type { PosthogDeletionClaimResult } from './posthog-person-deletion.service';
+import {
+  resolvePostHogApiHost,
+  type PosthogDeletionClaimResult,
+} from './posthog-person-deletion.service';
 
 /*
  * #6645 step 4b: the operator command's logic, run on fakes with no process.
@@ -18,6 +22,16 @@ import type { PosthogDeletionClaimResult } from './posthog-person-deletion.servi
  */
 
 const NOW = new Date('2026-11-17T03:00:00.000Z');
+
+// The service reads POSTHOG_HOST from the process; every case sets it itself.
+const SAVED_HOST = process.env.POSTHOG_HOST;
+beforeEach(() => {
+  delete process.env.POSTHOG_HOST;
+});
+afterAll(() => {
+  if (SAVED_HOST === undefined) delete process.env.POSTHOG_HOST;
+  else process.env.POSTHOG_HOST = SAVED_HOST;
+});
 const TARGET = { hosts: ['mongo-a:27017', 'mongo-b:27017'], database: 'prod' };
 const CONFIRM = 'mongo-a:27017,mongo-b:27017/prod';
 const KEY = 'phx_LEAKTEST_0123456789';
@@ -57,8 +71,21 @@ function harness(
     rearmed?: { failed: number; closedUnchecked: number };
     summarizeError?: Error;
     database?: string | null;
+    /** POSTHOG_HOST in the handed-in environment AND the process (the service reads the process). */
+    host?: string;
+    /** POSTHOG_HOST in the process only, to make the two disagree. */
+    processHost?: string;
+    checkHost?: (host: string) => boolean;
   } = {},
 ) {
+  const env = { ...(over.env ?? {}) };
+  if (over.host !== undefined) {
+    env.POSTHOG_HOST = over.host;
+    process.env.POSTHOG_HOST = over.host;
+  }
+  if (over.processHost !== undefined) {
+    process.env.POSTHOG_HOST = over.processHost;
+  }
   const calls: string[] = [];
   const out: string[] = [];
   const err: string[] = [];
@@ -98,7 +125,8 @@ function harness(
       hosts: TARGET.hosts,
       database: over.database === undefined ? TARGET.database : over.database,
     },
-    env: over.env ?? {},
+    env,
+    checkHost: over.checkHost ?? isProviderApiHost,
     readKey,
     write: { out: (line) => out.push(line), err: (line) => err.push(line) },
   };
@@ -720,5 +748,305 @@ describe('#6645 > runDrainCommand: nothing secret or identifying is ever printed
     });
     await runDrainCommand(opts({ mode: 'run', ...APPLY }), h.deps);
     expect(everything(h)).not.toContain('LEAKTEST');
+  });
+});
+
+const TWO_HOST_LABEL = 'mongo-a:27017,mongo-b:27017/prod';
+
+describe('#6645 > runDrainCommand: the confirm-target comparison is exact', () => {
+  it.each([
+    ['a prefix of it', 'mongo-a:27017,mongo-b:27017/pro'],
+    ['an empty value', ''],
+    ['a different letter case', 'MONGO-A:27017,mongo-b:27017/prod'],
+    ['a trailing slash', `${TWO_HOST_LABEL}/`],
+    ['one host only', 'mongo-a:27017/prod'],
+    ['the hosts in the other order', 'mongo-b:27017,mongo-a:27017/prod'],
+    ['the URL-encoded form', encodeURIComponent(TWO_HOST_LABEL)],
+    [
+      'the right hosts with another database',
+      'mongo-a:27017,mongo-b:27017/gogocash',
+    ],
+  ])(
+    'given %s > then rearm and run refuse with no call made',
+    async (_l, confirmTarget) => {
+      for (const mode of ['rearm', 'run'] as const) {
+        const h = harness();
+        const code = await runDrainCommand(
+          opts({ mode, apply: true, confirmTarget, project: '1' }),
+          h.deps,
+        );
+        expect(code).toBe(DRAIN_EXIT.refused);
+        expect(h.calls).toEqual([]);
+        expect(h.readKey).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('given an empty --confirm-target= on the command line > then it is carried as empty and refused', async () => {
+    const parsed = parseDrainArgs(['rearm', '--apply', '--confirm-target=']);
+    expect(parsed.ok).toBe(true);
+    const h = harness();
+    const code = await runDrainCommand(
+      (parsed as { options: DrainOptions }).options,
+      h.deps,
+    );
+    expect(code).toBe(DRAIN_EXIT.refused);
+    expect(h.calls).toEqual([]);
+  });
+
+  it('given the exact label > then it is accepted', async () => {
+    const h = harness();
+    const code = await runDrainCommand(
+      opts({ mode: 'rearm', apply: true, confirmTarget: TWO_HOST_LABEL }),
+      h.deps,
+    );
+    expect(code).toBe(DRAIN_EXIT.done);
+    expect(h.port.rearmUnchecked).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('#6645 > runDrainCommand: the key only goes to the provider', () => {
+  const ALLOWED = ['https://us.posthog.com', 'https://eu.posthog.com'];
+  const HOSTILE = [
+    'https://attacker.example',
+    'http://us.posthog.com',
+    'https://us.posthog.com.attacker.example',
+    'https://attacker.example/us.posthog.com',
+    'https://us.posthog.com@attacker.example',
+    'https://us.posthog.com:8443',
+    'https://US.posthog.com.',
+    'https://posthog.internal',
+    ' ',
+  ];
+
+  it.each(HOSTILE)(
+    'given POSTHOG_HOST %j > then run --apply refuses before the key is read and before any claim, and prints the host it refused',
+    async (host) => {
+      const resolved = resolvePostHogApiHost(host);
+      // The test cannot drift from the service: it is what the service uses.
+      expect(ALLOWED).not.toContain(resolved);
+      const h = harness({ host });
+      const code = await runDrainCommand(
+        opts({ mode: 'run', ...APPLY }),
+        h.deps,
+      );
+      expect(code).toBe(DRAIN_EXIT.refused);
+      expect(h.readKey).not.toHaveBeenCalled();
+      expect(h.advance).not.toHaveBeenCalled();
+      expect(h.err.join('\n')).toContain(
+        `refused: POSTHOG_HOST resolves to ${resolved}, which is not https://us.posthog.com or https://eu.posthog.com. The key is sent to that host, so it is not read.`,
+      );
+    },
+  );
+
+  it('given POSTHOG_HOST set to an empty string > then run --apply refuses before the key is read', async () => {
+    const h = harness({ host: '' });
+    const code = await runDrainCommand(opts({ mode: 'run', ...APPLY }), h.deps);
+    expect(code).toBe(DRAIN_EXIT.refused);
+    expect(h.readKey).not.toHaveBeenCalled();
+    expect(h.advance).not.toHaveBeenCalled();
+    expect(h.err.join('\n')).toMatch(/POSTHOG_HOST is set but empty/);
+  });
+
+  it.each([
+    [undefined, 'https://us.posthog.com'],
+    ['https://us.i.posthog.com', 'https://us.posthog.com'],
+    ['https://eu.i.posthog.com', 'https://eu.posthog.com'],
+    ['https://us.posthog.com', 'https://us.posthog.com'],
+    ['https://eu.posthog.com', 'https://eu.posthog.com'],
+    ['https://us.i.posthog.com/', 'https://us.posthog.com'],
+    ['https://eu.i.posthog.com/', 'https://eu.posthog.com'],
+    ['https://us.posthog.com/', 'https://us.posthog.com'],
+    ['https://eu.posthog.com/', 'https://eu.posthog.com'],
+  ])(
+    'given POSTHOG_HOST %j > then the service uses %s, the check accepts it and the key is read',
+    async (host, expected) => {
+      expect(resolvePostHogApiHost(host)).toBe(expected);
+      const h = harness({
+        ...(host === undefined ? {} : { host }),
+        claims: [{ claimed: true, outcome: 'asked' }],
+      });
+      const code = await runDrainCommand(
+        opts({ mode: 'run', ...APPLY }),
+        h.deps,
+      );
+      expect(code).toBe(DRAIN_EXIT.done);
+      expect(h.readKey).toHaveBeenCalledTimes(1);
+      expect(h.out).toContain(`provider host: ${expected}`);
+    },
+  );
+
+  it('prints the provider host next to the target line for run, dry run and apply, and for no other mode', async () => {
+    for (const apply of [false, true]) {
+      const h = harness({ host: 'https://eu.i.posthog.com' });
+      await runDrainCommand(
+        opts({ mode: 'run', ...(apply ? APPLY : {}) }),
+        h.deps,
+      );
+      expect(h.out.slice(0, 2)).toEqual([
+        `target: ${CONFIRM}`,
+        'provider host: https://eu.posthog.com',
+      ]);
+    }
+    for (const mode of ['status', 'rearm'] as const) {
+      const h = harness();
+      await runDrainCommand(opts({ mode }), h.deps);
+      expect(h.out.join('\n')).not.toContain('provider host');
+    }
+  });
+
+  it('a dry run with a hostile host prints it and still reads no key', async () => {
+    const h = harness({ host: 'https://attacker.example' });
+    const code = await runDrainCommand(opts({ mode: 'run' }), h.deps);
+    expect(code).toBe(DRAIN_EXIT.done);
+    expect(h.out).toContain('provider host: https://attacker.example');
+    expect(h.readKey).not.toHaveBeenCalled();
+  });
+
+  it('never prints a line break or control character from the host', async () => {
+    const h = harness({ host: 'https://attacker.example\nforged: line' });
+    await runDrainCommand(opts({ mode: 'run', ...APPLY }), h.deps);
+    for (const line of [...h.out, ...h.err]) expect(line).not.toMatch(/[\n\r]/);
+  });
+
+  it('given the handed-in environment and the process environment name different hosts > then it refuses before the key is read', async () => {
+    const h = harness({
+      env: { POSTHOG_HOST: 'https://us.posthog.com' },
+      processHost: 'https://attacker.example',
+    });
+    const code = await runDrainCommand(opts({ mode: 'run', ...APPLY }), h.deps);
+    expect(code).toBe(DRAIN_EXIT.refused);
+    expect(h.readKey).not.toHaveBeenCalled();
+    expect(h.advance).not.toHaveBeenCalled();
+    expect(h.err.join('\n')).toMatch(/differs from the process environment/);
+  });
+
+  it('uses the check it is handed, so a test can allow only its own stand-in', async () => {
+    const h = harness({
+      host: 'http://127.0.0.1:9',
+      checkHost: (host) => host === 'http://127.0.0.1:9',
+      claims: [{ claimed: true, outcome: 'asked' }],
+    });
+    expect(await runDrainCommand(opts({ mode: 'run', ...APPLY }), h.deps)).toBe(
+      DRAIN_EXIT.done,
+    );
+  });
+});
+
+describe('#6645 > isProviderApiHost', () => {
+  it.each([
+    ['https://us.posthog.com', true],
+    ['https://eu.posthog.com', true],
+    ['https://us.posthog.com/', false],
+    ['https://US.posthog.com', false],
+    ['https://us.posthog.com:443', false],
+    ['https://us.posthog.com/path', false],
+    ['https://user@us.posthog.com', false],
+    ['https://us.posthog.com?x=1', false],
+    ['http://us.posthog.com', false],
+    ['https://us.i.posthog.com', false],
+    ['https://posthog.com', false],
+    ['not a url', false],
+    ['', false],
+  ])('%j > %s', (host, allowed) => {
+    expect(isProviderApiHost(host)).toBe(allowed);
+  });
+});
+
+describe('#6645 > runDrainCommand: the key is plain printable ASCII', () => {
+  it.each([
+    ['a non-ASCII letter', 'phx_caf\u00e9'],
+    ['a control character', 'phx_\u0001abc'],
+    ['a tab', 'phx_\tabc'],
+    ['a zero-width space', 'phx_\u200babc'],
+  ])(
+    'given a key holding %s > then it refuses before any claim and prints none of it',
+    async (_l, key) => {
+      const h = harness({ key });
+      const code = await runDrainCommand(
+        opts({ mode: 'run', ...APPLY }),
+        h.deps,
+      );
+      expect(code).toBe(DRAIN_EXIT.refused);
+      expect(h.advance).not.toHaveBeenCalled();
+      expect(h.err.join('\n')).toContain(
+        'refused: the key holds a character outside printable ASCII, so it is not a key.',
+      );
+      expect(everything(h)).not.toContain('phx_');
+    },
+  );
+});
+
+describe('#6645 > runDrainCommand: repeated provider refusals stop the run', () => {
+  const refused = (errorClass: 'http_4xx' | 'http_429') =>
+    ({ claimed: true, outcome: 'error', errorClass }) as const;
+  const ok = { claimed: true, outcome: 'asked' } as const;
+  const many = (n: number) =>
+    Array.from(
+      { length: n },
+      () => ({ claimed: true, outcome: 'waiting' }) as const,
+    );
+
+  it('given three refusals in a row > then it stops at three with a non-zero code', async () => {
+    const h = harness({
+      claims: [
+        refused('http_4xx'),
+        refused('http_429'),
+        refused('http_4xx'),
+        ...many(5),
+      ],
+    });
+    const code = await runDrainCommand(opts({ mode: 'run', ...APPLY }), h.deps);
+    expect(code).toBe(DRAIN_EXIT.failed);
+    expect(h.advance).toHaveBeenCalledTimes(3);
+    expect(h.out.join('\n')).toContain('stopped: repeated provider refusals');
+    expect(h.out.join('\n')).toContain('claims made: 3');
+    expect(h.out.join('\n')).toContain('queue after');
+  });
+
+  it('given two refusals, a success, then two more > then it does not stop for them', async () => {
+    const h = harness({
+      claims: [
+        refused('http_4xx'),
+        refused('http_4xx'),
+        ok,
+        refused('http_429'),
+        refused('http_4xx'),
+        { claimed: false },
+      ],
+    });
+    const code = await runDrainCommand(opts({ mode: 'run', ...APPLY }), h.deps);
+    expect(code).toBe(DRAIN_EXIT.failed);
+    expect(h.advance).toHaveBeenCalledTimes(6);
+    expect(h.out.join('\n')).toContain('stopped: no row was due');
+  });
+
+  it('given http_5xx and timeout errors > then they do not count towards the stop, and they reset it', async () => {
+    const run = async (claims: PosthogDeletionClaimResult[]) => {
+      const h = harness({ claims });
+      await runDrainCommand(opts({ mode: 'run', ...APPLY }), h.deps);
+      return h;
+    };
+    const e = (errorClass: 'http_5xx' | 'timeout') =>
+      ({ claimed: true, outcome: 'error', errorClass }) as const;
+    const only5xx = await run([
+      e('http_5xx'),
+      e('timeout'),
+      e('http_5xx'),
+      e('timeout'),
+      { claimed: false },
+    ]);
+    expect(only5xx.advance).toHaveBeenCalledTimes(5);
+    expect(only5xx.out.join('\n')).not.toContain('repeated provider refusals');
+    const mixed = await run([
+      refused('http_4xx'),
+      refused('http_4xx'),
+      e('timeout'),
+      refused('http_4xx'),
+      refused('http_4xx'),
+      { claimed: false },
+    ]);
+    expect(mixed.advance).toHaveBeenCalledTimes(6);
+    expect(mixed.out.join('\n')).not.toContain('repeated provider refusals');
   });
 });

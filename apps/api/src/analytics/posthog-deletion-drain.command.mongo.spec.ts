@@ -11,6 +11,7 @@ import {
 
 import {
   DRAIN_EXIT,
+  isProviderApiHost,
   runDrainCommand,
   type DrainOptions,
 } from './posthog-deletion-drain.command';
@@ -225,7 +226,12 @@ describeLocalMongo('posthog-deletion-drain command on a real MongoDB', () => {
           advance: (now, auth) => service.advanceOne(now, auth),
           now: () => NOW,
           target: { hosts: ['127.0.0.1:27017'], database },
-          env: { POSTHOG_PROJECT_ID: PROJECT },
+          env: {
+            POSTHOG_PROJECT_ID: PROJECT,
+            POSTHOG_HOST: process.env.POSTHOG_HOST,
+          },
+          // Only the local stand-in: the strict provider check is the script's.
+          checkHost: (host) => host === process.env.POSTHOG_HOST,
           readKey: () =>
             readKeyFromInput(input as KeyInput, { write: () => 0 }),
           write: { out: (l) => out.push(l), err: (l) => err.push(l) },
@@ -321,6 +327,7 @@ describeLocalMongo('posthog-deletion-drain command on a real MongoDB', () => {
     );
 
     const text = d.text();
+    expect(text).toContain(`provider host: ${process.env.POSTHOG_HOST}`);
     expect(text).toContain('claims made: 3');
     expect(text).toContain('  asked: 1');
     expect(text).toContain('  proven: 1');
@@ -355,5 +362,36 @@ describeLocalMongo('posthog-deletion-drain command on a real MongoDB', () => {
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
     );
     expect(text).not.toContain('PostHog');
+  });
+
+  it('run --apply with the strict provider check: the stand-in is refused, no key is read, no request is sent and no row moves', async () => {
+    const before = await snapshot();
+    const out: string[] = [];
+    const err: string[] = [];
+    const readKey = jest.fn(async () => KEY);
+    const service = new PosthogPersonDeletionService(adapter);
+    const code = await runDrainCommand(
+      { mode: 'run', apply: true, confirmTarget: CONFIRM, max: 25 },
+      {
+        port: adapter,
+        advance: (now, auth) => service.advanceOne(now, auth),
+        now: () => NOW,
+        target: { hosts: ['127.0.0.1:27017'], database },
+        env: {
+          POSTHOG_PROJECT_ID: PROJECT,
+          POSTHOG_HOST: process.env.POSTHOG_HOST,
+        },
+        checkHost: isProviderApiHost,
+        readKey,
+        write: { out: (l) => out.push(l), err: (l) => err.push(l) },
+      },
+    );
+    expect(code).toBe(DRAIN_EXIT.refused);
+    expect(readKey).not.toHaveBeenCalled();
+    expect(seen).toEqual([]);
+    expect(await snapshot()).toBe(before);
+    expect(err.join('\n')).toContain(
+      'refused: POSTHOG_HOST resolves to http://127.0.0.1',
+    );
   });
 });

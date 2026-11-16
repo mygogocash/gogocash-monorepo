@@ -3,8 +3,9 @@ import type {
   PosthogPersonDeletionRearmCounts,
   PosthogPersonDeletionSummary,
 } from './posthog-person-deletion.port';
-import type {
-  PosthogDeletionAdvanceOutcome,
+import {
+  resolvePostHogApiHost,
+  type PosthogDeletionAdvanceOutcome,
   PosthogDeletionAuth,
   PosthogDeletionClaimResult,
   PosthogDeletionErrorClass,
@@ -76,8 +77,16 @@ export type DrainDeps = {
   ) => Promise<PosthogDeletionClaimResult>;
   now: () => Date;
   target: DrainTarget;
-  /** The environment as a plain object. */
+  /**
+   * The environment as a plain object. The script hands over `process.env`,
+   * the source the service itself reads `POSTHOG_HOST` from.
+   */
   env: Readonly<Record<string, string | undefined>>;
+  /**
+   * Whether the key may be sent to this API host. The script wires the strict
+   * `isProviderApiHost`; there is no flag or variable that loosens it.
+   */
+  checkHost: (host: string) => boolean;
   /** Standard input, as one string. Called only by `run --apply`. */
   readKey: () => Promise<string>;
   write: DrainWriter;
@@ -87,6 +96,45 @@ export const DRAIN_DEFAULT_MAX = 25;
 export const DRAIN_MAX_CLAIMS = 500;
 /** 0 everything asked was done; 1 a claim ended as `error` or a call failed; 2 a refusal. */
 export const DRAIN_EXIT = { done: 0, failed: 1, refused: 2 } as const;
+
+/** The only API hosts the key is ever sent to. */
+const PROVIDER_API_HOSTS: readonly string[] = [
+  'https://us.posthog.com',
+  'https://eu.posthog.com',
+];
+
+/**
+ * The strict check the script wires: exactly `https://us.posthog.com` or
+ * `https://eu.posthog.com`, no port, path, user info, query or other scheme,
+ * compared after parsing with `new URL`, never by substring.
+ */
+export function isProviderApiHost(host: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(host);
+  } catch {
+    return false;
+  }
+  return (
+    url.protocol === 'https:' &&
+    url.username === '' &&
+    url.password === '' &&
+    url.port === '' &&
+    url.pathname === '/' &&
+    url.search === '' &&
+    url.hash === '' &&
+    PROVIDER_API_HOSTS.includes(`https://${url.hostname}`) &&
+    // Nothing but the bare origin as typed: no trailing dot, slash or case.
+    host === `https://${url.hostname}`
+  );
+}
+
+/** A host as it is printed: no control character, no line break, bounded. */
+const printable = (text: string) =>
+  text.replace(/[^\x20-\x7e]/g, '?').slice(0, 200);
+
+/** Provider refusals in a row after which the run stops. */
+const MAX_CONSECUTIVE_REFUSALS = 3;
 
 const RUNBOOK = 'docs/runbooks/posthog-deletion-drain.md';
 
@@ -301,6 +349,9 @@ export async function runDrainCommand(
         ? 'apply'
         : 'dry run';
   out(`target: ${label}`);
+  // The key goes to this host, so every mode that could call it shows it.
+  const providerHost = resolvePostHogApiHost(deps.env.POSTHOG_HOST);
+  if (options.mode === 'run') out(`provider host: ${printable(providerHost)}`);
   out(`mode: ${options.mode} (${state})`);
 
   try {
@@ -373,6 +424,30 @@ async function runClaims(
     );
     return DRAIN_EXIT.refused;
   }
+  // The key is sent to the host the service resolves: check that one, from the
+  // same source the service reads (the process environment).
+  const providerHost = resolvePostHogApiHost(deps.env.POSTHOG_HOST);
+  if (providerHost !== resolvePostHogApiHost(process.env.POSTHOG_HOST)) {
+    err(
+      'refused: POSTHOG_HOST in the environment handed to the command differs from the process environment the drain reads.',
+    );
+    return DRAIN_EXIT.refused;
+  }
+  if (!deps.checkHost(providerHost)) {
+    err(
+      `refused: POSTHOG_HOST resolves to ${printable(providerHost)}, which is not ${PROVIDER_API_HOSTS.join(' or ')}. The key is sent to that host, so it is not read.`,
+    );
+    return DRAIN_EXIT.refused;
+  }
+  if (
+    deps.env.POSTHOG_HOST !== undefined &&
+    deps.env.POSTHOG_HOST.trim() === ''
+  ) {
+    err(
+      'refused: POSTHOG_HOST is set but empty. Unset it or name the provider host; the key is not read.',
+    );
+    return DRAIN_EXIT.refused;
+  }
   const projectId = (
     options.project ??
     deps.env.POSTHOG_PROJECT_ID ??
@@ -399,8 +474,10 @@ async function runClaims(
     );
     return DRAIN_EXIT.refused;
   }
-  if (/\s/.test(apiKey)) {
-    err('refused: the key holds white space, so it is not a key.');
+  if (!/^[\x21-\x7e]+$/.test(apiKey)) {
+    err(
+      'refused: the key holds a character outside printable ASCII, so it is not a key.',
+    );
     return DRAIN_EXIT.refused;
   }
 
@@ -409,6 +486,7 @@ async function runClaims(
   let made = 0;
   let stopped = `reached --max ${max}`;
   let raised = false;
+  let refusalsInARow = 0;
 
   for (let claim = 0; claim < max; claim += 1) {
     let result: PosthogDeletionClaimResult;
@@ -434,6 +512,18 @@ async function runClaims(
         ? reported
         : 'other';
       errorClasses.set(errorClass, (errorClasses.get(errorClass) ?? 0) + 1);
+      // A wrong or cut-short key refuses every claim, and each one would push
+      // a row's back-off further: stop after a few in a row.
+      refusalsInARow =
+        errorClass === 'http_4xx' || errorClass === 'http_429'
+          ? refusalsInARow + 1
+          : 0;
+      if (refusalsInARow >= MAX_CONSECUTIVE_REFUSALS) {
+        stopped = 'repeated provider refusals';
+        break;
+      }
+    } else {
+      refusalsInARow = 0;
     }
   }
 
