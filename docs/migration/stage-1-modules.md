@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2699 | 466 | - | - | - |
-| Moved, in adapter files | 76 | 8 | - | - | - |
-| Remaining | 2623 | 458 | 439.3 | 452.8 | 976.8 |
+| All model calls | 2697 | 466 | - | - | - |
+| Moved, in adapter files | 80 | 8 | - | - | - |
+| Remaining | 2617 | 458 | 438.4 | 451.9 | 974.8 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1905 | 306 | 316.3 | 326.1 | 703.4 |
+| Remaining, not in locked files | 1899 | 306 | 315.4 | 325.1 | 701.4 |
 | Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2613 | 457 | 437.7 | 451.2 | 973.3 |
+| Remaining, in folders not on the lint list | 2607 | 457 | 436.8 | 450.3 | 971.3 |
 
-Totals: 2699 model calls in 101 folders, 76 moved (in adapter files), 2623 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 439.3, 452.8, 976.8.
+Totals: 2697 model calls in 101 folders, 80 moved (in adapter files), 2617 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 438.4, 451.9, 974.8.
 
-Also: 211 distinct model names in 295 files.
+Also: 211 distinct model names in 297 files.
 
 ## Options
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2623 | 458 | 718 | 27.4 | 439.3 | 452.8 | 976.8 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1905 | 306 | 0 | 0.0 | 316.3 | 326.1 | 703.4 |
+| a. All remaining calls | Every call not yet in an adapter file | 2617 | 458 | 718 | 27.4 | 438.4 | 451.9 | 974.8 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1899 | 306 | 0 | 0.0 | 315.4 | 325.1 | 701.4 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 776 | 0 | 13 | 1.7 | 116.1 | 119.7 | 258.2 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 770 | 0 | 13 | 1.7 | 115.2 | 118.8 | 256.2 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1847 | 458 | 705 | 38.2 | 323.2 | 333.1 | 718.6 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -67,9 +67,9 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 499 | 178.4 to 303.1 | 417.9 to 686.1 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 498 | 178.0 to 302.5 | 417.1 to 684.8 |
 | d2. One port per model name across the API, four plain modules | 197 | 70.4 to 119.7 | 165.0 to 270.9 |
-| d3. One port per (folder, model) pair, money module in the band | 499 | 178.4 to 561.4 | 417.9 to 1112.8 |
+| d3. One port per (folder, model) pair, money module in the band | 498 | 178.0 to 560.3 | 417.1 to 1110.5 |
 | d4. One port per model name across the API, money module in the band | 197 | 70.4 to 221.6 | 165.0 to 439.3 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
@@ -107,8 +107,8 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | notification-campaign | 52 | 0 | 52 | 0 | 10 | 6 | no | no | 7.8 | 8.0 | 17.3 |  |
 | admin/referrals | 51 | 0 | 51 | 12 | 11 | 2 | yes | no | 8.9 | 9.1 | 19.7 |  |
 | customer-billing | 47 | 0 | 47 | 0 | 7 | 6 | no | no | 7.0 | 7.2 | 15.6 |  |
-| notification | 45 | 0 | 45 | 0 | 7 | 8 | no | no | 6.7 | 6.9 | 15.0 |  |
 | spend | 45 | 0 | 45 | 1 | 6 | 3 | no | no | 6.8 | 7.0 | 15.2 |  |
+| notification | 43 | 4 | 39 | 0 | 7 | 10 | no | no | 5.8 | 6.0 | 13.0 |  |
 | ops-alert | 42 | 0 | 42 | 0 | 11 | 21 | partly (4) | no | 6.3 | 6.5 | 14.0 |  |
 | admin/rewards | 41 | 0 | 41 | 22 | 8 | 7 | yes | no | 8.4 | 8.6 | 18.6 |  |
 | sponsor | 38 | 0 | 38 | 0 | 6 | 4 | no | no | 5.7 | 5.9 | 12.6 |  |
@@ -423,19 +423,19 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | customer-billing | GoGoPassBillingEvent | 5 | 0 |
 | customer-billing | MembershipTier | 3 | 0 |
 | customer-billing | Quest | 1 | 0 |
-| notification | NotificationDelivery | 11 | 0 |
-| notification | PushDevice | 11 | 0 |
-| notification | ExpoPushReceipt | 6 | 0 |
-| notification | PushOutbox | 6 | 0 |
-| notification | NotificationPreference | 5 | 0 |
-| notification | User | 5 | 0 |
-| notification | NotificationSkipCount | 1 | 0 |
 | spend | SpendTx | 12 | 0 |
 | spend | SpendImportJob | 10 | 0 |
 | spend | SpendCategory | 9 | 0 |
 | spend | SpendBankConnection | 8 | 1 |
 | spend | SpendWallet | 5 | 0 |
 | spend | Offer | 1 | 0 |
+| notification | NotificationDelivery | 11 | 0 |
+| notification | PushDevice | 9 | 0 |
+| notification | ExpoPushReceipt | 6 | 0 |
+| notification | PushOutbox | 6 | 0 |
+| notification | NotificationPreference | 5 | 0 |
+| notification | User | 5 | 0 |
+| notification | NotificationSkipCount | 1 | 0 |
 | ops-alert | Conversion | 11 | 0 |
 | ops-alert | Offer | 9 | 0 |
 | ops-alert | PartnerOrderNotice | 4 | 0 |

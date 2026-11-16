@@ -187,7 +187,7 @@ MongoDB deletes these rows by itself. Postgres does not. A time of 0 means the f
 | apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts | 1 |
 | apps/api/src/notification/email-count-index.migration.ts | 1 |
 | apps/api/src/notification/notification-skip-count-index.migration.ts | 1 |
-| apps/api/src/notification/notification-skip-counter.service.ts | 1 |
+| apps/api/src/notification/notification-skip-count.mongo.adapter.ts | 1 |
 | apps/api/src/offer/landing-rail-market-index.reporter.ts | 1 |
 | apps/api/src/offer/specific-page-banner-market-index.reporter.ts | 1 |
 | apps/api/src/ops-alert/partner-order-notice-index.migration.ts | 1 |
