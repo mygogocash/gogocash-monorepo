@@ -41,7 +41,12 @@ function harness(options: {
   const sendToken = 'token-1';
   const claimed = new Set(options.alreadyClaimed ?? []);
   const dispatched: string[] = [];
-  const outboxUpdates: Record<string, unknown>[] = [];
+  /** Every write the service made on its batch row, in order. */
+  const outboxWrites: Array<{
+    method: 'complete' | 'parkUntil' | 'settle';
+    /** What the port promises the row becomes. */
+    status: 'completed' | 'retryable' | 'quarantined';
+  }> = [];
   const enqueued: Record<string, unknown>[] = [];
   const campaignUpdates: Record<string, unknown>[] = [];
   let statusReads = 0;
@@ -68,13 +73,26 @@ function harness(options: {
           ...(options.batch ?? {}),
         };
 
-  const outboxModel = {
-    findOneAndUpdate: jest.fn().mockResolvedValue(leasedRow),
-    updateOne: jest.fn((_filter: unknown, update: Record<string, unknown>) => {
-      outboxUpdates.push(update);
-      return Promise.resolve({ modifiedCount: 1 });
+  // The campaign outbox port (#6400 Part 15). Its queries are pinned in
+  // `campaign-outbox.mongo.adapter.spec.ts`; `parkUntil` promises `retryable`
+  // and one attempt given back, `complete` promises `completed`.
+  const outbox = {
+    claimNext: jest.fn().mockResolvedValue(leasedRow),
+    complete: jest.fn(() => {
+      outboxWrites.push({ method: 'complete', status: 'completed' });
+      return Promise.resolve('applied');
     }),
-    deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+    parkUntil: jest.fn(() => {
+      outboxWrites.push({ method: 'parkUntil', status: 'retryable' });
+      return Promise.resolve('applied');
+    }),
+    settle: jest.fn(
+      (_id: unknown, _token: string, status: 'completed' | 'quarantined') => {
+        outboxWrites.push({ method: 'settle', status });
+        return Promise.resolve('applied');
+      },
+    ),
+    pruneCompleted: jest.fn().mockResolvedValue(0),
   };
 
   const campaignModel = {
@@ -203,7 +221,7 @@ function harness(options: {
   };
 
   const service = new CampaignOutboxConsumerService(
-    outboxModel as never,
+    outbox as never,
     campaignModel as never,
     recipientModel as never,
     userModel as never,
@@ -223,10 +241,11 @@ function harness(options: {
     preferenceModel,
     dispatched,
     emailed,
-    outboxUpdates,
+    outboxWrites,
+    leasedId: leasedRow?._id,
     enqueued,
     campaignUpdates,
-    outboxModel,
+    outbox,
     recipientModel,
     dispatcher,
     campaigns,
@@ -240,10 +259,7 @@ function harness(options: {
 type Harness = ReturnType<typeof harness>;
 
 const settledStatus = (h: Harness): unknown =>
-  (
-    h.outboxUpdates[h.outboxUpdates.length - 1]?.$set as
-      Record<string, unknown> | undefined
-  )?.status;
+  h.outboxWrites[h.outboxWrites.length - 1]?.status;
 
 describe('CampaignOutboxConsumerService.scheduledDrain', () => {
   afterEach(() => {
@@ -278,7 +294,7 @@ describe('CampaignOutboxConsumerService.scheduledDrain', () => {
     expect(h.campaigns.processDueSchedules).toHaveBeenCalledTimes(1);
     expect(
       h.campaigns.processDueSchedules.mock.invocationCallOrder[0],
-    ).toBeLessThan(h.outboxModel.findOneAndUpdate.mock.invocationCallOrder[0]);
+    ).toBeLessThan(h.outbox.claimNext.mock.invocationCallOrder[0]);
   });
 });
 
@@ -316,9 +332,10 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
 
     expect(h.dispatched).toEqual([]);
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
-    expect(h.outboxUpdates[0]).toMatchObject({
-      $set: expect.objectContaining({ status: 'retryable' }),
-      $inc: { attempts: -1 },
+    // Parked: retryable again, with the lease's attempt given back.
+    expect(h.outboxWrites[0]).toMatchObject({
+      method: 'parkUntil',
+      status: 'retryable',
     });
   });
 
@@ -737,9 +754,10 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
     expect(h.updates.deliver).not.toHaveBeenCalled();
     expect(h.recipientModel.create).not.toHaveBeenCalled();
     expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
-    expect(h.outboxUpdates[0]).toMatchObject({
-      $set: expect.objectContaining({ status: 'retryable' }),
-      $inc: { attempts: -1 },
+    // Parked: retryable again, with the lease's attempt given back.
+    expect(h.outboxWrites[0]).toMatchObject({
+      method: 'parkUntil',
+      status: 'retryable',
     });
   });
 
@@ -846,8 +864,9 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
     await h.service.drainOne();
 
     expect(h.updates.deliver).not.toHaveBeenCalled();
-    expect(h.outboxUpdates[0]).toMatchObject({
-      $set: expect.objectContaining({ status: 'retryable' }),
+    expect(h.outboxWrites[0]).toMatchObject({
+      method: 'parkUntil',
+      status: 'retryable',
     });
   });
 
@@ -967,14 +986,11 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       expect(h.deliveryModel.create).not.toHaveBeenCalled();
       // Deferred, not dropped: the same row comes back at the window's end, and
       // the wait does not burn one of its quarantine attempts.
-      expect(h.outboxUpdates).toEqual([
-        expect.objectContaining({
-          $set: {
-            status: 'retryable',
-            available_at: bangkok('2026-10-19T09:00:00'),
-          },
-          $inc: { attempts: -1 },
-        }),
+      expect(h.outbox.parkUntil.mock.calls).toEqual([
+        [h.leasedId, expect.any(String), bangkok('2026-10-19T09:00:00')],
+      ]);
+      expect(h.outboxWrites).toEqual([
+        { method: 'parkUntil', status: 'retryable' },
       ]);
     });
 
@@ -989,9 +1005,11 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       await h.service.drainOne(bangkok('2026-10-19T08:59:00'));
 
       expect(h.dispatched).toEqual([]);
-      expect(h.outboxUpdates[0]).toMatchObject({
-        $set: { available_at: bangkok('2026-10-19T09:00:00') },
-      });
+      expect(h.outbox.parkUntil).toHaveBeenCalledWith(
+        h.leasedId,
+        expect.any(String),
+        bangkok('2026-10-19T09:00:00'),
+      );
     });
 
     it.each([
@@ -1057,12 +1075,10 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       expect(h.dispatched).toEqual([]);
       expect(h.deliveryModel.create).not.toHaveBeenCalled();
       // Not parked until 09:00: there is nothing left to wait for.
-      expect(h.outboxUpdates).not.toContainEqual(
-        expect.objectContaining({
-          $set: expect.objectContaining({
-            available_at: bangkok('2026-10-19T09:00:00'),
-          }),
-        }),
+      expect(h.outbox.parkUntil).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        bangkok('2026-10-19T09:00:00'),
       );
     });
 
@@ -1080,9 +1096,11 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       await h.service.drainOne(bangkok('2026-10-18T22:00:00'));
 
       expect(h.dispatched).toEqual([]);
-      expect(h.outboxUpdates[0]).toMatchObject({
-        $set: { available_at: bangkok('2026-10-19T09:00:00') },
-      });
+      expect(h.outbox.parkUntil).toHaveBeenCalledWith(
+        h.leasedId,
+        expect.any(String),
+        bangkok('2026-10-19T09:00:00'),
+      );
     });
 
     it('given PROMO_QUIET_HOURS=22-7 > then 21:30 sends and 22:00 waits until 07:00', async () => {
@@ -1104,9 +1122,11 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
 
       expect(early.dispatched).toEqual([String(member)]);
       expect(late.dispatched).toEqual([]);
-      expect(late.outboxUpdates[0]).toMatchObject({
-        $set: { available_at: bangkok('2026-10-19T07:00:00') },
-      });
+      expect(late.outbox.parkUntil).toHaveBeenCalledWith(
+        late.leasedId,
+        expect.any(String),
+        bangkok('2026-10-19T07:00:00'),
+      );
     });
   });
 
@@ -1301,5 +1321,143 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
 
       expect(h.dispatched).toEqual([String(member)]);
     });
+  });
+});
+
+/**
+ * #6400 Part 15: the clock stays in the service. Each date the service hands
+ * the outbox port is one it took itself (the caller's `now`, the wall clock at
+ * the write, or the retention cutoff), never one the adapter makes. Only Date
+ * is faked, so the wall clock differs from the `now` the drain is given.
+ */
+describe('CampaignOutboxConsumerService outbox port arguments (#6400 Part 15)', () => {
+  const WALL = new Date('2026-11-16T12:00:00.000Z');
+  const GIVEN_NOW = new Date('2026-11-16T10:00:00.000Z');
+
+  beforeEach(() => {
+    process.env.PUSH_ENABLED = '1';
+    jest.useFakeTimers({
+      now: WALL,
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'requestIdleCallback',
+        'cancelIdleCallback',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    delete process.env.PUSH_ENABLED;
+    delete process.env.CRON_ENABLED;
+    delete process.env.NOTIFICATION_CAMPAIGNS_ENABLED;
+  });
+
+  const tokenOf = (h: Harness): string => {
+    const [claim] = h.outbox.claimNext.mock.calls[0] as unknown as [
+      { leaseToken: string },
+    ];
+    return claim.leaseToken;
+  };
+
+  it('claims with the now it was given, a fresh token and a lease of 120 seconds from that now', async () => {
+    const h = harness({ batch: null });
+    await h.service.drainOne(GIVEN_NOW);
+    expect(h.outbox.claimNext).toHaveBeenCalledTimes(1);
+    expect(h.outbox.claimNext).toHaveBeenCalledWith({
+      leaseToken: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      now: GIVEN_NOW,
+      leaseExpiresAt: new Date(GIVEN_NOW.getTime() + 120_000),
+    });
+  });
+
+  it('claims with the wall clock when it is given no now', async () => {
+    const h = harness({ batch: null });
+    await h.service.drainOne();
+    expect(h.outbox.claimNext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        now: WALL,
+        leaseExpiresAt: new Date(WALL.getTime() + 120_000),
+      }),
+    );
+  });
+
+  it('completes a dispatched batch with the id, the claim token, the wall clock at the write and the dispatched count', async () => {
+    const a = new Types.ObjectId();
+    const b = new Types.ObjectId();
+    const h = harness({ users: [a, b], optedIn: [a, b] });
+    await h.service.drainOne(GIVEN_NOW);
+    expect(h.outbox.complete).toHaveBeenCalledTimes(1);
+    expect(h.outbox.complete).toHaveBeenCalledWith(h.leasedId, tokenOf(h), {
+      at: WALL,
+      dispatched: 2,
+    });
+  });
+
+  it('settles a drained batch as completed with the class drained and the wall clock at the write', async () => {
+    const h = harness({ users: [], optedIn: [] });
+    await h.service.drainOne(GIVEN_NOW);
+    expect(h.outbox.settle).toHaveBeenCalledTimes(1);
+    expect(h.outbox.settle).toHaveBeenCalledWith(
+      h.leasedId,
+      tokenOf(h),
+      'completed',
+      { at: WALL, errorClass: 'drained' },
+    );
+  });
+
+  it('quarantines a batch that has used its attempts, with the class attempts_exhausted', async () => {
+    const h = harness({ batch: { attempts: 4 } });
+    await h.service.drainOne(GIVEN_NOW);
+    expect(h.outbox.settle).toHaveBeenCalledWith(
+      h.leasedId,
+      tokenOf(h),
+      'quarantined',
+      { at: WALL, errorClass: 'attempts_exhausted' },
+    );
+    expect(h.outbox.complete).not.toHaveBeenCalled();
+  });
+
+  it('parks a batch for the kill switch until 15 seconds after the now it was given', async () => {
+    delete process.env.PUSH_ENABLED;
+    const user = new Types.ObjectId();
+    const h = harness({ users: [user], optedIn: [user] });
+    await h.service.drainOne(GIVEN_NOW);
+    expect(h.outbox.parkUntil).toHaveBeenCalledWith(
+      h.leasedId,
+      tokenOf(h),
+      new Date(GIVEN_NOW.getTime() + 15_000),
+    );
+  });
+
+  it('prunes completed batches older than 7 days before the wall clock, once per scheduled drain', async () => {
+    process.env.CRON_ENABLED = 'true';
+    process.env.NOTIFICATION_CAMPAIGNS_ENABLED = '1';
+    const h = harness({ batch: null });
+    await h.service.scheduledDrain();
+    expect(h.outbox.pruneCompleted).toHaveBeenCalledTimes(1);
+    expect(h.outbox.pruneCompleted).toHaveBeenCalledWith(
+      new Date(WALL.getTime() - 7 * 24 * 60 * 60_000),
+    );
+  });
+
+  it('does not prune when the claim fails, and the failure is not rethrown', async () => {
+    process.env.CRON_ENABLED = 'true';
+    process.env.NOTIFICATION_CAMPAIGNS_ENABLED = '1';
+    const h = harness({ batch: null });
+    h.outbox.claimNext.mockRejectedValue(new Error('store down'));
+    await expect(h.service.scheduledDrain()).resolves.toBeUndefined();
+    expect(h.outbox.pruneCompleted).not.toHaveBeenCalled();
   });
 });

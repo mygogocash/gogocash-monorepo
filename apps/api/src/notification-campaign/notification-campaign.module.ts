@@ -49,6 +49,7 @@ import { AdminEmailsController } from './admin-emails.controller';
 import { AdminEmailsService } from './admin-emails.service';
 import { CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER } from './campaign-inbox-cursor.mongo.adapter';
 import { CAMPAIGN_INBOX_ITEM_PORT_PROVIDER } from './campaign-inbox-item.mongo.adapter';
+import { CAMPAIGN_OUTBOX_PORT_PROVIDER } from './campaign-outbox.mongo.adapter';
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
 import { CampaignUpdatesController } from './campaign-updates.controller';
 import { CampaignUpdatesService } from './campaign-updates.service';
@@ -150,6 +151,10 @@ import {
     CAMPAIGN_INBOX_ITEM_PORT_PROVIDER,
     CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER,
     NOTIFICATION_CAMPAIGN_PORT_PROVIDER,
+    // The outbox consumer claims and settles its batches through this port
+    // (#6400 Part 15); the model behind it stays registered above for
+    // NotificationCampaignService.
+    CAMPAIGN_OUTBOX_PORT_PROVIDER,
     // Writes inbox items during fan-out and serves every member read of them.
     CampaignUpdatesService,
     // Drains `campaign_outbox` on an @Interval. Gated by CRON_ENABLED (which

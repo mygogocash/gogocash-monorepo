@@ -30,6 +30,7 @@ import {
   promoUpdatesConsentMode,
 } from './campaign-inbox-enabled';
 import { updatesFocusPath } from './campaign-inbox-rules';
+import { CampaignOutboxPort } from './campaign-outbox.port';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import {
   buildCampaignAudienceFilter,
@@ -46,10 +47,6 @@ import {
   promoPushTiming,
   readPromoPushPolicy,
 } from './promo-push-policy';
-import {
-  CampaignOutbox,
-  CampaignOutboxDocument,
-} from './schemas/campaign-outbox.schema';
 import { CampaignRecipient } from './schemas/campaign-recipient.schema';
 import {
   NotificationCampaignDoc,
@@ -164,8 +161,11 @@ export class CampaignOutboxConsumerService {
   private draining = false;
 
   constructor(
-    @InjectModel(CampaignOutbox.name)
-    private readonly outboxModel: Model<CampaignOutboxDocument>,
+    /**
+     * The claim, the writes after it and the retention delete of
+     * `campaign_outbox` (#6400 Part 15). The other models stay injected.
+     */
+    private readonly outbox: CampaignOutboxPort,
     @InjectModel(NotificationCampaignDoc.name)
     private readonly campaignModel: Model<NotificationCampaignDocument>,
     @InjectModel(CampaignRecipient.name)
@@ -220,26 +220,14 @@ export class CampaignOutboxConsumerService {
   /** Lease and process one batch. Returns false when there was nothing to do. */
   async drainOne(now = new Date()): Promise<boolean> {
     const leaseToken = randomUUID();
-    const leased = await this.outboxModel.findOneAndUpdate(
-      {
-        $or: [
-          { status: 'retryable', available_at: { $lte: now } },
-          // A row whose lease expired: the previous drain died mid-batch. Safe
-          // to re-lease because the recipient claim is per (campaign, member)
-          // and is never released, so the replay re-sends nothing.
-          { status: 'leased', lease_expires_at: { $lte: now } },
-        ],
-      },
-      {
-        $set: {
-          status: 'leased',
-          lease_token: leaseToken,
-          lease_expires_at: new Date(now.getTime() + LEASE_MS),
-        },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after', sort: { available_at: 1 } },
-    );
+    // A row whose lease expired is claimable again: the previous drain died
+    // mid-batch. Safe to re-lease because the recipient claim is per
+    // (campaign, member) and is never released, so the replay re-sends nothing.
+    const leased = await this.outbox.claimNext({
+      leaseToken,
+      now,
+      leaseExpiresAt: new Date(now.getTime() + LEASE_MS),
+    });
     if (!leased) return false;
 
     const attempts = Math.max(1, Number(leased.attempts ?? 1));
@@ -388,13 +376,10 @@ export class CampaignOutboxConsumerService {
       });
     }
 
-    await this.outboxModel.updateOne(
-      { _id: leased._id, lease_token: leaseToken },
-      {
-        $set: { status: 'completed', completed_at: new Date(), dispatched },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
-    );
+    await this.outbox.complete(leased._id, leaseToken, {
+      at: new Date(),
+      dispatched,
+    });
     return true;
   }
 
@@ -770,17 +755,7 @@ export class CampaignOutboxConsumerService {
     leaseToken: string,
     availableAt: Date,
   ): Promise<void> {
-    await this.outboxModel.updateOne(
-      { _id: id, lease_token: leaseToken },
-      {
-        $set: {
-          status: 'retryable',
-          available_at: availableAt,
-        },
-        $inc: { attempts: -1 },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
-    );
+    await this.outbox.parkUntil(id, leaseToken, availableAt);
   }
 
   /**
@@ -850,22 +825,15 @@ export class CampaignOutboxConsumerService {
   }
 
   private async settle(
-    id: unknown,
+    id: Types.ObjectId,
     leaseToken: string,
     status: 'completed' | 'quarantined',
     errorClass?: string,
   ): Promise<void> {
-    await this.outboxModel.updateOne(
-      { _id: id, lease_token: leaseToken },
-      {
-        $set: {
-          status,
-          completed_at: new Date(),
-          ...(errorClass ? { error_class: errorClass } : {}),
-        },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
-    );
+    await this.outbox.settle(id, leaseToken, status, {
+      at: new Date(),
+      errorClass,
+    });
   }
 
   /**
@@ -876,9 +844,6 @@ export class CampaignOutboxConsumerService {
    * needs to decide whether to re-send.
    */
   private async pruneCompleted(): Promise<void> {
-    await this.outboxModel.deleteMany({
-      status: 'completed',
-      completed_at: { $lte: new Date(Date.now() - RETENTION_MS) },
-    });
+    await this.outbox.pruneCompleted(new Date(Date.now() - RETENTION_MS));
   }
 }

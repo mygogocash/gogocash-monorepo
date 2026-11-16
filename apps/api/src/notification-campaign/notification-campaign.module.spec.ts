@@ -6,6 +6,7 @@ import { NotificationSkipCount } from 'src/notification/schemas/notification-ski
 import { OpsAlertDelivery } from 'src/ops-alert/schemas/ops-alert-delivery.schema';
 import { AdminEmailCountsController } from './admin-email-counts.controller';
 import { AdminEmailCountsService } from './admin-email-counts.service';
+import { CAMPAIGN_OUTBOX_PORT_PROVIDER } from './campaign-outbox.mongo.adapter';
 import { NotificationCampaignModule } from './notification-campaign.module';
 
 /**
@@ -69,5 +70,16 @@ describe('NotificationCampaignModule wiring', () => {
         NotificationCampaignModule,
       ),
     ).toContain(AdminEmailCountsService);
+  });
+
+  // #6400 Part 15: the outbox consumer injects the port, so the module must
+  // provide it, or bootstrap fails with UnknownDependenciesException.
+  it('provides the campaign outbox port to the outbox consumer', () => {
+    expect(
+      Reflect.getMetadata(
+        MODULE_METADATA.PROVIDERS,
+        NotificationCampaignModule,
+      ),
+    ).toContain(CAMPAIGN_OUTBOX_PORT_PROVIDER);
   });
 });

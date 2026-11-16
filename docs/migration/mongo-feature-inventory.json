@@ -5144,8 +5144,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.drainOne",
+      "file": "apps/api/src/notification-campaign/campaign-outbox.mongo.adapter.ts",
+      "enclosing": "MongoCampaignOutboxAdapter.claimNext",
       "count": 1
     },
     {
@@ -6376,12 +6376,18 @@
       "kind": "increment",
       "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
       "enclosing": "CampaignOutboxConsumerService.drainOne",
-      "count": 2
+      "count": 1
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.parkUntil",
+      "file": "apps/api/src/notification-campaign/campaign-outbox.mongo.adapter.ts",
+      "enclosing": "MongoCampaignOutboxAdapter.claimNext",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/notification-campaign/campaign-outbox.mongo.adapter.ts",
+      "enclosing": "MongoCampaignOutboxAdapter.parkUntil",
       "count": 1
     },
     {
