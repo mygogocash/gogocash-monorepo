@@ -38,6 +38,34 @@ const ALLOWED_CHANNEL_BINDINGS: ReadonlySet<string> = new Set([
   'prefer',
   'require',
 ]);
+const KNOWN_NON_PRODUCTION_RAILWAY_ENVIRONMENTS: ReadonlySet<string> = new Set([
+  'preview',
+  'staging',
+  'dev',
+  'development',
+  'local',
+  'test',
+]);
+
+/**
+ * Fail-closed production gate check: returns true when `isProductionDeployment`
+ * identifies production, or when `NODE_ENV=production` without a positively
+ * identified non-production `RAILWAY_ENVIRONMENT_NAME`.
+ */
+function isProductionDataStoreDeployment(env: NodeJS.ProcessEnv): boolean {
+  if (isProductionDeployment(env)) {
+    return true;
+  }
+  const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
+  if (nodeEnv !== 'production') {
+    return false;
+  }
+  const railwayEnvironment = env.RAILWAY_ENVIRONMENT_NAME?.trim().toLowerCase();
+  return (
+    !railwayEnvironment ||
+    !KNOWN_NON_PRODUCTION_RAILWAY_ENVIRONMENTS.has(railwayEnvironment)
+  );
+}
 
 /** Fail-closed Stage 4 switch (#6408 / #6440): only literal `'1'` enables Postgres in production. */
 export function isPostgresProductionEnabled(
@@ -90,6 +118,8 @@ function validatePostgresUrl(rawUrl: string | undefined): {
   try {
     parsed = new URL(trimmed);
   } catch {
+    // Drop the URL parse error (never attach `cause`): Node's ERR_INVALID_URL
+    // holds the raw URL (with credentials) on `.input`, which console.error prints.
     throw new Error('POSTGRES_URL must be a valid postgres URL');
   }
 
@@ -142,10 +172,12 @@ export function resolveDataStoreConfig(
     return { store, postgresProductionEnabled, postgres: null };
   }
 
-  // In production, DATA_STORE=postgres refuses to start until Stage 4 (#6440)
-  // sets POSTGRES_PRODUCTION_ENABLED=1. Outside production, selecting Postgres
-  // is allowed for pre-cutover testing (the Postgres adapter is not wired yet).
-  if (isProductionDeployment(env) && !postgresProductionEnabled) {
+  // In production (or under NODE_ENV=production unless RAILWAY_ENVIRONMENT_NAME
+  // positively identifies a known non-production environment), DATA_STORE=postgres
+  // refuses to start until Stage 4 (#6440) sets POSTGRES_PRODUCTION_ENABLED=1.
+  // Outside production, selecting Postgres is allowed for pre-cutover testing
+  // (the Postgres adapter is not wired yet).
+  if (isProductionDataStoreDeployment(env) && !postgresProductionEnabled) {
     throw new Error(
       `Refusing to start in production with DATA_STORE=postgres unless ${POSTGRES_PRODUCTION_ENABLED_ENV}=1`,
     );

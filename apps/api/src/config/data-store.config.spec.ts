@@ -1,3 +1,5 @@
+import { inspect } from 'node:util';
+
 import { Logger } from '@nestjs/common';
 
 import { runBootstrapPreflight } from '../common/bootstrap-preflight';
@@ -58,17 +60,25 @@ describe('data-store config and production boot gate', () => {
 
   describe('1. Boot selection and production refusal', () => {
     it('defaults DATA_STORE to mongo when unset and skips Postgres validation', () => {
-      expect(
-        resolve({
+      for (const env of [
+        {
           NODE_ENV: 'production',
           POSTGRES_URL: 'not-a-valid-url',
           POSTGRES_POOL_SIZE: '0',
-        }),
-      ).toEqual({
-        store: 'mongo',
-        postgresProductionEnabled: false,
-        postgres: null,
-      });
+        },
+        {
+          NODE_ENV: 'production',
+          RAILWAY_ENVIRONMENT_NAME: 'production',
+          POSTGRES_URL: 'not-a-valid-url',
+          POSTGRES_POOL_SIZE: '0',
+        },
+      ]) {
+        expect(resolve(env)).toEqual({
+          store: 'mongo',
+          postgresProductionEnabled: false,
+          postgres: null,
+        });
+      }
     });
 
     it('accepts DATA_STORE=mongo explicitly without validating Postgres settings', () => {
@@ -125,12 +135,32 @@ describe('data-store config and production boot gate', () => {
       expect(resolved.postgres).not.toBeNull();
     });
 
+    it.each(['production-v2', 'prod-eu', 'pr-123', 'canary', 'unknown', '   '])(
+      'refuses boot when NODE_ENV=production and RAILWAY_ENVIRONMENT_NAME=%p is missing or unknown',
+      (railwayEnv) => {
+        expect(() =>
+          resolve(
+            pgEnv({
+              NODE_ENV: 'production',
+              RAILWAY_ENVIRONMENT_NAME: railwayEnv,
+            }),
+          ),
+        ).toThrow(/POSTGRES_PRODUCTION_ENABLED/);
+      },
+    );
+
     it.each([
       { NODE_ENV: 'development' },
       { NODE_ENV: 'test' },
+      { NODE_ENV: 'local' },
       {},
       { NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: 'preview' },
       { NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: 'staging' },
+      { NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: 'dev' },
+      { NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: 'development' },
+      { NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: 'local' },
+      { NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: 'test' },
+      { NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: ' PREVIEW ' },
     ])(
       'allows selecting DATA_STORE=postgres outside production (%j)',
       (env) => {
@@ -289,9 +319,14 @@ describe('data-store config and production boot gate', () => {
       }
       for (const method of ['log', 'error', 'warn'] as const) {
         jest.spyOn(Logger.prototype, method).mockImplementation(record);
+      }
+      for (const method of ['log', 'error', 'warn', 'info', 'debug'] as const) {
         jest.spyOn(console, method).mockImplementation(record);
       }
-      return () => JSON.stringify(captured);
+      return {
+        captured,
+        dump: () => inspect(captured, { depth: null }),
+      };
     }
 
     function assertNoSecrets(text: string, rawUrl?: string) {
@@ -304,6 +339,63 @@ describe('data-store config and production boot gate', () => {
         'postgresql://',
       ]) {
         expect(text).not.toContain(token);
+      }
+    }
+
+    function assertErrorHasNoSecrets(caught: unknown, rawUrl?: string) {
+      expect(caught).toBeInstanceOf(Error);
+      assertNoSecrets(inspect(caught, { depth: null }), rawUrl);
+
+      const visited = new Set<unknown>();
+      let current: unknown = caught;
+      while (
+        current !== undefined &&
+        current !== null &&
+        !visited.has(current)
+      ) {
+        visited.add(current);
+        if (current instanceof Error) {
+          assertNoSecrets(current.message, rawUrl);
+          assertNoSecrets(current.stack ?? '', rawUrl);
+        } else {
+          assertNoSecrets(String(current), rawUrl);
+        }
+        assertNoSecrets(inspect(current, { depth: null }), rawUrl);
+
+        if (typeof current === 'object') {
+          for (const [key, value] of Object.entries(
+            current as Record<string, unknown>,
+          )) {
+            assertNoSecrets(key, rawUrl);
+            assertNoSecrets(inspect(value, { depth: null }), rawUrl);
+            if (typeof value === 'string') {
+              assertNoSecrets(value, rawUrl);
+            }
+          }
+          current = (current as { cause?: unknown }).cause;
+        } else {
+          break;
+        }
+      }
+    }
+
+    function assertCapturedLogsHaveNoSecrets(
+      captured: unknown[][],
+      dump: () => string,
+      rawUrl?: string,
+    ) {
+      assertNoSecrets(dump(), rawUrl);
+      for (const args of captured) {
+        for (const arg of args) {
+          if (arg instanceof Error) {
+            assertErrorHasNoSecrets(arg, rawUrl);
+          } else {
+            assertNoSecrets(inspect(arg, { depth: null }), rawUrl);
+            if (typeof arg === 'string') {
+              assertNoSecrets(arg, rawUrl);
+            }
+          }
+        }
       }
     }
 
@@ -365,7 +457,7 @@ describe('data-store config and production boot gate', () => {
     it.each(FAILURE_CASES)(
       'never leaks POSTGRES_URL, user, password, or host on $name',
       ({ env }) => {
-        const dumpLogs = captureAllLoggers();
+        const { captured, dump } = captureAllLoggers();
         for (const [k, v] of Object.entries(env)) {
           if (v === undefined) delete process.env[k];
           else process.env[k] = v;
@@ -381,17 +473,14 @@ describe('data-store config and production boot gate', () => {
           } catch (err) {
             caught = err;
           }
-          expect(caught).toBeInstanceOf(Error);
-          const error = caught as Error;
-          assertNoSecrets(error.message, env.POSTGRES_URL);
-          assertNoSecrets(error.stack ?? '', env.POSTGRES_URL);
+          assertErrorHasNoSecrets(caught, env.POSTGRES_URL);
         }
-        assertNoSecrets(dumpLogs(), env.POSTGRES_URL);
+        assertCapturedLogsHaveNoSecrets(captured, dump, env.POSTGRES_URL);
       },
     );
 
     it('never leaks POSTGRES_URL, user, password, or host in boot logs on valid boot', () => {
-      const dumpLogs = captureAllLoggers();
+      const { captured, dump } = captureAllLoggers();
       process.env.NODE_ENV = 'development';
       process.env.DATA_STORE = 'postgres';
       process.env.POSTGRES_URL = GOOD_POSTGRES_URL;
@@ -399,7 +488,7 @@ describe('data-store config and production boot gate', () => {
       runBootstrapPreflight();
       expect(envConfig().DATA_STORE).toBe('postgres');
       assertNoSecrets(describeDataStoreConfig(resolveDataStoreConfig()));
-      assertNoSecrets(dumpLogs());
+      assertCapturedLogsHaveNoSecrets(captured, dump);
     });
   });
 });
