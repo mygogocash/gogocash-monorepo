@@ -24,7 +24,8 @@ function updateOf(change: PushDeviceChange) {
 /**
  * `PushDevicePort` on MongoDB, the `pushdevices` collection. The queries are
  * the ones `NotificationPreferenceService`, `PushDeviceService` and
- * `PushOutboxConsumerService` ran themselves before the move.
+ * `PushOutboxConsumerService`, `PushDispatcherService` and
+ * `ExpoReceiptReconcilerService` ran themselves before the move.
  */
 @Injectable()
 export class MongoPushDeviceAdapter extends PushDevicePort {
@@ -89,6 +90,38 @@ export class MongoPushDeviceAdapter extends PushDevicePort {
       user_id: userId,
     });
     return (result?.deletedCount ?? 0) > 0;
+  }
+
+  async listForUser(userId: Types.ObjectId): Promise<PushDeviceRow[]> {
+    // `lean()`, as the dispatcher read it: no casts, no defaults, no sort.
+    return (await this.deviceModel
+      .find({ user_id: userId })
+      .lean()) as unknown as PushDeviceRow[];
+  }
+
+  async deleteById(id: Types.ObjectId): Promise<boolean> {
+    const result = await this.deviceModel.deleteOne({ _id: id });
+    return (result?.deletedCount ?? 0) > 0;
+  }
+
+  async deleteByIds(ids: readonly Types.ObjectId[]): Promise<number> {
+    const result = await this.deviceModel.deleteMany({ _id: { $in: ids } });
+    return result?.deletedCount ?? 0;
+  }
+
+  async markEndpointRefused(
+    ids: readonly Types.ObjectId[],
+    at: Date,
+  ): Promise<number> {
+    const marked = await this.deviceModel.updateMany(
+      {
+        _id: { $in: ids },
+        transport: 'web',
+        endpoint_refused_at: { $exists: false },
+      },
+      { $set: { endpoint_refused_at: at } },
+    );
+    return Number(marked?.modifiedCount ?? 0);
   }
 }
 

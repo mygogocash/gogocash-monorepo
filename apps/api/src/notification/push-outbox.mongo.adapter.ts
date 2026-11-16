@@ -5,6 +5,7 @@ import type { Model, Types } from 'mongoose';
 import {
   PushOutboxPort,
   type PushOutboxClaim,
+  type PushOutboxRetry,
   type PushOutboxRow,
   type PushOutboxSettle,
   type PushOutboxWrite,
@@ -14,10 +15,14 @@ import {
   type PushOutboxDocument,
 } from './schemas/push-outbox.schema';
 
+/** MongoDB's duplicate-key code, read here as the dispatcher read it. */
+const DUPLICATE_KEY = 11000;
+
 /**
  * `PushOutboxPort` on MongoDB, the `push_outbox` collection. The claim, the
  * writes after it and the retention delete are the ones
- * `PushOutboxConsumerService` sent itself before the move, argument for
+ * `PushOutboxConsumerService` and `PushDispatcherService` sent themselves
+ * before the move, argument for
  * argument. None is awaited through `.exec()`: a Mongoose query is awaited as
  * it was.
  */
@@ -28,6 +33,56 @@ export class MongoPushOutboxAdapter extends PushOutboxPort {
     private readonly model: Model<PushOutboxDocument>,
   ) {
     super();
+  }
+
+  async ensureIndexes(): Promise<void> {
+    await this.model.createIndexes();
+  }
+
+  async enqueueRetry(retry: PushOutboxRetry): Promise<'queued' | 'duplicate'> {
+    try {
+      await this.model.create({
+        user_id: retry.userId,
+        device_id: retry.deviceId,
+        transport: retry.transport,
+        idempotency_key: retry.idempotencyKey,
+        payload: { ...retry.payload },
+        locale: retry.locale,
+        status: 'retryable',
+        attempts: 1,
+        available_at: retry.availableAt,
+        ...(retry.errorClass ? { error_class: retry.errorClass } : {}),
+      });
+      return 'queued';
+    } catch (error) {
+      // The dispatcher read exactly this code, and nothing else, as "already
+      // queued".
+      if ((error as { code?: number })?.code === DUPLICATE_KEY) {
+        return 'duplicate';
+      }
+      throw error;
+    }
+  }
+
+  async completeForDevices(
+    deviceIds: readonly Types.ObjectId[],
+    at: Date,
+  ): Promise<number> {
+    const result = await this.model.updateMany(
+      {
+        device_id: { $in: deviceIds },
+        status: { $in: ['retryable', 'leased'] },
+      },
+      {
+        $set: {
+          status: 'completed',
+          completed_at: at,
+          error_class: 'device_pruned',
+        },
+        $unset: { lease_token: 1, lease_expires_at: 1 },
+      },
+    );
+    return Number(result?.modifiedCount ?? 0);
   }
 
   async claimNext(claim: PushOutboxClaim): Promise<PushOutboxRow | null> {

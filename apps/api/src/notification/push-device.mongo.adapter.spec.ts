@@ -6,7 +6,7 @@ import {
 } from './push-device.mongo.adapter';
 import { PushDevicePort } from './push-device.port';
 
-/** #6400 Parts 2, 5 and 10: what the push device adapter sends, checked with no database. */
+/** #6400 Parts 2, 5, 10 and 13: what the push device adapter sends, checked with no database. */
 const USER = new Types.ObjectId();
 const TOKEN = 'ExponentPushToken[adapter-spec]';
 const SET = {
@@ -17,6 +17,7 @@ const SET = {
   last_seen_at: new Date('2026-11-15T05:00:00.000Z'),
 };
 const ROW = { _id: new Types.ObjectId(), ...SET, token: TOKEN };
+const ID_X = new Types.ObjectId();
 const hydrated = (row: object) => ({ toObject: () => row });
 
 describe('MongoPushDeviceAdapter queries', () => {
@@ -162,6 +163,84 @@ describe('MongoPushDeviceAdapter queries', () => {
     model.deleteOne.mockResolvedValue({});
     await expect(adapter.deleteByTokenAndUser(TOKEN, USER)).resolves.toBe(
       false,
+    );
+  });
+
+  it('listForUser: find by user_id read lean, no sort and no projection, never through exec, and the rows as read', async () => {
+    const rows = [ROW, { ...ROW, _id: new Types.ObjectId() }];
+    const lean = jest.fn().mockResolvedValue(rows);
+    const model = { find: jest.fn().mockReturnValue({ lean }) };
+    await expect(
+      new MongoPushDeviceAdapter(model as never).listForUser(USER),
+    ).resolves.toBe(rows);
+    expect(model.find).toHaveBeenCalledTimes(1);
+    expect(model.find).toHaveBeenCalledWith({ user_id: USER });
+    expect(lean).toHaveBeenCalledWith();
+  });
+
+  it('deleteById: deleteOne on the row id alone, and reports whether a row went', async () => {
+    const model = {
+      deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
+    };
+    const adapter = new MongoPushDeviceAdapter(model as never);
+    const id = new Types.ObjectId();
+    await expect(adapter.deleteById(id)).resolves.toBe(true);
+    expect(model.deleteOne).toHaveBeenCalledTimes(1);
+    expect(model.deleteOne).toHaveBeenCalledWith({ _id: id });
+    model.deleteOne.mockResolvedValue({ deletedCount: 0 });
+    await expect(adapter.deleteById(id)).resolves.toBe(false);
+    model.deleteOne.mockResolvedValue({});
+    await expect(adapter.deleteById(id)).resolves.toBe(false);
+  });
+
+  it('deleteByIds: deleteMany on $in of the ids alone, and the deleted count', async () => {
+    const model = {
+      deleteMany: jest.fn().mockResolvedValue({ deletedCount: 2 }),
+    };
+    const adapter = new MongoPushDeviceAdapter(model as never);
+    const ids = [new Types.ObjectId(), new Types.ObjectId()];
+    await expect(adapter.deleteByIds(ids)).resolves.toBe(2);
+    expect(model.deleteMany).toHaveBeenCalledTimes(1);
+    expect(model.deleteMany).toHaveBeenCalledWith({ _id: { $in: ids } });
+    model.deleteMany.mockResolvedValue({});
+    await expect(adapter.deleteByIds(ids)).resolves.toBe(0);
+  });
+
+  it('markEndpointRefused: updateMany on the ids, web rows with no mark, setting the given time, and the modified count', async () => {
+    const model = {
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 2 }),
+    };
+    const adapter = new MongoPushDeviceAdapter(model as never);
+    const ids = [new Types.ObjectId(), new Types.ObjectId()];
+    const at = new Date('2026-11-16T09:00:00.000Z');
+    await expect(adapter.markEndpointRefused(ids, at)).resolves.toBe(2);
+    expect(model.updateMany).toHaveBeenCalledTimes(1);
+    expect(model.updateMany).toHaveBeenCalledWith(
+      {
+        _id: { $in: ids },
+        transport: 'web',
+        endpoint_refused_at: { $exists: false },
+      },
+      { $set: { endpoint_refused_at: at } },
+    );
+    model.updateMany.mockResolvedValue({});
+    await expect(adapter.markEndpointRefused(ids, at)).resolves.toBe(0);
+  });
+
+  it('lets a store failure out of the Part 13 methods', async () => {
+    const failure = new Error('store down');
+    const boom = jest.fn().mockRejectedValue(failure);
+    const adapter = new MongoPushDeviceAdapter({
+      find: jest.fn(() => ({ lean: boom })),
+      deleteOne: boom,
+      deleteMany: boom,
+      updateMany: boom,
+    } as never);
+    await expect(adapter.listForUser(USER)).rejects.toBe(failure);
+    await expect(adapter.deleteById(ID_X)).rejects.toBe(failure);
+    await expect(adapter.deleteByIds([ID_X])).rejects.toBe(failure);
+    await expect(adapter.markEndpointRefused([ID_X], new Date())).rejects.toBe(
+      failure,
     );
   });
 

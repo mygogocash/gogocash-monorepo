@@ -4,10 +4,10 @@ import type { PushOutboxStatus } from './schemas/push-outbox.schema';
 
 /**
  * The push outbox consumer's side of the `push_outbox` collection, as a port
- * of the data-access layer (#6400 Part 10). It holds the one row claim the
- * consumer makes, the writes that follow it and the retention delete. The
- * writers of the collection (`PushDispatcherService` enqueues) still use the
- * model until the Part that moves them, and that Part adds its methods here.
+ * of the data-access layer (#6400 Parts 10 and 13). It holds the one row claim
+ * the consumer makes, the writes that follow it and the retention delete, and
+ * the dispatcher's side (the retry row it enqueues and the rows it ends when a
+ * device is pruned).
  * `MongoPushOutboxAdapter` is the MongoDB side, and every adapter runs
  * `push-outbox.port.contract.ts`.
  *
@@ -65,7 +65,56 @@ export type PushOutboxSettle = {
   readonly errorClass?: string;
 };
 
+/** A retry row the dispatcher enqueues after a device's transient failure. */
+export type PushOutboxRetry = {
+  readonly userId: Types.ObjectId;
+  readonly deviceId: Types.ObjectId;
+  readonly transport: string;
+  /** The occurrence plus the device: the store refuses a second row with it. */
+  readonly idempotencyKey: string;
+  /** The copy as rendered at the original send. */
+  readonly payload: Record<string, unknown>;
+  readonly locale: string;
+  /** When the row first becomes claimable. */
+  readonly availableAt: Date;
+  /** Written to `error_class` when it is a non-empty string. */
+  readonly errorClass?: string;
+};
+
 export abstract class PushOutboxPort {
+  /**
+   * Builds the collection's indexes (the unique idempotency key among them)
+   * and resolves when they exist, also when they already did. Rejects when the
+   * store refuses them. Nothing is deleted.
+   */
+  abstract ensureIndexes(): Promise<void>;
+
+  /**
+   * Inserts one row for a retry: `status: 'retryable'`, `attempts: 1`, the
+   * given `available_at`, and no lease. `'duplicate'` when the unique
+   * idempotency key already has a row (the earlier row stays as it was and
+   * nothing is written). Any other failure throws. Two enqueues of one key at
+   * once end with one row, one answering `'queued'` and the other
+   * `'duplicate'`. The row is claimable through `claimNext` once
+   * `availableAt` has passed.
+   */
+  abstract enqueueRetry(
+    retry: PushOutboxRetry,
+  ): Promise<'queued' | 'duplicate'>;
+
+  /**
+   * Ends the pending work of devices that no longer exist: every row of these
+   * devices whose status is `retryable` or `leased` becomes `completed` with
+   * `completed_at` set to `at`, `error_class: 'device_pruned'` and no lease
+   * token or expiry. Rows of other devices, and `completed` and `quarantined`
+   * rows, are not touched. Answers how many rows changed. An empty or missing
+   * list changes nothing. A store failure throws.
+   */
+  abstract completeForDevices(
+    deviceIds: readonly Types.ObjectId[],
+    at: Date,
+  ): Promise<number>;
+
   /**
    * Claims at most one row and returns it as the claim left it (the new
    * status, token, expiry and attempt count), or `null` when no row is
