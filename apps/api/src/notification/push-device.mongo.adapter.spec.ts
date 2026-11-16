@@ -6,7 +6,7 @@ import {
 } from './push-device.mongo.adapter';
 import { PushDevicePort } from './push-device.port';
 
-/** #6400 Parts 2 and 5: what the push device adapter sends, checked with no database. */
+/** #6400 Parts 2, 5 and 10: what the push device adapter sends, checked with no database. */
 const USER = new Types.ObjectId();
 const TOKEN = 'ExponentPushToken[adapter-spec]';
 const SET = {
@@ -20,6 +20,28 @@ const ROW = { _id: new Types.ObjectId(), ...SET, token: TOKEN };
 const hydrated = (row: object) => ({ toObject: () => row });
 
 describe('MongoPushDeviceAdapter queries', () => {
+  it('findById: findById on the id read lean, never through exec, and the row as read', async () => {
+    const lean = jest.fn().mockResolvedValue(ROW);
+    const model = { findById: jest.fn().mockReturnValue({ lean }) };
+    const id = new Types.ObjectId();
+    await expect(
+      new MongoPushDeviceAdapter(model as never).findById(id),
+    ).resolves.toBe(ROW);
+    expect(model.findById).toHaveBeenCalledWith(id);
+    expect(lean).toHaveBeenCalledWith();
+  });
+
+  it('findById: no row is null', async () => {
+    const model = {
+      findById: jest
+        .fn()
+        .mockReturnValue({ lean: jest.fn().mockResolvedValue(null) }),
+    };
+    await expect(
+      new MongoPushDeviceAdapter(model as never).findById(new Types.ObjectId()),
+    ).resolves.toBeNull();
+  });
+
   it('hasAnyFor: exists by user_id, and a found row is true', async () => {
     const model = { exists: jest.fn().mockResolvedValue({ _id: 'x' }) };
     await expect(

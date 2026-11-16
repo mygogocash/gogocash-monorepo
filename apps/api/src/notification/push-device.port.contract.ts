@@ -9,7 +9,7 @@ import type {
 } from './push-device.port';
 
 /**
- * The contract every `PushDevicePort` adapter keeps (#6400 Parts 2 and 5).
+ * The contract every `PushDevicePort` adapter keeps (#6400 Parts 2, 5 and 10).
  * The MongoDB adapter runs it now; a later adapter runs the same suite. The
  * race cases pin what the old service code did, not what would be better.
  */
@@ -257,9 +257,56 @@ export function describePushDevicePortContract(
       ).resolves.toBe(false);
     });
 
+    it('findById answers the stored device, plain, with only the fields the row holds', async () => {
+      await h.storeDevice(member, 'token-by-id');
+      await h.storeDevice(other, 'token-other');
+      const stored = (await h.stored()).find((r) => r.token === 'token-by-id');
+      const found = await h.port().findById(stored!._id as Types.ObjectId);
+      expectPlainRow(found);
+      expect(found).toMatchObject({
+        _id: stored!._id,
+        user_id: member,
+        transport: 'expo',
+        token: 'token-by-id',
+        locale: 'en',
+      });
+      expect(found).not.toHaveProperty('subscription');
+    });
+
+    it('findById keeps a web subscription object as stored', async () => {
+      const saved = savedRow(
+        await h
+          .port()
+          .upsertByToken(
+            TOKEN,
+            change(
+              member,
+              { transport: 'web', subscription: SUBSCRIPTION },
+              false,
+            ),
+          ),
+      );
+      const found = await h.port().findById(saved._id);
+      expect(found).toMatchObject({
+        transport: 'web',
+        subscription: SUBSCRIPTION,
+      });
+    });
+
+    it('findById answers null for an unknown id and for a deleted device, and creates nothing', async () => {
+      await expect(h.port().findById(new Types.ObjectId())).resolves.toBeNull();
+      const saved = savedRow(
+        await h.port().upsertByToken(TOKEN, change(member)),
+      );
+      await h.port().deleteByTokenAndUser(TOKEN, member);
+      await expect(h.port().findById(saved._id)).resolves.toBeNull();
+      expect(await h.stored()).toEqual([]);
+    });
+
     it('every method throws when the database fails, never a quiet answer', async () => {
       const broken = h.brokenPort();
       await expect(broken.hasAnyFor(member)).rejects.toThrow();
+      await expect(broken.findById(member)).rejects.toThrow();
       await expect(
         broken.upsertByToken(TOKEN, change(member)),
       ).rejects.toThrow();
