@@ -33,7 +33,7 @@
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
-    "increment": 107,
+    "increment": 108,
     "find-and-update": 333,
     "upsert": 256,
     "bulk-write": 14,
@@ -4431,20 +4431,20 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/admin/discover/discover.service.ts",
-      "enclosing": "DiscoverService.addItem",
+      "file": "apps/api/src/admin/discover/discover-section.mongo.adapter.ts",
+      "enclosing": "MongoDiscoverSectionAdapter.addItem",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/admin/discover/discover.service.ts",
-      "enclosing": "DiscoverService.deleteItem",
+      "file": "apps/api/src/admin/discover/discover-section.mongo.adapter.ts",
+      "enclosing": "MongoDiscoverSectionAdapter.removeItem",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/admin/discover/discover.service.ts",
-      "enclosing": "DiscoverService.updateItem",
+      "file": "apps/api/src/admin/discover/discover-section.mongo.adapter.ts",
+      "enclosing": "MongoDiscoverSectionAdapter.updateItem",
       "count": 1
     },
     {
@@ -6165,8 +6165,14 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/admin/discover/discover.service.ts",
-      "enclosing": "DiscoverService.addItem",
+      "file": "apps/api/src/admin/discover/discover-section.mongo.adapter.ts",
+      "enclosing": "MongoDiscoverSectionAdapter.addItem",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/admin/discover/discover-section.mongo.adapter.ts",
+      "enclosing": "MongoDiscoverSectionAdapter.replaceItems",
       "count": 1
     },
     {
@@ -7203,8 +7209,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/admin/discover/discover.service.ts",
-      "enclosing": "DiscoverService.addItem",
+      "file": "apps/api/src/admin/discover/discover-section.mongo.adapter.ts",
+      "enclosing": "MongoDiscoverSectionAdapter.addItem",
       "count": 2
     },
     {

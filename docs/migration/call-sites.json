@@ -20,7 +20,7 @@
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 573,
+      "calls": 572,
       "inTransaction": 117
     },
     {
@@ -30,7 +30,7 @@
     },
     {
       "method": "updateOne",
-      "calls": 326,
+      "calls": 327,
       "inTransaction": 50
     },
     {
