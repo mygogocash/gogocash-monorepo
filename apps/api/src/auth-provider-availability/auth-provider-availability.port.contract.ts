@@ -1,6 +1,6 @@
-import { expectPlainRow } from 'src/test-support/mongo-port-contract';
-
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import type { TransactionPort } from 'src/data-access/transaction.port';
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type {
   AuthProviderAvailabilityPort,
@@ -13,9 +13,11 @@ import type {
  * same suite.
  *
  * Cells of one `writeCells` share a transaction. A throw after the write,
- * or a store refusal, leaves none of that call's rows. The legacy unique
- * index that refuses a market cell is a MongoDB migration state, proved in
- * the rollback spec rather than here.
+ * or a store refusal, leaves none of that call's rows. `addLegacyCellFence`
+ * adds the pre-migration unique fence on (platform, provider). A market
+ * cell for a pair that already has a base row is then a duplicate:
+ * `writeCells` throws `DuplicateKeyError`, and a callback that swallows it
+ * still ends the run after one attempt with nothing committed.
  */
 export interface AuthProviderAvailabilityContractHarness {
   port(): AuthProviderAvailabilityPort;
@@ -25,6 +27,11 @@ export interface AuthProviderAvailabilityContractHarness {
   stored(): Promise<Array<Record<string, unknown>>>;
   /** Inserts a row exactly as given, outside the port. */
   storeRaw(row: Record<string, unknown>): Promise<void>;
+  /**
+   * The pre-migration unique fence on (platform, provider). A market cell
+   * for a pair that already has a base row is then a duplicate.
+   */
+  addLegacyCellFence(): Promise<void>;
   brokenPort(): AuthProviderAvailabilityPort;
 }
 
@@ -39,6 +46,11 @@ const googleOn: AvailabilityCell = {
   platform: 'web',
   provider: 'google',
   enabled: true,
+};
+const googleOff: AvailabilityCell = {
+  platform: 'web',
+  provider: 'google',
+  enabled: false,
 };
 
 function cellOf(row: Record<string, unknown>) {
@@ -205,6 +217,66 @@ export function describeAuthProviderAvailabilityPortContract(
           .transactions()
           .run((tx) => port.writeCells([googleOn], undefined, ACTOR, tx)),
       ).rejects.toThrow();
+    });
+
+    const seedConflictingBase = async () => {
+      await h.addLegacyCellFence();
+      await h.storeRaw({
+        platform: 'web',
+        provider: 'google',
+        enabled: true,
+        updated_by: 'seed',
+      });
+    };
+
+    const expectOnlyTheSeed = async () => {
+      expect((await h.stored()).map(cellOf)).toEqual([
+        {
+          platform: 'web',
+          provider: 'google',
+          market: undefined,
+          enabled: true,
+          updated_by: 'seed',
+        },
+      ]);
+    };
+
+    it('inside run, writeCells itself rejects with DuplicateKeyError', async () => {
+      await seedConflictingBase();
+      let seen: unknown;
+      let attempts = 0;
+      await expect(
+        h.transactions().run(async (tx) => {
+          attempts += 1;
+          if (attempts > 1) throw new Error('fn ran again');
+          try {
+            await h.port().writeCells([lineOff, googleOff], 'VN', ACTOR, tx);
+          } catch (error) {
+            seen = error;
+            throw error;
+          }
+        }),
+      ).rejects.toBeInstanceOf(DuplicateKeyError);
+      expect(seen).toBeInstanceOf(DuplicateKeyError);
+      expect(attempts).toBe(1);
+      await expectOnlyTheSeed();
+    });
+
+    it('a duplicate that fn swallows still ends run with an error and commits nothing', async () => {
+      await seedConflictingBase();
+      let attempts = 0;
+      await expect(
+        h.transactions().run(async (tx) => {
+          attempts += 1;
+          if (attempts > 1) throw new Error('fn ran again');
+          await h
+            .port()
+            .writeCells([lineOff, googleOff], 'VN', ACTOR, tx)
+            .catch(() => undefined);
+        }),
+      ).rejects.toBeInstanceOf(DuplicateKeyError);
+      expect(attempts).toBe(1);
+      await expectOnlyTheSeed();
     });
   });
 }

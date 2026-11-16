@@ -67,10 +67,20 @@ describeLocalMongo(
       transactions: () => new MongoTransactionAdapter(connection as never),
       reset: async () => {
         await entries.deleteMany({});
+        const indexes = await entries.collection.indexes();
+        if (indexes.some((index) => index.name === 'platform_1_provider_1')) {
+          await entries.collection.dropIndex('platform_1_provider_1');
+        }
       },
       stored: () => storedRows(connection, entries.collection.name),
       storeRaw: async (row) => {
         await entries.collection.insertOne(row);
+      },
+      addLegacyCellFence: async () => {
+        await entries.collection.createIndex(
+          { platform: 1, provider: 1 },
+          { unique: true, name: 'platform_1_provider_1' },
+        );
       },
       brokenPort: () => new MongoAuthProviderAvailabilityAdapter(broken),
     }));
