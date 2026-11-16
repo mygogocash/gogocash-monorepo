@@ -30,16 +30,16 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
 | All model calls | 2698 | 467 | - | - | - |
-| Moved, in adapter files | 133 | 10 | - | - | - |
-| Remaining | 2565 | 457 | 430.5 | 443.8 | 957.3 |
+| Moved, in adapter files | 163 | 10 | - | - | - |
+| Remaining | 2535 | 457 | 426.1 | 439.1 | 947.3 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1847 | 305 | 307.6 | 317.0 | 683.9 |
-| Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2555 | 456 | 428.9 | 442.1 | 953.8 |
+| Remaining, not in locked files | 1817 | 305 | 303.1 | 312.4 | 673.9 |
+| Remaining, in folders on the lint list | 37 | 1 | 5.6 | 5.8 | 12.5 |
+| Remaining, in folders not on the lint list | 2498 | 456 | 420.4 | 433.3 | 934.8 |
 
-Totals: 2698 model calls in 101 folders, 133 moved (in adapter files), 2565 remaining, 457 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 430.5, 443.8, 957.3.
+Totals: 2698 model calls in 101 folders, 163 moved (in adapter files), 2535 remaining, 457 of them passing a session, 718 remaining in locked files, 37 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 426.1, 439.1, 947.3.
 
-Also: 212 distinct model names in 301 files.
+Also: 212 distinct model names in 300 files.
 
 ## Options
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2565 | 457 | 718 | 28.0 | 430.5 | 443.8 | 957.3 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1847 | 305 | 0 | 0.0 | 307.6 | 317.0 | 683.9 |
+| a. All remaining calls | Every call not yet in an adapter file | 2535 | 457 | 718 | 28.3 | 426.1 | 439.1 | 947.3 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1817 | 305 | 0 | 0.0 | 303.1 | 312.4 | 673.9 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 724 | 0 | 13 | 1.8 | 108.3 | 111.7 | 240.9 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 694 | 0 | 13 | 1.9 | 103.9 | 107.0 | 230.9 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1841 | 457 | 705 | 38.3 | 322.2 | 332.1 | 716.4 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 489 | 174.8 to 297.1 | 409.5 to 672.4 |
-| d2. One port per model name across the API, four plain modules | 192 | 68.6 to 116.6 | 160.8 to 264.0 |
-| d3. One port per (folder, model) pair, money module in the band | 489 | 174.8 to 550.1 | 409.5 to 1090.5 |
-| d4. One port per model name across the API, money module in the band | 192 | 68.6 to 216.0 | 160.8 to 428.2 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 480 | 171.6 to 291.6 | 402.0 to 660.0 |
+| d2. One port per model name across the API, four plain modules | 186 | 66.5 to 113.0 | 155.8 to 255.8 |
+| d3. One port per (folder, model) pair, money module in the band | 480 | 171.6 to 540.0 | 402.0 to 1070.4 |
+| d4. One port per model name across the API, money module in the band | 186 | 66.5 to 209.3 | 155.8 to 414.8 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -107,14 +107,14 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/referrals | 51 | 0 | 51 | 12 | 11 | 2 | yes | no | 8.9 | 9.1 | 19.7 |  |
 | notification-campaign | 50 | 11 | 39 | 0 | 9 | 7 | no | no | 5.8 | 6.0 | 13.0 |  |
 | customer-billing | 47 | 0 | 47 | 0 | 7 | 6 | no | no | 7.0 | 7.2 | 15.6 |  |
-| notification | 45 | 22 | 23 | 0 | 7 | 12 | no | no | 3.4 | 3.5 | 7.7 |  |
+| notification | 45 | 28 | 17 | 0 | 7 | 10 | no | no | 2.5 | 2.6 | 5.7 |  |
 | spend | 45 | 0 | 45 | 1 | 6 | 3 | no | no | 6.8 | 7.0 | 15.2 |  |
 | ops-alert | 43 | 1 | 42 | 0 | 11 | 22 | partly (4) | no | 6.3 | 6.5 | 14.0 |  |
 | admin/rewards | 41 | 0 | 41 | 22 | 8 | 7 | yes | no | 8.4 | 8.6 | 18.6 |  |
 | sponsor | 38 | 0 | 38 | 0 | 6 | 4 | no | no | 5.7 | 5.9 | 12.6 |  |
 | admin/missing-orders | 32 | 0 | 32 | 2 | 8 | 3 | no | no | 5.0 | 5.1 | 11.1 |  |
 | admin/dashboard | 31 | 0 | 31 | 0 | 10 | 1 | no | no | 4.6 | 4.8 | 10.3 |  |
-| pdpa | 31 | 0 | 31 | 0 | 23 | 3 | no | no | 4.6 | 4.8 | 10.3 |  |
+| pdpa | 31 | 11 | 20 | 0 | 23 | 3 | no | partly (20 direct calls left) | 3.0 | 3.1 | 6.7 |  |
 | admin/search | 28 | 0 | 28 | 0 | 4 | 1 | no | no | 4.2 | 4.3 | 9.3 |  |
 | admin/credit-scores | 27 | 0 | 27 | 0 | 5 | 1 | no | no | 4.0 | 4.2 | 9.0 |  |
 | admin/membership | 25 | 0 | 25 | 8 | 5 | 3 | no | no | 4.6 | 4.7 | 10.1 |  |
@@ -132,7 +132,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | product-access | 18 | 0 | 18 | 0 | 3 | 2 | no | no | 2.7 | 2.8 | 6.0 |  |
 | tasks | 18 | 0 | 18 | 0 | 5 | 3 | no | no | 2.7 | 2.8 | 6.0 |  |
 | admin/payout-details-expiry | 16 | 0 | 16 | 3 | 2 | 1 | yes | no | 2.7 | 2.8 | 6.0 |  |
-| analytics | 16 | 13 | 3 | 0 | 3 | 4 | no | no | 0.4 | 0.5 | 1.0 |  |
+| analytics | 16 | 15 | 1 | 0 | 3 | 3 | no | no | 0.1 | 0.2 | 0.3 |  |
 | admin/subscriptions | 15 | 0 | 15 | 5 | 3 | 1 | no | no | 2.8 | 2.8 | 6.1 |  |
 | admin/shop-links | 14 | 0 | 14 | 1 | 4 | 2 | no | no | 2.2 | 2.3 | 4.9 |  |
 | admin/user-admin | 14 | 0 | 14 | 1 | 1 | 1 | no | no | 2.2 | 2.3 | 4.9 |  |
@@ -154,18 +154,18 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | app-open-popup | 7 | 7 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | common/scheduler-lock | 7 | 0 | 7 | 1 | 1 | 2 | no | no | 1.1 | 1.2 | 2.6 |  |
 | fx | 7 | 7 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
-| market-availability | 7 | 0 | 7 | 0 | 5 | 2 | no | no | 1.0 | 1.1 | 2.3 |  |
+| market-availability | 7 | 2 | 5 | 0 | 5 | 3 | no | partly (5 direct calls left) | 0.7 | 0.8 | 1.7 |  |
 | play-integrity | 7 | 0 | 7 | 0 | 2 | 3 | no | no | 1.0 | 1.1 | 2.3 |  |
 | withdraw/cronjob | 7 | 0 | 7 | 0 | 3 | 2 | yes | no | 1.0 | 1.1 | 2.3 |  |
 | admin/lookup | 6 | 0 | 6 | 0 | 4 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/session | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | optimise | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
-| programme-rules | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
+| programme-rules | 6 | 4 | 2 | 0 | 2 | 2 | no | partly (2 direct calls left) | 0.3 | 0.3 | 0.7 |  |
 | admin/gogopass | 5 | 0 | 5 | 0 | 3 | 1 | no | no | 0.7 | 0.8 | 1.7 |  |
 | countries | 5 | 4 | 1 | 0 | 2 | 2 | no | partly (1 direct calls left) | 0.1 | 0.2 | 0.3 |  |
 | email/resend-webhook | 5 | 2 | 3 | 0 | 3 | 2 | no | no | 0.4 | 0.5 | 1.0 |  |
 | impact | 5 | 0 | 5 | 0 | 2 | 1 | no | no | 0.7 | 0.8 | 1.7 |  |
-| member-sign-in | 5 | 0 | 5 | 0 | 1 | 1 | no | no | 0.7 | 0.8 | 1.7 |  |
+| member-sign-in | 5 | 5 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | problem-report | 5 | 5 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/commission-management | 4 | 0 | 4 | 0 | 1 | 1 | no | no | 0.6 | 0.6 | 1.3 |  |
 | admin/tracking-links | 4 | 0 | 4 | 0 | 3 | 1 | no | no | 0.6 | 0.6 | 1.3 |  |

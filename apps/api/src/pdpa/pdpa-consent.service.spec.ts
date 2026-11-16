@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { accountLinkObjectId } from './account-link-identity';
 import { ConsentDecisionCacheService } from './consent-decision-cache.service';
+import { MongoPdpaConsentAdapter } from './pdpa-consent.mongo.adapter';
 import { PdpaConsentService } from './pdpa-consent.service';
 import type { RecordConsentDto } from './dto/record-consent.dto';
 
@@ -44,7 +45,7 @@ describe('PdpaConsentService.recordConsent', () => {
       invalidate: jest.fn(),
     };
     const service = new PdpaConsentService(
-      consentModel as never,
+      new MongoPdpaConsentAdapter(consentModel as never),
       decisionCache as unknown as ConsentDecisionCacheService,
       analytics as never,
     );
@@ -373,7 +374,7 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
       invalidate: jest.fn(),
     };
     const service = new PdpaConsentService(
-      consentModel as never,
+      new MongoPdpaConsentAdapter(consentModel as never),
       decisionCache as unknown as ConsentDecisionCacheService,
       undefined,
     );
@@ -726,7 +727,7 @@ describe('PdpaConsentService.linkConsentToUser', () => {
       invalidate: jest.fn(),
     };
     const service = new PdpaConsentService(
-      consentModel as never,
+      new MongoPdpaConsentAdapter(consentModel as never),
       decisionCache as unknown as ConsentDecisionCacheService,
       undefined,
     );
@@ -876,7 +877,7 @@ describe('PdpaConsentService.detachUserOnAccountDeletion', () => {
       invalidate: jest.fn(),
     };
     const service = new PdpaConsentService(
-      consentModel as never,
+      new MongoPdpaConsentAdapter(consentModel as never),
       decisionCache as unknown as ConsentDecisionCacheService,
       undefined,
     );

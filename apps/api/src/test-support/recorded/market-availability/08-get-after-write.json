@@ -1,0 +1,2558 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/market-availability"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "33243",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81db-aYHkAvyQ4i5vkPzoVKLaICVdL6c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "availability": {
+        "AD": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AF": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AI": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AL": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AQ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AS": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AT": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AU": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AW": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AX": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "AZ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BB": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BD": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BF": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BH": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BI": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BJ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BL": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BQ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BS": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BT": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BV": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BW": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BY": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "BZ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CC": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CD": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CF": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CH": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CI": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CK": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CL": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CU": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CV": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CW": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CX": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CY": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "CZ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "DE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "DJ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "DK": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "DM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "DO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "DZ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "EC": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "EE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "EG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "EH": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "ER": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "ES": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "ET": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "FI": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "FJ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "FK": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "FM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "FO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "FR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GB": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GD": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GF": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GH": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GI": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GL": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GP": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GQ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GS": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GT": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GU": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GW": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "GY": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "HK": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "HM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "HN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "HR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "HT": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "HU": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "ID": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "IE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "IL": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "IM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "IN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "IO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "IQ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "IR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "IS": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "IT": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "JE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "JM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "JO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "JP": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KH": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KI": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KP": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KW": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KY": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "KZ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LB": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LC": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LI": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LK": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LS": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LT": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LU": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LV": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "LY": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MC": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MD": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "ME": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MF": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MH": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MK": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "ML": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MP": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MQ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MS": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MT": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MU": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MV": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MW": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MX": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MY": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "MZ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NC": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NF": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NI": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NL": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NP": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NU": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "NZ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "OM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PF": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PH": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PK": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PL": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PS": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PT": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PW": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "PY": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "QA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "RE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "RO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "RS": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "RU": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "RW": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SB": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SC": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SD": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SH": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SI": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SJ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SK": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SL": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SS": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "ST": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SV": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SX": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SY": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "SZ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TC": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TD": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TF": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TH": {
+          "launched": true,
+          "withdrawalsEnabled": true
+        },
+        "TJ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TK": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TL": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TO": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TR": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TT": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TV": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TW": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "TZ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "UA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "UG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "UM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "US": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "UY": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "UZ": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "VA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "VC": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "VE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "VG": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "VI": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "VN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "VU": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "WF": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "WS": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "YE": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "YT": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "ZA": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "ZM": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        },
+        "ZW": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        }
+      },
+      "recorded": [
+        {
+          "market": "VN",
+          "withdrawals_enabled": true,
+          "updated_at": "2026-11-15T05:00:00.000Z",
+          "updated_by": "recorder-admin"
+        }
+      ],
+      "readiness": [
+        {
+          "market": "AD",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AF",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AI",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AL",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AQ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AS",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AT",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AU",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AW",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AX",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "AZ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BB",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BD",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BF",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BH",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BI",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BJ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BL",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BQ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BS",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BT",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BV",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BW",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BY",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "BZ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CC",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CD",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CF",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CH",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CI",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CK",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CL",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CU",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CV",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CW",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CX",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CY",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "CZ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "DE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "DJ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "DK",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "DM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "DO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "DZ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "EC",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "EE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "EG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "EH",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "ER",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "ES",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "ET",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "FI",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "FJ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "FK",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "FM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "FO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "FR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GB",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GD",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GF",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GH",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GI",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GL",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GP",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GQ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GS",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GT",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GU",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GW",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "GY",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "HK",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "HM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "HN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "HR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "HT",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "HU",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "ID",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "IE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "IL",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "IM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "IN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "IO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "IQ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "IR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "IS",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "IT",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "JE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "JM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "JO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "JP",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KH",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KI",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KP",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KW",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KY",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "KZ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LB",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LC",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LI",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LK",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LS",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LT",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LU",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LV",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "LY",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MC",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MD",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "ME",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MF",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MH",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MK",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "ML",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MP",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MQ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MS",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MT",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MU",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MV",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MW",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MX",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MY",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "MZ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NC",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NF",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NI",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NL",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NP",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NU",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "NZ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "OM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PF",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PH",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PK",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PL",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PS",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PT",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PW",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "PY",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "QA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "RE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "RO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "RS",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "RU",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "RW",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SB",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SC",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SD",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SH",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SI",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SJ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SK",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SL",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SS",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "ST",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SV",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SX",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SY",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "SZ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TC",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TD",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TF",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TH",
+          "feeRule": "not-required",
+          "legalVariants": 0
+        },
+        {
+          "market": "TJ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TK",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TL",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TO",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TR",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TT",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TV",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TW",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "TZ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "UA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "UG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "UM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "US",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "UY",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "UZ",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "VA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "VC",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "VE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "VG",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "VI",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "VN",
+          "feeRule": "ready",
+          "feeRuleCurrency": "THB",
+          "legalVariants": 0
+        },
+        {
+          "market": "VU",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "WF",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "WS",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "YE",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "YT",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "ZA",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "ZM",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        },
+        {
+          "market": "ZW",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "market": {
+            "$ne": null
+          }
+        },
+        "find": "legal_documents",
+        "projection": {
+          "market": 1
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "countries",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "countries",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "feerates",
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "market_availability"
+      }
+    ]
+  }
+}

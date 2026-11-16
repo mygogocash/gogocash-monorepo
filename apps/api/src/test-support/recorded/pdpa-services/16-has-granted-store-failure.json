@@ -1,0 +1,75 @@
+{
+  "call": {
+    "method": "hasGrantedPurpose",
+    "store": "down"
+  },
+  "output": {
+    "rejected": {
+      "name": "MongoServerError",
+      "code": 2
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "pdpa_consent_failing",
+        "filter": {
+          "consentId": "install-abc",
+          "purposes.purposeCode": {
+            "$in": [
+              "product_analytics",
+              "ANALYTICS_TRACKING"
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": {
+          "createdAt": -1,
+          "_id": -1
+        },
+        "projection": {
+          "purposes": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "analytics": [],
+    "email": [],
+    "storage": []
+  }
+}

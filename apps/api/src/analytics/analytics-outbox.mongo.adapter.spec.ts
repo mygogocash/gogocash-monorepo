@@ -141,6 +141,79 @@ describe('MongoAnalyticsOutboxAdapter queries', () => {
     ).resolves.toBe('lost');
   });
 
+  it('enqueue: one findOneAndUpdate on the pair, $setOnInsert with the nine fields, upsert and returnDocument after, answers the plain row with empty objects kept', async () => {
+    const plain = { _id: ID, payload: {} };
+    const toObject = jest.fn(() => plain);
+    const model = { findOneAndUpdate: jest.fn(async () => ({ toObject })) };
+    const payload = { band: '1k-5k' };
+
+    const answer = await adapterOver(model).enqueue({
+      sourceType: 'analytics_money_event',
+      sourceEventId: 'conversion:abc',
+      eventName: 'conversion_recorded',
+      distinctId: 'user-1',
+      payload,
+      occurredAt: NOW,
+      availableAt: EXPIRES,
+    });
+
+    expect(model.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(model.findOneAndUpdate).toHaveBeenCalledWith(
+      {
+        source_type: 'analytics_money_event',
+        source_event_id: 'conversion:abc',
+      },
+      {
+        $setOnInsert: {
+          source_type: 'analytics_money_event',
+          source_event_id: 'conversion:abc',
+          event_name: 'conversion_recorded',
+          distinct_id: 'user-1',
+          payload,
+          occurred_at: NOW,
+          status: 'pending',
+          attempts: 0,
+          available_at: EXPIRES,
+        },
+      },
+      { upsert: true, returnDocument: 'after' },
+    );
+    expect(toObject).toHaveBeenCalledWith({ minimize: false });
+    expect(answer).toBe(plain);
+  });
+
+  it('enqueue: an answer of no document is an error, never a null row', async () => {
+    const model = { findOneAndUpdate: jest.fn(async () => null) };
+    await expect(
+      adapterOver(model).enqueue({
+        sourceType: 's',
+        sourceEventId: 'e',
+        eventName: 'n',
+        distinctId: 'd',
+        payload: {},
+        occurredAt: NOW,
+        availableAt: NOW,
+      }),
+    ).rejects.toThrow(/answered no row/);
+  });
+
+  it('deleteDeliveredUpTo: deleteMany on completed rows delivered at or before the cutoff, answers deletedCount', async () => {
+    const model = { deleteMany: jest.fn(async () => ({ deletedCount: 3 })) };
+
+    await expect(adapterOver(model).deleteDeliveredUpTo(NOW)).resolves.toBe(3);
+
+    expect(model.deleteMany).toHaveBeenCalledTimes(1);
+    expect(model.deleteMany).toHaveBeenCalledWith({
+      status: 'completed',
+      delivered_at: { $lte: NOW },
+    });
+  });
+
+  it('deleteDeliveredUpTo: answers 0 when the driver gives no deletedCount', async () => {
+    const model = { deleteMany: jest.fn(async () => ({})) };
+    await expect(adapterOver(model).deleteDeliveredUpTo(NOW)).resolves.toBe(0);
+  });
+
   it('lets a store failure out of every method', async () => {
     const failure = new Error('store down');
     const model = {
@@ -150,8 +223,23 @@ describe('MongoAnalyticsOutboxAdapter queries', () => {
       updateOne: jest.fn(async () => {
         throw failure;
       }),
+      deleteMany: jest.fn(async () => {
+        throw failure;
+      }),
     };
     const adapter = adapterOver(model);
+    await expect(
+      adapter.enqueue({
+        sourceType: 's',
+        sourceEventId: 'e',
+        eventName: 'n',
+        distinctId: 'd',
+        payload: {},
+        occurredAt: NOW,
+        availableAt: NOW,
+      }),
+    ).rejects.toBe(failure);
+    await expect(adapter.deleteDeliveredUpTo(NOW)).rejects.toBe(failure);
     await expect(
       adapter.claimNext({ leaseToken: 't', now: NOW, leaseExpiresAt: EXPIRES }),
     ).rejects.toBe(failure);
