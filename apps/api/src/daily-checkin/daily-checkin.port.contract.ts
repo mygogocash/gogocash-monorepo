@@ -25,6 +25,11 @@ export interface DailyCheckinContractHarness {
    * MongoDB, `_id`, `__v` and `createdAt`).
    */
   stored(): Promise<Array<Record<string, unknown>>>;
+  /**
+   * Every stored first-claim fence record, read outside the port, without
+   * store-only fields: one object per record, holding its `user_id`.
+   */
+  storedFences(): Promise<Array<Record<string, unknown>>>;
   /** Writes one row exactly as given, outside the port and with no schema cast. */
   storeRaw(row: Record<string, unknown>): Promise<void>;
   /** A port whose database fails every read and refuses every write. */
@@ -368,6 +373,148 @@ export function describeDailyCheckinPortContract(
           .transactions()
           .run((tx) => port.recordSuccessor(new Types.ObjectId(), day(2), tx)),
       ).rejects.toThrow();
+    });
+
+    describe('first-claim fence (#6610)', () => {
+      const fence = (user: Types.ObjectId) =>
+        h.transactions().run((tx) => h.port().fenceFirstClaim(user, tx));
+      const fencedMembers = async () =>
+        (await h.storedFences()).map((record) => String(record.user_id));
+
+      it('writes one record for the member in the run, and no check-in row', async () => {
+        await fence(member);
+        expect(await fencedMembers()).toEqual([String(member)]);
+        expect(await h.stored()).toEqual([]);
+        expect(await h.port().listForMember(member)).toEqual([]);
+      });
+
+      it('a second fence for the same member, in a later run, keeps one record; another member gets its own', async () => {
+        await fence(member);
+        await fence(member);
+        await fence(other);
+        expect((await fencedMembers()).sort()).toEqual(
+          [String(member), String(other)].sort(),
+        );
+      });
+
+      it('is rolled back with the run that wrote it, and the member can fence again after', async () => {
+        const boom = new Error('planned failure after the fence');
+        await expect(
+          h.transactions().run(async (tx) => {
+            await h.port().fenceFirstClaim(member, tx);
+            throw boom;
+          }),
+        ).rejects.toBe(boom);
+        expect(await h.storedFences()).toEqual([]);
+        await fence(member);
+        expect(await fencedMembers()).toEqual([String(member)]);
+      });
+
+      it('is rolled back with a duplicate that ends the run, next to a check-in insert', async () => {
+        await insert(newRow(member, day(1)));
+        await expect(
+          h.transactions().run(async (tx) => {
+            await h.port().fenceFirstClaim(other, tx);
+            await h.port().insert(newRow(member, day(1)), tx);
+          }),
+        ).rejects.toBeInstanceOf(DuplicateKeyError);
+        expect(await h.storedFences()).toEqual([]);
+      });
+
+      it('two runs racing to fence one member, both open before either writes, both finish with no error, one after the other, and one record stays', async () => {
+        let arrived = 0;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let attempts = 0;
+        const racer = () =>
+          h.transactions().run(async (tx) => {
+            attempts += 1;
+            // Every first attempt reads first, so both runs are open (and
+            // hold their snapshots) before either writes.
+            await h.port().findRecentForMember(member, { limit: 7 }, tx);
+            if (attempts <= 2) {
+              arrived += 1;
+              if (arrived === 2) release();
+              await gate;
+            }
+            await h.port().fenceFirstClaim(member, tx);
+          });
+        const results = await Promise.allSettled([racer(), racer()]);
+        expect(results.map((r) => r.status)).toEqual([
+          'fulfilled',
+          'fulfilled',
+        ]);
+        // The loser of the conflict ran again.
+        expect(attempts).toBeGreaterThanOrEqual(3);
+        expect(await fencedMembers()).toEqual([String(member)]);
+      });
+
+      // On MongoDB, measured: the late run's upsert meets a conflict with a
+      // write newer than its snapshot (WriteConflict, transient), and `run`
+      // runs it again, which then finds the committed record. It is not a
+      // duplicate key. Another store may serialise it differently.
+      it('a run whose snapshot is older than another run’s committed fence still finishes with no error: re-run or in sequence, never DuplicateKeyError', async () => {
+        let opened!: () => void;
+        const isOpen = new Promise<void>((resolve) => {
+          opened = resolve;
+        });
+        let finishOther!: () => void;
+        const otherDone = new Promise<void>((resolve) => {
+          finishOther = resolve;
+        });
+        let attempts = 0;
+        const late = h.transactions().run(async (tx) => {
+          attempts += 1;
+          // The first attempt takes its snapshot now, then waits until the
+          // other run has committed its fence, and only then writes.
+          await h.port().findRecentForMember(member, { limit: 7 }, tx);
+          if (attempts === 1) {
+            opened();
+            await otherDone;
+          }
+          await h.port().fenceFirstClaim(member, tx);
+        });
+        await isOpen;
+        await fence(member);
+        finishOther();
+        await expect(late).resolves.toBeUndefined();
+        expect(await fencedMembers()).toEqual([String(member)]);
+      });
+
+      it('ten runs racing to fence one member all finish, and none ends with DuplicateKeyError', async () => {
+        const results = await Promise.allSettled(
+          Array.from({ length: 10 }, () => fence(member)),
+        );
+        expect(results.filter((r) => r.status === 'rejected')).toEqual([]);
+        expect(await fencedMembers()).toEqual([String(member)]);
+      });
+
+      it('ensureStorage from nothing, called twice, leaves a fence that works', async () => {
+        await h.dropStorage();
+        await h.port().ensureStorage();
+        await h.port().ensureStorage();
+        await fence(member);
+        await fence(member);
+        expect(await fencedMembers()).toEqual([String(member)]);
+      });
+
+      it('deleteForMember removes the member’s fence record with their rows, and leaves another member’s', async () => {
+        await insertAll(member, [1]);
+        await fence(member);
+        await fence(other);
+        await expect(h.port().deleteForMember(member)).resolves.toBe(1);
+        expect(await fencedMembers()).toEqual([String(other)]);
+      });
+
+      it('throws when the database fails, never a silent success', async () => {
+        await expect(
+          h
+            .transactions()
+            .run((tx) => h.brokenPort().fenceFirstClaim(member, tx)),
+        ).rejects.toThrow();
+      });
     });
   });
 }

@@ -8,10 +8,10 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2697,
-    "model calls that pass a session": 466,
+    "model calls": 2699,
+    "model calls that pass a session": 467,
     "module folders": 101,
-    "distinct models": 211,
+    "distinct models": 212,
     "files with a model call": 296
   },
   "modules": [
@@ -3031,6 +3031,36 @@
       ]
     },
     {
+      "module": "daily-checkin",
+      "calls": 8,
+      "passingSession": 4,
+      "movedCalls": 7,
+      "movedPassingSession": 4,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 2,
+      "models": [
+        {
+          "model": "DailyCheckin",
+          "calls": 5,
+          "passingSession": 3
+        },
+        {
+          "model": "DailyCheckinFence",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
       "module": "data-access",
       "calls": 8,
       "passingSession": 1,
@@ -3351,31 +3381,6 @@
         {
           "model": "UserAdmin",
           "calls": 2,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
-      "module": "daily-checkin",
-      "calls": 6,
-      "passingSession": 3,
-      "movedCalls": 5,
-      "movedPassingSession": 3,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 2,
-      "files": 2,
-      "models": [
-        {
-          "model": "DailyCheckin",
-          "calls": 5,
-          "passingSession": 3
-        },
-        {
-          "model": "User",
-          "calls": 1,
           "passingSession": 0
         }
       ]
