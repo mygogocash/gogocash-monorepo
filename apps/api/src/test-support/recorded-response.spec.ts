@@ -92,6 +92,23 @@ describe('recordedResponses (#6395)', () => {
     expect(readFileSync(file(), 'utf8')).toBe(before);
   });
 
+  it('sends a DELETE', async () => {
+    const seen: string[] = [];
+    const replay = recordedResponses(
+      () => (req, res) => {
+        seen.push(req.method ?? '');
+        handler(req, res);
+      },
+      dir,
+      { record: true },
+    );
+    await replay('remove-item', {
+      method: 'DELETE',
+      path: '/admin/discover/sections/trending_offer/items/trend-1',
+    });
+    expect(seen).toEqual(['DELETE']);
+  });
+
   it('sends the recorded request headers, and fails when they change', async () => {
     const probe = { ...READ, headers: { 'user-agent': 'probe/1' } };
     await replayer(true)('layout', probe);

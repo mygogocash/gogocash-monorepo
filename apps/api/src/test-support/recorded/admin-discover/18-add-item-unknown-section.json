@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/discover/sections/no-such-section/items",
+    "body": {
+      "offer_id": "offer-x"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-W3kmsklHJ/lHZQKk61+z8/Bd150\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unknown Discover section type.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/discover/sections/no-such-section/items"
+    }
+  },
+  "effects": {
+    "sections": [],
+    "activity": [],
+    "saveCommands": []
+  }
+}

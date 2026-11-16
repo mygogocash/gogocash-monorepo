@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { MongooseModule, getConnectionToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import type { Connection } from 'mongoose';
+import type { Connection, ConnectOptions } from 'mongoose';
 import request from 'supertest';
 
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
@@ -52,7 +52,7 @@ const RECORDINGS_ROOT = path.join(__dirname, 'recorded');
 const TRANSPORT_HEADERS = new Set(['connection', 'date', 'keep-alive']);
 
 export type RecordedRequest = {
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   path: string;
   headers?: Record<string, string>;
   body?: unknown;
@@ -87,7 +87,9 @@ export function recordedResponses(
   const replay = async (name: string, req: RecordedRequest): Promise<void> => {
     replayed.add(`${name}.json`);
     for (const [, source] of sources) await source.begin();
-    const call = request(server())[req.method.toLowerCase() as 'get'](req.path);
+    const method = req.method.toLowerCase() as
+      'get' | 'post' | 'put' | 'patch' | 'delete';
+    const call = request(server())[method](req.path);
     for (const [header, value] of Object.entries(req.headers ?? {})) {
       call.set(header, value);
     }
@@ -212,6 +214,12 @@ type RecordedAppOptions = {
   bootstrapWork?: Array<[object, string]>;
   /** Variables the routes read, pinned (undefined unsets) and then restored. */
   env?: Record<string, string | undefined>;
+  /**
+   * Options for the test connection. Command monitoring has to be set here:
+   * the driver emits `commandStarted` only when the client was constructed
+   * with `monitorCommands`.
+   */
+  mongo?: ConnectOptions;
   /** Collections whose new rows each step records (the admin audit log). */
   newRowsIn?: string[];
   /** Other effect sources each step records (a ledger stand-in's calls). */
@@ -304,7 +312,7 @@ async function startRecordedApp(
   options: RecordedAppOptions,
 ): Promise<StartedApp> {
   const builder = Test.createTestingModule({
-    imports: [MongooseModule.forRoot(uri), ...options.modules],
+    imports: [MongooseModule.forRoot(uri, options.mongo), ...options.modules],
   });
   const letIn: CanActivate = {
     canActivate: (context: ExecutionContext) => {

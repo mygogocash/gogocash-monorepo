@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/discover/sections/trending_offer/reorder",
+    "body": {
+      "order": [
+        "offer-trend-1",
+        "offer-trend-2"
+      ]
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "174",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ae-l2i4K+wvNjvGY5rj0mSksgUe2C8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Discover section changed; reload and try again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/discover/sections/trending_offer/reorder"
+    }
+  },
+  "effects": {
+    "sections": [],
+    "activity": [],
+    "saveCommands": [
+      {
+        "collection": "discoversections",
+        "filter": {
+          "_id": {
+            "$oid": "6557d1000000000000000002"
+          },
+          "__v": 1
+        },
+        "update": {
+          "$set": {
+            "items": [
+              {
+                "offer_id": "offer-trend-1",
+                "sort_order": 0,
+                "custom_title": "Trend one"
+              },
+              {
+                "offer_id": "offer-trend-2",
+                "sort_order": 1,
+                "custom_title": "Trend two"
+              }
+            ]
+          },
+          "$inc": {
+            "__v": 1
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

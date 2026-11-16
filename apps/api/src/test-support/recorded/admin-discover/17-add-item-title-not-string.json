@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/discover/sections/hero_banner/items",
+    "body": {
+      "offer_id": "offer-hero-9",
+      "custom_title": 9
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-9GpnIQP0JqakypheyOT7EgtjcmQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "custom_title must be a string",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/discover/sections/hero_banner/items"
+    }
+  },
+  "effects": {
+    "sections": [],
+    "activity": [],
+    "saveCommands": []
+  }
+}

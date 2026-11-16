@@ -1,0 +1,117 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/discover/sections/trending_offer/items",
+    "body": {
+      "offer_id": "offer-trend-3",
+      "custom_title": "Trend three"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "428",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ac-JFILQDelEF4NLXTH7+jRM/5whOs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "6557d1000000000000000002",
+      "type": "trending_offer",
+      "title": "trending_offer",
+      "sort_order": 0,
+      "is_active": true,
+      "items": [
+        {
+          "offer_id": "offer-trend-2",
+          "sort_order": 0,
+          "custom_title": "Trend two"
+        },
+        {
+          "offer_id": "offer-trend-1",
+          "sort_order": 1,
+          "custom_title": "Trend one"
+        },
+        {
+          "offer_id": "offer-trend-3",
+          "sort_order": 999,
+          "custom_title": "Trend three"
+        }
+      ],
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 3
+    }
+  },
+  "effects": {
+    "sections": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6557d1000000000000000002"
+          },
+          "type": "trending_offer",
+          "title": "trending_offer",
+          "sort_order": 0,
+          "is_active": true,
+          "items": [
+            {
+              "offer_id": "offer-trend-2",
+              "sort_order": 0,
+              "custom_title": "Trend two"
+            },
+            {
+              "offer_id": "offer-trend-1",
+              "sort_order": 1,
+              "custom_title": "Trend one"
+            },
+            {
+              "offer_id": "offer-trend-3",
+              "sort_order": 999,
+              "custom_title": "Trend three"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "discover_item.added",
+          "entity_type": "discover_item",
+          "entity_id": "offer-trend-3",
+          "summary": "item (none) → {offer_id: offer-trend-3, custom_title: Trend three, sort_order: 999}",
+          "metadata": {
+            "section_type": "trending_offer",
+            "changes": [
+              {
+                "field": "item",
+                "from": null,
+                "to": {
+                  "offer_id": "offer-trend-3",
+                  "custom_title": "Trend three",
+                  "sort_order": 999
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "saveCommands": []
+  }
+}

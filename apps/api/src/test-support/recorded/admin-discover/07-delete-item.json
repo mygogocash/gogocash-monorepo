@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/discover/sections/hero_banner/items/hero-2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "296",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"128-9NPA855VVkqp0XAxuMrb65AxHDY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "6557d1000000000000000001",
+      "type": "hero_banner",
+      "title": "hero_banner",
+      "sort_order": 0,
+      "is_active": true,
+      "items": [
+        {
+          "_id": "hero-1",
+          "offer_id": "offer-hero-1",
+          "custom_title": "Hero one edited",
+          "sort_order": 4
+        }
+      ],
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "sections": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6557d1000000000000000001"
+          },
+          "type": "hero_banner",
+          "title": "hero_banner",
+          "sort_order": 0,
+          "is_active": true,
+          "items": [
+            {
+              "_id": "hero-1",
+              "offer_id": "offer-hero-1",
+              "custom_title": "Hero one edited",
+              "sort_order": 4
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [],
+    "saveCommands": []
+  }
+}

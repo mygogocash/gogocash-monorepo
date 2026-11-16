@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/discover/sections/hero_banner/reorder",
+    "body": {
+      "order": []
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-4Zo59TDOkrcZZ/qaEscxI5GDHIQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "order should not be empty",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/discover/sections/hero_banner/reorder"
+    }
+  },
+  "effects": {
+    "sections": [],
+    "activity": [],
+    "saveCommands": []
+  }
+}

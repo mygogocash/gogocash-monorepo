@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/discover/sections/hero_banner/items/missing-item"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "281",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"119-axZ1R/U6B1kZvcymzXXFf6te//0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "6557d1000000000000000001",
+      "type": "hero_banner",
+      "title": "hero_banner",
+      "sort_order": 0,
+      "is_active": true,
+      "items": [
+        {
+          "offer_id": "offer-hero-1",
+          "sort_order": 0,
+          "custom_title": "Hero one edited"
+        }
+      ],
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 1
+    }
+  },
+  "effects": {
+    "sections": [],
+    "activity": [],
+    "saveCommands": []
+  }
+}

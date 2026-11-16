@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/discover/sections/no-such-section/reorder",
+    "body": {
+      "order": [
+        "trend-1"
+      ]
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-tPGODn+u1sGie07Cc0fKpfBLUEI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Discover section not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/discover/sections/no-such-section/reorder"
+    }
+  },
+  "effects": {
+    "sections": [],
+    "activity": [],
+    "saveCommands": []
+  }
+}

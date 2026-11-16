@@ -1,0 +1,123 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/discover/sections/trending_offer/reorder",
+    "body": {
+      "order": [
+        "offer-trend-2",
+        "offer-trend-1"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-oV4hJxRVSENxc/wX8+mA4/Pe4tA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true
+    }
+  },
+  "effects": {
+    "sections": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6557d1000000000000000002"
+          },
+          "type": "trending_offer",
+          "title": "trending_offer",
+          "sort_order": 0,
+          "is_active": true,
+          "items": [
+            {
+              "offer_id": "offer-trend-2",
+              "sort_order": 0,
+              "custom_title": "Trend two"
+            },
+            {
+              "offer_id": "offer-trend-1",
+              "sort_order": 1,
+              "custom_title": "Trend one"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "discover_item.reordered",
+          "entity_type": "discover_section",
+          "entity_id": "trending_offer",
+          "summary": "order [offer-trend-1, offer-trend-2] → [offer-trend-2, offer-trend-1]",
+          "metadata": {
+            "section_type": "trending_offer",
+            "changes": [
+              {
+                "field": "order",
+                "from": [
+                  "offer-trend-1",
+                  "offer-trend-2"
+                ],
+                "to": [
+                  "offer-trend-2",
+                  "offer-trend-1"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "saveCommands": [
+      {
+        "collection": "discoversections",
+        "filter": {
+          "_id": {
+            "$oid": "6557d1000000000000000002"
+          },
+          "__v": 0
+        },
+        "update": {
+          "$set": {
+            "items": [
+              {
+                "offer_id": "offer-trend-2",
+                "sort_order": 0,
+                "custom_title": "Trend two"
+              },
+              {
+                "offer_id": "offer-trend-1",
+                "sort_order": 1,
+                "custom_title": "Trend one"
+              }
+            ]
+          },
+          "$inc": {
+            "__v": 1
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}
