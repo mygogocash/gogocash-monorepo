@@ -2,17 +2,23 @@
   "name": "neon-library-test",
   "private": true,
   "type": "module",
-  "description": "Stage 0 of the Neon move (#6341): the same transaction cases against three Postgres libraries. Not part of the product; nothing here is imported by apps/ or packages/.",
+  "description": "Stage 0 of the Neon move (#6341): the same transaction cases against four Postgres libraries (pg, Kysely, Drizzle, Prisma). Not part of the product; nothing here is imported by apps/ or packages/.",
   "engines": {
     "node": ">=26"
   },
   "scripts": {
-    "test": "node --test --test-isolation=none run.test.mjs",
+    "generate": "prisma generate",
+    "pretest": "npm run generate",
+    "test": "node --test --test-isolation=none run.test.mjs prisma-native.test.mjs",
+    "pretest:local": "npm run generate",
     "test:local": "node local-postgres.mjs"
   },
   "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "drizzle-orm": "0.45.4",
     "kysely": "0.29.9",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "prisma": "7.10.1"
   }
 }

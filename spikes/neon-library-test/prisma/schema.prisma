@@ -1,0 +1,29 @@
+// The model behind the "prisma_native" candidate. The suite creates the table
+// itself with raw SQL (cases.mjs is shared by every candidate), so this schema
+// only has to describe it. The PostgreSQL schema is chosen at run time through
+// the adapter's `schema` option, because the suite's schema name is random.
+generator client {
+  provider = "prisma-client"
+  output   = "./generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Cell {
+  k      Int       @id
+  v      Int?
+  amount Decimal?  @db.Decimal(20, 6)
+  at     DateTime? @db.Timestamptz(3)
+
+  @@map("t_prisma_native")
+}
+
+// Doubles: only for the round-trip case of the native variant.
+model Dbl {
+  k Int    @id
+  x Float?
+
+  @@map("t_prisma_dbl")
+}

@@ -15,6 +15,7 @@ import pg from "pg";
 import { create as createDrizzle } from "./adapters/drizzle.mjs";
 import { create as createKysely } from "./adapters/kysely.mjs";
 import { create as createPg } from "./adapters/pg.mjs";
+import { create as createPrismaRaw } from "./adapters/prisma-raw.mjs";
 import { CASES } from "./cases.mjs";
 
 /** The installed version, read from the package itself. */
@@ -100,6 +101,11 @@ const ADAPTERS = [
   { create: createPg, name: "pg", version: versionOf("pg") },
   { create: createKysely, name: "kysely", version: versionOf("kysely") },
   { create: createDrizzle, name: "drizzle", version: versionOf("drizzle-orm") },
+  {
+    create: createPrismaRaw,
+    name: "prisma_raw",
+    version: versionOf("@prisma/client"),
+  },
 ];
 
 const poolOptions = { connectionString, enableChannelBinding: true };

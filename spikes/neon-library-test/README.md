@@ -1,19 +1,19 @@
 # Postgres library test
 
-Stage 0 of the Neon move (#6341, plan on #2137). The same transaction cases run through three candidate libraries, so call D6 (which library the data-access layer uses) is made on evidence. Results are in [RESULTS.md](RESULTS.md).
+Stage 0 of the Neon move (#6341, plan on #2137). The same transaction cases run through four candidate libraries, so call D6 (which library the data-access layer uses) is made on evidence. Results are in [RESULTS.md](RESULTS.md).
 
 This folder is not part of the product. It has its own `package.json` and lockfile, sits outside the root workspaces, and nothing under `apps/` or `packages/` imports it.
 
 ## Candidates
 
-`pg` 8.23.1 on its own, Kysely 0.29.9 on `pg`, and Drizzle 0.45.4 on `pg`. Versions are pinned exactly. Prisma is left out: the Plan on #6341 records that on 14 Nov 2026 its latest release on npm was a release candidate (8.0.0-rc.33).
+`pg` 8.23.1 on its own, Kysely 0.29.9 on `pg`, and Drizzle 0.45.4 on `pg`. Versions are pinned exactly. Prisma was left out at first (the Plan on #6341 records that on 14 Nov 2026 its latest release on npm was a release candidate, 8.0.0-rc.33). It was added on 16 Nov 2026 as a fourth candidate, Prisma 7.10.1 on `@prisma/adapter-pg`, in two variants (raw SQL and the model client); see the last section of RESULTS.md.
 
 ## Run it on a local PostgreSQL 18
 
 ```sh
 cd spikes/neon-library-test
 npm ci --ignore-scripts
-npm run test:local
+npm run test:local   # runs `prisma generate` first
 ```
 
 `test:local` starts a throwaway PostgreSQL 18 on localhost with TLS and password sign-in, runs the suite, and deletes the server and its folder, also on a failure or a kill. It needs `initdb`, `postgres` and `openssl`. The server runs with `fsync=off`, on localhost only, with no socket file: it is for this test and nothing else. `PG18_BIN` names the folder with the PostgreSQL 18 binaries; the default is Homebrew's `postgresql@18`.
@@ -41,5 +41,6 @@ For the Neon project `gogocash` the rules in `knowledge/platform/neon.md` apply:
 
 - `cases.mjs`: the cases, written once against a small adapter shape.
 - `adapters/`: one adapter per library.
+- `prisma/schema.prisma`: the model behind the Prisma model variant. `prisma-native.test.mjs` runs the cases that have a model form.
 - `run.test.mjs`: runs every case on every adapter and prints the result table.
 - `local-postgres.mjs`: the throwaway local server.

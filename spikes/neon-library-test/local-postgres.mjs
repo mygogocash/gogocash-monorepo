@@ -211,7 +211,12 @@ async function main() {
     // kill of the child ends the suite itself and not only a runner.
     suite = spawn(
       process.execPath,
-      ["--test", "--test-isolation=none", "run.test.mjs"],
+      [
+        "--test",
+        "--test-isolation=none",
+        "run.test.mjs",
+        "prisma-native.test.mjs",
+      ],
       {
         cwd: import.meta.dirname,
         env: {
