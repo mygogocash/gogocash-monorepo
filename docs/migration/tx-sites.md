@@ -150,7 +150,7 @@ this list stale. `#` tells apart sites in the same function.
 | wrapper-caller | `brand/brand.service.ts` | `BrandService.switchBrand > enforced` | `withIntegrityMutation` | 1 | `brandModel`, `offerModel` |  | `switchOff` |
 | wrapper-caller | `brand/brand.service.ts` | `BrandService.switchBrand > enforced` | `withIntegrityMutation` | 2 | `brandModel`, `offerModel` |  | `switchOn` |
 | opening | `catalog/commerce.service.ts` | `CommerceService.commitAdminStatusChange` | `withTransaction` | 1 | `orderModel` |  | `run` |
-| opening | `daily-checkin/daily-checkin.service.ts` | `DailyCheckinService.claim` | `TransactionPort.run` | 1 | `checkinModel` |  | `this.claimInSession` |
+| opening | `daily-checkin/daily-checkin.service.ts` | `DailyCheckinService.claim` | `TransactionPort.run` | 1 | `checkinModel` |  | `DailyCheckinPort.insert`, `this.claimInSession` |
 | wrapper (unresolved) | `data-access/transaction.mongo.adapter.ts` | `MongoTransactionAdapter.run` | `withTransaction` | 1 |  |  | `MongoTransactionToken` |
 | wrapper-caller | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.create` | `inTransaction` | 1 | `campaignModel`, `lockModel` |  | `this.activity.appendRequired`, `this.assertNoOverlap` |
 | wrapper-caller | `flash-sale/flash-sale-admin.service.ts` | `FlashSaleAdminService.update` | `inTransaction` | 1 | `campaignModel`, `lockModel` |  | `this.activity.appendRequired`, `this.assertNoOverlap`, `this.findExisting` |

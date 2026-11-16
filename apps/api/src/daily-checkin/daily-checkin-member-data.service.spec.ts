@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { DailyCheckinMemberDataService } from './daily-checkin-member-data.service';
+import { MongoDailyCheckinAdapter } from './daily-checkin.mongo.adapter';
 import { FakeCollection, fakeModel } from './testing/fake-mongo';
 
 const MEMBER = '64b000000000000000000001';
@@ -11,7 +12,7 @@ const OTHER_MEMBER = '64b000000000000000000002';
 function harness() {
   const checkins = new FakeCollection('daily_checkins');
   const service = new DailyCheckinMemberDataService(
-    fakeModel(checkins) as never,
+    new MongoDailyCheckinAdapter(fakeModel(checkins) as never),
   );
   const member = new Types.ObjectId(MEMBER);
   const other = new Types.ObjectId(OTHER_MEMBER);
@@ -87,7 +88,9 @@ describe('DailyCheckinMemberDataService', () => {
           Promise.reject(new Error('store down')).catch(fail),
       }),
     };
-    const service = new DailyCheckinMemberDataService(failing as never);
+    const service = new DailyCheckinMemberDataService(
+      new MongoDailyCheckinAdapter(failing as never),
+    );
     await expect(
       service.purgeForUser(new Types.ObjectId(MEMBER)),
     ).rejects.toThrow('store down');

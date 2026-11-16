@@ -3,6 +3,8 @@ import { Types } from 'mongoose';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MongoPointAdapter } from 'src/point/point.mongo.adapter';
 
+import { MongoDailyCheckinAdapter } from '../daily-checkin.mongo.adapter';
+
 /**
  * A small in-memory stand-in for the Mongo features the Daily Rewards claim
  * depends on, for specs only. It exists because the claim's safety properties
@@ -494,8 +496,8 @@ export function fakeModel(collection: FakeCollection) {
 }
 
 /**
- * The real Point port and transaction port, on the stand-in models. The
- * adapters are the production ones: only the models and the session factory
+ * The real Point port, check-in port and transaction port, on the stand-in
+ * models. The adapters are the production ones: only the models and the session factory
  * under them are stand-ins. The Point model is read by the adapter at each
  * call, so a spy on `pointModel.findOne` still sees every query. The stand-in
  * `create` returns plain rows, so each answer gets the `toObject()` that a
@@ -521,6 +523,7 @@ export function fakePorts(
   };
   return {
     pointPort: new MongoPointAdapter(asDocuments as never),
+    checkinPort: new MongoDailyCheckinAdapter(checkinModel as never),
     transactions: new MongoTransactionAdapter({
       startSession: () => checkinModel.db.startSession(),
     } as never),

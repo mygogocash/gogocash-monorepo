@@ -8,6 +8,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoDailyCheckinAdapter } from './daily-checkin.mongo.adapter';
 import { DailyCheckinService } from './daily-checkin.service';
 import {
   addDays,
@@ -118,7 +119,7 @@ suite('Daily Rewards claim rollback through the transaction port', () => {
         }),
     };
     const service = new DailyCheckinService(
-      h.checkinModel as never,
+      new MongoDailyCheckinAdapter(h.checkinModel as never),
       h.userModel as never,
       new MongoPointAdapter(h.pointModel as never),
       failingAtTheEnd,

@@ -92,10 +92,13 @@ function harness(
   const pointModel = fakeModel(points);
   const userModel = fakeModel(users);
 
-  const { pointPort, transactions } = fakePorts(pointModel, checkinModel);
+  const { pointPort, checkinPort, transactions } = fakePorts(
+    pointModel,
+    checkinModel,
+  );
   const capture = jest.fn(async (..._args: unknown[]) => undefined);
   const service = new DailyCheckinService(
-    checkinModel as never,
+    checkinPort,
     userModel as never,
     pointPort,
     transactions,

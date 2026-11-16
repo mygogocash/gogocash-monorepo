@@ -9,6 +9,8 @@ import type {
   AdminV2ActivityValue,
 } from "@gogocash/contracts";
 
+import { BANGKOK_UTC_OFFSET_MS } from "@gogocash/contracts";
+
 import { EMPTY_VALUE, formatBangkokTime } from "../format";
 
 export type ActivityArea =
@@ -493,5 +495,46 @@ export function brandGroupingFromEvent(
     offerIds,
     brandCreated: meta.brand_created === true,
     brandName: brandName?.trim() || null,
+  };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 00:00 Bangkok of a `YYYY-MM-DD` day as epoch ms, or null for no such day. */
+function bangkokDayStartMs(day: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return null;
+  const [year, month, date] = match.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  const utcMidnight = Date.UTC(year, month - 1, date);
+  const check = new Date(utcMidnight);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== date
+  ) {
+    return null;
+  }
+  return utcMidnight - BANGKOK_UTC_OFFSET_MS;
+}
+
+/**
+ * The From / To days as the instants the API compares (#6547). The API reads
+ * a bare `YYYY-MM-DD` as midnight UTC, 07:00 in Bangkok, so a picked day must
+ * go as a full time: From is its first Bangkok moment, To its last, both days
+ * included. An empty or impossible day sends nothing.
+ */
+export function activityRangeQuery(
+  from: string,
+  to: string,
+): { from: string | undefined; to: string | undefined } {
+  const start = bangkokDayStartMs(from);
+  const end = bangkokDayStartMs(to);
+  return {
+    from: start === null ? undefined : new Date(start).toISOString(),
+    to: end === null ? undefined : new Date(end + DAY_MS - 1).toISOString(),
   };
 }

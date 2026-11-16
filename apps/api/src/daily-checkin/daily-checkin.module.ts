@@ -11,6 +11,7 @@ import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { DailyCheckinController } from './daily-checkin.controller';
+import { DAILY_CHECKIN_PORT_PROVIDER } from './daily-checkin.mongo.adapter';
 import { DailyCheckinService } from './daily-checkin.service';
 import {
   DailyCheckin,
@@ -44,6 +45,7 @@ import {
   controllers: [DailyCheckinController],
   providers: [
     DailyCheckinService,
+    DAILY_CHECKIN_PORT_PROVIDER,
     POINT_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     FirebaseAuthGuard,
