@@ -325,6 +325,60 @@ Line and call counts are **M** (counted from those commits with `git diff --nums
 - Time is not given. An agent did each move in minutes, which says nothing about an engineer's time. The rates are in lines, as everywhere on this page.
 - Two folders. Neither has a transaction or a money write, so these figures say nothing about the money rate, which is measured above (`daily-checkin`) and on #6558 (the Point port).
 
+## Measured: one module end to end on Postgres, app-chrome (#6589)
+
+Dated 16 Nov 2026. Asked for by the founder's re-plan decision of 16 Nov ("re-plan: A", #6529): before buying the rest of the layer, what does one module cost on Postgres? `app-chrome` was chosen because it is fully behind the layer with no named exception. Its MongoDB side is the `app-chrome` row of the table above.
+
+The work is three stacked Draft pull requests, not merged when this was written: #6591 (the Postgres adapter, a migration, a test helper), #6593 (parity with MongoDB), #6596 (the same tests made safe to run on a hosted server, at commit `fd1ccd803`). All three were cut from main `ddcc57824`. Lines are hand-written lines added plus deleted from `git diff --numstat`, the lockfile apart (**M**); splits and ratios are **D**; "paid once" against "paid per module" is a judgement (**J**). A second agent recounted every figure from the commits.
+
+**Nothing in the running API changed.** No service, controller or module file is in any of the three diffs. The Postgres adapter is constructed only by tests.
+
+### What it cost
+
+| Bucket                                                                                          |     Lines | Paid                                                                        |
+| ----------------------------------------------------------------------------------------------- | --------: | --------------------------------------------------------------------------- |
+| Library declarations (`pg`, `kysely`)                                                           |         6 | once                                                                        |
+| Test helper for a throwaway or hosted PostgreSQL, with its redaction, and the helper's own spec |     1,818 | once, for the test side                                                     |
+| Server-facts probe                                                                              |       220 | once                                                                        |
+| Runbook                                                                                         |       181 | once                                                                        |
+| Migration and the function that applies it                                                      |        54 | per module                                                                  |
+| The adapter                                                                                     |       142 | per module                                                                  |
+| The shared contract run on Postgres                                                             |       140 | per module                                                                  |
+| Parity with MongoDB, and the recorded responses replayed on Postgres                            |     1,035 | per module, though about 210 of these lines are generic and would be shared |
+| **Whole slice**                                                                                 | **3,596** |                                                                             |
+
+Paid once: 2,225 as bucketed, or about 2,435 if the generic part of the parity test is moved there. Per module: 1,371, or about 1,161.
+
+### Next to the MongoDB side of the same module
+
+|                              | Without test suites | With the contract run | With parity and recorded checks |
+| ---------------------------- | ------------------: | --------------------: | ------------------------------: |
+| MongoDB side (the row above) |                 243 |                   550 |            not done for MongoDB |
+| Postgres side                |                 196 |                   336 |                           1,371 |
+
+This is not like for like, and the fair reading is this: for the same three-method module, the Postgres adapter cost 336 lines **on top of** a port and a shared contract that already existed, against 550 on MongoDB when the port, the service rewrite and that contract were also being written. The shared contract ran against Postgres without a change to it. Postgres also needed parity and recorded checks that the MongoDB move never had.
+
+### What it showed
+
+- **The layer's promise held for this module.** The contract written for the MongoDB adapter passed on Postgres unchanged: 11 of 11 on a throwaway PostgreSQL 18 and on Neon `preview` through its pooled endpoint. On the direct endpoint it passed in three runs and failed one timing test once (555 ms against a bound of 550, with the right error): the bound had no allowance for a remote server's round trips. With a measured allowance for those round trips (about 37 ms each from this machine) it then passed six runs of six, three on each endpoint. The allowance has a price: the test still catches a limit applied three times too large, no longer always one applied twice too large, and it cannot run at all from more than about 58 ms a round trip away.
+- **Same answers.** 20 parity scenarios and the module's 11 recorded HTTP responses were identical on both stores, locally and on both Neon endpoints (47 of 47 each).
+- **Two real differences, pinned in the tests.** MongoDB rows carry `_id` and `__v`, Postgres rows do not; MongoDB stores the NUL character in a string, Postgres refuses it. Neither is reachable through the service today.
+- **Neon's collation is not a risk for this module.** PostgreSQL 18, `C.UTF-8`, deterministic: text keys compare exactly, as on MongoDB.
+- **Most of the review effort went to the test helper, not the module.** Nine commits: three builds and six review fixes, five of the six on the helper. Five security review rounds found seven ways the helper could have printed something about a hosted server or weakened TLS, all fixed before any hosted run.
+
+### What it does not show
+
+- **A transaction on Postgres.** There is no Postgres `TransactionPort`. Nothing here says what the money paths cost.
+- **The production foundation.** No pool for the running API, no migration runner (the function here applies one named file and keeps no record), no boot refusal, no selection of an adapter at run time. That is #6408. So "paid once" above is a floor for the test side, not the one-off cost of Stage 2.
+- **A dual run or a data copy.**
+- **A larger module.** One model, three port methods, a handful of rows. The parity test's cost will not scale with the number of calls in a simple way, and nobody has measured a second module.
+
+### Limits
+
+- One module, on one hosted database. Multiplying 1,371 by the number of modules would be wrong in both directions: a larger module has more to check, and a second module would reuse the generic part of the tests.
+- The parity and recorded tests do not run in CI. They need both stores at once and were run by hand.
+- Time is not given: an agent did the work, which says nothing about an engineer's time.
+
 ## The options (for the founder)
 
 Status: the planner's draft for a decision. Nothing here is decided. This section holds no count that moves. Every number of every option is in the "Options" section of [stage-1-modules.md](stage-1-modules.md), which is regenerated with the scan. Below, "row a" to "row d4" mean the rows of that section with those letters: a is all remaining calls; b1 and b2 split them into calls outside and inside locked files; c1 and c2 split them into calls in folders with no session call and in folders with at least one; d1 to d4 give the units (a model in a folder, or a model name across the API) that remain to be ported, as a range of Parts. A test fails if this section states a count of modules or calls.
