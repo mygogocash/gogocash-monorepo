@@ -7,6 +7,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { NotificationService } from './notification.service';
 import {
   NotificationDelivery,
@@ -93,7 +94,10 @@ describeLocalMongo(
           get: () => 'https://logo.test/gogocash-logo.png',
         } as never),
       );
-      welcome = new WelcomeEmailService(userModel, notifications);
+      welcome = new WelcomeEmailService(
+        new MongoUserReadAdapter(userModel as never),
+        notifications,
+      );
     });
 
     beforeEach(() => sendEmail.mockClear());
