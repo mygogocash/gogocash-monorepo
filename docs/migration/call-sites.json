@@ -9,12 +9,12 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2695,
+    "model calls": 2702,
     "model calls that pass a session": 467,
-    "injected models": 749,
-    "files that inject models": 255,
+    "injected models": 747,
+    "files that inject models": 253,
     "raw driver rows": 245,
-    "aggregation rows": 120,
+    "aggregation rows": 121,
     "populate calls": 30
   },
   "byMethod": [
@@ -30,7 +30,7 @@
     },
     {
       "method": "updateOne",
-      "calls": 327,
+      "calls": 328,
       "inTransaction": 51
     },
     {
@@ -50,17 +50,17 @@
     },
     {
       "method": "countDocuments",
-      "calls": 135,
+      "calls": 138,
       "inTransaction": 15
     },
     {
       "method": "aggregate",
-      "calls": 100,
+      "calls": 101,
       "inTransaction": 1
     },
     {
       "method": "updateMany",
-      "calls": 55,
+      "calls": 57,
       "inTransaction": 17
     },
     {
@@ -266,6 +266,11 @@
       "inTransaction": 0
     },
     {
+      "module": "analytics",
+      "calls": 23,
+      "inTransaction": 0
+    },
+    {
       "module": "auth",
       "calls": 23,
       "inTransaction": 1
@@ -314,11 +319,6 @@
       "module": "admin/payout-details-expiry",
       "calls": 16,
       "inTransaction": 3
-    },
-    {
-      "module": "analytics",
-      "calls": 16,
-      "inTransaction": 0
     },
     {
       "module": "admin/subscriptions",

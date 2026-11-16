@@ -1,16 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import type { PlayIntegrityActionName } from './play-integrity-actions';
 import type {
   PlayIntegrityRecordedSignals,
   PlayIntegrityRemediation,
 } from './play-integrity-verdict';
+import { PlayIntegrityPort } from './play-integrity.port';
 import {
   PLAY_INTEGRITY_VERDICT_RETENTION_MS,
-  PlayIntegrityVerdict,
-  type PlayIntegrityVerdictDocument,
   type PlayIntegrityVerdictMode,
   type PlayIntegrityVerdictOutcome,
 } from './schemas/play-integrity-verdict.schema';
@@ -58,10 +56,7 @@ function errorName(error: unknown): string {
 export class PlayIntegrityVerdictRecorder {
   private readonly logger = new Logger(PlayIntegrityVerdictRecorder.name);
 
-  constructor(
-    @InjectModel(PlayIntegrityVerdict.name)
-    private readonly verdictModel: Model<PlayIntegrityVerdictDocument>,
-  ) {}
+  constructor(private readonly verdicts: PlayIntegrityPort) {}
 
   async record(entry: PlayIntegrityVerdictEntry): Promise<void> {
     try {
@@ -79,28 +74,28 @@ export class PlayIntegrityVerdictRecorder {
 
       const now = entry.now ?? new Date();
       const idempotencyKey = entry.idempotencyKey?.trim();
-      await this.verdictModel.create({
-        user_id: new Types.ObjectId(entry.userId),
+      await this.verdicts.insertVerdict({
+        userId: entry.userId,
         action: entry.action,
         ...(idempotencyKey && STORABLE_IDEMPOTENCY_KEY.test(idempotencyKey)
-          ? { idempotency_key: idempotencyKey }
+          ? { idempotencyKey }
           : {}),
         mode: entry.mode,
         outcome: entry.outcome,
         blocked: entry.blocked,
         reasons: entry.reasons,
-        risk_signals: entry.riskSignals,
+        riskSignals: entry.riskSignals,
         ...(entry.remediation ? { remediation: entry.remediation } : {}),
         ...(entry.clientErrorCode !== undefined
-          ? { client_error_code: entry.clientErrorCode }
+          ? { clientErrorCode: entry.clientErrorCode }
           : {}),
-        ...(entry.decodeMs !== undefined ? { decode_ms: entry.decodeMs } : {}),
+        ...(entry.decodeMs !== undefined ? { decodeMs: entry.decodeMs } : {}),
         signals: entry.signals ?? {
           device_labels: [],
           apps_detected: [],
           location_spoofing: [],
         },
-        expires_at: new Date(
+        expiresAt: new Date(
           now.getTime() + PLAY_INTEGRITY_VERDICT_RETENTION_MS,
         ),
       });

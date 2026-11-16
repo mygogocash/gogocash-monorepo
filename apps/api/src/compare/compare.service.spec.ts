@@ -1,6 +1,13 @@
 import { BadRequestException } from '@nestjs/common';
 
+import { MongoCompareAdapter } from './compare.mongo.adapter';
 import { CompareService } from './compare.service';
+
+function compareWith(offerModel: unknown, feeModel: unknown): CompareService {
+  return new CompareService(
+    new MongoCompareAdapter(offerModel as never, feeModel as never),
+  );
+}
 
 function offerDoc(overrides: Record<string, unknown> = {}) {
   return {
@@ -31,7 +38,7 @@ describe('CompareService.rank', () => {
   const offerFind = jest.fn();
   const feeFindOne = jest.fn();
 
-  const service = new CompareService(
+  const service = compareWith(
     {
       find: (...args: unknown[]) => {
         offerFind(...args);
@@ -86,7 +93,7 @@ describe('CompareService.rank', () => {
   });
 
   it('shows the Max cap cut to whole satang, never rounded up (#3106)', async () => {
-    const capped = new CompareService(
+    const capped = compareWith(
       {
         find: () => ({
           select: () => ({
@@ -180,7 +187,7 @@ describe('CompareService.rank', () => {
       lookup_value: 'lazada',
       countries_iso: ['VN'],
     });
-    const serviceWithBoth = new CompareService(
+    const serviceWithBoth = compareWith(
       {
         find: (filter: { $and?: { $or?: Record<string, any>[] }[] }) => {
           offerFind(filter);
@@ -252,7 +259,7 @@ describe('CompareService.rank', () => {
   });
 
   it('does not mark a row mintable when the offer source is unknown', async () => {
-    const unknownSource = new CompareService(
+    const unknownSource = compareWith(
       {
         find: () => ({
           select: () => ({
@@ -379,7 +386,7 @@ describe('CompareService.rank', () => {
   });
 
   it('omits competitor_estimates when the offer has no Shopback rate', async () => {
-    const bare = new CompareService(
+    const bare = compareWith(
       {
         find: () => ({
           select: () => ({
@@ -402,7 +409,7 @@ describe('CompareService.rank', () => {
 
   it('matches a catalog shop_id even when the pasted URL is not a merchant origin', async () => {
     const shopId = '6a49f3e6ce2e0da81d6dc375';
-    const byId = new CompareService(
+    const byId = compareWith(
       {
         find: (...args: unknown[]) => {
           offerFind(...args);
@@ -457,7 +464,7 @@ describe('CompareService.rank', () => {
     const memberShopId = '6a49f3e6ce2e0da81d6dc301';
     const partnerOnlyShopId = '6a49f3e6ce2e0da81d6dc302';
     const selects: string[] = [];
-    const byId = new CompareService(
+    const byId = compareWith(
       {
         find: () => ({
           select: () => ({ limit: () => ({ lean: async () => [] }) }),

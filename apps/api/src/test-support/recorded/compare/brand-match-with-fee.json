@@ -1,0 +1,128 @@
+{
+  "call": {
+    "service": "CompareService",
+    "method": "rank",
+    "case": "with-fee"
+  },
+  "output": {
+    "kit_id": "paste",
+    "estimates_visible": true,
+    "items": [
+      {
+        "slot": 0,
+        "status": "matched",
+        "brand_token": "shopee",
+        "shop_id": "639700000000000000000010",
+        "catalog_offer_id": 5031,
+        "merchant_id": 103877,
+        "source": "involve",
+        "brand_name": "Shopee",
+        "mintable": true,
+        "expected_cb_minor": 7000,
+        "sticker_minor": 100000,
+        "net_pay_minor": 93000,
+        "max_cap_minor": 10000,
+        "is_winner": true,
+        "rate_source": "gogocash",
+        "competitor_estimates": [],
+        "canonical_merchant_url": "https://shopee.co.th"
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "fees": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "is_global": true
+                },
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "TH",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "offer_name": {
+                    "$options": "i",
+                    "$regex": "shopee"
+                  }
+                },
+                {
+                  "offer_name_display": {
+                    "$options": "i",
+                    "$regex": "shopee"
+                  }
+                },
+                {
+                  "lookup_value": {
+                    "$options": "i",
+                    "$regex": "shopee"
+                  }
+                }
+              ]
+            }
+          ],
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": 20,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "commission_store": 1,
+          "competitor_rates": 1,
+          "lookup_value": 1,
+          "max_cap": 1,
+          "merchant_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "product_type": 1,
+          "source": 1,
+          "upsize_end_date": 1,
+          "upsize_end_time": 1,
+          "upsize_max_cap": 1,
+          "upsize_start_date": 1,
+          "upsize_start_time": 1
+        }
+      }
+    ]
+  }
+}

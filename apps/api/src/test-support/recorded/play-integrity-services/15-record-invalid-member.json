@@ -1,0 +1,36 @@
+{
+  "call": {
+    "service": "PlayIntegrityVerdictRecorder",
+    "method": "record",
+    "userId": "not-an-object-id",
+    "action": "withdraw.create",
+    "mode": "shadow",
+    "outcome": "missing"
+  },
+  "output": {
+    "returned": "undefined"
+  },
+  "effects": {
+    "logs": [
+      [
+        {
+          "event": "play_integrity_verdict",
+          "action": "withdraw.create",
+          "mode": "shadow",
+          "outcome": "missing",
+          "blocked": false,
+          "reasons": [],
+          "risk_signals": [],
+          "user_ref": "...ect-id"
+        }
+      ]
+    ],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

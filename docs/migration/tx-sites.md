@@ -132,7 +132,7 @@ this list stale. `#` tells apart sites in the same function.
 | opening | `admin/wallets/wallets.service.ts` | `WalletsService.resolveCashbackRequest` | `withTransaction` | 1 | `conversionModel`, `userModel` |  | `this.adminActivity.appendRequired`, `this.assertCashbackRequestInScope`, `this.assertCashbackRequestOwnerOpen`, `this.refusePendingCashbackRequest` |
 | opening | `admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts` | `WithdrawFeeCouponsService.create` | `withTransaction` | 1 | `couponModel` |  | `this.adminActivity.appendRequired` |
 | opening | `admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts` | `WithdrawFeeCouponsService.update` | `withTransaction` | 1 | `couponModel` |  | `existing.save`, `this.adminActivity.appendRequired` |
-| opening | `auth-provider-availability/auth-provider-availability.service.ts` | `AuthProviderAvailabilityService.writeCells` | `withTransaction` | 1 | `entryModel` |  |  |
+| opening | `auth-provider-availability/auth-provider-availability.service.ts` | `AuthProviderAvailabilityService.writeCells` | `TransactionPort.run` | 1 | `entryModel` |  | `AuthProviderAvailabilityPort.writeCells` |
 | opening | `brand/brand-countries-backfill.ts` | `runBrandCountriesBackfill` | `runInTransaction` | 1 | `brandModel` |  | `deps.activity.insertOne` |
 | wrapper-caller | `brand/brand-countries.service.ts` | `BrandCountriesService.setCountries > enforced` | `withIntegrityMutation` | 1 | `brandModel` |  | `write` |
 | wrapper (unresolved) | `brand/brand-linkage-rollout.ts` | `transactionWithRetry` | `withTransaction` | 1 |  |  | `work (work passed in)` |
