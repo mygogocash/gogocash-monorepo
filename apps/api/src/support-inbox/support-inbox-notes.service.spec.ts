@@ -8,6 +8,7 @@ import {
 import {
   ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import mongoose, { Types } from 'mongoose';
@@ -368,6 +369,72 @@ describe('SupportInboxNotesService: notes for admins (#4273 slice 2)', () => {
       HQ_ACCESS,
     );
     expect(note.userId).toBe(world.th);
+  });
+
+  it('never logs the note words on create, list or delete', async () => {
+    const world = makeWorld();
+    const phrase = 'violet-ledger-phrase must stay out of the log';
+    const levels = ['log', 'error', 'warn', 'debug', 'verbose'] as const;
+    const spies = levels.map((level) =>
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined),
+    );
+    try {
+      const added = await world.service.addMemberNote(
+        world.th,
+        phrase,
+        ADMIN,
+        HQ_ACCESS,
+      );
+      await world.service.listMemberNotes(world.th, HQ_ACCESS);
+      await world.service.deleteMemberNote(world.th, added.id, HQ_ACCESS);
+      const dumped = JSON.stringify(spies.map((spy) => spy.mock.calls));
+      expect(dumped).not.toContain(phrase);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it('passes a note id and a reply id to the port in lower case', async () => {
+    const world = makeWorld();
+    const note = world.seedNote(world.th);
+    const reply = world.seedReply();
+    const deleteNote = jest.spyOn(
+      MongoSupportInboxNotesAdapter.prototype,
+      'deleteMemberNote',
+    );
+    const updateReply = jest.spyOn(
+      MongoSupportInboxNotesAdapter.prototype,
+      'updateSavedReply',
+    );
+    const deleteReply = jest.spyOn(
+      MongoSupportInboxNotesAdapter.prototype,
+      'deleteSavedReply',
+    );
+    try {
+      const noteId = String(note._id).toUpperCase();
+      const replyId = String(reply._id).toUpperCase();
+      await world.service.deleteMemberNote(world.th, noteId, HQ_ACCESS);
+      await world.service.updateSavedReply(
+        replyId,
+        { title: 'Kept title', body: 'Kept body' },
+        ADMIN,
+      );
+      await world.service.deleteSavedReply(replyId);
+      expect(deleteNote).toHaveBeenCalledWith(noteId.toLowerCase(), [world.th]);
+      expect(updateReply).toHaveBeenCalledWith(
+        replyId.toLowerCase(),
+        expect.objectContaining({
+          title: 'Kept title',
+          updatedByAdminId: ADMIN.id,
+          updatedByLabel: ADMIN.label,
+        }),
+      );
+      expect(deleteReply).toHaveBeenCalledWith(replyId.toLowerCase());
+    } finally {
+      deleteNote.mockRestore();
+      updateReply.mockRestore();
+      deleteReply.mockRestore();
+    }
   });
 
   it('lets any admin delete a note about the member, not only its author', async () => {

@@ -5,7 +5,8 @@
  * every adapter runs the shared contract in
  * `support-inbox-notes.port.contract.ts`.
  *
- * Ids cross this boundary as 24-character hex strings. Times stay `Date`.
+ * Ids cross this boundary as 24-character hex strings, in lower case, the
+ * spelling user ids already use. Times stay `Date`.
  * The member check, the saved-reply cap, and the title sort stay in the
  * service. No method opens a transaction. A store failure throws; none of
  * these methods answers an empty list, zero, or null to hide one.

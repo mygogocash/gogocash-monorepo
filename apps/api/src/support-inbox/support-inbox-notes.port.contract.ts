@@ -1,3 +1,5 @@
+import { ADMIN_V2_INBOX_SAVED_REPLIES_MAX } from '@gogocash/contracts';
+
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type {
@@ -86,15 +88,25 @@ function note(
   };
 }
 
-function reply(id: string, title: string, updatedAt: Date): StoredReplyFixture {
+function reply(
+  id: string,
+  title: string,
+  updatedAt: Date,
+  who: { adminId: string; label: string } = { adminId: AUTHOR, label: LABEL },
+): StoredReplyFixture {
   return {
     _id: id,
     title,
     body: `${title} body`,
-    updated_by_admin_id: AUTHOR,
-    updated_by_label: LABEL,
+    updated_by_admin_id: who.adminId,
+    updated_by_label: who.label,
     updatedAt,
   };
+}
+
+/** 24-character hex, `1` through `n`, so `_id` order is numeric order. */
+function hexId(n: number): string {
+  return n.toString(16).padStart(24, '0');
 }
 
 const NEW_NOTE: NewMemberNote = {
@@ -155,6 +167,25 @@ export function describeSupportInboxNotesPortContract(
       it('answers an empty list when the account has no notes', async () => {
         await expect(h.port().listMemberNotes([MEMBER])).resolves.toEqual([]);
       });
+
+      it('answers at most 200 notes, newest first', async () => {
+        const total = 201;
+        for (let i = 1; i <= total; i += 1) {
+          await h.storeNote(
+            note(
+              hexId(i),
+              MEMBER,
+              `note ${i}`,
+              new Date(Date.UTC(2026, 0, 1) + i * 1000),
+            ),
+          );
+        }
+        const rows = await h.port().listMemberNotes([MEMBER]);
+        expect(rows).toHaveLength(200);
+        expect(rows.map((row) => row._id)).toEqual(
+          Array.from({ length: 200 }, (_, offset) => hexId(total - offset)),
+        );
+      });
     });
 
     describe('addMemberNote', () => {
@@ -178,8 +209,9 @@ export function describeSupportInboxNotesPortContract(
     });
 
     describe('deleteMemberNote', () => {
-      it('deletes that note once, and leaves another account alone', async () => {
-        await h.storeNote(note(NOTE_A, MEMBER, 'kept', FEB));
+      it("deletes that note once, and leaves the member's other note and another account", async () => {
+        await h.storeNote(note(NOTE_C, MEMBER, 'also kept', JAN));
+        await h.storeNote(note(NOTE_A, MEMBER, 'gone', FEB));
         await h.storeNote(note(NOTE_B, OTHER, 'other', FEB));
         await expect(h.port().deleteMemberNote(NOTE_A, [MEMBER])).resolves.toBe(
           1,
@@ -187,9 +219,15 @@ export function describeSupportInboxNotesPortContract(
         await expect(h.port().deleteMemberNote(NOTE_A, [MEMBER])).resolves.toBe(
           0,
         );
-        expect(await h.storedNotes()).toEqual([
-          expect.objectContaining({ text: 'other' }),
-        ]);
+        const stored = await h.storedNotes();
+        expect(stored).toHaveLength(2);
+        expect(stored).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ text: 'also kept' }),
+            expect.objectContaining({ text: 'other' }),
+          ]),
+        );
+        expect(stored.map((row) => row.text)).not.toContain('gone');
         await expect(h.port().deleteMemberNote(NOTE_B, [MEMBER])).resolves.toBe(
           0,
         );
@@ -219,6 +257,19 @@ export function describeSupportInboxNotesPortContract(
 
       it('answers an empty list when none are stored', async () => {
         await expect(h.port().listSavedReplies()).resolves.toEqual([]);
+      });
+
+      it('answers at most twice the saved-reply cap, in _id order', async () => {
+        const bound = 2 * ADMIN_V2_INBOX_SAVED_REPLIES_MAX;
+        const total = bound + 1;
+        for (let i = 1; i <= total; i += 1) {
+          await h.storeReply(reply(hexId(i), `Reply ${i}`, JAN));
+        }
+        const rows = await h.port().listSavedReplies();
+        expect(rows).toHaveLength(bound);
+        expect(rows.map((row) => row._id)).toEqual(
+          Array.from({ length: bound }, (_, index) => hexId(index + 1)),
+        );
       });
     });
 
@@ -255,21 +306,37 @@ export function describeSupportInboxNotesPortContract(
     });
 
     describe('updateSavedReply', () => {
-      it('replaces the title and the words and answers the row', async () => {
-        await h.storeReply(reply(REPLY_Z, 'Zulu', JAN));
-        const row = await h.port().updateSavedReply(REPLY_Z, NEW_REPLY);
+      it('replaces that reply, records the new label and admin id, and leaves the other reply', async () => {
+        const oldWho = { adminId: 'admin-old', label: 'Old Label' };
+        // Zulu is stored first and has the lower id, so a write that drops
+        // the id hits Zulu on an insertion-ordered fake and on MongoDB.
+        await h.storeReply(reply(REPLY_Z, 'Zulu', JAN, oldWho));
+        await h.storeReply(reply(REPLY_A, 'Alpha', FEB, oldWho));
+        const row = await h.port().updateSavedReply(REPLY_A, NEW_REPLY);
         expectPlainRow(row);
         expect(row).toMatchObject({
-          _id: REPLY_Z,
+          _id: REPLY_A,
           title: NEW_REPLY.title,
           body: NEW_REPLY.body,
           updated_by_label: LABEL,
         });
         expect(row!.updatedAt).toBeInstanceOf(Date);
         expect(Object.keys(row!).sort()).toEqual([...REPLY_KEYS].sort());
-        expect(await h.storedReplies()).toEqual([
-          expect.objectContaining({ title: NEW_REPLY.title }),
-        ]);
+        expect(await h.storedReplies()).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              title: 'Zulu',
+              updated_by_label: 'Old Label',
+              updated_by_admin_id: 'admin-old',
+            }),
+            expect.objectContaining({
+              title: NEW_REPLY.title,
+              body: NEW_REPLY.body,
+              updated_by_label: LABEL,
+              updated_by_admin_id: AUTHOR,
+            }),
+          ]),
+        );
       });
 
       it('answers null when the id is not there', async () => {

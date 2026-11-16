@@ -142,9 +142,10 @@ export class SupportInboxNotesService {
     access: AdminGeoAccess,
   ): Promise<void> {
     const member = await this.requireMemberInScope(userId, access);
-    if (!objectIdOf(noteId)) throw noteNotFound();
+    const noteKey = objectIdOf(noteId);
+    if (!noteKey) throw noteNotFound();
     const removed = await this.notesPort.deleteMemberNote(
-      noteId,
+      noteKey.toHexString(),
       hexIds(member.accounts),
     );
     if (removed === 0) throw noteNotFound();
@@ -208,8 +209,9 @@ export class SupportInboxNotesService {
     input: AdminV2InboxSavedReplyRequest,
     actor: SupportInboxNoteActor,
   ): Promise<AdminV2InboxSavedReply> {
-    if (!objectIdOf(replyId)) throw savedReplyNotFound();
-    const row = await this.notesPort.updateSavedReply(replyId, {
+    const replyKey = objectIdOf(replyId);
+    if (!replyKey) throw savedReplyNotFound();
+    const row = await this.notesPort.updateSavedReply(replyKey.toHexString(), {
       title: input.title,
       body: input.body,
       updatedByAdminId: actor.id,
@@ -221,8 +223,11 @@ export class SupportInboxNotesService {
 
   /** `DELETE saved-replies/:id`. */
   async deleteSavedReply(replyId: string): Promise<void> {
-    if (!objectIdOf(replyId)) throw savedReplyNotFound();
-    const removed = await this.notesPort.deleteSavedReply(replyId);
+    const replyKey = objectIdOf(replyId);
+    if (!replyKey) throw savedReplyNotFound();
+    const removed = await this.notesPort.deleteSavedReply(
+      replyKey.toHexString(),
+    );
     if (removed === 0) throw savedReplyNotFound();
   }
 
