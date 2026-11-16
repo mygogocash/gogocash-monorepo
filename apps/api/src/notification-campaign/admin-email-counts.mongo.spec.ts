@@ -18,6 +18,15 @@ import {
   NotificationSkipCount,
   NotificationSkipCountSchema,
 } from 'src/notification/schemas/notification-skip-count.schema';
+import {
+  MongoNotificationDeliveryAdapter,
+  emailCountsPipeline,
+} from 'src/notification/notification-delivery.mongo.adapter';
+import {
+  MongoNotificationSkipCountAdapter,
+  skipCountsPipeline,
+} from 'src/notification/notification-skip-count.mongo.adapter';
+import { MongoOpsAlertDeliveryAdapter } from 'src/ops-alert/ops-alert-delivery.mongo.adapter';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 import {
   OpsAlertDelivery,
@@ -28,11 +37,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
-import {
-  emailCountsPipeline,
-  memberCountPlan,
-  skipCountsPipeline,
-} from './admin-email-counts';
+import { memberCountPlan } from './admin-email-counts';
 import { AdminEmailCountsService } from './admin-email-counts.service';
 
 /**
@@ -161,9 +166,9 @@ describeLocalMongo(
         skipCounts.init(),
       ]);
       service = new AdminEmailCountsService(
-        notifications,
-        opsAlerts,
-        skipCounts,
+        new MongoNotificationDeliveryAdapter(notifications),
+        new MongoOpsAlertDeliveryAdapter(opsAlerts),
+        new MongoNotificationSkipCountAdapter(skipCounts),
       );
 
       await notifications.collection.insertMany([

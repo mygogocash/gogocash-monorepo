@@ -10,15 +10,16 @@ import {
   type AdminV2EmailCountsLedger,
   type AdminV2EmailSkipReason,
 } from '@gogocash/contracts';
-import type { PipelineStage } from 'mongoose';
-
+import type { EmailCountGroup } from 'src/notification/notification-delivery.port';
 import { NOTIFICATION_EVENT_CATALOG } from 'src/notification/notification-event.catalog';
+import type { EmailSkipGroup } from 'src/notification/notification-skip-count.port';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 
 /**
  * #5723 (email slice 2.3): the pure parts of the 30-day email counts. The
- * service (`admin-email-counts.service.ts`) runs one aggregate per ledger
- * and folds what comes back with `foldEmailCounts`.
+ * service (`admin-email-counts.service.ts`) reads one aggregate per ledger
+ * through the ledgers' ports (#6400 Part 6; the pipelines live in their
+ * adapters) and folds what comes back with `foldEmailCounts`.
  *
  * #5813: and one aggregate over the skip counter (`NotificationSkipCount`,
  * one small document per Bangkok day, message, channel and reason), folded
@@ -28,28 +29,7 @@ import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 /** Each ledger's aggregate fails after this long; a timeout never reads as 0. */
 export const EMAIL_COUNTS_MAX_TIME_MS = 10_000;
 
-/** One `$group` bucket: a message, a channel, a status and a failure kind. */
-export type EmailCountGroup = {
-  _id: {
-    event_key: string;
-    channel: string;
-    status?: string | null;
-    kind?: string | null;
-  };
-  count: number;
-  last_sent_at?: Date | null;
-};
-
-/**
- * One `$group` bucket of the skip counter (#5813): a message, a channel and a
- * reason, summed over the window's days.
- */
-export type EmailSkipGroup = {
-  _id: { event_key: string; channel: string; reason: string };
-  count: number;
-  /** The earliest Bangkok day (`YYYY-MM-DD`) among the bucket's documents. */
-  first_day?: string | null;
-};
+export type { EmailCountGroup, EmailSkipGroup };
 
 /** The rows a ledger always answers: each message on its channels. */
 export type EmailCountPlanEntry = {
@@ -60,68 +40,6 @@ export type EmailCountPlanEntry = {
 const KNOWN_CHANNELS: ReadonlySet<string> = new Set(
   ADMIN_V2_EMAIL_COUNT_CHANNELS,
 );
-
-/**
- * The aggregate for one ledger. The `$match` is the count index's prefix
- * (`event_key`, `channel`, `createdAt`), so it bounds the read to the
- * window's rows; the `$group` reads only the status, the failure kind and
- * the sent time, never a member id, an address or a provider id.
- */
-export function emailCountsPipeline(input: {
-  keys: readonly string[];
-  channels: readonly string[];
-  from: Date;
-  to: Date;
-}): PipelineStage[] {
-  return [
-    {
-      $match: {
-        event_key: { $in: [...input.keys] },
-        channel: { $in: [...input.channels] },
-        createdAt: { $gte: input.from, $lt: input.to },
-      },
-    },
-    {
-      $group: {
-        _id: {
-          event_key: '$event_key',
-          channel: '$channel',
-          status: '$status',
-          kind: '$provider_error_kind',
-        },
-        count: { $sum: 1 },
-        last_sent_at: { $max: '$sent_at' },
-      },
-    },
-  ];
-}
-
-/**
- * The aggregate over the skip counter (#5813). The `$match` is the counter's
- * unique key's prefix (`day`; the day is a Bangkok `YYYY-MM-DD`, so a string
- * range is a calendar range), so the key bounds the read to the window's
- * documents. The `$group` reads only the message, the channel, the reason, the
- * count and the day: the counter holds nothing else, and never a member id.
- */
-export function skipCountsPipeline(input: {
-  fromDay: string;
-  toDay: string;
-}): PipelineStage[] {
-  return [
-    { $match: { day: { $gte: input.fromDay, $lte: input.toDay } } },
-    {
-      $group: {
-        _id: {
-          event_key: '$event_key',
-          channel: '$channel',
-          reason: '$reason',
-        },
-        count: { $sum: '$count' },
-        first_day: { $min: '$day' },
-      },
-    },
-  ];
-}
 
 /**
  * Every member message in catalog order, on the channels the catalog gives
