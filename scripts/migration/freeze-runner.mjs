@@ -1,29 +1,36 @@
 /**
  * freeze-runner: the MongoDB step of the freeze (#6427).
  *
- * A step-down stops every write, root included (S0.12). On one member that
- * step-down ends when its seconds run out, because the member elects itself.
- * replSetFreeze keeps it from seeking election, and this process renews the
- * freeze until it is stopped. The freeze lives in the mongod process, so a
- * new pid means the hold is gone: the run says so and exits. It does not
- * freeze the new process.
+ * On the one member of the set, replSetStepDown makes every write fail, root
+ * included. The step-down lasts as long as the hold, and replSetFreeze is
+ * sent in the next command, so the member cannot elect itself in between.
+ * This process renews the freeze until it is stopped. replSetFreeze lives in
+ * the mongod process: a new topologyVersion.processId, or an uptime that went
+ * backwards, means the hold is gone. The pid can stay the same when the start
+ * command execs mongod. The run says so and exits. It does not freeze the
+ * new process.
  *
  * Stop this process before --abort. A renewal after abort puts the hold back.
+ * --abort on a member that is already primary still waits until a write works.
  *
  * The URI is FREEZE_MONGO_URI, or the file FREEZE_MONGO_URI_FILE names.
- * It is never a command-line argument, and it is never printed. Output is
- * counts, states and error codes.
+ * It is never a command-line argument, and it is never printed. Every run
+ * except --dry-run requires --confirm-target=<host-or-replica-set>, and that
+ * value must be the URI host or its replicaSet name. --dry-run opens no
+ * connection. Output is counts, states and error codes.
  *
- * The proof write and the full read use freeze_probe, with
- * directConnection and readPreference secondaryPreferred, which is how the
- * copy connects. The read exhausts that database's collections and keeps
- * nothing.
+ * The refused write is one insert on a direct connection. The read, after the
+ * hold is in place, lists the copy's collections and reads one document from
+ * each on a replica-set connection with readPreference=secondaryPreferred,
+ * which is how the API reads during the freeze. Zero collections is not ok.
  *
- * FREEZE_HOLD_SECONDS (default 60, max 3600) is how long each freeze lasts.
- * The process renews it before it ends.
+ * FREEZE_HOLD_SECONDS (default 60, minimum 15, maximum 3600) is how long each
+ * freeze lasts. The process renews it every 2s and says the margin. If a
+ * renewal does not land before the margin runs out, the run alarms and exits.
+ * SIGHUP, SIGINT and SIGTERM say that the hold will lapse and writes return.
  *
- *   node scripts/migration/freeze-runner.mjs
- *   node scripts/migration/freeze-runner.mjs --abort
+ *   node scripts/migration/freeze-runner.mjs --confirm-target=<host-or-replica-set>
+ *   node scripts/migration/freeze-runner.mjs --abort --confirm-target=<host-or-replica-set>
  *   node scripts/migration/freeze-runner.mjs --dry-run
  */
 import { createRequire } from "node:module";
@@ -40,21 +47,36 @@ const { MongoClient } = createRequire(
 )("mongodb");
 
 const READ_DB = "freeze_probe";
-const DEFAULT_HOLD_SECONDS = 60;
-const MAX_HOLD_SECONDS = 3600;
+const SKIP_DB = new Set(["admin", "local", "config", READ_DB]);
+export const READ_PREFERENCE = "secondaryPreferred";
+export const DEFAULT_HOLD_SECONDS = 60;
+export const MIN_HOLD_SECONDS = 15;
+export const MAX_HOLD_SECONDS = 3600;
+const RENEW_MS = 2_000;
+const ALARM_LEAD_MS = 4_000;
 const PROBE_MS = 8_000;
 const PRIMARY_WAIT_MS = 60_000;
+const SIGNAL_EXIT = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
 
-/** Refusal codes from the read-only drill. A selection error is not one. */
-const REFUSALS = new Set([
-  "Unauthorized",
+/**
+ * A refused write during the step-down. Unauthorized and NoSuchTransaction
+ * are the user's role or a transaction, not the freeze.
+ */
+const STEP_DOWN_REFUSALS = new Set([
   "NotWritablePrimary",
   "NotPrimaryNoSecondaryOk",
   "NotPrimaryOrSecondary",
   "PrimarySteppedDown",
   "InterruptedDueToReplStateChange",
-  "NoSuchTransaction",
 ]);
+
+const NEEDED_ACTIONS = [
+  "find",
+  "insert",
+  "listCollections",
+  "replSetStateChange",
+  "serverStatus",
+];
 
 const DRY_LINES = [
   "dry-run: step-down: not run",
@@ -72,22 +94,39 @@ function coded(codeName) {
   return error;
 }
 
+export function refusedByStepDown(codeName) {
+  return STEP_DOWN_REFUSALS.has(codeName);
+}
+
 function nestedRefusal(error) {
   let current = error;
   for (let depth = 0; current && depth < 4; depth += 1) {
     const codeName = typeof current.codeName === "string" ? current.codeName : "";
-    if (REFUSALS.has(codeName)) return codeName;
+    if (refusedByStepDown(codeName)) return codeName;
     if (current.code === 10107) return "NotWritablePrimary";
     current = current.cause;
   }
   return null;
 }
 
-function classify(error) {
-  // A refused write can be wrapped in a selection error. The server's code is
-  // on the cause. Take that, and do not read the message.
+function serverCodeName(error) {
+  let current = error;
+  for (let depth = 0; current && depth < 4; depth += 1) {
+    const codeName = typeof current.codeName === "string" ? current.codeName : "";
+    if (/^[A-Za-z][A-Za-z0-9]+$/.test(codeName)) return codeName;
+    current = current.cause;
+  }
+  return null;
+}
+
+export function classify(error) {
+  // A refused write can be wrapped. The server's code is on the cause.
+  // Take that, and do not read the message. The runner's own errors set
+  // codeName too, so they do not print as Error.
   const refused = nestedRefusal(error);
   if (refused) return { codeName: refused, refusal: true, transient: false };
+  const server = serverCodeName(error);
+  if (server) return { codeName: server, refusal: false, transient: false };
   const name = typeof error?.name === "string" ? error.name : "Error";
   const transient =
     name === "MongoServerSelectionError" ||
@@ -95,12 +134,29 @@ function classify(error) {
     name === "MongoPoolClearedError" ||
     name === "MongoNotConnectedError";
   if (transient) return { codeName: name, refusal: false, transient: true };
-  const codeName = /^[A-Za-z0-9]+$/.test(name) ? name : "Error";
+  const codeName = /^[A-Za-z][A-Za-z0-9]+$/.test(name) ? name : "Error";
   return { codeName, refusal: false, transient: false };
+}
+
+function transientName(codeName) {
+  return (
+    codeName === "MongoServerSelectionError" ||
+    codeName === "MongoNetworkError" ||
+    codeName === "MongoPoolClearedError" ||
+    codeName === "MongoNotConnectedError"
+  );
 }
 
 function say(io, line) {
   io.stdout.write(`${line}\n`);
+}
+
+function signalExit(signal) {
+  return SIGNAL_EXIT[signal?.name] ?? 130;
+}
+
+function signalStop(signal) {
+  return { code: signalExit(signal), release: false, signal: true };
 }
 
 async function sleep(ms, signal) {
@@ -111,14 +167,46 @@ async function sleep(ms, signal) {
   }
 }
 
+export function parseArgs(argv) {
+  let dry = false;
+  let abort = false;
+  let confirm;
+  let sawConfirm = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = String(argv[index]);
+    if (arg === "--dry-run") {
+      dry = true;
+      continue;
+    }
+    if (arg === "--abort") {
+      abort = true;
+      continue;
+    }
+    if (arg === "--confirm-target") {
+      const value = argv[index + 1];
+      if (value === undefined || String(value).startsWith("--")) throw coded("ConfirmTarget");
+      confirm = String(value);
+      sawConfirm = true;
+      index += 1;
+      continue;
+    }
+    if (arg.startsWith("--confirm-target=")) {
+      confirm = arg.slice("--confirm-target=".length);
+      sawConfirm = true;
+      continue;
+    }
+    throw coded("UnknownArgument");
+  }
+  if (dry && abort) throw coded("UnknownArgument");
+  return { dry, abort, confirm: sawConfirm ? confirm : undefined };
+}
+
 /**
  * The URI from the environment or from a file. A command-line value is refused.
  * The returned string is for the driver only.
  */
 export function readUri(env, argv) {
-  if (
-    argv.some((arg) => /mongodb(?:\+srv)?:\/\//i.test(String(arg)))
-  ) {
+  if (argv.some((arg) => /mongodb(?:\+srv)?:\/\//i.test(String(arg)))) {
     throw coded("UriArgument");
   }
   let uri = "";
@@ -138,19 +226,149 @@ export function readUri(env, argv) {
   return uri;
 }
 
+/** Hosts, without userinfo, and the replica set name when the URI carries one. */
+export function uriTargets(uri) {
+  const match = /^mongodb(?:\+srv)?:\/\/([^/?]+)(?:[^?]*)(?:\?(.*))?$/i.exec(
+    String(uri).trim(),
+  );
+  if (!match) return null;
+  const hostPart = match[1].slice(match[1].lastIndexOf("@") + 1);
+  const hosts = hostPart
+    .split(",")
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
+  const params = new URLSearchParams(match[2] ?? "");
+  const replicaSet = params.get("replicaSet") ?? params.get("replicaset") ?? "";
+  return { hosts, replicaSet };
+}
+
+export function confirmMatches(uri, confirm) {
+  const value = String(confirm ?? "").trim();
+  if (!value) return false;
+  const target = uriTargets(uri);
+  if (!target) return false;
+  if (target.replicaSet && target.replicaSet === value) return true;
+  const host = value.toLowerCase();
+  if (target.hosts.length === 1 && target.hosts[0] === host) return true;
+  if (target.hosts.length > 1 && target.hosts.join(",") === host) return true;
+  return false;
+}
+
 export function holdSeconds(env) {
   const raw = env.FREEZE_HOLD_SECONDS;
   if (raw === undefined || raw === "") return DEFAULT_HOLD_SECONDS;
   if (!/^[1-9][0-9]*$/.test(String(raw))) throw coded("BadHold");
   const seconds = Number(raw);
-  if (seconds > MAX_HOLD_SECONDS) throw coded("BadHold");
+  if (seconds < MIN_HOLD_SECONDS || seconds > MAX_HOLD_SECONDS) throw coded("BadHold");
   return seconds;
 }
 
-async function connect(uri, readPreference) {
+/** Renew well inside the hold, and alarm this long before the hold ends. */
+export function renewalPlan(hold) {
+  const renewMs = Math.min(RENEW_MS, Math.floor((hold * 1000) / 3));
+  const marginMs = hold * 1000 - renewMs;
+  const alarmAfterMs = hold * 1000 - ALARM_LEAD_MS;
+  if (renewMs < 1_000 || alarmAfterMs <= renewMs || marginMs <= ALARM_LEAD_MS) {
+    throw coded("BadHold");
+  }
+  return { renewMs, marginMs, alarmAfterMs };
+}
+
+function holdClock(hold) {
+  const plan = renewalPlan(hold);
+  return {
+    hold,
+    renewMs: plan.renewMs,
+    marginMs: plan.marginMs,
+    alarmAfterMs: plan.alarmAfterMs,
+    lastRenewedAt: 0,
+    nextRenewAt: 0,
+    markRenewed(now = Date.now()) {
+      this.lastRenewedAt = now;
+      this.nextRenewAt = now + plan.renewMs;
+    },
+    lapsed(now = Date.now()) {
+      return this.lastRenewedAt > 0 && now - this.lastRenewedAt >= plan.alarmAfterMs;
+    },
+    due(now = Date.now()) {
+      return this.lastRenewedAt > 0 && now >= this.nextRenewAt;
+    },
+  };
+}
+
+/** The step-down lasts the whole hold, so the freeze cannot miss it. */
+export function stepDownSeconds(hold) {
+  return hold;
+}
+
+export function stepDownCommand(hold) {
+  return {
+    replSetStepDown: stepDownSeconds(hold),
+    secondaryCatchUpPeriodSecs: 0,
+    force: true,
+  };
+}
+
+/**
+ * A replica-set URI with secondaryPreferred and no direct connection.
+ * Credentials stay in the string for the driver and are never printed.
+ */
+export function apiReadUri(uri, setName) {
+  const match = /^(mongodb(?:\+srv)?:\/\/)([^?]*)(?:\?(.*))?$/i.exec(String(uri).trim());
+  if (!match || typeof setName !== "string" || !setName) throw coded("UriMissing");
+  const params = new URLSearchParams(match[3] ?? "");
+  params.delete("directConnection");
+  params.set("replicaSet", setName);
+  params.set("readPreference", READ_PREFERENCE);
+  return `${match[1]}${match[2]}?${params.toString()}`;
+}
+
+export function memberCounts(hello) {
+  const hosts = Array.isArray(hello?.hosts) ? hello.hosts.length : 0;
+  const passives = Array.isArray(hello?.passives) ? hello.passives.length : 0;
+  const arbiters = Array.isArray(hello?.arbiters) ? hello.arbiters.length : 0;
+  return {
+    hosts,
+    passives,
+    arbiters,
+    one: hosts === 1 && passives === 0 && arbiters === 0,
+  };
+}
+
+export function freezeLost(state) {
+  const counts = memberCounts(state);
+  if (!counts.one) {
+    return `NOT FROZEN: the set has ${counts.hosts} electable member(s), ${counts.passives} passive(s) and ${counts.arbiters} arbiter(s)`;
+  }
+  if (state?.isWritablePrimary === true || typeof state?.primary === "string") {
+    return "NOT FROZEN: a member is primary";
+  }
+  return "";
+}
+
+export function userCanFreeze(status) {
+  const users = status?.authInfo?.authenticatedUsers;
+  if (!Array.isArray(users)) return { ok: false, missing: ["connectionStatus"] };
+  if (users.length === 0) return { ok: true, missing: [] };
+  const roles = status?.authInfo?.authenticatedUserRoles ?? [];
+  if (roles.some((role) => role?.role === "root" && role?.db === "admin")) {
+    return { ok: true, missing: [] };
+  }
+  const privs = status?.authInfo?.authenticatedUserPrivileges;
+  if (!Array.isArray(privs)) return { ok: false, missing: ["privileges"] };
+  const actions = new Set();
+  for (const priv of privs) {
+    for (const action of priv?.actions ?? []) actions.add(action);
+  }
+  const missing = NEEDED_ACTIONS.filter((action) => !actions.has(action));
+  return { ok: missing.length === 0, missing };
+}
+
+async function connect(uri, options = {}) {
+  const { direct = true, readPreference, selectMs = 5_000 } = options;
   const client = new MongoClient(uri, {
-    directConnection: true,
-    serverSelectionTimeoutMS: 5_000,
+    directConnection: direct,
+    serverSelectionTimeoutMS: selectMs,
     socketTimeoutMS: 20_000,
     ...(readPreference ? { readPreference } : {}),
   });
@@ -158,19 +376,34 @@ async function connect(uri, readPreference) {
   return client;
 }
 
-async function hello(client) {
-  return client.db("admin").command({ hello: 1 });
+async function connectApi(uri, setName) {
+  const client = new MongoClient(apiReadUri(uri, setName), {
+    directConnection: false,
+    readPreference: READ_PREFERENCE,
+    serverSelectionTimeoutMS: 8_000,
+    socketTimeoutMS: 20_000,
+  });
+  await client.connect();
+  return client;
 }
 
-async function stepDown(client) {
+function retryable(error) {
+  const kind = classify(error);
+  return kind.transient || kind.codeName === "MaxTimeMSExpired";
+}
+
+async function hello(client, maxTimeMS = 0) {
+  const command = { hello: 1 };
+  if (maxTimeMS > 0) command.maxTimeMS = maxTimeMS;
+  return client.db("admin").command(command);
+}
+
+async function stepDown(client, hold) {
   try {
-    await client.db("admin").command({
-      replSetStepDown: 1,
-      secondaryCatchUpPeriodSecs: 0,
-      force: true,
-    });
+    await client.db("admin").command(stepDownCommand(hold));
   } catch (error) {
-    if (!classify(error).transient && !classify(error).refusal) throw error;
+    const kind = classify(error);
+    if (!kind.transient && !kind.refusal) throw error;
   }
   const deadline = Date.now() + 5_000;
   for (;;) {
@@ -178,7 +411,7 @@ async function stepDown(client) {
       const state = await hello(client);
       if (state.isWritablePrimary !== true) return;
     } catch (error) {
-      if (!classify(error).transient) throw error;
+      if (!retryable(error)) throw error;
     }
     if (Date.now() > deadline) throw coded("StillPrimary");
     await sleep(50);
@@ -186,42 +419,56 @@ async function stepDown(client) {
 }
 
 async function freezeFor(client, seconds) {
-  await client.db("admin").command({ replSetFreeze: seconds });
+  await client.db("admin").command({ replSetFreeze: seconds, maxTimeMS: 2_000 });
 }
 
-async function releaseHold(client) {
+async function restoreWrites(client) {
   try {
     await client.db("admin").command({ replSetFreeze: 0 });
   } catch (error) {
     if (classify(error).codeName !== "NotSecondary") throw error;
   }
+  let state = null;
+  try {
+    state = await hello(client);
+  } catch (error) {
+    if (!retryable(error)) throw error;
+  }
+  if (state?.isWritablePrimary === true) return;
+  try {
+    await client.db("admin").command({ replSetStepUp: 1 });
+  } catch (error) {
+    const kind = classify(error);
+    if (kind.codeName === "NotSecondary" || kind.transient) return;
+    throw error;
+  }
 }
 
-async function releaseAndSay(client, io) {
+async function releaseFresh(uri, io) {
+  const client = await connect(uri);
   try {
-    await releaseHold(client);
+    await restoreWrites(client);
     say(io, "step: release hold: ok");
   } catch (error) {
     say(io, `step: release hold: error (${classify(error).codeName})`);
+  } finally {
+    await client.close().catch(() => {});
   }
 }
 
-async function waitForPrimary(client, limitMs) {
-  const started = Date.now();
-  for (;;) {
-    try {
-      const state = await hello(client);
-      if (state.isWritablePrimary === true) {
-        return { ok: true, waitedMs: Date.now() - started };
-      }
-    } catch (error) {
-      if (!classify(error).transient) throw error;
-    }
-    if (Date.now() - started > limitMs) {
-      return { ok: false, waitedMs: Date.now() - started };
-    }
-    await sleep(100);
+async function finish(uri, held, result, io, signal) {
+  if (result.signal) {
+    say(
+      io,
+      `step: ${signal?.name || "signal"}: the hold will lapse and writes will return`,
+    );
+    return { code: result.code, held };
   }
+  if (result.release && held) {
+    await releaseFresh(uri, io);
+    return { code: result.code, held: false };
+  }
+  return { code: result.code, held };
 }
 
 /** One insert. No retry: abort must already have seen a primary. */
@@ -237,211 +484,210 @@ async function oneWrite(client) {
   }
 }
 
-async function proveWrite(client) {
-  const deadline = Date.now() + PROBE_MS;
-  let last = { ok: false, codeName: "Error" };
-  while (Date.now() < deadline) {
-    last = await oneWrite(client);
-    if (last.ok || REFUSALS.has(last.codeName)) return last;
-    await sleep(200);
-  }
-  return last;
-}
-
-async function readDatabase(client) {
-  const db = client.db(READ_DB);
-  const listed = await db.listCollections({}, { nameOnly: true }).toArray();
-  const names = listed
-    .map((col) => col.name)
-    .filter((name) => typeof name === "string" && !name.startsWith("system."));
-  let documents = 0;
-  for (const name of names) {
-    const cursor = db.collection(name).find(
-      {},
-      { readPreference: "secondaryPreferred" },
-    );
-    for await (const doc of cursor) {
-      if (doc) documents += 1;
-    }
-  }
-  return { collections: names.length, documents };
-}
-
-async function proveRead(client) {
-  const deadline = Date.now() + PROBE_MS;
-  let lastCode = "Error";
-  while (Date.now() < deadline) {
+async function waitForPrimary(client, limitMs) {
+  const started = Date.now();
+  for (;;) {
     try {
-      const read = await readDatabase(client);
-      return { ok: true, codeName: "ok", ...read };
-    } catch (error) {
-      const kind = classify(error);
-      lastCode = kind.codeName;
-      if (kind.refusal) {
-        return {
-          ok: false,
-          codeName: kind.codeName,
-          collections: 0,
-          documents: 0,
-        };
+      const state = await hello(client);
+      if (state.isWritablePrimary === true) {
+        return { ok: true, waitedMs: Date.now() - started };
       }
+    } catch (error) {
+      if (!retryable(error)) throw error;
     }
-    await sleep(200);
+    if (Date.now() - started > limitMs) {
+      return { ok: false, waitedMs: Date.now() - started };
+    }
+    await sleep(100);
   }
-  return { ok: false, codeName: lastCode, collections: 0, documents: 0 };
+}
+
+function processHex(value) {
+  if (value && typeof value.toHexString === "function") return value.toHexString();
+  if (typeof value === "string" && /^[a-f0-9]{24}$/i.test(value)) return value.toLowerCase();
+  return "";
 }
 
 async function memberMark(client) {
   const status = await client.db("admin").command({ serverStatus: 1 });
-  if (typeof status.pid !== "number" || typeof status.uptime !== "number") {
+  const state = await hello(client);
+  const processId = processHex(state?.topologyVersion?.processId);
+  if (typeof status.pid !== "number" || typeof status.uptime !== "number" || !processId) {
     throw coded("NoMemberMark");
   }
-  return { pid: status.pid, uptime: status.uptime };
+  return { pid: status.pid, uptime: status.uptime, processId };
 }
 
-/** A new process, or an uptime that went backwards, dropped the freeze. */
+/** A new mongod process, even one that kept the pid, dropped the freeze. */
 export function restarted(before, after) {
   if (!before || !after) return false;
-  if (typeof after.pid !== "number" || typeof after.uptime !== "number") {
-    return false;
-  }
-  return after.pid !== before.pid || after.uptime + 1 < before.uptime;
+  if (typeof before.processId !== "string" || typeof after.processId !== "string") return false;
+  if (typeof before.uptime !== "number" || typeof after.uptime !== "number") return false;
+  if (after.processId !== before.processId) return true;
+  return after.uptime + 1 < before.uptime;
 }
 
-async function sampleMark(client) {
+async function sampleMark(client, io) {
   try {
     return await memberMark(client);
-  } catch {
-    // A restart surfaces as a server error, not a clean disconnect.
+  } catch (error) {
+    say(io, `step: member: error (${classify(error).codeName})`);
     return null;
   }
 }
 
-async function releaseFresh(uri, io) {
-  const client = await connect(uri);
-  try {
-    await releaseAndSay(client, io);
-  } finally {
-    await client.close().catch(() => {});
+async function maintain(uri, conn, clock, mark, io, signal) {
+  if (signal?.stopped) return signalStop(signal);
+  if (clock.lapsed()) {
+    say(io, "LAPSED: the hold was not renewed within its margin; writes can return");
+    return { code: 2, release: true, signal: false };
   }
-}
-
-async function runFreeze(uri, hold, io, signal) {
-  if (signal?.stopped) return 130;
-  const writer = await connect(uri);
-  let write;
-  let held = false;
-  try {
-    await stepDown(writer);
-    say(io, "step: step-down: ok");
-    await freezeFor(writer, hold);
-    held = true;
-    say(io, `step: hold: ok (${hold}s)`);
-    // The refused write marks this client's server unknown. Later reads and
-    // the renewal use a new connection.
-    write = await proveWrite(writer);
-  } catch (error) {
-    if (held) await releaseFresh(uri, io);
-    throw error;
-  } finally {
-    await writer.close().catch(() => {});
-  }
-  if (!write || write.ok || !REFUSALS.has(write.codeName)) {
-    const word = write?.ok ? "ok" : `error (${write?.codeName ?? "Error"})`;
-    say(io, `step: prove write: ${word}`);
-    await releaseFresh(uri, io);
-    return 1;
-  }
-  say(io, `step: prove write: refused (${write.codeName})`);
-
-  const reader = await connect(uri, "secondaryPreferred");
-  let read;
-  try {
-    read = await proveRead(reader);
-  } finally {
-    await reader.close().catch(() => {});
-  }
-  if (!read.ok) {
-    say(io, `step: prove read: error (${read.codeName})`);
-    await releaseFresh(uri, io);
-    return 1;
-  }
-  say(
-    io,
-    `step: prove read: ok (collections: ${read.collections}, documents: ${read.documents})`,
-  );
-
-  const watcher = await connect(uri);
-  try {
-    const mark = await memberMark(watcher);
-    say(io, "step: frozen");
-    return await watch(uri, watcher, hold, mark, io, signal);
-  } finally {
-    await watcher.close().catch(() => {});
-  }
-}
-
-async function watch(uri, client, hold, mark, io, signal) {
-  const renewMs = Math.min(2_000, Math.max(200, Math.floor((hold * 1000) / 3)));
-  let nextRenew = Date.now() + renewMs;
-  let current = client;
-  let missed = 0;
-  try {
-    while (!signal?.stopped) {
-      await sleep(200, signal);
-      if (signal?.stopped) break;
-      let after = await sampleMark(current);
-      if (!after) {
-        // The old connection can be stuck after a restart. A new one sees the pid.
-        const fresh = await connect(uri).catch(() => null);
-        if (fresh) {
-          after = await sampleMark(fresh);
-          await current.close().catch(() => {});
-          current = fresh;
-        }
-      }
-      if (!after) {
-        missed += 1;
-        if (missed >= 4) {
-          say(io, "RESTART: the member restarted and the freeze is lost");
-          return 2;
-        }
-        continue;
-      }
-      missed = 0;
-      if (restarted(mark, after)) {
-        say(io, "RESTART: the member restarted and the freeze is lost");
-        return 2;
-      }
-      let state;
-      try {
-        state = await hello(current);
-      } catch {
-        continue;
-      }
-      if (state.isWritablePrimary === true) {
-        say(io, "NOT FROZEN: the member is primary");
-        return 2;
-      }
-      if (Date.now() >= nextRenew) {
-        try {
-          await freezeFor(current, hold);
-          say(io, "step: hold renewed");
-          nextRenew = Date.now() + renewMs;
-        } catch {
-          continue;
-        }
-      }
+  let after = await sampleMark(conn.client, io);
+  if (!after) {
+    const fresh = await connect(uri, { selectMs: 2_000 }).catch((error) => {
+      say(io, `step: member: error (${classify(error).codeName})`);
+      return null;
+    });
+    if (fresh) {
+      const previous = conn.client;
+      conn.client = fresh;
+      if (previous !== fresh) await previous.close().catch(() => {});
+      after = await sampleMark(conn.client, io);
     }
-    say(io, "step: watch stopped; the hold stays until it expires or abort runs");
-    return 130;
-  } finally {
-    if (current !== client) await current.close().catch(() => {});
   }
+  if (after && restarted(mark, after)) {
+    say(io, "RESTART: the member restarted and the freeze is lost");
+    return { code: 2, release: false, signal: false };
+  }
+  if (signal?.stopped) return signalStop(signal);
+  if (clock.lapsed()) {
+    say(io, "LAPSED: the hold was not renewed within its margin; writes can return");
+    return { code: 2, release: true, signal: false };
+  }
+  let state = null;
+  try {
+    state = await hello(conn.client, 2_000);
+  } catch (error) {
+    say(io, `step: hello: error (${classify(error).codeName})`);
+  }
+  if (clock.lapsed()) {
+    say(io, "LAPSED: the hold was not renewed within its margin; writes can return");
+    return { code: 2, release: true, signal: false };
+  }
+  if (state) {
+    const lost = freezeLost(state);
+    if (lost) {
+      say(io, lost);
+      return { code: 2, release: true, signal: false };
+    }
+  }
+  if (!clock.due()) return null;
+  try {
+    await freezeFor(conn.client, clock.hold);
+    clock.markRenewed();
+    say(io, "step: hold renewed");
+  } catch (error) {
+    say(io, `step: hold renew: error (${classify(error).codeName})`);
+    if (clock.lapsed()) {
+      say(io, "LAPSED: the hold was not renewed within its margin; writes can return");
+      return { code: 2, release: true, signal: false };
+    }
+  }
+  return null;
+}
+
+async function proveWrite(client, uri, conn, clock, mark, io, signal) {
+  const deadline = Date.now() + PROBE_MS;
+  let last = { ok: false, codeName: "Error" };
+  while (Date.now() < deadline) {
+    const lost = await maintain(uri, conn, clock, mark, io, signal);
+    if (lost) return { stopped: lost };
+    last = await oneWrite(client);
+    if (last.ok || refusedByStepDown(last.codeName)) return last;
+    if (!transientName(last.codeName)) return last;
+    await sleep(200, signal);
+  }
+  return last;
+}
+
+async function userDatabaseNames(client) {
+  const listed = await client.db("admin").command({
+    listDatabases: 1,
+    nameOnly: true,
+    maxTimeMS: 3_000,
+  });
+  return (listed.databases ?? [])
+    .map((db) => db.name)
+    .filter((name) => typeof name === "string" && !SKIP_DB.has(name));
+}
+
+async function readCollections(client, names) {
+  let collections = 0;
+  let documents = 0;
+  for (const name of names) {
+    const cols = await client.db(name).listCollections({}, { nameOnly: true }).toArray();
+    for (const col of cols) {
+      if (typeof col.name !== "string" || col.name.startsWith("system.")) continue;
+      collections += 1;
+      const doc = await client
+        .db(name)
+        .collection(col.name)
+        .findOne({}, { maxTimeMS: 3_000 });
+      if (doc) documents += 1;
+    }
+  }
+  return { collections, documents };
+}
+
+async function proveRead(uri, setName, conn, clock, mark, io, signal) {
+  const lost = await maintain(uri, conn, clock, mark, io, signal);
+  if (lost) return { stopped: lost };
+  let api = null;
+  try {
+    api = await connectApi(uri, setName);
+    const names = await userDatabaseNames(conn.client);
+    const direct = await readCollections(conn.client, names);
+    const viaApi = await readCollections(api, names);
+    if (
+      direct.collections !== viaApi.collections ||
+      direct.documents !== viaApi.documents
+    ) {
+      return {
+        ok: false,
+        empty: false,
+        codeName: "ReadMismatch",
+        collections: 0,
+        documents: 0,
+      };
+    }
+    if (viaApi.collections === 0) {
+      return { ok: false, empty: true, codeName: "NoCollections", ...viaApi };
+    }
+    return { ok: true, empty: false, codeName: "ok", ...viaApi };
+  } catch (error) {
+    return {
+      ok: false,
+      empty: false,
+      codeName: classify(error).codeName,
+      collections: 0,
+      documents: 0,
+    };
+  } finally {
+    if (api) await api.close().catch(() => {});
+  }
+}
+
+async function watch(uri, conn, clock, mark, io, signal) {
+  while (!signal?.stopped) {
+    const lost = await maintain(uri, conn, clock, mark, io, signal);
+    if (lost) return lost;
+    await sleep(200, signal);
+  }
+  return signalStop(signal);
 }
 
 async function runAbort(client, io) {
-  await releaseHold(client);
+  await restoreWrites(client);
   say(io, "step: release hold: ok");
   const primary = await waitForPrimary(client, PRIMARY_WAIT_MS);
   if (!primary.ok) {
@@ -464,33 +710,169 @@ function runDry(io) {
   return 0;
 }
 
+async function runFreeze(uri, hold, io, signal) {
+  if (signal?.stopped) {
+    say(io, `step: ${signal.name}: stopped before the hold; writes stay available`);
+    return signalExit(signal);
+  }
+  const conn = { client: await connect(uri) };
+  const clock = holdClock(hold);
+  let held = false;
+  let stepped = false;
+  try {
+    const auth = userCanFreeze(
+      await conn.client.db("admin").command({ connectionStatus: 1, showPrivileges: true }),
+    );
+    if (!auth.ok) {
+      say(io, `step: auth: the URI user cannot run the freeze (${auth.missing.join(", ")})`);
+      return 1;
+    }
+    say(io, "step: auth: ok");
+    const state = await hello(conn.client);
+    const counts = memberCounts(state);
+    if (!counts.one) {
+      say(io, refusedMembers(counts));
+      return 1;
+    }
+    say(io, "step: members: 1");
+    const setName = typeof state.setName === "string" ? state.setName : "";
+    if (!setName) throw coded("NoSetName");
+    await stepDown(conn.client, hold);
+    stepped = true;
+    say(io, "step: step-down: ok");
+    try {
+      await freezeFor(conn.client, hold);
+    } catch (error) {
+      const kind = classify(error);
+      if (!kind.transient) {
+        say(io, `step: hold: error (${kind.codeName})`);
+        await releaseFresh(uri, io);
+        return 1;
+      }
+      await conn.client.close().catch(() => {});
+      conn.client = await connect(uri);
+      await freezeFor(conn.client, hold);
+    }
+    held = true;
+    clock.markRenewed();
+    say(
+      io,
+      `step: hold: ok (${hold}s, renew every ${clock.renewMs / 1000}s, margin ${clock.marginMs / 1000}s)`,
+    );
+    const mark = await memberMark(conn.client);
+    const proof = await connect(uri);
+    let write;
+    try {
+      write = await proveWrite(proof, uri, conn, clock, mark, io, signal);
+    } finally {
+      await proof.close().catch(() => {});
+    }
+    if (write.stopped) {
+      const done = await finish(uri, held, write.stopped, io, signal);
+      held = done.held;
+      return done.code;
+    }
+    if (!write.ok && refusedByStepDown(write.codeName)) {
+      say(io, `step: prove write: refused (${write.codeName})`);
+    } else {
+      const word = write.ok ? "ok" : `error (${write.codeName ?? "Error"})`;
+      say(io, `step: prove write: ${word}`);
+      held = false;
+      await releaseFresh(uri, io);
+      return 1;
+    }
+    const read = await proveRead(uri, setName, conn, clock, mark, io, signal);
+    if (read.stopped) {
+      const done = await finish(uri, held, read.stopped, io, signal);
+      held = done.held;
+      return done.code;
+    }
+    if (!read.ok) {
+      say(
+        io,
+        read.empty
+          ? "step: prove read: no collections"
+          : `step: prove read: error (${read.codeName})`,
+      );
+      held = false;
+      await releaseFresh(uri, io);
+      return 1;
+    }
+    say(
+      io,
+      `step: prove read: ok (collections: ${read.collections}, documents: ${read.documents})`,
+    );
+    say(io, "step: frozen");
+    const watched = await watch(uri, conn, clock, mark, io, signal);
+    const done = await finish(uri, held, watched, io, signal);
+    held = done.held;
+    return done.code;
+  } catch (error) {
+    if (held || stepped) {
+      held = false;
+      stepped = false;
+      try {
+        await releaseFresh(uri, io);
+      } catch (releaseError) {
+        say(io, `step: release hold: error (${classify(releaseError).codeName})`);
+      }
+    }
+    throw error;
+  } finally {
+    await conn.client.close().catch(() => {});
+  }
+}
+
+function refusedMembers(counts) {
+  return `step: refused: the replica set has ${counts.hosts} electable member(s), ${counts.passives} passive(s) and ${counts.arbiters} arbiter(s); this runner holds only a one-member set`;
+}
+
+async function guarded(uri, io, run) {
+  const client = await connect(uri);
+  try {
+    const auth = userCanFreeze(
+      await client.db("admin").command({ connectionStatus: 1, showPrivileges: true }),
+    );
+    if (!auth.ok) {
+      say(io, `step: auth: the URI user cannot run the freeze (${auth.missing.join(", ")})`);
+      return 1;
+    }
+    const state = await hello(client);
+    const counts = memberCounts(state);
+    if (!counts.one) {
+      say(io, refusedMembers(counts));
+      return 1;
+    }
+    return await run(client);
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
 export async function main(argv, env, io, signal = { stopped: false }) {
-  const unknown = argv.filter((arg) => arg !== "--dry-run" && arg !== "--abort");
-  if (unknown.length > 0) throw coded("UnknownArgument");
-  // Present and well formed. Dry-run stops here and opens no connection.
+  const args = parseArgs(argv);
   const uri = readUri(env, argv);
   const hold = holdSeconds(env);
-  if (argv.includes("--dry-run")) return runDry(io);
-  if (signal.stopped) return 130;
-  if (argv.includes("--abort")) {
-    const client = await connect(uri);
-    try {
-      return await runAbort(client, io);
-    } finally {
-      await client.close().catch(() => {});
-    }
+  if (args.dry) return runDry(io);
+  if (!confirmMatches(uri, args.confirm)) throw coded("ConfirmTarget");
+  if (signal.stopped) {
+    say(io, `step: ${signal.name}: stopped before the hold; writes stay available`);
+    return signalExit(signal);
   }
+  if (args.abort) return guarded(uri, io, (client) => runAbort(client, io));
   return runFreeze(uri, hold, io, signal);
 }
 
 const here = fileURLToPath(import.meta.url);
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(here)) {
-  const signal = { stopped: false };
-  const stop = () => {
+  const signal = { stopped: false, name: "" };
+  const stop = (name) => {
     signal.stopped = true;
+    signal.name = name;
   };
-  process.on("SIGTERM", stop);
-  process.on("SIGINT", stop);
+  process.on("SIGHUP", () => stop("SIGHUP"));
+  process.on("SIGINT", () => stop("SIGINT"));
+  process.on("SIGTERM", () => stop("SIGTERM"));
   main(process.argv.slice(2), process.env, {
     stdout: process.stdout,
     stderr: process.stderr,
@@ -499,7 +881,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(here)) {
       process.exit(code);
     })
     .catch((error) => {
-      process.stderr.write(`freeze-runner: failed: ${classify(error).codeName}\n`);
+      const codeName = classify(error).codeName;
+      if (codeName === "ConfirmTarget") {
+        process.stderr.write(
+          "freeze-runner: --confirm-target must match the URI host or its replica set name\n",
+        );
+      }
+      process.stderr.write(`freeze-runner: failed: ${codeName}\n`);
       process.exit(1);
     });
 }
