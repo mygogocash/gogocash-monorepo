@@ -171,6 +171,30 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
         },
       },
     );
+    // With a time: an update pipeline that keeps a time already stored.
+    model.updateOne.mockClear();
+    await adapterOver(model).recordRequest(ID, 'tok', {
+      vendorJobId: 'requested:x',
+      personUuids: ['u-1'],
+      personRequestedAt: NOW,
+      receipt,
+    });
+    expect(model.updateOne).toHaveBeenCalledWith(
+      { _id: ID, lease_token: 'tok' },
+      [
+        {
+          $set: {
+            vendor_job_id: { $literal: 'requested:x' },
+            vendor_person_uuids: { $literal: ['u-1'] },
+            vendor_receipt: { $literal: receipt },
+            vendor_person_requested_at: {
+              $ifNull: ['$vendor_person_requested_at', { $literal: NOW }],
+            },
+          },
+        },
+      ],
+      { updatePipeline: true },
+    );
     model.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
     await expect(
       adapterOver(model).recordRequest(ID, 'tok', {
@@ -268,7 +292,10 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
       }),
     ).resolves.toBe('lost');
     await expect(
-      adapter.markVerified(ID, 't', { at: NOW, verification: 'no_person' }),
+      adapter.markVerified(ID, 't', {
+        at: NOW,
+        verification: 'no_person_found',
+      }),
     ).resolves.toBe('lost');
   });
 
@@ -309,7 +336,10 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
       adapter.markRetry(ID, 't', { availableAt: NOW, message: 'm' }),
     ).rejects.toBe(failure);
     await expect(
-      adapter.markVerified(ID, 't', { at: NOW, verification: 'no_person' }),
+      adapter.markVerified(ID, 't', {
+        at: NOW,
+        verification: 'no_person_found',
+      }),
     ).rejects.toBe(failure);
   });
 

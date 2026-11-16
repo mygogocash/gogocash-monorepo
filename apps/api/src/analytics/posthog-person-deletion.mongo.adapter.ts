@@ -126,19 +126,40 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
     request: {
       readonly vendorJobId: string;
       readonly personUuids: readonly string[];
+      readonly personRequestedAt?: Date;
       readonly receipt: PosthogVendorReceipt;
     },
   ): Promise<PosthogPersonDeletionWrite> {
-    const result = await this.model.updateOne(
-      { _id: id, lease_token: leaseToken },
-      {
-        $set: {
-          vendor_job_id: request.vendorJobId,
-          vendor_person_uuids: [...request.personUuids],
-          vendor_receipt: request.receipt,
-        },
-      },
-    );
+    const fields = {
+      vendor_job_id: request.vendorJobId,
+      vendor_person_uuids: [...request.personUuids],
+      vendor_receipt: request.receipt,
+    };
+    // An update pipeline, so a time already stored is kept: `$ifNull` reads
+    // the row as it is. `$literal` keeps the values from being read as
+    // expressions.
+    const filter = { _id: id, lease_token: leaseToken };
+    const result = request.personRequestedAt
+      ? await this.model.updateOne(
+          filter,
+          [
+            {
+              $set: {
+                vendor_job_id: { $literal: fields.vendor_job_id },
+                vendor_person_uuids: { $literal: fields.vendor_person_uuids },
+                vendor_receipt: { $literal: fields.vendor_receipt },
+                vendor_person_requested_at: {
+                  $ifNull: [
+                    '$vendor_person_requested_at',
+                    { $literal: request.personRequestedAt },
+                  ],
+                },
+              },
+            },
+          ],
+          { updatePipeline: true },
+        )
+      : await this.model.updateOne(filter, { $set: fields });
     return applied(result);
   }
 

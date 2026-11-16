@@ -5,7 +5,7 @@ export type PosthogPersonDeletionStatus =
   'pending' | 'leased' | 'completed' | 'failed' | 'suppressed';
 
 export type PosthogPersonDeletionVerification =
-  'provider_completed' | 'no_person' | 'person_absent_events_unverified';
+  'provider_completed' | 'no_person_found' | 'person_absent_events_unverified';
 
 export type PosthogPersonDeletionDocument =
   HydratedDocument<PosthogPersonDeletion>;
@@ -35,17 +35,18 @@ const PosthogVendorReceiptSchema = new MongooseSchema<PosthogVendorReceipt>(
  * analytics-outbox delivery from re-creating a PostHog person profile for an
  * erased member.
  *
- * A row reaches `suppressed` through the drain only when PostHog says so: the
- * person was never there (`no_person`), PostHog reports the event deletion
- * `completed` (`provider_completed`), or the person record is gone but the
- * event deletion cannot be checked (`person_absent_events_unverified`). A
- * failing request is never marked `failed`: it keeps being retried with
- * `error_count` and `last_error` showing it.
- *
- * `distinct_id` is the opaque PostHog identifier only (today: the Mongo user
- * id as a string, matching `PersonProfileSyncService`'s `distinctId`). The
- * raw user id is never stored a second time in the clear beyond that —
- * `user_id_hash` carries a one-way HMAC for support/ops lookups instead.
+ * A row reaches `suppressed` through the drain only when PostHog says so:
+ * `provider_completed` (every person UUID has event-deletion status rows made
+ * by our request, all `completed`), `no_person_found` (two looks at least 24
+ * hours apart found no person for this id and the provider's delete call found
+ * none; events that are not tied to a person are not checked), or
+ * `person_absent_events_unverified` (the person record is gone but the event
+ * deletion cannot be checked without its UUID). A `suppressed` row written
+ * before this change has no `verified_at` and no `verification`: that is how an
+ * operator tells an unverified old row from a verified one. A failing request
+ * is never marked `failed`: it keeps being retried with `error_count` and
+ * `last_error` showing it. Nothing re-arms a `failed` row yet (tracked in
+ * #6645).
  */
 @Schema({
   timestamps: true,
@@ -102,6 +103,16 @@ export class PosthogPersonDeletion {
   @Prop({ type: [String], required: false, default: undefined })
   vendor_person_uuids?: string[];
 
+  /**
+   * When the first request was sent for a person we had found (or, for a row
+   * the old code sent, the time on its `vendor_job_id`). Set once, never
+   * overwritten. Only event-deletion status rows made at or after this time
+   * (less a clock-skew margin) count: the provider keeps one status row per
+   * person UUID, so an older completed row must not confirm this request.
+   */
+  @Prop({ type: Date, required: false })
+  vendor_person_requested_at?: Date;
+
   /** What the bulk_delete answer reported: numbers and a boolean only. */
   @Prop({ type: PosthogVendorReceiptSchema, required: false })
   vendor_receipt?: PosthogVendorReceipt;
@@ -123,7 +134,7 @@ export class PosthogPersonDeletion {
     required: false,
     enum: [
       'provider_completed',
-      'no_person',
+      'no_person_found',
       'person_absent_events_unverified',
     ],
   })

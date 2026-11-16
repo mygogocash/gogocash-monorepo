@@ -42,6 +42,7 @@ export type PosthogPersonDeletionRow = {
   last_error?: string;
   vendor_job_id?: string;
   vendor_person_uuids?: string[];
+  vendor_person_requested_at?: Date;
   vendor_receipt?: PosthogVendorReceipt;
   /** Consecutive errors. A row stored before the field existed has none: read it as 0. */
   error_count?: number;
@@ -132,7 +133,9 @@ export abstract class PosthogPersonDeletionPort {
 
   /**
    * The deletion request was sent: sets `vendor_job_id`, `vendor_person_uuids`
-   * and `vendor_receipt`. Matches on the id and the token, otherwise `'lost'`
+   * and `vendor_receipt`, and `vendor_person_requested_at` to `personRequestedAt`
+   * when one is given and the row has none yet (a value already stored is
+   * kept: a second request never moves it). Matches on the id and the token, otherwise `'lost'`
    * and nothing written.
    */
   abstract recordRequest(
@@ -141,6 +144,7 @@ export abstract class PosthogPersonDeletionPort {
     request: {
       readonly vendorJobId: string;
       readonly personUuids: readonly string[];
+      readonly personRequestedAt?: Date;
       readonly receipt: PosthogVendorReceipt;
     },
   ): Promise<PosthogPersonDeletionWrite>;

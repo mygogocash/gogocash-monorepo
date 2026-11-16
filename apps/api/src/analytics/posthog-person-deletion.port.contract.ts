@@ -36,6 +36,7 @@ export type PosthogPersonDeletionSeed = {
   last_error?: string;
   vendor_job_id?: string;
   vendor_person_uuids?: string[];
+  vendor_person_requested_at?: Date;
   vendor_receipt?: {
     persons_found: number;
     persons_queued_for_deletion: number;
@@ -877,6 +878,89 @@ export function describePosthogPersonDeletionPortContract(
         );
       });
 
+      it('recordRequest: sets vendor_person_requested_at when the row has none, and a second request does not change it', async () => {
+        const { id } = await claimed();
+        const first = MS(1_000);
+        await h.port().recordRequest(id, 'holder', {
+          vendorJobId: 'requested:first',
+          personUuids: ['uuid-a'],
+          personRequestedAt: first,
+          receipt,
+        });
+        expect((await storedBy(id)).vendor_person_requested_at).toEqual(first);
+
+        await h.port().markPending(id, 'holder', MS(2_000));
+        await h.port().claimNext(claimAt(MS(2_000), 'second'));
+        await expect(
+          h.port().recordRequest(id, 'second', {
+            vendorJobId: 'requested:second',
+            personUuids: ['uuid-a', 'uuid-b'],
+            personRequestedAt: MS(9_000),
+            receipt,
+          }),
+        ).resolves.toBe('applied');
+        expect(await storedBy(id)).toMatchObject({
+          vendor_job_id: 'requested:second',
+          vendor_person_uuids: ['uuid-a', 'uuid-b'],
+          vendor_person_requested_at: first,
+        });
+      });
+
+      it('recordRequest: a request without a time leaves the time as it was, and a later request with one sets it', async () => {
+        const { id } = await claimed();
+        await h.port().recordRequest(id, 'holder', {
+          vendorJobId: 'requested:first',
+          personUuids: [],
+          receipt: { ...receipt, persons_found: 0 },
+        });
+        expect(await storedBy(id)).not.toHaveProperty(
+          'vendor_person_requested_at',
+        );
+        await h.port().recordRequest(id, 'holder', {
+          vendorJobId: 'requested:second',
+          personUuids: ['uuid-a'],
+          personRequestedAt: MS(5_000),
+          receipt,
+        });
+        expect((await storedBy(id)).vendor_person_requested_at).toEqual(
+          MS(5_000),
+        );
+        await h.port().recordRequest(id, 'holder', {
+          vendorJobId: 'requested:third',
+          personUuids: ['uuid-a'],
+          receipt,
+        });
+        expect((await storedBy(id)).vendor_person_requested_at).toEqual(
+          MS(5_000),
+        );
+      });
+
+      it('recordRequest: a time already stored on the row is kept (a row stored with one)', async () => {
+        const { id } = await claimed({ vendor_person_requested_at: MS(-7) });
+        await h.port().recordRequest(id, 'holder', {
+          vendorJobId: 'requested:x',
+          personUuids: ['uuid-a'],
+          personRequestedAt: MS(100),
+          receipt,
+        });
+        expect((await storedBy(id)).vendor_person_requested_at).toEqual(MS(-7));
+      });
+
+      it('recordRequest: with a wrong token the time is not written either', async () => {
+        const { id } = await claimed();
+        await expect(
+          h.port().recordRequest(id, 'not-the-holder', {
+            vendorJobId: 'requested:x',
+            personUuids: ['uuid-a'],
+            personRequestedAt: MS(100),
+            receipt,
+          }),
+        ).resolves.toBe('lost');
+        expect(await storedBy(id)).not.toHaveProperty(
+          'vendor_person_requested_at',
+        );
+      });
+
       it('recordRequest: stores an empty uuid list as an empty list', async () => {
         const { id } = await claimed();
         await h.port().recordRequest(id, 'holder', {
@@ -1024,7 +1108,7 @@ export function describePosthogPersonDeletionPortContract(
         ).resolves.toBe(true);
       });
 
-      it.each(['no_person', 'person_absent_events_unverified'] as const)(
+      it.each(['no_person_found', 'person_absent_events_unverified'] as const)(
         'markVerified: stores the verification %s as given',
         async (verification) => {
           const { id } = await claimed();
@@ -1087,7 +1171,7 @@ export function describePosthogPersonDeletionPortContract(
         await expect(
           h.port().markVerified(id, 'holder', {
             at: MS(9),
-            verification: 'no_person',
+            verification: 'no_person_found',
           }),
         ).resolves.toBe('lost');
         expect(await storedBy(id)).toMatchObject({
@@ -1163,7 +1247,10 @@ export function describePosthogPersonDeletionPortContract(
           broken.markRetry(id, 't', { availableAt: NOW, message: 'm' }),
         ).rejects.toThrow();
         await expect(
-          broken.markVerified(id, 't', { at: NOW, verification: 'no_person' }),
+          broken.markVerified(id, 't', {
+            at: NOW,
+            verification: 'no_person_found',
+          }),
         ).rejects.toThrow();
       });
     });

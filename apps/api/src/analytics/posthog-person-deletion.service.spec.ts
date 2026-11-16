@@ -294,6 +294,7 @@ describe('PosthogPersonDeletionService', () => {
     const BASE = 'https://us.posthog.com/api/projects/214303';
     const NOW = new Date('2026-11-16T12:00:00.000Z');
     const HOUR = 60 * 60_000;
+    const REQUESTED = new Date('2026-11-16T10:00:00.000Z');
     const reply = (body: unknown, status = 200) => ({
       ok: status >= 200 && status < 300,
       status,
@@ -323,11 +324,12 @@ describe('PosthogPersonDeletionService', () => {
         },
         202,
       );
-    const statusRows = (...rows: Array<[string, string]>) =>
+    // Rows are [uuid, status, created_at]; a row made after the request by default.
+    const statusRows = (...rows: Array<[string, string, string?]>) =>
       reply({
-        results: rows.map(([person_uuid, status]) => ({
+        results: rows.map(([person_uuid, status, created_at]) => ({
           person_uuid,
-          created_at: '2026-11-16T12:00:00Z',
+          created_at: created_at ?? '2026-11-16T12:00:00Z',
           status,
           delete_verified_at: status === 'completed' ? 'x' : null,
         })),
@@ -336,6 +338,7 @@ describe('PosthogPersonDeletionService', () => {
       leasedRow({
         vendor_job_id: 'requested:2026-11-16T10:00:00.000Z',
         vendor_person_uuids: ['uuid-a'],
+        vendor_person_requested_at: REQUESTED,
         ...overrides,
       });
     const auth = { Authorization: 'Bearer phx_test_secret' };
@@ -375,6 +378,7 @@ describe('PosthogPersonDeletionService', () => {
         expect(port.recordRequest).toHaveBeenCalledWith('row-1', token(), {
           vendorJobId: 'requested:2026-11-16T12:00:00.000Z',
           personUuids: ['uuid-a', 'uuid-b'],
+          personRequestedAt: NOW,
           receipt: {
             persons_found: 2,
             persons_queued_for_deletion: 1,
@@ -402,7 +406,7 @@ describe('PosthogPersonDeletionService', () => {
         );
       });
 
-      it('given no person and persons_found 0 > then verified as no_person, not left pending', async () => {
+      it('given no person and persons_found 0 at the first look > then records the request and checks again in 24 hours, NOT verified', async () => {
         port.claimNext.mockResolvedValue(leasedRow());
         fetchMock.mockResolvedValueOnce(persons()).mockResolvedValueOnce(
           accepted({
@@ -414,16 +418,22 @@ describe('PosthogPersonDeletionService', () => {
 
         await service.processDue(NOW);
 
-        expect(port.recordRequest).toHaveBeenCalledWith(
+        // No person was found, so no time is recorded for the status filter.
+        expect(port.recordRequest).toHaveBeenCalledWith('row-1', token(), {
+          vendorJobId: 'requested:2026-11-16T12:00:00.000Z',
+          personUuids: [],
+          receipt: {
+            persons_found: 0,
+            persons_queued_for_deletion: 0,
+            events_queued_for_deletion: false,
+          },
+        });
+        expect(port.markPending).toHaveBeenCalledWith(
           'row-1',
           token(),
-          expect.objectContaining({ personUuids: [] }),
+          new Date(NOW.getTime() + 24 * HOUR),
         );
-        expect(port.markVerified).toHaveBeenCalledWith('row-1', token(), {
-          at: NOW,
-          verification: 'no_person',
-        });
-        expect(port.markPending).not.toHaveBeenCalled();
+        expect(port.markVerified).not.toHaveBeenCalled();
         noGiveUp();
       });
 
@@ -526,14 +536,41 @@ describe('PosthogPersonDeletionService', () => {
         },
       );
 
-      it('given a bulk_delete answer with odd counts > then they are coerced: a missing number is 0, a missing boolean false', async () => {
+      it.each([
+        ['persons_found missing', { deletion_errors: [] }],
+        ['persons_found a string', { persons_found: '3', deletion_errors: [] }],
+        ['persons_found null', { persons_found: null, deletion_errors: [] }],
+        ['persons_found NaN-like', { persons_found: 'x', deletion_errors: [] }],
+      ])('given %s > then retries and never verifies', async (_label, body) => {
+        for (const found of [[], ['uuid-a']]) {
+          port.claimNext.mockReset();
+          port.markRetry.mockClear();
+          port.claimNext.mockResolvedValue(leasedRow());
+          fetchMock.mockReset();
+          fetchMock
+            .mockResolvedValueOnce(persons(...found))
+            .mockResolvedValueOnce(reply(body, 202));
+
+          await service.processDue(NOW);
+
+          expect(port.markRetry).toHaveBeenCalledWith('row-1', token(), {
+            availableAt: new Date(NOW.getTime() + 30_000),
+            message: 'unexpected answer from persons bulk_delete',
+          });
+          expect(port.markVerified).not.toHaveBeenCalled();
+          expect(port.recordRequest).not.toHaveBeenCalled();
+          expect(port.markPending).not.toHaveBeenCalled();
+        }
+      });
+
+      it('given odd optional counts > then only those are coerced: a missing queued count is 0, a missing boolean false', async () => {
         port.claimNext.mockResolvedValue(leasedRow());
         fetchMock
           .mockResolvedValueOnce(persons('uuid-a'))
           .mockResolvedValueOnce(
             reply(
               {
-                persons_found: '3',
+                persons_found: 1,
                 persons_queued_for_deletion: null,
                 events_queued_for_deletion: 'yes',
                 deletion_errors: [],
@@ -543,11 +580,33 @@ describe('PosthogPersonDeletionService', () => {
           );
         await service.processDue(NOW);
         expect(port.recordRequest.mock.calls[0][2].receipt).toEqual({
-          persons_found: 0,
+          persons_found: 1,
           persons_queued_for_deletion: 0,
           events_queued_for_deletion: false,
         });
       });
+
+      it.each([
+        ['entries with no uuid', { results: [{ id: 5 }] }],
+        ['an entry with an empty uuid', { results: [{ uuid: '' }] }],
+        ['entries that are not objects', { results: [null, 7, 'x'] }],
+        ['a numeric uuid', { results: [{ uuid: 9 }] }],
+      ])(
+        'given a find answer with %s > then retries without asking for a deletion',
+        async (_label, body) => {
+          port.claimNext.mockResolvedValue(leasedRow());
+          fetchMock.mockResolvedValueOnce(reply(body));
+
+          await service.processDue(NOW);
+
+          expect(fetchMock).toHaveBeenCalledTimes(1);
+          expect(port.markRetry.mock.calls[0][2].message).toBe(
+            'unexpected answer from persons list',
+          );
+          expect(port.markVerified).not.toHaveBeenCalled();
+          expect(port.recordRequest).not.toHaveBeenCalled();
+        },
+      );
 
       it('given the find call is not ok > then retries without asking for a deletion', async () => {
         port.claimNext.mockResolvedValue(leasedRow());
@@ -699,6 +758,149 @@ describe('PosthogPersonDeletionService', () => {
         expect(port.markVerified).not.toHaveBeenCalled();
       });
 
+      describe('only status rows made by our request count', () => {
+        const OLD = '2026-01-01T00:00:00Z';
+        const pendingFor6h = () =>
+          expect(port.markPending).toHaveBeenCalledWith(
+            'row-1',
+            token(),
+            new Date(NOW.getTime() + 6 * HOUR),
+          );
+
+        it('given only an old completed row > then pending, not verified (a person deleted before and back)', async () => {
+          port.claimNext.mockResolvedValue(sentRow());
+          fetchMock.mockResolvedValueOnce(
+            statusRows(['uuid-a', 'completed', OLD]),
+          );
+          await service.processDue(NOW);
+          expect(port.markVerified).not.toHaveBeenCalled();
+          pendingFor6h();
+          noGiveUp();
+        });
+
+        it('given an old completed row and a new pending row > then pending', async () => {
+          port.claimNext.mockResolvedValue(sentRow());
+          fetchMock.mockResolvedValueOnce(
+            statusRows(
+              ['uuid-a', 'completed', OLD],
+              ['uuid-a', 'pending', '2026-11-16T12:00:00Z'],
+            ),
+          );
+          await service.processDue(NOW);
+          expect(port.markVerified).not.toHaveBeenCalled();
+          pendingFor6h();
+        });
+
+        it('given an old completed row and a new completed row > then verified', async () => {
+          port.claimNext.mockResolvedValue(sentRow());
+          fetchMock.mockResolvedValueOnce(
+            statusRows(
+              ['uuid-a', 'completed', OLD],
+              ['uuid-a', 'completed', '2026-11-16T12:00:00Z'],
+            ),
+          );
+          await service.processDue(NOW);
+          expect(port.markVerified).toHaveBeenCalledWith('row-1', token(), {
+            at: NOW,
+            verification: 'provider_completed',
+          });
+        });
+
+        it('given an old pending row and a new completed row > then verified (an old row blocks nothing)', async () => {
+          port.claimNext.mockResolvedValue(sentRow());
+          fetchMock.mockResolvedValueOnce(
+            statusRows(
+              ['uuid-a', 'pending', OLD],
+              ['uuid-a', 'completed', '2026-11-16T12:00:00Z'],
+            ),
+          );
+          await service.processDue(NOW);
+          expect(port.markVerified).toHaveBeenCalledTimes(1);
+        });
+
+        it('given a row exactly 5 minutes before the request > then it counts; a millisecond earlier it does not', async () => {
+          port.claimNext.mockResolvedValue(sentRow());
+          fetchMock.mockResolvedValueOnce(
+            statusRows(['uuid-a', 'completed', '2026-11-16T09:55:00.000Z']),
+          );
+          await service.processDue(NOW);
+          expect(port.markVerified).toHaveBeenCalledTimes(1);
+
+          port.markVerified.mockClear();
+          port.markPending.mockClear();
+          fetchMock.mockResolvedValueOnce(
+            statusRows(['uuid-a', 'completed', '2026-11-16T09:54:59.999Z']),
+          );
+          await service.processDue(NOW);
+          expect(port.markVerified).not.toHaveBeenCalled();
+          expect(port.markPending).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([
+          ['no created_at', undefined],
+          ['an unparseable created_at', 'last tuesday'],
+          ['a null created_at', null],
+          ['a numeric created_at', 1763290000000],
+        ])(
+          'given a completed row with %s > then it does not count',
+          async (_l, created_at) => {
+            port.claimNext.mockResolvedValue(sentRow());
+            fetchMock.mockResolvedValueOnce(
+              reply({
+                results: [
+                  { person_uuid: 'uuid-a', status: 'completed', created_at },
+                ],
+              }),
+            );
+            await service.processDue(NOW);
+            expect(port.markVerified).not.toHaveBeenCalled();
+            pendingFor6h();
+          },
+        );
+
+        it('given a legacy request time on the job marker and no recorded time > then that time is used', async () => {
+          port.claimNext.mockResolvedValue(
+            sentRow({
+              vendor_person_requested_at: undefined,
+              vendor_job_id: 'requested:2026-11-16T11:00:00.000Z',
+            }),
+          );
+          fetchMock.mockResolvedValueOnce(
+            statusRows(['uuid-a', 'completed', '2026-11-16T10:30:00Z']),
+          );
+          await service.processDue(NOW);
+          // 10:30 is before 11:00 minus 5 minutes: not ours.
+          expect(port.markVerified).not.toHaveBeenCalled();
+
+          port.claimNext.mockResolvedValue(
+            sentRow({
+              vendor_person_requested_at: undefined,
+              vendor_job_id: 'requested:2026-11-16T11:00:00.000Z',
+            }),
+          );
+          fetchMock.mockResolvedValueOnce(
+            statusRows(['uuid-a', 'completed', '2026-11-16T10:55:00Z']),
+          );
+          await service.processDue(NOW);
+          expect(port.markVerified).toHaveBeenCalledTimes(1);
+        });
+
+        it('given uuids but no recorded time and no parseable marker > then pending, never verified', async () => {
+          port.claimNext.mockResolvedValue(
+            sentRow({
+              vendor_person_requested_at: undefined,
+              vendor_job_id: 'requested:garbage',
+            }),
+          );
+          fetchMock.mockResolvedValueOnce(
+            statusRows(['uuid-a', 'completed', '2030-01-01T00:00:00Z']),
+          );
+          await service.processDue(NOW);
+          expect(port.markVerified).not.toHaveBeenCalled();
+          pendingFor6h();
+        });
+      });
+
       it('given several uuids and one not completed > then pending', async () => {
         port.claimNext.mockResolvedValue(
           sentRow({ vendor_person_uuids: ['uuid-a', 'uuid-b'] }),
@@ -772,6 +974,75 @@ describe('PosthogPersonDeletionService', () => {
       });
     });
 
+    describe('the second look at a row whose first look found nobody', () => {
+      const second = (overrides: Record<string, unknown> = {}) =>
+        leasedRow({
+          vendor_job_id: 'requested:2026-11-15T12:00:00.000Z',
+          vendor_person_uuids: [],
+          vendor_receipt: {
+            persons_found: 0,
+            persons_queued_for_deletion: 0,
+            events_queued_for_deletion: false,
+          },
+          ...overrides,
+        });
+
+      it('given nobody again > then verified as no_person_found, with no new request', async () => {
+        port.claimNext.mockResolvedValue(second());
+        fetchMock.mockResolvedValueOnce(persons());
+
+        await service.processDue(NOW);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(port.markVerified).toHaveBeenCalledWith('row-1', token(), {
+          at: NOW,
+          verification: 'no_person_found',
+        });
+        expect(port.recordRequest).not.toHaveBeenCalled();
+        noGiveUp();
+      });
+
+      it('given a person is there now > then requests again, records the uuids and the time of this request, pending in 1 hour', async () => {
+        port.claimNext.mockResolvedValue(second());
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-new'))
+          .mockResolvedValueOnce(accepted());
+
+        await service.processDue(NOW);
+
+        expect(port.recordRequest).toHaveBeenCalledWith('row-1', token(), {
+          vendorJobId: 'requested:2026-11-16T12:00:00.000Z',
+          personUuids: ['uuid-new'],
+          personRequestedAt: NOW,
+          receipt: expect.objectContaining({ persons_found: 1 }),
+        });
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          new Date(NOW.getTime() + HOUR),
+        );
+        expect(port.markVerified).not.toHaveBeenCalled();
+      });
+
+      it('given the delete call once reported a person the lookup did not return, and nobody now > then person_absent_events_unverified', async () => {
+        port.claimNext.mockResolvedValue(
+          second({
+            vendor_receipt: {
+              persons_found: 1,
+              persons_queued_for_deletion: 1,
+              events_queued_for_deletion: true,
+            },
+          }),
+        );
+        fetchMock.mockResolvedValueOnce(persons());
+        await service.processDue(NOW);
+        expect(port.markVerified).toHaveBeenCalledWith('row-1', token(), {
+          at: NOW,
+          verification: 'person_absent_events_unverified',
+        });
+      });
+    });
+
     describe('a row with no uuid recorded (the old code sent it)', () => {
       const legacy = (overrides: Record<string, unknown> = {}) =>
         leasedRow({
@@ -791,9 +1062,11 @@ describe('PosthogPersonDeletionService', () => {
           `${BASE}/persons/?distinct_id=user-6`,
         );
         expect(fetchMock.mock.calls[1][0]).toBe(`${BASE}/persons/bulk_delete/`);
+        // The old code's request time, from its marker, is the filter time.
         expect(port.recordRequest).toHaveBeenCalledWith('row-1', token(), {
           vendorJobId: 'requested:2026-11-16T12:00:00.000Z',
           personUuids: ['uuid-a'],
+          personRequestedAt: new Date('2026-07-01T00:00:00.000Z'),
           receipt: expect.objectContaining({ persons_found: 1 }),
         });
         expect(port.markPending).toHaveBeenCalledWith(
@@ -812,6 +1085,23 @@ describe('PosthogPersonDeletionService', () => {
         await service.processDue(NOW);
         expect(port.recordRequest).toHaveBeenCalledTimes(1);
         expect(port.markVerified).not.toHaveBeenCalled();
+      });
+
+      it('given a marker that does not parse > then the row requested_at is the time', async () => {
+        const requestedAt = new Date('2026-06-01T00:00:00.000Z');
+        port.claimNext.mockResolvedValue(
+          legacy({
+            vendor_job_id: 'requested:nonsense',
+            requested_at: requestedAt,
+          }),
+        );
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a'))
+          .mockResolvedValueOnce(accepted());
+        await service.processDue(NOW);
+        expect(port.recordRequest.mock.calls[0][2].personRequestedAt).toEqual(
+          requestedAt,
+        );
       });
 
       it('given the person is gone > then verified as person_absent_events_unverified, with no new request', async () => {
@@ -973,6 +1263,38 @@ describe('PosthogPersonDeletionService', () => {
           }
         },
       );
+
+      it('given recordRequest answers lost > then nothing else is written for the row', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a'))
+          .mockResolvedValueOnce(accepted());
+        port.recordRequest.mockResolvedValue('lost');
+        await expect(service.processDue(NOW)).resolves.toBe(true);
+        expect(port.markPending).not.toHaveBeenCalled();
+        expect(port.markVerified).not.toHaveBeenCalled();
+        expect(port.markRetry).not.toHaveBeenCalled();
+      });
+
+      it('given markPending answers lost > then nothing else is written for the row', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'pending']));
+        port.markPending.mockResolvedValue('lost');
+        await expect(service.processDue(NOW)).resolves.toBe(true);
+        expect(port.markPending).toHaveBeenCalledTimes(1);
+        expect(port.markVerified).not.toHaveBeenCalled();
+        expect(port.markRetry).not.toHaveBeenCalled();
+      });
+
+      it('given markRetry answers lost > then it is the last write', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock.mockResolvedValue(reply({}, 500));
+        port.markRetry.mockResolvedValue('lost');
+        await expect(service.processDue(NOW)).resolves.toBe(true);
+        expect(port.markRetry).toHaveBeenCalledTimes(1);
+        expect(port.markPending).not.toHaveBeenCalled();
+        expect(port.markVerified).not.toHaveBeenCalled();
+      });
 
       it('given a lost write after a successful call > then nothing else is written', async () => {
         port.claimNext.mockResolvedValue(sentRow());

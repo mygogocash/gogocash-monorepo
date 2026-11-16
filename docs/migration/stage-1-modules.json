@@ -8,7 +8,7 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2700,
+    "model calls": 2701,
     "model calls that pass a session": 467,
     "module folders": 101,
     "distinct models": 212,
@@ -2521,6 +2521,36 @@
       ]
     },
     {
+      "module": "analytics",
+      "calls": 17,
+      "passingSession": 0,
+      "movedCalls": 14,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 4,
+      "models": [
+        {
+          "model": "PosthogPersonDeletion",
+          "calls": 10,
+          "passingSession": 0
+        },
+        {
+          "model": "AnalyticsOutbox",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
       "module": "admin/payout-details-expiry",
       "calls": 16,
       "passingSession": 3,
@@ -2540,36 +2570,6 @@
         },
         {
           "model": "User",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
-      "module": "analytics",
-      "calls": 16,
-      "passingSession": 0,
-      "movedCalls": 13,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 3,
-      "files": 4,
-      "models": [
-        {
-          "model": "PosthogPersonDeletion",
-          "calls": 9,
-          "passingSession": 0
-        },
-        {
-          "model": "AnalyticsOutbox",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "Conversion",
           "calls": 1,
           "passingSession": 0
         }
