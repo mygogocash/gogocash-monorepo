@@ -16,9 +16,9 @@ import type { Types } from 'mongoose';
  * The token is the device's identity: one unique row per token (the partial
  * unique index `uniq_push_device_token`, staged by its own migration).
  *
- * The main notification service, the dispatcher, the outbox consumer and the
- * receipt reconciler still use the model; their methods join this port in
- * later Parts of #6400.
+ * The outbox consumer reads one device by id through it (Part 10). The main
+ * notification service, the dispatcher and the receipt reconciler still use
+ * the model; their methods join this port in later Parts of #6400.
  */
 
 /** One stored device, as plain data. */
@@ -58,6 +58,14 @@ export type PushDeviceUpsert =
   | { outcome: 'none' };
 
 export abstract class PushDevicePort {
+  /**
+   * The device with this id as stored, or null when there is none (it never
+   * creates). The row is read without the schema's casts or defaults, so a
+   * field the document never held is absent. A store failure throws; it is
+   * never read as "no device".
+   */
+  abstract findById(id: Types.ObjectId): Promise<PushDeviceRow | null>;
+
   /**
    * True when the member has at least one registered device, whatever its
    * transport or state. A store failure throws; it is never read as "none".
