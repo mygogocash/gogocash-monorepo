@@ -119,6 +119,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'floating-widget',
   // #6395 Part 5: the permit collection only (the Point ledger is an exception below)
   'ads',
+  // #6557 measurement
+  'notification',
 ]);
 
 /**
@@ -127,6 +129,36 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
  * parenthesis, such as '@InjectModel(Point.name)', ticket: '#N', why }.
  */
 export const EXCEPTIONS = Object.freeze([
+  {
+    file: 'notification/notification-activity.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6557',
+    why: 'The member (User) is owned by the user module, which has no port yet.',
+  },
+  {
+    file: 'notification/notification-preference.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6557',
+    why: 'The member (User) is owned by the user module, which has no port yet.',
+  },
+  {
+    file: 'notification/notification.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6557',
+    why: 'The member (User) is owned by the user module, which has no port yet.',
+  },
+  {
+    file: 'notification/push-device.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6557',
+    why: 'The member (User) is owned by the user module, which has no port yet.',
+  },
+  {
+    file: 'notification/welcome-email.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6557',
+    why: 'The member (User) is owned by the user module, which has no port yet.',
+  },
   {
     file: 'countries/countries.service.ts',
     call: '@InjectModel(AdminRegion.name)',
