@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates?cursor=MTc5NDYwMDA2MDAwMDo2NWIzMDAwMDAyMzkwMDAwMDAwMDAwMDA"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1010",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3f2-R9jOxxErrWWEJbaZpQ9wxbV+brg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "65b100000401000000000000",
+          "category": "service",
+          "title": "EN title 401",
+          "body": "EN body 401",
+          "cta": null,
+          "sent_at": "2026-11-10T00:00:00.000Z",
+          "expires_at": null,
+          "state": "active",
+          "unread": true
+        },
+        {
+          "id": "65b100000402000000000000",
+          "category": "service",
+          "title": "EN title 402",
+          "body": "EN body 402",
+          "cta": null,
+          "sent_at": "2026-11-09T23:59:00.000Z",
+          "expires_at": null,
+          "state": "active",
+          "unread": true
+        },
+        {
+          "id": "65b100000403000000000000",
+          "category": "service",
+          "title": "EN title 403",
+          "body": "EN body 403",
+          "cta": null,
+          "sent_at": "2026-11-09T23:58:00.000Z",
+          "expires_at": null,
+          "state": "active",
+          "unread": true
+        },
+        {
+          "id": "65b100000404000000000000",
+          "category": "service",
+          "title": "EN title 404",
+          "body": "EN body 404",
+          "cta": null,
+          "sent_at": "2026-11-09T23:57:00.000Z",
+          "expires_at": null,
+          "state": "active",
+          "unread": true
+        },
+        {
+          "id": "65b100000405000000000000",
+          "category": "service",
+          "title": "EN title 405",
+          "body": "EN body 405",
+          "cta": null,
+          "sent_at": "2026-11-09T23:56:00.000Z",
+          "expires_at": null,
+          "state": "active",
+          "unread": true
+        }
+      ],
+      "next_cursor": null
+    }
+  },
+  "effects": {
+    "cursors": []
+  }
+}
