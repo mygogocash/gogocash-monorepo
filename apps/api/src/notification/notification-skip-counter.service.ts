@@ -6,14 +6,11 @@ import {
   type AdminV2EmailSkipReason,
 } from '@gogocash/contracts';
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
 
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 
 import { NOTIFICATION_EVENT_CATALOG } from './notification-event.catalog';
-import { notificationSkipCountIndexReady } from './notification-skip-count-index.migration';
-import { NotificationSkipCount } from './schemas/notification-skip-count.schema';
+import { NotificationSkipCountPort } from './notification-skip-count.port';
 
 /** A key it has seen is trusted this long: a migration never drops one, a repair might. */
 export const SKIP_COUNTER_INDEX_RECHECK_MS = 5 * 60_000;
@@ -143,10 +140,7 @@ export class NotificationSkipCounterService {
   /** What the last successful index check found; null before the first. */
   private lastReported: boolean | null = null;
 
-  constructor(
-    @InjectModel(NotificationSkipCount.name)
-    private readonly model: Model<NotificationSkipCount>,
-  ) {}
+  constructor(private readonly counts: NotificationSkipCountPort) {}
 
   /**
    * Counts one skip decision. Returns at once; the write happens later, if
@@ -196,16 +190,9 @@ export class NotificationSkipCounterService {
   private async write(key: NotificationSkipKey): Promise<void> {
     try {
       if (!(await this.uniqueKeyExists())) return;
-      // `.exec()`: a Mongoose query is lazy and runs only when asked.
-      await this.model
-        .updateOne(
-          { ...key },
-          { $inc: { count: 1 } },
-          // `maxTimeMS`: the server ends a write it cannot finish, so a stalled
-          // Mongo gets the connection back (#6111 review).
-          { upsert: true, maxTimeMS: SKIP_COUNTER_MAX_TIME_MS },
-        )
-        .exec();
+      // The port ends a write it cannot finish after `maxTimeMS`, so a stalled
+      // store gets the connection back (#6111 review).
+      await this.counts.increment(key, { maxTimeMS: SKIP_COUNTER_MAX_TIME_MS });
     } catch (error) {
       this.warnAtMostOnce(
         'write',
@@ -231,7 +218,7 @@ export class NotificationSkipCounterService {
   private async checkIndex(): Promise<boolean> {
     let ready: boolean;
     try {
-      ready = await notificationSkipCountIndexReady(this.model.collection, {
+      ready = await this.counts.uniqueKeyReady({
         maxTimeMS: SKIP_COUNTER_MAX_TIME_MS,
       });
     } catch (error) {

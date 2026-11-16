@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { NOTIFICATION_SKIP_COUNT_PORT_PROVIDER } from './notification-skip-count.mongo.adapter';
 import { NotificationSkipCounterService } from './notification-skip-counter.service';
 import {
   NotificationSkipCount,
@@ -27,7 +28,10 @@ import {
       { name: NotificationSkipCount.name, schema: NotificationSkipCountSchema },
     ]),
   ],
-  providers: [NotificationSkipCounterService],
+  providers: [
+    NOTIFICATION_SKIP_COUNT_PORT_PROVIDER,
+    NotificationSkipCounterService,
+  ],
   exports: [NotificationSkipCounterService],
 })
 export class NotificationSkipCounterModule {}

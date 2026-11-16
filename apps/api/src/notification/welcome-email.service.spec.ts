@@ -7,6 +7,8 @@ import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { EmailService } from 'src/email/email.service';
 import { projectFields } from 'src/test-support/project-fields';
 import { User } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { UserReadPort } from 'src/user/user-read.port';
 import { renderNotificationCopy } from './notification-copy.catalog';
 import { NotificationService } from './notification.service';
 import {
@@ -108,7 +110,10 @@ async function buildUnit(
   const moduleRef = await Test.createTestingModule({
     providers: [
       WelcomeEmailService,
-      { provide: getModelToken(User.name), useValue: userModel },
+      {
+        provide: UserReadPort,
+        useValue: new MongoUserReadAdapter(userModel as never),
+      },
       { provide: NotificationService, useValue: { dispatch } },
     ],
   }).compile();
@@ -190,6 +195,35 @@ describe('WelcomeEmailService > sendToFreshMember (the first language sync of a 
       occurrenceId: id,
       vars: {},
     });
+  });
+
+  it('reads email_verified through UserReadPort', async () => {
+    const findEmailVerifiedById = jest.fn().mockResolvedValue({
+      email_verified: true,
+    });
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        WelcomeEmailService,
+        {
+          provide: UserReadPort,
+          useValue: {
+            existsById: jest.fn(),
+            findMarketById: jest.fn(),
+            findEmailVerifiedById,
+          },
+        },
+        {
+          provide: NotificationService,
+          useValue: {
+            dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+          },
+        },
+      ],
+    }).compile();
+    const id = idCreatedAgo(MINUTE);
+    await moduleRef.get(WelcomeEmailService).sendToFreshMember(id, NOW);
+    expect(findEmailVerifiedById).toHaveBeenCalledTimes(1);
+    expect(findEmailVerifiedById).toHaveBeenCalledWith(id);
   });
 
   it.each([[false], [undefined], [null]])(
@@ -348,6 +382,10 @@ async function buildReal(
     providers: [
       NotificationService,
       WelcomeEmailService,
+      {
+        provide: UserReadPort,
+        useValue: new MongoUserReadAdapter(userModel as never),
+      },
       { provide: getModelToken(User.name), useValue: userModel },
       {
         provide: getModelToken(NotificationPreference.name),

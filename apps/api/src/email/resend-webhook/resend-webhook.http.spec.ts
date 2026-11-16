@@ -23,6 +23,7 @@ import { OpsAlertDelivery } from '../../ops-alert/schemas/ops-alert-delivery.sch
 import { User } from '../../user/schemas/user.schema';
 import { RESEND_CLIENT } from '../resend.provider';
 import { ResendWebhookController } from './resend-webhook.controller';
+import { RESEND_WEBHOOK_PORT_PROVIDER } from './resend-webhook.mongo.adapter';
 import { ResendWebhookService } from './resend-webhook.service';
 import {
   FIXTURE_EMAIL_ID,
@@ -70,6 +71,7 @@ describe('POST /webhooks/resend (#5724 slice 3.1)', () => {
       controllers: [ResendWebhookController],
       providers: [
         ResendWebhookService,
+        RESEND_WEBHOOK_PORT_PROVIDER,
         RateLimitGuard,
         {
           provide: RESEND_CLIENT,

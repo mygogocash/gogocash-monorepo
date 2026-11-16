@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000001/delete-content",
+    "body": {
+      "request_key": "del-content-shopping-01",
+      "expected_revision": 2
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "270",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10e-e/W7FTY05DPT4CU/XQwH+yFHKMk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "request_key": "del-content-shopping-01",
+      "operation": "delete-content",
+      "category": {
+        "_id": "646200000000000000000001",
+        "name": "Shopping",
+        "name_normalized": "shopping",
+        "lifecycle_status": "active",
+        "revision": 3,
+        "icon_key": "shopping"
+      },
+      "policy_deleted": true,
+      "cleanup_scheduled": 0
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

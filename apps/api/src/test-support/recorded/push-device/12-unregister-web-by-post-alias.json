@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/notifications/devices/unregister",
+    "body": {
+      "transport": "web",
+      "endpoint": "https://fcm.googleapis.com/fcm/send/recorded-web-1"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "21",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15-xDbiN/1R9KwF4rXXMFF3Mjt/hdQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "unregistered": true
+    }
+  },
+  "effects": {
+    "pushdevices": [
+      {
+        "_id": "639900000000000000000101",
+        "user_id": "639900000000000000000001",
+        "transport": "expo",
+        "token": "ExponentPushToken[recorded-device-stale]",
+        "platform": "ios",
+        "locale": "en",
+        "last_seen_at": "2026-11-15T05:00:00.000Z",
+        "createdAt": "2026-11-01T00:00:00.000Z",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "_id": "639900000000000000000901",
+        "token": "ExponentPushToken[recorded-device-a]",
+        "__v": 0,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "last_seen_at": "2026-11-15T05:00:00.000Z",
+        "locale": "en",
+        "platform": "android",
+        "transport": "expo",
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "user_id": "639900000000000000000002"
+      },
+      {
+        "_id": "639900000000000000000905",
+        "token": "ExponentPushToken[recorded-device-c]",
+        "__v": 0,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "last_seen_at": "2026-11-15T05:00:00.000Z",
+        "locale": "en",
+        "platform": "ios",
+        "transport": "expo",
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "user_id": "639900000000000000000003"
+      }
+    ]
+  }
+}

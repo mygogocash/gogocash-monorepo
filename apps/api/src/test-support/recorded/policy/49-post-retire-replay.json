@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000001/retire",
+    "body": {
+      "request_key": "retire-shopping-01",
+      "expected_revision": 3
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "395",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"18b-MQuKxukfOp8HxT4mmOfYvVWHTBI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "request_key": "retire-shopping-01",
+      "operation": "retire",
+      "category": {
+        "_id": "646200000000000000000001",
+        "name": "Shopping",
+        "name_normalized": "shopping",
+        "lifecycle_status": "retired",
+        "revision": 4,
+        "icon_key": "shopping",
+        "retired_at": "2026-11-15T05:49:00.000Z",
+        "purge_after": "2026-12-15T05:49:00.000Z"
+      },
+      "reference_counts": {
+        "offer_policy_category_id": 0,
+        "offer_categories_normalized": 0,
+        "unique_offers": 0
+      }
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

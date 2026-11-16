@@ -1,0 +1,10 @@
+{
+  "output": {
+    "ok": true,
+    "value": {
+      "market": "VN",
+      "signedIn": false
+    }
+  },
+  "reads": []
+}

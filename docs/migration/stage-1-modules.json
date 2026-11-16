@@ -8,11 +8,11 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2702,
-    "model calls that pass a session": 466,
+    "model calls": 2695,
+    "model calls that pass a session": 467,
     "module folders": 101,
-    "distinct models": 211,
-    "files with a model call": 294
+    "distinct models": 212,
+    "files with a model call": 303
   },
   "modules": [
     {
@@ -356,6 +356,146 @@
       ]
     },
     {
+      "module": "user",
+      "calls": 131,
+      "passingSession": 6,
+      "movedCalls": 9,
+      "movedPassingSession": 0,
+      "lockedCalls": 33,
+      "lockedPassingSession": 1,
+      "lockedRemainingCalls": 33,
+      "lockedRemainingPassingSession": 1,
+      "distinctModels": 25,
+      "files": 21,
+      "models": [
+        {
+          "model": "User",
+          "calls": 70,
+          "passingSession": 6
+        },
+        {
+          "model": "visitModel",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "userModel",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "ReferralClaim",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "UserIdentity",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "claimModel",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "GoGoPassEnrollmentPermit",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "MyCashbackClaimOtp",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "funnelModel",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationDelivery",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "ReferralVisit",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "DataExportClaim",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "GoGoPassBillingEvent",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Membership",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationPreference",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "PushDevice",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "PushOutbox",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestOutbox",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestTaskActivity",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "ReferralLinkOpen",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "ReferralProgramme",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "WithdrawMethod",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "entryModel",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "questOutboxModel",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
       "module": "policy",
       "calls": 128,
       "passingSession": 95,
@@ -506,157 +646,17 @@
       ]
     },
     {
-      "module": "user",
-      "calls": 123,
-      "passingSession": 6,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 33,
-      "lockedPassingSession": 1,
-      "lockedRemainingCalls": 33,
-      "lockedRemainingPassingSession": 1,
-      "distinctModels": 25,
-      "files": 20,
-      "models": [
-        {
-          "model": "User",
-          "calls": 62,
-          "passingSession": 6
-        },
-        {
-          "model": "visitModel",
-          "calls": 11,
-          "passingSession": 0
-        },
-        {
-          "model": "userModel",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "ReferralClaim",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "UserIdentity",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "claimModel",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "GoGoPassEnrollmentPermit",
-          "calls": 3,
-          "passingSession": 0
-        },
-        {
-          "model": "MyCashbackClaimOtp",
-          "calls": 3,
-          "passingSession": 0
-        },
-        {
-          "model": "UserMyCashback",
-          "calls": 3,
-          "passingSession": 0
-        },
-        {
-          "model": "funnelModel",
-          "calls": 3,
-          "passingSession": 0
-        },
-        {
-          "model": "NotificationDelivery",
-          "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "ReferralVisit",
-          "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "DataExportClaim",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "GoGoPassBillingEvent",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "Membership",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "NotificationPreference",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "PushDevice",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "PushOutbox",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "QuestOutbox",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "QuestTaskActivity",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "ReferralLinkOpen",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "ReferralProgramme",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "WithdrawMethod",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "entryModel",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "questOutboxModel",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "quest-task-engine",
-      "calls": 107,
+      "calls": 110,
       "passingSession": 66,
-      "movedCalls": 0,
+      "movedCalls": 7,
       "movedPassingSession": 0,
       "lockedCalls": 4,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 4,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 18,
-      "files": 9,
+      "files": 10,
       "models": [
         {
           "model": "User",
@@ -669,14 +669,14 @@
           "passingSession": 5
         },
         {
+          "model": "QuestOutbox",
+          "calls": 13,
+          "passingSession": 4
+        },
+        {
           "model": "QuestTaskProgress",
           "calls": 12,
           "passingSession": 9
-        },
-        {
-          "model": "QuestOutbox",
-          "calls": 10,
-          "passingSession": 4
         },
         {
           "model": "Quest",
@@ -1067,7 +1067,7 @@
     },
     {
       "module": "quest-provisional-score",
-      "calls": 64,
+      "calls": 63,
       "passingSession": 23,
       "movedCalls": 0,
       "movedPassingSession": 0,
@@ -1075,7 +1075,7 @@
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
-      "distinctModels": 10,
+      "distinctModels": 9,
       "files": 7,
       "models": [
         {
@@ -1122,11 +1122,6 @@
           "model": "Offer",
           "calls": 1,
           "passingSession": 1
-        },
-        {
-          "model": "User",
-          "calls": 1,
-          "passingSession": 0
         }
       ]
     },
@@ -1186,71 +1181,6 @@
         {
           "model": "InventoryReservation",
           "calls": 2,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
-      "module": "notification-campaign",
-      "calls": 52,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 10,
-      "files": 6,
-      "models": [
-        {
-          "model": "NotificationCampaignDoc",
-          "calls": 19,
-          "passingSession": 0
-        },
-        {
-          "model": "User",
-          "calls": 9,
-          "passingSession": 0
-        },
-        {
-          "model": "CampaignOutbox",
-          "calls": 7,
-          "passingSession": 0
-        },
-        {
-          "model": "CampaignInboxItem",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "CampaignInboxCursor",
-          "calls": 4,
-          "passingSession": 0
-        },
-        {
-          "model": "NotificationDelivery",
-          "calls": 3,
-          "passingSession": 0
-        },
-        {
-          "model": "CampaignRecipient",
-          "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "NotificationPreference",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "NotificationSkipCount",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "UserAdmin",
-          "calls": 1,
           "passingSession": 0
         }
       ]
@@ -1326,6 +1256,66 @@
       ]
     },
     {
+      "module": "notification-campaign",
+      "calls": 50,
+      "passingSession": 0,
+      "movedCalls": 20,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 9,
+      "files": 9,
+      "models": [
+        {
+          "model": "NotificationCampaignDoc",
+          "calls": 19,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignOutbox",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignInboxItem",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignInboxCursor",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
+          "model": "CampaignRecipient",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationDelivery",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationPreference",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserAdmin",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
       "module": "customer-billing",
       "calls": 47,
       "passingSession": 0,
@@ -1377,25 +1367,25 @@
     },
     {
       "module": "notification",
-      "calls": 46,
+      "calls": 45,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 28,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 7,
-      "files": 9,
+      "files": 10,
       "models": [
         {
           "model": "NotificationDelivery",
-          "calls": 11,
+          "calls": 12,
           "passingSession": 0
         },
         {
           "model": "PushDevice",
-          "calls": 11,
+          "calls": 9,
           "passingSession": 0
         },
         {
@@ -1409,18 +1399,18 @@
           "passingSession": 0
         },
         {
-          "model": "User",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
           "model": "NotificationPreference",
           "calls": 5,
           "passingSession": 0
         },
         {
+          "model": "User",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
           "model": "NotificationSkipCount",
-          "calls": 1,
+          "calls": 2,
           "passingSession": 0
         }
       ]
@@ -1472,16 +1462,16 @@
     },
     {
       "module": "ops-alert",
-      "calls": 42,
+      "calls": 43,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 1,
       "movedPassingSession": 0,
       "lockedCalls": 4,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 4,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 11,
-      "files": 21,
+      "files": 22,
       "models": [
         {
           "model": "Conversion",
@@ -1494,6 +1484,11 @@
           "passingSession": 0
         },
         {
+          "model": "OpsAlertDelivery",
+          "calls": 4,
+          "passingSession": 0
+        },
+        {
           "model": "PartnerOrderNotice",
           "calls": 4,
           "passingSession": 0
@@ -1501,11 +1496,6 @@
         {
           "model": "ShopOrdersWatchRun",
           "calls": 4,
-          "passingSession": 0
-        },
-        {
-          "model": "OpsAlertDelivery",
-          "calls": 3,
           "passingSession": 0
         },
         {
@@ -1764,7 +1754,7 @@
       "module": "pdpa",
       "calls": 31,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 11,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
@@ -1921,46 +1911,6 @@
         {
           "model": "Offer",
           "calls": 4,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
-      "module": "partner",
-      "calls": 28,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 5,
-      "files": 5,
-      "models": [
-        {
-          "model": "PartnerApp",
-          "calls": 9,
-          "passingSession": 0
-        },
-        {
-          "model": "PartnerCredential",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "PartnerEventReceipt",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "QuestOutbox",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "PartnerCircuitBreakerEvent",
-          "calls": 1,
           "passingSession": 0
         }
       ]
@@ -2206,42 +2156,37 @@
       ]
     },
     {
-      "module": "legal-documents",
-      "calls": 23,
-      "passingSession": 10,
+      "module": "partner",
+      "calls": 22,
+      "passingSession": 0,
       "movedCalls": 0,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
-      "distinctModels": 5,
-      "files": 1,
+      "distinctModels": 4,
+      "files": 5,
       "models": [
         {
-          "model": "LegalDocumentRevision",
-          "calls": 12,
-          "passingSession": 5
+          "model": "PartnerApp",
+          "calls": 9,
+          "passingSession": 0
         },
         {
-          "model": "LegalDocument",
-          "calls": 5,
-          "passingSession": 2
+          "model": "PartnerCredential",
+          "calls": 6,
+          "passingSession": 0
         },
         {
-          "model": "User",
-          "calls": 3,
-          "passingSession": 1
+          "model": "PartnerEventReceipt",
+          "calls": 6,
+          "passingSession": 0
         },
         {
-          "model": "TermsDecision",
-          "calls": 2,
-          "passingSession": 1
-        },
-        {
-          "model": "TermsAcceptance",
+          "model": "PartnerCircuitBreakerEvent",
           "calls": 1,
-          "passingSession": 1
+          "passingSession": 0
         }
       ]
     },
@@ -2277,6 +2222,46 @@
           "model": "PartnerFeedBaseline",
           "calls": 2,
           "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "legal-documents",
+      "calls": 21,
+      "passingSession": 10,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 1,
+      "models": [
+        {
+          "model": "LegalDocumentRevision",
+          "calls": 12,
+          "passingSession": 5
+        },
+        {
+          "model": "LegalDocument",
+          "calls": 5,
+          "passingSession": 2
+        },
+        {
+          "model": "TermsDecision",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "TermsAcceptance",
+          "calls": 1,
+          "passingSession": 1
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 1
         }
       ]
     },
@@ -2461,36 +2446,6 @@
       ]
     },
     {
-      "module": "product-access",
-      "calls": 19,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 3,
-      "files": 3,
-      "models": [
-        {
-          "model": "ProductAccessGrant",
-          "calls": 7,
-          "passingSession": 0
-        },
-        {
-          "model": "ProductAccess",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "User",
-          "calls": 6,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "tasks",
       "calls": 18,
       "passingSession": 0,
@@ -2559,14 +2514,14 @@
       "module": "analytics",
       "calls": 16,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 15,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 3,
-      "files": 4,
+      "files": 3,
       "models": [
         {
           "model": "PosthogPersonDeletion",
@@ -2611,6 +2566,36 @@
         {
           "model": "User",
           "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "product-access",
+      "calls": 15,
+      "passingSession": 0,
+      "movedCalls": 10,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 3,
+      "models": [
+        {
+          "model": "ProductAccessGrant",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "ProductAccess",
+          "calls": 4,
           "passingSession": 0
         }
       ]
@@ -2781,36 +2766,6 @@
       ]
     },
     {
-      "module": "admin/mycashback-claim",
-      "calls": 10,
-      "passingSession": 2,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 3,
-      "files": 1,
-      "models": [
-        {
-          "model": "MyCashbackClaimOtp",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "User",
-          "calls": 3,
-          "passingSession": 2
-        },
-        {
-          "model": "UserMyCashback",
-          "calls": 2,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "admin/universal-search",
       "calls": 10,
       "passingSession": 0,
@@ -2896,46 +2851,31 @@
       ]
     },
     {
-      "module": "admin/member-activity",
+      "module": "admin/mycashback-claim",
       "calls": 9,
-      "passingSession": 0,
+      "passingSession": 2,
       "movedCalls": 0,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
-      "distinctModels": 6,
-      "files": 2,
+      "distinctModels": 3,
+      "files": 1,
       "models": [
         {
-          "model": "NotificationDelivery",
-          "calls": 2,
+          "model": "MyCashbackClaimOtp",
+          "calls": 5,
           "passingSession": 0
         },
         {
           "model": "User",
           "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "any",
-          "calls": 2,
-          "passingSession": 0
-        },
-        {
-          "model": "Conversion",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "FeeRate",
-          "calls": 1,
-          "passingSession": 0
+          "passingSession": 2
         },
         {
           "model": "UserMyCashback",
-          "calls": 1,
+          "calls": 2,
           "passingSession": 0
         }
       ]
@@ -3036,6 +2976,36 @@
       ]
     },
     {
+      "module": "daily-checkin",
+      "calls": 8,
+      "passingSession": 4,
+      "movedCalls": 7,
+      "movedPassingSession": 4,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 2,
+      "models": [
+        {
+          "model": "DailyCheckin",
+          "calls": 5,
+          "passingSession": 3
+        },
+        {
+          "model": "DailyCheckinFence",
+          "calls": 2,
+          "passingSession": 1
+        },
+        {
+          "model": "User",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
       "module": "data-access",
       "calls": 8,
       "passingSession": 1,
@@ -3071,6 +3041,46 @@
         {
           "model": "DiscoverSection",
           "calls": 7,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/member-activity",
+      "calls": 7,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 5,
+      "files": 2,
+      "models": [
+        {
+          "model": "NotificationDelivery",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "any",
+          "calls": 2,
+          "passingSession": 0
+        },
+        {
+          "model": "Conversion",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "FeeRate",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "UserMyCashback",
+          "calls": 1,
           "passingSession": 0
         }
       ]
@@ -3174,14 +3184,14 @@
       "module": "market-availability",
       "calls": 7,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 2,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 5,
-      "files": 2,
+      "files": 3,
       "models": [
         {
           "model": "MarketAvailabilityEntry",
@@ -3266,41 +3276,6 @@
       ]
     },
     {
-      "module": "admin/gogopass",
-      "calls": 6,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 4,
-      "files": 1,
-      "models": [
-        {
-          "model": "Membership",
-          "calls": 3,
-          "passingSession": 0
-        },
-        {
-          "model": "GoGoPassBenefitRedemption",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "Point",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "User",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "admin/lookup",
       "calls": 6,
       "passingSession": 0,
@@ -3361,31 +3336,6 @@
       ]
     },
     {
-      "module": "daily-checkin",
-      "calls": 6,
-      "passingSession": 3,
-      "movedCalls": 5,
-      "movedPassingSession": 3,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 2,
-      "files": 2,
-      "models": [
-        {
-          "model": "DailyCheckin",
-          "calls": 5,
-          "passingSession": 3
-        },
-        {
-          "model": "User",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "optimise",
       "calls": 6,
       "passingSession": 0,
@@ -3414,14 +3364,14 @@
       "module": "programme-rules",
       "calls": 6,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 4,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 2,
-      "files": 1,
+      "files": 2,
       "models": [
         {
           "model": "ProgrammeRulesRecord",
@@ -3431,6 +3381,36 @@
         {
           "model": "Offer",
           "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/gogopass",
+      "calls": 5,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 3,
+      "files": 1,
+      "models": [
+        {
+          "model": "Membership",
+          "calls": 3,
+          "passingSession": 0
+        },
+        {
+          "model": "GoGoPassBenefitRedemption",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Point",
+          "calls": 1,
           "passingSession": 0
         }
       ]
@@ -3464,14 +3444,14 @@
       "module": "email/resend-webhook",
       "calls": 5,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 2,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 3,
-      "files": 1,
+      "files": 2,
       "models": [
         {
           "model": "NotificationDelivery",
@@ -3519,7 +3499,7 @@
       "module": "member-sign-in",
       "calls": 5,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 5,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
@@ -3539,7 +3519,7 @@
       "module": "problem-report",
       "calls": 5,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 5,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
@@ -3655,36 +3635,6 @@
         },
         {
           "model": "Brand",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
-      "module": "admin/member-summary",
-      "calls": 3,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 3,
-      "files": 1,
-      "models": [
-        {
-          "model": "Conversion",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "User",
-          "calls": 1,
-          "passingSession": 0
-        },
-        {
-          "model": "Withdraw",
           "calls": 1,
           "passingSession": 0
         }
@@ -3811,6 +3761,31 @@
         {
           "model": "Category",
           "calls": 2,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "admin/member-summary",
+      "calls": 2,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 2,
+      "files": 1,
+      "models": [
+        {
+          "model": "Conversion",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "Withdraw",
+          "calls": 1,
           "passingSession": 0
         }
       ]
@@ -4111,27 +4086,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2643,
+        "calls": 2515,
         "passingSession": 458,
         "lockedCalls": 718,
-        "lockedPercent": "27.2",
+        "lockedPercent": "28.5",
         "parts": [
-          "442.3",
-          "455.9",
-          "983.5"
+          "423.2",
+          "436.2",
+          "940.9"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1925,
+        "calls": 1797,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "319.3",
-          "329.2",
-          "710.1"
+          "300.2",
+          "309.4",
+          "667.5"
         ]
       },
       {
@@ -4150,80 +4125,80 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 791,
+        "calls": 672,
         "passingSession": 0,
         "lockedCalls": 13,
-        "lockedPercent": "1.6",
+        "lockedPercent": "1.9",
         "parts": [
-          "118.4",
-          "122.0",
-          "263.2"
+          "100.6",
+          "103.7",
+          "223.6"
         ]
       },
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1852,
+        "calls": 1843,
         "passingSession": 458,
         "lockedCalls": 705,
-        "lockedPercent": "38.1",
+        "lockedPercent": "38.3",
         "parts": [
-          "323.9",
-          "333.9",
-          "720.3"
+          "322.6",
+          "332.5",
+          "717.3"
         ]
       }
     ],
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 503,
+        "units": 476,
         "partsWithout": [
-          "179.8",
-          "305.6"
+          "170.2",
+          "289.2"
         ],
         "partsWith": [
-          "421.3",
-          "691.6"
+          "398.6",
+          "654.5"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d2. One port per model name across the API, four plain modules",
-        "units": 200,
+        "units": 182,
         "partsWithout": [
-          "71.5",
-          "121.5"
+          "65.1",
+          "110.6"
         ],
         "partsWith": [
-          "167.5",
-          "275.0"
+          "152.4",
+          "250.3"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 503,
+        "units": 476,
         "partsWithout": [
-          "179.8",
-          "565.9"
+          "170.2",
+          "535.5"
         ],
         "partsWith": [
-          "421.3",
-          "1121.7"
+          "398.6",
+          "1061.5"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d4. One port per model name across the API, money module in the band",
-        "units": 200,
+        "units": 182,
         "partsWithout": [
-          "71.5",
-          "225.0"
+          "65.1",
+          "204.8"
         ],
         "partsWith": [
-          "167.5",
-          "446.0"
+          "152.4",
+          "405.9"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       }
@@ -4261,15 +4236,9 @@
       },
       {
         "folder": "user",
-        "calls": 123,
+        "calls": 122,
         "models": 25,
         "ratio": "4.9"
-      },
-      {
-        "folder": "quest-task-engine",
-        "calls": 107,
-        "models": 18,
-        "ratio": "5.9"
       },
       {
         "folder": "offer",
@@ -4282,6 +4251,12 @@
         "calls": 106,
         "models": 9,
         "ratio": "11.8"
+      },
+      {
+        "folder": "quest-task-engine",
+        "calls": 103,
+        "models": 18,
+        "ratio": "5.7"
       },
       {
         "folder": "brand",

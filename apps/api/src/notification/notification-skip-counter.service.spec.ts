@@ -1,3 +1,4 @@
+import { MongoNotificationSkipCountAdapter } from './notification-skip-count.mongo.adapter';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -66,10 +67,12 @@ function harness(
   const indexes = jest
     .fn()
     .mockResolvedValue(options.indexes ?? [ID_INDEX, UNIQUE_INDEX]);
-  const service = new NotificationSkipCounterService({
-    updateOne,
-    collection: { indexes },
-  } as never);
+  const service = new NotificationSkipCounterService(
+    new MongoNotificationSkipCountAdapter({
+      updateOne,
+      collection: { indexes },
+    } as never),
+  );
   return { service, updateOne, exec, indexes };
 }
 

@@ -1,0 +1,29 @@
+{
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "userId": "6af93c140000000000000000",
+        "event": "account.welcome",
+        "occurrenceId": "6af93c140000000000000000",
+        "vars": {}
+      }
+    ]
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "6af93c140000000000000000"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "projection": {
+        "email_verified": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}

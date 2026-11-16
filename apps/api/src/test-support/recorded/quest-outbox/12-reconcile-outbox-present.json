@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/recorded/quest-outbox/reconcile-missing",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "limit": 10
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-gsbJBcazAdiGNkYC2GkZ2+wsWmc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "repaired": 0
+    }
+  },
+  "effects": {
+    "outbox": [],
+    "receipts": [],
+    "users": [],
+    "outboxCommands": [
+      {
+        "find": "quest_outbox",
+        "filter": {
+          "source_type": "account_registration",
+          "source_event_id": {
+            "$in": [
+              "account:recorded-present:created:v1"
+            ]
+          }
+        },
+        "projection": {
+          "source_event_id": 1,
+          "_id": 0
+        },
+        "sort": null,
+        "limit": null
+      }
+    ]
+  }
+}

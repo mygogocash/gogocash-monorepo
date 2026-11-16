@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/emails/counts"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "204",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cc-63aDWQC/VARbaxvCLB+aM4BYW3g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Email counts cover every country, so only head office can see them.",
+      "code": "EMAIL_COUNTS_COUNTRY_SCOPED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/emails/counts"
+    }
+  }
+}

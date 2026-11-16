@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/problem-reports/email"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "69",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"45-3waDsLil9cUCaQQ9Z5FInpn8i5g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "email": "ops@gogocash.test",
+      "updated_at": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "problem_report_records": [],
+    "EmailService.sendEmail": [],
+    "problem_report_settings": []
+  }
+}

@@ -10,6 +10,7 @@ import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { EmailModule } from '../email/email.module';
 
 import { AdminProblemReportsController } from './admin-problem-reports.controller';
+import { PROBLEM_REPORT_PORT_PROVIDER } from './problem-report.mongo.adapter';
 import { ProblemReportService } from './problem-report.service';
 import {
   ProblemReportRecord,
@@ -37,6 +38,12 @@ import {
     AdminActivityModule,
   ],
   controllers: [AdminProblemReportsController],
-  providers: [ProblemReportService, AuthAdminGuard, RolesGuard, RateLimitGuard],
+  providers: [
+    ProblemReportService,
+    PROBLEM_REPORT_PORT_PROVIDER,
+    AuthAdminGuard,
+    RolesGuard,
+    RateLimitGuard,
+  ],
 })
 export class ProblemReportModule {}

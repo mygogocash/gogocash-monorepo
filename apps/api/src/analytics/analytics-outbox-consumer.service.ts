@@ -1,14 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model } from 'mongoose';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
-import { AnalyticsOutboxService } from './analytics-outbox.service';
 import {
-  AnalyticsOutbox,
-  AnalyticsOutboxDocument,
-} from './schemas/analytics-outbox.schema';
+  AnalyticsOutboxPort,
+  type AnalyticsOutboxRow,
+} from './analytics-outbox.port';
+import { AnalyticsOutboxService } from './analytics-outbox.service';
 
 const LEASE_MS = 30_000;
 const MAX_ATTEMPTS = 10;
@@ -46,8 +44,7 @@ export class AnalyticsOutboxConsumerService {
   private draining = false;
 
   constructor(
-    @InjectModel(AnalyticsOutbox.name)
-    private readonly model: Model<AnalyticsOutboxDocument>,
+    private readonly port: AnalyticsOutboxPort,
     private readonly outbox: AnalyticsOutboxService,
   ) {}
 
@@ -75,40 +72,16 @@ export class AnalyticsOutboxConsumerService {
     if (!apiKey) return false;
 
     const leaseToken = randomUUID();
-    const leased = await this.model.findOneAndUpdate(
-      {
-        $or: [
-          { status: 'pending', available_at: { $lte: now } },
-          { status: 'retryable', available_at: { $lte: now } },
-          { status: 'leased', lease_expires_at: { $lte: now } },
-        ],
-      },
-      {
-        $set: {
-          status: 'leased',
-          lease_token: leaseToken,
-          lease_expires_at: new Date(now.getTime() + LEASE_MS),
-        },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after', sort: { createdAt: 1 } },
-    );
+    const leased = await this.port.claimNext({
+      leaseToken,
+      now,
+      leaseExpiresAt: new Date(now.getTime() + LEASE_MS),
+    });
     if (!leased) return false;
 
     try {
       await this.deliver(leased);
-      await this.model.updateOne(
-        { _id: leased._id, lease_token: leaseToken },
-        {
-          $set: { status: 'completed', completed_at: now, delivered_at: now },
-          $unset: {
-            lease_token: 1,
-            lease_expires_at: 1,
-            last_error: 1,
-            error_class: 1,
-          },
-        },
-      );
+      await this.port.markCompleted(leased._id, leaseToken, now);
       return true;
     } catch (error) {
       const status = (error as { httpStatus?: number })?.httpStatus;
@@ -128,32 +101,18 @@ export class AnalyticsOutboxConsumerService {
             `analytics outbox event exhausted ${attempts} attempts (${errorClass}): ${message}`,
           );
         }
-        await this.model.updateOne(
-          { _id: leased._id, lease_token: leaseToken },
-          {
-            $set: {
-              status: 'quarantined',
-              last_error: message,
-              error_class: errorClass,
-            },
-            $unset: { lease_token: 1, lease_expires_at: 1 },
-          },
-        );
+        await this.port.markQuarantined(leased._id, leaseToken, {
+          message,
+          errorClass,
+        });
         return true;
       }
 
-      await this.model.updateOne(
-        { _id: leased._id, lease_token: leaseToken },
-        {
-          $set: {
-            status: 'retryable',
-            available_at: new Date(now.getTime() + this.backoffMs(attempts)),
-            last_error: message,
-            error_class: errorClass,
-          },
-          $unset: { lease_token: 1, lease_expires_at: 1 },
-        },
-      );
+      await this.port.markRetryable(leased._id, leaseToken, {
+        availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
+        message,
+        errorClass,
+      });
       return true;
     }
   }
@@ -165,7 +124,7 @@ export class AnalyticsOutboxConsumerService {
     );
   }
 
-  private async deliver(row: AnalyticsOutboxDocument): Promise<void> {
+  private async deliver(row: AnalyticsOutboxRow): Promise<void> {
     const apiKey = process.env.POSTHOG_KEY as string;
     const host = (
       process.env.POSTHOG_HOST || 'https://us.i.posthog.com'

@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000001/delete-content",
+    "body": {
+      "request_key": "bad",
+      "expected_revision": 0
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "235",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"eb-Q0G+B5DqEzs4DaoKwo0Ry2Cwlos\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "request_key must be longer than or equal to 8 characters, expected_revision must not be less than 1",
+      "timestamp": "2026-11-15T05:36:00.000Z",
+      "path": "/policy/category/646200000000000000000001/delete-content"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

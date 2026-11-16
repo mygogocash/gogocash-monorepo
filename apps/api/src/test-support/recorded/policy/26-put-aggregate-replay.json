@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy/aggregate",
+    "body": {
+      "request_key": "agg-create-travel-01",
+      "category_name": "Travel",
+      "icon_key": "travel",
+      "policy": "{\"category_id\":\"__new__\",\"banner\":{\"primary_locale\":\"en\",\"translations\":{\"en\":\"Book flights and hotels with cashback.\"}},\"terms\":{\"primary_locale\":\"en\",\"translations\":{\"en\":\"Travel cashback is confirmed after stay.\"}}}"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "638",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"27e-roKVFvwaAYyks1cKL1iSxQkPjVo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "request_key": "agg-create-travel-01",
+      "category": {
+        "name": "Travel",
+        "name_normalized": "travel",
+        "icon_key": "travel",
+        "lifecycle_status": "active",
+        "revision": 1,
+        "_id": "6af942680102030405000a29",
+        "createdAt": "2026-11-15T05:26:00.000Z",
+        "updatedAt": "2026-11-15T05:26:00.000Z",
+        "__v": 0
+      },
+      "policy": {
+        "_id": "f8906d7684e9c5922f1ada4d",
+        "category_id": "6af942680102030405000a29",
+        "__v": 0,
+        "banner": {
+          "primary_locale": "en",
+          "translations": {
+            "en": "Book flights and hotels with cashback."
+          }
+        },
+        "createdAt": "2026-11-15T05:26:00.000Z",
+        "terms": {
+          "primary_locale": "en",
+          "translations": {
+            "en": "Travel cashback is confirmed after stay."
+          }
+        },
+        "updatedAt": "2026-11-15T05:26:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

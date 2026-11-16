@@ -1,0 +1,123 @@
+{
+  "call": {
+    "method": "recordOperatorRules",
+    "offerId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "clash": true
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "message": "Someone saved rules for this programme at the same time. Reload the page and try again.",
+      "error": "Conflict",
+      "statusCode": 409
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "aaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "find": "offers",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "description": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_description": 1,
+          "partner_display_name": 1,
+          "source": 1
+        },
+        "singleBatch": true
+      }
+    ],
+    "rows": [
+      {
+        "source": "involve",
+        "programme_id": "4242",
+        "kind": "operator",
+        "sequence": 1,
+        "allowed_methods": [
+          "content_sites"
+        ],
+        "prohibited_methods": [
+          "email"
+        ],
+        "cashback": "allowed",
+        "recorded_at": "2026-11-15T05:00:00.000Z",
+        "programme_name": "Recorded Shop",
+        "terms_hash": null,
+        "terms_text": null,
+        "parse_status": null,
+        "offer_ref": "aaaaaaaaaaaaaaaaaaaaaaaa",
+        "source_url": "https://partner.example/terms",
+        "checked_on": "2026-11-15T00:00:00.000Z",
+        "note": "Account manager confirmed cashback in writing.",
+        "recorded_by_id": "recorder-admin",
+        "recorded_by_label": "recorder@gogocash.co",
+        "against_terms_hash": "5717a7d7c67b3e8793d1f71bc927f7ddb9157f226a9aac9d2ffae8907b68ed03",
+        "contradicts_partner_terms": false
+      },
+      {
+        "source": "involve",
+        "programme_id": "4242",
+        "kind": "partner_terms",
+        "sequence": 1,
+        "allowed_methods": [
+          "cashback"
+        ],
+        "prohibited_methods": [],
+        "cashback": "allowed",
+        "recorded_at": "2026-11-15T05:00:00.000Z",
+        "programme_name": "Recorded Shop",
+        "terms_hash": "5717a7d7c67b3e8793d1f71bc927f7ddb9157f226a9aac9d2ffae8907b68ed03",
+        "terms_text": "Cashback is allowed.",
+        "parse_status": "parsed",
+        "offer_ref": null,
+        "source_url": null,
+        "checked_on": null,
+        "note": null,
+        "recorded_by_id": null,
+        "recorded_by_label": null,
+        "against_terms_hash": null,
+        "contradicts_partner_terms": false
+      },
+      {
+        "source": "involve",
+        "programme_id": "4242",
+        "kind": "partner_terms",
+        "sequence": 2,
+        "allowed_methods": [],
+        "prohibited_methods": [
+          "cashback"
+        ],
+        "cashback": "prohibited",
+        "recorded_at": "2026-11-15T05:00:00.000Z",
+        "programme_name": "Recorded Shop",
+        "terms_hash": "ac32b3e4cdf6c7d4d01cc728835949dcd8d7e8474c59fb2eff87c6aca1297d23",
+        "terms_text": "Prohibited: cashback",
+        "parse_status": "parsed",
+        "offer_ref": null,
+        "source_url": null,
+        "checked_on": null,
+        "note": null,
+        "recorded_by_id": null,
+        "recorded_by_label": null,
+        "against_terms_hash": null,
+        "contradicts_partner_terms": false
+      }
+    ]
+  }
+}

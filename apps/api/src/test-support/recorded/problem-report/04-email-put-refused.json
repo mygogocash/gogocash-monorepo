@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/problem-reports/email",
+    "body": {
+      "email": "not an address"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-W3kHGVyRfP78BiD/rHSgABD1znI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Enter one email address, for example reports@example.com. Nothing was saved.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/problem-reports/email"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "problem_report_records": [],
+    "EmailService.sendEmail": [],
+    "problem_report_settings": []
+  }
+}

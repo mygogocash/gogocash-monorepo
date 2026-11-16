@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoQuestOutboxAdapter } from './quest-outbox.mongo.adapter';
 import { QuestReconciliationService } from './quest-reconciliation.service';
 
 function queryResult<T>(rows: T[]) {
@@ -72,7 +73,7 @@ describe('QuestReconciliationService', () => {
       accountTransitionModel as never,
       conversionTransitionModel as never,
       {} as never,
-      outboxModel as never,
+      new MongoQuestOutboxAdapter(outboxModel as never),
       { exists: jest.fn() } as never,
       {} as never,
       {
@@ -98,6 +99,46 @@ describe('QuestReconciliationService', () => {
       expect.anything(),
       { upsert: true },
     );
+  });
+
+  it('counts 0 repaired when a missing transition upsert answers created: false', async () => {
+    const missing = {
+      _id: new Types.ObjectId('aaaaaaaaaaaaaaaaaaaaaaaa'),
+      transition_id: 'account:raced:created:v1',
+      user_id: new Types.ObjectId(),
+      version: 1,
+      registration_source: 'line',
+      occurred_at: new Date('2026-07-17T00:00:00.000Z'),
+    };
+    const accountTransitionModel = {
+      find: jest
+        .fn()
+        .mockReturnValueOnce(queryResult([missing]))
+        .mockReturnValueOnce(queryResult([])),
+    };
+    const conversionTransitionModel = {
+      find: jest.fn().mockReturnValue(queryResult([])),
+    };
+    const outboxModel = outboxWith(new Set());
+    outboxModel.updateOne.mockResolvedValue({ upsertedCount: 0 });
+    const service = new QuestReconciliationService(
+      {} as never,
+      accountTransitionModel as never,
+      conversionTransitionModel as never,
+      {} as never,
+      new MongoQuestOutboxAdapter(outboxModel as never),
+      { exists: jest.fn() } as never,
+      {} as never,
+      {
+        enabled: true,
+        assertReady: jest.fn().mockResolvedValue({ supported: true }),
+      } as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(service.reconcileMissingOutbox(100)).resolves.toBe(0);
+    expect(outboxModel.updateOne).toHaveBeenCalledTimes(1);
   });
 
   it('never promotes the original quarantined payload without provider verification', async () => {
@@ -310,7 +351,7 @@ describe('QuestReconciliationService scheduled tick', () => {
       accounts as never,
       conversions as never,
       quarantine as never,
-      outbox as never,
+      new MongoQuestOutboxAdapter(outbox as never),
       {} as never,
       { ingest: jest.fn() } as never,
       transactions as never,

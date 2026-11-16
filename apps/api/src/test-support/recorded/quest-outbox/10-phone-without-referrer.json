@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/recorded/quest-outbox/claim-phone",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "userId": "640300000000000000000001",
+      "phone": "+66812345678"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "76",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4c-3kk9V8Or2fZ6cdDNUiH6vz7AahA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "640300000000000000000001",
+      "mobile": "+66812345678",
+      "referred_by": null
+    }
+  },
+  "effects": {
+    "outbox": [],
+    "receipts": [],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640300000000000000000001"
+          },
+          "withdraw_lock_seq": 0,
+          "quest_task_award_lock_seq": 0,
+          "session_version": 0,
+          "address": "",
+          "id_crossmint": "",
+          "id_firebase": "recorded-member",
+          "country": "TH",
+          "market": "TH",
+          "locale": "en",
+          "disabled": false,
+          "wallet_frozen": false,
+          "credit_score": 0,
+          "credit_tier": "none",
+          "email_verified": false,
+          "legal_address": "",
+          "state": "",
+          "city": "",
+          "zip": "",
+          "email_mcb": "",
+          "mycashback_linked_ids": [],
+          "avatar_url": "",
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "anonymized_at": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "mobile": "+66812345678",
+          "verified_phone_e164": "+66812345678"
+        }
+      }
+    ],
+    "outboxCommands": []
+  }
+}

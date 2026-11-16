@@ -1,11 +1,8 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
-import {
-  QuestOutbox,
-  QuestOutboxDocument,
-} from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 
 import { isPartnerEnabled } from './partner-kill-switch';
 import {
@@ -60,8 +57,8 @@ export class PartnerIdentityReattributionService {
     private readonly receiptModel: Model<PartnerEventReceiptDocument>,
     private readonly registry: PartnerRegistryService,
     @Optional()
-    @InjectModel(QuestOutbox.name)
-    private readonly outboxModel: Model<QuestOutboxDocument> | null = null,
+    @Inject(QuestOutboxPort)
+    private readonly outbox: QuestOutboxPort | null = null,
   ) {}
 
   /**
@@ -168,7 +165,7 @@ export class PartnerIdentityReattributionService {
         await this.stampUserIdOnly(receipt._id, userId);
         return false;
       }
-      if (!this.outboxModel) {
+      if (!this.outbox) {
         this.logger.warn(
           `QuestOutbox unbound; leaving receipt ${String(receipt._id)} quarantined after identity link`,
         );
@@ -187,30 +184,22 @@ export class PartnerIdentityReattributionService {
       // Outbox first (idempotent on source_event_id), then flip the receipt.
       // Matching ingest accept order: award side before durable "accepted".
       const eventId = String(receipt.event_id ?? '').trim();
-      if (await this.hasPartnerOutboxForEvent(partnerKey, eventId)) {
-        // Stable or legacy `:vN` row already covers the award.
-      } else {
-        try {
-          await this.outboxModel.create(
-            buildPartnerActionOutboxDoc({
-              partnerKey,
-              action,
-              eventId,
-              userId,
-              configRevision: receipt.config_revision,
-              occurredAt: receipt.occurred_at,
-              amountMinor: receipt.amount_minor,
-              txHash: receipt.tx_hash,
-              logIndex: receipt.log_index,
-              chainId: receipt.chain_id,
-            }),
-          );
-        } catch (error) {
-          if ((error as { code?: number })?.code !== 11000) {
-            throw error;
-          }
-          // Duplicate outbox — award side already covered; continue to accept.
-        }
+      if (!(await this.hasPartnerOutboxForEvent(partnerKey, eventId))) {
+        // A duplicate key answers created: false and we still accept.
+        await this.outbox.createIfAbsent(
+          buildPartnerActionOutboxDoc({
+            partnerKey,
+            action,
+            eventId,
+            userId,
+            configRevision: receipt.config_revision,
+            occurredAt: receipt.occurred_at,
+            amountMinor: receipt.amount_minor,
+            txHash: receipt.tx_hash,
+            logIndex: receipt.log_index,
+            chainId: receipt.chain_id,
+          }),
+        );
       }
     }
 
@@ -252,25 +241,11 @@ export class PartnerIdentityReattributionService {
     partnerKey: string,
     eventId: string,
   ): Promise<boolean> {
-    if (!this.outboxModel || !partnerKey || !eventId) return false;
-    const stableId = partnerActionSourceEventId(partnerKey, eventId);
-    const exact = await this.outboxModel
-      .findOne({
-        source_type: PARTNER_ACTION_SOURCE_TYPE,
-        source_event_id: stableId,
-      })
-      .select('_id')
-      .lean();
-    if (exact) return true;
-    const legacy = await this.outboxModel
-      .findOne({
-        source_type: PARTNER_ACTION_SOURCE_TYPE,
-        source_event_id: {
-          $regex: partnerActionLegacySourceEventIdRegex(partnerKey, eventId),
-        },
-      })
-      .select('_id')
-      .lean();
-    return legacy != null;
+    if (!this.outbox || !partnerKey || !eventId) return false;
+    return this.outbox.hasSourceEventOrLegacy(
+      PARTNER_ACTION_SOURCE_TYPE,
+      partnerActionSourceEventId(partnerKey, eventId),
+      partnerActionLegacySourceEventIdRegex(partnerKey, eventId),
+    );
   }
 }

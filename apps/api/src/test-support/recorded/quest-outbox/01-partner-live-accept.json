@@ -1,0 +1,183 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/recorded/quest-outbox/ingest",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "events": [
+        {
+          "event_id": "evt-accept",
+          "action_key": "signup",
+          "occurred_at": "2026-11-15T05:00:00.000Z",
+          "external_user_id": "known-user"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "61",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3d-47KalUuWLlH5d0XyVpjohh67IWI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "outcomes": [
+        {
+          "event_id": "evt-accept",
+          "outcome": "accepted"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "outbox": [
+      {
+        "op": "inserted",
+        "row": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-accept",
+          "aggregate_id": "640300000000000000000003",
+          "event_type": "partner_action_recorded",
+          "transition_version": 1,
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "payload": {
+            "user_id": "640300000000000000000003",
+            "partner_key": "minipay",
+            "action_key": "signup",
+            "rank_bearing": false,
+            "verification_mode": "first_party",
+            "value_kind": "count",
+            "amount_minor": null,
+            "tx_hash": null,
+            "log_index": null,
+            "chain_id": null,
+            "settlement_hold_hours": 0,
+            "config_revision": 3
+          },
+          "status": "pending",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "receipts": [
+      {
+        "op": "inserted",
+        "row": {
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-accept",
+          "action_key": "signup",
+          "outcome": "accepted",
+          "quarantine_reason": null,
+          "rejection_code": null,
+          "rejection_message": null,
+          "user_id": {
+            "$oid": "640300000000000000000003"
+          },
+          "identity_provider": "minipay",
+          "external_user_id": "known-user",
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": null,
+          "log_index": null,
+          "chain_id": null,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "outboxCommands": [
+      {
+        "find": "quest_outbox",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-accept"
+        },
+        "projection": {
+          "_id": 1
+        },
+        "sort": null,
+        "limit": 1
+      },
+      {
+        "find": "quest_outbox",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": {
+            "$regex": "^partner:minipay:evt-accept:v\\d+$"
+          }
+        },
+        "projection": {
+          "_id": 1
+        },
+        "sort": null,
+        "limit": 1
+      },
+      {
+        "insert": "quest_outbox",
+        "documents": [
+          {
+            "source_type": "partner_action",
+            "source_event_id": "partner:minipay:evt-accept",
+            "aggregate_id": "640300000000000000000003",
+            "event_type": "partner_action_recorded",
+            "transition_version": 1,
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "payload": {
+              "user_id": "640300000000000000000003",
+              "partner_key": "minipay",
+              "action_key": "signup",
+              "rank_bearing": false,
+              "verification_mode": "first_party",
+              "value_kind": "count",
+              "amount_minor": null,
+              "tx_hash": null,
+              "log_index": null,
+              "chain_id": null,
+              "settlement_hold_hours": 0,
+              "config_revision": 3
+            },
+            "status": "pending",
+            "attempts": 0,
+            "available_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

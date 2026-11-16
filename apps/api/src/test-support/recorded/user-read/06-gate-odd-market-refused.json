@@ -1,0 +1,23 @@
+{
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "639900000000000000000005"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "maxTimeMS": 2000,
+      "projection": {
+        "market": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}

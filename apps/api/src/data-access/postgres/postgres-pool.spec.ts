@@ -26,8 +26,11 @@ const NODE_TLS_MESSAGE =
 
 const SECRETS = [SECRET_USER, SECRET_PASS, SECRET_HOST, GOOD_URL];
 
-function assertNoSecrets(text: string): void {
-  for (const token of SECRETS) {
+function assertNoSecrets(
+  text: string,
+  extraTokens: readonly string[] = [],
+): void {
+  for (const token of [...SECRETS, ...extraTokens]) {
     expect(text).not.toContain(token);
   }
   expect(text).not.toContain('postgres://');
@@ -37,6 +40,7 @@ function assertNoSecrets(text: string): void {
 describe('Postgres pool from the checked settings', () => {
   const constructed: pg.PoolConfig[] = [];
   let connect: jest.SpiedFunction<typeof net.Socket.prototype.connect>;
+  let poolSpy: jest.SpyInstance<pg.Pool, [config?: pg.PoolConfig]>;
 
   beforeEach(() => {
     constructed.length = 0;
@@ -45,16 +49,18 @@ describe('Postgres pool from the checked settings', () => {
       .mockImplementation(() => {
         throw new Error('the pool tried to open a socket');
       });
-    jest.spyOn(pg, 'Pool').mockImplementation((config?: pg.PoolConfig) => {
-      constructed.push({ ...(config ?? {}) });
-      const fake = {
-        on() {
-          return fake;
-        },
-        end: async () => undefined,
-      };
-      return fake as unknown as pg.Pool;
-    });
+    poolSpy = jest
+      .spyOn(pg, 'Pool')
+      .mockImplementation((config?: pg.PoolConfig) => {
+        constructed.push({ ...(config ?? {}) });
+        const fake = {
+          on() {
+            return fake;
+          },
+          end: async () => undefined,
+        };
+        return fake as unknown as pg.Pool;
+      });
   });
 
   afterEach(() => {
@@ -128,6 +134,67 @@ describe('Postgres pool from the checked settings', () => {
     expect(parameters.user).toBe(SECRET_USER);
     expect(parameters.database).toBe(DATABASE);
     expect(connect).not.toHaveBeenCalled();
+  });
+
+  it.each(['disable', 'no-verify'] as const)(
+    'keeps TLS verified and uses the URL host when PGSSLMODE=%s and PGHOST are set',
+    (pgSslMode) => {
+      const savedSslMode = process.env.PGSSLMODE;
+      const savedHost = process.env.PGHOST;
+      const overrideHost = 'other.example.invalid';
+      process.env.PGSSLMODE = pgSslMode;
+      process.env.PGHOST = overrideHost;
+      try {
+        const pool = createPostgresPool(
+          postgresEnv({ PGSSLMODE: pgSslMode, PGHOST: overrideHost }),
+        );
+        expect(pool).not.toBeNull();
+        expect(constructed).toHaveLength(1);
+        const options = constructed[0];
+        expect(options.ssl).toEqual({ rejectUnauthorized: true });
+        expect(options.host).toBe(SECRET_HOST);
+
+        const client = new pg.Client(options);
+        const parameters = (
+          client as unknown as {
+            connectionParameters: {
+              ssl: { rejectUnauthorized?: boolean } | boolean;
+              host: string;
+            };
+          }
+        ).connectionParameters;
+        expect(parameters.ssl).toEqual({ rejectUnauthorized: true });
+        expect(parameters.host).toBe(SECRET_HOST);
+        expect(connect).not.toHaveBeenCalled();
+      } finally {
+        if (savedSslMode === undefined) delete process.env.PGSSLMODE;
+        else process.env.PGSSLMODE = savedSslMode;
+        if (savedHost === undefined) delete process.env.PGHOST;
+        else process.env.PGHOST = savedHost;
+      }
+    },
+  );
+
+  it('survives an error emitted on the built pool without throwing or crashing', async () => {
+    poolSpy.mockRestore();
+    const uncaught: unknown[] = [];
+    const onUncaught = (error: unknown) => {
+      uncaught.push(error);
+    };
+    process.on('uncaughtException', onUncaught);
+    let pool: pg.Pool | null = null;
+    try {
+      pool = createPostgresPool(postgresEnv());
+      expect(pool).not.toBeNull();
+      expect(() => {
+        pool?.emit('error', new Error('idle connection closed'));
+      }).not.toThrow();
+      expect(uncaught).toHaveLength(0);
+      expect(connect).not.toHaveBeenCalled();
+    } finally {
+      process.off('uncaughtException', onUncaught);
+      await pool?.end();
+    }
   });
 
   it.each([
@@ -231,25 +298,51 @@ describe('Postgres pool from the checked settings', () => {
       });
     }
 
-    const cases: Array<Record<string, string | undefined>> = [
+    const encodedSocketHost = '%2Ftmp%2Ffake_sock';
+    const decodedSocketHost = '/tmp/fake_sock';
+    const encodedSocketUrl = `postgres://${SECRET_USER}:${SECRET_PASS}@${encodedSocketHost}:5432/${DATABASE}?sslmode=require`;
+    const badPasswordUrl = `postgres://${SECRET_USER}:${SECRET_PASS}%C3%28@${SECRET_HOST}:5432/${DATABASE}?sslmode=require`;
+    const portZeroUrl = `postgres://${SECRET_USER}:${SECRET_PASS}@${SECRET_HOST}:0/${DATABASE}?sslmode=require`;
+    const extraTokens = [
+      encodedSocketHost,
+      encodedSocketHost.toLowerCase(),
+      decodedSocketHost,
+      '%C3%28',
+      encodedSocketUrl,
+      badPasswordUrl,
+      portZeroUrl,
+    ];
+
+    for (const env of [
       postgresEnv(),
+      { DATA_STORE: 'mongo', POSTGRES_URL: GOOD_URL },
+    ] satisfies Array<Record<string, string | undefined>>) {
+      createPostgresPool(env);
+    }
+
+    const refusedCases: Array<Record<string, string | undefined>> = [
       postgresEnv({ POSTGRES_URL: url('sslmode=require&statement_timeout=0') }),
       postgresEnv({ POSTGRES_URL: url('sslmode=require&channel_binding=%zz') }),
-      { DATA_STORE: 'mongo', POSTGRES_URL: GOOD_URL },
+      postgresEnv({ POSTGRES_URL: encodedSocketUrl }),
+      postgresEnv({ POSTGRES_URL: badPasswordUrl }),
+      postgresEnv({ POSTGRES_URL: portZeroUrl }),
     ];
-    for (const env of cases) {
+    for (const env of refusedCases) {
+      let caught: unknown;
       try {
         createPostgresPool(env);
       } catch (error) {
-        assertNoSecrets(inspect(error, { depth: 6 }));
-        if (error instanceof Error) {
-          assertNoSecrets(error.message);
-          assertNoSecrets(error.stack ?? '');
-        }
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      assertNoSecrets(inspect(caught, { depth: 6 }), extraTokens);
+      if (caught instanceof Error) {
+        assertNoSecrets(caught.message, extraTokens);
+        assertNoSecrets(caught.stack ?? '', extraTokens);
       }
     }
-    assertNoSecrets(inspect(captured, { depth: 6 }));
-    assertNoSecrets(writes.join('\n'));
+    assertNoSecrets(inspect(captured, { depth: 6 }), extraTokens);
+    assertNoSecrets(writes.join('\n'), extraTokens);
     expect(connect).not.toHaveBeenCalled();
   });
 });

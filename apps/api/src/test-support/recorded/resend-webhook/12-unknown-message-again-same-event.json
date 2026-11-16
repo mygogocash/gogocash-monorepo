@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/resend",
+    "headers": {
+      "content-type": "application/octet-stream",
+      "svix-id": "msg_11",
+      "svix-timestamp": "1794718800",
+      "svix-signature": "v1,edXWEEVsnI2BP9/RORHha6LIhC6Ilv4k7qVqdS2xDnQ="
+    },
+    "body": "{\"type\":\"email.delivered\",\"created_at\":\"2026-11-07T01:02:00.000Z\",\"data\":{\"created_at\":\"2026-11-07T01:01:30.000Z\",\"email_id\":\"em-unknown-1\",\"from\":\"GoGoCash <noreply@gogocash.co>\",\"to\":[\"bounced.member@example.com\"],\"subject\":\"We paid out your 25.00 USDT withdrawal\",\"tags\":{\"event\":\"withdrawal-paid\",\"category\":\"money\"}}}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-UfJanjaWQYE/n91I78l2rld5l5A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "received": true,
+      "duplicate": true,
+      "outcome": "unmatched"
+    }
+  },
+  "effects": {
+    "resend_webhook_events": [],
+    "notificationdeliveries": [],
+    "opsalertdeliveries": [],
+    "users": []
+  }
+}

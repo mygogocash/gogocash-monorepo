@@ -33,6 +33,7 @@ import {
 } from 'src/user/schemas/mycashback-claim-otp.schema';
 import { USER_NOT_LINKABLE_MESSAGE } from 'src/user/mycashback-link-subject';
 import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
@@ -89,6 +90,7 @@ export class AdminMyCashbackClaimService {
     private readonly emailService: EmailService,
     private readonly adminActivity: AdminActivityService,
     @InjectConnection() private readonly connection: Connection,
+    private readonly users: UserReadPort,
   ) {}
 
   async requestClaim(
@@ -335,16 +337,9 @@ export class AdminMyCashbackClaimService {
     access: AdminGeoAccess,
   ): Promise<Types.ObjectId> {
     const userId = requireObjectId(rawId, 'user id');
-    const user = await this.userModel
-      .findById(userId)
-      .select({
-        market: 1,
-        country: 1,
-        disabled: 1,
-        anonymized_at: 1,
-        deletion_requested_at: 1,
-      })
-      .exec();
+    const user = await this.users.findMyCashbackClaimSubjectById(
+      userId.toHexString(),
+    );
     if (!user) {
       throw new NotFoundException('User not found');
     }

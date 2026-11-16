@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/problem-reports",
+    "body": {
+      "report": "## GoGoCash admin problem report\n- What failed: Brands list refresh\n- Words shown: Someone changed it since you opened it.",
+      "route": "/brands/:id",
+      "error_code": "OFFER_CHANGED",
+      "request_id": "0b1f4d1e-6f0a-4a63-9a48-3f1d2c9a7b10"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "246",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f6-DqWrxgdJwaWVGhZeRglK4X7g+As\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "No problem report email is set. Nothing was sent. A head-office Super Admin sets one under Alert routing.",
+      "code": "PROBLEM_REPORT_NOT_CONFIGURED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/problem-reports"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "problem_report_records": [],
+    "EmailService.sendEmail": [],
+    "problem_report_settings": []
+  }
+}

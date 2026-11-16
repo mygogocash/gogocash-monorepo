@@ -1,0 +1,25 @@
+{
+  "output": {
+    "ok": true,
+    "value": {
+      "success": true,
+      "message": "If that email is registered with MyCashBack, a verification code has been sent to it."
+    }
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "63990000000000000000000a"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "projection": {
+        "_id": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}

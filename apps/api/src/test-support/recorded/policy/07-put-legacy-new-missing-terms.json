@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy",
+    "body": {
+      "category_id": "646200000000000000000001",
+      "banner": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Earn up to 8% cashback on every order."
+        },
+        "content_source": "custom"
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-G/42UPWVFkYNqtq1EVYmkXpxdrA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Terms & conditions are required for a new policy.",
+      "timestamp": "2026-11-15T05:07:00.000Z",
+      "path": "/policy"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

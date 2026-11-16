@@ -7,7 +7,10 @@ import type {
   ProductAccessProduct,
 } from '../product-access/can-use-product';
 import { ProductAccessGate } from '../product-access/product-access-gate';
+import { MongoProductAccessAdapter } from '../product-access/product-access.mongo.adapter';
 import { ProductAccessService } from '../product-access/product-access.service';
+import { MongoUserReadAdapter } from '../user/user-read.mongo.adapter';
+import type { UserReadPort } from '../user/user-read.port';
 
 import { queryReturning } from './query-returning';
 
@@ -24,6 +27,11 @@ export type ProductAccessGateSeed = {
   switches?: Record<string, Partial<Record<ProductAccessProduct, Switch>>>;
   /** A read that fails, for the fail-closed cases. */
   failing?: { members?: Error; switches?: Error };
+  /**
+   * The port the gate reads through. When omitted, the real adapter wraps
+   * the member stand-in, so a spec still sees the query the adapter sends.
+   */
+  users?: UserReadPort;
 };
 
 /** A query double that rejects however the caller finishes it. */
@@ -113,8 +121,7 @@ export function productAccessGateOver(seed: ProductAccessGateSeed) {
   };
 
   const access = new ProductAccessService(
-    accessModel as never,
-    grantModel as never,
+    new MongoProductAccessAdapter(accessModel as never, grantModel as never),
     {} as never,
   );
   const appChrome = new AppChromeService(
@@ -122,7 +129,11 @@ export function productAccessGateOver(seed: ProductAccessGateSeed) {
     {} as never,
     {} as never,
   );
-  const gate = new ProductAccessGate(access, appChrome, userModel as never);
+  const gate = new ProductAccessGate(
+    access,
+    appChrome,
+    seed.users ?? new MongoUserReadAdapter(userModel as never),
+  );
   return {
     gate,
     userReads,

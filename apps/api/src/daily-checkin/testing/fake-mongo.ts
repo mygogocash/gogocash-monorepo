@@ -18,7 +18,9 @@ import { MongoDailyCheckinAdapter } from '../daily-checkin.mongo.adapter';
  *   abort removes them, and an insert that collides with another session's
  *   uncommitted write fails with a transient WriteConflict that
  *   `withTransaction` retries, as the driver does;
- * - `updateOne` with `$set`, locking the document for the writing session: a
+ * - `updateOne` with `$set` and `$inc` (and `upsert: true`, which inserts the
+ *   filter's equality fields plus the update, so a clash with another
+ *   session's uncommitted insert is the same transient WriteConflict), locking the document for the writing session: a
  *   second session writing the same document before the first commits gets
  *   the same transient WriteConflict, and an abort restores the document.
  *   (No MVCC: other sessions read the in-flight value, so only update fields
@@ -318,14 +320,29 @@ export class FakeCollection {
     this.owner.delete(doc);
   }
 
-  /** `$set` on the first visible match; see the header for the locking. */
+  /**
+   * `$set` and `$inc` on the first visible match; see the header for the
+   * locking. With `upsert` and no match, inserts the filter's plain equality
+   * fields with the update applied.
+   */
   update(
     filter: Record<string, unknown>,
     set: Doc,
     session?: FakeSession,
+    extras: { inc?: Record<string, number>; upsert?: boolean } = {},
   ): { matchedCount: number; modifiedCount: number } {
     const doc = this.visible(filter, session)[0];
-    if (!doc) return { matchedCount: 0, modifiedCount: 0 };
+    if (!doc) {
+      if (!extras.upsert) return { matchedCount: 0, modifiedCount: 0 };
+      const base: Doc = {};
+      for (const [key, condition] of Object.entries(filter)) {
+        if (!key.startsWith('$') && !isOperatorObject(condition)) {
+          base[key] = condition;
+        }
+      }
+      this.insert({ ...base, ...set, ...extras.inc }, session);
+      return { matchedCount: 0, modifiedCount: 0 };
+    }
     const holder = this.writer.get(doc) ?? this.owner.get(doc);
     if (holder !== undefined && holder !== session) {
       throw transientWriteConflict();
@@ -335,6 +352,9 @@ export class FakeCollection {
       session.trackUpdate(this, doc, { ...doc });
     }
     Object.assign(doc, set);
+    for (const [key, by] of Object.entries(extras.inc ?? {})) {
+      doc[key] = (typeof doc[key] === 'number' ? doc[key] : 0) + by;
+    }
     return { matchedCount: 1, modifiedCount: 1 };
   }
 
@@ -459,10 +479,14 @@ export function fakeModel(collection: FakeCollection) {
       settled(() => ({ deletedCount: collection.remove(filter) })),
     updateOne: (
       filter: Record<string, unknown>,
-      update: { $set?: Doc } & Record<string, unknown>,
+      update: { $set?: Doc; $inc?: Record<string, number> } & Record<
+        string,
+        unknown
+      >,
+      options: { upsert?: boolean } = {},
     ) => {
       const operators = Object.keys(update);
-      if (operators.some((op) => op !== '$set')) {
+      if (operators.some((op) => op !== '$set' && op !== '$inc')) {
         throw new Error(
           `fake-mongo: unsupported update ${operators.join(',')}`,
         );
@@ -470,7 +494,10 @@ export function fakeModel(collection: FakeCollection) {
       let sessionRef: FakeSession | undefined;
       const run = () =>
         Promise.resolve().then(() =>
-          collection.update(filter, update.$set ?? {}, sessionRef),
+          collection.update(filter, update.$set ?? {}, sessionRef, {
+            inc: update.$inc,
+            upsert: options.upsert,
+          }),
         );
       const query = {
         session(session: FakeSession | null | undefined) {
@@ -506,6 +533,11 @@ export function fakeModel(collection: FakeCollection) {
 export function fakePorts(
   pointModel: ReturnType<typeof fakeModel>,
   checkinModel: ReturnType<typeof fakeModel>,
+  fenceModel: ReturnType<typeof fakeModel> = fakeModel(
+    new FakeCollection('daily_checkin_first_claim_fences', [
+      { fields: ['user_id'] },
+    ]),
+  ),
 ) {
   const asDocuments = {
     findOne: (filter: Record<string, unknown>) => pointModel.findOne(filter),
@@ -523,7 +555,10 @@ export function fakePorts(
   };
   return {
     pointPort: new MongoPointAdapter(asDocuments as never),
-    checkinPort: new MongoDailyCheckinAdapter(checkinModel as never),
+    checkinPort: new MongoDailyCheckinAdapter(
+      checkinModel as never,
+      fenceModel as never,
+    ),
     transactions: new MongoTransactionAdapter({
       startSession: () => checkinModel.db.startSession(),
     } as never),
