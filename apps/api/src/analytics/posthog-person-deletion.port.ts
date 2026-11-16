@@ -21,8 +21,16 @@ import type {
  *
  * What a row means (#6645): `suppressed` through the drain means PostHog said
  * so (see `markDone`); a failing request stays `pending` with `error_count`
- * and `last_error` and is never dropped. Known gap, tracked in #6645: nothing
- * consults a row yet to stop a delayed analytics-outbox delivery.
+ * and `last_error` and is never dropped.
+ *
+ * What consults a row (#6645 step 5): `isErased` and `listErasedDistinctIds`
+ * answer from the row's existence, in any status, and the analytics send paths
+ * (the outbox consumer, the profile sync, the direct capture and identify) stop
+ * for an erased member through `ErasedMemberRegistry`. Covered: a delayed outbox
+ * delivery and the nightly sync. Remaining: a direct capture within one refresh
+ * interval (5 minutes) of the erasure on an instance other than the one that
+ * erased the member, and any direct capture for an id past the registry's limit
+ * (50,000 erased members).
  */
 
 /**
@@ -163,8 +171,33 @@ export abstract class PosthogPersonDeletionPort {
     reason?: string,
   ): Promise<PosthogPersonDeletionRow>;
 
-  /** True when a row for `distinctId` has status `completed` or `suppressed`. */
+  /**
+   * True when a row for `distinctId` has status `completed` or `suppressed`:
+   * the drain closed it. A `pending`, `leased` or `failed` row answers false.
+   * It differs from `isErased`, which is true for a row in any status.
+   */
   abstract isSuppressed(distinctId: string): Promise<boolean>;
+
+  /**
+   * True when ANY row exists for `distinctId`, whatever its status: a row means
+   * the member asked to be erased, and a `pending` row counts as much as a
+   * closed one. Differs from `isSuppressed`, which is true only for a row the
+   * drain closed. Read only. A store failure throws; it is never answered with
+   * false.
+   */
+  abstract isErased(distinctId: string): Promise<boolean>;
+
+  /**
+   * Read only: the `distinct_id` of every row, whatever its status, and nothing
+   * else from a row. At most `limit` ids come back (a positive integer; any
+   * other value is refused with an error). `truncated` is true when more rows
+   * exist than `limit`, so a caller never takes a cut list for the whole set.
+   * The order is by creation (`_id`), so the answer is stable between calls. A
+   * store failure throws.
+   */
+  abstract listErasedDistinctIds(
+    limit: number,
+  ): Promise<{ ids: string[]; truncated: boolean }>;
 
   /** How many rows have status `pending` or `leased`. */
   abstract countQueued(): Promise<number>;

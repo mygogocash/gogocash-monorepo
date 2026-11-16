@@ -304,6 +304,34 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
     return Boolean(row);
   }
 
+  async isErased(distinctId: string): Promise<boolean> {
+    const row = await this.model
+      .findOne({ distinct_id: distinctId }, { _id: 1 })
+      .lean();
+    return Boolean(row);
+  }
+
+  async listErasedDistinctIds(
+    limit: number,
+  ): Promise<{ ids: string[]; truncated: boolean }> {
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new Error(
+        'listErasedDistinctIds requires a positive integer limit',
+      );
+    }
+    // One more than asked: the extra row is how a hit limit is told apart from
+    // a set that is exactly `limit` long.
+    const rows = (await this.model
+      .find({}, { distinct_id: 1, _id: 0 })
+      .sort({ _id: 1 })
+      .limit(limit + 1)
+      .lean()) as Array<{ distinct_id: string }>;
+    return {
+      ids: rows.slice(0, limit).map((r) => r.distinct_id),
+      truncated: rows.length > limit,
+    };
+  }
+
   async countQueued(): Promise<number> {
     return this.model.countDocuments({
       status: { $in: ['pending', 'leased'] },

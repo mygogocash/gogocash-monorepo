@@ -629,6 +629,85 @@ export function describeAnalyticsOutboxPortContract(
       });
     });
 
+    describe('discard', () => {
+      it('deletes the row the caller holds and answers applied', async () => {
+        const [id] = await h.seed([
+          row({
+            status: 'leased',
+            lease_token: 'holder',
+            lease_expires_at: MS(LEASE_MS),
+          }),
+        ]);
+        await expect(h.port().discard(id, 'holder')).resolves.toBe('applied');
+        expect(await h.stored()).toHaveLength(0);
+      });
+
+      it('with the wrong token deletes nothing and answers lost', async () => {
+        const [id] = await h.seed([
+          row({
+            status: 'leased',
+            lease_token: 'holder',
+            lease_expires_at: MS(LEASE_MS),
+          }),
+        ]);
+        await expect(h.port().discard(id, 'not-the-holder')).resolves.toBe(
+          'lost',
+        );
+        const kept = await storedBy(id);
+        expect(kept).toBeDefined();
+        expect(kept.lease_token).toBe('holder');
+      });
+
+      it('deletes only the row it names and leaves every other row, held or not, untouched', async () => {
+        const [a, b, c] = await h.seed([
+          row({
+            status: 'leased',
+            lease_token: 'same',
+            lease_expires_at: MS(LEASE_MS),
+          }),
+          row({
+            status: 'leased',
+            lease_token: 'same',
+            lease_expires_at: MS(LEASE_MS),
+          }),
+          row({ status: 'pending' }),
+        ]);
+        await expect(h.port().discard(a, 'same')).resolves.toBe('applied');
+        const left = (await h.stored()).map(idOf).sort();
+        expect(left).toEqual([String(b), String(c)].sort());
+      });
+
+      it('answers lost for a row that is gone, and a second discard answers lost', async () => {
+        await expect(
+          h.port().discard(new Types.ObjectId(), 'holder'),
+        ).resolves.toBe('lost');
+        const [id] = await h.seed([
+          row({
+            status: 'leased',
+            lease_token: 'holder',
+            lease_expires_at: MS(LEASE_MS),
+          }),
+        ]);
+        await h.port().discard(id, 'holder');
+        await expect(h.port().discard(id, 'holder')).resolves.toBe('lost');
+      });
+
+      it('does not delete a row that was claimed again by another consumer', async () => {
+        const [id] = await h.seed([
+          row({
+            status: 'leased',
+            lease_token: 'first',
+            lease_expires_at: MS(-1),
+          }),
+        ]);
+        const second = await h.port().claimNext(claimAt(MS(0), 'second'));
+        expect(String(second?._id)).toBe(String(id));
+        await expect(h.port().discard(id, 'first')).resolves.toBe('lost');
+        expect(await h.stored()).toHaveLength(1);
+        await expect(h.port().discard(id, 'second')).resolves.toBe('applied');
+      });
+    });
+
     describe('enqueue', () => {
       // A duplicate may move `updatedAt`: MongoDB's Mongoose `timestamps` adds
       // `$set: { updatedAt }` to the upsert, and it did before the move. The
@@ -875,6 +954,7 @@ export function describeAnalyticsOutboxPortContract(
         const id = new Types.ObjectId();
         await expect(broken.claimNext(claimAt(NOW))).rejects.toThrow();
         await expect(broken.markCompleted(id, 't', NOW)).rejects.toThrow();
+        await expect(broken.discard(id, 't')).rejects.toThrow();
         await expect(
           broken.markQuarantined(id, 't', { message: 'm', errorClass: 'e' }),
         ).rejects.toThrow();

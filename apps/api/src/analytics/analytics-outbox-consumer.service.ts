@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import {
@@ -7,6 +7,7 @@ import {
   type AnalyticsOutboxRow,
 } from './analytics-outbox.port';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
+import { ErasedMemberRegistry } from './erased-member-registry';
 
 const LEASE_MS = 30_000;
 const MAX_ATTEMPTS = 10;
@@ -46,6 +47,9 @@ export class AnalyticsOutboxConsumerService {
   constructor(
     private readonly port: AnalyticsOutboxPort,
     private readonly outbox: AnalyticsOutboxService,
+    // Optional so a hand-built consumer (and a hand-written test module) keeps
+    // compiling; `AnalyticsModule` always provides it.
+    @Optional() private readonly erased?: ErasedMemberRegistry,
   ) {}
 
   @Interval('analytics-outbox', 2_000)
@@ -78,6 +82,37 @@ export class AnalyticsOutboxConsumerService {
       leaseExpiresAt: new Date(now.getTime() + LEASE_MS),
     });
     if (!leased) return false;
+
+    // #6645: a member who asked to be erased gets nothing sent, however long
+    // the row waited. The registry answers from memory when it can vouch for
+    // the id, else with one point read.
+    if (this.erased) {
+      let erased: boolean;
+      try {
+        erased = await this.erased.has(leased.distinct_id);
+      } catch {
+        // Cannot tell: never send. The row goes back for a later claim with the
+        // usual back-off, so it is neither lost nor sent to an erased member.
+        // No text of the error is stored: it may carry the filter value.
+        const attempts = Math.max(1, Number(leased.attempts ?? 1));
+        await this.port.markRetryable(leased._id, leaseToken, {
+          availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
+          message: 'erased-member check failed; will retry',
+          errorClass: 'erased_check_failed',
+        });
+        return true;
+      }
+      if (erased) {
+        // The payload is the erased member's data: delete the row. A lost
+        // discard (another consumer holds the row) is not an error, and the
+        // holder will run this check itself.
+        await this.port.discard(leased._id, leaseToken);
+        this.logger.log(
+          'analytics outbox event discarded: its member asked to be erased',
+        );
+        return true;
+      }
+    }
 
     try {
       await this.deliver(leased);

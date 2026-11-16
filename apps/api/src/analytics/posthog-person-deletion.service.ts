@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from './actor-key';
+import { ErasedMemberRegistry } from './erased-member-registry';
 import {
   PosthogPersonDeletionPort,
   type PosthogPersonDeletionRow,
@@ -239,8 +240,15 @@ export type EnqueueDeletionInput = {
  * on the row keep it visible, and it is logged at `error` from the 8th
  * consecutive error and at every 8th after.
  *
- * Known gap, tracked in #6645: nothing consults a row yet to stop a delayed
- * analytics-outbox delivery from re-creating a PostHog person profile.
+ * What stops a late event from re-creating the person (#6645 step 5): every
+ * send path asks `ErasedMemberRegistry`, which holds the `distinct_id` of every
+ * row here. The outbox consumer discards a queued event for an erased member,
+ * the nightly profile sync skips the member, and the direct `capture` and
+ * `identify` drop it. `enqueueDeletion` adds the id to the registry at once on
+ * the instance that erased the member. What remains uncovered: a direct capture
+ * on another instance within one refresh interval (5 minutes) of the erasure,
+ * and a direct capture for an id past the registry's limit of 50,000 erased
+ * members (the queued paths still read the database for those).
  */
 @Injectable()
 export class PosthogPersonDeletionService {
@@ -249,7 +257,12 @@ export class PosthogPersonDeletionService {
   /** The port as `advance` uses it: its errors are told apart as store errors. */
   private readonly claimStore: PosthogPersonDeletionPort;
 
-  constructor(private readonly deletions: PosthogPersonDeletionPort) {
+  constructor(
+    private readonly deletions: PosthogPersonDeletionPort,
+    // Optional so a hand-built service keeps compiling; the module provides it.
+    // The registry depends on the port only, so there is no provider cycle.
+    @Optional() private readonly erased?: ErasedMemberRegistry,
+  ) {
     this.claimStore = tagStoreErrors(deletions);
   }
 
@@ -268,7 +281,11 @@ export class PosthogPersonDeletionService {
     // Upsert-only-on-insert: a distinct_id that already has a row (any
     // status) is never re-armed to 'pending' by a replayed purge run — the
     // unique index plus this $setOnInsert IS the suppression tombstone.
-    return this.deletions.enqueue({ distinctId, userIdHash, now });
+    const row = await this.deletions.enqueue({ distinctId, userIdHash, now });
+    // The row is stored: this instance stops sending for the member at once,
+    // without waiting for the next refresh.
+    this.erased?.add(distinctId);
+    return row;
   }
 
   /**

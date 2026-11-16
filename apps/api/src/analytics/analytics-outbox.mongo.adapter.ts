@@ -119,6 +119,17 @@ export class MongoAnalyticsOutboxAdapter extends AnalyticsOutboxPort {
     return applied(result);
   }
 
+  async discard(
+    id: Types.ObjectId,
+    leaseToken: string,
+  ): Promise<AnalyticsOutboxWrite> {
+    const result = await this.model.deleteOne({
+      _id: id,
+      lease_token: leaseToken,
+    });
+    return result.deletedCount === 1 ? 'applied' : 'lost';
+  }
+
   async markQuarantined(
     id: Types.ObjectId,
     leaseToken: string,

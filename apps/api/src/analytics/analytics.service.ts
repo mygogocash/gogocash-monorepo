@@ -18,6 +18,7 @@ import { AnalyticsContext, getAnalyticsDistinctId } from './analytics-context';
 import { createPostHogClient } from './create-posthog-client';
 import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
+import { ErasedMemberRegistry } from './erased-member-registry';
 import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 
 type AnalyticsProperties = Record<string, unknown>;
@@ -128,6 +129,7 @@ export class AnalyticsService implements OnModuleDestroy {
   constructor(
     private readonly consentService: PdpaConsentService,
     @Optional() private readonly outbox?: AnalyticsOutboxService,
+    @Optional() private readonly erased?: ErasedMemberRegistry,
   ) {
     if (!process.env.POSTHOG_KEY) {
       this.logger.warn(
@@ -172,6 +174,15 @@ export class AnalyticsService implements OnModuleDestroy {
     const distinctId = getAnalyticsDistinctId(context);
 
     if (!distinctId) return;
+
+    // #6645: a member who asked to be erased is not sent, to the provider or to
+    // the outbox. Memory only: this is a hot, fire-and-forget path, so there is
+    // no awaited database read here. The limit, stated plainly: while the
+    // registry is not loaded yet, or for an id past its 50,000-id limit, or for
+    // a member erased on another instance within the last refresh interval
+    // (5 minutes), `holds` is false and the event is sent as before. The outbox
+    // consumer checks again before it delivers a queued row.
+    if (this.erased?.holds(distinctId)) return;
 
     // Never forward the outbox routing key to a destination as an event
     // property — it exists only to dedupe the outbox row.
@@ -439,6 +450,9 @@ export class AnalyticsService implements OnModuleDestroy {
     const distinctId = context.userId || getAnalyticsDistinctId(context);
 
     if (!this.client || !distinctId) return;
+
+    // #6645: as in `capture`, memory only, with the same remaining gap.
+    if (this.erased?.holds(distinctId)) return;
 
     try {
       if (this.debug) {

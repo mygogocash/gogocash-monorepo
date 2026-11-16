@@ -113,6 +113,19 @@ export abstract class AnalyticsOutboxPort {
   ): Promise<AnalyticsOutboxWrite>;
 
   /**
+   * Removes the row the caller holds: a delete filtered on the id AND the
+   * lease token. A row held by another consumer (a later claim changed the
+   * token), or already gone, is left alone and the answer is `'lost'`. No other
+   * row is touched. Used when the row's member has asked to be erased: the
+   * payload is that member's data, so the row is deleted, not kept as
+   * `completed` or `quarantined`. A store failure throws.
+   */
+  abstract discard(
+    id: Types.ObjectId,
+    leaseToken: string,
+  ): Promise<AnalyticsOutboxWrite>;
+
+  /**
    * Gives up on the row: `status: 'quarantined'`, `last_error` and
    * `error_class` set, and the token and expiry removed. Same match and same
    * `'lost'` as `markCompleted`.
