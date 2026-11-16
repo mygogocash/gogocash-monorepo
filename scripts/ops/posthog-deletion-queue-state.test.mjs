@@ -55,6 +55,18 @@ test("a refusal prints no part of the credential or the host, and exits 2", () =
     { uri: "mongodb+srv://bob:Zq77@clu.net/prod", confirm: "clu.net/prod" },
     { uri: "this is not a uri bob:Zq7vKm@h9", confirm: "h9/prod" },
     { uri: "mongodb://bob:Zq55@h1:1/prod", confirm: "" },
+    {
+      uri: "mongodb://bob:Zq44@h1:1/prod?tlsInsecure=true",
+      confirm: "h1:1/prod",
+    },
+    {
+      uri: "mongodb://bob:Zq33@h1:1/prod?tls=true&tlsAllowInvalidCertificates=true",
+      confirm: "h1:1/prod",
+    },
+    {
+      uri: "mongodb://bob:Zq22@h1:1/prod?TLSALLOWINVALIDHOSTNAMES=true",
+      confirm: "h1:1/prod",
+    },
   ];
   for (const { uri, confirm } of inputs) {
     assert.throws(() => requireConfirmedTarget(uri, confirm), UsageError);

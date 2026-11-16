@@ -75,6 +75,12 @@ function canonicalHosts(list) {
   return out.size ? [...out].sort() : null;
 }
 
+const WEAK_TLS_OPTIONS = new Set([
+  "tlsinsecure",
+  "tlsallowinvalidcertificates",
+  "tlsallowinvalidhostnames",
+]);
+
 /**
  * Seed hosts and database of the connection string, by the driver's parser.
  * Every refusal is a fixed sentence: nothing of the input is ever echoed.
@@ -92,6 +98,17 @@ function describeTarget(uri) {
     throw new UsageError(
       `mongodb+srv:// is refused because its hosts come from DNS. Use the standard mongodb:// string that lists the hosts. ${RUNBOOK}`,
     );
+  // An option that switches off a certificate or host name check is refused:
+  // the read would then trust whatever answers on that address.
+  for (const [name, value] of parsed.searchParams) {
+    if (
+      WEAK_TLS_OPTIONS.has(String(name).toLowerCase()) &&
+      String(value).toLowerCase() !== "false"
+    )
+      throw new UsageError(
+        `The connection string switches off a TLS check. Remove that option. ${RUNBOOK}`,
+      );
+  }
   let database = "";
   try {
     database = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
@@ -356,7 +373,9 @@ const RELIES_ON =
 export async function main(
   argv,
   env = process.env,
-  out = (text) => process.stdout.write(text),
+  // Resolves when the text has left the process, so a piped run is not cut
+  // short by the exit that follows.
+  out = (text) => new Promise((resolve) => process.stdout.write(text, resolve)),
   note = (text) => process.stderr.write(text),
 ) {
   const args = parseArgs(argv);
@@ -371,7 +390,7 @@ export async function main(
   });
   try {
     await client.connect();
-    out(
+    await out(
       await runQueueState(
         readOnlyDb(client.db(target.database), args.maxTimeMs),
       ),
@@ -385,6 +404,15 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
+  // An error that escapes every catch would be printed by Node with its
+  // message and stack, which can carry the host or the user name. Print the
+  // fixed sentence and stop.
+  const stray = () => {
+    console.error("posthog-deletion-queue-state failed (unexpected).");
+    process.exit(1);
+  };
+  process.on("uncaughtException", stray);
+  process.on("unhandledRejection", stray);
   let code = 0;
   try {
     await main(process.argv.slice(2));

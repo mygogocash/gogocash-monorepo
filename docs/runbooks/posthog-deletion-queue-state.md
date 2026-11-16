@@ -84,10 +84,17 @@ An example with made-up numbers:
 A person runs it: the operator on the gate machine (#6306), on the founder's go
 for that run. An agent never runs it against production.
 
+Run it from the gate machine only, never from a shared or borrowed machine.
+
 Use a connection string of a user that holds only the `read` role on that one
-database. This is the second line of defence: the script has no write call, but
-it relies on the user being unable to write, and it prints one line to stderr
-saying so. The string goes in `MONGO_URI`, never in an argument. Use the standard
+database (`{ role: "read", db: "<database>" }`). Never use the application's own
+connection string: it can write. Better still, create a user for this run whose
+role allows only `find` on `posthog_person_deletions`, and drop that user when
+the run is done. This is the second line of defence: the script has no write
+call, but it relies on the user being unable to write, and it prints one line to
+stderr saying so. A connection string that switches off a TLS check
+(`tlsInsecure`, `tlsAllowInvalidCertificates`, `tlsAllowInvalidHostnames`) is
+refused. The string goes in `MONGO_URI`, never in an argument. Use the standard
 `mongodb://` string that lists the hosts. A `mongodb+srv://` string is refused.
 The run refuses to start unless the target is typed back from your own records:
 
@@ -108,6 +115,12 @@ default port 27017 made explicit, and the host list compared as a set; the
 database is compared exactly. `--max-time-ms=<n>` changes the query limit
 (default 20000). The read uses `readPreference=secondaryPreferred` and a client
 socket timeout as a backstop.
+
+Two things to know when reading the numbers. The read prefers a secondary, so a
+row written in the last seconds may be missing. `older_than_7_days` and
+`older_than_14_days` count a row once it is more than that many days old to the
+millisecond, while the ages are whole days rounded down: a row 7 days and one
+hour old is in `older_than_7_days` and shows an age of 7.
 
 Paste the output on #6645. It holds no member identifier, so it is safe to paste.
 
