@@ -31,11 +31,14 @@ if (skipReason !== null) {
   console.warn(`[app-chrome postgres prisma spec] skipped: ${skipReason}`);
 }
 // The zone is set on the throwaway server's database. A named server is never
-// altered, so the zone cases run on the local server only.
-const describeZones =
+// altered, so the zone cases run on the local server only. So does the case
+// that looks at one session twice: a named server may sit behind a pooler that
+// gives each statement another session.
+const describeLocal =
   skipReason === null && !externalPostgresConfigured()
     ? describe
     : describe.skip;
+const describeZones = describeLocal;
 
 const INSTANT = new Date('2026-11-01T05:00:00.123Z');
 const ISO = '2026-11-01T05:00:00.123Z';
@@ -83,6 +86,30 @@ describePostgres('PostgresAppChromeAdapter, Prisma behaviour (#6602)', () => {
     } finally {
       await prisma.$disconnect();
     }
+  });
+
+  // #6602 P4 review, Low 1. A limit set for the session instead of for the
+  // transaction would stay on the pooled connection and cancel later work.
+  describeLocal('the read limit and the connection it ran on', () => {
+    it('leaves the connection with the limit it had before the read', async () => {
+      // One connection: the two looks run on the session the read used.
+      const prisma = await prismaOnPool(server.newPool(1));
+      try {
+        const port = new PostgresAppChromeAdapter(prisma, schema);
+        const session = () =>
+          prisma.$queryRaw<{ pid: number; statement_limit: string }[]>(
+            sql`SELECT pg_backend_pid() AS pid,
+                       current_setting('statement_timeout') AS statement_limit`,
+          );
+        const [before] = await session();
+        await port.listCells({ maxTimeMS: 4_321 });
+        const [after] = await session();
+        expect(after).toEqual(before);
+        expect(before.statement_limit).not.toBe('4321ms');
+      } finally {
+        await prisma.$disconnect();
+      }
+    });
   });
 
   describeZones.each(ZONES)('with the database TimeZone %s', (zone) => {
