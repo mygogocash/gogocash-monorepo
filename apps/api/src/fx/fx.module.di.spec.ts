@@ -2,6 +2,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
+import { PosthogPersonDeletion } from 'src/analytics/schemas/posthog-person-deletion.schema';
 import { SchedulerLock } from 'src/common/scheduler-lock/scheduler-lock.schema';
 import { RESEND_CLIENT } from 'src/email/resend.provider';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
@@ -43,6 +44,8 @@ const FX_AND_OPS_ALERT_MODEL_NAMES = [
   ShopOrdersWatchRun.name,
   UntaggedOrderAlertSettings.name,
   NotificationSkipCount.name,
+  // The daily report's privacy-deletions section (#6645) reads this one.
+  PosthogPersonDeletion.name,
 ] as const;
 
 describe('FxModule DI compilation', () => {
