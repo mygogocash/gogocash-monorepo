@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/activity?member=x"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-LGBNQsYkJ4pINNjo/a0dh8ZdwIs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property member should not exist",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/notifications/activity?member=[redacted]"
+    }
+  }
+}

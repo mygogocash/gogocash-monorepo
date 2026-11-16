@@ -12,7 +12,7 @@
     "model calls that pass a session": 466,
     "module folders": 101,
     "distinct models": 211,
-    "files with a model call": 296
+    "files with a model call": 297
   },
   "modules": [
     {
@@ -1424,14 +1424,14 @@
       "module": "notification",
       "calls": 43,
       "passingSession": 0,
-      "movedCalls": 4,
+      "movedCalls": 6,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 7,
-      "files": 10,
+      "files": 11,
       "models": [
         {
           "model": "NotificationDelivery",
@@ -4106,27 +4106,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2619,
+        "calls": 2617,
         "passingSession": 458,
         "lockedCalls": 718,
         "lockedPercent": "27.4",
         "parts": [
-          "438.7",
-          "452.2",
-          "975.5"
+          "438.4",
+          "451.9",
+          "974.8"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1901,
+        "calls": 1899,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "315.7",
-          "325.5",
-          "702.1"
+          "315.4",
+          "325.1",
+          "701.4"
         ]
       },
       {
@@ -4145,14 +4145,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 772,
+        "calls": 770,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.7",
         "parts": [
-          "115.5",
-          "119.1",
-          "256.9"
+          "115.2",
+          "118.8",
+          "256.2"
         ]
       },
       {
