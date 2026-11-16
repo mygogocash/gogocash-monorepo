@@ -2268,6 +2268,13 @@
       "target": ""
     },
     {
+      "file": "apps/api/src/notification/notification-preference.mongo.adapter.ts",
+      "enclosing": "MongoNotificationPreferenceAdapter.inAppMarketingMemberIds",
+      "ordinal": 1,
+      "via": "distinct",
+      "target": ""
+    },
+    {
       "file": "apps/api/src/notification/notification-skip-count-index.migration.ts",
       "enclosing": "migrateNotificationSkipCountIndex",
       "ordinal": 1,
@@ -2301,13 +2308,6 @@
       "ordinal": 1,
       "via": "collection()",
       "target": "PUSH_DEVICE_TOKEN_INDEX.collection"
-    },
-    {
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.inboxEligibleIds",
-      "ordinal": 1,
-      "via": "distinct",
-      "target": ""
     },
     {
       "file": "apps/api/src/notification-campaign/notification-campaign-audience-audit.ts",
@@ -4093,14 +4093,14 @@
     },
     {
       "kind": "distinct",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.channelOptedInIds",
+      "file": "apps/api/src/notification/notification-preference.mongo.adapter.ts",
+      "enclosing": "MongoNotificationPreferenceAdapter.inAppMarketingMemberIds",
       "count": 1
     },
     {
       "kind": "distinct",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.inboxEligibleIds",
+      "file": "apps/api/src/notification/notification-preference.mongo.adapter.ts",
+      "enclosing": "MongoNotificationPreferenceAdapter.optedInMemberIds",
       "count": 1
     },
     {
