@@ -29,7 +29,7 @@
     "aggregation the scan could not follow": 0,
     "raw-driver": 245,
     "expiry-index": 33,
-    "pattern-match": 90,
+    "pattern-match": 89,
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
@@ -6873,18 +6873,6 @@
     },
     {
       "kind": "pattern-match",
-      "file": "apps/api/src/partner/partner-identity-reattribution.service.ts",
-      "enclosing": "PartnerIdentityReattributionService.hasPartnerOutboxForEvent",
-      "count": 1
-    },
-    {
-      "kind": "pattern-match",
-      "file": "apps/api/src/partner/partner-ingest.service.ts",
-      "enclosing": "PartnerIngestService.hasPartnerOutboxForEvent",
-      "count": 1
-    },
-    {
-      "kind": "pattern-match",
       "file": "apps/api/src/point/point.service.ts",
       "enclosing": "PointService.getQuestRankListOfPoint",
       "count": 1
@@ -6941,6 +6929,12 @@
       "kind": "pattern-match",
       "file": "apps/api/src/quest-task-engine/merchant-order-claim.ts",
       "enclosing": "merchantOrderExistingOwnerFilter",
+      "count": 1
+    },
+    {
+      "kind": "pattern-match",
+      "file": "apps/api/src/quest-task-engine/quest-outbox.mongo.adapter.ts",
+      "enclosing": "MongoQuestOutboxAdapter.hasSourceEventOrLegacy",
       "count": 1
     },
     {
@@ -7875,15 +7869,15 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/quest-task-engine/quest-reconciliation.service.ts",
-      "enclosing": "QuestReconciliationService.acquireCursorLease",
-      "count": 1
+      "file": "apps/api/src/quest-task-engine/quest-outbox.mongo.adapter.ts",
+      "enclosing": "MongoQuestOutboxAdapter.upsertIfAbsent",
+      "count": 2
     },
     {
       "kind": "upsert",
       "file": "apps/api/src/quest-task-engine/quest-reconciliation.service.ts",
-      "enclosing": "QuestReconciliationService.repairOutboxPage",
-      "count": 2
+      "enclosing": "QuestReconciliationService.acquireCursorLease",
+      "count": 1
     },
     {
       "kind": "upsert",

@@ -2,6 +2,7 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   Optional,
@@ -168,6 +169,7 @@ import {
   QuestOutbox,
   QuestOutboxDocument,
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 import {
   buildReferralPhoneVerifiedOutboxDoc,
   parseReferredBy,
@@ -407,6 +409,15 @@ export class UserService {
     @Optional()
     @InjectModel(QuestOutbox.name)
     private readonly questOutboxModel: Model<QuestOutboxDocument> | null = null,
+    /**
+     * Phone-verified recovery writes through the port. The model above stays
+     * for the founder-locked referral credit path, which still calls
+     * updateOne itself, and for specs of that path that inject the model.
+     * When the port is bound, the phone recovery does not touch the model.
+     */
+    @Optional()
+    @Inject(QuestOutboxPort)
+    private readonly questOutboxPort: QuestOutboxPort | null = null,
     @Optional() private readonly spendImport?: SpendImportService,
     @Optional()
     private readonly pdpaExportRetention?: PdpaExportRetentionService,
@@ -1720,7 +1731,7 @@ export class UserService {
     _id?: Types.ObjectId | string;
     referred_by?: unknown;
   }): Promise<void> {
-    if (!this.questOutboxModel) return;
+    if (!this.questOutboxPort && !this.questOutboxModel) return;
     const userId =
       user._id instanceof Types.ObjectId
         ? user._id
@@ -1733,7 +1744,11 @@ export class UserService {
 
     const doc = buildReferralPhoneVerifiedOutboxDoc({ userId, referrerId });
     try {
-      await this.questOutboxModel.updateOne(
+      if (this.questOutboxPort) {
+        await this.questOutboxPort.upsertIfAbsent(doc);
+        return;
+      }
+      await this.questOutboxModel!.updateOne(
         {
           source_type: doc.source_type,
           source_event_id: doc.source_event_id,

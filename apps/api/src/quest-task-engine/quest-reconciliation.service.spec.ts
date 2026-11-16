@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoQuestOutboxAdapter } from './quest-outbox.mongo.adapter';
 import { QuestReconciliationService } from './quest-reconciliation.service';
 
 function queryResult<T>(rows: T[]) {
@@ -72,7 +73,7 @@ describe('QuestReconciliationService', () => {
       accountTransitionModel as never,
       conversionTransitionModel as never,
       {} as never,
-      outboxModel as never,
+      new MongoQuestOutboxAdapter(outboxModel as never),
       { exists: jest.fn() } as never,
       {} as never,
       {
@@ -310,7 +311,7 @@ describe('QuestReconciliationService scheduled tick', () => {
       accounts as never,
       conversions as never,
       quarantine as never,
-      outbox as never,
+      new MongoQuestOutboxAdapter(outbox as never),
       {} as never,
       { ingest: jest.fn() } as never,
       transactions as never,

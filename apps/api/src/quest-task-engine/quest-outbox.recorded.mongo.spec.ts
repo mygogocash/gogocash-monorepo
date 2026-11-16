@@ -27,6 +27,8 @@ import { UserIdentityService } from 'src/user/user-identity.service';
 import { UserService } from 'src/user/user.service';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { MongoQuestOutboxAdapter } from './quest-outbox.mongo.adapter';
+import { QuestOutboxPort } from './quest-outbox.port';
 import { QuestReconciliationService } from './quest-reconciliation.service';
 import {
   QuestAccountTransition,
@@ -78,7 +80,7 @@ const partnerConfig: PartnerConfig = {
   partner_key: 'minipay',
   display_name: 'MiniPay',
   status: 'live',
-  identity: { primary: 'external_id' },
+  identity: { primary: 'partner_user_id' },
   auth_mode: 'hmac',
   deeplink_key: 'minipay',
   daily_point_cap: null,
@@ -363,6 +365,12 @@ class QuestOutboxRecordedController {
     PartnerIngestService,
     PartnerIdentityReattributionService,
     {
+      provide: QuestOutboxPort,
+      useFactory: (outbox: Model<QuestOutbox>) =>
+        new MongoQuestOutboxAdapter(outbox as never),
+      inject: [getModelToken(QuestOutbox.name)],
+    },
+    {
       provide: PartnerRegistryService,
       useValue: {
         getByKey: () => Promise.resolve(partnerConfig),
@@ -385,7 +393,11 @@ class QuestOutboxRecordedController {
     },
     {
       provide: UserService,
-      useFactory: (users: Model<User>, outbox: Model<QuestOutbox>) =>
+      useFactory: (
+        users: Model<User>,
+        outbox: Model<QuestOutbox>,
+        port: QuestOutboxPort,
+      ) =>
         new UserService(
           users,
           {} as never,
@@ -394,8 +406,13 @@ class QuestOutboxRecordedController {
           {} as never,
           {} as never,
           outbox as never,
+          port,
         ),
-      inject: [getModelToken(User.name), getModelToken(QuestOutbox.name)],
+      inject: [
+        getModelToken(User.name),
+        getModelToken(QuestOutbox.name),
+        QuestOutboxPort,
+      ],
     },
     {
       provide: QuestReconciliationService,
@@ -403,14 +420,14 @@ class QuestOutboxRecordedController {
         connection: Connection,
         accounts: Model<QuestAccountTransition>,
         conversions: Model<QuestConversionTransition>,
-        outbox: Model<QuestOutbox>,
+        port: QuestOutboxPort,
       ) =>
         new QuestReconciliationService(
           connection,
-          accounts,
-          conversions,
+          accounts as never,
+          conversions as never,
           {} as never,
-          outbox,
+          port,
           {} as never,
           {} as never,
           {
@@ -424,7 +441,7 @@ class QuestOutboxRecordedController {
         getConnectionToken(),
         getModelToken(QuestAccountTransition.name),
         getModelToken(QuestConversionTransition.name),
-        getModelToken(QuestOutbox.name),
+        QuestOutboxPort,
       ],
     },
   ],

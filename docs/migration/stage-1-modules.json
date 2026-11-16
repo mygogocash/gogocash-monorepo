@@ -8,11 +8,11 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2702,
+    "model calls": 2699,
     "model calls that pass a session": 466,
     "module folders": 101,
     "distinct models": 211,
-    "files with a model call": 296
+    "files with a model call": 297
   },
   "modules": [
     {
@@ -647,16 +647,16 @@
     },
     {
       "module": "quest-task-engine",
-      "calls": 107,
+      "calls": 110,
       "passingSession": 66,
-      "movedCalls": 0,
+      "movedCalls": 7,
       "movedPassingSession": 0,
       "lockedCalls": 4,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 4,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 18,
-      "files": 9,
+      "files": 10,
       "models": [
         {
           "model": "User",
@@ -669,14 +669,14 @@
           "passingSession": 5
         },
         {
+          "model": "QuestOutbox",
+          "calls": 13,
+          "passingSession": 4
+        },
+        {
           "model": "QuestTaskProgress",
           "calls": 12,
           "passingSession": 9
-        },
-        {
-          "model": "QuestOutbox",
-          "calls": 10,
-          "passingSession": 4
         },
         {
           "model": "Quest",
@@ -1926,46 +1926,6 @@
       ]
     },
     {
-      "module": "partner",
-      "calls": 28,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 5,
-      "files": 5,
-      "models": [
-        {
-          "model": "PartnerApp",
-          "calls": 9,
-          "passingSession": 0
-        },
-        {
-          "model": "PartnerCredential",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "PartnerEventReceipt",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "QuestOutbox",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "PartnerCircuitBreakerEvent",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "admin/credit-scores",
       "calls": 27,
       "passingSession": 0,
@@ -2242,6 +2202,41 @@
           "model": "TermsAcceptance",
           "calls": 1,
           "passingSession": 1
+        }
+      ]
+    },
+    {
+      "module": "partner",
+      "calls": 22,
+      "passingSession": 0,
+      "movedCalls": 0,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 4,
+      "files": 5,
+      "models": [
+        {
+          "model": "PartnerApp",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerCredential",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerEventReceipt",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerCircuitBreakerEvent",
+          "calls": 1,
+          "passingSession": 0
         }
       ]
     },
@@ -4111,27 +4106,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2658,
+        "calls": 2648,
         "passingSession": 458,
         "lockedCalls": 718,
-        "lockedPercent": "27.0",
+        "lockedPercent": "27.1",
         "parts": [
-          "444.6",
-          "458.2",
-          "988.5"
+          "443.1",
+          "456.7",
+          "985.2"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1940,
+        "calls": 1930,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "321.6",
-          "331.5",
-          "715.0"
+          "320.1",
+          "329.9",
+          "711.7"
         ]
       },
       {
@@ -4150,41 +4145,41 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 806,
+        "calls": 800,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.6",
         "parts": [
-          "120.6",
-          "124.3",
-          "268.2"
+          "119.7",
+          "123.4",
+          "266.2"
         ]
       },
       {
         "option": "c2. Remaining, in folders with a session call",
         "scope": "Folders with at least one call that passes a session",
-        "calls": 1852,
+        "calls": 1848,
         "passingSession": 458,
         "lockedCalls": 705,
         "lockedPercent": "38.1",
         "parts": [
-          "323.9",
-          "333.9",
-          "720.3"
+          "323.3",
+          "333.3",
+          "719.0"
         ]
       }
     ],
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 507,
+        "units": 506,
         "partsWithout": [
-          "181.3",
-          "308.0"
+          "180.9",
+          "307.4"
         ],
         "partsWith": [
-          "424.6",
-          "697.1"
+          "423.8",
+          "695.8"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
@@ -4203,14 +4198,14 @@
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 507,
+        "units": 506,
         "partsWithout": [
-          "181.3",
-          "570.4"
+          "180.9",
+          "569.3"
         ],
         "partsWith": [
-          "424.6",
-          "1130.6"
+          "423.8",
+          "1128.4"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
@@ -4266,12 +4261,6 @@
         "ratio": "4.9"
       },
       {
-        "folder": "quest-task-engine",
-        "calls": 107,
-        "models": 18,
-        "ratio": "5.9"
-      },
-      {
         "folder": "offer",
         "calls": 106,
         "models": 25,
@@ -4282,6 +4271,12 @@
         "calls": 106,
         "models": 9,
         "ratio": "11.8"
+      },
+      {
+        "folder": "quest-task-engine",
+        "calls": 103,
+        "models": 18,
+        "ratio": "5.7"
       },
       {
         "folder": "brand",
