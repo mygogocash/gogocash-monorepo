@@ -227,6 +227,59 @@ describe('MongoPushDeviceAdapter queries', () => {
     await expect(adapter.markEndpointRefused(ids, at)).resolves.toBe(0);
   });
 
+  it('the Part 13 writes: an id that is missing or not an id never reaches the store', async () => {
+    // The store answers "rows went" so that a call let through shows.
+    const model = {
+      deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
+      deleteMany: jest.fn().mockResolvedValue({ deletedCount: 9 }),
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 9 }),
+    };
+    const adapter = new MongoPushDeviceAdapter(model as never);
+    const at = new Date('2026-11-16T09:00:00.000Z');
+    for (const bad of [undefined, null, '', 'not-an-id', 12, {}]) {
+      await expect(adapter.deleteById(bad as never)).resolves.toBe(false);
+    }
+    for (const bad of [
+      undefined,
+      null,
+      [],
+      [undefined],
+      [null],
+      ['not-an-id', {}],
+      'abc',
+    ]) {
+      await expect(adapter.deleteByIds(bad as never)).resolves.toBe(0);
+      await expect(adapter.markEndpointRefused(bad as never, at)).resolves.toBe(
+        0,
+      );
+    }
+    expect(model.deleteOne).not.toHaveBeenCalled();
+    expect(model.deleteMany).not.toHaveBeenCalled();
+    expect(model.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('the Part 13 writes: a list with a real id beside a missing one acts on the real id alone', async () => {
+    const model = {
+      deleteMany: jest.fn().mockResolvedValue({ deletedCount: 1 }),
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+    };
+    const adapter = new MongoPushDeviceAdapter(model as never);
+    const at = new Date('2026-11-16T09:00:00.000Z');
+    const real = new Types.ObjectId();
+    const mixed = [undefined, real, null] as never;
+    await expect(adapter.deleteByIds(mixed)).resolves.toBe(1);
+    expect(model.deleteMany).toHaveBeenCalledWith({ _id: { $in: [real] } });
+    await expect(adapter.markEndpointRefused(mixed, at)).resolves.toBe(1);
+    expect(model.updateMany).toHaveBeenCalledWith(
+      {
+        _id: { $in: [real] },
+        transport: 'web',
+        endpoint_refused_at: { $exists: false },
+      },
+      { $set: { endpoint_refused_at: at } },
+    );
+  });
+
   it('lets a store failure out of the Part 13 methods', async () => {
     const failure = new Error('store down');
     const boom = jest.fn().mockRejectedValue(failure);

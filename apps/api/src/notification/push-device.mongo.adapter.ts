@@ -8,6 +8,7 @@ import {
   type PushDeviceRow,
   type PushDeviceUpsert,
 } from './push-device.port';
+import { isRealObjectId, realObjectIds } from './real-object-ids';
 import { PushDevice } from './schemas/push-device.schema';
 
 /** MongoDB's duplicate-key code, read here as the old service read it. */
@@ -100,12 +101,16 @@ export class MongoPushDeviceAdapter extends PushDevicePort {
   }
 
   async deleteById(id: Types.ObjectId): Promise<boolean> {
+    // Nothing that is not an id reaches a delete (see `real-object-ids.ts`).
+    if (!isRealObjectId(id)) return false;
     const result = await this.deviceModel.deleteOne({ _id: id });
     return (result?.deletedCount ?? 0) > 0;
   }
 
   async deleteByIds(ids: readonly Types.ObjectId[]): Promise<number> {
-    const result = await this.deviceModel.deleteMany({ _id: { $in: ids } });
+    const real = realObjectIds(ids);
+    if (real.length === 0) return 0;
+    const result = await this.deviceModel.deleteMany({ _id: { $in: real } });
     return result?.deletedCount ?? 0;
   }
 
@@ -113,9 +118,11 @@ export class MongoPushDeviceAdapter extends PushDevicePort {
     ids: readonly Types.ObjectId[],
     at: Date,
   ): Promise<number> {
+    const real = realObjectIds(ids);
+    if (real.length === 0) return 0;
     const marked = await this.deviceModel.updateMany(
       {
-        _id: { $in: ids },
+        _id: { $in: real },
         transport: 'web',
         endpoint_refused_at: { $exists: false },
       },

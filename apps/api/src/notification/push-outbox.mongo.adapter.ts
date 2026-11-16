@@ -10,6 +10,7 @@ import {
   type PushOutboxSettle,
   type PushOutboxWrite,
 } from './push-outbox.port';
+import { realObjectIds } from './real-object-ids';
 import {
   PushOutbox,
   type PushOutboxDocument,
@@ -68,9 +69,12 @@ export class MongoPushOutboxAdapter extends PushOutboxPort {
     deviceIds: readonly Types.ObjectId[],
     at: Date,
   ): Promise<number> {
+    // Nothing that is not an id reaches this write (see `real-object-ids.ts`).
+    const real = realObjectIds(deviceIds);
+    if (real.length === 0) return 0;
     const result = await this.model.updateMany(
       {
-        device_id: { $in: deviceIds },
+        device_id: { $in: real },
         status: { $in: ['retryable', 'leased'] },
       },
       {

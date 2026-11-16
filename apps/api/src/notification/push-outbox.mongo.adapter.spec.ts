@@ -132,6 +132,45 @@ describe('MongoPushOutboxAdapter queries', () => {
     );
   });
 
+  it('completeForDevices: a device id that is missing or not an id never reaches the store, and a real one beside it goes alone', async () => {
+    // The store answers "rows changed" so that a call let through shows.
+    const model = {
+      updateMany: jest.fn(async () => ({ modifiedCount: 9 })),
+    };
+    for (const bad of [
+      undefined,
+      null,
+      [],
+      [undefined],
+      [null],
+      ['not-an-id', {}],
+      'abc',
+    ]) {
+      await expect(
+        adapterOver(model).completeForDevices(bad as never, NOW),
+      ).resolves.toBe(0);
+    }
+    expect(model.updateMany).not.toHaveBeenCalled();
+
+    const real = new Types.ObjectId();
+    await expect(
+      adapterOver(model).completeForDevices(
+        [undefined, real, null] as never,
+        NOW,
+      ),
+    ).resolves.toBe(9);
+    expect(model.updateMany).toHaveBeenCalledTimes(1);
+    expect(model.updateMany).toHaveBeenCalledWith(
+      {
+        device_id: { $in: [real] },
+        status: { $in: ['retryable', 'leased'] },
+      },
+      expect.objectContaining({
+        $set: expect.objectContaining({ status: 'completed' }),
+      }),
+    );
+  });
+
   it('claimNext: one findOneAndUpdate, the two-way $or on the caller now (no pending), the lease fields and the attempt count, returnDocument after, sort available_at 1', async () => {
     const plain = { _id: ID, payload: {} };
     const toObject = jest.fn(() => plain);
