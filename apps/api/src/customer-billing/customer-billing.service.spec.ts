@@ -194,3 +194,85 @@ describe('CustomerBillingService subscription status', () => {
     });
   });
 });
+
+describe('CustomerBillingService checkout attempt key (#6459)', () => {
+  const dto = { interval: 'month', locale: 'en', tier: 'plus' } as const;
+
+  it('passes the caller attempt key on to the provider', async () => {
+    const { provider, service } = makeService();
+    await service.createCheckoutSession('user-1', dto, 'attempt-0001-aaaa');
+    expect(provider.createCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptKey: 'attempt-0001-aaaa' }),
+    );
+  });
+
+  it('passes no attempt key when the caller sent none', async () => {
+    const { provider, service } = makeService();
+    await service.createCheckoutSession('user-1', dto);
+    expect(provider.createCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptKey: undefined }),
+    );
+  });
+
+  it.each(['short', 'has space in it', 'x'.repeat(129), 'a@b.co-12345'])(
+    'refuses a malformed attempt key (%s) before any provider call',
+    async (bad) => {
+      const { provider, service } = makeService();
+      await expect(
+        service.createCheckoutSession('user-1', dto, bad),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(provider.createCheckoutSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it('trims a header with surrounding whitespace and accepts it', async () => {
+    const { provider, service } = makeService();
+    await service.createCheckoutSession(
+      'user-1',
+      dto,
+      '  attempt-0001-aaaa \t',
+    );
+    expect(provider.createCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptKey: 'attempt-0001-aaaa' }),
+    );
+  });
+
+  it.each(['', '   ', '\t \n'])(
+    'counts an empty or blank header (%j) as absent: no key, no error',
+    async (blank) => {
+      const { provider, service } = makeService();
+      await service.createCheckoutSession('user-1', dto, blank);
+      expect(provider.createCheckoutSession).toHaveBeenCalledWith(
+        expect.objectContaining({ attemptKey: undefined }),
+      );
+    },
+  );
+
+  it('refuses a duplicated header, which arrives as "a, b", with 400', async () => {
+    const { provider, service } = makeService();
+    await expect(
+      service.createCheckoutSession(
+        'user-1',
+        dto,
+        'attempt-0001, attempt-0002',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(provider.createCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  it.each([7, 129])('refuses a key of %i characters', async (length) => {
+    const { provider, service } = makeService();
+    await expect(
+      service.createCheckoutSession('user-1', dto, 'k'.repeat(length)),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(provider.createCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  it.each([8, 128])('accepts a key of %i characters', async (length) => {
+    const { provider, service } = makeService();
+    await service.createCheckoutSession('user-1', dto, 'k'.repeat(length));
+    expect(provider.createCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptKey: 'k'.repeat(length) }),
+    );
+  });
+});

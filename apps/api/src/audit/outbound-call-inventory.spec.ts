@@ -108,11 +108,7 @@ describe('outbound call inventory', () => {
           row.repeatGuard.startsWith('no key:'),
       )
       .map(([file]) => file);
-    // Stripe checkout and portal sessions: a repeat makes a second session,
-    // and no money moves until the member pays. Listed, not hidden.
-    expect(unguarded).toEqual([
-      'customer-billing/stripe-customer-billing.provider.ts',
-    ]);
+    expect(unguarded).toEqual([]);
   });
 
   it('the committed document is built from the table', () => {
