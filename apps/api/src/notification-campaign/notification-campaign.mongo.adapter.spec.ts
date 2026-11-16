@@ -66,4 +66,135 @@ describe('MongoNotificationCampaignAdapter', () => {
     await expect(adapter.listCopyByIds(ids)).rejects.toBe(boom);
     await expect(adapter.listMemberViewByIds(ids)).rejects.toBe(boom);
   });
+  describe('the send (#6400 Part 19)', () => {
+    const id = new Types.ObjectId();
+    const token = 'send-token-1';
+    const at = new Date('2026-11-17T09:00:00.000Z');
+
+    it('reads the send state with the old findById, the nine-field projection and lean, answering the row or null', async () => {
+      const row = { _id: id, status: 'sending' };
+      const query = {
+        select: jest.fn(() => query),
+        lean: jest.fn(() => Promise.resolve(row)),
+      };
+      const model = { findById: jest.fn(() => query) };
+      const adapter = new MongoNotificationCampaignAdapter(model as never);
+
+      await expect(adapter.readSendState(id)).resolves.toBe(row);
+
+      expect(model.findById).toHaveBeenCalledTimes(1);
+      expect(model.findById).toHaveBeenCalledWith(id);
+      expect(query.select).toHaveBeenCalledTimes(1);
+      expect(query.select).toHaveBeenCalledWith({
+        status: 1,
+        send_token: 1,
+        market: 1,
+        copy: 1,
+        audience: 1,
+        channels: 1,
+        path: 1,
+        category: 1,
+        expires_at: 1,
+      });
+      expect(query.lean).toHaveBeenCalledWith();
+
+      query.lean.mockImplementation(() => Promise.resolve(null as never));
+      await expect(adapter.readSendState(id)).resolves.toBeNull();
+    });
+
+    it('adds the count with the old updateOne on the id and one $inc of dispatched_count, nothing else', async () => {
+      const model = {
+        updateOne: jest.fn(() => Promise.resolve({ matchedCount: 1 })),
+      };
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).addDispatched(
+          id,
+          7,
+        ),
+      ).resolves.toBeUndefined();
+
+      expect(model.updateOne).toHaveBeenCalledTimes(1);
+      expect(model.updateOne).toHaveBeenCalledWith(
+        { _id: id },
+        { $inc: { dispatched_count: 7 } },
+      );
+    });
+
+    it('finishes with the old updateOne: the filter holds the id, the sending status and the token, the update sets sent and the given time, and no option is passed', async () => {
+      const model = {
+        updateOne: jest.fn(() => Promise.resolve({ matchedCount: 1 })),
+      };
+
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).finishSending(
+          id,
+          token,
+          at,
+        ),
+      ).resolves.toBe('applied');
+
+      expect(model.updateOne).toHaveBeenCalledTimes(1);
+      expect(model.updateOne).toHaveBeenCalledWith(
+        { _id: id, status: 'sending', send_token: token },
+        { $set: { status: 'sent', sent_at: at } },
+      );
+      const [, , options] = model.updateOne.mock.calls[0] as unknown[];
+      expect(options).toBeUndefined();
+    });
+
+    it.each([[{ matchedCount: 0 }], [{ matchedCount: 2 }], [{}], [undefined]])(
+      'answers lost unless exactly one campaign matched (%j)',
+      async (result) => {
+        const model = { updateOne: jest.fn(() => Promise.resolve(result)) };
+        await expect(
+          new MongoNotificationCampaignAdapter(model as never).finishSending(
+            id,
+            token,
+            at,
+          ),
+        ).resolves.toBe('lost');
+      },
+    );
+
+    it('lets a store error through from each of the three', async () => {
+      const boom = new Error('mongo unreachable');
+      const model = {
+        findById: jest.fn(() => ({
+          select: () => ({ lean: () => Promise.reject(boom) }),
+        })),
+        updateOne: jest.fn(() => Promise.reject(boom)),
+      };
+      const adapter = new MongoNotificationCampaignAdapter(model as never);
+
+      await expect(adapter.readSendState(id)).rejects.toBe(boom);
+      await expect(adapter.addDispatched(id, 1)).rejects.toBe(boom);
+      await expect(adapter.finishSending(id, token, at)).rejects.toBe(boom);
+    });
+
+    it('never reads the clock itself: the only date it writes is the one it was given', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      try {
+        const query = {
+          select: jest.fn(() => query),
+          lean: jest.fn(() => Promise.resolve(null)),
+        };
+        const model = {
+          findById: jest.fn(() => query),
+          updateOne: jest.fn(() => Promise.resolve({ matchedCount: 1 })),
+        };
+        const adapter = new MongoNotificationCampaignAdapter(model as never);
+
+        await adapter.readSendState(id);
+        await adapter.addDispatched(id, 2);
+        await adapter.finishSending(id, token, at);
+
+        const sent = JSON.stringify(model.updateOne.mock.calls);
+        expect(sent).not.toContain('2030');
+        expect(sent).toContain(at.toISOString());
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
 });
