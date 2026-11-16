@@ -246,6 +246,33 @@ describe('NotificationService LINE channel', () => {
     });
   });
 
+  it('given an opted-in member > then consent is read once, for that member', async () => {
+    const h = buildHarness();
+
+    await h.service.dispatch(input);
+
+    expect(h.preferences.findByUser).toHaveBeenCalledTimes(1);
+    const asked = h.preferences.findByUser.mock.calls[0][0];
+    expect(asked).toBeInstanceOf(Types.ObjectId);
+    expect(String(asked)).toBe(USER_ID);
+  });
+
+  it('given the store fails on the LINE claim with an error that is not a duplicate > then nothing is sent and the email result is untouched', async () => {
+    const h = buildHarness();
+    h.deliveries.claimOccurrence.mockImplementation(
+      async (claim: { channel?: string }) => {
+        if (claim?.channel === 'line') throw new Error('down');
+        return 'claimed';
+      },
+    );
+
+    await expect(h.service.dispatch(input)).resolves.toEqual({
+      status: 'sent',
+    });
+    expect(h.pushText).not.toHaveBeenCalled();
+    expect(h.deliveries.settleAfterSend).not.toHaveBeenCalled();
+  });
+
   it('given no transport is wired > then dispatch still succeeds', async () => {
     const h = buildHarness({ omitTransport: true });
 
