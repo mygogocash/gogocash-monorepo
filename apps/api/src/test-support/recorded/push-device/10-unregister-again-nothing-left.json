@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/notifications/devices",
+    "body": {
+      "transport": "expo",
+      "token": "ExponentPushToken[recorded-device-b]"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "22",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16-ITsfwT2qk8Inza+SMG29i2hUHKs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "unregistered": false
+    }
+  },
+  "effects": {
+    "pushdevices": [
+      {
+        "_id": "639900000000000000000101",
+        "user_id": "639900000000000000000001",
+        "transport": "expo",
+        "token": "ExponentPushToken[recorded-device-stale]",
+        "platform": "ios",
+        "locale": "en",
+        "last_seen_at": "2026-11-15T05:00:00.000Z",
+        "createdAt": "2026-11-01T00:00:00.000Z",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "_id": "639900000000000000000901",
+        "token": "ExponentPushToken[recorded-device-a]",
+        "__v": 0,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "last_seen_at": "2026-11-15T05:00:00.000Z",
+        "locale": "en",
+        "platform": "android",
+        "transport": "expo",
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "user_id": "639900000000000000000002"
+      },
+      {
+        "_id": "639900000000000000000905",
+        "token": "ExponentPushToken[recorded-device-c]",
+        "__v": 0,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "last_seen_at": "2026-11-15T05:00:00.000Z",
+        "locale": "en",
+        "platform": "ios",
+        "transport": "expo",
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "user_id": "639900000000000000000003"
+      },
+      {
+        "_id": "639900000000000000000907",
+        "token": "https://fcm.googleapis.com/fcm/send/recorded-web-1",
+        "__v": 0,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "last_seen_at": "2026-11-15T05:00:00.000Z",
+        "locale": "en",
+        "platform": "web",
+        "subscription": {
+          "endpoint": "https://fcm.googleapis.com/fcm/send/recorded-web-1",
+          "expirationTime": null,
+          "keys": {
+            "p256dh": "p2",
+            "auth": "a2"
+          }
+        },
+        "transport": "web",
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "user_id": "639900000000000000000002"
+      }
+    ]
+  }
+}

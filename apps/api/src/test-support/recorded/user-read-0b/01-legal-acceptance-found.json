@@ -1,0 +1,38 @@
+{
+  "output": {
+    "ok": true,
+    "value": {
+      "accepted": {
+        "acceptedAt": "2026-08-02T00:00:00.000Z",
+        "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version": "2.3"
+      },
+      "current": {
+        "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "effectiveAt": "2026-08-01T00:00:00.000Z",
+        "version": "2.3"
+      },
+      "grandfathered": false,
+      "required": false
+    }
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "63990b000000000000000001"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "projection": {
+        "age_attested_at": 1,
+        "terms_accepted_at": 1,
+        "terms_content_sha256_accepted": 1,
+        "terms_version_accepted": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}

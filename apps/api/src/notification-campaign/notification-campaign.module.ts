@@ -16,6 +16,8 @@ import {
 } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { CountriesModule } from 'src/countries/countries.module';
 import { EmailModule } from 'src/email/email.module';
+import { NOTIFICATION_DELIVERY_PORT_PROVIDER } from 'src/notification/notification-delivery.mongo.adapter';
+import { NOTIFICATION_SKIP_COUNT_PORT_PROVIDER } from 'src/notification/notification-skip-count.mongo.adapter';
 import { NotificationModule } from 'src/notification/notification.module';
 import {
   NotificationDelivery,
@@ -37,6 +39,7 @@ import {
   OpsAlertDelivery,
   OpsAlertDeliverySchema,
 } from 'src/ops-alert/schemas/ops-alert-delivery.schema';
+import { OPS_ALERT_DELIVERY_PORT_PROVIDER } from 'src/ops-alert/ops-alert-delivery.mongo.adapter';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { AdminEmailCountsController } from './admin-email-counts.controller';
@@ -44,10 +47,13 @@ import { AdminEmailCountsService } from './admin-email-counts.service';
 import { AdminEmailPreviewService } from './admin-email-preview.service';
 import { AdminEmailsController } from './admin-emails.controller';
 import { AdminEmailsService } from './admin-emails.service';
+import { CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER } from './campaign-inbox-cursor.mongo.adapter';
+import { CAMPAIGN_INBOX_ITEM_PORT_PROVIDER } from './campaign-inbox-item.mongo.adapter';
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
 import { CampaignUpdatesController } from './campaign-updates.controller';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import { NotificationCampaignAdminController } from './notification-campaign-admin.controller';
+import { NOTIFICATION_CAMPAIGN_PORT_PROVIDER } from './notification-campaign.mongo.adapter';
 import { NotificationCampaignService } from './notification-campaign.service';
 import {
   CampaignInboxCursor,
@@ -128,7 +134,22 @@ import {
     NotificationCampaignService,
     AdminEmailsService,
     AdminEmailCountsService,
+    // The counts read both delivery ledgers and the skip counter through these
+    // ports (#6400 Part 6); the models behind them stay registered above for
+    // the other services of this module.
+    NOTIFICATION_DELIVERY_PORT_PROVIDER,
+    OPS_ALERT_DELIVERY_PORT_PROVIDER,
+    NOTIFICATION_SKIP_COUNT_PORT_PROVIDER,
     AdminEmailPreviewService,
+    // The member feed reads the inbox items, the cursor and the campaign copy
+    // through these ports (#6400 Part 9); the models behind them stay
+    // registered above for the other services of this module. The member
+    // data module (CampaignInboxDataModule) provides its own instances of the
+    // same stateless adapters: no state is shared, and both send the same
+    // queries.
+    CAMPAIGN_INBOX_ITEM_PORT_PROVIDER,
+    CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER,
+    NOTIFICATION_CAMPAIGN_PORT_PROVIDER,
     // Writes inbox items during fan-out and serves every member read of them.
     CampaignUpdatesService,
     // Drains `campaign_outbox` on an @Interval. Gated by CRON_ENABLED (which

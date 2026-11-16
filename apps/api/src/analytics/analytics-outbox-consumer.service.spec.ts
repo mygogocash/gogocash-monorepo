@@ -1,4 +1,5 @@
 import { AnalyticsOutboxConsumerService } from './analytics-outbox-consumer.service';
+import { MongoAnalyticsOutboxAdapter } from './analytics-outbox.mongo.adapter';
 
 jest.mock('src/common/legacy-cron-gate', () => ({
   isLegacyCronEnabled: jest.fn(() => true),
@@ -33,7 +34,7 @@ describe('AnalyticsOutboxConsumerService', () => {
     model = buildModel();
     outbox = buildOutboxService();
     service = new AnalyticsOutboxConsumerService(
-      model as never,
+      new MongoAnalyticsOutboxAdapter(model as never),
       outbox as never,
     );
     fetchMock = jest.fn();
@@ -47,15 +48,22 @@ describe('AnalyticsOutboxConsumerService', () => {
     process.env = ORIGINAL_ENV;
   });
 
-  const leasedRow = (overrides: Record<string, unknown> = {}) => ({
-    _id: 'row-1',
-    event_name: 'withdraw_requested',
-    distinct_id: 'user-1',
-    payload: { withdraw_method: 'bank_transfer', amount_band: '1k-5k' },
-    occurred_at: new Date('2026-07-01T00:00:00.000Z'),
-    attempts: 1,
-    ...overrides,
-  });
+  // The model hands back a hydrated document, which the adapter turns plain
+  // with `toObject`: the stand-in row has the same method.
+  const leasedRow = (overrides: Record<string, unknown> = {}) => {
+    const fields = {
+      _id: 'row-1',
+      event_name: 'withdraw_requested',
+      distinct_id: 'user-1',
+      payload: { withdraw_method: 'bank_transfer', amount_band: '1k-5k' },
+      occurred_at: new Date('2026-07-01T00:00:00.000Z'),
+      attempts: 1,
+      ...overrides,
+    };
+    return Object.defineProperty(fields, 'toObject', {
+      value: () => ({ ...fields }),
+    });
+  };
 
   describe('drainOne', () => {
     it('given no POSTHOG_KEY > then never leases a row', async () => {

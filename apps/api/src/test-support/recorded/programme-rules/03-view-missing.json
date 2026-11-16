@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/programme-rules/offer/000000000000000000000001"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-9IxCKGUEutNakt10qp6H/7+XJUA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Programme not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/programme-rules/offer/000000000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "find": "offers",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "description": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_description": 1,
+          "partner_display_name": 1,
+          "source": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      }
+    ]
+  }
+}

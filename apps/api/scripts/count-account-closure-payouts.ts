@@ -80,11 +80,14 @@ import { InvolveService } from '../src/involve/involve.service';
 import {
   LegalDocument,
   LegalDocumentSchema,
+  type LegalDocumentDocument,
 } from '../src/legal-documents/schemas/legal-document.schema';
+import { MongoMarketAvailabilityAdapter } from '../src/market-availability/market-availability.mongo.adapter';
 import { MarketAvailabilityService } from '../src/market-availability/market-availability.service';
 import {
   MarketAvailabilityEntry,
   MarketAvailabilityEntrySchema,
+  type MarketAvailabilityEntryDocument,
 } from '../src/market-availability/schemas/market-availability.schema';
 import { NotificationService } from '../src/notification/notification.service';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
@@ -107,7 +110,11 @@ import {
   Conversion,
   ConversionSchema,
 } from '../src/withdraw/schemas/conversion.schema';
-import { FeeRate, FeeRateSchema } from '../src/withdraw/schemas/feeRate.schema';
+import {
+  FeeRate,
+  FeeRateSchema,
+  type FeeRateDocument,
+} from '../src/withdraw/schemas/feeRate.schema';
 import {
   GoGoPassBenefitRedemption,
   GoGoPassBenefitRedemptionSchema,
@@ -499,7 +506,30 @@ export function closureCountModule(uri: string): DynamicModule {
     providers: [
       AccountClosurePayoutService,
       WithdrawService,
-      MarketAvailabilityService,
+      {
+        provide: MarketAvailabilityService,
+        useFactory: (
+          entryModel: Model<MarketAvailabilityEntryDocument>,
+          feeRateModel: Model<FeeRateDocument>,
+          legalModel: Model<LegalDocumentDocument>,
+          activity: AdminActivityService,
+          countries: CountriesService,
+        ): MarketAvailabilityService =>
+          new MarketAvailabilityService(
+            new MongoMarketAvailabilityAdapter(entryModel),
+            feeRateModel,
+            legalModel,
+            activity,
+            countries,
+          ),
+        inject: [
+          getModelToken(MarketAvailabilityEntry.name),
+          getModelToken(FeeRate.name),
+          getModelToken(LegalDocument.name),
+          AdminActivityService,
+          CountriesService,
+        ],
+      },
       {
         provide: CountriesService,
         useFactory: (

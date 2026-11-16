@@ -314,7 +314,7 @@ describe('ProductAccessGate reads (review L3)', () => {
         existsById: jest.fn(),
         findMarketById,
         findEmailVerifiedById: jest.fn(),
-      },
+      } as never,
     });
 
     await expect(gate.allows('spend', TH_MEMBER)).resolves.toBe(true);

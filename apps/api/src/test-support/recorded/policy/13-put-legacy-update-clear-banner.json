@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy",
+    "body": {
+      "category_id": "646200000000000000000001",
+      "clear_banner": true,
+      "terms": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Updated legacy terms after clearing banner."
+        },
+        "content_source": "template",
+        "template_id": "tpl-standard-v1"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "321",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"141-DtF+cdbtSZzm8/k9bOhXymIH3gY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "a8e9d21da21d580a88ab2788",
+      "category_id": "646200000000000000000001",
+      "__v": 0,
+      "createdAt": "2026-11-15T05:12:00.000Z",
+      "terms": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Updated legacy terms after clearing banner."
+        },
+        "content_source": "template",
+        "template_id": "tpl-standard-v1"
+      },
+      "updatedAt": "2026-11-15T05:13:00.000Z"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "a8e9d21da21d580a88ab2788"
+          },
+          "category_id": {
+            "$oid": "646200000000000000000001"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:12:00.000Z"
+          },
+          "terms": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Updated legacy terms after clearing banner."
+            },
+            "content_source": "template",
+            "template_id": "tpl-standard-v1"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:13:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

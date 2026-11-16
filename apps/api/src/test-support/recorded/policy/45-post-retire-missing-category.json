@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000099/retire",
+    "body": {
+      "request_key": "retire-missing-01",
+      "expected_revision": 1
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-Kib3KD/LvAWmgkzqNbIZwPM9X8k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Category not found",
+      "timestamp": "2026-11-15T05:46:00.000Z",
+      "path": "/policy/category/646200000000000000000099/retire"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/policy/category/646200000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11-xfTjIPzH+VlyHjH5bunz0b5obPw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "deleted": false
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

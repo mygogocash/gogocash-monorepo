@@ -93,12 +93,7 @@ function plain(value: unknown): unknown {
   return value;
 }
 
-const DROPPED_COMMAND_FIELDS = new Set([
-  '$clusterTime',
-  '$db',
-  '$readPreference',
-  'lsid',
-]);
+const DROPPED_COMMAND_FIELDS = new Set(['$clusterTime', '$db', 'lsid']);
 
 type CommandEvent = {
   commandName: string;

@@ -14,6 +14,10 @@ import { DailyCheckinController } from './daily-checkin.controller';
 import { DAILY_CHECKIN_PORT_PROVIDER } from './daily-checkin.mongo.adapter';
 import { DailyCheckinService } from './daily-checkin.service';
 import {
+  DailyCheckinFence,
+  DailyCheckinFenceSchema,
+} from './schemas/daily-checkin-fence.schema';
+import {
   DailyCheckin,
   DailyCheckinSchema,
 } from './schemas/daily-checkin.schema';
@@ -38,6 +42,7 @@ import {
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: DailyCheckin.name, schema: DailyCheckinSchema },
+      { name: DailyCheckinFence.name, schema: DailyCheckinFenceSchema },
       { name: Point.name, schema: PointSchema },
       { name: User.name, schema: UserSchema },
     ]),

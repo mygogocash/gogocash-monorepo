@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy/aggregate",
+    "body": {
+      "request_key": "agg-no-banner-01",
+      "category_name": "Finance",
+      "icon_key": "finance",
+      "policy": "{\"category_id\":\"__new__\",\"terms\":{\"primary_locale\":\"en\",\"translations\":{\"en\":\"Cashback is tracked within 48 hours.\",\"th\":\"Cashback tracked in TH.\"},\"content_source\":\"custom\"}}"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-pOFUwmo01jR5tA3o8157awlojR0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Localized policy banner text is required for a new category.",
+      "timestamp": "2026-11-15T05:33:00.000Z",
+      "path": "/policy/aggregate"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

@@ -1,21 +1,14 @@
 import { DEFAULT_USER_LOCALE, type UserLocale } from '@gogocash/contracts';
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
+import { CampaignInboxCursorPort } from './campaign-inbox-cursor.port';
+import { CampaignInboxItemPort } from './campaign-inbox-item.port';
 import { resolveCampaignUpdateCopy } from './campaign-inbox-rules';
 import {
-  CampaignInboxCursor,
-  type CampaignInboxCursorDocument,
-} from './schemas/campaign-inbox-cursor.schema';
-import {
-  CampaignInboxItem,
-  type CampaignInboxItemDocument,
-} from './schemas/campaign-inbox-item.schema';
-import {
-  NotificationCampaignDoc,
-  type NotificationCampaignDocument,
-} from './schemas/notification-campaign.schema';
+  NotificationCampaignPort,
+  type NotificationCampaignCopyRow,
+} from './notification-campaign.port';
 
 export type CampaignInboxMemberExport = {
   /** The "GoGoCash updates" this member received. */
@@ -26,17 +19,6 @@ export type CampaignInboxMemberExport = {
 
 type Row = Record<string, unknown>;
 
-type ItemRow = {
-  campaign_id: Types.ObjectId;
-  created_at?: Date;
-};
-
-type CampaignRow = {
-  _id: Types.ObjectId;
-  category?: string;
-  copy?: Record<string, { title: string; body: string; cta_label?: string }>;
-};
-
 /**
  * The member's own "GoGoCash updates" records, for the two PDPA duties that
  * are hand-maintained lists elsewhere: the export (PdpaGatherService) and the
@@ -45,8 +27,8 @@ type CampaignRow = {
  * retention sweep in plan §14 is built later and ships off), so leaving one out
  * would go unnoticed.
  *
- * Its own tiny module (`CampaignInboxDataModule`) registers only the three
- * schemas it reads, so UserModule and PdpaModule can import it without pulling
+ * Its own tiny module (`CampaignInboxDataModule`) provides only the three
+ * ports it reads (item, cursor, campaign copy), so UserModule and PdpaModule can import it without pulling
  * in the campaign fan-out, push or email graph.
  *
  * `campaign_recipients` is deliberately NOT here: it is the campaign's
@@ -60,12 +42,9 @@ type CampaignRow = {
 @Injectable()
 export class CampaignInboxMemberDataService {
   constructor(
-    @InjectModel(CampaignInboxItem.name)
-    private readonly itemModel: Model<CampaignInboxItemDocument>,
-    @InjectModel(CampaignInboxCursor.name)
-    private readonly cursorModel: Model<CampaignInboxCursorDocument>,
-    @InjectModel(NotificationCampaignDoc.name)
-    private readonly campaignModel: Model<NotificationCampaignDocument>,
+    private readonly items: CampaignInboxItemPort,
+    private readonly cursors: CampaignInboxCursorPort,
+    private readonly campaigns: NotificationCampaignPort,
   ) {}
 
   async gatherForUser(
@@ -77,18 +56,8 @@ export class CampaignInboxMemberDataService {
     }
     const oid = new Types.ObjectId(userId);
     const [items, cursor] = await Promise.all([
-      this.itemModel
-        .find({ user_id: oid })
-        .select({ campaign_id: 1, created_at: 1 })
-        .sort({ created_at: -1, _id: -1 })
-        .lean() as unknown as Promise<ItemRow[]>,
-      this.cursorModel
-        .findOne({ user_id: oid })
-        .select({ read_through_at: 1, updatedAt: 1 })
-        .lean() as unknown as Promise<{
-        read_through_at?: Date;
-        updatedAt?: Date;
-      } | null>,
+      this.items.listForMember(oid),
+      this.cursors.findForMember(oid),
     ]);
 
     const campaigns = await this.loadCampaigns(
@@ -123,24 +92,18 @@ export class CampaignInboxMemberDataService {
     userId: Types.ObjectId,
   ): Promise<{ items: number; cursors: number }> {
     const [items, cursors] = await Promise.all([
-      this.itemModel.deleteMany({ user_id: userId }),
-      this.cursorModel.deleteMany({ user_id: userId }),
+      this.items.deleteForMember(userId),
+      this.cursors.deleteForMember(userId),
     ]);
-    return {
-      items: items.deletedCount ?? 0,
-      cursors: cursors.deletedCount ?? 0,
-    };
+    return { items, cursors };
   }
 
   private async loadCampaigns(
     ids: readonly Types.ObjectId[],
-  ): Promise<Map<string, CampaignRow>> {
+  ): Promise<Map<string, NotificationCampaignCopyRow>> {
     if (ids.length === 0) return new Map();
     const unique = [...new Map(ids.map((id) => [String(id), id])).values()];
-    const rows = (await this.campaignModel
-      .find({ _id: { $in: unique } })
-      .select({ category: 1, copy: 1 })
-      .lean()) as unknown as CampaignRow[];
+    const rows = await this.campaigns.listCopyByIds(unique);
     return new Map((rows ?? []).map((row) => [String(row._id), row]));
   }
 }

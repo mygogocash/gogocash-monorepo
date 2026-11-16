@@ -67,6 +67,76 @@ describe('MongoNotificationSkipCountAdapter queries', () => {
     );
   });
 
+  it('uniqueKeyReady: with no options the listing is sent with no arguments, as before the move', async () => {
+    const indexes = jest.fn().mockResolvedValue([UNIQUE]);
+    await expect(
+      new MongoNotificationSkipCountAdapter({
+        collection: { indexes },
+      } as never).uniqueKeyReady(),
+    ).resolves.toBe(true);
+    expect(indexes).toHaveBeenCalledWith();
+  });
+
+  it('skipTotalsByMessage: aggregate of exactly the day match and the group, with the maxTimeMS, and the buckets as they came', async () => {
+    const buckets = [
+      {
+        _id: {
+          event_key: 'withdrawal.paid',
+          channel: 'email',
+          reason: 'opted_out',
+        },
+        count: 5,
+        first_day: '2026-10-20',
+      },
+    ];
+    const option = jest.fn().mockResolvedValue(buckets);
+    const model = { aggregate: jest.fn(() => ({ option })) };
+
+    const answer = await new MongoNotificationSkipCountAdapter(
+      model as never,
+    ).skipTotalsByMessage(
+      { fromDay: '2026-10-17', toDay: '2026-11-15' },
+      { maxTimeMS: 10_000 },
+    );
+
+    expect(model.aggregate).toHaveBeenCalledTimes(1);
+    expect(model.aggregate).toHaveBeenCalledWith([
+      { $match: { day: { $gte: '2026-10-17', $lte: '2026-11-15' } } },
+      {
+        $group: {
+          _id: {
+            event_key: '$event_key',
+            channel: '$channel',
+            reason: '$reason',
+          },
+          count: { $sum: '$count' },
+          first_day: { $min: '$day' },
+        },
+      },
+    ]);
+    expect(option).toHaveBeenCalledWith({ maxTimeMS: 10_000 });
+    expect(answer).toBe(buckets);
+  });
+
+  it('skipTotalsByMessage: an empty answer is an empty array, a failure throws', async () => {
+    const none = { aggregate: () => ({ option: async () => [] }) };
+    await expect(
+      new MongoNotificationSkipCountAdapter(none as never).skipTotalsByMessage(
+        { fromDay: 'a', toDay: 'b' },
+        { maxTimeMS: 1 },
+      ),
+    ).resolves.toEqual([]);
+    const down = {
+      aggregate: () => ({ option: () => Promise.reject(new Error('socket')) }),
+    };
+    await expect(
+      new MongoNotificationSkipCountAdapter(down as never).skipTotalsByMessage(
+        { fromDay: 'a', toDay: 'b' },
+        { maxTimeMS: 1 },
+      ),
+    ).rejects.toThrow('socket');
+  });
+
   it('the provider binds the port to this adapter', () => {
     expect(NOTIFICATION_SKIP_COUNT_PORT_PROVIDER).toEqual({
       provide: NotificationSkipCountPort,

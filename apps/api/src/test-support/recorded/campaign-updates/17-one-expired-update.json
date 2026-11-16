@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates/65b100000005000000000000?locale=en"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "214",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d6-BsS/c1OE8fu4YVG2jVJpvnRlfO4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "65b100000005000000000000",
+      "category": "service",
+      "title": "EN title 5",
+      "body": "EN body 5",
+      "cta": null,
+      "sent_at": "2026-11-05T10:00:00.000Z",
+      "expires_at": "2026-11-13T05:00:00.000Z",
+      "state": "expired",
+      "unread": true
+    }
+  },
+  "effects": {
+    "cursors": []
+  }
+}

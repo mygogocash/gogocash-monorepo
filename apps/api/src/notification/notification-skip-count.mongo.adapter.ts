@@ -1,10 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import type { Model, PipelineStage } from 'mongoose';
 
 import { notificationSkipCountIndexReady } from './notification-skip-count-index.migration';
 import {
   NotificationSkipCountPort,
+  type EmailSkipGroup,
   type NotificationSkipCountKey,
 } from './notification-skip-count.port';
 import { NotificationSkipCount } from './schemas/notification-skip-count.schema';
@@ -40,11 +41,50 @@ export class MongoNotificationSkipCountAdapter extends NotificationSkipCountPort
       .exec();
   }
 
-  async uniqueKeyReady(options: { maxTimeMS: number }): Promise<boolean> {
-    return notificationSkipCountIndexReady(this.model.collection, {
-      maxTimeMS: options.maxTimeMS,
-    });
+  async uniqueKeyReady(options?: { maxTimeMS: number }): Promise<boolean> {
+    // No options: the listing is sent as it was before, with no time limit.
+    return options === undefined
+      ? notificationSkipCountIndexReady(this.model.collection)
+      : notificationSkipCountIndexReady(this.model.collection, {
+          maxTimeMS: options.maxTimeMS,
+        });
   }
+
+  async skipTotalsByMessage(
+    window: { fromDay: string; toDay: string },
+    options: { maxTimeMS: number },
+  ): Promise<EmailSkipGroup[]> {
+    return await this.model
+      .aggregate<EmailSkipGroup>(skipCountsPipeline(window))
+      .option({ maxTimeMS: options.maxTimeMS });
+  }
+}
+
+/**
+ * The aggregate over the skip counter, as `admin-email-counts.ts` built it
+ * before the move. The `$match` is the counter's unique key's prefix (`day`;
+ * the day is a Bangkok `YYYY-MM-DD`, so a string range is a calendar range).
+ * The `$group` reads only the message, the channel, the reason, the count and
+ * the day: the counter holds nothing else, and never a member id.
+ */
+export function skipCountsPipeline(window: {
+  fromDay: string;
+  toDay: string;
+}): PipelineStage[] {
+  return [
+    { $match: { day: { $gte: window.fromDay, $lte: window.toDay } } },
+    {
+      $group: {
+        _id: {
+          event_key: '$event_key',
+          channel: '$channel',
+          reason: '$reason',
+        },
+        count: { $sum: '$count' },
+        first_day: { $min: '$day' },
+      },
+    },
+  ];
 }
 
 /** The skip count port, on MongoDB, for a module's providers. */

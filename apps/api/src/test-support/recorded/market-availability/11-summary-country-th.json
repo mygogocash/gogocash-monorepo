@@ -1,0 +1,143 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/market-availability/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-A1wexfEa2nM7I345N8Sriv/OMZ0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {},
+        "totals": {},
+        "items": {
+          "TH": {
+            "counts": {
+              "members": 3,
+              "signups_7d": 3,
+              "withdrawals_in_review": 1
+            }
+          }
+        },
+        "asOf": "2026-11-15T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "users",
+        "cursor": {},
+        "maxTimeMS": 5000,
+        "pipeline": [
+          {
+            "$match": {
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-11-08T05:00:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              },
+              "market": {
+                "$in": [
+                  "TH",
+                  null
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$market",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "users",
+        "cursor": {},
+        "maxTimeMS": 5000,
+        "pipeline": [
+          {
+            "$match": {
+              "disabled": {
+                "$ne": true
+              },
+              "market": {
+                "$in": [
+                  "TH",
+                  null
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$market",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "withdraws",
+        "cursor": {},
+        "maxTimeMS": 5000,
+        "pipeline": [
+          {
+            "$match": {
+              "market": {
+                "$in": [
+                  "TH",
+                  null
+                ]
+              },
+              "parent_withdraw_id": null,
+              "status": "pending"
+            }
+          },
+          {
+            "$group": {
+              "_id": "$market",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "countries",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "market_availability"
+      }
+    ]
+  }
+}

@@ -1,0 +1,138 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy",
+    "body": {
+      "category_id": "646200000000000000000001",
+      "banner": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Earn up to 8% cashback on every order."
+        },
+        "content_source": "custom"
+      },
+      "terms": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Cashback is tracked within 48 hours.",
+          "th": "Cashback tracked in TH."
+        },
+        "content_source": "custom"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "433",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b1-PEOwg6G5EDF4geIjHqF1mmWqZ4Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "a8e9d21da21d580a88ab2788",
+      "category_id": "646200000000000000000001",
+      "__v": 0,
+      "banner": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Earn up to 8% cashback on every order."
+        },
+        "content_source": "custom"
+      },
+      "createdAt": "2026-11-15T05:21:00.000Z",
+      "terms": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Cashback is tracked within 48 hours.",
+          "th": "Cashback tracked in TH."
+        },
+        "content_source": "custom"
+      },
+      "updatedAt": "2026-11-15T05:21:00.000Z"
+    }
+  },
+  "effects": {
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000001"
+          },
+          "name": "Shopping",
+          "name_normalized": "shopping",
+          "icon_key": "shopping",
+          "lifecycle_status": "active",
+          "revision": 2,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:21:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "a8e9d21da21d580a88ab2788"
+          },
+          "category_id": {
+            "$oid": "646200000000000000000001"
+          },
+          "banner": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Earn up to 8% cashback on every order."
+            },
+            "content_source": "custom"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:21:00.000Z"
+          },
+          "terms": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Cashback is tracked within 48 hours.",
+              "th": "Cashback tracked in TH."
+            },
+            "content_source": "custom"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:21:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000041"
+          },
+          "key": "category-integrity",
+          "migration_version": 2,
+          "status": "ready",
+          "write_epoch": 1,
+          "applied_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:21:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_cleanup": []
+  }
+}

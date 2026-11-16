@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/notifications/updates/read",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "257",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"101-dNB/MJd4Onjnpf8bDbaXgnhNd8E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "through_sent_at must be a valid ISO 8601 date string, through_sent_at must be shorter than or equal to 40 characters, through_sent_at must be a string",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/notifications/updates/read"
+    }
+  },
+  "effects": {
+    "cursors": [
+      {
+        "user_id": "639a00000000000000000001",
+        "__v": 0,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "read_through_at": "2026-11-15T05:00:00.000Z",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "user_id": "639a00000000000000000002",
+        "__v": 0,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "read_through_at": "2026-11-12T10:00:00.000Z",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      }
+    ]
+  }
+}

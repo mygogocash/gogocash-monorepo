@@ -35,9 +35,9 @@ import {
 } from '../withdraw/schemas/feeRate.schema';
 import { UpdateMarketAvailabilityDto } from './dto/update-market-availability.dto';
 import {
-  MarketAvailabilityEntry,
-  type MarketAvailabilityEntryDocument,
-} from './schemas/market-availability.schema';
+  MarketAvailabilityPort,
+  type MarketAvailabilitySet,
+} from './market-availability.port';
 
 /** A recorded row as the admin panel displays it — state plus provenance. */
 export type MarketAvailabilityRecord = {
@@ -104,8 +104,7 @@ const NON_HOME_FEE_LANE_CURRENCY = 'USD';
 @Injectable()
 export class MarketAvailabilityService {
   constructor(
-    @InjectModel(MarketAvailabilityEntry.name)
-    private readonly entryModel: Model<MarketAvailabilityEntryDocument>,
+    private readonly rows: MarketAvailabilityPort,
     @InjectModel(FeeRate.name)
     private readonly feeRateModel: Model<FeeRateDocument>,
     @InjectModel(LegalDocument.name)
@@ -331,7 +330,7 @@ export class MarketAvailabilityService {
     dto: UpdateMarketAvailabilityDto,
     actorId: string,
   ): Promise<void> {
-    const update: Record<string, unknown> = {
+    const update: MarketAvailabilitySet = {
       market: dto.market,
       updated_at: new Date(),
       updated_by: actorId,
@@ -347,11 +346,7 @@ export class MarketAvailabilityService {
       update.hold_reason = trimmed.length > 0 ? trimmed : '';
     }
 
-    await this.entryModel.updateOne(
-      { market: dto.market },
-      { $set: update },
-      { upsert: true },
-    );
+    await this.rows.writeRow(dto.market, update);
   }
 
   /**
@@ -420,6 +415,6 @@ export class MarketAvailabilityService {
   }
 
   private async readRows(): Promise<StoredRow[]> {
-    return (await this.entryModel.find().lean().exec()) as StoredRow[];
+    return (await this.rows.readRows()) as StoredRow[];
   }
 }

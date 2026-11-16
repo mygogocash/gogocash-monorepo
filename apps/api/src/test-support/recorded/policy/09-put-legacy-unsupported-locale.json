@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy",
+    "body": {
+      "category_id": "646200000000000000000001",
+      "terms": {
+        "primary_locale": "en",
+        "translations": {
+          "fr": "Condition non supportee"
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-BG1WMbeyXUdK7lAJfiTlgDwP2JU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "terms.translations contains unsupported locale \"fr\". Allowed: th, en, ja, ko, zh",
+      "timestamp": "2026-11-15T05:09:00.000Z",
+      "path": "/policy"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

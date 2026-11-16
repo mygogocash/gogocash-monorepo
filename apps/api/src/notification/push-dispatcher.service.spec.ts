@@ -4,7 +4,9 @@ import { Types } from 'mongoose';
 import type { PushNotificationPayload } from '@gogocash/contracts';
 
 import type { ExpoPushAdapter } from './expo-push.adapter';
+import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
 import { PushDispatcherService } from './push-dispatcher.service';
+import { MongoPushOutboxAdapter } from './push-outbox.mongo.adapter';
 import type { PushSendResult, PushTarget } from './push-transport';
 import type { WebPushAdapter } from './web-push.adapter';
 
@@ -93,8 +95,8 @@ function buildHarness(args: {
 
   return {
     service: new PushDispatcherService(
-      deviceModel as never,
-      outboxModel as never,
+      new MongoPushDeviceAdapter(deviceModel as never),
+      new MongoPushOutboxAdapter(outboxModel as never),
       expo,
       web,
       receiptReconciler as never,

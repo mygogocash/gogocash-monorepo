@@ -2,13 +2,20 @@ import { Types } from 'mongoose';
 
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
+import {
+  describeCountIndexReady,
+  describeOutcomeCounts,
+  type CountIndexHarness,
+  type OutcomeCountsHarness,
+} from './email-outcome-counts.contract-cases';
 import type { NotificationDeliveryPort } from './notification-delivery.port';
 
 /**
  * The contract every `NotificationDeliveryPort` adapter keeps (#6400 Part 4).
  * The MongoDB adapter runs it now; a later adapter runs the same suite. It
  * pins what the Activity read did before the move, including the order of
- * rows with equal `createdAt`, which no code chose but the store.
+ * rows with equal `createdAt`, which no code chose but the store. Part 6 adds
+ * the 30-day count reads of the admin email counts.
  */
 export type NotificationDeliverySeed = {
   user_id: Types.ObjectId;
@@ -29,6 +36,10 @@ export interface NotificationDeliveryContractHarness {
   seed(rows: NotificationDeliverySeed[]): Promise<void>;
   /** A port whose database fails every read. */
   brokenPort(): NotificationDeliveryPort;
+  /** The count reads, on ports over a store that holds the count index. */
+  countReads(): OutcomeCountsHarness;
+  /** `countIndexReady`, on ports over stores set up each way. */
+  countIndex(): CountIndexHarness;
 }
 
 const MEMBER = new Types.ObjectId('639900000000000000000001');
@@ -200,5 +211,11 @@ export function describeNotificationDeliveryPortContract(
         port.findVisiblePage(MEMBER, CHANNEL, { skip: 0, limit: 20 }),
       ).rejects.toThrow();
     });
+
+    describeOutcomeCounts('NotificationDeliveryPort', () => h.countReads(), {
+      first: 'withdrawal.paid',
+      second: 'security.new_sign_in',
+    });
+    describeCountIndexReady('NotificationDeliveryPort', () => h.countIndex());
   });
 }

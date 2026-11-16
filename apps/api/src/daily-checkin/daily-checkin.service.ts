@@ -345,7 +345,7 @@ export class DailyCheckinService implements OnModuleInit {
 
     const userHex = userOid.toHexString();
     const plan = this.planClaim(config, userHex, dayKey, state);
-    await this.fenceOnLastClaim(state.last, dayKey, tx);
+    await this.fenceOnLastClaim(state.last, userOid, dayKey, tx);
     const pointInserted = await this.writeLedger(userOid, plan, tx);
 
     await this.checkins.insert(
@@ -390,24 +390,36 @@ export class DailyCheckinService implements OnModuleInit {
   }
 
   /**
-   * Serialises claims that plan from the same last row. The unique
+   * Serialises claims that plan from the same state. The unique
    * `(user_id, day_key)` index only fences claims for the SAME day; two claims
    * for adjacent days (a double tap straddling Bangkok midnight) insert
    * different keys and, under snapshot isolation, the later-day one can plan
-   * from a snapshot missing the earlier-day row and record a streak reset
-   * (write skew). Writing the shared last row makes them conflict: the loser's
-   * WriteConflict is a TransientTransactionError, `withTransaction` retries it,
-   * and the retry plans from the winner's committed row. A member's first
-   * claim has no row to write and is not fenced this way; the worst case there
-   * is a Day 1 recorded twice, never a second grant for one day.
+   * from a snapshot missing the earlier-day row (write skew). So every claim
+   * writes something the other must also write, inside the transaction:
+   *
+   * - with an earlier row, that row (`recordSuccessor`);
+   * - with none (the member's first claim), the member's one fence record
+   *   (`fenceFirstClaim`, #6610). Before it, nothing conflicted and two first
+   *   claims for adjacent days each planned Day 1 (5 + 5 points where 5 + 10
+   *   was due, streak 1 where 2 was due).
+   *
+   * Either way the loser gets a WriteConflict, a TransientTransactionError
+   * that `TransactionPort.run` retries, and its retry plans from the winner's
+   * committed row: Day 2 after the earlier day, or a refusal as superseded
+   * when the later day won. A claim with an earlier row never writes the fence
+   * record, so a member with history takes exactly the writes it always did.
    */
   private async fenceOnLastClaim(
     last: CheckinRow | null,
+    userOid: Types.ObjectId,
     dayKey: string,
     tx: TransactionToken,
   ): Promise<void> {
-    if (!last?._id) return;
-    await this.checkins.recordSuccessor(last._id, dayKey, tx);
+    if (last?._id) {
+      await this.checkins.recordSuccessor(last._id, dayKey, tx);
+      return;
+    }
+    await this.checkins.fenceFirstClaim(userOid, tx);
   }
 
   /**
