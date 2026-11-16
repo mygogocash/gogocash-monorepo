@@ -432,6 +432,30 @@ describe('POSTGRES_TEST_URL without TLS', () => {
     },
   );
 
+  // Third security review: the driver fills a missing host, user or password
+  // from PGHOST, PGUSER, PGPASSWORD or a password file, so an incomplete
+  // string could reach another server. It is refused.
+  it.each([
+    `postgres:///${DATABASE}?sslmode=verify-full`,
+    `postgres://${HOST}:5432/${DATABASE}?sslmode=verify-full`,
+    `postgres://${USER}@${HOST}:5432/${DATABASE}?sslmode=verify-full`,
+    `postgres://:${PASSWORD}@${HOST}:5432/${DATABASE}?sslmode=verify-full`,
+  ])(
+    'refuses an incomplete string (case %#): host, user and password must all be there',
+    async (url) => {
+      process.env.POSTGRES_TEST_URL = url;
+      for (const failure of [
+        await failureOf(() => postgresTestSkipReason()),
+        await failureOf(() => startTestPostgres()),
+      ]) {
+        expect(failure.message).toMatch(
+          /must name a host, a user and a password/,
+        );
+        expectNoSecrets(printable(failure), SECRETS);
+      }
+    },
+  );
+
   // Second security review: `uselibpqcompat` makes the driver read `require`
   // as "encrypt, but do not check the certificate". Any use of it is refused.
   it.each([

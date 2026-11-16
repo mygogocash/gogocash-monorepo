@@ -62,6 +62,13 @@ const EMPTY_URL_MESSAGE = 'POSTGRES_TEST_URL is set but empty';
  * `uselibpqcompat` changes what the driver does with `sslmode`: with it,
  * `require` encrypts without checking the certificate. It is refused outright.
  */
+/**
+ * The driver fills a missing host, user or password from PGHOST, PGUSER,
+ * PGPASSWORD or a password file, so an incomplete string could reach a server
+ * the caller did not name. All three must be in the string.
+ */
+const INCOMPLETE_URL_MESSAGE =
+  'POSTGRES_TEST_URL must name a host, a user and a password: nothing is taken from the shell';
 const LIBPQ_COMPAT_MESSAGE =
   'POSTGRES_TEST_URL must not carry uselibpqcompat: it turns off the certificate check';
 const BAD_URL_MESSAGE =
@@ -105,6 +112,9 @@ function readExternalUrl(env: NodeJS.ProcessEnv): string | null {
   }
   if (parsed.searchParams.has('uselibpqcompat')) {
     throw new Error(LIBPQ_COMPAT_MESSAGE);
+  }
+  if (!parsed.hostname || !parsed.username || !parsed.password) {
+    throw new Error(INCOMPLETE_URL_MESSAGE);
   }
   return value;
 }

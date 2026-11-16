@@ -49,6 +49,13 @@ The string must not carry `uselibpqcompat` in any form. With that switch the
 driver reads `sslmode=require` as "encrypt, but do not check the certificate".
 The helper refuses a string that has it.
 
+The string must name the host, the user and the password itself. The driver
+fills a missing one from `PGHOST`, `PGUSER`, `PGPASSWORD` or a `~/.pgpass`
+file, which could point the run at another server. The helper refuses an
+incomplete string. Run the command with those variables cleared as well:
+put `env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD -u PGDATABASE -u PGOPTIONS -u PGSSLMODE -u PGAPPNAME`
+in front of it.
+
 `pg` 8.23.1 (with `pg-connection-string` 2.14.1) treats `require` and
 `verify-ca` like `verify-full`: it checks the server certificate and the host
 name. It prints a one-time security warning for `require` and `verify-ca`. That
