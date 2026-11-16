@@ -116,7 +116,7 @@ candidate for its own ticket; none is changed here.
 | `analytics/destinations/ga4-measurement-protocol.ts` | analytics | Google Analytics 4: posts events | no key: a repeat counts a second analytics event |
 | `analytics/logging.ts` | analytics | PostHog: exports log lines | no key: a repeat exports a log line twice |
 | `analytics/person-profile-sync.service.ts` | analytics | PostHog: sets person properties | the other system dedups: the same properties are set again |
-| `analytics/posthog-person-deletion.service.ts` | analytics | PostHog: asks for a person to be deleted, and reads the status | claimed first: the request row is leased before the call, and a repeated delete is the same delete |
+| `analytics/posthog-person-deletion.service.ts` | analytics | PostHog: finds a person, asks for it to be deleted, and reads the status | claimed first: the request row is leased before the call and a lease that still runs is not claimed again, and a repeated delete is the same delete |
 | `analytics/tracing.ts` | analytics | PostHog: exports trace spans | no key: a repeat exports a span twice |
 | `audit/api-route-inventory.ts` | tooling | Our own preview API: reads the route list | read only: a repeat changes nothing |
 | `auth/auth.service.ts` | sign-in provider | LINE and Firebase: verifies tokens, reads a profile, revokes sessions | the other system dedups: a repeated revoke only moves the revoke time forward; the rest are reads |

@@ -11,6 +11,8 @@ import {
 import {
   PosthogPersonDeletion,
   type PosthogPersonDeletionDocument,
+  type PosthogPersonDeletionVerification,
+  type PosthogVendorReceipt,
 } from './schemas/posthog-person-deletion.schema';
 
 /**
@@ -97,8 +99,12 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
   ): Promise<PosthogPersonDeletionRow | null> {
     const leased = await this.model.findOneAndUpdate(
       {
-        status: { $in: ['pending', 'leased'] },
-        available_at: { $lte: claim.now },
+        $or: [
+          { status: 'pending', available_at: { $lte: claim.now } },
+          { status: 'leased', lease_expires_at: { $lte: claim.now } },
+          // A row a crashed process left with no expiry stays recoverable.
+          { status: 'leased', lease_expires_at: null },
+        ],
       },
       {
         $set: {
@@ -114,15 +120,26 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
     return plain(leased);
   }
 
-  async recordVendorJob(
+  async recordRequest(
     id: Types.ObjectId,
-    vendorJobId: string,
-  ): Promise<'applied' | 'missing'> {
+    leaseToken: string,
+    request: {
+      readonly vendorJobId: string;
+      readonly personUuids: readonly string[];
+      readonly receipt: PosthogVendorReceipt;
+    },
+  ): Promise<PosthogPersonDeletionWrite> {
     const result = await this.model.updateOne(
-      { _id: id },
-      { $set: { vendor_job_id: vendorJobId } },
+      { _id: id, lease_token: leaseToken },
+      {
+        $set: {
+          vendor_job_id: request.vendorJobId,
+          vendor_person_uuids: [...request.personUuids],
+          vendor_receipt: request.receipt,
+        },
+      },
     );
-    return result.matchedCount === 1 ? 'applied' : 'missing';
+    return applied(result);
   }
 
   async markPending(
@@ -133,7 +150,11 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
     const result = await this.model.updateOne(
       { _id: id, lease_token: leaseToken },
       {
-        $set: { status: 'pending', available_at: availableAt },
+        $set: {
+          status: 'pending',
+          available_at: availableAt,
+          error_count: 0,
+        },
         $unset: { lease_token: 1, lease_expires_at: 1, last_error: 1 },
       },
     );
@@ -153,22 +174,37 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
           available_at: retry.availableAt,
           last_error: retry.message,
         },
+        $inc: { error_count: 1 },
         $unset: { lease_token: 1, lease_expires_at: 1 },
       },
     );
     return applied(result);
   }
 
-  async markFailed(
+  async markVerified(
     id: Types.ObjectId,
     leaseToken: string,
-    message: string,
+    verified: {
+      readonly at: Date;
+      readonly verification: PosthogPersonDeletionVerification;
+    },
   ): Promise<PosthogPersonDeletionWrite> {
     const result = await this.model.updateOne(
       { _id: id, lease_token: leaseToken },
       {
-        $set: { status: 'failed', last_error: message },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
+        $set: {
+          status: 'suppressed',
+          completed_at: verified.at,
+          verified_at: verified.at,
+          verification: verified.verification,
+          error_count: 0,
+        },
+        $unset: {
+          lease_token: 1,
+          lease_expires_at: 1,
+          last_error: 1,
+          vendor_person_uuids: 1,
+        },
       },
     );
     return applied(result);

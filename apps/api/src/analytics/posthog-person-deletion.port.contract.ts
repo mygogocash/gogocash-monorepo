@@ -16,10 +16,11 @@ import type {
  * order, what concurrent consumers get, and what each write after a claim does,
  * including the answer to a consumer that no longer holds the row.
  *
- * It pins today's behaviour, weaknesses included. The one that matters: the
- * claim never reads `lease_expires_at`, so a row held on a running lease is
- * claimed again by the next caller. The cases that show it say so by name; a
- * fix is its own change and flips them.
+ * The claim respects the lease (#6645): a row held on a running lease is not
+ * claimed again, a lease that ran out or a `leased` row with no expiry at all
+ * is, and of any number of consumers at once one wins a row. A request is
+ * never given up on: there is no `failed` write, `markRetry` counts the
+ * errors, and only `markVerified` ends a row through the drain.
  */
 export type PosthogPersonDeletionSeed = {
   _id?: Types.ObjectId;
@@ -34,6 +35,16 @@ export type PosthogPersonDeletionSeed = {
   completed_at?: Date;
   last_error?: string;
   vendor_job_id?: string;
+  vendor_person_uuids?: string[];
+  vendor_receipt?: {
+    persons_found: number;
+    persons_queued_for_deletion: number;
+    events_queued_for_deletion: boolean;
+  };
+  /** Left out: a row stored before the field existed. */
+  error_count?: number;
+  verified_at?: Date;
+  verification?: string;
   requested_at: Date;
 };
 
@@ -120,6 +131,10 @@ export function describePosthogPersonDeletionPortContract(
           'completed_at',
           'last_error',
           'vendor_job_id',
+          'vendor_person_uuids',
+          'vendor_receipt',
+          'verified_at',
+          'verification',
         ]) {
           expect(rows[0]).not.toHaveProperty(absent);
         }
@@ -353,12 +368,25 @@ export function describePosthogPersonDeletionPortContract(
       it.each([
         ['pending and due', { status: 'pending', available_at: MS(-1) }],
         [
-          'leased, due, and its lease ran out',
+          'leased and its lease ran out',
           { status: 'leased', lease_token: 'old', lease_expires_at: MS(-1) },
         ],
         [
-          'leased, due, with no expiry stored',
+          'leased and its lease ran out, whatever its available_at',
+          {
+            status: 'leased',
+            lease_token: 'old',
+            lease_expires_at: MS(-1),
+            available_at: MS(1),
+          },
+        ],
+        [
+          'leased with no expiry stored (a crashed process left it)',
           { status: 'leased', lease_token: 'old' },
+        ],
+        [
+          'leased with no expiry and no token',
+          { status: 'leased', available_at: MS(99) },
         ],
       ])('claims a row that is %s', async (_label, fields) => {
         const [id] = await h.seed([row(fields)]);
@@ -366,30 +394,29 @@ export function describePosthogPersonDeletionPortContract(
         expect(claimed && String(claimed._id)).toBe(String(id));
       });
 
-      it('claims a leased row whose lease still runs (today lease_expires_at is never read)', async () => {
-        const [id] = await h.seed([
-          row({
+      it.each([
+        ['pending, not yet due', { status: 'pending', available_at: MS(1) }],
+        [
+          'leased and its lease still runs',
+          {
             status: 'leased',
             lease_token: 'old',
             lease_expires_at: MS(30_000),
             available_at: MS(-1),
-          }),
-        ]);
-        const claimed = await h.port().claimNext(claimAt(NOW, 'new'));
-        expect(claimed && String(claimed._id)).toBe(String(id));
-        expect((await storedBy(id)).lease_token).toBe('new');
-      });
-
-      it.each([
-        ['pending, not yet due', { status: 'pending', available_at: MS(1) }],
+          },
+        ],
         [
-          'leased, not yet due, whatever its lease',
+          'leased and its lease runs one millisecond longer',
           {
             status: 'leased',
             lease_token: 'old',
-            lease_expires_at: MS(-1),
-            available_at: MS(1),
+            lease_expires_at: MS(1),
+            available_at: MS(-1),
           },
+        ],
+        [
+          'pending with a running lease field and a future available_at',
+          { status: 'pending', available_at: MS(1), lease_expires_at: MS(-1) },
         ],
         ['completed', { status: 'completed', available_at: MS(-1) }],
         ['failed', { status: 'failed', available_at: MS(-1) }],
@@ -403,35 +430,58 @@ export function describePosthogPersonDeletionPortContract(
           'failed with an expired lease field',
           { status: 'failed', lease_expires_at: MS(-1) },
         ],
+        [
+          'suppressed with no lease expiry',
+          { status: 'suppressed', lease_token: 'old' },
+        ],
       ])('refuses a row that is %s', async (_label, fields) => {
         const [id] = await h.seed([row(fields)]);
         await expect(h.port().claimNext(claimAt(NOW))).resolves.toBeNull();
         expect((await storedBy(id)).status).toBe(fields.status);
       });
 
-      it.each(['pending', 'leased'])(
-        'takes the boundary instant for a %s row: available_at equal to now is due, one millisecond later is not, one before is',
-        async (status) => {
-          const stale = {
-            status,
-            ...(status === 'leased' ? { lease_token: 'old' } : {}),
-          };
-          await h.seed([row({ ...stale, available_at: MS(1) })]);
-          await expect(h.port().claimNext(claimAt(NOW))).resolves.toBeNull();
-          await h.reset();
-          const [equal] = await h.seed([row({ ...stale, available_at: NOW })]);
-          expect(String((await h.port().claimNext(claimAt(NOW)))?._id)).toBe(
-            String(equal),
-          );
-          await h.reset();
-          const [before] = await h.seed([
-            row({ ...stale, available_at: MS(-1) }),
-          ]);
-          expect(String((await h.port().claimNext(claimAt(NOW)))?._id)).toBe(
-            String(before),
-          );
-        },
-      );
+      it('takes the available_at boundary instant for a pending row: equal to now is due, one millisecond later is not, one before is', async () => {
+        await h.seed([row({ status: 'pending', available_at: MS(1) })]);
+        await expect(h.port().claimNext(claimAt(NOW))).resolves.toBeNull();
+        await h.reset();
+        const [equal] = await h.seed([
+          row({ status: 'pending', available_at: NOW }),
+        ]);
+        expect(String((await h.port().claimNext(claimAt(NOW)))?._id)).toBe(
+          String(equal),
+        );
+        await h.reset();
+        const [before] = await h.seed([
+          row({ status: 'pending', available_at: MS(-1) }),
+        ]);
+        expect(String((await h.port().claimNext(claimAt(NOW)))?._id)).toBe(
+          String(before),
+        );
+      });
+
+      it('takes the lease boundary instant: expiry equal to now is claimable, one millisecond later is not, one before is', async () => {
+        const stale = {
+          status: 'leased',
+          lease_token: 'old',
+          available_at: MS(-1),
+        };
+        await h.seed([row({ ...stale, lease_expires_at: MS(1) })]);
+        await expect(h.port().claimNext(claimAt(NOW))).resolves.toBeNull();
+        await h.reset();
+        const [equal] = await h.seed([
+          row({ ...stale, lease_expires_at: NOW }),
+        ]);
+        expect(String((await h.port().claimNext(claimAt(NOW)))?._id)).toBe(
+          String(equal),
+        );
+        await h.reset();
+        const [before] = await h.seed([
+          row({ ...stale, lease_expires_at: MS(-1) }),
+        ]);
+        expect(String((await h.port().claimNext(claimAt(NOW)))?._id)).toBe(
+          String(before),
+        );
+      });
 
       it('judges eligibility by the now the caller passes, not the store clock', async () => {
         await h.seed([row({ available_at: new Date('2099-01-01') })]);
@@ -441,11 +491,22 @@ export function describePosthogPersonDeletionPortContract(
         ).resolves.not.toBeNull();
       });
 
-      it('a row held on a running lease is claimed again by the next caller, and the first holder then loses it (pinned: no lease check)', async () => {
+      it('a row held on a running lease is not claimed again; once the lease ran out the next caller takes it and the first holder loses it', async () => {
         const [id] = await h.seed([row()]);
         const first = await h.port().claimNext(claimAt(NOW, 'first'));
-        const second = await h.port().claimNext(claimAt(MS(1), 'second'));
         expect(first?.attempts).toBe(1);
+        // The first lease runs until NOW + LEASE_MS.
+        await expect(
+          h.port().claimNext(claimAt(MS(1), 'second')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().claimNext(claimAt(MS(LEASE_MS - 1), 'second')),
+        ).resolves.toBeNull();
+        expect((await storedBy(id)).lease_token).toBe('first');
+
+        const second = await h
+          .port()
+          .claimNext(claimAt(MS(LEASE_MS), 'second'));
         expect(String(second?._id)).toBe(String(id));
         expect(second).toMatchObject({ attempts: 2, lease_token: 'second' });
         await expect(h.port().markPending(id, 'first', FAR)).resolves.toBe(
@@ -494,9 +555,49 @@ export function describePosthogPersonDeletionPortContract(
         expect(claimed?.lease_expires_at).toBeInstanceOf(Date);
       });
 
-      it('answers a plain row', async () => {
-        await h.seed([row()]);
-        expectPlainRow(await h.port().claimNext(claimAt(NOW)));
+      it('answers a plain row, the uuids and the receipt plain too', async () => {
+        await h.seed([
+          row({
+            vendor_person_uuids: ['uuid-a', 'uuid-b'],
+            vendor_receipt: {
+              persons_found: 2,
+              persons_queued_for_deletion: 2,
+              events_queued_for_deletion: true,
+            },
+            error_count: 2,
+          }),
+        ]);
+        const claimed = await h.port().claimNext(claimAt(NOW));
+        expectPlainRow(claimed);
+        expectPlainRow(claimed?.vendor_receipt);
+        expect(Object.getPrototypeOf(claimed?.vendor_person_uuids)).toBe(
+          Array.prototype,
+        );
+        expect(claimed).toMatchObject({
+          vendor_person_uuids: ['uuid-a', 'uuid-b'],
+          vendor_receipt: {
+            persons_found: 2,
+            persons_queued_for_deletion: 2,
+            events_queued_for_deletion: true,
+          },
+          error_count: 2,
+        });
+      });
+
+      it('keeps the error count and the request fields as they were', async () => {
+        const [id] = await h.seed([
+          row({
+            error_count: 5,
+            vendor_job_id: 'requested:x',
+            vendor_person_uuids: ['uuid-a'],
+          }),
+        ]);
+        await h.port().claimNext(claimAt(NOW));
+        expect(await storedBy(id)).toMatchObject({
+          error_count: 5,
+          vendor_job_id: 'requested:x',
+          vendor_person_uuids: ['uuid-a'],
+        });
       });
 
       it('changes only the row it claims', async () => {
@@ -567,21 +668,22 @@ export function describePosthogPersonDeletionPortContract(
     });
 
     describe('claimNext: concurrent consumers', () => {
-      /**
-       * `count` claims fired at once, each with its own token. Pinned: the claim
-       * never reads `lease_expires_at`, so the callers do not spread over the
-       * due rows. Every one of them gets the oldest row, and the increment is
-       * still one atomic step per claim: the attempt counts the callers saw are
-       * 1..count with no repeat, and the token left is the last claimer's.
-       */
-      async function fireClaims(count: number) {
+      /** Each consumer claims until it gets nothing; answers what it got. */
+      async function drain(
+        consumers: number,
+      ): Promise<Array<{ token: string; ids: string[] }>> {
         return Promise.all(
-          Array.from({ length: count }, () => {
-            const claim = claimAt(NOW);
-            return h
-              .port()
-              .claimNext(claim)
-              .then((claimed) => ({ claimed, token: claim.leaseToken }));
+          Array.from({ length: consumers }, async () => {
+            const token = randomUUID();
+            const ids: string[] = [];
+            // Bounded, so a claim that never lets a row go fails the counts
+            // instead of looping.
+            for (let i = 0; i < 100; i += 1) {
+              const claimed = await h.port().claimNext(claimAt(NOW, token));
+              if (!claimed) break;
+              ids.push(String(claimed._id));
+            }
+            return { token, ids };
           }),
         );
       }
@@ -592,7 +694,7 @@ export function describePosthogPersonDeletionPortContract(
         [2, 24],
         [10, 40],
       ])(
-        '%i consumers at once over %i due rows all get the oldest row, and the attempt count is exact, over many rounds (pinned: no lease check)',
+        '%i consumers at once over %i due rows claim every row exactly once, over many rounds',
         async (consumers, rows) => {
           for (let round = 0; round < rounds; round += 1) {
             await h.reset();
@@ -602,51 +704,59 @@ export function describePosthogPersonDeletionPortContract(
               ),
             );
 
-            const claims = await fireClaims(consumers);
+            const results = await drain(consumers);
 
-            expect(claims.every((c) => c.claimed !== null)).toBe(true);
-            expect(new Set(claims.map((c) => String(c.claimed?._id)))).toEqual(
-              new Set([String(ids[0])]),
-            );
-            const attempts = claims
-              .map((c) => (c.claimed as PosthogPersonDeletionRow).attempts)
-              .sort((x, y) => x - y);
-            expect(attempts).toEqual(claims.map((_, i) => i + 1));
-            const last = claims.find(
-              (c) =>
-                (c.claimed as PosthogPersonDeletionRow).attempts === consumers,
-            );
+            const all = results.flatMap((r) => r.ids);
+            expect(all).toHaveLength(rows);
+            expect(new Set(all).size).toBe(rows);
+            expect(new Set(all)).toEqual(new Set(ids.map(String)));
+            // No row was claimed twice, and each row holds the token of the
+            // consumer that got it.
+            const holder = new Map<string, string>();
+            for (const r of results)
+              for (const id of r.ids) holder.set(id, r.token);
             for (const stored of await h.stored()) {
-              if (idOf(stored) === String(ids[0])) {
-                expect(stored.attempts).toBe(consumers);
-                expect(stored.lease_token).toBe(last?.token);
-              } else {
-                expect(stored.attempts).toBe(0);
-                expect(stored.status).toBe('pending');
-              }
+              expect(stored.attempts).toBe(1);
+              expect(stored.status).toBe('leased');
+              expect(stored.lease_token).toBe(holder.get(idOf(stored)));
             }
           }
         },
       );
 
-      it('ten consumers at once over one due row: the attempt count is exact and exactly one token is left on the row', async () => {
+      it('ten consumers at once over one due row: exactly one gets it, the rest get nothing', async () => {
         for (let round = 0; round < rounds; round += 1) {
           await h.reset();
           const [id] = await h.seed([row()]);
-          const claims = await fireClaims(10);
-          const winners = claims.filter((c) => c.claimed !== null);
-          // Pinned: how many callers get the row is not one.
-          expect(winners).toHaveLength(10);
-          const attempts = winners
-            .map((w) => (w.claimed as PosthogPersonDeletionRow).attempts)
-            .sort((x, y) => x - y);
-          expect(attempts).toEqual(winners.map((_, i) => i + 1));
-          const stored = await storedBy(id);
-          expect(stored.attempts).toBe(10);
-          const last = winners.find(
-            (w) => (w.claimed as PosthogPersonDeletionRow).attempts === 10,
+          const claims = await Promise.all(
+            Array.from({ length: 10 }, () => {
+              const claim = claimAt(NOW);
+              return h
+                .port()
+                .claimNext(claim)
+                .then((claimed) => ({ claimed, token: claim.leaseToken }));
+            }),
           );
-          expect(stored.lease_token).toBe(last?.token);
+          const winners = claims.filter((c) => c.claimed !== null);
+          expect(winners).toHaveLength(1);
+          expect(String(winners[0].claimed?._id)).toBe(String(id));
+          const stored = await storedBy(id);
+          expect(stored.attempts).toBe(1);
+          expect(stored.lease_token).toBe(winners[0].token);
+        }
+      });
+
+      it('ten consumers at once over one leased row with no expiry: exactly one gets it', async () => {
+        for (let round = 0; round < 4; round += 1) {
+          await h.reset();
+          const [id] = await h.seed([
+            row({ status: 'leased', lease_token: 'crashed', attempts: 1 }),
+          ]);
+          const claims = await Promise.all(
+            Array.from({ length: 10 }, () => h.port().claimNext(claimAt(NOW))),
+          );
+          expect(claims.filter((c) => c !== null)).toHaveLength(1);
+          expect((await storedBy(id)).attempts).toBe(2);
         }
       });
 
@@ -704,23 +814,26 @@ export function describePosthogPersonDeletionPortContract(
         }
       });
 
-      it('rows whose lease ran out are claimed the same way: the oldest first, the count carried on', async () => {
-        const ids = await h.seed(
-          Array.from({ length: 5 }, (_, i) =>
-            row({
-              status: 'leased',
-              lease_token: 'old',
-              lease_expires_at: MS(-1),
-              attempts: 1,
-              requested_at: T(i),
-            }),
-          ),
-        );
-        const claims = await fireClaims(10);
-        expect(new Set(claims.map((c) => String(c.claimed?._id)))).toEqual(
-          new Set([String(ids[0])]),
-        );
-        expect((await storedBy(ids[0])).attempts).toBe(11);
+      it('claims the same way for rows whose lease ran out', async () => {
+        for (let round = 0; round < 4; round += 1) {
+          await h.reset();
+          const ids = await h.seed(
+            Array.from({ length: 20 }, (_, i) =>
+              row({
+                status: 'leased',
+                lease_token: 'old',
+                lease_expires_at: MS(-1),
+                attempts: 1,
+                requested_at: T(i),
+              }),
+            ),
+          );
+          const all = (await drain(10)).flatMap((r) => r.ids);
+          expect(all).toHaveLength(20);
+          expect(new Set(all)).toEqual(new Set(ids.map(String)));
+          for (const stored of await h.stored())
+            expect(stored.attempts).toBe(2);
+        }
       });
     });
 
@@ -736,36 +849,72 @@ export function describePosthogPersonDeletionPortContract(
         return { id, claim, got };
       }
 
-      it('recordVendorJob: sets vendor_job_id and nothing else, with no token', async () => {
-        const { id } = await claimed({ last_error: 'earlier' });
+      const receipt = {
+        persons_found: 1,
+        persons_queued_for_deletion: 1,
+        events_queued_for_deletion: true,
+      };
+
+      it('recordRequest: sets the job marker, the uuids and the receipt and nothing else; the holder keeps the lease', async () => {
+        const { id } = await claimed({ last_error: 'earlier', error_count: 2 });
         const before = await storedBy(id);
         await expect(
-          h.port().recordVendorJob(id, 'requested:2026-11-16T12:00:00.000Z'),
+          h.port().recordRequest(id, 'holder', {
+            vendorJobId: 'requested:2026-11-16T12:00:00.000Z',
+            personUuids: ['uuid-a', 'uuid-b'],
+            receipt,
+          }),
         ).resolves.toBe('applied');
         expect(await storedBy(id)).toEqual({
           ...before,
           vendor_job_id: 'requested:2026-11-16T12:00:00.000Z',
+          vendor_person_uuids: ['uuid-a', 'uuid-b'],
+          vendor_receipt: receipt,
           updatedAt: expect.any(Date),
         });
-      });
-
-      it('recordVendorJob: writes for a caller that lost its lease (it matches on the id alone), and answers missing for an unknown id', async () => {
-        const { id } = await claimed();
-        await h.port().claimNext(claimAt(MS(1), 'second'));
-        await expect(h.port().recordVendorJob(id, 'requested:x')).resolves.toBe(
+        await expect(h.port().markPending(id, 'holder', MS(5))).resolves.toBe(
           'applied',
         );
-        expect((await storedBy(id)).vendor_job_id).toBe('requested:x');
-        await expect(
-          h.port().recordVendorJob(new Types.ObjectId(), 'requested:y'),
-        ).resolves.toBe('missing');
       });
 
-      it('markPending: sets pending and the new available_at, removes the token, expiry and last failure, keeps attempts', async () => {
+      it('recordRequest: stores an empty uuid list as an empty list', async () => {
+        const { id } = await claimed();
+        await h.port().recordRequest(id, 'holder', {
+          vendorJobId: 'requested:x',
+          personUuids: [],
+          receipt: { ...receipt, persons_found: 0 },
+        });
+        expect((await storedBy(id)).vendor_person_uuids).toEqual([]);
+      });
+
+      it('recordRequest: a caller that lost its lease writes nothing', async () => {
+        const { id } = await claimed();
+        await h.port().claimNext(claimAt(MS(LEASE_MS), 'second'));
+        const before = await storedBy(id);
+        await expect(
+          h.port().recordRequest(id, 'holder', {
+            vendorJobId: 'requested:x',
+            personUuids: ['uuid-a'],
+            receipt,
+          }),
+        ).resolves.toBe('lost');
+        expect(await storedBy(id)).toEqual(before);
+        await expect(
+          h.port().recordRequest(new Types.ObjectId(), 'second', {
+            vendorJobId: 'requested:y',
+            personUuids: [],
+            receipt,
+          }),
+        ).resolves.toBe('lost');
+      });
+
+      it('markPending: sets pending and the new available_at, clears the error count, removes the token, expiry and last failure, keeps attempts and the request', async () => {
         const { id } = await claimed({
           last_error: 'earlier',
           attempts: 1,
+          error_count: 3,
           vendor_job_id: 'requested:x',
+          vendor_person_uuids: ['uuid-a'],
         });
         const availableAt = MS(60_000);
         await expect(
@@ -776,7 +925,9 @@ export function describePosthogPersonDeletionPortContract(
           status: 'pending',
           available_at: availableAt,
           attempts: 2,
+          error_count: 0,
           vendor_job_id: 'requested:x',
+          vendor_person_uuids: ['uuid-a'],
         });
         for (const gone of ['lease_token', 'lease_expires_at', 'last_error']) {
           expect(stored).not.toHaveProperty(gone);
@@ -790,8 +941,8 @@ export function describePosthogPersonDeletionPortContract(
         ).resolves.not.toBeNull();
       });
 
-      it('markRetry: sets pending, the new available_at and the message, and removes the token and expiry', async () => {
-        const { id } = await claimed();
+      it('markRetry: sets pending, the new available_at and the message, adds 1 to the error count, and removes the token and expiry', async () => {
+        const { id } = await claimed({ error_count: 2 });
         const availableAt = MS(120_000);
         await expect(
           h
@@ -804,32 +955,83 @@ export function describePosthogPersonDeletionPortContract(
           available_at: availableAt,
           last_error: 'HTTP 500',
           attempts: 1,
+          error_count: 3,
         });
         expect(stored).not.toHaveProperty('lease_token');
         expect(stored).not.toHaveProperty('lease_expires_at');
       });
 
-      it('markFailed: sets failed and the message, removes the token and expiry, and the row is never claimed again', async () => {
-        const { id } = await claimed({ attempts: 7 });
+      it('markRetry: a row stored with no error count counts 1 after its first error, and the row is never dropped however many errors', async () => {
+        const { id } = await claimed();
+        expect(await storedBy(id)).not.toHaveProperty('error_count');
+        let at = NOW;
+        for (let n = 1; n <= 12; n += 1) {
+          const token = `t${n}`;
+          if (n > 1) {
+            at = MS(n * 1_000_000_000);
+            await h.port().claimNext(claimAt(at, token));
+          }
+          await h.port().markRetry(id, n === 1 ? 'holder' : token, {
+            availableAt: MS(n * 1_000_000_000 + 1),
+            message: 'HTTP 500',
+          });
+          const stored = await storedBy(id);
+          expect(stored.error_count).toBe(n);
+          expect(stored.status).toBe('pending');
+        }
+      });
+
+      it('markVerified: sets suppressed with the stamps and a zero error count, removes the token, expiry, last failure and uuids, keeps the request and the receipt', async () => {
+        const { id } = await claimed({
+          last_error: 'earlier',
+          error_count: 4,
+          attempts: 6,
+          vendor_job_id: 'requested:x',
+          vendor_person_uuids: ['uuid-a'],
+          vendor_receipt: receipt,
+        });
+        const at = MS(5);
         await expect(
-          h.port().markFailed(id, 'holder', 'HTTP 500 again'),
+          h.port().markVerified(id, 'holder', {
+            at,
+            verification: 'provider_completed',
+          }),
         ).resolves.toBe('applied');
         const stored = await storedBy(id);
         expect(stored).toMatchObject({
-          status: 'failed',
-          last_error: 'HTTP 500 again',
-          attempts: 8,
+          status: 'suppressed',
+          completed_at: at,
+          verified_at: at,
+          verification: 'provider_completed',
+          error_count: 0,
+          attempts: 7,
+          vendor_job_id: 'requested:x',
+          vendor_receipt: receipt,
         });
-        expect(stored).not.toHaveProperty('lease_token');
-        expect(stored).not.toHaveProperty('lease_expires_at');
-        expect(stored).not.toHaveProperty('completed_at');
+        for (const gone of [
+          'lease_token',
+          'lease_expires_at',
+          'last_error',
+          'vendor_person_uuids',
+        ]) {
+          expect(stored).not.toHaveProperty(gone);
+        }
         await expect(
           h.port().claimNext(claimAt(new Date('2099-01-01'))),
         ).resolves.toBeNull();
         await expect(
           h.port().isSuppressed(String(stored.distinct_id)),
-        ).resolves.toBe(false);
+        ).resolves.toBe(true);
       });
+
+      it.each(['no_person', 'person_absent_events_unverified'] as const)(
+        'markVerified: stores the verification %s as given',
+        async (verification) => {
+          const { id } = await claimed();
+          await h.port().markVerified(id, 'holder', { at: NOW, verification });
+          expect((await storedBy(id)).verification).toBe(verification);
+        },
+      );
 
       it.each([
         [
@@ -846,9 +1048,25 @@ export function describePosthogPersonDeletionPortContract(
             }),
         ],
         [
-          'markFailed',
+          'recordRequest',
           (p: PosthogPersonDeletionPort, id: Types.ObjectId) =>
-            p.markFailed(id, 'not-the-holder', 'm'),
+            p.recordRequest(id, 'not-the-holder', {
+              vendorJobId: 'requested:x',
+              personUuids: ['uuid-a'],
+              receipt: {
+                persons_found: 1,
+                persons_queued_for_deletion: 1,
+                events_queued_for_deletion: true,
+              },
+            }),
+        ],
+        [
+          'markVerified',
+          (p: PosthogPersonDeletionPort, id: Types.ObjectId) =>
+            p.markVerified(id, 'not-the-holder', {
+              at: MS(9),
+              verification: 'provider_completed',
+            }),
         ],
       ])(
         '%s with a token the row does not hold changes nothing and answers lost',
@@ -862,15 +1080,16 @@ export function describePosthogPersonDeletionPortContract(
 
       it('a consumer that lost its lease to a second claimer cannot mark the row; the new holder can', async () => {
         const { id } = await claimed();
-        const taken = await h
-          .port()
-          .claimNext(claimAt(MS(LEASE_MS + 1), 'second'));
+        const taken = await h.port().claimNext(claimAt(MS(LEASE_MS), 'second'));
         expect(String(taken?._id)).toBe(String(id));
         expect(taken?.attempts).toBe(2);
 
-        await expect(h.port().markFailed(id, 'holder', 'late')).resolves.toBe(
-          'lost',
-        );
+        await expect(
+          h.port().markVerified(id, 'holder', {
+            at: MS(9),
+            verification: 'no_person',
+          }),
+        ).resolves.toBe('lost');
         expect(await storedBy(id)).toMatchObject({
           status: 'leased',
           lease_token: 'second',
@@ -928,12 +1147,24 @@ export function describePosthogPersonDeletionPortContract(
         await expect(broken.isSuppressed('m')).rejects.toThrow();
         await expect(broken.countQueued()).rejects.toThrow();
         await expect(broken.claimNext(claimAt(NOW))).rejects.toThrow();
-        await expect(broken.recordVendorJob(id, 'v')).rejects.toThrow();
+        await expect(
+          broken.recordRequest(id, 't', {
+            vendorJobId: 'v',
+            personUuids: [],
+            receipt: {
+              persons_found: 0,
+              persons_queued_for_deletion: 0,
+              events_queued_for_deletion: false,
+            },
+          }),
+        ).rejects.toThrow();
         await expect(broken.markPending(id, 't', NOW)).rejects.toThrow();
         await expect(
           broken.markRetry(id, 't', { availableAt: NOW, message: 'm' }),
         ).rejects.toThrow();
-        await expect(broken.markFailed(id, 't', 'm')).rejects.toThrow();
+        await expect(
+          broken.markVerified(id, 't', { at: NOW, verification: 'no_person' }),
+        ).rejects.toThrow();
       });
     });
   });

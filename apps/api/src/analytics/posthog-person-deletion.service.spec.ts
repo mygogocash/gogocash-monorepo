@@ -17,10 +17,12 @@ function buildPort() {
     isSuppressed: jest.fn(),
     countQueued: jest.fn().mockResolvedValue(0),
     claimNext: jest.fn(),
-    recordVendorJob: jest.fn().mockResolvedValue('applied'),
+    recordRequest: jest.fn().mockResolvedValue('applied'),
     markPending: jest.fn().mockResolvedValue('applied'),
     markRetry: jest.fn().mockResolvedValue('applied'),
-    markFailed: jest.fn().mockResolvedValue('applied'),
+    markVerified: jest.fn().mockResolvedValue('applied'),
+    // The drain never gives a row up; any call to this fails the test.
+    markFailed: jest.fn(),
   };
 }
 
@@ -53,6 +55,7 @@ describe('PosthogPersonDeletionService', () => {
   let port: ReturnType<typeof buildPort>;
   let service: PosthogPersonDeletionService;
   let fetchMock: jest.Mock;
+  let logs: Array<{ level: string; text: string }>;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -65,9 +68,14 @@ describe('PosthogPersonDeletionService', () => {
     service = new PosthogPersonDeletionService(port as never);
     fetchMock = jest.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
-    jest
-      .spyOn(require('@nestjs/common').Logger.prototype, 'error')
-      .mockImplementation(() => undefined);
+    logs = [];
+    for (const level of ['error', 'warn', 'log', 'debug', 'verbose', 'fatal']) {
+      jest
+        .spyOn(require('@nestjs/common').Logger.prototype, level)
+        .mockImplementation(((...args: unknown[]) => {
+          logs.push({ level, text: args.map(String).join(' ') });
+        }) as never);
+    }
   });
 
   afterAll(() => {
@@ -121,7 +129,7 @@ describe('PosthogPersonDeletionService', () => {
       expect(port.suppress).not.toHaveBeenCalled();
       expect(port.markPending).not.toHaveBeenCalled();
       expect(port.markRetry).not.toHaveBeenCalled();
-      expect(port.markFailed).not.toHaveBeenCalled();
+      expect(port.markVerified).not.toHaveBeenCalled();
     });
   });
 
@@ -279,158 +287,748 @@ describe('PosthogPersonDeletionService', () => {
       expect(second.leaseToken).not.toBe(first.leaseToken);
     });
 
-    it('given a fresh pending row > then fires bulk_delete and reschedules a status poll', async () => {
-      port.claimNext.mockResolvedValue(leasedRow());
-      fetchMock.mockResolvedValue({ ok: true, status: 200 });
-
-      await expect(service.processDue()).resolves.toBe(true);
-
-      expect(fetchMock).toHaveBeenCalledWith(
-        'https://us.posthog.com/api/projects/214303/persons/bulk_delete/',
-        expect.objectContaining({
-          method: 'POST',
-          headers: expect.objectContaining({
-            Authorization: 'Bearer phx_test_secret',
-          }),
-        }),
-      );
-      const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
-      expect(body).toEqual({
-        distinct_ids: ['user-6'],
-        delete_events: true,
+    // ---------------------------------------------------------------------
+    // The provider, as documented (verified 16 Nov 2026). No network: `fetch`
+    // is replaced.
+    // ---------------------------------------------------------------------
+    const BASE = 'https://us.posthog.com/api/projects/214303';
+    const NOW = new Date('2026-11-16T12:00:00.000Z');
+    const HOUR = 60 * 60_000;
+    const reply = (body: unknown, status = 200) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: jest.fn().mockResolvedValue(body),
+    });
+    const notJson = (status = 202) => ({
+      ok: true,
+      status,
+      json: jest.fn().mockRejectedValue(new SyntaxError('Unexpected token <')),
+    });
+    const persons = (...uuids: string[]) =>
+      reply({
+        results: uuids.map((uuid) => ({ uuid, id: 7, distinct_ids: ['x'] })),
+        next: null,
+        previous: null,
       });
-      // Not yet confirmed — rescheduled as pending, never marked suppressed.
-      expect(port.recordVendorJob).toHaveBeenCalledWith(
-        'row-1',
-        expect.stringContaining('requested:'),
+    const accepted = (over: Record<string, unknown> = {}) =>
+      reply(
+        {
+          persons_found: 1,
+          persons_queued_for_deletion: 1,
+          persons_deleted: 0,
+          events_queued_for_deletion: true,
+          recordings_queued_for_deletion: false,
+          deletion_errors: [],
+          ...over,
+        },
+        202,
       );
-      expect(port.markPending).toHaveBeenCalledWith(
-        'row-1',
-        expect.any(String),
-        expect.any(Date),
-      );
-      expect(port.suppress).not.toHaveBeenCalled();
-    });
-
-    it('given a row claimed with a token > then every later write presents that same token', async () => {
-      port.claimNext.mockResolvedValue(leasedRow());
-      fetchMock.mockResolvedValue({ ok: true, status: 200 });
-
-      await service.processDue();
-
-      const token = port.claimNext.mock.calls[0][0].leaseToken;
-      expect(port.markPending.mock.calls[0][1]).toBe(token);
-    });
-
-    it('given a reschedule after an unconfirmed poll > then available_at is now plus the backoff for the attempt count', async () => {
-      const now = new Date('2026-11-16T12:00:00.000Z');
-      fetchMock.mockResolvedValue({ ok: true, status: 200 });
-      for (const [attempts, backoffMs] of [
-        [1, 30_000],
-        [2, 60_000],
-        [5, 480_000],
-        [9, 7_680_000],
-        // The exponent stops at 8, so the 6 h cap is never reached.
-        [40, 7_680_000],
-      ]) {
-        port.markPending.mockClear();
-        port.claimNext.mockResolvedValue(leasedRow({ attempts }));
-        await service.processDue(now);
-        expect(port.markPending.mock.calls[0][2]).toEqual(
-          new Date(now.getTime() + backoffMs),
-        );
-      }
-    });
-
-    it('given a row already requested from the vendor > then polls deletion_status and suppresses once cleared', async () => {
-      port.claimNext.mockResolvedValue(
-        leasedRow({ vendor_job_id: 'requested:2026-07-01T00:00:00.000Z' }),
-      );
-      fetchMock.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: jest.fn().mockResolvedValue({ results: [] }),
+    const statusRows = (...rows: Array<[string, string]>) =>
+      reply({
+        results: rows.map(([person_uuid, status]) => ({
+          person_uuid,
+          created_at: '2026-11-16T12:00:00Z',
+          status,
+          delete_verified_at: status === 'completed' ? 'x' : null,
+        })),
       });
-
-      await expect(service.processDue()).resolves.toBe(true);
-
-      expect(fetchMock).toHaveBeenCalledWith(
-        'https://us.posthog.com/api/projects/214303/persons/deletion_status/',
-        expect.objectContaining({
-          headers: { Authorization: 'Bearer phx_test_secret' },
-        }),
-      );
-      // The terminal step: suppress, with no reason, after the lease.
-      expect(port.suppress).toHaveBeenCalledWith(
-        'user-6',
-        expect.any(Date),
-        undefined,
-      );
-      expect(port.markPending).not.toHaveBeenCalled();
-    });
-
-    it('given deletion_status still lists the distinct id > then stays pending for another poll', async () => {
-      port.claimNext.mockResolvedValueOnce(
-        leasedRow({ vendor_job_id: 'requested:2026-07-01T00:00:00.000Z' }),
-      );
-      fetchMock.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: jest
-          .fn()
-          .mockResolvedValue({ results: [{ distinct_ids: ['user-6'] }] }),
+    const sentRow = (overrides: Record<string, unknown> = {}) =>
+      leasedRow({
+        vendor_job_id: 'requested:2026-11-16T10:00:00.000Z',
+        vendor_person_uuids: ['uuid-a'],
+        ...overrides,
       });
-
-      await expect(service.processDue()).resolves.toBe(true);
-
-      expect(port.markPending).toHaveBeenCalledWith(
-        'row-1',
-        expect.any(String),
-        expect.any(Date),
-      );
-      // Only the lease. suppress() was never reached.
-      expect(port.claimNext).toHaveBeenCalledTimes(1);
-      expect(port.suppress).not.toHaveBeenCalled();
-    });
-
-    it('given the vendor call fails below max attempts > then backs off but stays retryable', async () => {
-      port.claimNext.mockResolvedValue(leasedRow({ attempts: 2 }));
-      fetchMock.mockResolvedValue({ ok: false, status: 500 });
-      const now = new Date('2026-11-16T12:00:00.000Z');
-
-      await expect(service.processDue(now)).resolves.toBe(true);
-
-      expect(port.markRetry).toHaveBeenCalledWith('row-1', expect.any(String), {
-        availableAt: new Date(now.getTime() + 60_000),
-        message: expect.stringContaining('HTTP 500'),
-      });
-      // Never leaks the personal API key into the persisted error.
-      const [, , retry] = port.markRetry.mock.calls[0];
-      expect(retry.message).not.toContain('phx_test_secret');
+    const auth = { Authorization: 'Bearer phx_test_secret' };
+    const token = () => port.claimNext.mock.calls[0][0].leaseToken;
+    const noGiveUp = () => {
       expect(port.markFailed).not.toHaveBeenCalled();
-    });
+      expect(port.suppress).not.toHaveBeenCalled();
+    };
 
-    it('given the vendor call fails at max attempts > then marks failed instead of retrying forever', async () => {
-      port.claimNext.mockResolvedValue(leasedRow({ attempts: 8 }));
-      fetchMock.mockResolvedValue({ ok: false, status: 500 });
+    describe('no request sent yet', () => {
+      it('given the person is found and the deletion is accepted > then asks, records the request and checks again in 1 hour', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a', 'uuid-b'))
+          .mockResolvedValueOnce(accepted({ persons_found: 2 }));
 
-      await expect(service.processDue()).resolves.toBe(true);
+        await expect(service.processDue(NOW)).resolves.toBe(true);
 
-      expect(port.markFailed).toHaveBeenCalledWith(
-        'row-1',
-        expect.any(String),
-        expect.stringContaining('HTTP 500'),
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const [findUrl, findInit] = fetchMock.mock.calls[0];
+        expect(findUrl).toBe(`${BASE}/persons/?distinct_id=user-6`);
+        expect(findInit.method).toBeUndefined();
+        expect(findInit.headers).toEqual(auth);
+        expect(findInit.signal).toBeInstanceOf(AbortSignal);
+        const [postUrl, postInit] = fetchMock.mock.calls[1];
+        expect(postUrl).toBe(`${BASE}/persons/bulk_delete/`);
+        expect(postInit.method).toBe('POST');
+        expect(postInit.headers).toEqual({
+          ...auth,
+          'Content-Type': 'application/json',
+        });
+        expect(JSON.parse(postInit.body)).toEqual({
+          distinct_ids: ['user-6'],
+          delete_events: true,
+        });
+        expect(postInit.signal).toBeInstanceOf(AbortSignal);
+        expect(port.recordRequest).toHaveBeenCalledWith('row-1', token(), {
+          vendorJobId: 'requested:2026-11-16T12:00:00.000Z',
+          personUuids: ['uuid-a', 'uuid-b'],
+          receipt: {
+            persons_found: 2,
+            persons_queued_for_deletion: 1,
+            events_queued_for_deletion: true,
+          },
+        });
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          new Date(NOW.getTime() + HOUR),
+        );
+        expect(port.markVerified).not.toHaveBeenCalled();
+        expect(port.markRetry).not.toHaveBeenCalled();
+        noGiveUp();
+      });
+
+      it('given the id has special characters > then it is URL-encoded in the find call', async () => {
+        port.claimNext.mockResolvedValue(leasedRow({ distinct_id: 'a b&c=d' }));
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a'))
+          .mockResolvedValueOnce(accepted());
+        await service.processDue(NOW);
+        expect(fetchMock.mock.calls[0][0]).toBe(
+          `${BASE}/persons/?distinct_id=a%20b%26c%3Dd`,
+        );
+      });
+
+      it('given no person and persons_found 0 > then verified as no_person, not left pending', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock.mockResolvedValueOnce(persons()).mockResolvedValueOnce(
+          accepted({
+            persons_found: 0,
+            persons_queued_for_deletion: 0,
+            events_queued_for_deletion: false,
+          }),
+        );
+
+        await service.processDue(NOW);
+
+        expect(port.recordRequest).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          expect.objectContaining({ personUuids: [] }),
+        );
+        expect(port.markVerified).toHaveBeenCalledWith('row-1', token(), {
+          at: NOW,
+          verification: 'no_person',
+        });
+        expect(port.markPending).not.toHaveBeenCalled();
+        noGiveUp();
+      });
+
+      it('given no uuid in the list but persons_found above 0 > then pending, not verified', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons())
+          .mockResolvedValueOnce(accepted({ persons_found: 1 }));
+
+        await service.processDue(NOW);
+
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          new Date(NOW.getTime() + HOUR),
+        );
+        expect(port.markVerified).not.toHaveBeenCalled();
+      });
+
+      it('given result rows without a usable uuid > then only the string uuids are kept', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(
+            reply({
+              results: [
+                { uuid: 'uuid-a' },
+                { uuid: '' },
+                { id: 3 },
+                null,
+                {
+                  uuid: 9,
+                },
+              ],
+            }),
+          )
+          .mockResolvedValueOnce(accepted());
+        await service.processDue(NOW);
+        expect(port.recordRequest.mock.calls[0][2].personUuids).toEqual([
+          'uuid-a',
+        ]);
+      });
+
+      it('given deletion_errors with entries > then retries with a count and no entry in the message, and records nothing', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a'))
+          .mockResolvedValueOnce(
+            accepted({
+              deletion_errors: [
+                { person_uuid: 'uuid-a', step: 'delete_person' },
+                { person_uuid: 'uuid-secret-b', step: 'clickhouse' },
+              ],
+            }),
+          );
+
+        await service.processDue(NOW);
+
+        expect(port.markRetry).toHaveBeenCalledWith('row-1', token(), {
+          availableAt: new Date(NOW.getTime() + 30_000),
+          message: 'PostHog persons bulk_delete reported 2 deletion error(s)',
+        });
+        const { message } = port.markRetry.mock.calls[0][2];
+        expect(message).not.toContain('uuid-');
+        expect(message).not.toContain('delete_person');
+        expect(port.recordRequest).not.toHaveBeenCalled();
+        expect(port.markVerified).not.toHaveBeenCalled();
+        expect(port.markPending).not.toHaveBeenCalled();
+        noGiveUp();
+      });
+
+      it.each([
+        ['a body that is not JSON', () => notJson()],
+        ['a body that is an array', () => reply([], 202)],
+        ['a body that is null', () => reply(null, 202)],
+        [
+          'a body without deletion_errors',
+          () => reply({ persons_found: 1 }, 202),
+        ],
+        [
+          'deletion_errors that is not an array',
+          () => reply({ persons_found: 1, deletion_errors: 'none' }, 202),
+        ],
+      ])(
+        'given %s from bulk_delete > then retries, never verified',
+        async (_label, answer) => {
+          port.claimNext.mockResolvedValue(leasedRow());
+          fetchMock
+            .mockResolvedValueOnce(persons())
+            .mockResolvedValueOnce(answer());
+
+          await service.processDue(NOW);
+
+          expect(port.markRetry).toHaveBeenCalledWith('row-1', token(), {
+            availableAt: new Date(NOW.getTime() + 30_000),
+            message: 'unexpected answer from persons bulk_delete',
+          });
+          expect(port.markVerified).not.toHaveBeenCalled();
+          expect(port.recordRequest).not.toHaveBeenCalled();
+          noGiveUp();
+        },
       );
-      expect(port.markRetry).not.toHaveBeenCalled();
+
+      it('given a bulk_delete answer with odd counts > then they are coerced: a missing number is 0, a missing boolean false', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a'))
+          .mockResolvedValueOnce(
+            reply(
+              {
+                persons_found: '3',
+                persons_queued_for_deletion: null,
+                events_queued_for_deletion: 'yes',
+                deletion_errors: [],
+              },
+              202,
+            ),
+          );
+        await service.processDue(NOW);
+        expect(port.recordRequest.mock.calls[0][2].receipt).toEqual({
+          persons_found: 0,
+          persons_queued_for_deletion: 0,
+          events_queued_for_deletion: false,
+        });
+      });
+
+      it('given the find call is not ok > then retries without asking for a deletion', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock.mockResolvedValueOnce(reply({}, 500));
+
+        await service.processDue(NOW);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(port.markRetry.mock.calls[0][2].message).toBe(
+          'PostHog persons list failed: HTTP 500',
+        );
+      });
+
+      it.each([
+        ['results that is not an array', { results: {} }],
+        ['no results', {}],
+        ['an array body', []],
+      ])(
+        'given a find answer with %s > then retries without asking for a deletion',
+        async (_label, body) => {
+          port.claimNext.mockResolvedValue(leasedRow());
+          fetchMock.mockResolvedValueOnce(reply(body));
+
+          await service.processDue(NOW);
+
+          expect(fetchMock).toHaveBeenCalledTimes(1);
+          expect(port.markRetry.mock.calls[0][2].message).toBe(
+            'unexpected answer from persons list',
+          );
+          expect(port.markVerified).not.toHaveBeenCalled();
+        },
+      );
+
+      it('given bulk_delete is not ok > then retries with the HTTP status only', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a'))
+          .mockResolvedValueOnce(reply({ detail: 'nope' }, 403));
+
+        await service.processDue(NOW);
+
+        expect(port.markRetry.mock.calls[0][2].message).toBe(
+          'PostHog persons bulk_delete failed: HTTP 403',
+        );
+        expect(port.recordRequest).not.toHaveBeenCalled();
+      });
+
+      it('given a row claimed with a token > then every write presents that same token', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a'))
+          .mockResolvedValueOnce(accepted());
+
+        await service.processDue(NOW);
+
+        expect(port.recordRequest.mock.calls[0][1]).toBe(token());
+        expect(port.markPending.mock.calls[0][1]).toBe(token());
+      });
     });
 
-    it('given a failure with a long message > then persists only its first 1000 characters', async () => {
-      port.claimNext.mockResolvedValue(leasedRow({ attempts: 2 }));
-      fetchMock.mockRejectedValue(new Error('x'.repeat(1_500)));
+    describe('request already sent', () => {
+      it('given every uuid has only completed rows > then verified as provider_completed', async () => {
+        port.claimNext.mockResolvedValue(
+          sentRow({ vendor_person_uuids: ['uuid-a', 'uuid-b'] }),
+        );
+        fetchMock
+          .mockResolvedValueOnce(statusRows(['uuid-a', 'completed']))
+          .mockResolvedValueOnce(
+            statusRows(['uuid-b', 'completed'], ['uuid-b', 'completed']),
+          );
 
-      await service.processDue();
+        await service.processDue(NOW);
 
-      expect(port.markRetry.mock.calls[0][2].message).toBe('x'.repeat(1_000));
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        for (const [i, uuid] of ['uuid-a', 'uuid-b'].entries()) {
+          const [url, init] = fetchMock.mock.calls[i];
+          expect(url).toBe(
+            `${BASE}/persons/deletion_status/?person_uuid=${uuid}`,
+          );
+          expect(init.method).toBeUndefined();
+          expect(init.headers).toEqual(auth);
+          expect(init.signal).toBeInstanceOf(AbortSignal);
+        }
+        expect(port.markVerified).toHaveBeenCalledWith('row-1', token(), {
+          at: NOW,
+          verification: 'provider_completed',
+        });
+        expect(port.markPending).not.toHaveBeenCalled();
+        expect(port.recordRequest).not.toHaveBeenCalled();
+        noGiveUp();
+      });
+
+      it('given one pending row > then pending again in 6 hours', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'pending']));
+
+        await service.processDue(NOW);
+
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          new Date(NOW.getTime() + 6 * HOUR),
+        );
+        expect(port.markVerified).not.toHaveBeenCalled();
+        noGiveUp();
+      });
+
+      it('given a completed and a pending row for the same uuid > then pending', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(
+          statusRows(['uuid-a', 'completed'], ['uuid-a', 'pending']),
+        );
+        await service.processDue(NOW);
+        expect(port.markVerified).not.toHaveBeenCalled();
+        expect(port.markPending).toHaveBeenCalledTimes(1);
+      });
+
+      // The old code read a field the provider never sends, so an empty or
+      // unrelated answer marked every request done at its first poll.
+      it('given no status row for the uuid > then pending, NOT verified (the old bug)', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(reply({ results: [] }));
+
+        await service.processDue(NOW);
+
+        expect(port.markVerified).not.toHaveBeenCalled();
+        expect(port.suppress).not.toHaveBeenCalled();
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          new Date(NOW.getTime() + 6 * HOUR),
+        );
+      });
+
+      it('given a status answer that lists other persons only > then pending', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(
+          statusRows(['uuid-other', 'completed'], ['uuid-third', 'completed']),
+        );
+        await service.processDue(NOW);
+        expect(port.markVerified).not.toHaveBeenCalled();
+        expect(port.markPending).toHaveBeenCalledTimes(1);
+      });
+
+      it('given a row for the uuid with an unknown status > then pending', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'weird']));
+        await service.processDue(NOW);
+        expect(port.markVerified).not.toHaveBeenCalled();
+      });
+
+      it('given several uuids and one not completed > then pending', async () => {
+        port.claimNext.mockResolvedValue(
+          sentRow({ vendor_person_uuids: ['uuid-a', 'uuid-b'] }),
+        );
+        fetchMock
+          .mockResolvedValueOnce(statusRows(['uuid-a', 'completed']))
+          .mockResolvedValueOnce(statusRows(['uuid-b', 'pending']));
+
+        await service.processDue(NOW);
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(port.markVerified).not.toHaveBeenCalled();
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          new Date(NOW.getTime() + 6 * HOUR),
+        );
+      });
+
+      it('given several uuids and the second has no row > then pending', async () => {
+        port.claimNext.mockResolvedValue(
+          sentRow({ vendor_person_uuids: ['uuid-a', 'uuid-b'] }),
+        );
+        fetchMock
+          .mockResolvedValueOnce(statusRows(['uuid-a', 'completed']))
+          .mockResolvedValueOnce(reply({ results: [] }));
+        await service.processDue(NOW);
+        expect(port.markVerified).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['results that is not an array', { results: 'done' }],
+        ['results that is an object', { results: {} }],
+        ['no results', {}],
+        ['a null body', null],
+        ['an array body', [{ person_uuid: 'uuid-a', status: 'completed' }]],
+      ])(
+        'given a status answer with %s > then retries, never verified',
+        async (_label, body) => {
+          port.claimNext.mockResolvedValue(sentRow());
+          fetchMock.mockResolvedValueOnce(reply(body));
+
+          await service.processDue(NOW);
+
+          expect(port.markRetry).toHaveBeenCalledWith('row-1', token(), {
+            availableAt: new Date(NOW.getTime() + 30_000),
+            message: 'unexpected answer from persons deletion_status',
+          });
+          expect(port.markVerified).not.toHaveBeenCalled();
+          expect(port.markPending).not.toHaveBeenCalled();
+        },
+      );
+
+      it('given a status answer that is not JSON > then retries', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(notJson(200));
+        await service.processDue(NOW);
+        expect(port.markRetry.mock.calls[0][2].message).toBe(
+          'unexpected answer from persons deletion_status',
+        );
+      });
+
+      it('given the status call is not ok > then retries with the HTTP status', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(reply({}, 502));
+        await service.processDue(NOW);
+        expect(port.markRetry.mock.calls[0][2].message).toBe(
+          'PostHog persons deletion_status failed: HTTP 502',
+        );
+        expect(port.markVerified).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('a row with no uuid recorded (the old code sent it)', () => {
+      const legacy = (overrides: Record<string, unknown> = {}) =>
+        leasedRow({
+          vendor_job_id: 'requested:2026-07-01T00:00:00.000Z',
+          ...overrides,
+        });
+
+      it('given the person is still there > then sends the request again with the uuids now known, and checks in 1 hour', async () => {
+        port.claimNext.mockResolvedValue(legacy());
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a'))
+          .mockResolvedValueOnce(accepted());
+
+        await service.processDue(NOW);
+
+        expect(fetchMock.mock.calls[0][0]).toBe(
+          `${BASE}/persons/?distinct_id=user-6`,
+        );
+        expect(fetchMock.mock.calls[1][0]).toBe(`${BASE}/persons/bulk_delete/`);
+        expect(port.recordRequest).toHaveBeenCalledWith('row-1', token(), {
+          vendorJobId: 'requested:2026-11-16T12:00:00.000Z',
+          personUuids: ['uuid-a'],
+          receipt: expect.objectContaining({ persons_found: 1 }),
+        });
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          new Date(NOW.getTime() + HOUR),
+        );
+        expect(port.markVerified).not.toHaveBeenCalled();
+      });
+
+      it('given an empty uuid list is recorded and the person is still there > the same', async () => {
+        port.claimNext.mockResolvedValue(legacy({ vendor_person_uuids: [] }));
+        fetchMock
+          .mockResolvedValueOnce(persons('uuid-a'))
+          .mockResolvedValueOnce(accepted());
+        await service.processDue(NOW);
+        expect(port.recordRequest).toHaveBeenCalledTimes(1);
+        expect(port.markVerified).not.toHaveBeenCalled();
+      });
+
+      it('given the person is gone > then verified as person_absent_events_unverified, with no new request', async () => {
+        port.claimNext.mockResolvedValue(legacy());
+        fetchMock.mockResolvedValueOnce(persons());
+
+        await service.processDue(NOW);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(port.markVerified).toHaveBeenCalledWith('row-1', token(), {
+          at: NOW,
+          verification: 'person_absent_events_unverified',
+        });
+        expect(port.recordRequest).not.toHaveBeenCalled();
+        expect(port.markPending).not.toHaveBeenCalled();
+        noGiveUp();
+      });
+
+      it('given the find call fails > then retries and verifies nothing', async () => {
+        port.claimNext.mockResolvedValue(legacy());
+        fetchMock.mockResolvedValueOnce(reply({}, 500));
+        await service.processDue(NOW);
+        expect(port.markRetry).toHaveBeenCalledTimes(1);
+        expect(port.markVerified).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('errors', () => {
+      it('given an error_count of n > then the retry is 30 s times 2 to the n, capped at 6 hours', async () => {
+        for (const [errorCount, backoffMs] of [
+          [undefined, 30_000],
+          [0, 30_000],
+          [1, 60_000],
+          [2, 120_000],
+          [3, 240_000],
+          [5, 960_000],
+          [8, 7_680_000],
+          [9, 15_360_000],
+          [10, 21_600_000],
+          [11, 21_600_000],
+          [500, 21_600_000],
+        ] as const) {
+          port.markRetry.mockClear();
+          port.claimNext.mockResolvedValue(
+            leasedRow({ attempts: 99, error_count: errorCount }),
+          );
+          fetchMock.mockReset();
+          fetchMock.mockResolvedValue(reply({}, 500));
+          await service.processDue(NOW);
+          expect(port.markRetry.mock.calls[0][2].availableAt).toEqual(
+            new Date(NOW.getTime() + backoffMs),
+          );
+        }
+      });
+
+      it('given a row with many attempts that errors > then it is retried, never marked failed', async () => {
+        port.claimNext.mockResolvedValue(leasedRow({ attempts: 8 }));
+        fetchMock.mockResolvedValue(reply({}, 500));
+
+        await expect(service.processDue(NOW)).resolves.toBe(true);
+
+        expect(port.markRetry).toHaveBeenCalledTimes(1);
+        expect(port.markFailed).not.toHaveBeenCalled();
+        noGiveUp();
+      });
+
+      it('given attempts alone are high and the calls succeed > then attempts decide nothing', async () => {
+        port.claimNext.mockResolvedValue(sentRow({ attempts: 500 }));
+        fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'pending']));
+        await service.processDue(NOW);
+        expect(port.markPending).toHaveBeenCalledTimes(1);
+        expect(port.markRetry).not.toHaveBeenCalled();
+      });
+
+      it('given a timeout or a network error > then retries with that message', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock.mockRejectedValue(new Error('The operation timed out'));
+        await service.processDue(NOW);
+        expect(port.markRetry).toHaveBeenCalledWith('row-1', token(), {
+          availableAt: new Date(NOW.getTime() + 30_000),
+          message: 'The operation timed out',
+        });
+      });
+
+      it('given a failure with a long message > then persists only its first 1000 characters', async () => {
+        port.claimNext.mockResolvedValue(leasedRow({ attempts: 2 }));
+        fetchMock.mockRejectedValue(new Error('x'.repeat(1_500)));
+
+        await service.processDue();
+
+        expect(port.markRetry.mock.calls[0][2].message).toBe('x'.repeat(1_000));
+      });
+
+      it('given a non-Error is thrown > then its string is the message', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock.mockRejectedValue('plain failure');
+        await service.processDue(NOW);
+        expect(port.markRetry.mock.calls[0][2].message).toBe('plain failure');
+      });
+
+      it('given an error that names the key or the id > then neither is stored or logged', async () => {
+        port.claimNext.mockResolvedValue(leasedRow({ distinct_id: 'user-6' }));
+        fetchMock.mockRejectedValue(
+          new Error(
+            `fetch failed for ${BASE}/persons/?distinct_id=user-6 with Bearer phx_test_secret and user-6`,
+          ),
+        );
+
+        await service.processDue(NOW);
+
+        const { message } = port.markRetry.mock.calls[0][2];
+        expect(message).not.toContain('phx_test_secret');
+        expect(message).not.toContain('user-6');
+        for (const entry of logs) {
+          expect(entry.text).not.toContain('phx_test_secret');
+          expect(entry.text).not.toContain('user-6');
+        }
+      });
+
+      it('given the first error > then warns with the count and does not log at error', async () => {
+        port.claimNext.mockResolvedValue(leasedRow());
+        fetchMock.mockResolvedValue(reply({}, 500));
+
+        await service.processDue(NOW);
+
+        expect(logs.filter((l) => l.level === 'error')).toHaveLength(0);
+        const warns = logs.filter((l) => l.level === 'warn');
+        expect(warns).toHaveLength(1);
+        expect(warns[0].text).toContain('error 1');
+        expect(warns[0].text).toContain('HTTP 500');
+      });
+
+      it.each([
+        [6, 'warn'],
+        [7, 'error'],
+        [8, 'warn'],
+        [14, 'warn'],
+        [15, 'error'],
+        [23, 'error'],
+      ])(
+        'given an error_count of %i before this error > then it logs at %s',
+        async (before, level) => {
+          port.claimNext.mockResolvedValue(leasedRow({ error_count: before }));
+          fetchMock.mockResolvedValue(reply({}, 500));
+
+          await service.processDue(NOW);
+
+          // However many errors, the row is retried and never given up on.
+          expect(port.markRetry).toHaveBeenCalledTimes(1);
+          expect(port.markFailed).not.toHaveBeenCalled();
+          const entries = logs.filter(
+            (l) => l.level === 'warn' || l.level === 'error',
+          );
+          expect(entries).toHaveLength(1);
+          expect(entries[0].level).toBe(level);
+          expect(entries[0].text).toContain(`${before + 1}`);
+          if (level === 'error') {
+            expect(entries[0].text).toContain('still being retried');
+          }
+        },
+      );
+
+      it('given a lost write after a successful call > then nothing else is written', async () => {
+        port.claimNext.mockResolvedValue(sentRow());
+        fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'completed']));
+        port.markVerified.mockResolvedValue('lost');
+        await expect(service.processDue(NOW)).resolves.toBe(true);
+        expect(port.markRetry).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('error_count and success', () => {
+      it('given a row with errors that now polls fine > then markPending is the write that clears the count', async () => {
+        port.claimNext.mockResolvedValue(sentRow({ error_count: 4 }));
+        fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'pending']));
+        await service.processDue(NOW);
+        // The port's markPending sets error_count 0 and markVerified too
+        // (adapter spec and contract pin both): the service writes through them
+        // and never through markRetry.
+        expect(port.markPending).toHaveBeenCalledTimes(1);
+        expect(port.markRetry).not.toHaveBeenCalled();
+      });
+
+      it('given a stored row after a success and an error > then the next error counts 1 again', async () => {
+        port.claimNext.mockResolvedValue(leasedRow({ error_count: 0 }));
+        fetchMock.mockResolvedValue(reply({}, 500));
+        await service.processDue(NOW);
+        expect(port.markRetry.mock.calls[0][2].availableAt).toEqual(
+          new Date(NOW.getTime() + 30_000),
+        );
+      });
+    });
+
+    describe('what is never logged', () => {
+      it('given every branch > then no log line holds the key or the distinct id', async () => {
+        const runs: Array<() => void> = [
+          () =>
+            fetchMock
+              .mockResolvedValueOnce(persons('uuid-a'))
+              .mockResolvedValueOnce(accepted()),
+          () => fetchMock.mockResolvedValueOnce(reply({}, 500)),
+          () =>
+            fetchMock
+              .mockResolvedValueOnce(persons('uuid-a'))
+              .mockResolvedValueOnce(accepted({ deletion_errors: [{}] })),
+        ];
+        for (const arrange of runs) {
+          fetchMock.mockReset();
+          port.claimNext.mockResolvedValue(leasedRow({ error_count: 7 }));
+          arrange();
+          await service.processDue(NOW);
+        }
+        for (const entry of logs) {
+          expect(entry.text).not.toContain('phx_test_secret');
+          expect(entry.text).not.toContain('user-6');
+        }
+      });
     });
   });
 });

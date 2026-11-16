@@ -9,11 +9,15 @@ import {
   PosthogPersonDeletionPort,
   type PosthogPersonDeletionRow,
 } from './posthog-person-deletion.port';
+import type { PosthogVendorReceipt } from './schemas/posthog-person-deletion.schema';
 
 const LEASE_MS = 60_000;
-const MAX_ATTEMPTS = 8;
 const BASE_BACKOFF_MS = 30_000;
-const MAX_BACKOFF_MS = 6 * 60 * 60_000; // 6h cap between polls
+const MAX_BACKOFF_MS = 6 * 60 * 60_000; // 6h cap between retries of an error
+/** Person records go in minutes; the event batch can take one to two weeks. */
+const AFTER_REQUEST_MS = 60 * 60_000;
+const POLL_INTERVAL_MS = 6 * 60 * 60_000;
+const ERROR_ESCALATION_EVERY = 8;
 const FETCH_TIMEOUT_MS = 5_000;
 const BATCH_LIMIT_PER_TICK = 20;
 
@@ -33,9 +37,6 @@ export function resolvePostHogApiHost(rawHost: string | undefined): string {
   return host;
 }
 
-type DeletionStatusResult = { distinct_ids?: string[] };
-type DeletionStatusResponse = { results?: DeletionStatusResult[] };
-
 export type EnqueueDeletionInput = {
   /** Opaque PostHog distinct id ONLY — today the Mongo user id as a string. */
   distinctId: string;
@@ -50,6 +51,32 @@ export type EnqueueDeletionInput = {
  * called, so a crash between "user anonymized" and "PostHog notified" always
  * has a durable row to retry from on the next tick — the purge can never
  * silently forget a deletion it already committed to.
+ *
+ * What a row ending `suppressed` through the drain means (#6645): PostHog said
+ * so. One claim does one of two things.
+ *
+ * - No request sent yet: find the person (`persons/?distinct_id=`), ask for
+ *   the deletion (`persons/bulk_delete/`, 202 with a summary whose
+ *   `deletion_errors` must be an empty array), record the request with the
+ *   person UUIDs and the receipt, then either mark the row done (`no_person`:
+ *   PostHog holds no person for the id) or check again in 1 hour.
+ * - Request sent: for each recorded UUID read `persons/deletion_status/`. The
+ *   event deletion runs in a weekend batch, so "completed" can come one to two
+ *   weeks after the request. Every UUID needs a row for it and every such row
+ *   `completed` (`provider_completed`); a `pending` row or no row is "not yet",
+ *   and the next check is in 6 hours. A row with no UUID recorded finds the
+ *   person again: still there, the request is sent again; gone, the row is done
+ *   as `person_absent_events_unverified` (the person record is gone and the
+ *   event deletion cannot be checked without its UUID; the label says so).
+ *
+ * Any error (HTTP, timeout, an answer of the wrong shape, `deletion_errors`
+ * with entries) is retried with a doubling back-off, 30 s up to 6 h. A row is
+ * never marked `failed` and never given up on: `error_count` and `last_error`
+ * on the row keep it visible, and it is logged at `error` from the 8th
+ * consecutive error and at every 8th after.
+ *
+ * Known gap, tracked in #6645: nothing consults a row yet to stop a delayed
+ * analytics-outbox delivery from re-creating a PostHog person profile.
  */
 @Injectable()
 export class PosthogPersonDeletionService {
@@ -172,91 +199,188 @@ export class PosthogPersonDeletionService {
     if (!leased) return false;
 
     try {
-      const confirmed = await this.confirmVendorDeletion(
-        leased,
-        apiKey,
-        projectId,
-      );
-      if (confirmed) {
-        await this.suppress(leased.distinct_id);
-        return true;
-      }
-
-      await this.deletions.markPending(
-        leased._id,
-        leaseToken,
-        new Date(now.getTime() + this.backoffMs(leased.attempts)),
-      );
-      return true;
+      await this.advance(leased, leaseToken, now, { apiKey, projectId });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message.slice(0, 1_000) : String(error);
-      const attempts = Math.max(1, Number(leased.attempts ?? 1));
-      if (attempts >= MAX_ATTEMPTS) {
-        this.logger.error(
-          `posthog person deletion permanently failed for a distinct_id after ${attempts} attempts: ${message}`,
-        );
-        await this.deletions.markFailed(leased._id, leaseToken, message);
-      } else {
-        await this.deletions.markRetry(leased._id, leaseToken, {
-          availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
-          message,
-        });
-      }
-      return true;
+      const errorCount = Math.max(0, Number(leased.error_count ?? 0)) + 1;
+      const message = this.safeMessage(error, [apiKey, leased.distinct_id]);
+      this.logRetry(errorCount, message);
+      await this.deletions.markRetry(leased._id, leaseToken, {
+        availableAt: new Date(now.getTime() + this.backoffMs(errorCount)),
+        message,
+      });
     }
+    return true;
   }
 
-  private backoffMs(attempts: number): number {
+  /** The message that is stored and logged: bounded, with no key and no id. */
+  private safeMessage(error: unknown, secrets: string[]): string {
+    let message = error instanceof Error ? error.message : String(error);
+    for (const secret of secrets) {
+      for (const form of new Set([secret, encodeURIComponent(secret)])) {
+        if (form) message = message.split(form).join('[redacted]');
+      }
+    }
+    return message.slice(0, 1_000);
+  }
+
+  private logRetry(errorCount: number, message: string): void {
+    if (errorCount % ERROR_ESCALATION_EVERY === 0) {
+      this.logger.error(
+        `posthog person deletion has failed ${errorCount} times in a row and is still being retried: ${message}`,
+      );
+      return;
+    }
+    this.logger.warn(
+      `posthog person deletion failed (error ${errorCount}), retrying later: ${message}`,
+    );
+  }
+
+  /** 30 s, doubling, capped at 6 h: `errorCount` is the count including this error. */
+  private backoffMs(errorCount: number): number {
     return Math.min(
       MAX_BACKOFF_MS,
-      BASE_BACKOFF_MS * 2 ** Math.min(8, Math.max(0, attempts - 1)),
+      BASE_BACKOFF_MS * 2 ** Math.min(20, Math.max(0, errorCount - 1)),
     );
+  }
+
+  /** One claim does one of two things; see the class comment. */
+  private async advance(
+    row: PosthogPersonDeletionRow,
+    leaseToken: string,
+    now: Date,
+    auth: { apiKey: string; projectId: string },
+  ): Promise<void> {
+    const call: ProviderCall = {
+      apiBase: resolvePostHogApiHost(process.env.POSTHOG_HOST),
+      projectId: auth.projectId,
+      apiKey: auth.apiKey,
+    };
+    const uuids = row.vendor_person_uuids ?? [];
+
+    if (row.vendor_job_id && uuids.length > 0) {
+      const confirmed = await this.allUuidsCompleted(call, uuids);
+      if (confirmed) {
+        await this.deletions.markVerified(row._id, leaseToken, {
+          at: now,
+          verification: 'provider_completed',
+        });
+      } else {
+        await this.deletions.markPending(
+          row._id,
+          leaseToken,
+          new Date(now.getTime() + POLL_INTERVAL_MS),
+        );
+      }
+      return;
+    }
+
+    const found = await this.findPersonUuids(call, row.distinct_id);
+
+    if (row.vendor_job_id && found.length === 0) {
+      // A request was sent and no UUID was kept (a row the old code sent, or a
+      // person only the bulk call found). The person record is gone now; the
+      // event deletion cannot be checked without a UUID.
+      await this.deletions.markVerified(row._id, leaseToken, {
+        at: now,
+        verification: 'person_absent_events_unverified',
+      });
+      return;
+    }
+
+    const receipt = await this.requestDeletion(call, row.distinct_id);
+    await this.deletions.recordRequest(row._id, leaseToken, {
+      vendorJobId: `requested:${now.toISOString()}`,
+      personUuids: found,
+      receipt,
+    });
+
+    if (found.length === 0 && receipt.persons_found === 0) {
+      await this.deletions.markVerified(row._id, leaseToken, {
+        at: now,
+        verification: 'no_person',
+      });
+      return;
+    }
+    await this.deletions.markPending(
+      row._id,
+      leaseToken,
+      new Date(now.getTime() + AFTER_REQUEST_MS),
+    );
+  }
+
+  private projectUrl(call: ProviderCall, path: string): string {
+    return `${call.apiBase}/api/projects/${encodeURIComponent(call.projectId)}/${path}`;
+  }
+
+  /** The body as an object, or `unexpected answer from <what>`. Never echoes it. */
+  private async readObject(
+    response: Response,
+    what: string,
+  ): Promise<Record<string, unknown>> {
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      throw new Error(`unexpected answer from ${what}`);
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      throw new Error(`unexpected answer from ${what}`);
+    }
+    return body as Record<string, unknown>;
+  }
+
+  /** The UUIDs of the persons PostHog holds for this distinct id (none: empty). */
+  private async findPersonUuids(
+    call: ProviderCall,
+    distinctId: string,
+  ): Promise<string[]> {
+    const response = await fetch(
+      this.projectUrl(
+        call,
+        `persons/?distinct_id=${encodeURIComponent(distinctId)}`,
+      ),
+      {
+        headers: { Authorization: `Bearer ${call.apiKey}` },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) {
+      // Never include the Authorization header or api key in the error.
+      throw new Error(`PostHog persons list failed: HTTP ${response.status}`);
+    }
+    const body = await this.readObject(response, 'persons list');
+    if (!Array.isArray(body.results)) {
+      throw new Error('unexpected answer from persons list');
+    }
+    const uuids: string[] = [];
+    for (const result of body.results as unknown[]) {
+      const uuid = (result as { uuid?: unknown } | null)?.uuid;
+      if (
+        typeof uuid === 'string' &&
+        uuid.length > 0 &&
+        !uuids.includes(uuid)
+      ) {
+        uuids.push(uuid);
+      }
+    }
+    return uuids;
   }
 
   /**
-   * false = requested but not yet confirmed by the vendor (poll again later).
-   * true = vendor confirmed the distinct_id no longer has a queued deletion,
-   * i.e. the erasure completed.
+   * Asks PostHog to delete the person and its events. A 202 reports failures in
+   * `deletion_errors` instead of an error status, so the body is read: anything
+   * but an empty list is an error and the request is retried.
    */
-  private async confirmVendorDeletion(
-    row: PosthogPersonDeletionRow,
-    apiKey: string,
-    projectId: string,
-  ): Promise<boolean> {
-    const apiBase = resolvePostHogApiHost(process.env.POSTHOG_HOST);
-
-    if (!row.vendor_job_id) {
-      await this.requestBulkDelete(apiBase, projectId, apiKey, row.distinct_id);
-      // PostHog processes deletion asynchronously — mark as requested and let
-      // the next tick confirm via deletion_status rather than assuming success.
-      await this.deletions.recordVendorJob(
-        row._id,
-        `requested:${new Date().toISOString()}`,
-      );
-      return false;
-    }
-
-    return this.isDeletionConfirmed(
-      apiBase,
-      projectId,
-      apiKey,
-      row.distinct_id,
-    );
-  }
-
-  private async requestBulkDelete(
-    apiBase: string,
-    projectId: string,
-    apiKey: string,
+  private async requestDeletion(
+    call: ProviderCall,
     distinctId: string,
-  ): Promise<void> {
+  ): Promise<PosthogVendorReceipt> {
     const response = await fetch(
-      `${apiBase}/api/projects/${encodeURIComponent(projectId)}/persons/bulk_delete/`,
+      this.projectUrl(call, 'persons/bulk_delete/'),
       {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${call.apiKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -267,38 +391,69 @@ export class PosthogPersonDeletionService {
       },
     );
     if (!response.ok) {
-      // Never include the Authorization header or api key in the error.
       throw new Error(
         `PostHog persons bulk_delete failed: HTTP ${response.status}`,
       );
     }
-  }
-
-  private async isDeletionConfirmed(
-    apiBase: string,
-    projectId: string,
-    apiKey: string,
-    distinctId: string,
-  ): Promise<boolean> {
-    const response = await fetch(
-      `${apiBase}/api/projects/${encodeURIComponent(projectId)}/persons/deletion_status/`,
-      {
-        headers: { Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      },
-    );
-    if (!response.ok) {
+    const body = await this.readObject(response, 'persons bulk_delete');
+    if (!Array.isArray(body.deletion_errors)) {
+      throw new Error('unexpected answer from persons bulk_delete');
+    }
+    if (body.deletion_errors.length > 0) {
+      // The count only: an entry names a person.
       throw new Error(
-        `PostHog persons deletion_status failed: HTTP ${response.status}`,
+        `PostHog persons bulk_delete reported ${body.deletion_errors.length} deletion error(s)`,
       );
     }
-    const data = (await response.json()) as DeletionStatusResponse;
-    const results = Array.isArray(data?.results) ? data.results : [];
-    const stillQueued = results.some((entry) =>
-      Array.isArray(entry?.distinct_ids)
-        ? entry.distinct_ids.includes(distinctId)
-        : false,
-    );
-    return !stillQueued;
+    return {
+      persons_found: count(body.persons_found),
+      persons_queued_for_deletion: count(body.persons_queued_for_deletion),
+      events_queued_for_deletion: body.events_queued_for_deletion === true,
+    };
   }
+
+  /**
+   * True only when every UUID has at least one status row and every row for it
+   * is `completed`. A `pending` row, or no row at all, is "not yet".
+   */
+  private async allUuidsCompleted(
+    call: ProviderCall,
+    uuids: readonly string[],
+  ): Promise<boolean> {
+    for (const uuid of uuids) {
+      const response = await fetch(
+        this.projectUrl(
+          call,
+          `persons/deletion_status/?person_uuid=${encodeURIComponent(uuid)}`,
+        ),
+        {
+          headers: { Authorization: `Bearer ${call.apiKey}` },
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          `PostHog persons deletion_status failed: HTTP ${response.status}`,
+        );
+      }
+      const body = await this.readObject(response, 'persons deletion_status');
+      if (!Array.isArray(body.results)) {
+        throw new Error('unexpected answer from persons deletion_status');
+      }
+      const rows = (body.results as unknown[]).filter(
+        (entry) =>
+          (entry as { person_uuid?: unknown } | null)?.person_uuid === uuid,
+      ) as Array<{ status?: unknown }>;
+      if (rows.length === 0 || !rows.every((r) => r.status === 'completed')) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+type ProviderCall = { apiBase: string; projectId: string; apiKey: string };
+
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
