@@ -243,6 +243,31 @@ describe('PosthogPersonDeletionService', () => {
       expect(port.claimNext).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['POSTHOG_PERSONAL_API_KEY', '   '],
+      ['POSTHOG_PERSONAL_API_KEY', '\n'],
+      ['POSTHOG_PROJECT_ID', ' \t '],
+    ])(
+      'given %s holds only white space > then it is read as missing: no claim, and the same warning',
+      async (name, value) => {
+        const warn = jest
+          .spyOn(require('@nestjs/common').Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const before = process.env[name];
+        process.env[name] = value;
+        port.countQueued.mockResolvedValue(2);
+        try {
+          await expect(service.processDue()).resolves.toBe(false);
+          expect(port.claimNext).not.toHaveBeenCalled();
+          expect(warn).toHaveBeenCalledTimes(1);
+          expect(warn.mock.calls[0][0]).toMatch(/cannot drain/);
+        } finally {
+          if (before === undefined) delete process.env[name];
+          else process.env[name] = before;
+        }
+      },
+    );
+
     it('given missing credentials and an empty queue > then stays quiet', async () => {
       const warn = jest
         .spyOn(require('@nestjs/common').Logger.prototype, 'warn')
@@ -2484,6 +2509,27 @@ describe('PosthogPersonDeletionService', () => {
         expect(port.claimNext).not.toHaveBeenCalled();
         expect(fetchMock).not.toHaveBeenCalled();
       });
+
+      it.each([
+        ['a key of spaces', { apiKey: '   ', projectId: 'p' }],
+        ['a key that is only a line break', { apiKey: '\n', projectId: 'p' }],
+        [
+          'a project id of spaces',
+          { apiKey: 'phx_given_key', projectId: ' \t' },
+        ],
+      ])(
+        'given %s > then it is refused before any claim, with no key in the error',
+        async (_name, auth) => {
+          const error = await service.advanceOne(NOW, auth).then(
+            () => null,
+            (e: Error) => e,
+          );
+          expect(error).toBeInstanceOf(Error);
+          expect((error as Error).message).not.toContain('phx_given_key');
+          expect(port.claimNext).not.toHaveBeenCalled();
+          expect(fetchMock).not.toHaveBeenCalled();
+        },
+      );
 
       it('given no row is due > then answers claimed false', async () => {
         port.claimNext.mockResolvedValue(null);

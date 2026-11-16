@@ -321,6 +321,12 @@ export abstract class PosthogPersonDeletionPort {
    * with no `verification` is `suppress`; a row it closes between the two writes
    * is counted by the second one, and every row counted was changed.
    *
+   * A row closed by `suppress` (the tombstone) has no `verification` either
+   * and is re-armed with the others. That is intended: a tombstone marks an id
+   * whose data must not exist at the provider, so asking the provider to delete
+   * it is the right next step. While it is `pending` again `isSuppressed`
+   * answers false for it, until the drain closes it.
+   *
    * Differs from `summarize(...).closed.unchecked`: that counts a closed row
    * with a `verification` that is `null` or a label this code does not know as
    * unchecked; this method never re-arms one. It also differs on `failed`:

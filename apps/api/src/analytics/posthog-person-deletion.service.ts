@@ -354,7 +354,8 @@ export class PosthogPersonDeletionService {
 
     const apiKey = process.env.POSTHOG_PERSONAL_API_KEY;
     const projectId = process.env.POSTHOG_PROJECT_ID;
-    if (!apiKey || !projectId) {
+    // A variable holding only white space is read as missing.
+    if (!apiKey?.trim() || !projectId?.trim()) {
       await this.warnOnceIfWorkPending();
       return false;
     }
@@ -379,10 +380,12 @@ export class PosthogPersonDeletionService {
   ): Promise<PosthogDeletionClaimResult> {
     const apiKey = auth?.apiKey;
     const projectId = auth?.projectId;
-    if (typeof apiKey !== 'string' || apiKey === '') {
+    // White space alone is not a key: the provider would only answer 401 and
+    // the row would be set to retry for nothing.
+    if (typeof apiKey !== 'string' || apiKey.trim() === '') {
       throw new Error('advanceOne requires a non-empty apiKey');
     }
-    if (typeof projectId !== 'string' || projectId === '') {
+    if (typeof projectId !== 'string' || projectId.trim() === '') {
       throw new Error('advanceOne requires a non-empty projectId');
     }
 
