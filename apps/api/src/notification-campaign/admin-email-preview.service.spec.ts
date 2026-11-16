@@ -11,8 +11,8 @@ import {
   type NotificationEventKey,
 } from 'src/notification/notification-event.catalog';
 import { NotificationService } from 'src/notification/notification.service';
-import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
-import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
+import { NotificationDeliveryPort } from 'src/notification/notification-delivery.port';
+import { NotificationPreferencePort } from 'src/notification/notification-preference.port';
 import { User } from 'src/user/schemas/user.schema';
 
 import { AdminEmailPreviewService } from './admin-email-preview.service';
@@ -66,22 +66,22 @@ async function sentEmail(
         },
       },
       {
-        provide: getModelToken(NotificationPreference.name),
+        provide: NotificationPreferencePort,
         useValue: {
-          findOne: jest.fn(() =>
-            lean({
-              user_id: USER_ID,
-              email_enabled: true,
-              line_enabled: false,
-            }),
-          ),
+          findByUser: jest.fn(async () => ({
+            user_id: USER_ID,
+            email_enabled: true,
+            line_enabled: false,
+          })),
         },
       },
       {
-        provide: getModelToken(NotificationDelivery.name),
+        provide: NotificationDeliveryPort,
         useValue: {
-          create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
-          updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+          claimOccurrence: jest.fn().mockResolvedValue('claimed'),
+          recordActivity: jest.fn().mockResolvedValue('written'),
+          recordUndeliverableSkip: jest.fn().mockResolvedValue('written'),
+          settleAfterSend: jest.fn().mockResolvedValue('applied'),
         },
       },
       { provide: EmailService, useValue: { sendEmail } },
