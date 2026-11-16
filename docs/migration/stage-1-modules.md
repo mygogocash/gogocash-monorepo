@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2695 | 465 | - | - | - |
-| Moved, in adapter files | 31 | 4 | - | - | - |
-| Remaining | 2664 | 461 | 445.8 | 459.5 | 991.2 |
+| All model calls | 2692 | 465 | - | - | - |
+| Moved, in adapter files | 50 | 4 | - | - | - |
+| Remaining | 2642 | 461 | 442.5 | 456.1 | 983.8 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1946 | 309 | 322.8 | 332.7 | 717.7 |
-| Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2654 | 460 | 444.2 | 457.8 | 987.6 |
+| Remaining, not in locked files | 1924 | 309 | 319.5 | 329.3 | 710.4 |
+| Remaining, in folders on the lint list | 17 | 1 | 2.6 | 2.7 | 5.9 |
+| Remaining, in folders not on the lint list | 2625 | 460 | 439.8 | 453.3 | 978.0 |
 
-Totals: 2695 model calls in 100 folders, 31 moved (in adapter files), 2664 remaining, 461 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 445.8, 459.5, 991.2.
+Totals: 2692 model calls in 99 folders, 50 moved (in adapter files), 2642 remaining, 461 of them passing a session, 718 remaining in locked files, 17 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 442.5, 456.1, 983.8.
 
-Also: 211 distinct model names in 295 files.
+Also: 211 distinct model names in 297 files.
 
 ## Options
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2664 | 461 | 718 | 27.0 | 445.8 | 459.5 | 991.2 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1946 | 309 | 0 | 0.0 | 322.8 | 332.7 | 717.7 |
+| a. All remaining calls | Every call not yet in an adapter file | 2642 | 461 | 718 | 27.2 | 442.5 | 456.1 | 983.8 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1924 | 309 | 0 | 0.0 | 319.5 | 329.3 | 710.4 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 806 | 0 | 13 | 1.6 | 120.6 | 124.3 | 268.2 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 784 | 0 | 13 | 1.7 | 117.3 | 120.9 | 260.9 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1858 | 461 | 705 | 37.9 | 325.1 | 335.1 | 723.0 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 508 | 181.6 to 308.6 | 425.4 to 698.5 |
-| d2. One port per model name across the API, four plain modules | 205 | 73.3 to 124.5 | 171.7 to 281.9 |
-| d3. One port per (folder, model) pair, money module in the band | 508 | 181.6 to 571.5 | 425.4 to 1132.8 |
-| d4. One port per model name across the API, money module in the band | 205 | 73.3 to 230.6 | 171.7 to 457.1 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 504 | 180.2 to 306.2 | 422.1 to 693.0 |
+| d2. One port per model name across the API, four plain modules | 201 | 71.9 to 122.1 | 168.3 to 276.4 |
+| d3. One port per (folder, model) pair, money module in the band | 504 | 180.2 to 567.0 | 422.1 to 1123.9 |
+| d4. One port per model name across the API, money module in the band | 201 | 71.9 to 226.1 | 168.3 to 448.2 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -116,8 +116,8 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/dashboard | 31 | 0 | 31 | 0 | 10 | 1 | no | no | 4.6 | 4.8 | 10.3 |  |
 | pdpa | 31 | 0 | 31 | 0 | 23 | 3 | no | no | 4.6 | 4.8 | 10.3 |  |
 | admin/search | 28 | 0 | 28 | 0 | 4 | 1 | no | no | 4.2 | 4.3 | 9.3 |  |
-| partner | 28 | 0 | 28 | 0 | 5 | 5 | no | no | 4.2 | 4.3 | 9.3 |  |
 | admin/credit-scores | 27 | 0 | 27 | 0 | 5 | 1 | no | no | 4.0 | 4.2 | 9.0 |  |
+| partner | 26 | 19 | 7 | 0 | 6 | 8 | no | partly (7 direct calls left) | 1.0 | 1.1 | 2.3 |  |
 | admin/membership | 25 | 0 | 25 | 8 | 5 | 3 | no | no | 4.6 | 4.7 | 10.1 |  |
 | admin/wallets | 24 | 0 | 24 | 14 | 4 | 2 | yes | no | 5.0 | 5.2 | 11.2 |  |
 | admin/brand-pages | 23 | 0 | 23 | 1 | 4 | 3 | no | no | 3.5 | 3.7 | 7.9 |  |
@@ -188,7 +188,6 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/member-lookup | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
 | admin/rejection-reasons | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
 | media | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
-| partner/chain | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
 | share | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
 | telegram-bot | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
 
@@ -505,16 +504,17 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/search | FeaturedSearchTerm | 7 | 0 |
 | admin/search | SearchBlacklist | 5 | 0 |
 | admin/search | Offer | 4 | 0 |
-| partner | PartnerApp | 9 | 0 |
-| partner | PartnerCredential | 6 | 0 |
-| partner | PartnerEventReceipt | 6 | 0 |
-| partner | QuestOutbox | 6 | 0 |
-| partner | PartnerCircuitBreakerEvent | 1 | 0 |
 | admin/credit-scores | User | 14 | 0 |
 | admin/credit-scores | CreditScoreAudit | 6 | 0 |
 | admin/credit-scores | Conversion | 4 | 0 |
 | admin/credit-scores | CreditScoreConfig | 2 | 0 |
 | admin/credit-scores | Membership | 1 | 0 |
+| partner | PartnerCredential | 7 | 0 |
+| partner | PartnerEventReceipt | 6 | 0 |
+| partner | QuestOutbox | 6 | 0 |
+| partner | PartnerApp | 5 | 0 |
+| partner | PartnerChainClaim | 1 | 0 |
+| partner | PartnerCircuitBreakerEvent | 1 | 0 |
 | admin/membership | Membership | 10 | 2 |
 | admin/membership | MembershipTier | 7 | 6 |
 | admin/membership | membershipModel | 4 | 0 |
@@ -709,6 +709,5 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/member-lookup | User | 1 | 0 |
 | admin/rejection-reasons | UserAdmin | 1 | 0 |
 | media | MediaOriginalArchive | 1 | 0 |
-| partner/chain | PartnerChainClaim | 1 | 0 |
 | share | Quest | 1 | 0 |
 | telegram-bot | User | 1 | 0 |

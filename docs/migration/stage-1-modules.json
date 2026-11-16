@@ -8,11 +8,11 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2695,
+    "model calls": 2692,
     "model calls that pass a session": 465,
-    "module folders": 100,
+    "module folders": 99,
     "distinct models": 211,
-    "files with a model call": 295
+    "files with a model call": 297
   },
   "modules": [
     {
@@ -1926,46 +1926,6 @@
       ]
     },
     {
-      "module": "partner",
-      "calls": 28,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 5,
-      "files": 5,
-      "models": [
-        {
-          "model": "PartnerApp",
-          "calls": 9,
-          "passingSession": 0
-        },
-        {
-          "model": "PartnerCredential",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "PartnerEventReceipt",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "QuestOutbox",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "PartnerCircuitBreakerEvent",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "admin/credit-scores",
       "calls": 27,
       "passingSession": 0,
@@ -2000,6 +1960,51 @@
         },
         {
           "model": "Membership",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "partner",
+      "calls": 26,
+      "passingSession": 0,
+      "movedCalls": 19,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 6,
+      "files": 8,
+      "models": [
+        {
+          "model": "PartnerCredential",
+          "calls": 7,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerEventReceipt",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "QuestOutbox",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerApp",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerChainClaim",
+          "calls": 1,
+          "passingSession": 0
+        },
+        {
+          "model": "PartnerCircuitBreakerEvent",
           "calls": 1,
           "passingSession": 0
         }
@@ -4026,26 +4031,6 @@
       ]
     },
     {
-      "module": "partner/chain",
-      "calls": 1,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 1,
-      "files": 1,
-      "models": [
-        {
-          "model": "PartnerChainClaim",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "share",
       "calls": 1,
       "passingSession": 0,
@@ -4091,27 +4076,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2664,
+        "calls": 2642,
         "passingSession": 461,
         "lockedCalls": 718,
-        "lockedPercent": "27.0",
+        "lockedPercent": "27.2",
         "parts": [
-          "445.8",
-          "459.5",
-          "991.2"
+          "442.5",
+          "456.1",
+          "983.8"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1946,
+        "calls": 1924,
         "passingSession": 309,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "322.8",
-          "332.7",
-          "717.7"
+          "319.5",
+          "329.3",
+          "710.4"
         ]
       },
       {
@@ -4130,14 +4115,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 806,
+        "calls": 784,
         "passingSession": 0,
         "lockedCalls": 13,
-        "lockedPercent": "1.6",
+        "lockedPercent": "1.7",
         "parts": [
-          "120.6",
-          "124.3",
-          "268.2"
+          "117.3",
+          "120.9",
+          "260.9"
         ]
       },
       {
@@ -4157,53 +4142,53 @@
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 508,
+        "units": 504,
         "partsWithout": [
-          "181.6",
-          "308.6"
+          "180.2",
+          "306.2"
         ],
         "partsWith": [
-          "425.4",
-          "698.5"
+          "422.1",
+          "693.0"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d2. One port per model name across the API, four plain modules",
-        "units": 205,
+        "units": 201,
         "partsWithout": [
-          "73.3",
-          "124.5"
+          "71.9",
+          "122.1"
         ],
         "partsWith": [
-          "171.7",
-          "281.9"
+          "168.3",
+          "276.4"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 508,
+        "units": 504,
         "partsWithout": [
-          "181.6",
-          "571.5"
+          "180.2",
+          "567.0"
         ],
         "partsWith": [
-          "425.4",
-          "1132.8"
+          "422.1",
+          "1123.9"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d4. One port per model name across the API, money module in the band",
-        "units": 205,
+        "units": 201,
         "partsWithout": [
-          "73.3",
-          "230.6"
+          "71.9",
+          "226.1"
         ],
         "partsWith": [
-          "171.7",
-          "457.1"
+          "168.3",
+          "448.2"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       }
