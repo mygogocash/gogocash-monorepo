@@ -1,0 +1,304 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/offer/655884ea0000000000000000"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "40",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"28-Mnia21Y6CFf10nc4aGKBwJfUjr8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Offer deleted successfully"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "655884ea0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "655884ea0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "offer_id": 501,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "tracking_taps",
+        "filter": {
+          "offer_id": 501,
+          "partner": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "offer_id": 501,
+          "source": {
+            "$in": [
+              "involve",
+              null,
+              "involve_xtra_click"
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "offer_id": {
+            "$oid": "655884ea0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "655884ea0000000000000000"
+          },
+          "$nor": [
+            {
+              "source": "manual",
+              "provider_offer_id": {
+                "$type": "number"
+              },
+              "provider_merchant_id": {
+                "$type": "number"
+              }
+            }
+          ]
+        },
+        "upsert": false,
+        "new": false
+      },
+      {
+        "op": "delete",
+        "collection": "favoriteoffers",
+        "filter": {
+          "offer_id": {
+            "$oid": "655884ea0000000000000000"
+          }
+        },
+        "limit": 0
+      },
+      {
+        "op": "update",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$pull": {
+            "brands": {
+              "offerId": "655884ea0000000000000000"
+            },
+            "brandsDesktop": {
+              "offerId": "655884ea0000000000000000"
+            },
+            "brandsMobile": {
+              "offerId": "655884ea0000000000000000"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "delete",
+        "collection": "searchboostrules",
+        "filter": {
+          "offer_id": "655884ea0000000000000000"
+        },
+        "limit": 0
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "offer.deleted",
+          "entity_type": "offer",
+          "entity_id": "655884ea0000000000000000",
+          "summary": "Deleted offer",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "offers": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "655884ea0000000000000000"
+          },
+          "offer_id": 501,
+          "merchant_id": 601,
+          "offer_name": "Thai Shop",
+          "offer_name_display": "Thai Shop",
+          "source": "involve",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "Fashion",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "coupons": [],
+    "coupon_activities": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "offer.deleted",
+          "entity_type": "offer",
+          "entity_id": "655884ea0000000000000000",
+          "summary": "Deleted offer",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq"
+          }
+        }
+      }
+    ],
+    "rate_limit_hits": []
+  }
+}

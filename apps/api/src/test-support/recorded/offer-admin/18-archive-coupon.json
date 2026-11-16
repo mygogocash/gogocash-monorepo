@@ -1,0 +1,184 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/offer/coupons/655884f40000000000000000"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "114",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"72-ehy6JatwnKm8Mfmr2QiCBmTTUEk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "alreadyArchived": false,
+      "archived": true,
+      "id": "655884f40000000000000000",
+      "message": "Coupon deleted successfully."
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655884f40000000000000000"
+          },
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "archived_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "archived_by_admin_id": "recorder-admin",
+            "archived_by_admin_email": "recorder@gogocash.co",
+            "disabled": true,
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "brand_coupon.archived",
+          "entity_type": "brand_coupon",
+          "entity_id": "655884f40000000000000000",
+          "summary": "Archived brand coupon",
+          "metadata": {
+            "changes": [
+              {
+                "field": "archived_at",
+                "from": null,
+                "to": "2026-11-15T05:00:00.000Z"
+              }
+            ]
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "offers": [],
+    "coupons": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "655884f40000000000000000"
+          },
+          "name": "Thai coupon",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": {
+            "$oid": "655884ea0000000000000000"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-01",
+          "discount": 10,
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": true,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "archived_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "archived_by_admin_email": "recorder@gogocash.co",
+          "archived_by_admin_id": "recorder-admin"
+        }
+      }
+    ],
+    "coupon_activities": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "brand_coupon.archived",
+          "entity_type": "brand_coupon",
+          "entity_id": "655884f40000000000000000",
+          "summary": "Archived brand coupon",
+          "metadata": {
+            "changes": [
+              {
+                "field": "archived_at",
+                "from": null,
+                "to": "2026-11-15T05:00:00.000Z"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "rate_limit_hits": []
+  }
+}
