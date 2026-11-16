@@ -16,6 +16,8 @@ import {
 } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { CountriesModule } from 'src/countries/countries.module';
 import { EmailModule } from 'src/email/email.module';
+import { NOTIFICATION_DELIVERY_PORT_PROVIDER } from 'src/notification/notification-delivery.mongo.adapter';
+import { NOTIFICATION_SKIP_COUNT_PORT_PROVIDER } from 'src/notification/notification-skip-count.mongo.adapter';
 import { NotificationModule } from 'src/notification/notification.module';
 import {
   NotificationDelivery,
@@ -37,6 +39,7 @@ import {
   OpsAlertDelivery,
   OpsAlertDeliverySchema,
 } from 'src/ops-alert/schemas/ops-alert-delivery.schema';
+import { OPS_ALERT_DELIVERY_PORT_PROVIDER } from 'src/ops-alert/ops-alert-delivery.mongo.adapter';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { AdminEmailCountsController } from './admin-email-counts.controller';
@@ -128,6 +131,12 @@ import {
     NotificationCampaignService,
     AdminEmailsService,
     AdminEmailCountsService,
+    // The counts read both delivery ledgers and the skip counter through these
+    // ports (#6400 Part 6); the models behind them stay registered above for
+    // the other services of this module.
+    NOTIFICATION_DELIVERY_PORT_PROVIDER,
+    OPS_ALERT_DELIVERY_PORT_PROVIDER,
+    NOTIFICATION_SKIP_COUNT_PORT_PROVIDER,
     AdminEmailPreviewService,
     // Writes inbox items during fan-out and serves every member read of them.
     CampaignUpdatesService,

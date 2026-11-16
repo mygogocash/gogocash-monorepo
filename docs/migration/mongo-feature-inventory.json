@@ -21,11 +21,11 @@
     "expression-filter": "An object key `$expr`."
   },
   "counts": {
-    "aggregation": 119,
+    "aggregation": 120,
     "aggregation with $lookup": 44,
     "aggregation with $facet": 13,
     "aggregation with $unionWith": 5,
-    "aggregation built outside the call": 27,
+    "aggregation built outside the call": 28,
     "aggregation the scan could not follow": 0,
     "raw-driver": 245,
     "expiry-index": 33,
@@ -871,6 +871,28 @@
       "pipeline": "followed"
     },
     {
+      "file": "apps/api/src/notification/notification-delivery.mongo.adapter.ts",
+      "enclosing": "MongoNotificationDeliveryAdapter.outcomeCountsByMessage",
+      "ordinal": 1,
+      "stages": [
+        "$match",
+        "$group"
+      ],
+      "nestedStages": [],
+      "pipeline": "followed"
+    },
+    {
+      "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
+      "enclosing": "MongoNotificationSkipCountAdapter.skipTotalsByMessage",
+      "ordinal": 1,
+      "stages": [
+        "$match",
+        "$group"
+      ],
+      "nestedStages": [],
+      "pipeline": "followed"
+    },
+    {
       "file": "apps/api/src/notification/push-device-index.migration.ts",
       "enclosing": "findPushDeviceTokenConflicts",
       "ordinal": 1,
@@ -882,28 +904,6 @@
       ],
       "nestedStages": [],
       "pipeline": "in call"
-    },
-    {
-      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
-      "enclosing": "AdminEmailCountsService.readSkips",
-      "ordinal": 1,
-      "stages": [
-        "$match",
-        "$group"
-      ],
-      "nestedStages": [],
-      "pipeline": "followed"
-    },
-    {
-      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
-      "enclosing": "AdminEmailCountsService.read",
-      "ordinal": 1,
-      "stages": [
-        "$match",
-        "$group"
-      ],
-      "nestedStages": [],
-      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/notification-campaign/admin-emails.service.ts",
@@ -994,6 +994,17 @@
       ],
       "nestedStages": [],
       "pipeline": "in call"
+    },
+    {
+      "file": "apps/api/src/ops-alert/ops-alert-delivery.mongo.adapter.ts",
+      "enclosing": "MongoOpsAlertDeliveryAdapter.outcomeCountsByAlert",
+      "ordinal": 1,
+      "stages": [
+        "$match",
+        "$group"
+      ],
+      "nestedStages": [],
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/ops-alert/ops-daily-report.service.ts",
@@ -2239,6 +2250,13 @@
       "target": "required.collection"
     },
     {
+      "file": "apps/api/src/notification/notification-delivery.mongo.adapter.ts",
+      "enclosing": "MongoNotificationDeliveryAdapter.countIndexReady",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
       "file": "apps/api/src/notification/notification-skip-count-index.migration.ts",
       "enclosing": "migrateNotificationSkipCountIndex",
       "ordinal": 1,
@@ -2249,6 +2267,13 @@
       "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
       "enclosing": "MongoNotificationSkipCountAdapter.uniqueKeyReady",
       "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
+      "enclosing": "MongoNotificationSkipCountAdapter.uniqueKeyReady",
+      "ordinal": 2,
       "via": "collection kept",
       "target": ""
     },
@@ -2265,27 +2290,6 @@
       "ordinal": 1,
       "via": "collection()",
       "target": "PUSH_DEVICE_TOKEN_INDEX.collection"
-    },
-    {
-      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
-      "enclosing": "AdminEmailCountsService.skipCounterSetUp",
-      "ordinal": 1,
-      "via": "collection kept",
-      "target": ""
-    },
-    {
-      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
-      "enclosing": "AdminEmailCountsService.assertIndexesReady",
-      "ordinal": 1,
-      "via": "collection kept",
-      "target": ""
-    },
-    {
-      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
-      "enclosing": "AdminEmailCountsService.assertIndexesReady",
-      "ordinal": 2,
-      "via": "collection kept",
-      "target": ""
     },
     {
       "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
@@ -2349,6 +2353,13 @@
       "ordinal": 1,
       "via": "collection()",
       "target": "TRACKING_TAP_DROP_COUNTS_COLLECTION"
+    },
+    {
+      "file": "apps/api/src/ops-alert/ops-alert-delivery.mongo.adapter.ts",
+      "enclosing": "MongoOpsAlertDeliveryAdapter.countIndexReady",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
     },
     {
       "file": "apps/api/src/ops-alert/ops-daily-report.service.ts",
@@ -4677,8 +4688,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/analytics-outbox-consumer.service.ts",
-      "enclosing": "AnalyticsOutboxConsumerService.drainOne",
+      "file": "apps/api/src/analytics/analytics-outbox.mongo.adapter.ts",
+      "enclosing": "MongoAnalyticsOutboxAdapter.claimNext",
       "count": 1
     },
     {
@@ -5205,8 +5216,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/notification/push-outbox-consumer.service.ts",
-      "enclosing": "PushOutboxConsumerService.drainOne",
+      "file": "apps/api/src/notification/push-outbox.mongo.adapter.ts",
+      "enclosing": "MongoPushOutboxAdapter.claimNext",
       "count": 1
     },
     {
@@ -6261,8 +6272,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/analytics/analytics-outbox-consumer.service.ts",
-      "enclosing": "AnalyticsOutboxConsumerService.drainOne",
+      "file": "apps/api/src/analytics/analytics-outbox.mongo.adapter.ts",
+      "enclosing": "MongoAnalyticsOutboxAdapter.claimNext",
       "count": 1
     },
     {
@@ -6399,8 +6410,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/notification/push-outbox-consumer.service.ts",
-      "enclosing": "PushOutboxConsumerService.drainOne",
+      "file": "apps/api/src/notification/push-outbox.mongo.adapter.ts",
+      "enclosing": "MongoPushOutboxAdapter.claimNext",
       "count": 1
     },
     {

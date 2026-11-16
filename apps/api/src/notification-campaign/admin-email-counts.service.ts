@@ -11,26 +11,18 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
 
 import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
-import { emailCountIndexesReady } from 'src/notification/email-count-index.migration';
-import { notificationSkipCountIndexReady } from 'src/notification/notification-skip-count-index.migration';
-import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
-import { NotificationSkipCount } from 'src/notification/schemas/notification-skip-count.schema';
-import { OpsAlertDelivery } from 'src/ops-alert/schemas/ops-alert-delivery.schema';
+import { NotificationDeliveryPort } from 'src/notification/notification-delivery.port';
+import { NotificationSkipCountPort } from 'src/notification/notification-skip-count.port';
+import { OpsAlertDeliveryPort } from 'src/ops-alert/ops-alert-delivery.port';
 
 import {
   EMAIL_COUNTS_MAX_TIME_MS,
-  emailCountsPipeline,
   foldEmailCounts,
   foldSkipsSince,
   memberCountPlan,
   opsCountPlan,
-  skipCountsPipeline,
-  type EmailCountGroup,
-  type EmailCountPlanEntry,
   type EmailSkipGroup,
 } from './admin-email-counts';
 
@@ -72,12 +64,9 @@ export class AdminEmailCountsService {
   private readonly logger = new Logger(AdminEmailCountsService.name);
 
   constructor(
-    @InjectModel(NotificationDelivery.name)
-    private readonly memberLedger: Model<NotificationDelivery>,
-    @InjectModel(OpsAlertDelivery.name)
-    private readonly opsLedger: Model<OpsAlertDelivery>,
-    @InjectModel(NotificationSkipCount.name)
-    private readonly skipCounts: Model<NotificationSkipCount>,
+    private readonly memberLedger: NotificationDeliveryPort,
+    private readonly opsLedger: OpsAlertDeliveryPort,
+    private readonly skipCounts: NotificationSkipCountPort,
   ) {}
 
   async counts(
@@ -107,14 +96,24 @@ export class AdminEmailCountsService {
     const memberPlan = memberCountPlan();
     const opsPlan = opsCountPlan();
     const [memberGroups, opsGroups, skipGroups] = await Promise.all([
-      this.read(
-        this.memberLedger,
-        memberPlan,
-        ADMIN_V2_EMAIL_COUNT_CHANNELS,
-        from,
-        now,
+      this.memberLedger.outcomeCountsByMessage(
+        {
+          keys: memberPlan.map((entry) => entry.event_key),
+          channels: ADMIN_V2_EMAIL_COUNT_CHANNELS,
+          from,
+          to: now,
+        },
+        { maxTimeMS: EMAIL_COUNTS_MAX_TIME_MS },
       ),
-      this.read(this.opsLedger, opsPlan, ['email'], from, now),
+      this.opsLedger.outcomeCountsByAlert(
+        {
+          keys: opsPlan.map((entry) => entry.event_key),
+          channels: ['email'],
+          from,
+          to: now,
+        },
+        { maxTimeMS: EMAIL_COUNTS_MAX_TIME_MS },
+      ),
       countSkips ? this.readSkips(fromDay, toDay) : Promise.resolve(null),
     ]);
 
@@ -143,28 +142,10 @@ export class AdminEmailCountsService {
 
   /** The window's skip buckets, bounded by the counter's unique key and a time limit. */
   private readSkips(fromDay: string, toDay: string): Promise<EmailSkipGroup[]> {
-    return this.skipCounts
-      .aggregate<EmailSkipGroup>(skipCountsPipeline({ fromDay, toDay }))
-      .option({ maxTimeMS: EMAIL_COUNTS_MAX_TIME_MS });
-  }
-
-  private read(
-    ledger: Model<NotificationDelivery> | Model<OpsAlertDelivery>,
-    plan: readonly EmailCountPlanEntry[],
-    channels: readonly string[],
-    from: Date,
-    to: Date,
-  ): Promise<EmailCountGroup[]> {
-    return (ledger as Model<NotificationDelivery>)
-      .aggregate<EmailCountGroup>(
-        emailCountsPipeline({
-          keys: plan.map((entry) => entry.event_key),
-          channels,
-          from,
-          to,
-        }),
-      )
-      .option({ maxTimeMS: EMAIL_COUNTS_MAX_TIME_MS });
+    return this.skipCounts.skipTotalsByMessage(
+      { fromDay, toDay },
+      { maxTimeMS: EMAIL_COUNTS_MAX_TIME_MS },
+    );
   }
 
   /**
@@ -183,9 +164,7 @@ export class AdminEmailCountsService {
   private async skipCounterSetUp(): Promise<boolean> {
     if (this.skipCounterSeen) return true;
     try {
-      this.skipCounterSeen = await notificationSkipCountIndexReady(
-        this.skipCounts.collection,
-      );
+      this.skipCounterSeen = await this.skipCounts.uniqueKeyReady();
     } catch (error) {
       this.logger.warn(
         `Skip counter index check failed (${
@@ -199,11 +178,11 @@ export class AdminEmailCountsService {
 
   private async assertIndexesReady(): Promise<void> {
     if (this.indexesReady) return;
-    const ready = await emailCountIndexesReady({
-      member: this.memberLedger.collection,
-      ops: this.opsLedger.collection,
-    });
-    if (!ready) {
+    const [member, ops] = await Promise.all([
+      this.memberLedger.countIndexReady(),
+      this.opsLedger.countIndexReady(),
+    ]);
+    if (!(member && ops)) {
       throw new ServiceUnavailableException({
         code: 'EMAIL_COUNTS_INDEX_NOT_READY',
         message: INDEX_NOT_READY,

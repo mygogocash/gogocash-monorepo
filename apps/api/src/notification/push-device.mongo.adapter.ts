@@ -23,8 +23,8 @@ function updateOf(change: PushDeviceChange) {
 
 /**
  * `PushDevicePort` on MongoDB, the `pushdevices` collection. The queries are
- * the ones `NotificationPreferenceService` and `PushDeviceService` ran
- * themselves before the move.
+ * the ones `NotificationPreferenceService`, `PushDeviceService` and
+ * `PushOutboxConsumerService` ran themselves before the move.
  */
 @Injectable()
 export class MongoPushDeviceAdapter extends PushDevicePort {
@@ -33,6 +33,14 @@ export class MongoPushDeviceAdapter extends PushDevicePort {
     private readonly deviceModel: Model<PushDevice>,
   ) {
     super();
+  }
+
+  async findById(id: Types.ObjectId): Promise<PushDeviceRow | null> {
+    // `lean()`, as the outbox consumer read it: the stored document, no
+    // casts, no defaults. Awaited as a query, never through `.exec()`.
+    return (await this.deviceModel
+      .findById(id)
+      .lean()) as unknown as PushDeviceRow | null;
   }
 
   async hasAnyFor(userId: Types.ObjectId): Promise<boolean> {
