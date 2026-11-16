@@ -1,0 +1,202 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/extra-point"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "532",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"214-fE4dUY6QCIXpfR4BdHrIq97awkY\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "6553f1640000000000000000",
+        "offer_id": 101,
+        "merchant_id": 201,
+        "source": "involve",
+        "offer_name": "Live Shop 00",
+        "offer_name_display": "Live Shop 00",
+        "categories": "Fashion",
+        "countries": [
+          "Thailand"
+        ],
+        "logo": "",
+        "logo_desktop": "",
+        "logo_mobile": "",
+        "logo_circle": "",
+        "banner": "",
+        "banner_mobile": "",
+        "extra_store": true,
+        "disabled": false,
+        "status": "approved",
+        "extra_point": 5,
+        "quest_task_sort_order": 0,
+        "quest_task_wording": "Order at Live Shop 00",
+        "quest_task_wording_en": "Order at Live Shop 00",
+        "quest_task_wording_th": "Order at Live Shop 00"
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "quest_type": {
+            "$in": [
+              "ggq",
+              null
+            ]
+          },
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          }
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6553f1640000000000000000"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "source": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "lookup_value": 1,
+          "categories": 1,
+          "countries": 1,
+          "is_global": 1,
+          "is_platform": 1,
+          "offer_display_tags": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "extra_store": 1,
+          "disabled": 1,
+          "status": 1,
+          "brand_id": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1
+        }
+      }
+    ],
+    "rate_limit_hits": [],
+    "offers": [],
+    "conversions": []
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "call": {
+    "service": "PlayIntegrityMemberDataService",
+    "method": "gatherForUser",
+    "userId": "64b0000000000000000000a2"
+  },
+  "output": {
+    "playIntegrityChallenges": [],
+    "playIntegrityVerdicts": []
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "play_integrity_challenges",
+          "filter": {
+            "user_id": {
+              "$oid": "64b0000000000000000000a2"
+            }
+          },
+          "limit": null,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "play_integrity_verdicts",
+          "filter": {
+            "user_id": {
+              "$oid": "64b0000000000000000000a2"
+            }
+          },
+          "limit": null,
+          "sort": null,
+          "projection": null
+        }
+      ],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

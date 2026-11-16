@@ -11,6 +11,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { CompareController } from './compare.controller';
+import { COMPARE_PORT_PROVIDER } from './compare.mongo.adapter';
 import { CompareService } from './compare.service';
 
 @Module({
@@ -25,6 +26,7 @@ import { CompareService } from './compare.service';
   ],
   controllers: [CompareController],
   providers: [
+    COMPARE_PORT_PROVIDER,
     CompareService,
     RateLimitGuard,
     FirebaseAuthGuard,

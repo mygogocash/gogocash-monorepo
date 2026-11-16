@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/top-brands?country=VN"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "44",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2c-zpfTSnPsjPA+MI2GSA036N01ds4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "dataDesktop": [],
+      "dataMobile": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {
+          "market": "VN"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rate_limit_hits": [],
+    "offers": [],
+    "conversions": []
+  }
+}

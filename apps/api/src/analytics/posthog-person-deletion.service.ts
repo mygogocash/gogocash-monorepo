@@ -9,11 +9,36 @@ import {
   PosthogPersonDeletionPort,
   type PosthogPersonDeletionRow,
 } from './posthog-person-deletion.port';
+import type { PosthogVendorReceipt } from './schemas/posthog-person-deletion.schema';
 
 const LEASE_MS = 60_000;
-const MAX_ATTEMPTS = 8;
 const BASE_BACKOFF_MS = 30_000;
-const MAX_BACKOFF_MS = 6 * 60 * 60_000; // 6h cap between polls
+const MAX_BACKOFF_MS = 6 * 60 * 60_000; // 6h cap between retries of an error
+/** Person records go in minutes; the event batch can take one to two weeks. */
+const AFTER_REQUEST_MS = 60 * 60_000;
+const POLL_INTERVAL_MS = 6 * 60 * 60_000;
+/**
+ * The gap between two looks that found nobody, and between two repeat requests
+ * for a row whose person PostHog never made a status row for.
+ */
+const SECOND_LOOK_MS = 24 * 60 * 60_000;
+/**
+ * Margin for clock skew between PostHog's `created_at` and our clock, the same
+ * on both sides: a status row counts from the first request less this margin
+ * up to the claim's time plus this margin.
+ */
+const CLOCK_SKEW_MS = 60_000;
+/** A date-time that carries `Z` or a numeric offset. */
+const HAS_OFFSET = /[T ]\d{2}:\d{2}.*(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
+const UUID_SHAPE =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/**
+ * How many answered requests one row may have. A stored UUID the provider never
+ * makes a status row for is asked about again once a day, and not for ever: past
+ * this count the row is only polled, and stays open and visible.
+ */
+const MAX_ANSWERED_REQUESTS = 5;
+const ERROR_ESCALATION_EVERY = 8;
 const FETCH_TIMEOUT_MS = 5_000;
 const BATCH_LIMIT_PER_TICK = 20;
 
@@ -33,8 +58,107 @@ export function resolvePostHogApiHost(rawHost: string | undefined): string {
   return host;
 }
 
-type DeletionStatusResult = { distinct_ids?: string[] };
-type DeletionStatusResponse = { results?: DeletionStatusResult[] };
+/**
+ * What one claim did, in a fixed list that holds no identifier (#6645). A caller
+ * can count these without ever seeing a row.
+ * - `asked`: a request was sent and its answer recorded.
+ * - `waiting`: nothing was asked; a status row is pending, or the row only waits
+ *   for its 24 hours or its next poll.
+ * - `proven`: `provider_completed`.
+ * - `closed_no_person_found`, `closed_person_absent_events_unverified`: closed
+ *   without a proof.
+ * - `lost`: a write found the lease gone, and nothing more was done.
+ */
+export type PosthogDeletionAdvanceOutcome =
+  | 'asked'
+  | 'waiting'
+  | 'proven'
+  | 'closed_no_person_found'
+  | 'closed_person_absent_events_unverified'
+  | 'lost';
+
+/**
+ * The class of an error, with no text from the provider or the row. Derived
+ * from what the service itself raised (fixed messages), from the error a store
+ * call raised (`store`), or from the name a timed-out `fetch` gives its error.
+ */
+export type PosthogDeletionErrorClass =
+  | 'http_4xx'
+  | 'http_5xx'
+  | 'http_429'
+  | 'timeout'
+  | 'unexpected_answer'
+  | 'deletion_errors'
+  | 'store'
+  | 'other';
+
+/** What `advanceOne` answers: counts and fixed labels only. */
+export type PosthogDeletionClaimResult =
+  | { claimed: false }
+  | { claimed: true; outcome: PosthogDeletionAdvanceOutcome }
+  | { claimed: true; outcome: 'error'; errorClass: PosthogDeletionErrorClass };
+
+/** The key and project id one claim is made with. */
+export type PosthogDeletionAuth = { apiKey: string; projectId: string };
+
+/** Errors a store call raised, told apart from the provider's by identity. */
+const storeErrors = new WeakSet<object>();
+
+/** The port, with every error a call raises remembered as a store error. */
+function tagStoreErrors(
+  port: PosthogPersonDeletionPort,
+): PosthogPersonDeletionPort {
+  return new Proxy(port, {
+    get(target, property) {
+      const member = Reflect.get(target, property, target);
+      if (typeof member !== 'function') return member;
+      return async (...args: unknown[]) => {
+        try {
+          return await Reflect.apply(member, target, args);
+        } catch (error) {
+          if (typeof error === 'object' && error !== null) {
+            storeErrors.add(error);
+          }
+          throw error;
+        }
+      };
+    },
+  });
+}
+
+/** The class of an error: never its message, only which kind of error it is. */
+function classifyError(error: unknown): PosthogDeletionErrorClass {
+  if (typeof error === 'object' && error !== null && storeErrors.has(error)) {
+    return 'store';
+  }
+  const name = error instanceof Error ? error.name : '';
+  const message = error instanceof Error ? error.message : '';
+  if (name === 'TimeoutError' || name === 'AbortError') return 'timeout';
+  if (/timed out|timeout/i.test(message)) return 'timeout';
+  const http = /^PostHog [a-z_ ]+ failed: HTTP (\d{3})$/.exec(message);
+  if (http) {
+    const status = Number(http[1]);
+    if (status === 429) return 'http_429';
+    if (status >= 400 && status < 500) return 'http_4xx';
+    if (status >= 500 && status < 600) return 'http_5xx';
+    return 'other';
+  }
+  if (message.startsWith('unexpected answer from ')) return 'unexpected_answer';
+  if (
+    /^PostHog persons bulk_delete reported \d+ deletion error/.test(message)
+  ) {
+    return 'deletion_errors';
+  }
+  return 'other';
+}
+
+/** `lost` when the write found the lease gone, else what the step did. */
+function after(
+  write: 'applied' | 'lost' | undefined,
+  outcome: PosthogDeletionAdvanceOutcome,
+): PosthogDeletionAdvanceOutcome {
+  return write === 'lost' ? 'lost' : outcome;
+}
 
 export type EnqueueDeletionInput = {
   /** Opaque PostHog distinct id ONLY — today the Mongo user id as a string. */
@@ -50,13 +174,84 @@ export type EnqueueDeletionInput = {
  * called, so a crash between "user anonymized" and "PostHog notified" always
  * has a durable row to retry from on the next tick — the purge can never
  * silently forget a deletion it already committed to.
+ *
+ * What a row ending `suppressed` through the drain means (#6645). Only
+ * `provider_completed` is a proof (and the only outcome that sets `verified_at`):
+ * PostHog's own status rows say the event deletion completed. `no_person_found`
+ * and `person_absent_events_unverified` end the row WITHOUT proving a deletion.
+ *
+ * The rule: write what you are about to do before you do it, and decide only
+ * from what is written. Before every deletion request `recordAttempt` stores
+ * the person UUIDs known and counts the request (`vendor_requests_sent`); a
+ * valid answer is recorded with `recordRequest` (`vendor_answers_read`). A lost
+ * lease at `recordAttempt` means the request is not sent. One claim does one of
+ * three things.
+ *
+ * - No answer read yet: find the person (`persons/?distinct_id=`; ANY entry with
+ *   no usable `uuid` is an error), add what the lookup found to the UUIDs
+ *   already stored, write the attempt, ask for the deletion
+ *   (`persons/bulk_delete/`, 202 with a summary whose `deletion_errors` must be
+ *   an empty array and whose `persons_found` must be a number) and record the
+ *   answer. If the answer reports a person and we knew none, look once more
+ *   straight away and store what it finds. If nobody is known and that learned
+ *   no UUID, this is NOT a stopping point (the person may not exist yet, for
+ *   example for a member erased seconds after an event): check again in 24
+ *   hours, whatever the answer said. Otherwise check again in 1 hour.
+ * - A request answered and no UUID stored: nothing closes the row, and no call
+ *   is made, until 24 hours have passed since the last answered request. That
+ *   time is read from the `requested:<ISO time>` marker on `vendor_job_id` (the
+ *   row's `requested_at` if it does not parse); an earlier claim, after a crash
+ *   or a lost write, only waits until that time. After it the person is looked
+ *   up again: there now, the request is sent again; still nobody, the row is
+ *   done as `no_person_found` only when our delete call found none AND every
+ *   request we sent was answered (the two counters are equal): two looks at
+ *   least 24 hours apart, events not tied to a person not checked. Anything
+ *   else (a row the old code sent, an unanswered request, an answer that
+ *   reported a person) is `person_absent_events_unverified`: the person record
+ *   is gone and the event deletion cannot be checked without its UUID. Only
+ *   `provider_completed` is a proof; the other two are not.
+ * - A request answered and UUIDs stored: for each stored UUID read
+ *   `persons/deletion_status/`. The provider keeps ONE status row per person
+ *   UUID, so an older completed row (a person deleted before and back) must not
+ *   confirm this request, and a request cannot have been made in the future: a
+ *   status row counts only when its `created_at` carries `Z` or a numeric
+ *   offset (one without is read in the server's zone) and lies from the first
+ *   request we sent for a found person, less 60 seconds, up to the claim's
+ *   time plus 60 seconds (the same margin on both sides). The event deletion
+ *   runs in a weekend batch, so "completed" can come one to two weeks after the
+ *   request. Every stored UUID is read, then the verdict is `waiting` (a row
+ *   of any stored UUID is not `completed`, whatever its time says: check again
+ *   in 6 hours, and NEVER send a new request, a repeat could move the row's
+ *   place in the provider's batch), else `unseen` (a UUID has no counted row),
+ *   else `completed` (every UUID has a counted row and all its rows are
+ *   `completed`: `provider_completed`). `unseen` is checked again in 6 hours until 24 hours
+ *   have passed since the last answered request; then the request path runs
+ *   again (lookup, attempt, delete, answer): the provider may never have made
+ *   a row (the two endpoints can disagree for a moment). One repeat request a
+ *   day at most, and 5 answered requests per row in all; after that the row is
+ *   only polled and stays open (the limit is read only here: it never stops
+ *   a first request or a look after the 24 hours). A row with UUIDs and no
+ *   time to compare with is `waiting`, never verified.
+ *
+ * Any error (HTTP, timeout, an answer of the wrong shape, `deletion_errors`
+ * with entries) is retried with a doubling back-off, 30 s up to 6 h. A row is
+ * never marked `failed` and never given up on: `error_count` and `last_error`
+ * on the row keep it visible, and it is logged at `error` from the 8th
+ * consecutive error and at every 8th after.
+ *
+ * Known gap, tracked in #6645: nothing consults a row yet to stop a delayed
+ * analytics-outbox delivery from re-creating a PostHog person profile.
  */
 @Injectable()
 export class PosthogPersonDeletionService {
   private readonly logger = new Logger(PosthogPersonDeletionService.name);
   private draining = false;
+  /** The port as `advance` uses it: its errors are told apart as store errors. */
+  private readonly claimStore: PosthogPersonDeletionPort;
 
-  constructor(private readonly deletions: PosthogPersonDeletionPort) {}
+  constructor(private readonly deletions: PosthogPersonDeletionPort) {
+    this.claimStore = tagStoreErrors(deletions);
+  }
 
   async enqueueDeletion(
     input: EnqueueDeletionInput,
@@ -77,10 +272,11 @@ export class PosthogPersonDeletionService {
   }
 
   /**
-   * Explicit, vendor-call-independent tombstone. Used both as the terminal
-   * step of a confirmed vendor deletion (see `processDue`) and defensively by
-   * callers (e.g. the analytics outbox consumer, PH-1.4) that need to block
-   * future sends for a distinct_id without waiting on `processDue`.
+   * Explicit, vendor-call-independent tombstone for callers (for example the
+   * analytics outbox consumer, PH-1.4) that need to block future sends for a
+   * distinct_id without waiting on `processDue`. The drain does not use it: it
+   * ends a row through the port's `markDone`, with the verification and the
+   * time on the row.
    */
   async suppress(
     distinctId: string,
@@ -158,9 +354,39 @@ export class PosthogPersonDeletionService {
 
     const apiKey = process.env.POSTHOG_PERSONAL_API_KEY;
     const projectId = process.env.POSTHOG_PROJECT_ID;
-    if (!apiKey || !projectId) {
+    // A variable holding only white space is read as missing.
+    if (!apiKey?.trim() || !projectId?.trim()) {
       await this.warnOnceIfWorkPending();
       return false;
+    }
+
+    const result = await this.advanceOne(now, { apiKey, projectId });
+    return result.claimed;
+  }
+
+  /**
+   * Makes one claim with the key and project id it is GIVEN. It reads neither
+   * the cron gate nor `POSTHOG_PERSONAL_API_KEY` / `POSTHOG_PROJECT_ID`, so a
+   * one-off operator process can use it (`processDue` keeps the gate, the
+   * environment read and the warning). Answers what happened with no
+   * identifier in it. An empty key or project id is refused with an error that
+   * holds neither. An error in the claim is set to retry, as for the scheduled
+   * path, and answered as `error` with its class; an error from the claim
+   * itself (no row is held yet) is thrown.
+   */
+  async advanceOne(
+    now: Date,
+    auth: PosthogDeletionAuth,
+  ): Promise<PosthogDeletionClaimResult> {
+    const apiKey = auth?.apiKey;
+    const projectId = auth?.projectId;
+    // White space alone is not a key: the provider would only answer 401 and
+    // the row would be set to retry for nothing.
+    if (typeof apiKey !== 'string' || apiKey.trim() === '') {
+      throw new Error('advanceOne requires a non-empty apiKey');
+    }
+    if (typeof projectId !== 'string' || projectId.trim() === '') {
+      throw new Error('advanceOne requires a non-empty projectId');
     }
 
     const leaseToken = randomUUID();
@@ -169,94 +395,305 @@ export class PosthogPersonDeletionService {
       now,
       leaseExpiresAt: new Date(now.getTime() + LEASE_MS),
     });
-    if (!leased) return false;
+    if (!leased) return { claimed: false };
 
     try {
-      const confirmed = await this.confirmVendorDeletion(
-        leased,
+      const outcome = await this.advance(leased, leaseToken, now, {
         apiKey,
         projectId,
-      );
-      if (confirmed) {
-        await this.suppress(leased.distinct_id);
-        return true;
-      }
-
-      await this.deletions.markPending(
-        leased._id,
-        leaseToken,
-        new Date(now.getTime() + this.backoffMs(leased.attempts)),
-      );
-      return true;
+      });
+      return { claimed: true, outcome };
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message.slice(0, 1_000) : String(error);
-      const attempts = Math.max(1, Number(leased.attempts ?? 1));
-      if (attempts >= MAX_ATTEMPTS) {
-        this.logger.error(
-          `posthog person deletion permanently failed for a distinct_id after ${attempts} attempts: ${message}`,
-        );
-        await this.deletions.markFailed(leased._id, leaseToken, message);
-      } else {
-        await this.deletions.markRetry(leased._id, leaseToken, {
-          availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
-          message,
-        });
-      }
-      return true;
+      const errorClass = classifyError(error);
+      const errorCount = Math.max(0, Number(leased.error_count ?? 0)) + 1;
+      const message = this.safeMessage(error, [apiKey, leased.distinct_id]);
+      this.logRetry(errorCount, message);
+      await this.deletions.markRetry(leased._id, leaseToken, {
+        availableAt: new Date(now.getTime() + this.backoffMs(errorCount)),
+        message,
+      });
+      return { claimed: true, outcome: 'error', errorClass };
     }
   }
 
-  private backoffMs(attempts: number): number {
+  /** The message that is stored and logged: bounded, with no key and no id. */
+  private safeMessage(error: unknown, secrets: string[]): string {
+    let message = error instanceof Error ? error.message : String(error);
+    for (const secret of secrets) {
+      for (const form of new Set([secret, encodeURIComponent(secret)])) {
+        if (!form) continue;
+        // Case-insensitive: an upper-cased copy is still the key or the id.
+        const pattern = new RegExp(
+          form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+          'gi',
+        );
+        message = message.replace(pattern, '[redacted]');
+      }
+    }
+    // A store error raised while a person uuid was in hand could echo it.
+    message = message.replace(UUID_SHAPE, '[redacted]');
+    return message.slice(0, 1_000);
+  }
+
+  private logRetry(errorCount: number, message: string): void {
+    if (errorCount % ERROR_ESCALATION_EVERY === 0) {
+      this.logger.error(
+        `posthog person deletion has failed ${errorCount} times in a row and is still being retried: ${message}`,
+      );
+      return;
+    }
+    this.logger.warn(
+      `posthog person deletion failed (error ${errorCount}), retrying later: ${message}`,
+    );
+  }
+
+  /** 30 s, doubling, capped at 6 h: `errorCount` is the count including this error. */
+  private backoffMs(errorCount: number): number {
     return Math.min(
       MAX_BACKOFF_MS,
-      BASE_BACKOFF_MS * 2 ** Math.min(8, Math.max(0, attempts - 1)),
+      BASE_BACKOFF_MS * 2 ** Math.min(20, Math.max(0, errorCount - 1)),
     );
+  }
+
+  /** One claim does one of three things; see the class comment. */
+  private async advance(
+    row: PosthogPersonDeletionRow,
+    leaseToken: string,
+    now: Date,
+    auth: PosthogDeletionAuth,
+  ): Promise<PosthogDeletionAdvanceOutcome> {
+    const call: ProviderCall = {
+      apiBase: resolvePostHogApiHost(process.env.POSTHOG_HOST),
+      projectId: auth.projectId,
+      apiKey: auth.apiKey,
+    };
+    const stored = row.vendor_person_uuids ?? [];
+    // When the last request we got an answer to was sent (the marker, else the
+    // row's own `requested_at`): the 24 hour rules count from here.
+    // (Unused before a request was answered.)
+    const lastAnswered = row.vendor_job_id ? answeredAt(row, now) : now;
+    const dayPassed = now.getTime() >= lastAnswered.getTime() + SECOND_LOOK_MS;
+    const waitUntilDayPassed = () =>
+      this.claimStore.markPending(
+        row._id,
+        leaseToken,
+        new Date(lastAnswered.getTime() + SECOND_LOOK_MS),
+      );
+    const again = () => new Date(now.getTime() + POLL_INTERVAL_MS);
+    const store = this.claimStore;
+
+    if (row.vendor_job_id && stored.length > 0) {
+      // Only rows made by our request count. No time to compare with (neither
+      // recorded nor on a legacy marker) is "not yet", never verified.
+      const since =
+        row.vendor_person_requested_at ?? legacyRequestTime(row.vendor_job_id);
+      const verdict = since
+        ? await this.statusOf(call, stored, since, now)
+        : 'waiting';
+      if (verdict === 'completed') {
+        return after(
+          await store.markDone(row._id, leaseToken, {
+            at: now,
+            verification: 'provider_completed',
+          }),
+          'proven',
+        );
+      } else if (
+        verdict === 'waiting' ||
+        !dayPassed ||
+        count(row.vendor_answers_read) >= MAX_ANSWERED_REQUESTS
+      ) {
+        // Never a new request while PostHog shows a row that is not completed
+        // for a stored person: a repeat could move its place in the provider's
+        // batch. And not for ever: past the limit of answered requests the row
+        // is only polled.
+        return after(
+          await store.markPending(row._id, leaseToken, again()),
+          'waiting',
+        );
+      } else {
+        // A stored uuid PostHog never made a status row for, none pending, a
+        // day after the last answered request: ask again (one request a day at
+        // most, and `MAX_ANSWERED_REQUESTS` in all).
+        return this.requestPath(row, leaseToken, now, call, stored);
+      }
+    }
+
+    // Nobody known and a request answered: not a stopping point until a day
+    // has passed since it, whatever happened in between (a crash, a lost write).
+    if (row.vendor_job_id && !dayPassed) {
+      return after(await waitUntilDayPassed(), 'waiting');
+    }
+
+    return this.requestPath(row, leaseToken, now, call, stored);
   }
 
   /**
-   * false = requested but not yet confirmed by the vendor (poll again later).
-   * true = vendor confirmed the distinct_id no longer has a queued deletion,
-   * i.e. the erasure completed.
+   * The request path, used by both branches. Looks the person up, adds what it
+   * finds to the uuids already stored, and either closes the row (nobody known
+   * and a request already answered) or writes the attempt, sends the request,
+   * records the answer and sets the next check.
    */
-  private async confirmVendorDeletion(
+  private async requestPath(
     row: PosthogPersonDeletionRow,
-    apiKey: string,
-    projectId: string,
-  ): Promise<boolean> {
-    const apiBase = resolvePostHogApiHost(process.env.POSTHOG_HOST);
+    leaseToken: string,
+    now: Date,
+    call: ProviderCall,
+    stored: readonly string[],
+  ): Promise<PosthogDeletionAdvanceOutcome> {
+    const store = this.claimStore;
+    const found = await this.findPersonUuids(call, row.distinct_id);
+    // What we know of: what is written on the row first, then what the lookup
+    // adds. A row with a uuid written can never end through the "nobody" branch.
+    const known = [...stored, ...found.filter((u) => !stored.includes(u))];
 
-    if (!row.vendor_job_id) {
-      await this.requestBulkDelete(apiBase, projectId, apiKey, row.distinct_id);
-      // PostHog processes deletion asynchronously — mark as requested and let
-      // the next tick confirm via deletion_status rather than assuming success.
-      await this.deletions.recordVendorJob(
-        row._id,
-        `requested:${new Date().toISOString()}`,
+    if (row.vendor_job_id && known.length === 0) {
+      // A request was answered, a day has passed and nobody is there now. The
+      // label says what was checked: `no_person_found` only when our delete
+      // call found nobody AND every request we sent was answered. Neither
+      // outcome is a proof.
+      const sent = row.vendor_requests_sent;
+      const read = row.vendor_answers_read;
+      const verification =
+        row.vendor_receipt?.persons_found === 0 &&
+        sent !== undefined &&
+        read !== undefined &&
+        sent === read
+          ? 'no_person_found'
+          : 'person_absent_events_unverified';
+      return after(
+        await store.markDone(row._id, leaseToken, {
+          at: now,
+          verification,
+        }),
+        verification === 'no_person_found'
+          ? 'closed_no_person_found'
+          : 'closed_person_absent_events_unverified',
       );
-      return false;
     }
 
-    return this.isDeletionConfirmed(
-      apiBase,
-      projectId,
-      apiKey,
-      row.distinct_id,
+    // Write what we are about to do BEFORE doing it, and decide only from what
+    // is written. A row the old code sent (no receipt) keeps the time of that
+    // request; any other row's person was found just now (or earlier: the time
+    // already stored is kept).
+    const legacy = row.vendor_job_id && !row.vendor_receipt;
+    const personRequestedAt =
+      known.length === 0
+        ? undefined
+        : legacy
+          ? (legacyRequestTime(row.vendor_job_id) ?? row.requested_at)
+          : now;
+    const attempted = await store.recordAttempt(row._id, leaseToken, {
+      personUuids: known,
+      ...(personRequestedAt ? { personRequestedAt } : {}),
+    });
+    if (attempted === 'lost') return 'lost';
+
+    const receipt = await this.requestDeletion(call, row.distinct_id);
+    const recorded = await store.recordRequest(row._id, leaseToken, {
+      vendorJobId: `requested:${now.toISOString()}`,
+      receipt,
+    });
+    if (recorded === 'lost') return 'lost';
+
+    let learned = known.length > 0;
+    if (known.length === 0 && receipt.persons_found > 0) {
+      // A person appeared between our two calls: look once more, straight away,
+      // so the row can be polled like any other.
+      const appeared = await this.findPersonUuids(call, row.distinct_id);
+      if (appeared.length > 0) {
+        const kept = await store.recordPersons(row._id, leaseToken, {
+          personUuids: appeared,
+          personRequestedAt: now,
+        });
+        if (kept === 'lost') return 'lost';
+        learned = true;
+      }
+    }
+
+    // Nobody known and no uuid learned: look again after a day, not before.
+    return after(
+      await store.markPending(
+        row._id,
+        leaseToken,
+        new Date(now.getTime() + (learned ? AFTER_REQUEST_MS : SECOND_LOOK_MS)),
+      ),
+      'asked',
     );
   }
 
-  private async requestBulkDelete(
-    apiBase: string,
-    projectId: string,
-    apiKey: string,
+  private projectUrl(call: ProviderCall, path: string): string {
+    return `${call.apiBase}/api/projects/${encodeURIComponent(call.projectId)}/${path}`;
+  }
+
+  /** The body as an object, or `unexpected answer from <what>`. Never echoes it. */
+  private async readObject(
+    response: Response,
+    what: string,
+  ): Promise<Record<string, unknown>> {
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      throw new Error(`unexpected answer from ${what}`);
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      throw new Error(`unexpected answer from ${what}`);
+    }
+    return body as Record<string, unknown>;
+  }
+
+  /** The UUIDs of the persons PostHog holds for this distinct id (none: empty). */
+  private async findPersonUuids(
+    call: ProviderCall,
     distinctId: string,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const response = await fetch(
-      `${apiBase}/api/projects/${encodeURIComponent(projectId)}/persons/bulk_delete/`,
+      this.projectUrl(
+        call,
+        `persons/?distinct_id=${encodeURIComponent(distinctId)}`,
+      ),
+      {
+        headers: { Authorization: `Bearer ${call.apiKey}` },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) {
+      // Never include the Authorization header or api key in the error.
+      throw new Error(`PostHog persons list failed: HTTP ${response.status}`);
+    }
+    const body = await this.readObject(response, 'persons list');
+    if (!Array.isArray(body.results)) {
+      throw new Error('unexpected answer from persons list');
+    }
+    const uuids: string[] = [];
+    for (const result of body.results as unknown[]) {
+      const uuid = (result as { uuid?: unknown } | null)?.uuid;
+      if (typeof uuid !== 'string' || uuid.length === 0) {
+        // An entry with no usable uuid is a person we cannot follow: do not
+        // drop it and go on as if it was not there.
+        throw new Error('unexpected answer from persons list');
+      }
+      if (!uuids.includes(uuid)) uuids.push(uuid);
+    }
+    return uuids;
+  }
+
+  /**
+   * Asks PostHog to delete the person and its events. A 202 reports failures in
+   * `deletion_errors` instead of an error status, so the body is read: anything
+   * but an empty list is an error and the request is retried.
+   */
+  private async requestDeletion(
+    call: ProviderCall,
+    distinctId: string,
+  ): Promise<PosthogVendorReceipt> {
+    const response = await fetch(
+      this.projectUrl(call, 'persons/bulk_delete/'),
       {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${call.apiKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -267,38 +704,125 @@ export class PosthogPersonDeletionService {
       },
     );
     if (!response.ok) {
-      // Never include the Authorization header or api key in the error.
       throw new Error(
         `PostHog persons bulk_delete failed: HTTP ${response.status}`,
       );
     }
-  }
-
-  private async isDeletionConfirmed(
-    apiBase: string,
-    projectId: string,
-    apiKey: string,
-    distinctId: string,
-  ): Promise<boolean> {
-    const response = await fetch(
-      `${apiBase}/api/projects/${encodeURIComponent(projectId)}/persons/deletion_status/`,
-      {
-        headers: { Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      },
-    );
-    if (!response.ok) {
+    const body = await this.readObject(response, 'persons bulk_delete');
+    if (!Array.isArray(body.deletion_errors)) {
+      throw new Error('unexpected answer from persons bulk_delete');
+    }
+    if (body.deletion_errors.length > 0) {
+      // The count only: an entry names a person.
       throw new Error(
-        `PostHog persons deletion_status failed: HTTP ${response.status}`,
+        `PostHog persons bulk_delete reported ${body.deletion_errors.length} deletion error(s)`,
       );
     }
-    const data = (await response.json()) as DeletionStatusResponse;
-    const results = Array.isArray(data?.results) ? data.results : [];
-    const stillQueued = results.some((entry) =>
-      Array.isArray(entry?.distinct_ids)
-        ? entry.distinct_ids.includes(distinctId)
-        : false,
-    );
-    return !stillQueued;
+    // `persons_found` decides an outcome, so it is never guessed.
+    if (
+      typeof body.persons_found !== 'number' ||
+      !Number.isFinite(body.persons_found)
+    ) {
+      throw new Error('unexpected answer from persons bulk_delete');
+    }
+    return {
+      persons_found: body.persons_found,
+      persons_queued_for_deletion: count(body.persons_queued_for_deletion),
+      events_queued_for_deletion: body.events_queued_for_deletion === true,
+    };
   }
+
+  /**
+   * What PostHog's status rows say about the stored UUIDs. A counted row is one
+   * for that UUID whose `created_at` carries an offset, parses, and lies from
+   * `since` less the margin up to `now` plus the margin: the provider keeps one
+   * row per person UUID, so an older row is not ours, and a request cannot have
+   * been made in the future.
+   * - `waiting`: at least one row of a stored UUID is not `completed`, whatever
+   *   its `created_at` says (and that wins: nothing may be asked again, and
+   *   nothing is proven, while a row is pending).
+   * - `unseen`: no row is pending, and at least one UUID has no counted row.
+   * - `completed`: every UUID has a counted row, and every row it has is
+   *   `completed`.
+   * The time window decides only which `completed` rows are ours.
+   * Every stored UUID is read before the verdict. Only the first page of the answer (newest first, filtered by person UUID) is
+   * read; one row per person UUID means one page is enough.
+   */
+  private async statusOf(
+    call: ProviderCall,
+    uuids: readonly string[],
+    since: Date,
+    now: Date,
+  ): Promise<'completed' | 'waiting' | 'unseen'> {
+    const earliest = since.getTime() - CLOCK_SKEW_MS;
+    const latest = now.getTime() + CLOCK_SKEW_MS;
+    let waiting = false;
+    let unseen = false;
+    for (const uuid of uuids) {
+      const response = await fetch(
+        this.projectUrl(
+          call,
+          `persons/deletion_status/?person_uuid=${encodeURIComponent(uuid)}`,
+        ),
+        {
+          headers: { Authorization: `Bearer ${call.apiKey}` },
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          `PostHog persons deletion_status failed: HTTP ${response.status}`,
+        );
+      }
+      const body = await this.readObject(response, 'persons deletion_status');
+      if (!Array.isArray(body.results)) {
+        throw new Error('unexpected answer from persons deletion_status');
+      }
+      const mine = (body.results as unknown[]).filter(
+        (entry) =>
+          (entry as { person_uuid?: unknown } | null)?.person_uuid === uuid,
+      ) as Array<{ status?: unknown; created_at?: unknown }>;
+      // A row for this person that is not `completed`, whatever its time says:
+      // PostHog is still working on it, or the answer is not one we can read.
+      if (mine.some((row) => row.status !== 'completed')) {
+        waiting = true;
+        continue;
+      }
+      const counted = mine.filter((row) => {
+        if (typeof row.created_at !== 'string') return false;
+        // A time with no offset is read in the server's zone: not usable.
+        if (!HAS_OFFSET.test(row.created_at)) return false;
+        const created = Date.parse(row.created_at);
+        return (
+          Number.isFinite(created) && created >= earliest && created <= latest
+        );
+      });
+      if (counted.length === 0) unseen = true;
+    }
+    if (waiting) return 'waiting';
+    return unseen ? 'unseen' : 'completed';
+  }
+}
+
+type ProviderCall = { apiBase: string; projectId: string; apiKey: string };
+
+/** The time on an old `requested:<ISO time>` marker, or null when it is not a date. */
+function legacyRequestTime(marker: string | undefined): Date | null {
+  const match = /^requested:(.+)$/.exec(marker ?? '');
+  if (!match) return null;
+  const time = Date.parse(match[1]);
+  return Number.isFinite(time) ? new Date(time) : null;
+}
+
+/**
+ * When the last request we got an answer to was sent: the time on the
+ * `requested:<ISO time>` marker, else the row's `requested_at`.
+ */
+function answeredAt(row: PosthogPersonDeletionRow, now: Date): Date {
+  // A row always has `requested_at`; `now` only keeps a broken row waiting.
+  return legacyRequestTime(row.vendor_job_id) ?? row.requested_at ?? now;
+}
+
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
