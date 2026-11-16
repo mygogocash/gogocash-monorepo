@@ -1,0 +1,130 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/extra"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "349",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15d-LRNOK0l+TnBLMuEU8uZGdgo8PFo\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "6553f1640000000000000000",
+        "offer_id": 101,
+        "merchant_id": 201,
+        "source": "involve",
+        "offer_name": "Live Shop 00",
+        "offer_name_display": "Live Shop 00",
+        "categories": "Fashion",
+        "countries": [
+          "Thailand"
+        ],
+        "logo": "",
+        "logo_desktop": "",
+        "logo_mobile": "",
+        "logo_circle": "",
+        "banner": "",
+        "banner_mobile": "",
+        "extra_store": true,
+        "disabled": false,
+        "status": "approved"
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "extra_store": true
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "source": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "lookup_value": 1,
+          "categories": 1,
+          "countries": 1,
+          "is_global": 1,
+          "is_platform": 1,
+          "offer_display_tags": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "extra_store": 1,
+          "disabled": 1,
+          "status": 1,
+          "brand_id": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1
+        }
+      }
+    ],
+    "rate_limit_hits": [],
+    "offers": [],
+    "conversions": []
+  }
+}
