@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
@@ -77,6 +78,7 @@ import {
       provide: QUEST_FX_RATE_PROVIDER,
       useExisting: DefaultQuestFxRateProvider,
     },
+    LEASE_PORT_PROVIDER,
     QuestProvisionalScoreCoordinator,
     QuestProvisionalScoreService,
     QuestProvisionalScoreReadService,

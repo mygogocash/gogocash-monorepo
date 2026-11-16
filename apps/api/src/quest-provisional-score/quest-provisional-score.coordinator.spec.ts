@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { Lease } from 'src/data-access/lease.port';
+
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 
 describe('QuestProvisionalScoreCoordinator gap scanner', () => {
@@ -17,12 +19,12 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
   it('stays fail closed while the score mode is off', async () => {
     process.env.QUEST_PROVISIONAL_SCORE_MODE = 'off';
     process.env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED = 'true';
-    const leaseModel = { findOneAndUpdate: jest.fn() };
-    const coordinator = makeCoordinator({ leaseModel });
+    const leases = { acquire: jest.fn() };
+    const coordinator = makeCoordinator({ leases });
 
     await coordinator.scheduledGapScan();
 
-    expect(leaseModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(leases.acquire).not.toHaveBeenCalled();
   });
 
   it('hashes a malformed durable row so the gap scanner can quarantine it downstream', () => {
@@ -61,6 +63,7 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
       {
         distinct: jest.fn().mockResolvedValue([questId]),
       } as never,
+      {} as never,
     );
 
     await coordinator.enqueueConversionDocument(
@@ -99,24 +102,14 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
     const limit = jest.fn().mockReturnValue({ lean });
     const sort = jest.fn().mockReturnValue({ limit });
     const find = jest.fn().mockReturnValue({ sort });
-    const leaseModel = {
-      findOneAndUpdate: jest.fn().mockResolvedValue({
-        owner_token: expect.any(String),
-        last_completed_at: cursorAt,
-        last_completed_id: cursorId,
-      }),
-      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
-    };
-    leaseModel.findOneAndUpdate.mockImplementation(
-      async (_filter: unknown, update: { $set: { owner_token: string } }) => ({
-        owner_token: update.$set.owner_token,
-        last_completed_at: cursorAt,
-        last_completed_id: cursorId,
-      }),
-    );
+    const { lease, leases, leaseModel } = gapScanLease({
+      last_completed_at: cursorAt,
+      last_completed_id: cursorId,
+    });
     const coordinator = makeCoordinator({
       conversionModel: { find },
       leaseModel,
+      leases,
     });
     jest.spyOn(coordinator, 'enqueueConversionDocument').mockResolvedValue(1);
 
@@ -142,6 +135,11 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
     expect(leaseModel.updateOne.mock.calls[0][1].$unset).toEqual({
       last_error_code: 1,
     });
+    expect(leases.acquire).toHaveBeenCalledWith(
+      'quest-provisional-score:gap-scan:v1',
+      55_000,
+    );
+    expect(leases.release).toHaveBeenCalledWith(lease);
     expect(coordinator.enqueueConversionDocument).toHaveBeenLastCalledWith(
       conversions[499],
       lastAt,
@@ -162,22 +160,11 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
     const limit = jest.fn().mockReturnValue({ lean });
     const sort = jest.fn().mockReturnValue({ limit });
     const find = jest.fn().mockReturnValue({ sort });
-    const leaseModel = {
-      findOneAndUpdate: jest
-        .fn()
-        .mockImplementation(
-          async (
-            _filter: unknown,
-            update: { $set: { owner_token: string } },
-          ) => ({
-            owner_token: update.$set.owner_token,
-          }),
-        ),
-      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
-    };
+    const { lease, leases, leaseModel } = gapScanLease();
     const coordinator = makeCoordinator({
       conversionModel: { find },
       leaseModel,
+      leases,
     });
     let finishEnqueue!: () => void;
     const slowEnqueue = new Promise<number>((resolve) => {
@@ -189,26 +176,20 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
 
     try {
       const scan = coordinator.scheduledGapScan();
-      await Promise.resolve();
-      await Promise.resolve();
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
       expect(coordinator.enqueueConversionDocument).toHaveBeenCalled();
 
       await jest.advanceTimersByTimeAsync(15_000);
 
-      expect(leaseModel.updateOne).toHaveBeenCalledWith(
-        expect.objectContaining({
-          lease_key: 'quest-provisional-score:gap-scan:v1',
-          owner_token: expect.any(String),
-        }),
-        {
-          $set: {
-            expires_at: new Date('2026-07-28T05:16:10.000Z'),
-          },
-        },
+      expect(leases.acquire).toHaveBeenCalledWith(
+        'quest-provisional-score:gap-scan:v1',
+        55_000,
       );
+      expect(leases.renew).toHaveBeenCalledWith(lease, 55_000);
 
       finishEnqueue();
       await scan;
+      expect(leases.release).toHaveBeenCalledWith(lease);
     } finally {
       jest.useRealTimers();
     }
@@ -227,25 +208,12 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
     const limit = jest.fn().mockReturnValue({ lean });
     const sort = jest.fn().mockReturnValue({ limit });
     const find = jest.fn().mockReturnValue({ sort });
-    const leaseModel = {
-      findOneAndUpdate: jest
-        .fn()
-        .mockImplementation(
-          async (
-            _filter: unknown,
-            update: { $set: { owner_token: string } },
-          ) => ({
-            owner_token: update.$set.owner_token,
-          }),
-        ),
-      updateOne: jest
-        .fn()
-        .mockResolvedValueOnce({ matchedCount: 0 })
-        .mockResolvedValue({ matchedCount: 0 }),
-    };
+    const renew = jest.fn().mockResolvedValue(false);
+    const { leases, leaseModel } = gapScanLease({}, renew);
     const coordinator = makeCoordinator({
       conversionModel: { find },
       leaseModel,
+      leases,
     });
     let finishEnqueue!: () => void;
     const slowEnqueue = new Promise<number>((resolve) => {
@@ -311,26 +279,16 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
     const lean = jest.fn().mockResolvedValue([]);
     const limit = jest.fn().mockReturnValue({ lean });
     const sort = jest.fn().mockReturnValue({ limit });
-    const leaseModel = {
-      findOneAndUpdate: jest
-        .fn()
-        .mockImplementation(
-          async (
-            _filter: unknown,
-            update: { $set: { owner_token: string } },
-          ) => ({
-            owner_token: update.$set.owner_token,
-            last_completed_at: cursorAt,
-            last_completed_id: cursorId,
-          }),
-        ),
-      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
-    };
+    const { leaseModel, leases } = gapScanLease({
+      last_completed_at: cursorAt,
+      last_completed_id: cursorId,
+    });
     const coordinator = makeCoordinator({
       conversionModel: {
         find: jest.fn().mockReturnValue({ sort }),
       },
       leaseModel,
+      leases,
     });
 
     await coordinator.scheduledGapScan();
@@ -357,25 +315,15 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
     const lean = jest.fn().mockResolvedValue([conversion]);
     const limit = jest.fn().mockReturnValue({ lean });
     const sort = jest.fn().mockReturnValue({ limit });
-    const leaseModel = {
-      findOneAndUpdate: jest
-        .fn()
-        .mockImplementation(
-          async (
-            _filter: unknown,
-            update: { $set: { owner_token: string } },
-          ) => ({
-            owner_token: update.$set.owner_token,
-            last_completed_at: cursorAt,
-          }),
-        ),
-      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
-    };
+    const { leaseModel, leases } = gapScanLease({
+      last_completed_at: cursorAt,
+    });
     const coordinator = makeCoordinator({
       conversionModel: {
         find: jest.fn().mockReturnValue({ sort }),
       },
       leaseModel,
+      leases,
     });
     jest.spyOn(coordinator, 'enqueueConversionDocument').mockResolvedValue(1);
 
@@ -397,6 +345,7 @@ function makeCoordinator(overrides: {
   conversionModel?: Record<string, unknown>;
   leaseModel?: Record<string, unknown>;
   stateModel?: Record<string, unknown>;
+  leases?: object;
 }): QuestProvisionalScoreCoordinator {
   return new QuestProvisionalScoreCoordinator(
     (overrides.conversionModel ?? {}) as never,
@@ -404,7 +353,33 @@ function makeCoordinator(overrides: {
     {} as never,
     (overrides.leaseModel ?? {}) as never,
     (overrides.stateModel ?? {}) as never,
+    (overrides.leases ?? {}) as never,
   );
+}
+
+function gapScanLease(
+  cursor: Record<string, unknown> = {},
+  renew: jest.Mock = jest.fn().mockResolvedValue(true),
+) {
+  const lease = new Lease(
+    'quest-provisional-score:gap-scan:v1',
+    'gap-scan-owner',
+  );
+  const leases = {
+    acquire: jest.fn().mockResolvedValue(lease),
+    renew,
+    release: jest.fn().mockResolvedValue(true),
+  };
+  const leaseModel = {
+    findOne: jest.fn().mockReturnValue({
+      lean: jest.fn().mockResolvedValue({
+        owner_token: lease.ownerToken,
+        ...cursor,
+      }),
+    }),
+    updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+  };
+  return { lease, leases, leaseModel };
 }
 
 function restoreEnv(key: string, value: string | undefined): void {

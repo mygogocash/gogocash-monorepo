@@ -1,9 +1,8 @@
-import { randomUUID } from 'node:crypto';
-
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Model, Types } from 'mongoose';
+import { LeasePort } from 'src/data-access/lease.port';
 import { canonicalConversionAddress } from 'src/quest-task-engine/conversion-provider-identity';
 import {
   Conversion,
@@ -57,6 +56,9 @@ export class QuestProvisionalScoreCoordinator {
     private readonly leaseModel: Model<QuestProvisionalScoreLeaseDocument>,
     @InjectModel(QuestConversionScoreState.name)
     private readonly stateModel: Model<QuestConversionScoreStateDocument>,
+    // Omitted only by founder-locked specs that construct this class and never
+    // scan. Nest always injects the port. A scan without one fails at acquire.
+    private readonly leases: LeasePort = new MissingLeasePort(),
   ) {}
 
   enabledForIngestion(): boolean {
@@ -229,32 +231,22 @@ export class QuestProvisionalScoreCoordinator {
       return;
     }
     const now = new Date();
-    const ownerToken = randomUUID();
-    let lease: QuestProvisionalScoreLeaseDocument | null;
-    try {
-      lease = await this.leaseModel.findOneAndUpdate(
-        {
-          lease_key: GAP_SCAN_LEASE_KEY,
-          $or: [
-            { expires_at: { $lte: now } },
-            { owner_token: ownerToken },
-            { expires_at: { $exists: false } },
-          ],
-        },
-        {
-          $setOnInsert: { lease_key: GAP_SCAN_LEASE_KEY },
-          $set: {
-            owner_token: ownerToken,
-            expires_at: new Date(now.getTime() + GAP_SCAN_LEASE_MS),
-          },
-        },
-        { upsert: true, returnDocument: 'after' },
-      );
-    } catch (error) {
-      if ((error as { code?: number })?.code === 11000) return;
-      throw error;
+    // Expiry is the database clock. That is the one change from the old take.
+    const lease = await this.leases.acquire(
+      GAP_SCAN_LEASE_KEY,
+      GAP_SCAN_LEASE_MS,
+    );
+    if (!lease) return;
+    const held = await this.leaseModel
+      .findOne({
+        lease_key: GAP_SCAN_LEASE_KEY,
+        owner_token: lease.ownerToken,
+      })
+      .lean();
+    if (!held) {
+      await this.leases.release(lease);
+      return;
     }
-    if (!lease || lease.owner_token !== ownerToken) return;
 
     let heartbeatError: Error | null = null;
     let heartbeatPromise = Promise.resolve();
@@ -262,19 +254,8 @@ export class QuestProvisionalScoreCoordinator {
       if (heartbeatError) return;
       heartbeatPromise = heartbeatPromise
         .then(async () => {
-          const heartbeatAt = new Date();
-          const renewed = await this.leaseModel.updateOne(
-            {
-              lease_key: GAP_SCAN_LEASE_KEY,
-              owner_token: ownerToken,
-            },
-            {
-              $set: {
-                expires_at: new Date(heartbeatAt.getTime() + GAP_SCAN_LEASE_MS),
-              },
-            },
-          );
-          if (renewed.matchedCount !== 1) {
+          const renewed = await this.leases.renew(lease, GAP_SCAN_LEASE_MS);
+          if (!renewed) {
             throw new Error('Quest conversion gap-scan lease was lost.');
           }
         })
@@ -289,9 +270,8 @@ export class QuestProvisionalScoreCoordinator {
 
     try {
       const from =
-        lease.last_completed_at ??
-        new Date(now.getTime() - GAP_SCAN_OVERLAP_MS);
-      const cursorId = lease.last_completed_id;
+        held.last_completed_at ?? new Date(now.getTime() - GAP_SCAN_OVERLAP_MS);
+      const cursorId = held.last_completed_id;
       const cursorFilter = cursorId
         ? {
             $or: [
@@ -347,14 +327,13 @@ export class QuestProvisionalScoreCoordinator {
       await heartbeatPromise;
       if (heartbeatError) throw heartbeatError;
       const checkpoint = await this.leaseModel.updateOne(
-        { lease_key: GAP_SCAN_LEASE_KEY, owner_token: ownerToken },
+        { lease_key: GAP_SCAN_LEASE_KEY, owner_token: lease.ownerToken },
         {
           $set: {
             last_completed_at: highWaterAt,
             ...(hasMore && highWaterId
               ? { last_completed_id: highWaterId }
               : {}),
-            expires_at: now,
           },
           $unset: {
             last_error_code: 1,
@@ -367,6 +346,7 @@ export class QuestProvisionalScoreCoordinator {
           'Quest conversion gap-scan lease was lost before checkpoint.',
         );
       }
+      await this.leases.release(lease);
       if (conversions.length > 0) {
         this.logger.log(
           `quest_provisional_score_gap_scan conversions=${conversions.length}`,
@@ -376,19 +356,45 @@ export class QuestProvisionalScoreCoordinator {
       clearInterval(heartbeat);
       await heartbeatPromise;
       await this.leaseModel.updateOne(
-        { lease_key: GAP_SCAN_LEASE_KEY, owner_token: ownerToken },
-        {
-          $set: {
-            expires_at: now,
-            last_error_code: 'conversion_gap_scan_failed',
-          },
-        },
+        { lease_key: GAP_SCAN_LEASE_KEY, owner_token: lease.ownerToken },
+        { $set: { last_error_code: 'conversion_gap_scan_failed' } },
       );
+      await this.leases.release(lease);
       throw error;
     } finally {
       clearInterval(heartbeat);
       await heartbeatPromise;
     }
+  }
+}
+
+class MissingLeasePort extends LeasePort {
+  acquire(): Promise<never> {
+    return this.missing();
+  }
+
+  renew(): Promise<never> {
+    return this.missing();
+  }
+
+  release(): Promise<never> {
+    return this.missing();
+  }
+
+  assertHeld(): Promise<never> {
+    return this.missing();
+  }
+
+  assertInRun(): Promise<never> {
+    return this.missing();
+  }
+
+  storageReady(): Promise<never> {
+    return this.missing();
+  }
+
+  private missing(): Promise<never> {
+    return Promise.reject(new Error('LeasePort is not wired.'));
   }
 }
 
