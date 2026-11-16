@@ -4,6 +4,9 @@ import { createCustomerBillingApi } from "@mobile/billing/api";
 import type { CustomerBillingBaseClient } from "@mobile/billing/api";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 
+// The API accepts 8 to 128 characters of letters, digits, underscore, hyphen.
+const ATTEMPT_ID = /^[A-Za-z0-9_-]{8,128}$/;
+
 const GOGOPASS_STATUS = {
   allowedProductIds: ["gogopass_monthly", "gogopass_annual"],
   appUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
@@ -42,11 +45,36 @@ describe("Customer billing mobile API wrapper", () => {
       tier: "starter",
     });
 
-    expect(baseClient.post).toHaveBeenCalledWith("/customer-billing/checkout", {
-      interval: "month",
-      locale: "th",
-      tier: "starter",
-    });
+    expect(baseClient.post).toHaveBeenCalledWith(
+      "/customer-billing/checkout",
+      {
+        interval: "month",
+        locale: "th",
+        tier: "starter",
+      },
+      { "Idempotency-Key": expect.stringMatching(ATTEMPT_ID) },
+    );
+    // Nothing else changes: no session options, one header only.
+    const call = baseClient.post.mock.calls[0]!;
+    expect(call).toHaveLength(3);
+    expect(Object.keys(call[2] as object)).toEqual(["Idempotency-Key"]);
+  });
+
+  it("customer billing api > given two checkout taps > sends a different attempt id for each", async () => {
+    const baseClient = createBaseClient();
+    const api = createCustomerBillingApi(baseClient);
+    const request = { interval: "year", tier: "pro" } as const;
+
+    await api.createCheckoutSession(request);
+    await api.createCheckoutSession(request);
+
+    const keys = baseClient.post.mock.calls.map(
+      (call) => (call[2] as Record<string, string>)["Idempotency-Key"],
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(ATTEMPT_ID);
+    expect(keys[1]).toMatch(ATTEMPT_ID);
+    expect(keys[0]).not.toBe(keys[1]);
   });
 
   it("customer billing api > given portal request > posts portal body to backend", async () => {
@@ -58,6 +86,8 @@ describe("Customer billing mobile API wrapper", () => {
     expect(baseClient.post).toHaveBeenCalledWith("/customer-billing/portal", {
       locale: "en",
     });
+    // The API gives the portal no key, so the call carries no headers at all.
+    expect(baseClient.post.mock.calls[0]).toHaveLength(2);
   });
 
   it("customer billing api > given subscription status request > gets subscription status", async () => {
