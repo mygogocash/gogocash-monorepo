@@ -101,7 +101,7 @@ describeLocalMongo('MongoExpoReceiptAdapter on a real MongoDB (#6400)', () => {
       `${ExpoPushReceipt.name}Scratch`,
       ExpoPushReceiptSchema,
       'expo_push_receipts_scratch',
-    ) as Model<ExpoPushReceiptDocument>;
+    ) as unknown as Model<ExpoPushReceiptDocument>;
     await scratch.createCollection();
     const device = new mongoose.Types.ObjectId();
     await scratch.collection.insertMany([
