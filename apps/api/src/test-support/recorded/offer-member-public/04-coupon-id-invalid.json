@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon-id/not-an-objectid"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-bXNWzgcta0WnyE6YTWJkr2GezwI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The offer id you provided is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/get-coupon-id/not-an-objectid"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}
