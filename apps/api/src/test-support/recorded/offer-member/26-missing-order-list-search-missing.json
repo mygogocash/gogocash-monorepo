@@ -1,0 +1,120 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/missing-order",
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "search": "NO-SUCH-ORDER"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-BtAEkRTDlfaKZpfuOt/z/B1nT4o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "total": 0,
+      "totalPages": 0,
+      "data": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "$or": [
+            {
+              "order_id": {
+                "$regex": "NO-SUCH-ORDER",
+                "$options": "i"
+              }
+            },
+            {
+              "orderId": {
+                "$regex": "NO-SUCH-ORDER",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655577a10000000000000000"
+          }
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "order_id": {
+                    "$regex": "NO-SUCH-ORDER",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "orderId": {
+                    "$regex": "NO-SUCH-ORDER",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "user_id": {
+                "$oid": "655577a10000000000000000"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "favoriteoffers": [],
+    "missionorders": [],
+    "rate_limit_hits": []
+  }
+}

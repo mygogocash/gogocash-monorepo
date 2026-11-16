@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/my-offers",
+    "body": {
+      "page": 0,
+      "limit": 10
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-MYAhFVZssegZvqhymoK5bVw7C6k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must not be less than 1",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/my-offers"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "favoriteoffers": [],
+    "missionorders": [],
+    "rate_limit_hits": []
+  }
+}
