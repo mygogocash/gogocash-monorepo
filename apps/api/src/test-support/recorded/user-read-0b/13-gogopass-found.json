@@ -1,0 +1,43 @@
+{
+  "output": {
+    "ok": true,
+    "value": {
+      "extraQuestPoints": 0,
+      "feesWaived": {
+        "amount": 0,
+        "currency": "THB"
+      },
+      "freeWithdrawalsUsed": 0,
+      "joinedAt": "2025-06-01T00:00:00.000Z",
+      "memberName": {
+        "displayName": "recorded-member",
+        "source": "username"
+      },
+      "renewalsRecorded": false,
+      "renewsAt": null,
+      "status": "active",
+      "store": "app_store",
+      "userId": "63990b000000000000000001"
+    }
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "63990b000000000000000001"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "maxTimeMS": 5000,
+      "projection": {
+        "_id": 1,
+        "anonymized_at": 1,
+        "market": 1,
+        "username": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}
