@@ -1,12 +1,16 @@
 import { Logger } from '@nestjs/common';
 import { registerAs } from '@nestjs/config';
+import {
+  resolveDataStoreConfig,
+  type ResolvedDataStoreConfig,
+} from './data-store.config';
 
 const logger = new Logger('EnvConfig');
 
 /** Ops mailbox that receives internal operations alerts. */
 const DEFAULT_OPS_ALERT_EMAIL = 'info@gogocash.co';
 
-function validateEnv(): void {
+function validateEnv(): ResolvedDataStoreConfig {
   const missingInProd: string[] = [];
   if (!process.env.MONGO_URI) missingInProd.push('MONGO_URI');
   if (!process.env.JWT_SECRET) missingInProd.push('JWT_SECRET');
@@ -28,13 +32,30 @@ function validateEnv(): void {
       `CRITICAL: Missing required production environment variables: ${missingInProd.join(', ')}`,
     );
   }
+
+  try {
+    return resolveDataStoreConfig(process.env);
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Invalid data-store configuration';
+    logger.error(message);
+    throw error;
+  }
 }
 
 export default registerAs('env', () => {
-  validateEnv();
+  const dataStore = validateEnv();
 
   return {
     PORT: process.env.PORT || 8080,
+    DATA_STORE: dataStore.store,
+    POSTGRES_PRODUCTION_ENABLED: dataStore.postgresProductionEnabled,
+    POSTGRES_POOL_SIZE: dataStore.postgres?.poolSize,
+    POSTGRES_STATEMENT_TIMEOUT_MS: dataStore.postgres?.statementTimeoutMs,
+    POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS:
+      dataStore.postgres?.idleInTransactionTimeoutMs,
     /**
      * Outside heartbeat monitor pinged after the daily "everything is running
      * fine" note is sent. Unset means no ping, which is the default everywhere
