@@ -31,6 +31,7 @@ import {
 } from './schemas/mycashback-claim-otp.schema';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { UserReadPort } from './user-read.port';
 import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import { MYCASHBACK_LINKING_CLOSED_MESSAGE } from './mycashback-linking-closed.guard';
 
@@ -54,6 +55,7 @@ export class MyCashbackClaimService {
   constructor(
     @InjectModel(MyCashbackClaimOtp.name)
     private readonly otpModel: Model<MyCashbackClaimOtpDocument>,
+    private readonly users: UserReadPort,
     @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectModel(UserMyCashback.name)
     private readonly myCashbackModel: Model<UserMyCashback>,
@@ -69,7 +71,7 @@ export class MyCashbackClaimService {
       throw new BadRequestException('Invalid user');
     }
     const id = new Types.ObjectId(userId);
-    const exists = await this.userModel.exists({ _id: id });
+    const exists = await this.users.existsById(userId);
     if (!exists) {
       throw new NotFoundException('User not found');
     }
