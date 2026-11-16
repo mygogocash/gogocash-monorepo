@@ -1,17 +1,17 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
 
-import { ShopLink } from 'src/admin/shop-links/schemas/shop-link.schema';
 import {
   parseShopUrl,
   programmeCoversShop,
-  type ProgrammeForShop,
   type ShopMarketplace,
 } from 'src/admin/shop-links/shop-link.rules';
 import type { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import { Offer } from 'src/offer/schemas/offer.schema';
+
+import {
+  ShopLinksMemberPort,
+  type ShopLinksProgrammeRow,
+  type ShopLinksShopRow,
+} from './shop-links-member.port';
 
 /**
  * #2835 (D15): the switch that lets members read a programme's shop links.
@@ -34,25 +34,6 @@ const MEMBER_SHOP_LINK_SOURCES: readonly NetworkSource[] = [
   'accesstrade',
   'impact',
 ];
-
-const MEMBER_SHOP_LINKS_LIMIT = 50;
-
-/** The admin save's programme fields (shop-links.service.ts PROGRAMME_FIELDS) plus the mint identity. */
-const PROGRAMME_FIELDS =
-  'source offer_id merchant_id offer_name offer_name_display countries countries_iso is_global merchant_domains disabled status partner_availability cashback_allowed';
-
-const SHOP_FIELDS = 'shop_name marketplace country shop_url logo_url';
-
-type LiveProgramme = ProgrammeForShop & { _id: Types.ObjectId };
-
-type StoredMemberShop = {
-  _id: Types.ObjectId;
-  shop_name: string;
-  marketplace: ShopMarketplace;
-  country: string;
-  shop_url: string;
-  logo_url?: string | null;
-};
 
 type MemberShopLink = {
   id: string;
@@ -79,8 +60,8 @@ function isPositiveId(value: unknown): value is number {
  * never refused by the mint's host check or the #2254 block.
  */
 function memberShop(
-  row: StoredMemberShop,
-  programme: LiveProgramme,
+  row: ShopLinksShopRow,
+  programme: ShopLinksProgrammeRow,
 ): MemberShopLink | null {
   const parsed = parseShopUrl(row.shop_url, {
     marketplace: row.marketplace,
@@ -107,12 +88,7 @@ function memberShop(
  */
 @Injectable()
 export class ShopLinksMemberService {
-  constructor(
-    @InjectModel(ShopLink.name)
-    private readonly shopLinkModel: Model<ShopLink>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
-  ) {}
+  constructor(private readonly shops: ShopLinksMemberPort) {}
 
   async liveShopsFor(query: {
     source: string;
@@ -131,27 +107,10 @@ export class ShopLinksMemberService {
     }
     // The member mint's own lookup (resolveMintTarget), so a programme the
     // mint would refuse lists no shops.
-    const sourceFilter: Record<string, unknown> =
-      query.source === 'involve'
-        ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
-        : { source: query.source };
-    const programme = (await this.offerModel
-      .findOne({
-        ...sourceFilter,
-        offer_id: query.offer_id,
-        merchant_id: query.merchant_id,
-        ...ACTIVE_OFFER_FILTER,
-      })
-      .select(PROGRAMME_FIELDS)
-      .lean()) as unknown as LiveProgramme | null;
+    const programme = await this.shops.findLiveProgramme(query);
     if (!programme) return { shops: [] };
 
-    const rows = (await this.shopLinkModel
-      .find({ offer_id: programme._id, enabled: true })
-      .select(SHOP_FIELDS)
-      .sort({ shop_name: 1, _id: 1 })
-      .limit(MEMBER_SHOP_LINKS_LIMIT)
-      .lean()) as unknown as StoredMemberShop[];
+    const rows = await this.shops.findEnabledShops(programme._id);
 
     const shops: MemberShopLink[] = [];
     for (const row of rows) {

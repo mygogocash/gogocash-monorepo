@@ -1,17 +1,12 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   goLinkBrandTokenFromHost,
   parseGoLinkPreviewUrl,
 } from 'src/golink/golink-preview.util';
-import { findBrandTokenOffer } from 'src/golink/golink-offer-match';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import type { CompetitorRate } from 'src/offer/competitor-rates';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { cutMoneyToMinor } from 'src/withdraw/cut-money';
+
+import { ComparePort, type CompareOfferRow } from './compare.port';
 
 import {
   compareBrandTokenFromCatalog,
@@ -40,11 +35,6 @@ const COMPARE_OFFER_SOURCES = new Set([
   'impact',
 ]);
 
-// #3129: the rate is the member rate (`commission_store`, `product_type`);
-// the partner's `commissions` are never read, so they are not selected.
-const COMPARE_OFFER_SELECT =
-  '_id offer_id merchant_id source offer_name offer_name_display lookup_value commission_store product_type max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time competitor_rates';
-
 const CATALOG_OFFER_ID = /^[a-fA-F0-9]{24}$/;
 
 function catalogOfferObjectId(value: unknown): string | null {
@@ -59,33 +49,9 @@ function compareOfferSource(value: unknown): string | null {
   return COMPARE_OFFER_SOURCES.has(normalized) ? normalized : null;
 }
 
-type OfferMatch = {
-  _id: { toString(): string };
-  offer_id?: number;
-  merchant_id?: number;
-  source?: string;
-  offer_name?: string;
-  offer_name_display?: string;
-  lookup_value?: string;
-  commission_store?: unknown;
-  product_type?: unknown;
-  max_cap?: unknown;
-  upsize_max_cap?: unknown;
-  upsize_start_date?: unknown;
-  upsize_end_date?: unknown;
-  upsize_start_time?: unknown;
-  upsize_end_time?: unknown;
-  disabled?: boolean;
-  status?: string;
-  competitor_rates?: CompetitorRate[];
-};
-
 @Injectable()
 export class CompareService {
-  constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
-  ) {}
+  constructor(private readonly catalog: ComparePort) {}
 
   async rank(args: {
     items: CompareRankItemDto[];
@@ -98,7 +64,7 @@ export class CompareService {
   }> {
     this.assertUniqueSlots(args.items);
     const country = (args.country ?? 'TH').trim() || 'TH';
-    const fee = await this.feeRateModel.findOne().lean();
+    const fee = await this.catalog.readFee();
     const feeSystemPercent =
       fee && Number.isFinite(Number(fee.system)) ? Number(fee.system) : null;
     const feeMaxCap =
@@ -192,8 +158,8 @@ export class CompareService {
       parsed || !url ? null : parseCompareCompetitorHost(url);
     const rateSource: CompareRateSource = competitor ? 'shopback' : 'gogocash';
 
-    let offer: OfferMatch | null = shopId
-      ? await this.matchOfferById(shopId)
+    let offer: CompareOfferRow | null = shopId
+      ? await this.catalog.findOfferById(shopId)
       : null;
     let brandToken: string | null = null;
 
@@ -210,7 +176,7 @@ export class CompareService {
       if (!brandToken) {
         return blank('invalid_url');
       }
-      offer = await this.matchOffer(brandToken, args.country);
+      offer = await this.catalog.findBrandTokenOffer(brandToken, args.country);
       if (!offer) {
         return blank('unmatched', {
           brand_token: brandToken,
@@ -309,27 +275,5 @@ export class CompareService {
       net_pay_minor: netPayMinor,
       competitor_estimates: competitorEstimates,
     });
-  }
-
-  private matchOffer(
-    brandToken: string,
-    country: string,
-  ): Promise<OfferMatch | null> {
-    return findBrandTokenOffer<OfferMatch>(this.offerModel, {
-      brandToken,
-      country,
-      select: COMPARE_OFFER_SELECT,
-    });
-  }
-
-  private async matchOfferById(shopId: string): Promise<OfferMatch | null> {
-    const row = await this.offerModel
-      .findOne({
-        _id: shopId,
-        ...ACTIVE_OFFER_FILTER,
-      } as never)
-      .select(COMPARE_OFFER_SELECT)
-      .lean();
-    return (row as OfferMatch | null) ?? null;
   }
 }

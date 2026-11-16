@@ -3834,7 +3834,7 @@
       "module": "compare",
       "calls": 2,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 2,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
@@ -3919,7 +3919,7 @@
       "module": "shop-links",
       "calls": 2,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 2,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
@@ -4044,7 +4044,7 @@
       "module": "share",
       "calls": 1,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 1,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
@@ -4086,27 +4086,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2548,
+        "calls": 2543,
         "passingSession": 458,
         "lockedCalls": 718,
         "lockedPercent": "28.2",
         "parts": [
-          "428.1",
-          "441.3",
-          "951.9"
+          "427.4",
+          "440.5",
+          "950.2"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1830,
+        "calls": 1825,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "305.1",
-          "314.5",
-          "678.4"
+          "304.4",
+          "313.7",
+          "676.8"
         ]
       },
       {
@@ -4125,14 +4125,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 705,
+        "calls": 700,
         "passingSession": 0,
         "lockedCalls": 13,
-        "lockedPercent": "1.8",
+        "lockedPercent": "1.9",
         "parts": [
-          "105.5",
-          "108.7",
-          "234.6"
+          "104.8",
+          "108.0",
+          "232.9"
         ]
       },
       {
@@ -4152,14 +4152,14 @@
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 483,
+        "units": 478,
         "partsWithout": [
-          "172.7",
-          "293.4"
+          "170.9",
+          "290.4"
         ],
         "partsWith": [
-          "404.5",
-          "664.1"
+          "400.3",
+          "657.3"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
@@ -4178,14 +4178,14 @@
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 483,
+        "units": 478,
         "partsWithout": [
-          "172.7",
-          "543.4"
+          "170.9",
+          "537.8"
         ],
         "partsWith": [
-          "404.5",
-          "1077.1"
+          "400.3",
+          "1065.9"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },

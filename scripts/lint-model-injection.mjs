@@ -134,6 +134,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6396 Part 3
   'market-availability',
   'programme-rules',
+  // #6397 Part 1
+  'share',
+  'golink',
+  'compare',
+  'shop-links',
 ]);
 
 /**
