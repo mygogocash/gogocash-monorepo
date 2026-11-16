@@ -230,6 +230,10 @@ export function describeAppChromePortContract(
       expect(error).toBeDefined();
       expect(h.isTimeLimitError(error)).toBe(true);
       // A limit applied larger than asked (three times, say) runs past this.
+      // With a round trip allowance, a limit applied twice too large is no
+      // longer always caught on a slow link, because the bound can then sit at
+      // or above the time such a read takes. Three times too large is still
+      // caught: `limitReadBound` throws before the bound can reach that time.
       expect(elapsed).toBeLessThan(bound);
     });
 

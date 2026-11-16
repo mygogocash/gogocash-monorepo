@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -314,10 +315,12 @@ describe('an address the driver cannot use', () => {
   // any promise exists, and the helper's guard must still redact it.
   it('a synchronous throw of the driver prints nothing of the address', async () => {
     const savedNegotiation = process.env.PGSSLNEGOTIATION;
-    process.env.PGSSLNEGOTIATION = 'fake_neg';
     try {
       process.env.POSTGRES_TEST_URL = `${base}?sslmode=verify-full`;
       const server = await startTestPostgres();
+      // Set after the start: a hosted run refuses the variable up front, but
+      // the driver reads it again whenever a client is built.
+      process.env.PGSSLNEGOTIATION = 'fake_neg';
       const pool = server.newPool();
       const failures = [
         await failureOf(() => pool.connect()),
@@ -477,6 +480,64 @@ describe('POSTGRES_TEST_URL without TLS', () => {
         delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
       else process.env.NODE_TLS_REJECT_UNAUTHORIZED = savedTls;
     }
+  });
+
+  // Review follow-up (#6602): libpq variables the driver reads that change the
+  // session or the wire protocol. A hosted run refuses them; the message names
+  // the variable, never its value.
+  const REFUSED_PG_VARIABLES = [
+    'PGOPTIONS',
+    'PGREPLICATION',
+    'PGBINARY',
+    'PGCLIENT_ENCODING',
+    'PGSSLNEGOTIATION',
+  ] as const;
+
+  it.each(REFUSED_PG_VARIABLES)(
+    'refuses to run against a named server while %s is set, naming the variable and not its value',
+    async (name) => {
+      const saved = process.env[name];
+      process.env[name] = 'fake_value_7c41';
+      try {
+        process.env.POSTGRES_TEST_URL = `${base}?sslmode=verify-full`;
+        for (const failure of [
+          await failureOf(() => postgresTestSkipReason()),
+          await failureOf(() => startTestPostgres()),
+        ]) {
+          expect(failure.message).toContain(name);
+          expect(failure.message).toMatch(/unset it/);
+          expectNoSecrets(printable(failure), [...SECRETS, 'fake_value_7c41']);
+        }
+      } finally {
+        if (saved === undefined) delete process.env[name];
+        else process.env[name] = saved;
+      }
+    },
+  );
+
+  it.each(REFUSED_PG_VARIABLES)(
+    'does not refuse an empty %s in a hosted run',
+    (name) => {
+      const saved = process.env[name];
+      process.env[name] = '';
+      try {
+        process.env.POSTGRES_TEST_URL = `${base}?sslmode=verify-full`;
+        expect(postgresTestSkipReason()).toBeNull();
+      } finally {
+        if (saved === undefined) delete process.env[name];
+        else process.env[name] = saved;
+      }
+    },
+  );
+
+  it('leaves the local server alone when those variables are set and no server is named', () => {
+    const env: NodeJS.ProcessEnv = {
+      PG18_BIN: path.join(os.tmpdir(), 'no-such-postgres-bin'),
+    };
+    for (const name of REFUSED_PG_VARIABLES) env[name] = 'fake_value_7c41';
+    const reason = postgresTestSkipReason(env);
+    expect(reason).toMatch(/no PostgreSQL 18 binaries/);
+    expect(externalPostgresConfigured(env)).toBe(false);
   });
 
   // Second security review: `uselibpqcompat` makes the driver read `require`
@@ -1243,4 +1304,16 @@ describeServer('a throwaway server and a signal', () => {
     },
     90_000,
   );
+});
+
+describe('the connection-string parser', () => {
+  it('is the copy that pg itself resolves, so the two cannot drift apart', () => {
+    const fromHelper = createRequire(
+      path.join(__dirname, 'local-postgres.ts'),
+    ).resolve('pg-connection-string');
+    const fromPg = createRequire(require.resolve('pg/package.json')).resolve(
+      'pg-connection-string',
+    );
+    expect(fromHelper).toBe(fromPg);
+  });
 });

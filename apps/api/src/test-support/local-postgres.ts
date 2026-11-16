@@ -77,6 +77,21 @@ const INCOMPLETE_URL_MESSAGE =
  */
 const NODE_TLS_MESSAGE =
   'NODE_TLS_REJECT_UNAUTHORIZED=0 is set: unset it, the tests do not connect without checking the certificate';
+/**
+ * These libpq variables change the session or the wire protocol of the driver
+ * (server options, replication mode, binary results, client encoding, SSL
+ * negotiation). A hosted run refuses them while they are set. The message names
+ * the variable and never its value.
+ */
+const REFUSED_PG_VARIABLES = [
+  'PGOPTIONS',
+  'PGREPLICATION',
+  'PGBINARY',
+  'PGCLIENT_ENCODING',
+  'PGSSLNEGOTIATION',
+] as const;
+const pgVariableMessage = (name: string): string =>
+  `${name} is set: unset it, the tests do not run against a named server with it`;
 const LIBPQ_COMPAT_MESSAGE =
   'POSTGRES_TEST_URL must not carry uselibpqcompat: it turns off the certificate check';
 const BAD_URL_MESSAGE =
@@ -199,6 +214,9 @@ function readExternalUrl(env: NodeJS.ProcessEnv): ExternalTarget | null {
   }
   if (env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
     throw new Error(NODE_TLS_MESSAGE);
+  }
+  for (const name of REFUSED_PG_VARIABLES) {
+    if ((env[name] ?? '') !== '') throw new Error(pgVariableMessage(name));
   }
   return driverView(value, parsed);
 }

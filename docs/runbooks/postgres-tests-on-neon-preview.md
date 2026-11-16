@@ -56,6 +56,11 @@ incomplete string. Run the command with those variables cleared as well:
 put `env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD -u PGDATABASE -u PGOPTIONS -u PGSSLMODE -u PGSSLNEGOTIATION -u PGAPPNAME -u PGCLIENT_ENCODING -u PGREPLICATION -u PGBINARY -u NODE_PG_FORCE_NATIVE -u NODE_TLS_REJECT_UNAUTHORIZED`
 in front of it.
 
+The helper also refuses to run against a named server while `PGOPTIONS`,
+`PGREPLICATION`, `PGBINARY`, `PGCLIENT_ENCODING` or `PGSSLNEGOTIATION` is set
+and not empty. The message names the variable, never its value; unset it. The
+`env -u` command above clears them.
+
 `NODE_TLS_REJECT_UNAUTHORIZED=0` turns off the certificate check for every TLS
 connection Node makes, whatever `sslmode` says. The helper refuses to run
 against a named server while it is set.
@@ -156,6 +161,21 @@ not finish; see the runbook`. The message lists the schema names that may be
   refuses any other connection)". The server's own view of a session
   (`pg_stat_ssl`) is not asked, because behind a managed provider's proxy it
   describes the proxy's link to the database, not yours.
+
+## If the run says the server is too far away
+
+The contract spec's time-limit test fails with `the server is too far away to
+test the limit`, followed by the round trip allowance and the bound in
+milliseconds. It means the round trips between this machine and the server take
+so long that the allowance would let a limit three times too large pass, so the
+test cannot tell a correct limit from a wrong one.
+
+- Run the spec again from a machine nearer the server's region.
+- Or do not treat the time-limit test as evidence of the limit in this run.
+  Report it as not proven from here, with the other results as they are.
+- Never raise the cap (`TOO_LARGE_FACTOR` in
+  `apps/api/src/app-chrome/app-chrome.port.contract.ts`) or the allowance to
+  make it pass. That removes the only thing the test checks.
 
 ## If a run is interrupted
 
