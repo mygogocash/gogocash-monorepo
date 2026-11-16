@@ -52,8 +52,9 @@ const PosthogVendorReceiptSchema = new MongooseSchema<PosthogVendorReceipt>(
  *   person the lookup never returned.
  * A row with a stored UUID never closes this way: it polls the provider's
  * status rows (counted only from the first request less 60 seconds up to now
- * plus 60 seconds) and, if the provider never made one, repeats the request once
- * a day; it never repeats while a counted row is pending.
+ * plus 60 seconds) and, if the provider never made one for some stored UUID,
+ * repeats the request once a day, up to 5 answered requests in all; it never
+ * repeats while a counted row of any stored UUID is pending.
  * The two non-proofs set `completed_at` and `verification` but no `verified_at`.
  * A `suppressed` row written before this change has no `verified_at` and no
  * `verification`: that is how an operator tells an unverified old row from a

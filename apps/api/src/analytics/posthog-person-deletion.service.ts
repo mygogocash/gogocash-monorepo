@@ -32,6 +32,12 @@ const CLOCK_SKEW_MS = 60_000;
 const HAS_OFFSET = /[T ]\d{2}:\d{2}.*(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
 const UUID_SHAPE =
   /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/**
+ * How many answered requests one row may have. A stored UUID the provider never
+ * makes a status row for is asked about again once a day, and not for ever: past
+ * this count the row is only polled, and stays open and visible.
+ */
+const MAX_ANSWERED_REQUESTS = 5;
 const ERROR_ESCALATION_EVERY = 8;
 const FETCH_TIMEOUT_MS = 5_000;
 const BATCH_LIMIT_PER_TICK = 20;
@@ -77,7 +83,7 @@ export type EnqueueDeletionInput = {
  * the person UUIDs known and counts the request (`vendor_requests_sent`); a
  * valid answer is recorded with `recordRequest` (`vendor_answers_read`). A lost
  * lease at `recordAttempt` means the request is not sent. One claim does one of
- * two things.
+ * three things.
  *
  * - No answer read yet: find the person (`persons/?distinct_id=`; ANY entry with
  *   no usable `uuid` is an error), add what the lookup found to the UUIDs
@@ -111,16 +117,18 @@ export type EnqueueDeletionInput = {
  *   request we sent for a found person, less 60 seconds, up to the claim's
  *   time plus 60 seconds (the same margin on both sides). The event deletion
  *   runs in a weekend batch, so "completed" can come one to two weeks after the
- *   request. The verdict is `completed` (every UUID has counted rows, all
- *   `completed`: `provider_completed`), `waiting` (every UUID has a counted
- *   row and one is not `completed`: check again in 6 hours, and NEVER send a
- *   new request, a repeat could move the row's place in the provider's batch)
- *   or `unseen` (a UUID has no counted row at all). `unseen` is checked again
- *   in 6 hours until 24 hours have passed since the last answered request; then
- *   the request path runs again (lookup, attempt, delete, answer): the
- *   provider may never have made a row (the two endpoints can disagree for a
- *   moment), so one repeat request a day at most. A row with UUIDs and no time
- *   to compare with is `waiting`, never verified.
+ *   request. Every stored UUID is read, then the verdict is `waiting` (a
+ *   counted row of any UUID is not `completed`: check again in 6 hours, and
+ *   NEVER send a new request, a repeat could move the row's place in the
+ *   provider's batch), else `unseen` (a UUID has no counted row at all), else
+ *   `completed` (every UUID has counted rows, all `completed`:
+ *   `provider_completed`). `unseen` is checked again in 6 hours until 24 hours
+ *   have passed since the last answered request; then the request path runs
+ *   again (lookup, attempt, delete, answer): the provider may never have made
+ *   a row (the two endpoints can disagree for a moment). One repeat request a
+ *   day at most, and 5 answered requests per row in all; after that the row is
+ *   only polled and stays open. A row with UUIDs and no time to compare with
+ *   is `waiting`, never verified.
  *
  * Any error (HTTP, timeout, an answer of the wrong shape, `deletion_errors`
  * with entries) is retried with a doubling back-off, 30 s up to 6 h. A row is
@@ -305,7 +313,7 @@ export class PosthogPersonDeletionService {
     );
   }
 
-  /** One claim does one of two things; see the class comment. */
+  /** One claim does one of three things; see the class comment. */
   private async advance(
     row: PosthogPersonDeletionRow,
     leaseToken: string,
@@ -344,13 +352,19 @@ export class PosthogPersonDeletionService {
           at: now,
           verification: 'provider_completed',
         });
-      } else if (verdict === 'waiting' || !dayPassed) {
-        // Never a new request while PostHog's row is pending: a repeat could
-        // move its place in the provider's batch.
+      } else if (
+        verdict === 'waiting' ||
+        !dayPassed ||
+        count(row.vendor_answers_read) >= MAX_ANSWERED_REQUESTS
+      ) {
+        // Never a new request while any of PostHog's rows is pending: a repeat
+        // could move its place in the provider's batch. And not for ever: past
+        // the limit of answered requests the row is only polled.
         await this.deletions.markPending(row._id, leaseToken, again());
       } else {
-        // A stored uuid PostHog never made a status row for, a day after the
-        // last answered request: ask again (one request a day at most).
+        // A stored uuid PostHog never made a status row for, none pending, a
+        // day after the last answered request: ask again (one request a day at
+        // most, and `MAX_ANSWERED_REQUESTS` in all).
         await this.requestPath(row, leaseToken, now, call, stored);
       }
       return;
@@ -567,11 +581,12 @@ export class PosthogPersonDeletionService {
    * `since` less the margin up to `now` plus the margin: the provider keeps one
    * row per person UUID, so an older row is not ours, and a request cannot have
    * been made in the future.
+   * - `waiting`: at least one counted row, of any UUID, is not `completed`
+   *   (and that wins: nothing may be asked again while a row is pending).
+   * - `unseen`: no counted row is pending, and at least one UUID has no
+   *   counted row at all.
    * - `completed`: every UUID has counted rows and all are `completed`.
-   * - `waiting`: every UUID has at least one counted row and at least one
-   *   counted row is not `completed`.
-   * - `unseen`: at least one UUID has no counted row at all (and that wins).
-   * Only the first page of the answer (newest first, filtered by person UUID) is
+   * Every stored UUID is read before the verdict. Only the first page of the answer (newest first, filtered by person UUID) is
    * read; one row per person UUID means one page is enough.
    */
   private async statusOf(
@@ -583,6 +598,7 @@ export class PosthogPersonDeletionService {
     const earliest = since.getTime() - CLOCK_SKEW_MS;
     const latest = now.getTime() + CLOCK_SKEW_MS;
     let waiting = false;
+    let unseen = false;
     for (const uuid of uuids) {
       const response = await fetch(
         this.projectUrl(
@@ -617,10 +633,11 @@ export class PosthogPersonDeletionService {
           Number.isFinite(created) && created >= earliest && created <= latest
         );
       }) as Array<{ status?: unknown }>;
-      if (rows.length === 0) return 'unseen';
-      if (!rows.every((r) => r.status === 'completed')) waiting = true;
+      if (rows.length === 0) unseen = true;
+      else if (!rows.every((r) => r.status === 'completed')) waiting = true;
     }
-    return waiting ? 'waiting' : 'completed';
+    if (waiting) return 'waiting';
+    return unseen ? 'unseen' : 'completed';
   }
 }
 
