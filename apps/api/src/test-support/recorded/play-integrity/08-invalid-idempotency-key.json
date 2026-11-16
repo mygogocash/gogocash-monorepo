@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/play-integrity/challenge",
+    "body": {
+      "action": "withdraw.create",
+      "idempotency_key": "short"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-ZVEDtFhFluY6P1cw0ySK1+AQHcs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "idempotency_key must be longer than or equal to 8 characters",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/play-integrity/challenge"
+    }
+  },
+  "effects": {
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

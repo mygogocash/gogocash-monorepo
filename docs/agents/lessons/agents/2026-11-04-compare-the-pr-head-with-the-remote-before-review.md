@@ -1,0 +1,5 @@
+# Compare the PR head with the remote before review
+
+- Lesson: Before every review and merge, compare the pull request head sha with `git ls-remote`. If the branch is ahead, push again so the PR resyncs. A push refused with `remote rejected (Internal Server Error)` after the gate passed is retried. Before relaunching a build, search for an existing PR on the card. If one exists, set the board to In review and start the fix at round 1. A resume that retypes a long title can miss the cache, re-run the whole build, and open a second PR.
+- Why: On 4 Nov a push landed on the branch while the PR head stayed old and no check runs appeared, so a fetch of the pull head would have reviewed the stale commit. The same afternoon a push was refused with an internal server error and the retry went through; resumeFromRunId is same-session only, and a retyped 1.5 KB title missed the cache. An agent can also die with a tool_use and no tool_result and no test process. Stop that run, then delete the clean fix tree and its round branch, or the relaunch collides on the branch name.
+- Source: #6655 (this PR), coordinator's notes, 4 Nov

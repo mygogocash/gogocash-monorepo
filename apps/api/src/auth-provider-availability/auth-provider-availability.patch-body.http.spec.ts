@@ -4,7 +4,7 @@ import {
   INestApplication,
   ValidationPipe,
 } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
@@ -14,8 +14,10 @@ import { AdminActivityService } from 'src/admin/activity/admin-activity.service'
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 
 import { AdminAuthProviderAvailabilityController } from './admin-auth-provider-availability.controller';
+import { AUTH_PROVIDER_AVAILABILITY_PORT_PROVIDER } from './auth-provider-availability.mongo.adapter';
 import { AuthProviderAvailabilityService } from './auth-provider-availability.service';
 import { AuthProviderAvailabilityEntry } from './schemas/auth-provider-availability.schema';
 
@@ -72,9 +74,15 @@ describe('PATCH /admin/auth-provider-availability judges the values the body sen
       controllers: [AdminAuthProviderAvailabilityController],
       providers: [
         AuthProviderAvailabilityService,
+        AUTH_PROVIDER_AVAILABILITY_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         {
           provide: getModelToken(AuthProviderAvailabilityEntry.name),
           useValue: entryModel,
+        },
+        {
+          provide: getConnectionToken(),
+          useValue: { startSession: entryModel.db.startSession },
         },
         { provide: AdminActivityService, useValue: activity },
       ],
