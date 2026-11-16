@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import type { ExpoPushAdapter } from './expo-push.adapter';
+import { MongoExpoReceiptAdapter } from './expo-receipt.mongo.adapter';
 import {
   EXPO_RECEIPT_MAX_ATTEMPTS,
   ExpoReceiptReconcilerService,
@@ -29,6 +30,11 @@ function sent(): PushSendResult {
   };
 }
 
+/** A claimed row as the model answers it: a document with a plain form. */
+function hydrated<T>(row: T): { toObject: () => T } | T {
+  return row ? { toObject: () => row } : row;
+}
+
 function harness(
   options: {
     leased?: Record<string, unknown> | null;
@@ -50,7 +56,7 @@ function harness(
     findOneAndUpdate: jest
       .fn()
       .mockResolvedValueOnce(
-        options.leased === undefined ? null : options.leased,
+        options.leased === undefined ? null : hydrated(options.leased),
       )
       .mockResolvedValue(null),
     updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
@@ -63,7 +69,7 @@ function harness(
   const adapter = { readReceipts } as unknown as ExpoPushAdapter;
   return {
     service: new ExpoReceiptReconcilerService(
-      receiptModel as never,
+      new MongoExpoReceiptAdapter(receiptModel as never),
       deviceModel as never,
       adapter,
     ),
@@ -131,7 +137,7 @@ describe('ExpoReceiptReconcilerService.scheduledReconcile', () => {
     h.receiptModel.findOneAndUpdate
       .mockImplementationOnce(async () => {
         delete process.env.PUSH_ENABLED;
-        return leased;
+        return hydrated(leased);
       })
       .mockResolvedValueOnce(null);
 
@@ -166,10 +172,10 @@ describe('ExpoReceiptReconcilerService.scheduledReconcile', () => {
     const h = harness();
     h.receiptModel.findOneAndUpdate.mockReset();
     h.receiptModel.findOneAndUpdate
-      .mockImplementationOnce(async () => first)
+      .mockImplementationOnce(async () => hydrated(first))
       .mockImplementationOnce(async () => {
         delete process.env.PUSH_ENABLED;
-        return second;
+        return hydrated(second);
       })
       .mockResolvedValue(null);
     h.receiptModel.updateOne
