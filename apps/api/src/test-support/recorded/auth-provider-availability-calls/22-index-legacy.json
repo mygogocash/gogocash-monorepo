@@ -1,0 +1,32 @@
+{
+  "call": {
+    "service": "AuthProviderAvailabilityService",
+    "method": "reportMarketIndexReadiness",
+    "input": {
+      "index": "legacy"
+    }
+  },
+  "output": {
+    "outcome": "returned"
+  },
+  "effects": {
+    "warnings": [
+      [
+        "auth_provider_availability_market_index_pending legacy_index=platform_1_provider_1 — market overlay writes can fail with E11000 until `npm run migrate:auth-provider-market-index` runs."
+      ]
+    ],
+    "logs": [],
+    "audit": [],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

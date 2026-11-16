@@ -1,0 +1,32 @@
+{
+  "call": {
+    "service": "AuthProviderAvailabilityService",
+    "method": "reportMarketIndexReadiness",
+    "input": {
+      "index": "down"
+    }
+  },
+  "output": {
+    "outcome": "returned"
+  },
+  "effects": {
+    "warnings": [
+      [
+        "auth_provider_availability_market_index_check_skipped: no perms"
+      ]
+    ],
+    "logs": [],
+    "audit": [],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

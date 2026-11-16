@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/auth-provider-availability",
+    "body": {
+      "ios": {
+        "google": "yes"
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "147",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"93-DTGFKmji+cILMrH6+/QRov5oM3Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "ios.google must be a boolean value",
+      "timestamp": "2026-11-15T05:04:00.000Z",
+      "path": "/admin/auth-provider-availability"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "rows": [],
+    "audit": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

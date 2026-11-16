@@ -2061,8 +2061,8 @@
       "target": "RATE_LIMIT_HITS_COLLECTION"
     },
     {
-      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.service.ts",
-      "enclosing": "AuthProviderAvailabilityService.reportMarketIndexReadiness",
+      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.mongo.adapter.ts",
+      "enclosing": "MongoAuthProviderAvailabilityAdapter.listIndexes",
       "ordinal": 1,
       "via": "indexes",
       "target": ""
@@ -3962,8 +3962,8 @@
     },
     {
       "kind": "bulk-write",
-      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.service.ts",
-      "enclosing": "AuthProviderAvailabilityService.writeCells",
+      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.mongo.adapter.ts",
+      "enclosing": "MongoAuthProviderAvailabilityAdapter.writeCells",
       "count": 1
     },
     {
@@ -7370,8 +7370,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.service.ts",
-      "enclosing": "AuthProviderAvailabilityService.writeCells",
+      "file": "apps/api/src/auth-provider-availability/auth-provider-availability.mongo.adapter.ts",
+      "enclosing": "MongoAuthProviderAvailabilityAdapter.writeCells",
       "count": 1
     },
     {

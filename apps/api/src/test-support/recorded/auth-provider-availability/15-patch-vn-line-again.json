@@ -1,0 +1,124 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/auth-provider-availability?market=VN",
+    "body": {
+      "web": {
+        "line": false
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "83",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"53-RbyLR3AvmgJoiVy7Mkt2SrSNxFc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ios": {
+        "apple": true,
+        "google": true
+      },
+      "android": {
+        "google": true
+      },
+      "web": {
+        "line": false
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "rows": [
+      {
+        "op": "updated",
+        "row": {
+          "platform": "web",
+          "market": "VN",
+          "provider": "line",
+          "enabled": false,
+          "updated_at": {
+            "$date": "2026-11-15T05:15:00.000Z"
+          },
+          "updated_by": "recorder-admin"
+        }
+      }
+    ],
+    "audit": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:15:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "auth_provider_availability.updated",
+          "entity_type": "auth_provider_availability",
+          "entity_id": "web.line.VN",
+          "summary": "line on web (market VN) is now disabled",
+          "metadata": {
+            "from": false,
+            "to": false,
+            "market": "VN"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "auth_provider_availability",
+        "filter": {
+          "platform": "web",
+          "provider": "line",
+          "market": "VN"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0
+          },
+          "$set": {
+            "platform": "web",
+            "provider": "line",
+            "market": "VN",
+            "enabled": false,
+            "updated_at": {
+              "$date": "2026-11-15T05:15:00.000Z"
+            },
+            "updated_by": "recorder-admin"
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

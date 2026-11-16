@@ -6,7 +6,9 @@ import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { TRANSACTION_PORT_PROVIDER } from '../data-access/transaction.mongo.adapter';
 import { AdminAuthProviderAvailabilityController } from './admin-auth-provider-availability.controller';
+import { AUTH_PROVIDER_AVAILABILITY_PORT_PROVIDER } from './auth-provider-availability.mongo.adapter';
 import { AuthProviderAvailabilityController } from './auth-provider-availability.controller';
 import { AuthProviderAvailabilityService } from './auth-provider-availability.service';
 import {
@@ -36,7 +38,13 @@ import {
     AdminAuthProviderAvailabilityController,
     AuthProviderAvailabilityController,
   ],
-  providers: [AuthProviderAvailabilityService, AuthAdminGuard, RolesGuard],
+  providers: [
+    AUTH_PROVIDER_AVAILABILITY_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
+    AuthProviderAvailabilityService,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
   exports: [AuthProviderAvailabilityService],
 })
 export class AuthProviderAvailabilityModule {}

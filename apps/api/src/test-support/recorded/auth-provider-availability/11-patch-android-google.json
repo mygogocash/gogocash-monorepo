@@ -1,0 +1,119 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/auth-provider-availability",
+    "body": {
+      "android": {
+        "google": true
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "62",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3e-UlqQIUrDVZyxBT2fsUxKnNQD/XI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ios": {
+        "apple": true,
+        "google": true
+      },
+      "android": {
+        "google": true
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "rows": [
+      {
+        "op": "inserted",
+        "row": {
+          "platform": "android",
+          "market": null,
+          "provider": "google",
+          "enabled": true,
+          "updated_at": {
+            "$date": "2026-11-15T05:11:00.000Z"
+          },
+          "updated_by": "recorder-admin"
+        }
+      }
+    ],
+    "audit": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:11:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "auth_provider_availability.updated",
+          "entity_type": "auth_provider_availability",
+          "entity_id": "android.google",
+          "summary": "google on android is now enabled",
+          "metadata": {
+            "from": null,
+            "to": true
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "auth_provider_availability",
+        "filter": {
+          "platform": "android",
+          "provider": "google",
+          "market": null
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0
+          },
+          "$set": {
+            "platform": "android",
+            "provider": "google",
+            "enabled": true,
+            "updated_at": {
+              "$date": "2026-11-15T05:11:00.000Z"
+            },
+            "updated_by": "recorder-admin"
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

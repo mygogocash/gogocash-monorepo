@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/auth-provider-availability",
+    "body": {
+      "ios": {
+        "apple": false
+      }
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "233",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e9-+t3zWREjp+hs5+OqE2RsgI0S748\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "iOS cannot offer a third-party login service unless Sign in with Apple is also enabled (App Store Review Guideline 4.8).",
+      "timestamp": "2026-11-15T05:19:00.000Z",
+      "path": "/admin/auth-provider-availability"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "rows": [],
+    "audit": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}
