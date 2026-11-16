@@ -58,6 +58,7 @@ import {
   hasValidApproval,
 } from './campaign-inbox-rules';
 import { CampaignOutboxPort } from './campaign-outbox.port';
+import { CampaignRecipientPort } from './campaign-recipient.port';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import type {
   SaveNotificationCampaignDto,
@@ -76,7 +77,6 @@ import {
   scopedAdminCampaignMarket,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
-import { CampaignRecipient } from './schemas/campaign-recipient.schema';
 import {
   NotificationCampaignDoc,
   NotificationCampaignDocument,
@@ -313,8 +313,8 @@ export class NotificationCampaignService {
     // The batch rows: index setup, the enqueue and the cancel write (#6400
     // Part 16).
     private readonly outbox: CampaignOutboxPort,
-    @InjectModel(CampaignRecipient.name)
-    private readonly recipientModel: Model<CampaignRecipient>,
+    // The (campaign, member) claim rows: index setup (#6400 Part 17).
+    private readonly recipients: CampaignRecipientPort,
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
     private readonly countries: CountriesService,
@@ -337,7 +337,7 @@ export class NotificationCampaignService {
     this.indexSetup ??= Promise.all([
       this.campaignModel.createIndexes(),
       this.outbox.ensureIndexes(),
-      this.recipientModel.createIndexes(),
+      this.recipients.ensureIndexes(),
     ]).then(
       () => undefined,
       (error: unknown) => {

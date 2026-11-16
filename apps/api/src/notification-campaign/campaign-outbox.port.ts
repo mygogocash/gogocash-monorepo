@@ -91,8 +91,9 @@ export abstract class CampaignOutboxPort {
   /**
    * Inserts one batch row: the campaign, send token, batch number,
    * idempotency key and `available_at` as given, `cursor_after` only when
-   * `cursorAfter` is a non-empty string, `status: 'retryable'`, `attempts: 0`,
-   * `dispatched: 0` and no lease. Answers `'queued'` when it stored the row.
+   * `cursorAfter` is a non-empty string, `status: 'retryable'`, `attempts: 0` and
+   * no lease (`dispatched` is 0 by the schema's default: the adapter does not
+   * write that field). Answers `'queued'` when it stored the row.
    * Answers `'duplicate'` when a row, in any status, already holds the
    * idempotency key: that row stays exactly as it was and nothing is written.
    * Any other failure throws, and is never answered as `'duplicate'`. Two

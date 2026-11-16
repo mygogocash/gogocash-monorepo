@@ -31,6 +31,7 @@ import {
 } from './campaign-inbox-enabled';
 import { updatesFocusPath } from './campaign-inbox-rules';
 import { CampaignOutboxPort } from './campaign-outbox.port';
+import { CampaignRecipientPort } from './campaign-recipient.port';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import {
   buildCampaignAudienceFilter,
@@ -47,7 +48,6 @@ import {
   promoPushTiming,
   readPromoPushPolicy,
 } from './promo-push-policy';
-import { CampaignRecipient } from './schemas/campaign-recipient.schema';
 import {
   NotificationCampaignDoc,
   NotificationCampaignDocument,
@@ -168,8 +168,11 @@ export class CampaignOutboxConsumerService {
     private readonly outbox: CampaignOutboxPort,
     @InjectModel(NotificationCampaignDoc.name)
     private readonly campaignModel: Model<NotificationCampaignDocument>,
-    @InjectModel(CampaignRecipient.name)
-    private readonly recipientModel: Model<CampaignRecipient>,
+    /**
+     * The (campaign, member) claim and the dispatch-result write of
+     * `campaign_recipients` (#6400 Part 17).
+     */
+    private readonly recipients: CampaignRecipientPort,
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
     @InjectModel(NotificationPreference.name)
@@ -546,16 +549,11 @@ export class CampaignOutboxConsumerService {
         dispatched += 1;
 
         try {
-          await this.recipientModel.updateOne(
-            { campaign_id: args.campaignId, user_id: userId },
-            {
-              $set: {
-                dispatch_status: status,
-                ...(pushStatus ? { push_status: pushStatus } : {}),
-                ...(emailErrorKind ? { email_error_kind: emailErrorKind } : {}),
-              },
-            },
-          );
+          await this.recipients.recordDispatch(args.campaignId, userId, {
+            status,
+            pushStatus,
+            emailErrorKind,
+          });
         } catch (error) {
           this.logger.warn(
             `Could not persist dispatch_status for campaign ${String(args.campaignId)} user ${id}: ${
@@ -767,18 +765,13 @@ export class CampaignOutboxConsumerService {
     userId: Types.ObjectId,
     sendToken: string,
   ): Promise<boolean> {
-    try {
-      await this.recipientModel.create({
-        campaign_id: campaignId,
-        user_id: userId,
-        send_token: sendToken,
-        claimed_at: new Date(),
-      });
-      return true;
-    } catch (error) {
-      if ((error as { code?: number })?.code === DUPLICATE_KEY) return false;
-      throw error;
-    }
+    const answer = await this.recipients.claimMember({
+      campaignId,
+      userId,
+      sendToken,
+      claimedAt: new Date(),
+    });
+    return answer === 'claimed';
   }
 
   private async readSendState(

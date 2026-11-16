@@ -7,6 +7,7 @@ import { OpsAlertDelivery } from 'src/ops-alert/schemas/ops-alert-delivery.schem
 import { AdminEmailCountsController } from './admin-email-counts.controller';
 import { AdminEmailCountsService } from './admin-email-counts.service';
 import { CAMPAIGN_OUTBOX_PORT_PROVIDER } from './campaign-outbox.mongo.adapter';
+import { CAMPAIGN_RECIPIENT_PORT_PROVIDER } from './campaign-recipient.mongo.adapter';
 import { NotificationCampaignModule } from './notification-campaign.module';
 
 /**
@@ -81,5 +82,16 @@ describe('NotificationCampaignModule wiring', () => {
         NotificationCampaignModule,
       ),
     ).toContain(CAMPAIGN_OUTBOX_PORT_PROVIDER);
+  });
+
+  // #6400 Part 17: the outbox consumer and NotificationCampaignService inject
+  // the recipient port, so the module must provide it.
+  it('provides the campaign recipient port to the outbox consumer and the campaign service', () => {
+    expect(
+      Reflect.getMetadata(
+        MODULE_METADATA.PROVIDERS,
+        NotificationCampaignModule,
+      ),
+    ).toContain(CAMPAIGN_RECIPIENT_PORT_PROVIDER);
   });
 });

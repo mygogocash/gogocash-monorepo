@@ -37,6 +37,8 @@ function harness(
     indexError?: Error;
     /** The outbox port's index setup fails (the campaign model's is `indexError`). */
     outboxIndexError?: Error;
+    /** The recipient port's index setup fails. */
+    recipientIndexError?: Error;
     inboxIndexError?: Error;
     auditDb?: unknown;
   } = {},
@@ -113,7 +115,16 @@ function harness(
     completeForCampaign: jest.fn().mockResolvedValue(0),
   };
 
-  const recipientModel = { createIndexes: jest.fn().mockResolvedValue([]) };
+  // The campaign recipient port (#6400 Part 17). The service only builds its
+  // index through it; the adapter's call is pinned in
+  // `campaign-recipient.mongo.adapter.spec.ts` and the shared contract.
+  const recipients = {
+    ensureIndexes: jest.fn(() =>
+      options.recipientIndexError
+        ? Promise.reject(options.recipientIndexError)
+        : Promise.resolve(),
+    ),
+  };
 
   const userModel = {
     countDocuments: jest.fn((filter: Record<string, unknown>) => {
@@ -142,7 +153,7 @@ function harness(
   const service = new NotificationCampaignService(
     campaignModel as never,
     outbox as never,
-    recipientModel as never,
+    recipients as never,
     userModel as never,
     countries as never,
     updates as never,
@@ -153,6 +164,7 @@ function harness(
     updates,
     campaignModel,
     outbox,
+    recipients,
     userModel,
     countCalls,
     enqueued,
@@ -997,20 +1009,76 @@ describe('enqueueBatch', () => {
 });
 
 describe('ensureIndexes', () => {
-  it('asks the campaign model, the outbox port and the recipient model, all in one go, and caches the result', async () => {
+  it('asks the campaign model, the outbox port and the recipient port, all in one go, and caches the result', async () => {
     const h = harness();
     await h.service.ensureIndexes();
     await h.service.ensureIndexes();
     expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
     expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
+    expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
   });
 
-  it('starts all three together: a failing outbox setup does not stop the other two from being asked', async () => {
+  it('starts all three together: each is asked before any of them has settled, so none is awaited before the next starts', async () => {
+    const releases: Array<() => void> = [];
+    const held = () =>
+      new Promise<never[]>((resolve) => {
+        releases.push(() => resolve([]));
+      });
+    const h = harness();
+    h.campaignModel.createIndexes.mockImplementation(held);
+    h.outbox.ensureIndexes.mockImplementation(
+      held as unknown as () => Promise<void>,
+    );
+    h.recipients.ensureIndexes.mockImplementation(
+      held as unknown as () => Promise<void>,
+    );
+
+    const settled = jest.fn();
+    const running = h.service.ensureIndexes().then(settled);
+    // Let every microtask that could start a later build run first.
+    for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+
+    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
+    expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
+    expect(settled).not.toHaveBeenCalled();
+
+    for (const release of releases) release();
+    await running;
+    expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failing recipient setup does not stop the other two from being asked, and is thrown as it is', async () => {
+    const failure = new Error('recipient index build failed');
+    const h = harness({ recipientIndexError: failure });
+    await expect(h.service.ensureIndexes()).rejects.toBe(failure);
+    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
+    expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failing outbox setup does not stop the other two from being asked', async () => {
     const failure = new Error('outbox index build failed');
     const h = harness({ outboxIndexError: failure });
     await expect(h.service.ensureIndexes()).rejects.toBe(failure);
     expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
     expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
+    expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
+  });
+
+  it('503s a send before any write when the recipient index could not be built', async () => {
+    const dto = { expected_recipient_count: 3 };
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+    const h = harness({
+      userCount: 3,
+      recipientIndexError: new Error('index build failed'),
+      campaign: approvedBySecondAdmin(),
+    });
+    await expect(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH'),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(h.enqueued).toHaveLength(0);
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('clears the cache on a failure, so the next call asks again, and rethrows the failure itself', async () => {
