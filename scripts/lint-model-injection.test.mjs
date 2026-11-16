@@ -1128,3 +1128,130 @@ test('the command line names a .save( call outside a .mongo.adapter.ts file', ()
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a doc['save']() element-access call outside an adapter is refused; adapters and tests stay allowed", () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "export async function go(doc) {",
+      "  await doc['save']();",
+      '  await doc[`save`]();',
+      "  await doc?.['save']();",
+      '}',
+      '',
+    ].join('\n'),
+    'widget/widget.mongo.adapter.ts': "export const saveDoc = (doc) => doc['save']();\n",
+    'widget/widget.service.spec.ts': "export const saveDoc = (doc) => doc['save']();\n",
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 2, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 3, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 4, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a doc[k]() call with 'save' held in a const outside an adapter is refused; non-const, shadowed, or bare 'save' stays allowed", () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "const SAVE_KEY = 'save';",
+      "const label = 'save';",
+      'export async function go(doc) {',
+      "  const localKey = 'save' as const;",
+      '  let nonConst = \'save\';',
+      '  await doc[SAVE_KEY]();',
+      '  await doc[localKey]();',
+      '  await doc[nonConst]();',
+      '  return label;',
+      '}',
+      'export async function shadowed(doc) {',
+      "  const SAVE_KEY = 'other';",
+      '  await doc[SAVE_KEY]();',
+      '}',
+      '',
+    ].join('\n'),
+    'widget/widget.mongo.adapter.ts': "const K = 'save'; export const saveDoc = (doc) => doc[K]();\n",
+    'widget/widget.service.spec.ts': "const K = 'save'; export const saveDoc = (doc) => doc[K]();\n",
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 6, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 7, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a doc.save.call( call outside an adapter is refused, and an exception drops the this-argument', () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      'export async function go(doc, tx) {',
+      '  await doc.save.call(doc, { session: tx });',
+      '}',
+      '',
+    ].join('\n'),
+    'widget/widget.mongo.adapter.ts': 'export const saveDoc = (doc) => doc.save.call(doc);\n',
+    'widget/widget.service.spec.ts': 'export const saveDoc = (doc) => doc.save.call(doc);\n',
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 2, token: '.save(' },
+    ]);
+    assert.deepEqual(
+      findViolations({
+        srcRoot: root,
+        modules: ['widget'],
+        exceptions: [{ file: 'widget/widget.service.ts', call: 'doc.save.call({session:tx})', ticket: '#6403', why: 'test' }],
+      }),
+      [],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a doc.save.apply( call outside an adapter is refused', () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      'export async function go(doc, tx) {',
+      '  await doc.save.apply(doc, [{ session: tx }]);',
+      '}',
+      '',
+    ].join('\n'),
+    'widget/widget.mongo.adapter.ts': 'export const saveDoc = (doc) => doc.save.apply(doc, []);\n',
+    'widget/widget.service.spec.ts': 'export const saveDoc = (doc) => doc.save.apply(doc, []);\n',
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 2, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a doc.save.bind( call outside an adapter is refused, whether called at once or kept in a const', () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      'export async function go(doc) {',
+      '  await doc.save.bind(doc)();',
+      '  const bound = doc.save.bind(doc);',
+      '  await bound();',
+      '}',
+      '',
+    ].join('\n'),
+    'widget/widget.mongo.adapter.ts': 'export const saveDoc = (doc) => doc.save.bind(doc)();\n',
+    'widget/widget.service.spec.ts': 'export const saveDoc = (doc) => doc.save.bind(doc)();\n',
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.service.ts', line: 2, token: '.save(' },
+      { file: 'widget/widget.service.ts', line: 3, token: '.save(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

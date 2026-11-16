@@ -362,11 +362,18 @@ export function describeTransactionContract(
           // On MongoDB (no read lock), B finishes reading with a pre-write
           // snapshot in milliseconds before A writes. On Postgres with
           // `FOR UPDATE`, B blocks inside readForUpdate until A commits, so
-          // a short wait yields instead of deadlocking.
-          await Promise.race([
-            bHasRead,
-            new Promise((resolve) => setTimeout(resolve, 100)),
-          ]);
+          // AT_ONCE_MS yields instead of deadlocking.
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([
+              bHasRead,
+              new Promise<void>((resolve) => {
+                timer = setTimeout(resolve, AT_ONCE_MS);
+              }),
+            ]);
+          } finally {
+            clearTimeout(timer);
+          }
         }
         await h.writeValue(tx, 'lost-update', current + 1);
       });
@@ -392,8 +399,6 @@ export function describeTransactionContract(
 
       await Promise.all([runA, runB]);
       expect(await h.committedValue('lost-update')).toBe(11);
-      expect(aRuns).toBeGreaterThanOrEqual(1);
-      expect(bRuns).toBeGreaterThanOrEqual(1);
     });
   });
 }

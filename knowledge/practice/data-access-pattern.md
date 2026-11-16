@@ -107,8 +107,10 @@ hydrated stays hydrated, so the schema's casts still apply, and returns
   millisecond share it, and a JavaScript `Date` drops the microseconds
   Postgres keeps. Otherwise the method sends a plain `$set` of the changed
   fields, which is what the save sent. Name port and service methods by
-  intent, never `save`: Q1A's lint check refuses a `.save(` call in a listed
-  module outside its adapter.
+  intent, never `save`: Q1A's lint check refuses `.save(` in a listed module
+  outside its adapter (`doc.save()`, `doc['save']()`, a `const` `'save'`
+  key, `.call(`, `.apply(` and `.bind(`; see "The lint list and named
+  exceptions" below for what it covers and misses).
 - **The move keeps the save's guard and today's version bumps exactly.**
   Mongoose puts `__v` in a save's filter only for some array writes, such as
   replacing an array or writing an element by position, so a save that
@@ -259,14 +261,20 @@ user. The port fixes the semantics, not each caller:
 - **Only `assertInRun` protects a write.** It always writes a changed value
   (it increments a counter), because on MongoDB an update that changes
   nothing takes no write intent and so collides with no takeover. The lease
-  contract pins that a takeover tried between `assertInRun` and the commit
-  cannot succeed before that run ends. `assertHeld` is one read and fences
-  nothing after it. An outside effect, such as a payment call or a message,
-  is protected only by its own idempotency key.
+  contract pins both halves: a takeover attempted between `assertInRun` and
+  the commit cannot succeed before that run ends, and after the commit the
+  taker sees the truth (if `assertInRun` renewed the lease, the taker sees
+  the committed counter and expiry and does not take it). `assertHeld` is
+  one read and fences nothing after it. An outside effect, such as a payment
+  call or a message, is protected only by its own idempotency key.
 - **The scheduler lock adopts the port only in its own money Part,** after a
-  design note and Fronk's review. Today it re-takes with its per-process
-  token on every tick, which `acquire` refuses, and its fence guards the
-  scheduled money jobs.
+  design note and Fronk's review. Today `SchedulerLockService` keeps one
+  per-process UUID (`ownerToken`): while it holds the lock, each beat calls
+  `renew()`, and `tryAcquire()` runs only when the process does not hold it
+  (`counter` is null or the local hold expired), where it can re-take
+  re-entrantly for the same owner without raising `counter`. Non-re-entrant
+  `acquire` breaks only that re-entrant `tryAcquire` (not every beat), and
+  its fence guards the scheduled money jobs.
 - **The reconciliation lease stays outside the port.** It is founder-locked
   (`withdraw/`), shares the gap scan's collection, and stays on the
   application clock while its neighbours move to the database clock. The
@@ -323,9 +331,27 @@ No new lint is needed: in a listed module the lint already refuses
   `*.mongo.adapter.ts`. A call counts, and so do an alias, a cast
   (`(mongoSessionOf as any)(tx)`), a bare value and a destructured key
   (#6525). It also refuses a numeric literal 11000 or 11001 in those files,
-  except test support under `testing/` (#6557). The script's header lists
-  what it does not cover, such as a string token (`@Inject('XModel')`) or a
-  code or helper imported under another name from a file it does not read.
+  except test support under `testing/` (#6557), and any `.save(` call:
+  - **covered `.save(` forms:** a property access named `save` (`doc.save()`,
+    `doc?.save()`, `doc.save?.()`, `(doc as any).save()`, `super.save()`),
+    an element access with `'save'` or `` `save` `` (`doc['save']()`,
+    `doc?.['save']()`), an element access with a `const` initialized to
+    `'save'` or `` `save` `` (`const k = 'save'; doc[k]()`), through
+    brackets, casts, `!`, `satisfies`, a comma (`(0, doc.save)()`),
+    `.call(` (`doc.save.call(...)`), `.apply(` (`doc.save.apply(...)`) and
+    `.bind(` (`doc.save.bind(...)`, whether called at once or stored). Bare
+    `save()`, `'save'` as a string or property key, and uncalled reads of
+    `.save` are allowed;
+  - **missed `.save(` forms (and other document writes):**
+    `Reflect.apply(doc.save, ...)` and `Reflect.get(doc, 'save')`,
+    destructuring (`const { save } = doc; save()`), a key held in a `let`,
+    `var`, parameter, property or function or built at run time, `.bind(`,
+    `.call(` or `.apply(` reached by element access (`doc.save['call']()`)
+    or alias (`const s = doc.save; s()`), and other document writes
+    (`doc.updateOne(...)` or `doc.deleteOne(...)`).
+  The script's header also lists what the name and code scans do not cover,
+  such as a string token (`@Inject('XModel')`) or a code or helper imported
+  under another name from a file it does not read.
 - **Listing a module:** add it to `MODULES_BEHIND_THE_LAYER` in the Part that
   moves it.
 - **Named exceptions:** a reference that has to stay, such as one to a
