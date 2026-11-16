@@ -120,46 +120,94 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
     return plain(leased);
   }
 
+  async recordAttempt(
+    id: Types.ObjectId,
+    leaseToken: string,
+    attempt: {
+      readonly personUuids: readonly string[];
+      readonly personRequestedAt?: Date;
+    },
+  ): Promise<PosthogPersonDeletionWrite> {
+    return this.writePersons(id, leaseToken, attempt, true);
+  }
+
+  async recordPersons(
+    id: Types.ObjectId,
+    leaseToken: string,
+    persons: {
+      readonly personUuids: readonly string[];
+      readonly personRequestedAt?: Date;
+    },
+  ): Promise<PosthogPersonDeletionWrite> {
+    return this.writePersons(id, leaseToken, persons, false);
+  }
+
+  /**
+   * One update pipeline, so what the row already holds is read in the same
+   * write: a time already stored is kept (`$ifNull`), the counter adds to
+   * its own value, and an empty list leaves the stored list as it is.
+   * `$literal` keeps the values from being read as expressions.
+   */
+  private async writePersons(
+    id: Types.ObjectId,
+    leaseToken: string,
+    persons: {
+      readonly personUuids: readonly string[];
+      readonly personRequestedAt?: Date;
+    },
+    countRequest: boolean,
+  ): Promise<PosthogPersonDeletionWrite> {
+    const set: Record<string, unknown> = {};
+    if (persons.personUuids.length > 0) {
+      set.vendor_person_uuids = { $literal: [...persons.personUuids] };
+    }
+    if (persons.personRequestedAt) {
+      set.vendor_person_requested_at = {
+        $ifNull: [
+          '$vendor_person_requested_at',
+          { $literal: persons.personRequestedAt },
+        ],
+      };
+    }
+    if (countRequest) {
+      set.vendor_requests_sent = {
+        $add: [{ $ifNull: ['$vendor_requests_sent', 0] }, 1],
+      };
+    }
+    if (Object.keys(set).length === 0) {
+      // Nothing to write, but the token is still the guard.
+      const row = await this.model.countDocuments({
+        _id: id,
+        lease_token: leaseToken,
+      });
+      return row === 1 ? 'applied' : 'lost';
+    }
+    const result = await this.model.updateOne(
+      { _id: id, lease_token: leaseToken },
+      [{ $set: set }],
+      { updatePipeline: true },
+    );
+    return applied(result);
+  }
+
   async recordRequest(
     id: Types.ObjectId,
     leaseToken: string,
     request: {
       readonly vendorJobId: string;
-      readonly personUuids: readonly string[];
-      readonly personRequestedAt?: Date;
       readonly receipt: PosthogVendorReceipt;
     },
   ): Promise<PosthogPersonDeletionWrite> {
-    const fields = {
-      vendor_job_id: request.vendorJobId,
-      vendor_person_uuids: [...request.personUuids],
-      vendor_receipt: request.receipt,
-    };
-    // An update pipeline, so a time already stored is kept: `$ifNull` reads
-    // the row as it is. `$literal` keeps the values from being read as
-    // expressions.
-    const filter = { _id: id, lease_token: leaseToken };
-    const result = request.personRequestedAt
-      ? await this.model.updateOne(
-          filter,
-          [
-            {
-              $set: {
-                vendor_job_id: { $literal: fields.vendor_job_id },
-                vendor_person_uuids: { $literal: fields.vendor_person_uuids },
-                vendor_receipt: { $literal: fields.vendor_receipt },
-                vendor_person_requested_at: {
-                  $ifNull: [
-                    '$vendor_person_requested_at',
-                    { $literal: request.personRequestedAt },
-                  ],
-                },
-              },
-            },
-          ],
-          { updatePipeline: true },
-        )
-      : await this.model.updateOne(filter, { $set: fields });
+    const result = await this.model.updateOne(
+      { _id: id, lease_token: leaseToken },
+      {
+        $set: {
+          vendor_job_id: request.vendorJobId,
+          vendor_receipt: request.receipt,
+        },
+        $inc: { vendor_answers_read: 1 },
+      },
+    );
     return applied(result);
   }
 
@@ -202,10 +250,10 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
     return applied(result);
   }
 
-  async markVerified(
+  async markDone(
     id: Types.ObjectId,
     leaseToken: string,
-    verified: {
+    done: {
       readonly at: Date;
       readonly verification: PosthogPersonDeletionVerification;
     },
@@ -215,9 +263,12 @@ export class MongoPosthogPersonDeletionAdapter extends PosthogPersonDeletionPort
       {
         $set: {
           status: 'suppressed',
-          completed_at: verified.at,
-          verified_at: verified.at,
-          verification: verified.verification,
+          completed_at: done.at,
+          // Only a provider_completed row is a proof.
+          ...(done.verification === 'provider_completed'
+            ? { verified_at: done.at }
+            : {}),
+          verification: done.verification,
           error_count: 0,
         },
         $unset: {

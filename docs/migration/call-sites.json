@@ -9,7 +9,7 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2701,
+    "model calls": 2702,
     "model calls that pass a session": 467,
     "injected models": 760,
     "files that inject models": 254,
@@ -50,7 +50,7 @@
     },
     {
       "method": "countDocuments",
-      "calls": 135,
+      "calls": 136,
       "inTransaction": 15
     },
     {
@@ -306,6 +306,11 @@
       "inTransaction": 0
     },
     {
+      "module": "analytics",
+      "calls": 18,
+      "inTransaction": 0
+    },
+    {
       "module": "product-access",
       "calls": 18,
       "inTransaction": 0
@@ -313,11 +318,6 @@
     {
       "module": "tasks",
       "calls": 18,
-      "inTransaction": 0
-    },
-    {
-      "module": "analytics",
-      "calls": 17,
       "inTransaction": 0
     },
     {

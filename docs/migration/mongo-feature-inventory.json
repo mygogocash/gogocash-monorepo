@@ -33,7 +33,7 @@
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
-    "increment": 110,
+    "increment": 111,
     "find-and-update": 333,
     "upsert": 257,
     "bulk-write": 14,
@@ -6286,6 +6286,12 @@
       "kind": "increment",
       "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
       "enclosing": "MongoPosthogPersonDeletionAdapter.markRetry",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.recordRequest",
       "count": 1
     },
     {

@@ -147,48 +147,49 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     ).resolves.toBeNull();
   });
 
-  it('recordRequest: updateOne on the id and the token, sets the job marker, the uuids and the receipt; lost when nothing matched', async () => {
+  const receipt = {
+    persons_found: 1,
+    persons_queued_for_deletion: 1,
+    events_queued_for_deletion: true,
+  };
+
+  it('recordAttempt: an update pipeline on the id and the token that sets the uuids, keeps a stored time and adds 1 to the sent counter', async () => {
     const model = { updateOne: jest.fn(async () => ({ matchedCount: 1 })) };
-    const receipt = {
-      persons_found: 1,
-      persons_queued_for_deletion: 1,
-      events_queued_for_deletion: true,
-    };
     await expect(
-      adapterOver(model).recordRequest(ID, 'tok', {
-        vendorJobId: 'requested:x',
+      adapterOver(model).recordAttempt(ID, 'tok', {
         personUuids: ['u-1', 'u-2'],
-        receipt,
+        personRequestedAt: NOW,
       }),
     ).resolves.toBe('applied');
-    expect(model.updateOne).toHaveBeenCalledWith(
-      { _id: ID, lease_token: 'tok' },
-      {
-        $set: {
-          vendor_job_id: 'requested:x',
-          vendor_person_uuids: ['u-1', 'u-2'],
-          vendor_receipt: receipt,
-        },
-      },
-    );
-    // With a time: an update pipeline that keeps a time already stored.
-    model.updateOne.mockClear();
-    await adapterOver(model).recordRequest(ID, 'tok', {
-      vendorJobId: 'requested:x',
-      personUuids: ['u-1'],
-      personRequestedAt: NOW,
-      receipt,
-    });
     expect(model.updateOne).toHaveBeenCalledWith(
       { _id: ID, lease_token: 'tok' },
       [
         {
           $set: {
-            vendor_job_id: { $literal: 'requested:x' },
-            vendor_person_uuids: { $literal: ['u-1'] },
-            vendor_receipt: { $literal: receipt },
+            vendor_person_uuids: { $literal: ['u-1', 'u-2'] },
             vendor_person_requested_at: {
               $ifNull: ['$vendor_person_requested_at', { $literal: NOW }],
+            },
+            vendor_requests_sent: {
+              $add: [{ $ifNull: ['$vendor_requests_sent', 0] }, 1],
+            },
+          },
+        },
+      ],
+      { updatePipeline: true },
+    );
+  });
+
+  it('recordAttempt: an empty list does not set the uuid list, and no time sets no time; the counter still goes up', async () => {
+    const model = { updateOne: jest.fn(async () => ({ matchedCount: 1 })) };
+    await adapterOver(model).recordAttempt(ID, 'tok', { personUuids: [] });
+    expect(model.updateOne).toHaveBeenCalledWith(
+      { _id: ID, lease_token: 'tok' },
+      [
+        {
+          $set: {
+            vendor_requests_sent: {
+              $add: [{ $ifNull: ['$vendor_requests_sent', 0] }, 1],
             },
           },
         },
@@ -197,9 +198,72 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     );
     model.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
     await expect(
+      adapterOver(model).recordAttempt(ID, 'tok', { personUuids: [] }),
+    ).resolves.toBe('lost');
+  });
+
+  it('recordPersons: the same pipeline without the counter', async () => {
+    const model = { updateOne: jest.fn(async () => ({ matchedCount: 1 })) };
+    await expect(
+      adapterOver(model).recordPersons(ID, 'tok', {
+        personUuids: ['u-9'],
+        personRequestedAt: NOW,
+      }),
+    ).resolves.toBe('applied');
+    expect(model.updateOne).toHaveBeenCalledWith(
+      { _id: ID, lease_token: 'tok' },
+      [
+        {
+          $set: {
+            vendor_person_uuids: { $literal: ['u-9'] },
+            vendor_person_requested_at: {
+              $ifNull: ['$vendor_person_requested_at', { $literal: NOW }],
+            },
+          },
+        },
+      ],
+      { updatePipeline: true },
+    );
+  });
+
+  it('recordPersons: with nothing to write it writes nothing and only checks the token', async () => {
+    const model = {
+      updateOne: jest.fn(),
+      countDocuments: jest.fn(async () => 1),
+    };
+    await expect(
+      adapterOver(model).recordPersons(ID, 'tok', { personUuids: [] }),
+    ).resolves.toBe('applied');
+    expect(model.updateOne).not.toHaveBeenCalled();
+    expect(model.countDocuments).toHaveBeenCalledWith({
+      _id: ID,
+      lease_token: 'tok',
+    });
+    model.countDocuments.mockResolvedValueOnce(0);
+    await expect(
+      adapterOver(model).recordPersons(ID, 'tok', { personUuids: [] }),
+    ).resolves.toBe('lost');
+  });
+
+  it('recordRequest: updateOne on the id and the token, sets the job marker and the receipt, adds 1 to the answers counter, and touches no uuid or time; lost when nothing matched', async () => {
+    const model = { updateOne: jest.fn(async () => ({ matchedCount: 1 })) };
+    await expect(
+      adapterOver(model).recordRequest(ID, 'tok', {
+        vendorJobId: 'requested:x',
+        receipt,
+      }),
+    ).resolves.toBe('applied');
+    expect(model.updateOne).toHaveBeenCalledWith(
+      { _id: ID, lease_token: 'tok' },
+      {
+        $set: { vendor_job_id: 'requested:x', vendor_receipt: receipt },
+        $inc: { vendor_answers_read: 1 },
+      },
+    );
+    model.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+    await expect(
       adapterOver(model).recordRequest(ID, 'tok', {
         vendorJobId: 'y',
-        personUuids: [],
         receipt,
       }),
     ).resolves.toBe('lost');
@@ -243,11 +307,11 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     );
   });
 
-  it('markVerified: updateOne on the id and the token, suppressed with the verification stamps and a zero error count, the lease, last error and uuids unset', async () => {
+  it('markDone: provider_completed sets verified_at; the lease, last error and uuids are unset', async () => {
     const model = { updateOne: jest.fn(async () => ({ matchedCount: 1 })) };
 
     await expect(
-      adapterOver(model).markVerified(ID, 'tok', {
+      adapterOver(model).markDone(ID, 'tok', {
         at: NOW,
         verification: 'provider_completed',
       }),
@@ -273,6 +337,25 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     );
   });
 
+  it.each(['no_person_found', 'person_absent_events_unverified'] as const)(
+    'markDone: %s sets completed_at and the verification but no verified_at',
+    async (verification) => {
+      const model = { updateOne: jest.fn(async () => ({ matchedCount: 1 })) };
+      await adapterOver(model).markDone(ID, 'tok', { at: NOW, verification });
+      const [, update] = model.updateOne.mock.calls[0] as unknown as [
+        unknown,
+        { $set: Record<string, unknown> },
+      ];
+      expect(update.$set).toEqual({
+        status: 'suppressed',
+        completed_at: NOW,
+        verification,
+        error_count: 0,
+      });
+      expect(update.$set).not.toHaveProperty('verified_at');
+    },
+  );
+
   it('answers lost when no row matched', async () => {
     const model = { updateOne: jest.fn(async () => ({ matchedCount: 0 })) };
     const adapter = adapterOver(model);
@@ -283,7 +366,6 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     await expect(
       adapter.recordRequest(ID, 't', {
         vendorJobId: 'v',
-        personUuids: [],
         receipt: {
           persons_found: 0,
           persons_queued_for_deletion: 0,
@@ -292,7 +374,10 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
       }),
     ).resolves.toBe('lost');
     await expect(
-      adapter.markVerified(ID, 't', {
+      adapter.recordAttempt(ID, 't', { personUuids: [] }),
+    ).resolves.toBe('lost');
+    await expect(
+      adapter.markDone(ID, 't', {
         at: NOW,
         verification: 'no_person_found',
       }),
@@ -323,7 +408,6 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     await expect(
       adapter.recordRequest(ID, 't', {
         vendorJobId: 'v',
-        personUuids: [],
         receipt: {
           persons_found: 0,
           persons_queued_for_deletion: 0,
@@ -331,12 +415,18 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
         },
       }),
     ).rejects.toBe(failure);
+    await expect(
+      adapter.recordAttempt(ID, 't', { personUuids: ['u'] }),
+    ).rejects.toBe(failure);
+    await expect(
+      adapter.recordPersons(ID, 't', { personUuids: ['u'] }),
+    ).rejects.toBe(failure);
     await expect(adapter.markPending(ID, 't', NOW)).rejects.toBe(failure);
     await expect(
       adapter.markRetry(ID, 't', { availableAt: NOW, message: 'm' }),
     ).rejects.toBe(failure);
     await expect(
-      adapter.markVerified(ID, 't', {
+      adapter.markDone(ID, 't', {
         at: NOW,
         verification: 'no_person_found',
       }),

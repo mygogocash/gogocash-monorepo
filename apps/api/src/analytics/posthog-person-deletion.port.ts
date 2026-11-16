@@ -20,7 +20,7 @@ import type {
  * request a tombstone, so a member has at most one row whatever its status.
  *
  * What a row means (#6645): `suppressed` through the drain means PostHog said
- * so (see `markVerified`); a failing request stays `pending` with `error_count`
+ * so (see `markDone`); a failing request stays `pending` with `error_count`
  * and `last_error` and is never dropped. Known gap, tracked in #6645: nothing
  * consults a row yet to stop a delayed analytics-outbox delivery.
  */
@@ -43,6 +43,8 @@ export type PosthogPersonDeletionRow = {
   vendor_job_id?: string;
   vendor_person_uuids?: string[];
   vendor_person_requested_at?: Date;
+  vendor_requests_sent?: number;
+  vendor_answers_read?: number;
   vendor_receipt?: PosthogVendorReceipt;
   /** Consecutive errors. A row stored before the field existed has none: read it as 0. */
   error_count?: number;
@@ -132,19 +134,47 @@ export abstract class PosthogPersonDeletionPort {
   ): Promise<PosthogPersonDeletionRow | null>;
 
   /**
-   * The deletion request was sent: sets `vendor_job_id`, `vendor_person_uuids`
-   * and `vendor_receipt`, and `vendor_person_requested_at` to `personRequestedAt`
-   * when one is given and the row has none yet (a value already stored is
-   * kept: a second request never moves it). Matches on the id and the token, otherwise `'lost'`
-   * and nothing written.
+   * Written BEFORE every deletion request is sent: sets `vendor_person_uuids`
+   * to `personUuids` when that list is not empty (an empty list leaves the
+   * stored list alone, it never clears it), sets `vendor_person_requested_at`
+   * to `personRequestedAt` when one is given and the row has none yet (a value
+   * already stored is kept), and adds 1 to `vendor_requests_sent`. Matches on
+   * the id and the token, otherwise `'lost'` and nothing written: the caller
+   * then does not send the request.
+   */
+  abstract recordAttempt(
+    id: Types.ObjectId,
+    leaseToken: string,
+    attempt: {
+      readonly personUuids: readonly string[];
+      readonly personRequestedAt?: Date;
+    },
+  ): Promise<PosthogPersonDeletionWrite>;
+
+  /**
+   * Stores person UUIDs found without sending a request: as `recordAttempt`,
+   * but `vendor_requests_sent` is not touched.
+   */
+  abstract recordPersons(
+    id: Types.ObjectId,
+    leaseToken: string,
+    persons: {
+      readonly personUuids: readonly string[];
+      readonly personRequestedAt?: Date;
+    },
+  ): Promise<PosthogPersonDeletionWrite>;
+
+  /**
+   * A valid answer to a deletion request was read: sets `vendor_job_id` and
+   * `vendor_receipt` and adds 1 to `vendor_answers_read`. It never touches
+   * `vendor_person_uuids` or `vendor_person_requested_at`. Matches on the id
+   * and the token, otherwise `'lost'` and nothing written.
    */
   abstract recordRequest(
     id: Types.ObjectId,
     leaseToken: string,
     request: {
       readonly vendorJobId: string;
-      readonly personUuids: readonly string[];
-      readonly personRequestedAt?: Date;
       readonly receipt: PosthogVendorReceipt;
     },
   ): Promise<PosthogPersonDeletionWrite>;
@@ -173,15 +203,18 @@ export abstract class PosthogPersonDeletionPort {
   ): Promise<PosthogPersonDeletionWrite>;
 
   /**
-   * PostHog's answer made the row done: `status: 'suppressed'`, `completed_at`
-   * and `verified_at` `at`, `verification`, `error_count` 0; the token, expiry,
-   * `last_error` and `vendor_person_uuids` removed. Same match and same
-   * `'lost'` as `markPending`.
+   * Ends the row: `status: 'suppressed'`, `completed_at` `at`, `verification`,
+   * `error_count` 0; the token, expiry, `last_error` and `vendor_person_uuids`
+   * removed. `verified_at` is set to `at` ONLY for `provider_completed`, the one
+   * outcome that is a proof (PostHog's own status rows say the event deletion
+   * completed). `no_person_found` and `person_absent_events_unverified` end the
+   * row without proving anything and leave `verified_at` unset. Same match and
+   * same `'lost'` as `markPending`.
    */
-  abstract markVerified(
+  abstract markDone(
     id: Types.ObjectId,
     leaseToken: string,
-    verified: {
+    done: {
       readonly at: Date;
       readonly verification: PosthogPersonDeletionVerification;
     },
