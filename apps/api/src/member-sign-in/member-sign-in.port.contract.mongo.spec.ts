@@ -39,7 +39,10 @@ describeLocalMongo('MongoMemberSignInAdapter on a real MongoDB (#6399)', () => {
   let connection: Connection;
   let events: Model<MemberSignInEvent>;
   let broken: Model<MemberSignInEvent>;
-  let noRetention: Model<MemberSignInEvent>;
+  let noRetention: {
+    createCollection(): Promise<unknown>;
+    createIndexes(): Promise<unknown>;
+  };
 
   beforeAll(async () => {
     connection = await mongoose
@@ -70,7 +73,7 @@ describeLocalMongo('MongoMemberSignInAdapter on a real MongoDB (#6399)', () => {
       'MemberSignInEventNoRetention',
       noRetentionSchema,
       'member_sign_in_events_no_retention',
-    ) as Model<MemberSignInEvent>;
+    );
     await noRetention.createCollection();
     await noRetention.createIndexes();
   });
@@ -124,7 +127,7 @@ describeLocalMongo('MongoMemberSignInAdapter on a real MongoDB (#6399)', () => {
     },
     stored,
     brokenPort: () => new MongoMemberSignInAdapter(broken),
-    withoutRetention: () => new MongoMemberSignInAdapter(noRetention),
+    withoutRetention: () => new MongoMemberSignInAdapter(noRetention as never),
   }));
 
   it('keeps the sign-in collection and its retention index', async () => {
