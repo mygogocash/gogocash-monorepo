@@ -17,6 +17,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { SavedController } from './saved.controller';
+import { SAVED_ITEMS_PORT_PROVIDER } from './saved-items.mongo.adapter';
 import { SavedItemsService } from './saved-items.service';
 import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
 
@@ -46,6 +47,7 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
   ],
   controllers: [SavedController],
   providers: [
+    SAVED_ITEMS_PORT_PROVIDER,
     SavedItemsService,
     ExploreService,
     FirebaseAuthGuard,

@@ -145,6 +145,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'golink',
   'compare',
   'shop-links',
+  // #6397 Part 2
+  'saved',
   // #6396 Part 5
   'auth-provider-availability',
   // #6396 Part 4
