@@ -10,10 +10,8 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { NOTIFICATION_EVENT_CATALOG } from 'src/notification/notification-event.catalog';
-import {
-  MongoNotificationDeliveryAdapter,
-  emailCountsPipeline,
-} from 'src/notification/notification-delivery.mongo.adapter';
+import { emailCountsPipeline } from 'src/notification/email-count.pipeline';
+import { MongoNotificationDeliveryAdapter } from 'src/notification/notification-delivery.mongo.adapter';
 import {
   MongoNotificationSkipCountAdapter,
   skipCountsPipeline,

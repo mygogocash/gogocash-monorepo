@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
 import { opsCountIndexReady } from 'src/notification/email-count-index.migration';
-import { emailCountsPipeline } from 'src/notification/notification-delivery.mongo.adapter';
+import { emailCountsPipeline } from 'src/notification/email-count.pipeline';
 import type {
   EmailCountGroup,
   EmailCountQuery,

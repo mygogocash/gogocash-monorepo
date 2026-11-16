@@ -12,7 +12,7 @@
     "model calls that pass a session": 467,
     "module folders": 101,
     "distinct models": 212,
-    "files with a model call": 298
+    "files with a model call": 300
   },
   "modules": [
     {
@@ -1264,14 +1264,14 @@
       "module": "notification-campaign",
       "calls": 50,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 5,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 9,
-      "files": 5,
+      "files": 7,
       "models": [
         {
           "model": "NotificationCampaignDoc",
@@ -4106,27 +4106,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2606,
+        "calls": 2601,
         "passingSession": 458,
         "lockedCalls": 718,
         "lockedPercent": "27.6",
         "parts": [
-          "436.8",
-          "450.2",
-          "971.2"
+          "436.0",
+          "449.4",
+          "969.5"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1888,
+        "calls": 1883,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "313.8",
-          "323.4",
-          "697.7"
+          "313.1",
+          "322.7",
+          "696.1"
         ]
       },
       {
@@ -4145,14 +4145,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 759,
+        "calls": 754,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.7",
         "parts": [
-          "113.6",
-          "117.1",
-          "252.6"
+          "112.8",
+          "116.3",
+          "250.9"
         ]
       },
       {
