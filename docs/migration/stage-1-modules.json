@@ -12,7 +12,7 @@
     "model calls that pass a session": 467,
     "module folders": 101,
     "distinct models": 212,
-    "files with a model call": 303
+    "files with a model call": 301
   },
   "modules": [
     {
@@ -3224,14 +3224,14 @@
       "module": "play-integrity",
       "calls": 7,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 7,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 2,
-      "files": 3,
+      "files": 1,
       "models": [
         {
           "model": "PlayIntegrityChallenge",
@@ -4086,27 +4086,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2515,
+        "calls": 2508,
         "passingSession": 458,
         "lockedCalls": 718,
-        "lockedPercent": "28.5",
+        "lockedPercent": "28.6",
         "parts": [
-          "423.2",
-          "436.2",
-          "940.9"
+          "422.1",
+          "435.1",
+          "938.6"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1797,
+        "calls": 1790,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "300.2",
-          "309.4",
-          "667.5"
+          "299.1",
+          "308.3",
+          "665.1"
         ]
       },
       {
@@ -4125,14 +4125,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 672,
+        "calls": 665,
         "passingSession": 0,
         "lockedCalls": 13,
-        "lockedPercent": "1.9",
+        "lockedPercent": "2.0",
         "parts": [
-          "100.6",
-          "103.7",
-          "223.6"
+          "99.5",
+          "102.6",
+          "221.3"
         ]
       },
       {
@@ -4152,53 +4152,53 @@
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 476,
+        "units": 474,
         "partsWithout": [
-          "170.2",
-          "289.2"
+          "169.5",
+          "288.0"
         ],
         "partsWith": [
-          "398.6",
-          "654.5"
+          "397.0",
+          "651.8"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d2. One port per model name across the API, four plain modules",
-        "units": 182,
+        "units": 180,
         "partsWithout": [
-          "65.1",
-          "110.6"
+          "64.3",
+          "109.3"
         ],
         "partsWith": [
-          "152.4",
-          "250.3"
+          "150.8",
+          "247.5"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 476,
+        "units": 474,
         "partsWithout": [
-          "170.2",
-          "535.5"
+          "169.5",
+          "533.3"
         ],
         "partsWith": [
-          "398.6",
-          "1061.5"
+          "397.0",
+          "1057.0"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d4. One port per model name across the API, money module in the band",
-        "units": 182,
+        "units": 180,
         "partsWithout": [
-          "65.1",
-          "204.8"
+          "64.3",
+          "202.5"
         ],
         "partsWith": [
-          "152.4",
-          "405.9"
+          "150.8",
+          "401.4"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       }

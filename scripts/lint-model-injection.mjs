@@ -138,6 +138,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'programme-rules',
   // #6399 Part 3: consent and export. The gather reads stay until Part 4.
   'pdpa',
+  // #6399 Part 2
+  'play-integrity',
 ]);
 
 /**
