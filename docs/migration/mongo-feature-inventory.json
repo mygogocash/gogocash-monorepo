@@ -21,11 +21,11 @@
     "expression-filter": "An object key `$expr`."
   },
   "counts": {
-    "aggregation": 120,
+    "aggregation": 121,
     "aggregation with $lookup": 44,
     "aggregation with $facet": 13,
     "aggregation with $unionWith": 5,
-    "aggregation built outside the call": 28,
+    "aggregation built outside the call": 29,
     "aggregation the scan could not follow": 0,
     "raw-driver": 245,
     "expiry-index": 33,
@@ -33,9 +33,9 @@
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
-    "increment": 109,
+    "increment": 111,
     "find-and-update": 333,
-    "upsert": 257,
+    "upsert": 255,
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,
@@ -727,6 +727,17 @@
         "$limit",
         "$sort"
       ],
+      "pipeline": "followed"
+    },
+    {
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.summarize",
+      "ordinal": 1,
+      "stages": [
+        "$project",
+        "$group"
+      ],
+      "nestedStages": [],
       "pipeline": "followed"
     },
     {
@@ -5144,8 +5155,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.drainOne",
+      "file": "apps/api/src/notification-campaign/campaign-outbox.mongo.adapter.ts",
+      "enclosing": "MongoCampaignOutboxAdapter.claimNext",
       "count": 1
     },
     {
@@ -5258,14 +5269,14 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/pdpa/pdpa-consent.service.ts",
-      "enclosing": "PdpaConsentService.linkConsentToUser",
+      "file": "apps/api/src/pdpa/pdpa-consent.mongo.adapter.ts",
+      "enclosing": "MongoPdpaConsentAdapter.upsertAccountLink",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/play-integrity/play-integrity-challenge.service.ts",
-      "enclosing": "PlayIntegrityChallengeService.consume",
+      "file": "apps/api/src/play-integrity/play-integrity.mongo.adapter.ts",
+      "enclosing": "MongoPlayIntegrityAdapter.consumeIssuedChallenge",
       "count": 1
     },
     {
@@ -5582,8 +5593,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.setMode",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.upsertMode",
       "count": 1
     },
     {
@@ -6284,6 +6295,18 @@
     },
     {
       "kind": "increment",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.markRetry",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.recordRequest",
+      "count": 1
+    },
+    {
+      "kind": "increment",
       "file": "apps/api/src/auth/otp.service.ts",
       "enclosing": "OtpService.verifyOtp",
       "count": 2
@@ -6376,12 +6399,18 @@
       "kind": "increment",
       "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
       "enclosing": "CampaignOutboxConsumerService.drainOne",
-      "count": 2
+      "count": 1
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
-      "enclosing": "CampaignOutboxConsumerService.parkUntil",
+      "file": "apps/api/src/notification-campaign/campaign-outbox.mongo.adapter.ts",
+      "enclosing": "MongoCampaignOutboxAdapter.claimNext",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/notification-campaign/campaign-outbox.mongo.adapter.ts",
+      "enclosing": "MongoCampaignOutboxAdapter.parkUntil",
       "count": 1
     },
     {
@@ -7670,14 +7699,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/pdpa/pdpa-consent.service.ts",
-      "enclosing": "PdpaConsentService.linkConsentToUser",
+      "file": "apps/api/src/pdpa/pdpa-consent.mongo.adapter.ts",
+      "enclosing": "MongoPdpaConsentAdapter.upsertAccountLink",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/pdpa/pdpa-export.service.ts",
-      "enclosing": "PdpaExportService.claimExportSlot",
+      "file": "apps/api/src/pdpa/pdpa-export.mongo.adapter.ts",
+      "enclosing": "MongoPdpaExportAdapter.claimSlot",
       "count": 1
     },
     {
@@ -7802,26 +7831,20 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.addGrant",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.insertGrantIfAbsent",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.ensureCompareOff",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.upsertCompareOff",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.ensureSpendFromEnvOrOff",
-      "count": 2
-    },
-    {
-      "kind": "upsert",
-      "file": "apps/api/src/product-access/product-access.service.ts",
-      "enclosing": "ProductAccessService.setMode",
+      "file": "apps/api/src/product-access/product-access.mongo.adapter.ts",
+      "enclosing": "MongoProductAccessAdapter.upsertMode",
       "count": 2
     },
     {

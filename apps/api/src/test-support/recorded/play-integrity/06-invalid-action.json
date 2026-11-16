@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/play-integrity/challenge",
+    "body": {
+      "action": "withdraw.everything"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "298",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12a-6KDfvjeKBBH+6R4W+JR/aJrE7MY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "action must be one of the following values: withdraw.create, withdraw.signature, withdraw.manual, withdraw.bank_transfer, withdraw.method_create, withdraw.method_update, withdraw.payout_details",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/play-integrity/challenge"
+    }
+  },
+  "effects": {
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

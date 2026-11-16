@@ -2,4 +2,4 @@
 
 - Lesson: `Tabs`, `RangeToggle`, `FoldIn` and `Toast` are imported by most admin pages, so anything they import lands on those pages' first load. Give them motion with CSS (the kit's utilities and keyframes in `globals.css`, plus small helpers such as `Glide.tsx`), and never import `motion/react` or `listMotion` into them. `glideAndFold.test.tsx` refuses those imports. Before a motion change ships, build the admin with production's flags and run `node scripts/perf-budgets.mjs --admin-dir apps/admin`; the unit tests cannot see bundle size.
 - Why: The first build of the owner's "Like the app" motion drew the tab glide with `m.span layoutId` and the fold with `m.div`, and the toast imported `DROP_IN` from `listMotion`. That put motion's engine on every page's first load: median 375.5 KB to 410.8 KB gzip, 30.8 KB over the 380 KB budget. Switching to `domAnimation` only saved about 4 KB, because the weight was the static imports, not the feature bundle. The same motion in CSS measured 376.4 KB.
-- Source: admin motion "Like the app" PR, 14 Nov 2026 (this PR)
+- Source: admin motion "Like the app" PR, 14 Nov 2026 (#6332)
