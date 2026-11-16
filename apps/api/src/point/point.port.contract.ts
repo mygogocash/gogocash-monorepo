@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import type { TransactionPort } from 'src/data-access/transaction.port';
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import {
   InvalidPointKeyError,
@@ -74,6 +75,7 @@ export function describePointPortContract(
     it('insert returns the stored row with an _id, and a committed row is found back by its exact key', async () => {
       const row = newPoint();
       const saved = await insert(row);
+      expectPlainRow(saved);
       expect(saved._id).toBeDefined();
       expect(saved).toEqual(
         expect.objectContaining({
@@ -86,6 +88,8 @@ export function describePointPortContract(
         }),
       );
       const found = await h.port().findByKey(KEY);
+      expect(found).not.toBeNull();
+      expectPlainRow(found);
       expect(found).toEqual(expect.objectContaining({ idempotency_key: KEY }));
       expect(String(found?._id)).toBe(String(saved._id));
       expect(await h.stored()).toEqual([
@@ -105,14 +109,21 @@ export function describePointPortContract(
 
     it('a read with the token sees the transaction’s own insert; a read without it sees nothing before the commit', async () => {
       const seen = await h.transactions().run(async (tx) => {
-        await h.port().insert(newPoint(), tx);
+        const inserted = await h.port().insert(newPoint(), tx);
+        expectPlainRow(inserted);
+        const inside = await h.port().findByKey(KEY, tx);
+        expect(inside).not.toBeNull();
+        expectPlainRow(inside);
         return {
-          inside: (await h.port().findByKey(KEY, tx))?.idempotency_key,
+          inside: inside?.idempotency_key,
           outside: await h.port().findByKey(KEY),
         };
       });
       expect(seen).toEqual({ inside: KEY, outside: null });
-      await expect(h.port().findByKey(KEY)).resolves.toEqual(
+      const committed = await h.port().findByKey(KEY);
+      expect(committed).not.toBeNull();
+      expectPlainRow(committed);
+      expect(committed).toEqual(
         expect.objectContaining({ idempotency_key: KEY }),
       );
     });
@@ -188,6 +199,8 @@ export function describePointPortContract(
       const saved = await insert(newPoint());
       expect(await h.stored()).toHaveLength(3);
       const found = await h.port().findByKey(KEY);
+      expect(found).not.toBeNull();
+      expectPlainRow(found);
       expect(String(found?._id)).toBe(String(saved._id));
       expect(found).toEqual(
         expect.objectContaining({ idempotency_key: KEY, point: 10 }),
@@ -254,6 +267,7 @@ export function describePointPortContract(
     // refuse a fraction is a founder decision, and this test changes with it.
     it('KNOWN GAP: a non-whole point amount is stored as given, not refused', async () => {
       const saved = await insert(newPoint({ point: 1.5 }));
+      expectPlainRow(saved);
       expect(saved.point).toBe(1.5);
       expect(await h.stored()).toEqual([
         expect.objectContaining({ point: 1.5 }),
@@ -271,11 +285,14 @@ export function describePointPortContract(
       const saved = await insert(
         newPoint({ user_id: asString as unknown as Types.ObjectId }),
       );
+      expectPlainRow(saved);
       expect(saved.user_id as unknown).toBe(asString);
       const [row] = await h.stored();
       expect(row.user_id).toBe(asString);
       expect(typeof row.user_id).toBe('string');
       const found = await h.port().findByKey(KEY);
+      expect(found).not.toBeNull();
+      expectPlainRow(found);
       expect(found?.user_id as unknown).toBe(asString);
       expect(String(found?.user_id)).toBe(String(id));
       expect(found?.user_id as unknown).not.toEqual(id);
