@@ -1,0 +1,35 @@
+{
+  "call": {
+    "service": "MemberSignInService",
+    "method": "pageForMember",
+    "userId": null,
+    "page": 2,
+    "limit": 10
+  },
+  "output": {
+    "data": [],
+    "meta": {
+      "total": 0,
+      "page": 2,
+      "limit": 10,
+      "totalPages": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "member_sign_in_events",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

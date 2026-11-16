@@ -129,7 +129,7 @@ describe('redactedDriverError on server errors', () => {
     ['57014', undefined],
     ['22021', undefined],
   ])(
-    'code %s: keeps the code and the constraint, and no identifier',
+    'code %s: keeps the code, the severity and the constraint, and drops detail',
     (code, constraint) => {
       const result = redactedDriverError(
         'a statement failed',
@@ -137,11 +137,13 @@ describe('redactedDriverError on server errors', () => {
       );
       expectNoSecrets(printable(result), SECRETS);
       expect((result as { code?: string }).code).toBe(code);
+      expect((result as { severity?: string }).severity).toBe('ERROR');
       expect((result as { constraint?: string }).constraint).toBe(constraint);
       expect((result as { sqlstateClass?: string }).sqlstateClass).toBe(
         code.slice(0, 2),
       );
       expect(causeOf(result)).toBeUndefined();
+      expect((result as { detail?: string }).detail).toBeUndefined();
       for (const field of [
         'detail',
         'hint',
@@ -150,12 +152,25 @@ describe('redactedDriverError on server errors', () => {
         'table',
         'column',
         'routine',
-        'severity',
       ]) {
         expect(field in result).toBe(false);
       }
     },
   );
+
+  it('keeps a fixed severity word and drops any other severity', () => {
+    const kept = redactedDriverError(
+      'a statement failed',
+      Object.assign(serverError('23505'), { severity: 'WARNING' }),
+    );
+    expect((kept as { severity?: string }).severity).toBe('WARNING');
+    const dropped = redactedDriverError(
+      'a statement failed',
+      Object.assign(serverError('23505'), { severity: `${HOST} SECRET` }),
+    );
+    expect((dropped as { severity?: string }).severity).toBeUndefined();
+    expectNoSecrets(printable(dropped), SECRETS);
+  });
 
   it('drops a constraint name or a code that does not look like one', () => {
     const odd = Object.assign(serverError('42501'), {

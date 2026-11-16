@@ -1,0 +1,30 @@
+{
+  "call": {
+    "service": "MemberSignInService",
+    "method": "purgeForUser",
+    "userId": "665f0c0ffee0000000000001",
+    "store": "down"
+  },
+  "output": {
+    "threw": true,
+    "name": "MongoServerError",
+    "message": "mongo down"
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "member_sign_in_events",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

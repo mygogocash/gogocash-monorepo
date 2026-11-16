@@ -1,0 +1,74 @@
+{
+  "call": {
+    "service": "MemberSignInService",
+    "method": "record",
+    "action": "sign_in",
+    "authMethod": "line",
+    "ip": "203.0.113.24",
+    "trusted": true
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "rows": [
+      {
+        "op": "inserted",
+        "row": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "action": "sign_in",
+          "auth_method": "line",
+          "ip": "203.0.113.24",
+          "ip_trusted": true,
+          "platform": "ios",
+          "app_version": "1.0.12",
+          "user_agent": "GoGoCashTest/1.0",
+          "expires_at": {
+            "$date": "2027-02-13T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "member_sign_in_events",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "member_sign_in_events",
+        "document": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "action": "sign_in",
+          "auth_method": "line",
+          "ip": "203.0.113.24",
+          "ip_trusted": true,
+          "platform": "ios",
+          "app_version": "1.0.12",
+          "user_agent": "GoGoCashTest/1.0",
+          "expires_at": {
+            "$date": "2027-02-13T05:00:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}

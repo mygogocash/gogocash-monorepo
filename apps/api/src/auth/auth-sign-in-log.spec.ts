@@ -1,5 +1,6 @@
 // The sign-in log first: before it exists, the suite stops here, before the
 // auth controller and its imports start loading.
+import { MEMBER_SIGN_IN_PORT_PROVIDER } from 'src/member-sign-in/member-sign-in.mongo.adapter';
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { MemberSignInEvent } from 'src/member-sign-in/schemas/member-sign-in-event.schema';
 import { readFileSync } from 'node:fs';
@@ -123,7 +124,8 @@ const signedIn = (extra: Record<string, unknown> = {}) => ({
  * #3478: with MEMBER_SIGN_IN_LOG_ENABLED on, every route that calls
  * notifyNewSignIn writes exactly one sign-in row when the sign-in succeeds
  * (registrations too) and none when it fails, and a failed write never fails
- * the sign-in. Real MemberSignInService over HTTP; only its model is faked.
+ * the sign-in. Real MemberSignInService and its MongoDB adapter over HTTP;
+ * only the model is faked.
  */
 describe('AuthController > member sign-in log (#3478)', () => {
   const ORIGINAL = {
@@ -165,6 +167,7 @@ describe('AuthController > member sign-in log (#3478)', () => {
           useValue: { linkConsentToUser: jest.fn() },
         },
         MemberSignInService,
+        MEMBER_SIGN_IN_PORT_PROVIDER,
         {
           provide: getModelToken(MemberSignInEvent.name),
           useValue: signInModel,

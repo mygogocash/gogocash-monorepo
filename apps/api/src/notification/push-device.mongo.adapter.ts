@@ -8,6 +8,7 @@ import {
   type PushDeviceRow,
   type PushDeviceUpsert,
 } from './push-device.port';
+import { isRealObjectId, realObjectIds } from './real-object-ids';
 import { PushDevice } from './schemas/push-device.schema';
 
 /** MongoDB's duplicate-key code, read here as the old service read it. */
@@ -24,7 +25,8 @@ function updateOf(change: PushDeviceChange) {
 /**
  * `PushDevicePort` on MongoDB, the `pushdevices` collection. The queries are
  * the ones `NotificationPreferenceService`, `PushDeviceService` and
- * `PushOutboxConsumerService` ran themselves before the move.
+ * `PushOutboxConsumerService`, `PushDispatcherService` and
+ * `ExpoReceiptReconcilerService` ran themselves before the move.
  */
 @Injectable()
 export class MongoPushDeviceAdapter extends PushDevicePort {
@@ -89,6 +91,44 @@ export class MongoPushDeviceAdapter extends PushDevicePort {
       user_id: userId,
     });
     return (result?.deletedCount ?? 0) > 0;
+  }
+
+  async listForUser(userId: Types.ObjectId): Promise<PushDeviceRow[]> {
+    // `lean()`, as the dispatcher read it: no casts, no defaults, no sort.
+    return (await this.deviceModel
+      .find({ user_id: userId })
+      .lean()) as unknown as PushDeviceRow[];
+  }
+
+  async deleteById(id: Types.ObjectId): Promise<boolean> {
+    // Nothing that is not an id reaches a delete (see `real-object-ids.ts`).
+    if (!isRealObjectId(id)) return false;
+    const result = await this.deviceModel.deleteOne({ _id: id });
+    return (result?.deletedCount ?? 0) > 0;
+  }
+
+  async deleteByIds(ids: readonly Types.ObjectId[]): Promise<number> {
+    const real = realObjectIds(ids);
+    if (real.length === 0) return 0;
+    const result = await this.deviceModel.deleteMany({ _id: { $in: real } });
+    return result?.deletedCount ?? 0;
+  }
+
+  async markEndpointRefused(
+    ids: readonly Types.ObjectId[],
+    at: Date,
+  ): Promise<number> {
+    const real = realObjectIds(ids);
+    if (real.length === 0) return 0;
+    const marked = await this.deviceModel.updateMany(
+      {
+        _id: { $in: real },
+        transport: 'web',
+        endpoint_refused_at: { $exists: false },
+      },
+      { $set: { endpoint_refused_at: at } },
+    );
+    return Number(marked?.modifiedCount ?? 0);
   }
 }
 
