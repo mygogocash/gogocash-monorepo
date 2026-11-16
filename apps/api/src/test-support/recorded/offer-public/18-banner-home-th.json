@@ -1,0 +1,80 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/banner-home?country=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "302",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12e-NaDdBSEQ54ZfcnA2IgK0TxT7V3o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "link_2": "",
+      "link_3": "",
+      "link_4": "",
+      "link_5": "",
+      "link_kind_1": "external",
+      "link_kind_2": "external",
+      "link_kind_3": "external",
+      "link_kind_4": "external",
+      "link_kind_5": "external",
+      "_id": "6553f2f40000000000000000",
+      "market": "TH",
+      "image_1": "https://cdn.example/banner.png",
+      "link_1": "https://example.com/banner"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "countries",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "banners",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rate_limit_hits": [],
+    "offers": [],
+    "conversions": []
+  }
+}

@@ -1,0 +1,346 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/top-brands?country=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2951",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b87-2TLQZFKWE3iobd8UjgjUz0fQxqg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "6553f1640000000000000000",
+          "offer_id": 101,
+          "brand": "Live Shop 00",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1650000000000000000",
+          "offer_id": 102,
+          "brand": "Live Shop 01",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1660000000000000000",
+          "offer_id": 103,
+          "brand": "Live Shop 02",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1670000000000000000",
+          "offer_id": 104,
+          "brand": "Live Shop 03",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1680000000000000000",
+          "offer_id": 105,
+          "brand": "Live Shop 04",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1690000000000000000",
+          "offer_id": 106,
+          "brand": "Live Shop 05",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16a0000000000000000",
+          "offer_id": 107,
+          "brand": "Live Shop 06",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16b0000000000000000",
+          "offer_id": 108,
+          "brand": "Live Shop 07",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16c0000000000000000",
+          "offer_id": 109,
+          "brand": "Live Shop 08",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16d0000000000000000",
+          "offer_id": 110,
+          "brand": "Live Shop 09",
+          "logo": "",
+          "cashback": ""
+        }
+      ],
+      "dataDesktop": [
+        {
+          "_id": "6553f1640000000000000000",
+          "offer_id": 101,
+          "brand": "Live Shop 00",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1650000000000000000",
+          "offer_id": 102,
+          "brand": "Live Shop 01",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1660000000000000000",
+          "offer_id": 103,
+          "brand": "Live Shop 02",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1670000000000000000",
+          "offer_id": 104,
+          "brand": "Live Shop 03",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1680000000000000000",
+          "offer_id": 105,
+          "brand": "Live Shop 04",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1690000000000000000",
+          "offer_id": 106,
+          "brand": "Live Shop 05",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16a0000000000000000",
+          "offer_id": 107,
+          "brand": "Live Shop 06",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16b0000000000000000",
+          "offer_id": 108,
+          "brand": "Live Shop 07",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16c0000000000000000",
+          "offer_id": 109,
+          "brand": "Live Shop 08",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16d0000000000000000",
+          "offer_id": 110,
+          "brand": "Live Shop 09",
+          "logo": "",
+          "cashback": ""
+        }
+      ],
+      "dataMobile": [
+        {
+          "_id": "6553f1640000000000000000",
+          "offer_id": 101,
+          "brand": "Live Shop 00",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1650000000000000000",
+          "offer_id": 102,
+          "brand": "Live Shop 01",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1660000000000000000",
+          "offer_id": 103,
+          "brand": "Live Shop 02",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1670000000000000000",
+          "offer_id": 104,
+          "brand": "Live Shop 03",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1680000000000000000",
+          "offer_id": 105,
+          "brand": "Live Shop 04",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f1690000000000000000",
+          "offer_id": 106,
+          "brand": "Live Shop 05",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16a0000000000000000",
+          "offer_id": 107,
+          "brand": "Live Shop 06",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16b0000000000000000",
+          "offer_id": 108,
+          "brand": "Live Shop 07",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16c0000000000000000",
+          "offer_id": 109,
+          "brand": "Live Shop 08",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "6553f16d0000000000000000",
+          "offer_id": 110,
+          "brand": "Live Shop 09",
+          "logo": "",
+          "cashback": ""
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6553f1640000000000000000"
+              },
+              {
+                "$oid": "6553f1650000000000000000"
+              },
+              {
+                "$oid": "6553f1660000000000000000"
+              },
+              {
+                "$oid": "6553f1670000000000000000"
+              },
+              {
+                "$oid": "6553f1680000000000000000"
+              },
+              {
+                "$oid": "6553f1690000000000000000"
+              },
+              {
+                "$oid": "6553f16a0000000000000000"
+              },
+              {
+                "$oid": "6553f16b0000000000000000"
+              },
+              {
+                "$oid": "6553f16c0000000000000000"
+              },
+              {
+                "$oid": "6553f16d0000000000000000"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "product_type": 1
+        }
+      }
+    ],
+    "rate_limit_hits": [],
+    "offers": [],
+    "conversions": []
+  }
+}

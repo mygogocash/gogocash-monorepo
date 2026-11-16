@@ -1,0 +1,502 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/home-feed?country=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1939",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"793-PLGLKmOXOCjnj37xNznuCscUuRc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "kind": "brand",
+          "id": "6553f1640000000000000000",
+          "brandId": "6553f1640000000000000000",
+          "brandName": "Live Shop 00",
+          "logoUrl": null,
+          "imageUrl": null,
+          "title": "Live Shop 00",
+          "cashbackRate": null
+        },
+        {
+          "kind": "brand",
+          "id": "6553f1650000000000000000",
+          "brandId": "6553f1650000000000000000",
+          "brandName": "Live Shop 01",
+          "logoUrl": null,
+          "imageUrl": null,
+          "title": "Live Shop 01",
+          "cashbackRate": null
+        },
+        {
+          "kind": "brand",
+          "id": "6553f1660000000000000000",
+          "brandId": "6553f1660000000000000000",
+          "brandName": "Live Shop 02",
+          "logoUrl": null,
+          "imageUrl": null,
+          "title": "Live Shop 02",
+          "cashbackRate": null
+        },
+        {
+          "kind": "brand",
+          "id": "6553f1670000000000000000",
+          "brandId": "6553f1670000000000000000",
+          "brandName": "Live Shop 03",
+          "logoUrl": null,
+          "imageUrl": null,
+          "title": "Live Shop 03",
+          "cashbackRate": null
+        },
+        {
+          "kind": "brand",
+          "id": "6553f1680000000000000000",
+          "brandId": "6553f1680000000000000000",
+          "brandName": "Live Shop 04",
+          "logoUrl": null,
+          "imageUrl": null,
+          "title": "Live Shop 04",
+          "cashbackRate": null
+        },
+        {
+          "kind": "brand",
+          "id": "6553f1690000000000000000",
+          "brandId": "6553f1690000000000000000",
+          "brandName": "Live Shop 05",
+          "logoUrl": null,
+          "imageUrl": null,
+          "title": "Live Shop 05",
+          "cashbackRate": null
+        },
+        {
+          "kind": "brand",
+          "id": "6553f16a0000000000000000",
+          "brandId": "6553f16a0000000000000000",
+          "brandName": "Live Shop 06",
+          "logoUrl": null,
+          "imageUrl": null,
+          "title": "Live Shop 06",
+          "cashbackRate": null
+        },
+        {
+          "kind": "brand",
+          "id": "6553f16b0000000000000000",
+          "brandId": "6553f16b0000000000000000",
+          "brandName": "Live Shop 07",
+          "logoUrl": null,
+          "imageUrl": null,
+          "title": "Live Shop 07",
+          "cashbackRate": null
+        },
+        {
+          "kind": "brand",
+          "id": "6553f16c0000000000000000",
+          "brandId": "6553f16c0000000000000000",
+          "brandName": "Live Shop 08",
+          "logoUrl": null,
+          "imageUrl": null,
+          "title": "Live Shop 08",
+          "cashbackRate": null
+        },
+        {
+          "kind": "brand",
+          "id": "6553f16d0000000000000000",
+          "brandId": "6553f16d0000000000000000",
+          "brandName": "Live Shop 09",
+          "logoUrl": null,
+          "imageUrl": null,
+          "title": "Live Shop 09",
+          "cashbackRate": null
+        }
+      ],
+      "nextCursor": null,
+      "snapshotAt": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/offer/home-feed::edge-unverified",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        1794718740000
+                      ]
+                    }
+                  }
+                }
+              },
+              60
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          1794718740000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    1794718800000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2026-11-15T06:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "is_global": true
+                },
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "TH",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "source": {
+            "$ne": "manual"
+          },
+          "offer_id": {
+            "$type": "number",
+            "$gt": 0
+          },
+          "merchant_id": {
+            "$type": "number",
+            "$gt": 0
+          }
+        },
+        "limit": 5000,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "status": 1,
+          "disabled": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1,
+          "is_global": 1,
+          "countries_iso": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "logo_asset": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "banner_asset": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "archived_at": {
+            "$exists": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "offer_id": {
+            "$in": [
+              {
+                "$oid": "6553f1640000000000000000"
+              },
+              {
+                "$oid": "6553f1650000000000000000"
+              },
+              {
+                "$oid": "6553f1660000000000000000"
+              },
+              {
+                "$oid": "6553f1670000000000000000"
+              },
+              {
+                "$oid": "6553f1680000000000000000"
+              },
+              {
+                "$oid": "6553f1690000000000000000"
+              },
+              {
+                "$oid": "6553f16a0000000000000000"
+              },
+              {
+                "$oid": "6553f16b0000000000000000"
+              },
+              {
+                "$oid": "6553f16c0000000000000000"
+              },
+              {
+                "$oid": "6553f16d0000000000000000"
+              },
+              {
+                "$oid": "6553f1640000000000000000"
+              },
+              {
+                "$oid": "6553f1650000000000000000"
+              },
+              {
+                "$oid": "6553f1660000000000000000"
+              },
+              {
+                "$oid": "6553f1670000000000000000"
+              },
+              {
+                "$oid": "6553f1680000000000000000"
+              },
+              {
+                "$oid": "6553f1690000000000000000"
+              },
+              {
+                "$oid": "6553f16a0000000000000000"
+              },
+              {
+                "$oid": "6553f16b0000000000000000"
+              },
+              {
+                "$oid": "6553f16c0000000000000000"
+              },
+              {
+                "$oid": "6553f16d0000000000000000"
+              }
+            ]
+          },
+          "end_date": {
+            "$gte": "2026-11-15"
+          }
+        },
+        "limit": 200,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "name": 1,
+          "offer_id": 1,
+          "code": 1,
+          "code_enabled": 1,
+          "start_date": 1,
+          "end_date": 1,
+          "start_time": 1,
+          "end_time": 1,
+          "min_spend": 1,
+          "min_spend_currency": 1,
+          "discount": 1,
+          "discount_type": 1,
+          "discount_currency": 1,
+          "quantity": 1,
+          "quantity_used": 1,
+          "unlimited_amount_enabled": 1,
+          "disabled": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "involve_campaigns",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "dateEnd": null
+                },
+                {
+                  "dateEnd": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:05:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "dateStart": null
+                },
+                {
+                  "dateStart": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "source": "involve_campaigns",
+          "country": "Thailand",
+          "active": true,
+          "offerId": {
+            "$in": [
+              {
+                "$oid": "6553f1640000000000000000"
+              },
+              {
+                "$oid": "6553f1650000000000000000"
+              },
+              {
+                "$oid": "6553f1660000000000000000"
+              },
+              {
+                "$oid": "6553f1670000000000000000"
+              },
+              {
+                "$oid": "6553f1680000000000000000"
+              },
+              {
+                "$oid": "6553f1690000000000000000"
+              },
+              {
+                "$oid": "6553f16a0000000000000000"
+              },
+              {
+                "$oid": "6553f16b0000000000000000"
+              },
+              {
+                "$oid": "6553f16c0000000000000000"
+              },
+              {
+                "$oid": "6553f16d0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": 200,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "country": 1,
+          "active": 1,
+          "offerId": 1,
+          "campaignName": 1,
+          "voucherCode": 1,
+          "bannerImageUrl": 1,
+          "dateStart": 1,
+          "dateEnd": 1
+        }
+      }
+    ],
+    "rate_limit_hits": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "/offer/home-feed::edge-unverified",
+          "hits": [
+            1794718800000,
+            1794718800000,
+            1794718800000,
+            1794718800000,
+            1794718800000,
+            1794718800000
+          ],
+          "expiresAt": {
+            "$date": "2026-11-15T06:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [],
+    "conversions": []
+  }
+}

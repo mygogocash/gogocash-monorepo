@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/banner-specific-page/all-shops?country=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "329",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"149-r91SYEk+Idl3OCiW0vUNnZCpfRA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "link_2": "",
+      "link_3": "",
+      "link_4": "",
+      "link_5": "",
+      "link_kind_1": "external",
+      "link_kind_2": "external",
+      "link_kind_3": "external",
+      "link_kind_4": "external",
+      "link_kind_5": "external",
+      "_id": "6553f2f60000000000000000",
+      "target": "all-shops",
+      "market": "TH",
+      "image_1": "https://cdn.example/all-shops.png",
+      "link_1": "https://example.com/all-shops"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "countries",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rate_limit_hits": [],
+    "offers": [],
+    "conversions": []
+  }
+}
