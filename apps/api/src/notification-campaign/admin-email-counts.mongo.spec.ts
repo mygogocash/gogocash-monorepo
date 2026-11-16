@@ -18,10 +18,8 @@ import {
   NotificationSkipCount,
   NotificationSkipCountSchema,
 } from 'src/notification/schemas/notification-skip-count.schema';
-import {
-  MongoNotificationDeliveryAdapter,
-  emailCountsPipeline,
-} from 'src/notification/notification-delivery.mongo.adapter';
+import { emailCountsPipeline } from 'src/notification/email-count.pipeline';
+import { MongoNotificationDeliveryAdapter } from 'src/notification/notification-delivery.mongo.adapter';
 import {
   MongoNotificationSkipCountAdapter,
   skipCountsPipeline,
