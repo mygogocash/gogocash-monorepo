@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
@@ -5,10 +6,6 @@ import { CampaignRecipientSchema } from './schemas/campaign-recipient.schema';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
 
 const CAMPAIGN_ID = new Types.ObjectId();
-
-const DUPLICATE_KEY_ERROR = Object.assign(new Error('duplicate'), {
-  code: 11000,
-});
 
 /**
  * Hand-rolled model stubs rather than an in-memory Mongo: what is under test is
@@ -41,7 +38,14 @@ function harness(options: {
   const sendToken = 'token-1';
   const claimed = new Set(options.alreadyClaimed ?? []);
   const dispatched: string[] = [];
-  const outboxUpdates: Record<string, unknown>[] = [];
+  /**
+   * Every write the service made on its batch row, in order: the port method
+   * it really called and the arguments it really gave.
+   */
+  const outboxWrites: Array<{
+    method: 'complete' | 'parkUntil' | 'settle';
+    args: unknown[];
+  }> = [];
   const enqueued: Record<string, unknown>[] = [];
   const campaignUpdates: Record<string, unknown>[] = [];
   let statusReads = 0;
@@ -68,13 +72,27 @@ function harness(options: {
           ...(options.batch ?? {}),
         };
 
-  const outboxModel = {
-    findOneAndUpdate: jest.fn().mockResolvedValue(leasedRow),
-    updateOne: jest.fn((_filter: unknown, update: Record<string, unknown>) => {
-      outboxUpdates.push(update);
-      return Promise.resolve({ modifiedCount: 1 });
+  // The campaign outbox port (#6400 Part 15). Its queries are pinned in
+  // `campaign-outbox.mongo.adapter.spec.ts`. The fake records the method the
+  // service called and the arguments it was given, and decides nothing about
+  // what the row becomes: `parkUntil` promises `retryable` and one attempt
+  // given back, `complete` promises `completed`, and `settle` is given the
+  // status itself.
+  const outbox = {
+    claimNext: jest.fn().mockResolvedValue(leasedRow),
+    complete: jest.fn((...args: unknown[]) => {
+      outboxWrites.push({ method: 'complete', args });
+      return Promise.resolve('applied');
     }),
-    deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+    parkUntil: jest.fn((...args: unknown[]) => {
+      outboxWrites.push({ method: 'parkUntil', args });
+      return Promise.resolve('applied');
+    }),
+    settle: jest.fn((...args: unknown[]) => {
+      outboxWrites.push({ method: 'settle', args });
+      return Promise.resolve('applied');
+    }),
+    pruneCompleted: jest.fn().mockResolvedValue(0),
   };
 
   const campaignModel = {
@@ -93,14 +111,26 @@ function harness(options: {
     }),
   };
 
-  const recipientModel = {
-    create: jest.fn((doc: { user_id: Types.ObjectId }) => {
-      const key = String(doc.user_id);
-      if (claimed.has(key)) return Promise.reject(DUPLICATE_KEY_ERROR);
-      claimed.add(key);
-      return Promise.resolve(doc);
-    }),
-    updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+  // The campaign recipient port (#6400 Part 17), standing in for the unique
+  // (campaign, member) index: a second claim of one member answers 'held'. What
+  // the adapter sends for each call (the duplicate-key code, the `$set` and its
+  // conditional fields) is pinned in `campaign-recipient.mongo.adapter.spec.ts`
+  // and the shared contract. The fake records every claim as it was given.
+  const claims: Array<Record<string, unknown>> = [];
+  const recipients = {
+    claimMember: jest.fn(
+      (claim: { userId: Types.ObjectId } & Record<string, unknown>) => {
+        claims.push(claim);
+        const key = String(claim.userId);
+        if (claimed.has(key))
+          return Promise.resolve<'claimed' | 'held'>('held');
+        claimed.add(key);
+        return Promise.resolve<'claimed' | 'held'>('claimed');
+      },
+    ),
+    recordDispatch: jest
+      .fn()
+      .mockResolvedValue('applied' as 'applied' | 'lost'),
   };
 
   const userModel = {
@@ -124,22 +154,25 @@ function harness(options: {
     })),
   };
 
-  const preferenceModel = {
-    distinct: jest
-      .fn()
-      .mockImplementation(() => Promise.resolve(options.optedIn ?? [])),
-    // Promotional consent is read through the native collection so a strict
-    // query mode can never strip the consent field out of the filter.
-    collection: {
-      distinct: jest.fn(
-        (_field: string, filter: { marketing_in_app_enabled?: boolean }) =>
-          Promise.resolve(
-            filter.marketing_in_app_enabled === false
-              ? (options.promoRefused ?? [])
-              : (options.promoConsent ?? []),
-          ),
-      ),
-    },
+  // The notification preference port (#6400 Part 18). What each read sends to
+  // the store (the Mongoose `distinct` for the channel flags, the native
+  // collection `distinct` for the promotional consent, and the schema
+  // independence of the second) is pinned in
+  // `notification-preference.mongo.adapter.spec.ts` and the shared contract.
+  // The fakes answer the lists given in the options, whatever the chunk.
+  const preferences = {
+    optedInMemberIds: jest.fn(
+      (_chunk: readonly Types.ObjectId[], _field: string) =>
+        Promise.resolve(options.optedIn ?? []),
+    ),
+    inAppMarketingMemberIds: jest.fn(
+      (_chunk: readonly Types.ObjectId[], value: boolean) =>
+        Promise.resolve(
+          value === false
+            ? (options.promoRefused ?? [])
+            : (options.promoConsent ?? []),
+        ),
+    ),
   };
 
   const inboxItems = options.inboxItems ?? new Set<string>();
@@ -165,22 +198,23 @@ function harness(options: {
     }),
   };
 
-  // The notification delivery ledger, standing in for its unique
-  // `idempotency_key` index: a second insert of one key is a duplicate-key
-  // error, which is how a taken cap slot is detected.
+  // The notification delivery port (#6400 Part 18), standing in for the
+  // ledger's unique `idempotency_key` index: a second claim of one key answers
+  // 'held', which is how a taken cap slot is detected. The duplicate-key code
+  // behind that answer, and the delete that gives a slot back, are pinned in
+  // `notification-delivery.mongo.adapter.spec.ts` and the shared contract.
   const capSlots = options.capSlots ?? new Set<string>();
-  const deliveryModel = {
-    create: jest.fn((doc: { idempotency_key: string }) => {
-      if (capSlots.has(doc.idempotency_key)) {
-        return Promise.reject(DUPLICATE_KEY_ERROR);
+  const deliveries = {
+    claimSlot: jest.fn((slot: { idempotencyKey: string }) => {
+      if (capSlots.has(slot.idempotencyKey)) {
+        return Promise.resolve<'claimed' | 'held'>('held');
       }
-      capSlots.add(doc.idempotency_key);
-      return Promise.resolve(doc);
+      capSlots.add(slot.idempotencyKey);
+      return Promise.resolve<'claimed' | 'held'>('claimed');
     }),
-    deleteOne: jest.fn((filter: { idempotency_key: string }) => {
-      capSlots.delete(filter.idempotency_key);
-      return Promise.resolve({ deletedCount: 1 });
-    }),
+    releaseSlot: jest.fn((key: string) =>
+      Promise.resolve(capSlots.delete(key)),
+    ),
   };
 
   const campaigns = {
@@ -203,12 +237,12 @@ function harness(options: {
   };
 
   const service = new CampaignOutboxConsumerService(
-    outboxModel as never,
+    outbox as never,
     campaignModel as never,
-    recipientModel as never,
+    recipients as never,
     userModel as never,
-    preferenceModel as never,
-    deliveryModel as never,
+    preferences as never,
+    deliveries as never,
     dispatcher as never,
     campaigns as never,
     updates as never,
@@ -219,15 +253,17 @@ function harness(options: {
   return {
     service,
     capSlots,
-    deliveryModel,
-    preferenceModel,
+    deliveries,
+    preferences,
     dispatched,
     emailed,
-    outboxUpdates,
+    outboxWrites,
+    leasedId: leasedRow?._id,
     enqueued,
     campaignUpdates,
-    outboxModel,
-    recipientModel,
+    outbox,
+    recipients,
+    claims,
     dispatcher,
     campaigns,
     emailService,
@@ -239,11 +275,18 @@ function harness(options: {
 
 type Harness = ReturnType<typeof harness>;
 
-const settledStatus = (h: Harness): unknown =>
-  (
-    h.outboxUpdates[h.outboxUpdates.length - 1]?.$set as
-      Record<string, unknown> | undefined
-  )?.status;
+/**
+ * The last write the service made on its batch row: the port method it called
+ * and, for `settle`, the status it passed (the third argument). `complete` and
+ * `parkUntil` carry no status argument: the port fixes what they write.
+ */
+const lastWrite = (h: Harness): unknown => {
+  const write = h.outboxWrites[h.outboxWrites.length - 1];
+  if (!write) return undefined;
+  return write.method === 'settle'
+    ? { method: 'settle', status: write.args[2] }
+    : { method: write.method };
+};
 
 describe('CampaignOutboxConsumerService.scheduledDrain', () => {
   afterEach(() => {
@@ -278,7 +321,7 @@ describe('CampaignOutboxConsumerService.scheduledDrain', () => {
     expect(h.campaigns.processDueSchedules).toHaveBeenCalledTimes(1);
     expect(
       h.campaigns.processDueSchedules.mock.invocationCallOrder[0],
-    ).toBeLessThan(h.outboxModel.findOneAndUpdate.mock.invocationCallOrder[0]);
+    ).toBeLessThan(h.outbox.claimNext.mock.invocationCallOrder[0]);
   });
 });
 
@@ -316,9 +359,10 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
 
     expect(h.dispatched).toEqual([]);
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
-    expect(h.outboxUpdates[0]).toMatchObject({
-      $set: expect.objectContaining({ status: 'retryable' }),
-      $inc: { attempts: -1 },
+    // Parked: retryable again, with the lease's attempt given back.
+    expect(h.outboxWrites[0]).toMatchObject({
+      method: 'parkUntil',
+      args: [h.leasedId, expect.any(String), expect.any(Date)],
     });
   });
 
@@ -346,9 +390,10 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
       idempotencyKey: `campaign:${String(CAMPAIGN_ID)}:email:${String(user)}`,
     });
     // A sent email records no failure kind.
-    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
-      { campaign_id: CAMPAIGN_ID, user_id: user },
-      { $set: { dispatch_status: 'sent' } },
+    expect(h.recipients.recordDispatch).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      user,
+      { status: 'sent' },
     );
   });
 
@@ -370,9 +415,10 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
 
       await h.service.drainOne();
 
-      expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
-        { campaign_id: CAMPAIGN_ID, user_id: user },
-        { $set: { dispatch_status: 'skipped', email_error_kind: kind } },
+      expect(h.recipients.recordDispatch).toHaveBeenCalledWith(
+        CAMPAIGN_ID,
+        user,
+        { status: 'skipped', emailErrorKind: kind },
       );
       // Declared, or Mongoose strips it from the `$set` before it is written.
       expect(CampaignRecipientSchema.path('email_error_kind')).toBeDefined();
@@ -396,14 +442,10 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     await h.service.drainOne();
 
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
-    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
-      { campaign_id: CAMPAIGN_ID, user_id: user },
-      {
-        $set: {
-          dispatch_status: 'skipped',
-          email_error_kind: 'not_configured',
-        },
-      },
+    expect(h.recipients.recordDispatch).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      user,
+      { status: 'skipped', emailErrorKind: 'not_configured' },
     );
   });
 
@@ -461,7 +503,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     expect(h.dispatched).toEqual([String(optedIn)]);
     // Not claimed either: opting in tomorrow must not be permanently recorded
     // as already-delivered.
-    expect(h.recipientModel.create).toHaveBeenCalledTimes(1);
+    expect(h.recipients.claimMember).toHaveBeenCalledTimes(1);
   });
 
   it('skips a recipient another attempt already claimed — a replay re-sends nothing', async () => {
@@ -489,7 +531,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     await h.service.drainOne();
 
     expect(h.dispatched).toEqual([]);
-    expect(settledStatus(h)).toBe('completed');
+    expect(lastWrite(h)).toEqual({ method: 'settle', status: 'completed' });
     expect(h.campaigns.enqueueBatch).not.toHaveBeenCalled();
   });
 
@@ -507,7 +549,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
 
     expect(h.dispatched).toHaveLength(25);
     expect(h.campaigns.enqueueBatch).not.toHaveBeenCalled();
-    expect(settledStatus(h)).toBe('completed');
+    expect(lastWrite(h)).toEqual({ method: 'settle', status: 'completed' });
   });
 
   it('refuses a batch whose send token belongs to an older attempt', async () => {
@@ -534,7 +576,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     await h.service.drainOne();
 
     expect(h.dispatched).toEqual([]);
-    expect(settledStatus(h)).toBe('quarantined');
+    expect(lastWrite(h)).toEqual({ method: 'settle', status: 'quarantined' });
   });
 
   it('quarantines a campaign with no usable copy instead of pushing an empty message', async () => {
@@ -548,7 +590,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     await h.service.drainOne();
 
     expect(h.dispatched).toEqual([]);
-    expect(settledStatus(h)).toBe('quarantined');
+    expect(lastWrite(h)).toEqual({ method: 'settle', status: 'quarantined' });
   });
 
   it('marks the campaign sent when the audience is exhausted', async () => {
@@ -595,12 +637,12 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
   it('absorbs a dispatch_status write failure so the batch still settles after one send', async () => {
     const user = new Types.ObjectId();
     const h = harness({ users: [user], optedIn: [user] });
-    h.recipientModel.updateOne.mockRejectedValueOnce(new Error('mongo'));
+    h.recipients.recordDispatch.mockRejectedValueOnce(new Error('mongo'));
 
     await expect(h.service.drainOne()).resolves.toBe(true);
 
     expect(h.dispatcher.dispatchToUser).toHaveBeenCalledTimes(1);
-    expect(settledStatus(h)).toBe('completed');
+    expect(lastWrite(h)).toEqual({ method: 'complete' });
   });
 });
 
@@ -634,8 +676,8 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
 
     expect(itemsFor(h, [a, b])).toEqual([a, b]);
     expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
-    expect(h.recipientModel.create).toHaveBeenCalledTimes(2);
-    expect(settledStatus(h)).toBe('completed');
+    expect(h.recipients.claimMember).toHaveBeenCalledTimes(2);
+    expect(lastWrite(h)).toEqual({ method: 'complete' });
     expect(
       h.campaignUpdates.some(
         (update) =>
@@ -676,11 +718,10 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
 
     await h.service.drainOne();
 
-    expect(h.recipientModel.updateOne).toHaveBeenCalledTimes(1);
-    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
-      { campaign_id: CAMPAIGN_ID, user_id: a },
-      { $set: { dispatch_status: 'in_app' } },
-    );
+    expect(h.recipients.recordDispatch).toHaveBeenCalledTimes(1);
+    expect(h.recipients.recordDispatch).toHaveBeenCalledWith(CAMPAIGN_ID, a, {
+      status: 'in_app',
+    });
   });
 
   it('records the push outcome in push_status on an inbox + push campaign', async () => {
@@ -695,13 +736,15 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
 
     await h.service.drainOne();
 
-    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
-      { campaign_id: CAMPAIGN_ID, user_id: pushed },
-      { $set: { dispatch_status: 'sent', push_status: 'sent' } },
+    expect(h.recipients.recordDispatch).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      pushed,
+      { status: 'sent', pushStatus: 'sent' },
     );
-    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
-      { campaign_id: CAMPAIGN_ID, user_id: feedOnly },
-      { $set: { dispatch_status: 'in_app' } },
+    expect(h.recipients.recordDispatch).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      feedOnly,
+      { status: 'in_app' },
     );
   });
 
@@ -716,9 +759,10 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
 
     await h.service.drainOne();
 
-    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
-      { campaign_id: CAMPAIGN_ID, user_id: user },
-      { $set: { dispatch_status: 'sent' } },
+    expect(h.recipients.recordDispatch).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      user,
+      { status: 'sent' },
     );
   });
 
@@ -735,11 +779,12 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
     await h.service.drainOne();
 
     expect(h.updates.deliver).not.toHaveBeenCalled();
-    expect(h.recipientModel.create).not.toHaveBeenCalled();
+    expect(h.recipients.claimMember).not.toHaveBeenCalled();
     expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
-    expect(h.outboxUpdates[0]).toMatchObject({
-      $set: expect.objectContaining({ status: 'retryable' }),
-      $inc: { attempts: -1 },
+    // Parked: retryable again, with the lease's attempt given back.
+    expect(h.outboxWrites[0]).toMatchObject({
+      method: 'parkUntil',
+      args: [h.leasedId, expect.any(String), expect.any(Date)],
     });
   });
 
@@ -846,8 +891,9 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
     await h.service.drainOne();
 
     expect(h.updates.deliver).not.toHaveBeenCalled();
-    expect(h.outboxUpdates[0]).toMatchObject({
-      $set: expect.objectContaining({ status: 'retryable' }),
+    expect(h.outboxWrites[0]).toMatchObject({
+      method: 'parkUntil',
+      args: [h.leasedId, expect.any(String), expect.any(Date)],
     });
   });
 
@@ -865,7 +911,7 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
 
     expect(itemsFor(h, [consented, silent])).toEqual([consented]);
     // Not claimed: a member who opts in later is simply not in this campaign.
-    expect(h.recipientModel.create).toHaveBeenCalledTimes(1);
+    expect(h.recipients.claimMember).toHaveBeenCalledTimes(1);
   });
 
   it('in opt_out mode excludes only members who said no', async () => {
@@ -905,7 +951,7 @@ describe('CampaignOutboxConsumerService.drainOne — promotional consent read', 
     delete process.env.PROMO_UPDATES_ENABLED;
   });
 
-  it('reads marketing_in_app_enabled through the native collection, with the same filter as before', async () => {
+  it('reads marketing_in_app_enabled through its own port method, with the same member chunk and value as before', async () => {
     // Members now write this field through PATCH `marketingInApp`. The read
     // must stay exactly what it was, so declaring the field on the schema
     // cannot change who receives a promotional item.
@@ -920,14 +966,13 @@ describe('CampaignOutboxConsumerService.drainOne — promotional consent read', 
 
     await h.service.drainOne();
 
-    expect(h.preferenceModel.collection.distinct).toHaveBeenCalledWith(
-      'user_id',
-      { user_id: { $in: [member] }, marketing_in_app_enabled: true },
+    // The consent goes through its own port method (the native read inside the
+    // adapter), never through the channel flags' method.
+    expect(h.preferences.inAppMarketingMemberIds).toHaveBeenCalledWith(
+      [member],
+      true,
     );
-    expect(h.preferenceModel.distinct).not.toHaveBeenCalledWith(
-      'user_id',
-      expect.objectContaining({ marketing_in_app_enabled: expect.anything() }),
-    );
+    expect(h.preferences.optedInMemberIds).not.toHaveBeenCalled();
   });
 });
 
@@ -963,18 +1008,22 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       await h.service.drainOne(bangkok('2026-10-18T22:00:00'));
 
       expect(h.dispatched).toEqual([]);
-      expect(h.recipientModel.create).not.toHaveBeenCalled();
-      expect(h.deliveryModel.create).not.toHaveBeenCalled();
+      expect(h.recipients.claimMember).not.toHaveBeenCalled();
+      expect(h.deliveries.claimSlot).not.toHaveBeenCalled();
       // Deferred, not dropped: the same row comes back at the window's end, and
       // the wait does not burn one of its quarantine attempts.
-      expect(h.outboxUpdates).toEqual([
-        expect.objectContaining({
-          $set: {
-            status: 'retryable',
-            available_at: bangkok('2026-10-19T09:00:00'),
-          },
-          $inc: { attempts: -1 },
-        }),
+      expect(h.outbox.parkUntil.mock.calls).toEqual([
+        [h.leasedId, expect.any(String), bangkok('2026-10-19T09:00:00')],
+      ]);
+      expect(h.outboxWrites).toEqual([
+        {
+          method: 'parkUntil',
+          args: [
+            h.leasedId,
+            expect.any(String),
+            bangkok('2026-10-19T09:00:00'),
+          ],
+        },
       ]);
     });
 
@@ -989,9 +1038,11 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       await h.service.drainOne(bangkok('2026-10-19T08:59:00'));
 
       expect(h.dispatched).toEqual([]);
-      expect(h.outboxUpdates[0]).toMatchObject({
-        $set: { available_at: bangkok('2026-10-19T09:00:00') },
-      });
+      expect(h.outbox.parkUntil).toHaveBeenCalledWith(
+        h.leasedId,
+        expect.any(String),
+        bangkok('2026-10-19T09:00:00'),
+      );
     });
 
     it.each([
@@ -1024,7 +1075,7 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       await h.service.drainOne(bangkok('2026-10-18T22:00:00'));
 
       expect(h.dispatched).toEqual([String(member)]);
-      expect(h.deliveryModel.create).not.toHaveBeenCalled();
+      expect(h.deliveries.claimSlot).not.toHaveBeenCalled();
     });
 
     it('given a promotional inbox-only campaign at 22:00 > then it is not held, because nothing pushes', async () => {
@@ -1055,14 +1106,12 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       await h.service.drainOne(bangkok('2026-10-18T22:00:00'));
 
       expect(h.dispatched).toEqual([]);
-      expect(h.deliveryModel.create).not.toHaveBeenCalled();
+      expect(h.deliveries.claimSlot).not.toHaveBeenCalled();
       // Not parked until 09:00: there is nothing left to wait for.
-      expect(h.outboxUpdates).not.toContainEqual(
-        expect.objectContaining({
-          $set: expect.objectContaining({
-            available_at: bangkok('2026-10-19T09:00:00'),
-          }),
-        }),
+      expect(h.outbox.parkUntil).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        bangkok('2026-10-19T09:00:00'),
       );
     });
 
@@ -1080,9 +1129,11 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       await h.service.drainOne(bangkok('2026-10-18T22:00:00'));
 
       expect(h.dispatched).toEqual([]);
-      expect(h.outboxUpdates[0]).toMatchObject({
-        $set: { available_at: bangkok('2026-10-19T09:00:00') },
-      });
+      expect(h.outbox.parkUntil).toHaveBeenCalledWith(
+        h.leasedId,
+        expect.any(String),
+        bangkok('2026-10-19T09:00:00'),
+      );
     });
 
     it('given PROMO_QUIET_HOURS=22-7 > then 21:30 sends and 22:00 waits until 07:00', async () => {
@@ -1104,9 +1155,11 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
 
       expect(early.dispatched).toEqual([String(member)]);
       expect(late.dispatched).toEqual([]);
-      expect(late.outboxUpdates[0]).toMatchObject({
-        $set: { available_at: bangkok('2026-10-19T07:00:00') },
-      });
+      expect(late.outbox.parkUntil).toHaveBeenCalledWith(
+        late.leasedId,
+        expect.any(String),
+        bangkok('2026-10-19T07:00:00'),
+      );
     });
   });
 
@@ -1122,10 +1175,10 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       await h.service.drainOne(bangkok('2026-10-18T10:00:00'));
 
       expect(h.dispatched).toEqual([String(member)]);
-      expect(h.deliveryModel.create).toHaveBeenCalledWith(
+      expect(h.deliveries.claimSlot).toHaveBeenCalledWith(
         expect.objectContaining({
-          user_id: member,
-          idempotency_key: capKey('2026-10-18', member),
+          userId: member,
+          idempotencyKey: capKey('2026-10-18', member),
         }),
       );
     });
@@ -1154,14 +1207,10 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       expect(second.dispatched).toEqual([String(fresh)]);
       // Skipped, not deferred: claimed so it is never retried, and marked so an
       // operator can count it.
-      expect(second.recipientModel.updateOne).toHaveBeenCalledWith(
-        { campaign_id: CAMPAIGN_ID, user_id: capped },
-        {
-          $set: {
-            dispatch_status: 'skipped_daily_cap',
-            push_status: 'skipped_daily_cap',
-          },
-        },
+      expect(second.recipients.recordDispatch).toHaveBeenCalledWith(
+        CAMPAIGN_ID,
+        capped,
+        { status: 'skipped_daily_cap', pushStatus: 'skipped_daily_cap' },
       );
     });
 
@@ -1211,11 +1260,10 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
 
       expect(h.dispatched).toEqual([]);
-      expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+      expect(h.recipients.recordDispatch).toHaveBeenCalledWith(
         expect.anything(),
-        {
-          $set: expect.objectContaining({ push_status: 'skipped_daily_cap' }),
-        },
+        expect.anything(),
+        expect.objectContaining({ pushStatus: 'skipped_daily_cap' }),
       );
     });
 
@@ -1234,11 +1282,10 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
 
       expect(h.dispatched).toEqual([]);
       expect(h.updates.deliver).toHaveBeenCalledWith(CAMPAIGN_ID, [member]);
-      expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
-        { campaign_id: CAMPAIGN_ID, user_id: member },
-        {
-          $set: { dispatch_status: 'in_app', push_status: 'skipped_daily_cap' },
-        },
+      expect(h.recipients.recordDispatch).toHaveBeenCalledWith(
+        CAMPAIGN_ID,
+        member,
+        { status: 'in_app', pushStatus: 'skipped_daily_cap' },
       );
     });
 
@@ -1253,9 +1300,9 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
 
       await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
 
-      expect(h.deliveryModel.deleteOne).toHaveBeenCalledWith({
-        idempotency_key: capKey('2026-10-18', member),
-      });
+      expect(h.deliveries.releaseSlot).toHaveBeenCalledWith(
+        capKey('2026-10-18', member),
+      );
       expect(h.capSlots.size).toBe(0);
     });
 
@@ -1270,7 +1317,7 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
 
       await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
 
-      expect(h.deliveryModel.deleteOne).not.toHaveBeenCalled();
+      expect(h.deliveries.releaseSlot).not.toHaveBeenCalled();
       expect(h.capSlots.has(capKey('2026-10-18', member))).toBe(true);
     });
 
@@ -1285,7 +1332,7 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
 
       await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
 
-      expect(h.deliveryModel.create).not.toHaveBeenCalled();
+      expect(h.deliveries.claimSlot).not.toHaveBeenCalled();
     });
 
     it('given a service push > then the cap never applies', async () => {
@@ -1300,6 +1347,652 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
       await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
 
       expect(h.dispatched).toEqual([String(member)]);
+    });
+  });
+});
+
+/**
+ * #6400 Part 15: the clock stays in the service. Each date the service hands
+ * the outbox port is one it took itself (the caller's `now`, the wall clock at
+ * the write, or the retention cutoff), never one the adapter makes. Only Date
+ * is faked, so the wall clock differs from the `now` the drain is given.
+ */
+describe('CampaignOutboxConsumerService outbox port arguments (#6400 Part 15)', () => {
+  const WALL = new Date('2026-11-16T12:00:00.000Z');
+  const GIVEN_NOW = new Date('2026-11-16T10:00:00.000Z');
+
+  beforeEach(() => {
+    process.env.PUSH_ENABLED = '1';
+    jest.useFakeTimers({
+      now: WALL,
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'requestIdleCallback',
+        'cancelIdleCallback',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    delete process.env.PUSH_ENABLED;
+    delete process.env.CRON_ENABLED;
+    delete process.env.NOTIFICATION_CAMPAIGNS_ENABLED;
+  });
+
+  const tokenOf = (h: Harness): string => {
+    const [claim] = h.outbox.claimNext.mock.calls[0] as unknown as [
+      { leaseToken: string },
+    ];
+    return claim.leaseToken;
+  };
+
+  it('claims with the now it was given, a fresh token and a lease of 120 seconds from that now', async () => {
+    const h = harness({ batch: null });
+    await h.service.drainOne(GIVEN_NOW);
+    expect(h.outbox.claimNext).toHaveBeenCalledTimes(1);
+    expect(h.outbox.claimNext).toHaveBeenCalledWith({
+      leaseToken: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      now: GIVEN_NOW,
+      leaseExpiresAt: new Date(GIVEN_NOW.getTime() + 120_000),
+    });
+  });
+
+  it('claims with the wall clock when it is given no now', async () => {
+    const h = harness({ batch: null });
+    await h.service.drainOne();
+    expect(h.outbox.claimNext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        now: WALL,
+        leaseExpiresAt: new Date(WALL.getTime() + 120_000),
+      }),
+    );
+  });
+
+  it('completes a dispatched batch with the id, the claim token, the wall clock at the write and the dispatched count', async () => {
+    const a = new Types.ObjectId();
+    const b = new Types.ObjectId();
+    const h = harness({ users: [a, b], optedIn: [a, b] });
+    await h.service.drainOne(GIVEN_NOW);
+    expect(h.outbox.complete).toHaveBeenCalledTimes(1);
+    expect(h.outbox.complete).toHaveBeenCalledWith(h.leasedId, tokenOf(h), {
+      at: WALL,
+      dispatched: 2,
+    });
+  });
+
+  it('settles a drained batch as completed with the class drained and the wall clock at the write', async () => {
+    const h = harness({ users: [], optedIn: [] });
+    await h.service.drainOne(GIVEN_NOW);
+    expect(h.outbox.settle).toHaveBeenCalledTimes(1);
+    expect(h.outbox.settle).toHaveBeenCalledWith(
+      h.leasedId,
+      tokenOf(h),
+      'completed',
+      { at: WALL, errorClass: 'drained' },
+    );
+  });
+
+  it('quarantines a batch that has used its attempts, with the class attempts_exhausted', async () => {
+    const h = harness({ batch: { attempts: 4 } });
+    await h.service.drainOne(GIVEN_NOW);
+    expect(h.outbox.settle).toHaveBeenCalledWith(
+      h.leasedId,
+      tokenOf(h),
+      'quarantined',
+      { at: WALL, errorClass: 'attempts_exhausted' },
+    );
+    expect(h.outbox.complete).not.toHaveBeenCalled();
+  });
+
+  it('parks a batch for the kill switch until 15 seconds after the now it was given', async () => {
+    delete process.env.PUSH_ENABLED;
+    const user = new Types.ObjectId();
+    const h = harness({ users: [user], optedIn: [user] });
+    await h.service.drainOne(GIVEN_NOW);
+    expect(h.outbox.parkUntil).toHaveBeenCalledWith(
+      h.leasedId,
+      tokenOf(h),
+      new Date(GIVEN_NOW.getTime() + 15_000),
+    );
+  });
+
+  it('prunes completed batches older than 7 days before the wall clock, once per scheduled drain', async () => {
+    process.env.CRON_ENABLED = 'true';
+    process.env.NOTIFICATION_CAMPAIGNS_ENABLED = '1';
+    const h = harness({ batch: null });
+    await h.service.scheduledDrain();
+    expect(h.outbox.pruneCompleted).toHaveBeenCalledTimes(1);
+    expect(h.outbox.pruneCompleted).toHaveBeenCalledWith(
+      new Date(WALL.getTime() - 7 * 24 * 60 * 60_000),
+    );
+  });
+
+  it('does not prune when the claim fails, and the failure is not rethrown', async () => {
+    process.env.CRON_ENABLED = 'true';
+    process.env.NOTIFICATION_CAMPAIGNS_ENABLED = '1';
+    const h = harness({ batch: null });
+    h.outbox.claimNext.mockRejectedValue(new Error('store down'));
+    await expect(h.service.scheduledDrain()).resolves.toBeUndefined();
+    expect(h.outbox.pruneCompleted).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #6400 Part 17: the claim and the dispatch result go through the recipient
+ * port. The service keeps its clock read (`claimedAt` is the wall clock at the
+ * claim, not the `now` the drain was given), maps `'held'` to "skip this
+ * member", and ignores the answer of the dispatch-result write. Only Date is
+ * faked.
+ */
+describe('CampaignOutboxConsumerService recipient port arguments (#6400 Part 17)', () => {
+  const WALL = new Date('2026-11-16T12:00:00.000Z');
+  const GIVEN_NOW = new Date('2026-11-16T10:00:00.000Z');
+
+  beforeEach(() => {
+    process.env.PUSH_ENABLED = '1';
+    jest.useFakeTimers({
+      now: WALL,
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'requestIdleCallback',
+        'cancelIdleCallback',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    delete process.env.PUSH_ENABLED;
+  });
+
+  it('claims each member with the campaign, the member, the send token of the batch and the wall clock at the claim, not the now the drain was given', async () => {
+    const a = new Types.ObjectId();
+    const b = new Types.ObjectId();
+    const h = harness({ users: [a, b], optedIn: [a, b] });
+
+    await h.service.drainOne(GIVEN_NOW);
+
+    expect(h.recipients.claimMember).toHaveBeenCalledTimes(2);
+    expect(h.claims).toEqual([
+      {
+        campaignId: CAMPAIGN_ID,
+        userId: a,
+        sendToken: expect.any(String),
+        claimedAt: WALL,
+      },
+      {
+        campaignId: CAMPAIGN_ID,
+        userId: b,
+        sendToken: expect.any(String),
+        claimedAt: WALL,
+      },
+    ]);
+    expect(h.claims[0].sendToken).toBe(h.claims[1].sendToken);
+    expect(String(h.claims[0].sendToken).length).toBeGreaterThan(0);
+  });
+
+  it('takes the claim before any send, for every member of the batch', async () => {
+    const members = [
+      new Types.ObjectId(),
+      new Types.ObjectId(),
+      new Types.ObjectId(),
+      new Types.ObjectId(),
+    ];
+    const h = harness({
+      users: members,
+      optedIn: members,
+      emailUsers: members.map((id) => ({
+        id,
+        email: `${String(id)}@example.com`,
+      })),
+      campaign: { channels: ['push', 'email'] },
+    });
+
+    await h.service.drainOne(GIVEN_NOW);
+
+    const claimOrderOf = (id: Types.ObjectId) => {
+      const calls = h.recipients.claimMember.mock.calls;
+      const at = calls.findIndex(
+        ([claim]) => String(claim.userId) === String(id),
+      );
+      expect(at).toBeGreaterThanOrEqual(0);
+      return h.recipients.claimMember.mock.invocationCallOrder[at];
+    };
+    const pushOrderOf = (id: Types.ObjectId) => {
+      const at = h.dispatcher.dispatchToUser.mock.calls.findIndex(
+        ([request]) => request.userId === String(id),
+      );
+      expect(at).toBeGreaterThanOrEqual(0);
+      return h.dispatcher.dispatchToUser.mock.invocationCallOrder[at];
+    };
+    const emailOrderOf = (id: Types.ObjectId) => {
+      const at = h.emailService.sendEmail.mock.calls.findIndex(
+        ([options]) => options.to === `${String(id)}@example.com`,
+      );
+      expect(at).toBeGreaterThanOrEqual(0);
+      return h.emailService.sendEmail.mock.invocationCallOrder[at];
+    };
+
+    expect(h.recipients.claimMember).toHaveBeenCalledTimes(members.length);
+    expect(h.dispatcher.dispatchToUser).toHaveBeenCalledTimes(members.length);
+    expect(h.emailService.sendEmail).toHaveBeenCalledTimes(members.length);
+    for (const member of members) {
+      expect(claimOrderOf(member)).toBeLessThan(pushOrderOf(member));
+      expect(claimOrderOf(member)).toBeLessThan(emailOrderOf(member));
+    }
+  });
+
+  it('skips a member whose claim answers held: no push, no email, no result written, and not counted as dispatched', async () => {
+    const held = new Types.ObjectId();
+    const fresh = new Types.ObjectId();
+    const h = harness({
+      users: [held, fresh],
+      optedIn: [held, fresh],
+      emailUsers: [
+        { id: held, email: 'held@example.com' },
+        { id: fresh, email: 'fresh@example.com' },
+      ],
+      campaign: { channels: ['push', 'email'] },
+      alreadyClaimed: new Set([String(held)]),
+    });
+
+    await h.service.drainOne(GIVEN_NOW);
+
+    expect(h.recipients.claimMember).toHaveBeenCalledTimes(2);
+    expect(h.dispatched).toEqual([String(fresh)]);
+    expect(h.emailed).toEqual(['fresh@example.com']);
+    expect(h.recipients.recordDispatch).toHaveBeenCalledTimes(1);
+    expect(h.recipients.recordDispatch).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      fresh,
+      expect.objectContaining({ status: 'sent' }),
+    );
+    expect(h.outbox.complete).toHaveBeenCalledWith(
+      h.leasedId,
+      expect.any(String),
+      { at: WALL, dispatched: 1 },
+    );
+  });
+
+  it('lets a claim failure out of the drain, sends nothing to that member and does not complete the batch', async () => {
+    const user = new Types.ObjectId();
+    const h = harness({ users: [user], optedIn: [user] });
+    const failure = new Error('store down');
+    h.recipients.claimMember.mockRejectedValueOnce(failure);
+
+    await expect(h.service.drainOne(GIVEN_NOW)).rejects.toBe(failure);
+
+    expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
+    expect(h.recipients.recordDispatch).not.toHaveBeenCalled();
+    expect(h.outbox.complete).not.toHaveBeenCalled();
+    expect(h.outbox.settle).not.toHaveBeenCalled();
+  });
+
+  it('logs a warning when the dispatch result cannot be written, keeps recording the next members and still completes the batch', async () => {
+    const a = new Types.ObjectId();
+    const b = new Types.ObjectId();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const h = harness({ users: [a, b], optedIn: [a, b] });
+    h.recipients.recordDispatch.mockRejectedValueOnce(new Error('mongo'));
+
+    await expect(h.service.drainOne(GIVEN_NOW)).resolves.toBe(true);
+
+    expect(h.dispatched).toEqual([String(a), String(b)]);
+    expect(h.recipients.recordDispatch).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain(
+      `Could not persist dispatch_status for campaign ${String(CAMPAIGN_ID)} user ${String(a)}`,
+    );
+    expect(h.outbox.complete).toHaveBeenCalledWith(
+      h.leasedId,
+      expect.any(String),
+      { at: WALL, dispatched: 2 },
+    );
+  });
+
+  it('ignores the answer of the dispatch-result write: a lost row does not fail the batch or log a warning', async () => {
+    const user = new Types.ObjectId();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const h = harness({ users: [user], optedIn: [user] });
+    h.recipients.recordDispatch.mockResolvedValue('lost');
+
+    await expect(h.service.drainOne(GIVEN_NOW)).resolves.toBe(true);
+
+    expect(h.outbox.complete).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #6400 Part 18: the promotional push cap slots and the member-id reads, now
+ * behind `NotificationDeliveryPort` and `NotificationPreferencePort`. The
+ * service keeps the loop over the candidate keys, the clock (`now` is the
+ * drain's own), the warning on a failed release, and the opt-in or opt-out
+ * arithmetic; the ports hold the single calls.
+ */
+describe('CampaignOutboxConsumerService delivery and preference port arguments (#6400 Part 18)', () => {
+  const bangkok = (iso: string) => new Date(`${iso}+07:00`);
+  const promoPush = { channels: ['push'], category: 'promotional' };
+  const NOON = bangkok('2026-10-18T12:00:00');
+  const capKey = (userId: Types.ObjectId, slot: number) =>
+    `promo_push_cap:2026-10-18:${String(userId)}:${slot}`;
+
+  beforeEach(() => {
+    process.env.PUSH_ENABLED = '1';
+    process.env.PROMO_UPDATES_ENABLED = '1';
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete process.env.PUSH_ENABLED;
+    delete process.env.PROMO_UPDATES_ENABLED;
+    delete process.env.PROMO_UPDATES_CONSENT_MODE;
+    delete process.env.PROMO_PUSH_DAILY_CAP;
+    delete process.env.CAMPAIGN_INBOX_ENABLED;
+  });
+
+  it('claims a slot with the member, the event key, the channel, the key and the now the drain was given', async () => {
+    const member = new Types.ObjectId();
+    const h = harness({
+      users: [member],
+      optedIn: [member],
+      campaign: promoPush,
+    });
+
+    await h.service.drainOne(NOON);
+
+    expect(h.deliveries.claimSlot).toHaveBeenCalledTimes(1);
+    expect(h.deliveries.claimSlot.mock.calls[0]).toStrictEqual([
+      {
+        userId: member,
+        eventKey: 'campaign.promotional_push',
+        channel: 'promo_push_cap',
+        idempotencyKey: capKey(member, 1),
+        sentAt: NOON,
+      },
+    ]);
+  });
+
+  it('stops the slot loop at the first claimed answer and uses that key', async () => {
+    process.env.PROMO_PUSH_DAILY_CAP = '3';
+    const member = new Types.ObjectId();
+    const h = harness({
+      users: [member],
+      optedIn: [member],
+      campaign: promoPush,
+      pushStatus: 'skipped_no_devices',
+    });
+
+    await h.service.drainOne(NOON);
+
+    // Key 1 was free: keys 2 and 3 are never tried.
+    expect(
+      h.deliveries.claimSlot.mock.calls.map(([slot]) => slot.idempotencyKey),
+    ).toEqual([capKey(member, 1)]);
+    // The key that was claimed is the one handed back.
+    expect(h.deliveries.releaseSlot).toHaveBeenCalledWith(capKey(member, 1));
+  });
+
+  it('goes on to the next key after a held answer, and the key it finally claims is the one used', async () => {
+    process.env.PROMO_PUSH_DAILY_CAP = '3';
+    const member = new Types.ObjectId();
+    const h = harness({
+      users: [member],
+      optedIn: [member],
+      campaign: promoPush,
+      capSlots: new Set([capKey(member, 1)]),
+      pushStatus: 'skipped_no_devices',
+    });
+
+    await h.service.drainOne(NOON);
+
+    expect(
+      h.deliveries.claimSlot.mock.calls.map(([slot]) => slot.idempotencyKey),
+    ).toEqual([capKey(member, 1), capKey(member, 2)]);
+    expect(h.dispatched).toEqual([String(member)]);
+    expect(h.deliveries.releaseSlot).toHaveBeenCalledTimes(1);
+    expect(h.deliveries.releaseSlot).toHaveBeenCalledWith(capKey(member, 2));
+  });
+
+  it('answers null when every key is held: every key is tried once, the push is skipped by the cap, and nothing is released', async () => {
+    process.env.PROMO_PUSH_DAILY_CAP = '2';
+    const member = new Types.ObjectId();
+    const h = harness({
+      users: [member],
+      optedIn: [member],
+      campaign: promoPush,
+      capSlots: new Set([capKey(member, 1), capKey(member, 2)]),
+    });
+
+    await h.service.drainOne(NOON);
+
+    expect(
+      h.deliveries.claimSlot.mock.calls.map(([slot]) => slot.idempotencyKey),
+    ).toEqual([capKey(member, 1), capKey(member, 2)]);
+    expect(h.dispatched).toEqual([]);
+    expect(h.deliveries.releaseSlot).not.toHaveBeenCalled();
+    expect(h.recipients.recordDispatch).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      member,
+      { status: 'skipped_daily_cap', pushStatus: 'skipped_daily_cap' },
+    );
+  });
+
+  it('lets a claim failure out of the drain: no push to that member, no result written, the batch is not completed', async () => {
+    const member = new Types.ObjectId();
+    const h = harness({
+      users: [member],
+      optedIn: [member],
+      campaign: promoPush,
+    });
+    const failure = new Error('ledger down');
+    h.deliveries.claimSlot.mockRejectedValueOnce(failure);
+
+    await expect(h.service.drainOne(NOON)).rejects.toBe(failure);
+
+    expect(h.dispatched).toEqual([]);
+    expect(h.recipients.recordDispatch).not.toHaveBeenCalled();
+    expect(h.outbox.complete).not.toHaveBeenCalled();
+  });
+
+  it('a release that throws only warns: the batch still completes and the result is still written', async () => {
+    const member = new Types.ObjectId();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const h = harness({
+      users: [member],
+      optedIn: [member],
+      campaign: promoPush,
+      pushStatus: 'skipped_no_devices',
+    });
+    h.deliveries.releaseSlot.mockRejectedValueOnce(new TypeError('socket'));
+
+    await expect(h.service.drainOne(NOON)).resolves.toBe(true);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toBe(
+      'Could not release a promotional push cap slot: TypeError',
+    );
+    expect(h.recipients.recordDispatch).toHaveBeenCalledTimes(1);
+    expect(h.outbox.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('a release that throws something that is not an Error warns with an unknown error', async () => {
+    const member = new Types.ObjectId();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const h = harness({
+      users: [member],
+      optedIn: [member],
+      campaign: promoPush,
+      pushStatus: 'skipped_no_devices',
+    });
+    h.deliveries.releaseSlot.mockRejectedValueOnce('boom');
+
+    await expect(h.service.drainOne(NOON)).resolves.toBe(true);
+
+    expect(String(warn.mock.calls[0][0])).toBe(
+      'Could not release a promotional push cap slot: unknown error',
+    );
+  });
+
+  it('reads the push opt-in with the chunk of 25 and push_enabled, one read per chunk', async () => {
+    const members = Array.from({ length: 30 }, () => new Types.ObjectId());
+    const h = harness({
+      users: members,
+      optedIn: [],
+      campaign: { channels: ['push'], category: 'service' },
+    });
+
+    await h.service.drainOne(NOON);
+
+    expect(h.preferences.optedInMemberIds.mock.calls).toEqual([
+      [members.slice(0, 25), 'push_enabled'],
+      [members.slice(25), 'push_enabled'],
+    ]);
+  });
+
+  it('reads the email opt-in with email_enabled, and looks nobody up and sends no email when the read answers no member', async () => {
+    const no = new Types.ObjectId();
+    const h = harness({
+      users: [no],
+      optedIn: [],
+      emailUsers: [{ id: no, email: 'no@example.com' }],
+      campaign: { channels: ['email'] },
+    });
+
+    await h.service.drainOne(NOON);
+
+    expect(h.preferences.optedInMemberIds).toHaveBeenCalledWith(
+      [no],
+      'email_enabled',
+    );
+    expect(h.emailed).toEqual([]);
+    expect(h.recipients.claimMember).not.toHaveBeenCalled();
+  });
+
+  it('reads the email opt-in with email_enabled, and emails a member the read answers', async () => {
+    const yes = new Types.ObjectId();
+    const h = harness({
+      users: [yes],
+      optedIn: [yes],
+      emailUsers: [{ id: yes, email: 'yes@example.com' }],
+      campaign: { channels: ['email'] },
+    });
+
+    await h.service.drainOne(NOON);
+
+    expect(h.preferences.optedInMemberIds).toHaveBeenCalledWith(
+      [yes],
+      'email_enabled',
+    );
+    expect(h.emailed).toEqual(['yes@example.com']);
+  });
+
+  it('turns the ids the port answers into strings: a push goes to a member whose id the port answers as an ObjectId', async () => {
+    const member = new Types.ObjectId();
+    const h = harness({ users: [member], optedIn: [member] });
+
+    await h.service.drainOne(NOON);
+
+    expect(h.dispatched).toEqual([String(member)]);
+  });
+
+  describe('the promotional inbox consent', () => {
+    const inboxPromo = { channels: ['inbox'], category: 'promotional' };
+
+    beforeEach(() => {
+      process.env.CAMPAIGN_INBOX_ENABLED = '1';
+    });
+
+    it('opt-in mode asks for true and keeps only the matched members', async () => {
+      const yes = new Types.ObjectId();
+      const silent = new Types.ObjectId();
+      const refused = new Types.ObjectId();
+      const h = harness({
+        users: [yes, silent, refused],
+        campaign: inboxPromo,
+        promoConsent: [yes],
+        promoRefused: [refused],
+      });
+
+      await h.service.drainOne(NOON);
+
+      expect(h.preferences.inAppMarketingMemberIds).toHaveBeenCalledWith(
+        [yes, silent, refused],
+        true,
+      );
+      expect(h.updates.deliver).toHaveBeenCalledWith(CAMPAIGN_ID, [yes]);
+    });
+
+    it('opt-out mode asks for false and subtracts the matched members from the chunk', async () => {
+      process.env.PROMO_UPDATES_CONSENT_MODE = 'opt_out';
+      const yes = new Types.ObjectId();
+      const silent = new Types.ObjectId();
+      const refused = new Types.ObjectId();
+      const h = harness({
+        users: [yes, silent, refused],
+        campaign: inboxPromo,
+        promoConsent: [yes],
+        promoRefused: [refused],
+      });
+
+      await h.service.drainOne(NOON);
+
+      expect(h.preferences.inAppMarketingMemberIds).toHaveBeenCalledWith(
+        [yes, silent, refused],
+        false,
+      );
+      expect(h.updates.deliver).toHaveBeenCalledWith(CAMPAIGN_ID, [
+        yes,
+        silent,
+      ]);
+    });
+
+    it('a service campaign reads no consent at all', async () => {
+      const a = new Types.ObjectId();
+      const h = harness({
+        users: [a],
+        campaign: { channels: ['inbox'], category: 'service' },
+      });
+
+      await h.service.drainOne(NOON);
+
+      expect(h.preferences.inAppMarketingMemberIds).not.toHaveBeenCalled();
+      expect(h.updates.deliver).toHaveBeenCalledWith(CAMPAIGN_ID, [a]);
+    });
+
+    it('lets a consent read failure out of the drain and delivers nothing', async () => {
+      const a = new Types.ObjectId();
+      const h = harness({ users: [a], campaign: inboxPromo });
+      const failure = new Error('preferences down');
+      h.preferences.inAppMarketingMemberIds.mockRejectedValueOnce(failure);
+
+      await expect(h.service.drainOne(NOON)).rejects.toBe(failure);
+
+      expect(h.updates.deliver).not.toHaveBeenCalled();
     });
   });
 });

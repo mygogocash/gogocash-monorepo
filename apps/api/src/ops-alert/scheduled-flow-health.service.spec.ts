@@ -1,3 +1,4 @@
+import { MongoSchedulerHealthAdapter } from './scheduler-health.mongo.adapter';
 import { ScheduledFlowHealthService } from './scheduled-flow-health.service';
 
 /**
@@ -9,7 +10,9 @@ describe('ScheduledFlowHealthService', () => {
 
   function build() {
     const updateOne = jest.fn().mockResolvedValue({});
-    const service = new ScheduledFlowHealthService({ updateOne } as never);
+    const service = new ScheduledFlowHealthService(
+      new MongoSchedulerHealthAdapter({} as never, { updateOne } as never),
+    );
     return { service, updateOne };
   }
 
@@ -81,7 +84,9 @@ describe('ScheduledFlowHealthService', () => {
    */
   it('never lets a failed stamp break a working job', async () => {
     const updateOne = jest.fn().mockRejectedValue(new Error('mongo down'));
-    const service = new ScheduledFlowHealthService({ updateOne } as never);
+    const service = new ScheduledFlowHealthService(
+      new MongoSchedulerHealthAdapter({} as never, { updateOne } as never),
+    );
 
     await expect(
       service.record('daily_points', () => Promise.resolve('done'), now),

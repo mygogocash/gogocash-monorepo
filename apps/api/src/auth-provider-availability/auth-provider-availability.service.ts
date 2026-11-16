@@ -5,8 +5,6 @@ import {
   Logger,
   OnApplicationBootstrap,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   type AuthPlatform,
@@ -20,19 +18,17 @@ import {
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
-import {
-  AuthProviderAvailabilityEntry,
-  type AuthProviderAvailabilityEntryDocument,
-} from './schemas/auth-provider-availability.schema';
+import { TransactionPort } from '../data-access/transaction.port';
+import { AuthProviderAvailabilityPort } from './auth-provider-availability.port';
 
 @Injectable()
 export class AuthProviderAvailabilityService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AuthProviderAvailabilityService.name);
 
   constructor(
-    @InjectModel(AuthProviderAvailabilityEntry.name)
-    private readonly entryModel: Model<AuthProviderAvailabilityEntryDocument>,
+    private readonly availability: AuthProviderAvailabilityPort,
     private readonly activity: AdminActivityService,
+    private readonly transactions: TransactionPort,
   ) {}
 
   /**
@@ -169,34 +165,9 @@ export class AuthProviderAvailabilityService implements OnApplicationBootstrap {
   ): Promise<void> {
     if (cells.length === 0) return;
 
-    const updatedAt = new Date();
-    const operations = cells.map(({ platform, provider, enabled }) => ({
-      updateOne: {
-        // `market: null` matches base rows, whose field predates markets and
-        // is simply absent — Mongo equality on null covers both.
-        filter: { platform, provider, market: marketCode ?? null },
-        update: {
-          $set: {
-            platform,
-            provider,
-            ...(marketCode ? { market: marketCode } : {}),
-            enabled,
-            updated_at: updatedAt,
-            updated_by: actorId,
-          },
-        },
-        upsert: true,
-      },
-    }));
-
-    const session = await this.entryModel.db.startSession();
-    try {
-      await session.withTransaction(async () => {
-        await this.entryModel.bulkWrite(operations, { session });
-      });
-    } finally {
-      await session.endSession();
-    }
+    await this.transactions.run((tx) =>
+      this.availability.writeCells(cells, marketCode, actorId, tx),
+    );
   }
 
   /**
@@ -213,7 +184,7 @@ export class AuthProviderAvailabilityService implements OnApplicationBootstrap {
    */
   async reportMarketIndexReadiness(): Promise<void> {
     try {
-      const indexes = await this.entryModel.collection.indexes();
+      const indexes = await this.availability.listIndexes();
       const legacy = indexes.find(
         (index) => JSON.stringify(index.key) === LEGACY_UNIQUE_INDEX_KEY,
       );
@@ -234,7 +205,7 @@ export class AuthProviderAvailabilityService implements OnApplicationBootstrap {
   }
 
   private async readRows(): Promise<AvailabilityRow[]> {
-    return (await this.entryModel.find().lean().exec()) as AvailabilityRow[];
+    return this.availability.readRows();
   }
 }
 

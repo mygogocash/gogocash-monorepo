@@ -1,0 +1,123 @@
+{
+  "call": {
+    "method": "listGrants",
+    "product": "spend",
+    "access": "hq"
+  },
+  "output": {
+    "grants": [
+      {
+        "user_id": "507f1f77bcf86cd799439099",
+        "email": null,
+        "phone": null,
+        "granted_by": "admin-seed",
+        "granted_at": "2026-11-04T00:00:00.000Z"
+      },
+      {
+        "user_id": "507f1f77bcf86cd799439012",
+        "email": "vn@example.com",
+        "phone": null,
+        "granted_by": "admin-seed",
+        "granted_at": "2026-11-03T00:00:00.000Z"
+      },
+      {
+        "user_id": "507f1f77bcf86cd799439013",
+        "email": "legacy@example.com",
+        "phone": null,
+        "granted_by": "admin-seed",
+        "granted_at": "2026-11-02T00:00:00.000Z"
+      },
+      {
+        "user_id": "507f1f77bcf86cd799439011",
+        "email": "th@example.com",
+        "phone": "+66812345678",
+        "granted_by": "admin-seed",
+        "granted_at": "2026-11-01T00:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "access": [],
+    "grants": [],
+    "users": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {
+          "product": "spend"
+        },
+        "limit": 200,
+        "sort": {
+          "createdAt": -1
+        },
+        "projection": null,
+        "maxTimeMS": 5000
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "507f1f77bcf86cd799439099"
+              },
+              {
+                "$oid": "507f1f77bcf86cd799439012"
+              },
+              {
+                "$oid": "507f1f77bcf86cd799439013"
+              },
+              {
+                "$oid": "507f1f77bcf86cd799439011"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "verified_phone_e164": 1
+        },
+        "maxTimeMS": 5000
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

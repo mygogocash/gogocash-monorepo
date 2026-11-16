@@ -11,6 +11,7 @@ import { OfferService } from 'src/offer/offer.service';
 import { Quest } from 'src/point/schemas/quest.schema';
 
 import { ShareController } from './share.controller';
+import { MongoShareAdapter, SHARE_PORT_PROVIDER } from './share.mongo.adapter';
 import { ShareService } from './share.service';
 
 const QUEST_ID = '6716f0a1b2c3d4e5f6a7b8c9';
@@ -56,6 +57,7 @@ async function app(
   const moduleRef = await Test.createTestingModule({
     controllers: [ShareController],
     providers: [
+      SHARE_PORT_PROVIDER,
       ShareService,
       RateLimitGuard,
       { provide: getModelToken(Quest.name), useValue: quest },
@@ -310,12 +312,9 @@ describe('ShareController over HTTP', () => {
 describe('ShareService caching', () => {
   it('given a hot link > then the quest is read once a minute, and images are reused by content', async () => {
     const quest = questModel(QUEST_ROW);
-    const service = new ShareService(
-      quest as any,
-      {
-        findOne: jest.fn(),
-      } as any,
-    );
+    const service = new ShareService(new MongoShareAdapter(quest as any), {
+      findOne: jest.fn(),
+    } as any);
 
     const first = await service.questCard(QUEST_ID);
     const second = await service.questCard(QUEST_ID.toUpperCase());
@@ -334,7 +333,7 @@ describe('ShareService caching', () => {
       .mockRejectedValue(new Error('cdn timeout'));
     try {
       const service = new ShareService(
-        questModel(null) as any,
+        new MongoShareAdapter(questModel(null) as any),
         {
           findOne: jest.fn().mockResolvedValue(OFFER_ROW),
         } as any,
@@ -356,7 +355,7 @@ describe('ShareService caching', () => {
 
   it('given many unknown ids > then they share the one generic image entry', async () => {
     const service = new ShareService(
-      questModel(null) as any,
+      new MongoShareAdapter(questModel(null) as any),
       {
         findOne: jest.fn().mockResolvedValue(null),
       } as any,

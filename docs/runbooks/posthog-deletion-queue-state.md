@@ -4,6 +4,8 @@ Read this before you run `scripts/ops/posthog-deletion-queue-state.mjs`, or when
 ticket #6645 asks whether the requests to delete erased members from the
 analytics provider are waiting, done or failed.
 
+To run the drain itself by hand, see [posthog-deletion-drain.md](posthog-deletion-drain.md) (#6645 step 4b).
+
 ## What it reads and prints
 
 It reads one collection, `posthog_person_deletions`, which holds one row per

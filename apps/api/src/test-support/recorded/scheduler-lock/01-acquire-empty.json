@@ -1,0 +1,170 @@
+{
+  "call": {
+    "service": "SchedulerLockService",
+    "method": "tryAcquire",
+    "lockKey": "recorded-scheduler:v1"
+  },
+  "output": {
+    "returned": true
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "rows": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": "recorded-scheduler:v1",
+          "counter": 1,
+          "owner_token": "00000000-0000-4000-8000-000000000001",
+          "expires_at": {
+            "$fresh": true
+          },
+          "incarnation": "00000000-0000-4000-8000-000000000003"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "scheduler_locks",
+        "filter": {
+          "$or": [
+            {
+              "owner_token": "00000000-0000-4000-8000-000000000001"
+            },
+            {
+              "$expr": {
+                "$lte": [
+                  "$expires_at",
+                  "$$NOW"
+                ]
+              }
+            }
+          ],
+          "_id": "recorded-scheduler:v1"
+        },
+        "update": [
+          {
+            "$set": {
+              "counter": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "$owner_token",
+                      "00000000-0000-4000-8000-000000000001"
+                    ]
+                  },
+                  "$counter",
+                  {
+                    "$add": [
+                      {
+                        "$ifNull": [
+                          "$counter",
+                          0
+                        ]
+                      },
+                      1
+                    ]
+                  }
+                ]
+              },
+              "owner_token": "00000000-0000-4000-8000-000000000001",
+              "expires_at": {
+                "$add": [
+                  "$$NOW",
+                  60000
+                ]
+              },
+              "incarnation": {
+                "$ifNull": [
+                  "$incarnation",
+                  {
+                    "$literal": "00000000-0000-4000-8000-000000000002"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "scheduler_locks",
+        "filter": {
+          "_id": "recorded-scheduler:v1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "scheduler_locks",
+        "filter": {
+          "_id": "recorded-scheduler:v1",
+          "owner_token": {
+            "$exists": false
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "counter": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "$owner_token",
+                      "00000000-0000-4000-8000-000000000001"
+                    ]
+                  },
+                  "$counter",
+                  {
+                    "$add": [
+                      {
+                        "$ifNull": [
+                          "$counter",
+                          0
+                        ]
+                      },
+                      1
+                    ]
+                  }
+                ]
+              },
+              "owner_token": "00000000-0000-4000-8000-000000000001",
+              "expires_at": {
+                "$add": [
+                  "$$NOW",
+                  60000
+                ]
+              },
+              "incarnation": {
+                "$ifNull": [
+                  "$incarnation",
+                  {
+                    "$literal": "00000000-0000-4000-8000-000000000003"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "scheduler_locks",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

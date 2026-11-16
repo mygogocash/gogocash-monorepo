@@ -1,0 +1,28 @@
+{
+  "call": {
+    "service": "AuthProviderAvailabilityService",
+    "method": "getMatrix",
+    "input": {}
+  },
+  "output": {
+    "outcome": "threw",
+    "name": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "audit": [],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

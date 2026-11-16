@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2698 | 467 | - | - | - |
-| Moved, in adapter files | 163 | 10 | - | - | - |
-| Remaining | 2535 | 457 | 426.1 | 439.1 | 947.3 |
+| All model calls | 2701 | 467 | - | - | - |
+| Moved, in adapter files | 217 | 12 | - | - | - |
+| Remaining | 2484 | 455 | 418.2 | 431.1 | 929.9 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1817 | 305 | 303.1 | 312.4 | 673.9 |
-| Remaining, in folders on the lint list | 37 | 1 | 5.6 | 5.8 | 12.5 |
-| Remaining, in folders not on the lint list | 2498 | 456 | 420.4 | 433.3 | 934.8 |
+| Remaining, not in locked files | 1766 | 303 | 295.2 | 304.3 | 656.5 |
+| Remaining, in folders on the lint list | 81 | 1 | 12.2 | 12.6 | 27.2 |
+| Remaining, in folders not on the lint list | 2403 | 454 | 406.0 | 418.5 | 902.7 |
 
-Totals: 2698 model calls in 101 folders, 163 moved (in adapter files), 2535 remaining, 457 of them passing a session, 718 remaining in locked files, 37 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 426.1, 439.1, 947.3.
+Totals: 2701 model calls in 101 folders, 217 moved (in adapter files), 2484 remaining, 455 of them passing a session, 718 remaining in locked files, 81 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 418.2, 431.1, 929.9.
 
-Also: 212 distinct model names in 300 files.
+Also: 212 distinct model names in 297 files.
 
 ## Options
 
@@ -50,11 +50,11 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2535 | 457 | 718 | 28.3 | 426.1 | 439.1 | 947.3 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1817 | 305 | 0 | 0.0 | 303.1 | 312.4 | 673.9 |
+| a. All remaining calls | Every call not yet in an adapter file | 2484 | 455 | 718 | 28.9 | 418.2 | 431.1 | 929.9 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1766 | 303 | 0 | 0.0 | 295.2 | 304.3 | 656.5 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 694 | 0 | 13 | 1.9 | 103.9 | 107.0 | 230.9 |
-| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1841 | 457 | 705 | 38.3 | 322.2 | 332.1 | 716.4 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 652 | 0 | 13 | 2.0 | 97.6 | 100.6 | 217.0 |
+| c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1832 | 455 | 705 | 38.5 | 320.6 | 330.5 | 713.0 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
 
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 480 | 171.6 to 291.6 | 402.0 to 660.0 |
-| d2. One port per model name across the API, four plain modules | 186 | 66.5 to 113.0 | 155.8 to 255.8 |
-| d3. One port per (folder, model) pair, money module in the band | 480 | 171.6 to 540.0 | 402.0 to 1070.4 |
-| d4. One port per model name across the API, money module in the band | 186 | 66.5 to 209.3 | 155.8 to 414.8 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 463 | 165.5 to 281.3 | 387.8 to 636.6 |
+| d2. One port per model name across the API, four plain modules | 176 | 62.9 to 106.9 | 147.4 to 242.0 |
+| d3. One port per (folder, model) pair, money module in the band | 463 | 165.5 to 520.9 | 387.8 to 1032.5 |
+| d4. One port per model name across the API, money module in the band | 176 | 62.9 to 198.0 | 147.4 to 392.5 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -105,11 +105,11 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | quest-provisional-score | 63 | 0 | 63 | 23 | 9 | 7 | no | no | 11.8 | 12.1 | 26.2 |  |
 | catalog | 60 | 0 | 60 | 2 | 9 | 2 | yes | no | 9.2 | 9.5 | 20.4 |  |
 | admin/referrals | 51 | 0 | 51 | 12 | 11 | 2 | yes | no | 8.9 | 9.1 | 19.7 |  |
-| notification-campaign | 50 | 11 | 39 | 0 | 9 | 7 | no | no | 5.8 | 6.0 | 13.0 |  |
+| notification | 48 | 31 | 17 | 0 | 7 | 10 | no | no | 2.5 | 2.6 | 5.7 |  |
 | customer-billing | 47 | 0 | 47 | 0 | 7 | 6 | no | no | 7.0 | 7.2 | 15.6 |  |
-| notification | 45 | 28 | 17 | 0 | 7 | 10 | no | no | 2.5 | 2.6 | 5.7 |  |
+| notification-campaign | 47 | 20 | 27 | 0 | 7 | 9 | no | no | 4.0 | 4.2 | 9.0 |  |
 | spend | 45 | 0 | 45 | 1 | 6 | 3 | no | no | 6.8 | 7.0 | 15.2 |  |
-| ops-alert | 43 | 1 | 42 | 0 | 11 | 22 | partly (4) | no | 6.3 | 6.5 | 14.0 |  |
+| ops-alert | 42 | 5 | 37 | 0 | 11 | 19 | partly (4) | partly (37 direct calls left) | 5.5 | 5.7 | 12.3 |  |
 | admin/rewards | 41 | 0 | 41 | 22 | 8 | 7 | yes | no | 8.4 | 8.6 | 18.6 |  |
 | sponsor | 38 | 0 | 38 | 0 | 6 | 4 | no | no | 5.7 | 5.9 | 12.6 |  |
 | admin/missing-orders | 32 | 0 | 32 | 2 | 8 | 3 | no | no | 5.0 | 5.1 | 11.1 |  |
@@ -121,6 +121,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/wallets | 24 | 0 | 24 | 14 | 4 | 2 | yes | no | 5.0 | 5.2 | 11.2 |  |
 | admin/brand-pages | 23 | 0 | 23 | 1 | 4 | 3 | no | no | 3.5 | 3.7 | 7.9 |  |
 | admin/money-operations | 23 | 0 | 23 | 0 | 6 | 1 | no | no | 3.4 | 3.5 | 7.7 |  |
+| analytics | 23 | 22 | 1 | 0 | 3 | 3 | no | no | 0.1 | 0.2 | 0.3 |  |
 | auth | 23 | 0 | 23 | 1 | 6 | 4 | no | no | 3.5 | 3.7 | 7.9 |  |
 | partner | 22 | 0 | 22 | 0 | 4 | 5 | no | no | 3.3 | 3.4 | 7.3 |  |
 | affiliate | 21 | 0 | 21 | 0 | 4 | 6 | partly (2) | no | 3.1 | 3.2 | 7.0 |  |
@@ -129,11 +130,10 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | ads | 20 | 11 | 9 | 1 | 2 | 3 | no | partly (9 direct calls left) | 1.4 | 1.5 | 3.2 |  |
 | admin/member-merge | 19 | 0 | 19 | 8 | 9 | 2 | no | no | 3.7 | 3.8 | 8.1 |  |
 | gototrack | 19 | 0 | 19 | 0 | 6 | 1 | no | no | 2.8 | 2.9 | 6.3 |  |
-| product-access | 18 | 0 | 18 | 0 | 3 | 2 | no | no | 2.7 | 2.8 | 6.0 |  |
 | tasks | 18 | 0 | 18 | 0 | 5 | 3 | no | no | 2.7 | 2.8 | 6.0 |  |
 | admin/payout-details-expiry | 16 | 0 | 16 | 3 | 2 | 1 | yes | no | 2.7 | 2.8 | 6.0 |  |
-| analytics | 16 | 15 | 1 | 0 | 3 | 3 | no | no | 0.1 | 0.2 | 0.3 |  |
 | admin/subscriptions | 15 | 0 | 15 | 5 | 3 | 1 | no | no | 2.8 | 2.8 | 6.1 |  |
+| product-access | 15 | 10 | 5 | 0 | 3 | 3 | no | partly (5 direct calls left) | 0.7 | 0.8 | 1.7 |  |
 | admin/shop-links | 14 | 0 | 14 | 1 | 4 | 2 | no | no | 2.2 | 2.3 | 4.9 |  |
 | admin/user-admin | 14 | 0 | 14 | 1 | 1 | 1 | no | no | 2.2 | 2.3 | 4.9 |  |
 | flash-sale | 14 | 0 | 14 | 6 | 5 | 2 | no | no | 2.7 | 2.8 | 6.0 |  |
@@ -152,10 +152,10 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/member-activity | 7 | 0 | 7 | 0 | 5 | 2 | no | no | 1.0 | 1.1 | 2.3 |  |
 | admin/withdraw-fee-coupons | 7 | 0 | 7 | 2 | 3 | 1 | no | no | 1.3 | 1.3 | 2.8 |  |
 | app-open-popup | 7 | 7 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
-| common/scheduler-lock | 7 | 0 | 7 | 1 | 1 | 2 | no | no | 1.1 | 1.2 | 2.6 |  |
+| common/scheduler-lock | 7 | 7 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | fx | 7 | 7 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | market-availability | 7 | 2 | 5 | 0 | 5 | 3 | no | partly (5 direct calls left) | 0.7 | 0.8 | 1.7 |  |
-| play-integrity | 7 | 0 | 7 | 0 | 2 | 3 | no | no | 1.0 | 1.1 | 2.3 |  |
+| play-integrity | 7 | 7 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | withdraw/cronjob | 7 | 0 | 7 | 0 | 3 | 2 | yes | no | 1.0 | 1.1 | 2.3 |  |
 | admin/lookup | 6 | 0 | 6 | 0 | 4 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/session | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
@@ -179,18 +179,18 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/category-order | 2 | 0 | 2 | 0 | 1 | 1 | no | no | 0.3 | 0.3 | 0.7 |  |
 | admin/member-summary | 2 | 0 | 2 | 0 | 2 | 1 | no | no | 0.3 | 0.3 | 0.7 |  |
 | admin/withdrawal-detail | 2 | 0 | 2 | 0 | 1 | 1 | no | no | 0.3 | 0.3 | 0.7 |  |
-| auth-provider-availability | 2 | 0 | 2 | 1 | 1 | 1 | no | no | 0.4 | 0.4 | 0.9 |  |
-| compare | 2 | 0 | 2 | 0 | 2 | 1 | no | no | 0.3 | 0.3 | 0.7 |  |
+| auth-provider-availability | 2 | 2 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
+| compare | 2 | 2 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | floating-widget | 2 | 2 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
-| golink | 2 | 0 | 2 | 0 | 1 | 1 | no | no | 0.3 | 0.3 | 0.7 |  |
+| golink | 2 | 0 | 2 | 0 | 1 | 1 | no | partly (2 direct calls left) | 0.3 | 0.3 | 0.7 |  |
 | home-layout | 2 | 2 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
-| shop-links | 2 | 0 | 2 | 0 | 2 | 1 | no | no | 0.3 | 0.3 | 0.7 |  |
+| shop-links | 2 | 2 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/affiliate-catalog | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
 | admin/member-lookup | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
 | admin/rejection-reasons | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
 | media | 1 | 1 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | partner/chain | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
-| share | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
+| share | 1 | 1 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | telegram-bot | 1 | 0 | 1 | 0 | 1 | 1 | no | no | 0.1 | 0.2 | 0.3 |  |
 
 The Ticket column is empty: the Stage 1 ticket that owns each folder is added in Part 2.
@@ -405,15 +405,13 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/referrals | QuestTaskProgress | 1 | 1 |
 | admin/referrals | ReferralFunnelDay | 1 | 0 |
 | admin/referrals | ReferralLinkOpen | 1 | 0 |
-| notification-campaign | NotificationCampaignDoc | 19 | 0 |
-| notification-campaign | User | 9 | 0 |
-| notification-campaign | CampaignOutbox | 7 | 0 |
-| notification-campaign | CampaignInboxItem | 5 | 0 |
-| notification-campaign | CampaignInboxCursor | 4 | 0 |
-| notification-campaign | CampaignRecipient | 2 | 0 |
-| notification-campaign | NotificationDelivery | 2 | 0 |
-| notification-campaign | NotificationPreference | 1 | 0 |
-| notification-campaign | UserAdmin | 1 | 0 |
+| notification | NotificationDelivery | 14 | 0 |
+| notification | PushDevice | 9 | 0 |
+| notification | ExpoPushReceipt | 6 | 0 |
+| notification | NotificationPreference | 6 | 0 |
+| notification | PushOutbox | 6 | 0 |
+| notification | User | 5 | 0 |
+| notification | NotificationSkipCount | 2 | 0 |
 | customer-billing | GoGoPassEnrollmentPermit | 14 | 0 |
 | customer-billing | User | 9 | 0 |
 | customer-billing | Membership | 8 | 0 |
@@ -421,13 +419,13 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | customer-billing | GoGoPassBillingEvent | 5 | 0 |
 | customer-billing | MembershipTier | 3 | 0 |
 | customer-billing | Quest | 1 | 0 |
-| notification | NotificationDelivery | 12 | 0 |
-| notification | PushDevice | 9 | 0 |
-| notification | ExpoPushReceipt | 6 | 0 |
-| notification | PushOutbox | 6 | 0 |
-| notification | NotificationPreference | 5 | 0 |
-| notification | User | 5 | 0 |
-| notification | NotificationSkipCount | 2 | 0 |
+| notification-campaign | NotificationCampaignDoc | 19 | 0 |
+| notification-campaign | User | 9 | 0 |
+| notification-campaign | CampaignOutbox | 7 | 0 |
+| notification-campaign | CampaignInboxItem | 5 | 0 |
+| notification-campaign | CampaignInboxCursor | 4 | 0 |
+| notification-campaign | CampaignRecipient | 2 | 0 |
+| notification-campaign | UserAdmin | 1 | 0 |
 | spend | SpendTx | 12 | 0 |
 | spend | SpendImportJob | 10 | 0 |
 | spend | SpendCategory | 9 | 0 |
@@ -439,8 +437,8 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | ops-alert | OpsAlertDelivery | 4 | 0 |
 | ops-alert | PartnerOrderNotice | 4 | 0 |
 | ops-alert | ShopOrdersWatchRun | 4 | 0 |
-| ops-alert | SchedulerHeartbeat | 3 | 0 |
 | ops-alert | ScheduledFlowHealth | 2 | 0 |
+| ops-alert | SchedulerHeartbeat | 2 | 0 |
 | ops-alert | UntaggedOrderAlertSettings | 2 | 0 |
 | ops-alert | Withdraw | 2 | 0 |
 | ops-alert | FeeRate | 1 | 0 |
@@ -528,6 +526,9 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/money-operations | User | 2 | 0 |
 | admin/money-operations | MissionOrder | 1 | 0 |
 | admin/money-operations | UserMyCashback | 1 | 0 |
+| analytics | PosthogPersonDeletion | 16 | 0 |
+| analytics | AnalyticsOutbox | 6 | 0 |
+| analytics | Conversion | 1 | 0 |
 | auth | EmailOtpVerification | 9 | 0 |
 | auth | SiweNonce | 5 | 0 |
 | auth | User | 4 | 0 |
@@ -571,9 +572,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | gototrack | GototrackMerchant | 2 | 0 |
 | gototrack | GototrackScreenshotJob | 2 | 0 |
 | gototrack | Offer | 1 | 0 |
-| product-access | ProductAccessGrant | 7 | 0 |
-| product-access | ProductAccess | 6 | 0 |
-| product-access | User | 5 | 0 |
 | tasks | conversionModel | 9 | 0 |
 | tasks | Conversion | 5 | 0 |
 | tasks | Quest | 2 | 0 |
@@ -581,12 +579,12 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | tasks | userModel | 1 | 0 |
 | admin/payout-details-expiry | Withdraw | 15 | 3 |
 | admin/payout-details-expiry | User | 1 | 0 |
-| analytics | PosthogPersonDeletion | 9 | 0 |
-| analytics | AnalyticsOutbox | 6 | 0 |
-| analytics | Conversion | 1 | 0 |
 | admin/subscriptions | Subscription | 8 | 0 |
 | admin/subscriptions | SubscriptionPlan | 6 | 5 |
 | admin/subscriptions | User | 1 | 0 |
+| product-access | ProductAccessGrant | 6 | 0 |
+| product-access | User | 5 | 0 |
+| product-access | ProductAccess | 4 | 0 |
 | admin/shop-links | ShopLink | 8 | 1 |
 | admin/shop-links | Offer | 4 | 0 |
 | admin/shop-links | Conversion | 1 | 0 |

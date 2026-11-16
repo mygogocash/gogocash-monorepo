@@ -28,14 +28,7 @@ import {
   type ProductAccessMode,
   type ProductAccessProduct,
 } from './can-use-product';
-import {
-  ProductAccessGrant,
-  type ProductAccessGrantDocument,
-} from './schemas/product-access-grant.schema';
-import {
-  ProductAccess,
-  type ProductAccessDocument,
-} from './schemas/product-access.schema';
+import { ProductAccessPort } from './product-access.port';
 
 const PRODUCT_ACCESS_SEED_ACTOR = 'seed:product-access';
 const PRODUCT_ACCESS_ENV_MIGRATION_ACTOR = 'seed:spend-env-allowlist';
@@ -75,10 +68,7 @@ export class ProductAccessService implements OnApplicationBootstrap {
   private readonly logger = new Logger(ProductAccessService.name);
 
   constructor(
-    @InjectModel(ProductAccess.name)
-    private readonly accessModel: Model<ProductAccessDocument>,
-    @InjectModel(ProductAccessGrant.name)
-    private readonly grantModel: Model<ProductAccessGrantDocument>,
+    private readonly access: ProductAccessPort,
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
   ) {}
@@ -91,10 +81,7 @@ export class ProductAccessService implements OnApplicationBootstrap {
     try {
       await this.ensureCompareOff();
       await this.ensureSpendFromEnvOrOff();
-      await Promise.all([
-        this.accessModel.createIndexes(),
-        this.grantModel.createIndexes(),
-      ]);
+      await this.access.ensureIndexes();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`product_access_seed_skipped: ${message}`);
@@ -111,14 +98,11 @@ export class ProductAccessService implements OnApplicationBootstrap {
   }
 
   async snapshot(product: ProductAccessProduct) {
-    const [row, grants] = await Promise.all([
-      this.accessModel.findOne({ product }).lean(),
-      this.grantModel.find({ product }).select({ user_id: 1 }).lean(),
+    const [row, grantIds] = await Promise.all([
+      this.access.findAccess(product),
+      this.access.listGrantUserIds(product),
     ]);
-    return resolveProductAccessSnapshot(
-      row,
-      grants.map((grant) => String(grant.user_id)),
-    );
+    return resolveProductAccessSnapshot(row, grantIds);
   }
 
   /**
@@ -168,14 +152,7 @@ export class ProductAccessService implements OnApplicationBootstrap {
     if (!isProductAccessMode(mode)) {
       throw new BadRequestException({ code: 'BAD_MODE' });
     }
-    await this.accessModel.findOneAndUpdate(
-      { product: named },
-      {
-        $set: { mode, updated_by: actor.id },
-        $setOnInsert: { product: named },
-      },
-      { upsert: true, returnDocument: 'after' },
-    );
+    await this.access.upsertMode(named, mode, actor.id);
     return { product: named, mode };
   }
 
@@ -202,7 +179,9 @@ export class ProductAccessService implements OnApplicationBootstrap {
     const rows = await this.newestGrants(named, access);
     if (rows.length === 0) return { grants: [] };
     const users = await this.userModel
-      .find({ _id: { $in: rows.map((row) => row.user_id) } })
+      .find({
+        _id: { $in: rows.map((row) => new Types.ObjectId(row.user_id)) },
+      })
       .select({ email: 1, verified_phone_e164: 1 })
       .maxTimeMS(GRANT_READ_MAX_TIME_MS)
       .lean();
@@ -210,7 +189,7 @@ export class ProductAccessService implements OnApplicationBootstrap {
     const needle = query.trim().toLowerCase();
     const grants = rows.map((row) => {
       const user = byId.get(String(row.user_id));
-      const createdAt = (row as { createdAt?: Date }).createdAt;
+      const createdAt = row.createdAt;
       return {
         user_id: String(row.user_id),
         email: typeof user?.email === 'string' ? user.email : null,
@@ -255,17 +234,7 @@ export class ProductAccessService implements OnApplicationBootstrap {
       access,
       `${MEMBER_NOT_FOUND} Nothing was added.`,
     );
-    await this.grantModel.updateOne(
-      { product: named, user_id: userOid },
-      {
-        $setOnInsert: {
-          product: named,
-          user_id: userOid,
-          granted_by: actor.id,
-        },
-      },
-      { upsert: true },
-    );
+    await this.access.insertGrantIfAbsent(named, String(userOid), actor.id);
     return { product: named, user_id: String(userOid) };
   }
 
@@ -293,11 +262,11 @@ export class ProductAccessService implements OnApplicationBootstrap {
         `${MEMBER_NOT_FOUND} Nothing was removed.`,
       );
     }
-    await this.grantModel.deleteOne({ product: named, user_id: userOid });
+    await this.access.deleteGrant(named, String(userOid));
   }
 
   async purgeForUser(userId: Types.ObjectId): Promise<void> {
-    await this.grantModel.deleteMany({ user_id: userId });
+    await this.access.deleteGrantsForUser(String(userId));
   }
 
   async me(userId: string | null | undefined): Promise<{
@@ -321,25 +290,24 @@ export class ProductAccessService implements OnApplicationBootstrap {
     product: ProductAccessProduct,
     access: AdminGeoAccess,
   ) {
-    const newest = (filter: Record<string, unknown>) =>
-      this.grantModel
-        .find(filter)
-        .sort({ createdAt: -1 })
-        .limit(GRANT_LIST_LIMIT)
-        .maxTimeMS(GRANT_READ_MAX_TIME_MS)
-        .lean();
-    if (isHqCountrySet(access.countrySet)) return newest({ product });
+    const bounded = {
+      product,
+      limit: GRANT_LIST_LIMIT,
+      maxTimeMS: GRANT_READ_MAX_TIME_MS,
+    };
+    if (isHqCountrySet(access.countrySet)) {
+      return this.access.findNewestGrants(bounded);
+    }
     if (isEmptyCountryAssignment(access.countrySet)) return [];
-    const listed = await this.grantModel
-      .find({ product })
-      .select({ user_id: 1 })
-      .maxTimeMS(GRANT_READ_MAX_TIME_MS)
-      .lean();
+    const listed = await this.access.listGrantUserIdsBounded(
+      product,
+      GRANT_READ_MAX_TIME_MS,
+    );
     if (listed.length === 0) return [];
     const members = await this.userModel
       .find(
         membersIn(
-          listed.map((grant) => grant.user_id),
+          listed.map((id) => new Types.ObjectId(id)),
           access.countrySet,
         ),
       )
@@ -347,9 +315,9 @@ export class ProductAccessService implements OnApplicationBootstrap {
       .maxTimeMS(GRANT_READ_MAX_TIME_MS)
       .lean();
     if (members.length === 0) return [];
-    return newest({
-      product,
-      user_id: { $in: members.map((member) => member._id) },
+    return this.access.findNewestGrants({
+      ...bounded,
+      userIds: members.map((member) => String(member._id)),
     });
   }
 
@@ -406,49 +374,31 @@ export class ProductAccessService implements OnApplicationBootstrap {
   }
 
   private async ensureCompareOff(): Promise<void> {
-    await this.accessModel.updateOne(
-      { product: 'compare' },
-      {
-        $setOnInsert: {
-          product: 'compare',
-          mode: 'off',
-          updated_by: PRODUCT_ACCESS_SEED_ACTOR,
-        },
-      },
-      { upsert: true },
-    );
+    await this.access.upsertCompareOff(PRODUCT_ACCESS_SEED_ACTOR);
   }
 
   private async ensureSpendFromEnvOrOff(): Promise<void> {
-    const existing = await this.accessModel
-      .findOne({ product: 'spend' })
-      .lean();
+    const existing = await this.access.findAccess('spend');
     if (existing) return;
     const ids = [...parseSpendAllowlist()];
     if (ids.length === 0) {
-      await this.accessModel.create({
+      await this.access.insertAccess({
         product: 'spend',
         mode: 'off',
-        updated_by: PRODUCT_ACCESS_SEED_ACTOR,
+        updatedBy: PRODUCT_ACCESS_SEED_ACTOR,
       });
       return;
     }
-    await this.accessModel.create({
+    await this.access.insertAccess({
       product: 'spend',
       mode: 'allowlist',
-      updated_by: PRODUCT_ACCESS_ENV_MIGRATION_ACTOR,
+      updatedBy: PRODUCT_ACCESS_ENV_MIGRATION_ACTOR,
     });
     for (const id of ids) {
-      await this.grantModel.updateOne(
-        { product: 'spend', user_id: new Types.ObjectId(id) },
-        {
-          $setOnInsert: {
-            product: 'spend',
-            user_id: new Types.ObjectId(id),
-            granted_by: PRODUCT_ACCESS_ENV_MIGRATION_ACTOR,
-          },
-        },
-        { upsert: true },
+      await this.access.insertGrantIfAbsent(
+        'spend',
+        id,
+        PRODUCT_ACCESS_ENV_MIGRATION_ACTOR,
       );
     }
     this.logger.log(`product_access_spend_env_migrated grants=${ids.length}`);

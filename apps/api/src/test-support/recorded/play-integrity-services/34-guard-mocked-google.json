@@ -1,0 +1,187 @@
+{
+  "call": {
+    "service": "PlayIntegrityGuard",
+    "method": "canActivate",
+    "mode": "shadow",
+    "google": "mocked"
+  },
+  "output": {
+    "allowed": true,
+    "google": [
+      {
+        "packageName": "co.gogocash.app",
+        "hasToken": true
+      }
+    ]
+  },
+  "effects": {
+    "logs": [
+      [
+        {
+          "event": "play_integrity_verdict",
+          "action": "withdraw.bank_transfer",
+          "mode": "shadow",
+          "outcome": "fail",
+          "blocked": false,
+          "reasons": [
+            "NONCE_MISMATCH",
+            "TIMESTAMP_OUT_OF_WINDOW",
+            "APP_NOT_PLAY_RECOGNIZED",
+            "DEVICE_INTEGRITY_MISSING"
+          ],
+          "risk_signals": [
+            "LICENSING_UNEVALUATED",
+            "STRONG_INTEGRITY_MISSING"
+          ],
+          "user_ref": "...0000a1"
+        }
+      ]
+    ],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [
+        {
+          "op": "findAndModify",
+          "collection": "play_integrity_challenges",
+          "filter": {
+            "nonce_hash": "bea2ecf4bb508303b9abdaceab179dec7ce1d39901320a812855aea1bf46aebf",
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            },
+            "action": "withdraw.bank_transfer",
+            "status": "issued",
+            "expires_at": {
+              "$gt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "update": {
+            "$set": {
+              "status": "consumed",
+              "consumed_at": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "upsert": false,
+          "new": true
+        },
+        {
+          "op": "insert",
+          "collection": "play_integrity_verdicts",
+          "documents": [
+            {
+              "user_id": {
+                "$oid": "64b0000000000000000000a1"
+              },
+              "action": "withdraw.bank_transfer",
+              "mode": "shadow",
+              "outcome": "fail",
+              "blocked": false,
+              "reasons": [
+                "NONCE_MISMATCH",
+                "TIMESTAMP_OUT_OF_WINDOW",
+                "APP_NOT_PLAY_RECOGNIZED",
+                "DEVICE_INTEGRITY_MISSING"
+              ],
+              "risk_signals": [
+                "LICENSING_UNEVALUATED",
+                "STRONG_INTEGRITY_MISSING"
+              ],
+              "remediation": "GET_INTEGRITY",
+              "decode_ms": 0,
+              "signals": {
+                "device_labels": [],
+                "apps_detected": [],
+                "location_spoofing": []
+              },
+              "expires_at": {
+                "$date": "2027-02-13T05:00:00.000Z"
+              },
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "__v": 0
+            }
+          ]
+        }
+      ],
+      "challenges": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64b0000000000000000000c1"
+            },
+            "nonce_hash": "bea2ecf4bb508303b9abdaceab179dec7ce1d39901320a812855aea1bf46aebf",
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            },
+            "action": "withdraw.bank_transfer",
+            "status": "consumed",
+            "expires_at": {
+              "$date": "2026-11-15T05:05:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "consumed_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "verdicts": [
+        {
+          "op": "inserted",
+          "row": {
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            },
+            "action": "withdraw.bank_transfer",
+            "mode": "shadow",
+            "outcome": "fail",
+            "blocked": false,
+            "reasons": [
+              "NONCE_MISMATCH",
+              "TIMESTAMP_OUT_OF_WINDOW",
+              "APP_NOT_PLAY_RECOGNIZED",
+              "DEVICE_INTEGRITY_MISSING"
+            ],
+            "risk_signals": [
+              "LICENSING_UNEVALUATED",
+              "STRONG_INTEGRITY_MISSING"
+            ],
+            "remediation": "GET_INTEGRITY",
+            "decode_ms": 0,
+            "signals": {
+              "device_labels": [],
+              "apps_detected": [],
+              "location_spoofing": []
+            },
+            "expires_at": {
+              "$date": "2027-02-13T05:00:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
