@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import type { ExpoPushAdapter } from './expo-push.adapter';
 import { MongoExpoReceiptAdapter } from './expo-receipt.mongo.adapter';
+import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
 import {
   EXPO_RECEIPT_MAX_ATTEMPTS,
   ExpoReceiptReconcilerService,
@@ -70,7 +71,7 @@ function harness(
   return {
     service: new ExpoReceiptReconcilerService(
       new MongoExpoReceiptAdapter(receiptModel as never),
-      deviceModel as never,
+      new MongoPushDeviceAdapter(deviceModel as never),
       adapter,
     ),
     receiptModel,
