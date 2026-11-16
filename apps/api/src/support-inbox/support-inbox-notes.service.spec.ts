@@ -18,6 +18,7 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { SupportMemberNoteSchema } from './schemas/support-member-note.schema';
 import { SupportSavedReplySchema } from './schemas/support-saved-reply.schema';
 import { SUPPORT_MEMBER_NOTE_INDEXES } from './support-inbox-indexes';
+import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 
 /**
@@ -221,8 +222,7 @@ function makeWorld() {
   const noteModel = fakeModel(notes);
   const replyModel = fakeModel(replies);
   const service = new SupportInboxNotesService(
-    noteModel as never,
-    replyModel as never,
+    new MongoSupportInboxNotesAdapter(noteModel as never, replyModel as never),
     userModel as never,
   );
   const seedUser = (over: Row = {}) => {

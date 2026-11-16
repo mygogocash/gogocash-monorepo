@@ -21,6 +21,7 @@ import {
   SupportSavedReply,
   SupportSavedReplySchema,
 } from './schemas/support-saved-reply.schema';
+import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 
 /**
@@ -119,8 +120,10 @@ describeLocalMongo(
         },
       ]);
       service = new SupportInboxNotesService(
-        noteModel as never,
-        replyModel as never,
+        new MongoSupportInboxNotesAdapter(
+          noteModel as never,
+          replyModel as never,
+        ),
         userModel as never,
       );
     });

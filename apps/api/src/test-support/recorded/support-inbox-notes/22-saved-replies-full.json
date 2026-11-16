@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/saved-replies",
+    "body": {
+      "title": "One more",
+      "body": "Past the cap."
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-DS5BHyJORkvdjsyuf68ajKCnFJA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "There are 100 saved replies. Delete one to add another.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/saved-replies"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_saved_replies",
+        "cursor": {},
+        "maxTimeMS": 5000,
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "warnings": [],
+    "notes": [],
+    "replies": [],
+    "activity": []
+  }
+}

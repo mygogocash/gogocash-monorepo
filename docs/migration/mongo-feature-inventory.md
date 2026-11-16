@@ -204,7 +204,7 @@ MongoDB deletes these rows by itself. Postgres does not. A time of 0 means the f
 | apps/api/src/quest-task-engine/quest-reconciliation.service.ts | 1 |
 | apps/api/src/sponsor/sponsor-index.migration.ts | 1 |
 | apps/api/src/support-inbox/support-inbox-indexes.ts | 1 |
-| apps/api/src/support-inbox/support-inbox-notes.service.ts | 1 |
+| apps/api/src/support-inbox/support-inbox-notes.mongo.adapter.ts | 1 |
 | apps/api/src/tasks/legacy-reward-tier-backfill.mongo.ts | 1 |
 | apps/api/src/tasks/tasks.service.ts | 1 |
 | apps/api/src/tracking-tap/tracking-tap-index.migration.ts | 1 |

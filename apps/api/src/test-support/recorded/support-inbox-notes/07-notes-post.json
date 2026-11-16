@@ -1,0 +1,183 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/members/64b0000000000000000000a1/notes",
+    "body": {
+      "text": " Keep this member on the gold desk. "
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "217",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d9-gl9KF0drUdFiUSrnv5zu5ss7SZw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "6af93c500102030405000002",
+      "userId": "64b0000000000000000000a1",
+      "text": "Keep this member on the gold desk.",
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "authorId": "recorder-admin",
+      "authorLabel": "recorder@gogocash.co"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000a1"
+          }
+        },
+        "find": "users",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000a1"
+          },
+          "anonymized_at": null
+        },
+        "find": "users",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "merged_account_ids": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "insert",
+        "documents": [
+          {
+            "__v": 0,
+            "_id": {
+              "$oid": "6af93c500102030405000002"
+            },
+            "author_id": "recorder-admin",
+            "author_label": "recorder@gogocash.co",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "text": "Keep this member on the gold desk.",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            }
+          }
+        ],
+        "insert": "support_member_notes",
+        "ordered": true
+      },
+      {
+        "commandName": "insert",
+        "documents": [
+          {
+            "__v": 0,
+            "_id": {
+              "$oid": "6af93c500102030405000003"
+            },
+            "action": "support_inbox.member_note_added",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "actor_type": "admin",
+            "entity_id": "6af93c500102030405000002",
+            "entity_type": "support_member_note",
+            "metadata": {
+              "note_length": 34,
+              "subject_ids": [
+                "64b0000000000000000000a1"
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "summary": "Added a note for admins about a member"
+          }
+        ],
+        "insert": "admin_activity_events",
+        "ordered": true
+      }
+    ],
+    "warnings": [],
+    "notes": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000002"
+          },
+          "user_id": {
+            "$oid": "64b0000000000000000000a1"
+          },
+          "text": "Keep this member on the gold desk.",
+          "author_id": "recorder-admin",
+          "author_label": "recorder@gogocash.co",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "replies": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000003"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.member_note_added",
+          "entity_type": "support_member_note",
+          "entity_id": "6af93c500102030405000002",
+          "summary": "Added a note for admins about a member",
+          "metadata": {
+            "note_length": 34,
+            "subject_ids": [
+              "64b0000000000000000000a1"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

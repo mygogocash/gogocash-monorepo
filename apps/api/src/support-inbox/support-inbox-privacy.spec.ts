@@ -11,6 +11,7 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatService } from './support-chat.service';
+import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import {
   SupportInboxService,
@@ -883,8 +884,10 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
     });
     kept.merged_account_ids = [closed._id];
     const notes = new SupportInboxNotesService(
-      fake.models.noteModel as never,
-      fakeModel([], {}) as never,
+      new MongoSupportInboxNotesAdapter(
+        fake.models.noteModel as never,
+        fakeModel([], {}) as never,
+      ),
       fake.models.userModel as never,
     );
     await notes.addMemberNote(
@@ -2520,8 +2523,10 @@ function makeFakes() {
     missingOrderModel as never,
     undefined,
     new SupportInboxNotesService(
-      noteModel as never,
-      replyModel as never,
+      new MongoSupportInboxNotesAdapter(
+        noteModel as never,
+        replyModel as never,
+      ),
       userModel as never,
     ),
   );

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/saved-replies",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "200",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c8-UWw+DFu/e09Kqvn92DCcO+gtPkw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Give the saved reply a title of 1 to 60 characters and words of 1 to 5000 characters.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/saved-replies"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      }
+    ],
+    "warnings": [],
+    "notes": [],
+    "replies": [],
+    "activity": []
+  }
+}

@@ -36,52 +36,16 @@ import {
 import { User } from '../user/schemas/user.schema';
 
 import {
-  SupportMemberNote,
-  type SupportMemberNoteDocument,
-} from './schemas/support-member-note.schema';
-import {
-  SupportSavedReply,
-  type SupportSavedReplyDocument,
-} from './schemas/support-saved-reply.schema';
-import {
-  SUPPORT_MEMBER_NOTE_INDEXES,
-  SupportIndexBootstrap,
-} from './support-inbox-indexes';
+  SupportInboxNotesPort,
+  type StoredMemberNote,
+  type StoredSavedReply,
+} from './support-inbox-notes.port';
 
 /** The admin who writes, as Platform activity names admins. */
 export type SupportInboxNoteActor = { id: string; label: string };
 
-/**
- * A member's notes answer at most this many, newest first. The contract has
- * no paging; a member with more is not expected (follow-up on #4273 if so).
- */
-const SUPPORT_MEMBER_NOTES_LIST_MAX = 200;
-/** Every admin read here fails instead of running unbounded. */
-const SUPPORT_NOTES_READ_MAX_TIME_MS = 5_000;
-/**
- * The saved-replies list reads up to twice the cap, so a reply kept after a
- * failed back-out (see `addSavedReply`) still lists.
- */
-const SUPPORT_SAVED_REPLIES_LIST_BOUND = 2 * ADMIN_V2_INBOX_SAVED_REPLIES_MAX;
 /** Ids are 24 hex characters, checked here rather than left to the bson version. */
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-
-type NoteRow = {
-  _id: Types.ObjectId;
-  user_id: Types.ObjectId;
-  text: string;
-  author_id: string;
-  author_label: string;
-  createdAt?: Date;
-};
-
-type SavedReplyRow = {
-  _id: Types.ObjectId;
-  title: string;
-  body: string;
-  updated_by_label: string;
-  updatedAt?: Date;
-};
 
 function memberNotFound(): NotFoundException {
   return new NotFoundException(ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE);
@@ -134,24 +98,9 @@ function isoOf(value: Date | undefined): string {
 export class SupportInboxNotesService {
   private readonly logger = new Logger(SupportInboxNotesService.name);
 
-  // Built lazily before the first notes read or write, once per process, like
-  // the other support collections (G1). A failed build never blocks a note.
-  private readonly indexBootstrap = new SupportIndexBootstrap(
-    () => [
-      {
-        name: 'support_member_notes',
-        collection: this.notes?.collection,
-        specs: SUPPORT_MEMBER_NOTE_INDEXES,
-      },
-    ],
-    this.logger,
-  );
-
   constructor(
-    @InjectModel(SupportMemberNote.name)
-    private readonly notes: Model<SupportMemberNoteDocument>,
-    @InjectModel(SupportSavedReply.name)
-    private readonly savedReplies: Model<SupportSavedReplyDocument>,
+    private readonly notesPort: SupportInboxNotesPort,
+    // Member reads stay on the model. #6399 owns moving `User`.
     @InjectModel(User.name)
     private readonly users: Model<User>,
   ) {}
@@ -162,13 +111,7 @@ export class SupportInboxNotesService {
     access: AdminGeoAccess,
   ): Promise<AdminV2InboxNotesResponse> {
     const member = await this.requireMemberInScope(userId, access);
-    await this.indexBootstrap.ensure();
-    const rows = await this.notes
-      .find({ user_id: { $in: member.accounts } })
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(SUPPORT_MEMBER_NOTES_LIST_MAX)
-      .maxTimeMS(SUPPORT_NOTES_READ_MAX_TIME_MS)
-      .lean<NoteRow[]>();
+    const rows = await this.notesPort.listMemberNotes(hexIds(member.accounts));
     return { items: rows.map((row) => this.serializeNote(row)) };
   }
 
@@ -180,14 +123,13 @@ export class SupportInboxNotesService {
     access: AdminGeoAccess,
   ): Promise<AdminV2InboxNote> {
     const member = await this.requireMemberInScope(userId, access);
-    await this.indexBootstrap.ensure();
-    const row = await this.notes.create({
-      user_id: member.kept,
+    const row = await this.notesPort.addMemberNote({
+      userId: member.kept.toHexString(),
       text,
-      author_id: actor.id,
-      author_label: actor.label,
+      authorId: actor.id,
+      authorLabel: actor.label,
     });
-    return this.serializeNote(row as unknown as NoteRow);
+    return this.serializeNote(row);
   }
 
   /**
@@ -200,23 +142,17 @@ export class SupportInboxNotesService {
     access: AdminGeoAccess,
   ): Promise<void> {
     const member = await this.requireMemberInScope(userId, access);
-    const id = objectIdOf(noteId);
-    if (!id) throw noteNotFound();
-    const removed = await this.notes.deleteOne({
-      _id: id,
-      user_id: { $in: member.accounts },
-    });
-    if ((removed.deletedCount ?? 0) === 0) throw noteNotFound();
+    if (!objectIdOf(noteId)) throw noteNotFound();
+    const removed = await this.notesPort.deleteMemberNote(
+      noteId,
+      hexIds(member.accounts),
+    );
+    if (removed === 0) throw noteNotFound();
   }
 
   /** `GET saved-replies`, by title. */
   async listSavedReplies(): Promise<AdminV2InboxSavedRepliesResponse> {
-    const rows = await this.savedReplies
-      .find({})
-      .sort({ _id: 1 })
-      .limit(SUPPORT_SAVED_REPLIES_LIST_BOUND)
-      .maxTimeMS(SUPPORT_NOTES_READ_MAX_TIME_MS)
-      .lean<SavedReplyRow[]>();
+    const rows = await this.notesPort.listSavedReplies();
     return {
       items: rows
         .map((row) => this.serializeSavedReply(row))
@@ -239,18 +175,24 @@ export class SupportInboxNotesService {
     input: AdminV2InboxSavedReplyRequest,
     actor: SupportInboxNoteActor,
   ): Promise<AdminV2InboxSavedReply> {
-    if ((await this.countSavedReplies()) >= ADMIN_V2_INBOX_SAVED_REPLIES_MAX) {
+    if (
+      (await this.notesPort.countSavedReplies()) >=
+      ADMIN_V2_INBOX_SAVED_REPLIES_MAX
+    ) {
       throw savedRepliesFull();
     }
-    const row = (await this.savedReplies.create({
+    const row = await this.notesPort.addSavedReply({
       title: input.title,
       body: input.body,
-      updated_by_admin_id: actor.id,
-      updated_by_label: actor.label,
-    })) as unknown as SavedReplyRow;
-    if ((await this.countSavedReplies()) > ADMIN_V2_INBOX_SAVED_REPLIES_MAX) {
+      updatedByAdminId: actor.id,
+      updatedByLabel: actor.label,
+    });
+    if (
+      (await this.notesPort.countSavedReplies()) >
+      ADMIN_V2_INBOX_SAVED_REPLIES_MAX
+    ) {
       try {
-        await this.savedReplies.deleteOne({ _id: row._id });
+        await this.notesPort.deleteSavedReply(row._id);
       } catch {
         this.logger.error('support.saved_reply_cap_backout_failed');
         return this.serializeSavedReply(row);
@@ -266,32 +208,22 @@ export class SupportInboxNotesService {
     input: AdminV2InboxSavedReplyRequest,
     actor: SupportInboxNoteActor,
   ): Promise<AdminV2InboxSavedReply> {
-    const id = objectIdOf(replyId);
-    if (!id) throw savedReplyNotFound();
-    const row = await this.savedReplies
-      .findOneAndUpdate(
-        { _id: id },
-        {
-          $set: {
-            title: input.title,
-            body: input.body,
-            updated_by_admin_id: actor.id,
-            updated_by_label: actor.label,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean<SavedReplyRow>();
+    if (!objectIdOf(replyId)) throw savedReplyNotFound();
+    const row = await this.notesPort.updateSavedReply(replyId, {
+      title: input.title,
+      body: input.body,
+      updatedByAdminId: actor.id,
+      updatedByLabel: actor.label,
+    });
     if (!row) throw savedReplyNotFound();
     return this.serializeSavedReply(row);
   }
 
   /** `DELETE saved-replies/:id`. */
   async deleteSavedReply(replyId: string): Promise<void> {
-    const id = objectIdOf(replyId);
-    if (!id) throw savedReplyNotFound();
-    const removed = await this.savedReplies.deleteOne({ _id: id });
-    if ((removed.deletedCount ?? 0) === 0) throw savedReplyNotFound();
+    if (!objectIdOf(replyId)) throw savedReplyNotFound();
+    const removed = await this.notesPort.deleteSavedReply(replyId);
+    if (removed === 0) throw savedReplyNotFound();
   }
 
   /**
@@ -299,8 +231,7 @@ export class SupportInboxNotesService {
    * about the member. Throws on failure, so the purge retries the member.
    */
   async deleteForUser(userId: Types.ObjectId): Promise<number> {
-    const removed = await this.notes.deleteMany({ user_id: userId });
-    return removed.deletedCount ?? 0;
+    return this.notesPort.deleteNotesForUser(userId.toHexString());
   }
 
   /**
@@ -365,16 +296,10 @@ export class SupportInboxNotesService {
     return { kept, accounts };
   }
 
-  private async countSavedReplies(): Promise<number> {
-    return await this.savedReplies
-      .countDocuments({})
-      .maxTimeMS(SUPPORT_NOTES_READ_MAX_TIME_MS);
-  }
-
-  private serializeNote(row: NoteRow): AdminV2InboxNote {
+  private serializeNote(row: StoredMemberNote): AdminV2InboxNote {
     return {
-      id: String(row._id),
-      userId: String(row.user_id),
+      id: row._id,
+      userId: row.user_id,
       text: row.text,
       createdAt: isoOf(row.createdAt),
       authorId: row.author_id,
@@ -382,13 +307,17 @@ export class SupportInboxNotesService {
     };
   }
 
-  private serializeSavedReply(row: SavedReplyRow): AdminV2InboxSavedReply {
+  private serializeSavedReply(row: StoredSavedReply): AdminV2InboxSavedReply {
     return {
-      id: String(row._id),
+      id: row._id,
       title: row.title,
       body: row.body,
       updatedAt: isoOf(row.updatedAt),
       updatedByLabel: row.updated_by_label,
     };
   }
+}
+
+function hexIds(ids: readonly Types.ObjectId[]): string[] {
+  return ids.map((id) => id.toHexString());
 }

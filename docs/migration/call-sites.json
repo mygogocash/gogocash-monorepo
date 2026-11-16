@@ -9,10 +9,10 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2698,
+    "model calls": 2697,
     "model calls that pass a session": 467,
     "injected models": 754,
-    "files that inject models": 251,
+    "files that inject models": 252,
     "raw driver rows": 245,
     "aggregation rows": 120,
     "populate calls": 30
@@ -80,7 +80,7 @@
     },
     {
       "method": "deleteOne",
-      "calls": 36,
+      "calls": 35,
       "inTransaction": 7
     },
     {
@@ -157,7 +157,7 @@
     },
     {
       "module": "support-inbox",
-      "calls": 106,
+      "calls": 105,
       "inTransaction": 0
     },
     {

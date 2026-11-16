@@ -1058,11 +1058,15 @@ test('the command line names a duplicate-key code and the rule it breaks', () =>
   }
 });
 
-test('the repository’s one duplicate-key exception is the Point ledger reversal, named by its ticket', () => {
+test('every duplicate-key exception names its ticket: the Point ledger reversal, then the two support-inbox reads that later parts of #6468 still own', () => {
   const codes = EXCEPTIONS.filter((e) => /^\d+$/.test(e.call));
   assert.deepEqual(
     codes.map((e) => `${e.file} ${e.call} ${e.ticket}`),
-    ['ads/ad-double-reversal.ts 11000 #6403'],
+    [
+      'ads/ad-double-reversal.ts 11000 #6403',
+      'support-inbox/support-chat.service.ts 11000 #6468',
+      'support-inbox/support-inbox.service.ts 11000 #6468',
+    ],
   );
 });
 

@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/members/not-an-id/notes"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-Kj/14Z98n3lUZIlowrqHlCPsGnM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/members/not-an-id/notes"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      }
+    ],
+    "warnings": [],
+    "notes": [],
+    "replies": [],
+    "activity": []
+  }
+}

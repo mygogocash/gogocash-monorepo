@@ -50,6 +50,7 @@ import {
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { SupportChatService } from './support-chat.service';
+import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { SupportInboxService } from './support-inbox.service';
 import { SupportRetentionCron } from './support-retention.cron';
@@ -99,6 +100,7 @@ import { SupportWebhookController } from './support-webhook.controller';
     SupportChatController,
   ],
   providers: [
+    SUPPORT_INBOX_NOTES_PORT_PROVIDER,
     SupportInboxService,
     SupportInboxNotesService,
     SupportChatService,

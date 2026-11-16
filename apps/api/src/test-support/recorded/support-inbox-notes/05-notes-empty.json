@@ -1,0 +1,163 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/members/64b0000000000000000000a1/notes"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "12",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c-F6g7sByJuuOcYYkgTnzj94yg+ZE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000a1"
+          }
+        },
+        "find": "users",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000a1"
+          },
+          "anonymized_at": null
+        },
+        "find": "users",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "merged_account_ids": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "createIndexes",
+        "createIndexes": "support_member_notes",
+        "indexes": [
+          {
+            "key": {},
+            "name": "user_id_1_createdAt_-1__id_-1"
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "64b0000000000000000000a1"
+              }
+            ]
+          }
+        },
+        "find": "support_member_notes",
+        "limit": 200,
+        "maxTimeMS": 5000,
+        "sort": {}
+      },
+      {
+        "commandName": "insert",
+        "documents": [
+          {
+            "__v": 0,
+            "_id": {
+              "$oid": "6af93c500102030405000001"
+            },
+            "access_kind": "read",
+            "action": "support_inbox.member_notes_viewed",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "actor_type": "admin",
+            "entity_id": "64b0000000000000000000a1",
+            "entity_type": "user",
+            "expire_at": {
+              "$date": "2027-11-15T05:00:00.000Z"
+            },
+            "metadata": {
+              "result_count": 0,
+              "subject_ids": [
+                "64b0000000000000000000a1"
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "summary": "Viewed a member's notes for admins in the customer inbox"
+          }
+        ],
+        "insert": "admin_activity_events",
+        "ordered": true
+      }
+    ],
+    "warnings": [],
+    "notes": [],
+    "replies": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.member_notes_viewed",
+          "entity_type": "user",
+          "entity_id": "64b0000000000000000000a1",
+          "summary": "Viewed a member's notes for admins in the customer inbox",
+          "metadata": {
+            "result_count": 0,
+            "subject_ids": [
+              "64b0000000000000000000a1"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -29,17 +29,17 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2698 | 467 | - | - | - |
-| Moved, in adapter files | 139 | 9 | - | - | - |
-| Remaining | 2559 | 458 | 429.7 | 443.0 | 955.5 |
+| All model calls | 2697 | 467 | - | - | - |
+| Moved, in adapter files | 148 | 9 | - | - | - |
+| Remaining | 2549 | 458 | 428.3 | 441.4 | 952.2 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1841 | 306 | 306.8 | 316.2 | 682.1 |
-| Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2549 | 457 | 428.1 | 441.3 | 952.0 |
+| Remaining, not in locked files | 1831 | 306 | 305.3 | 314.7 | 678.8 |
+| Remaining, in folders on the lint list | 106 | 1 | 16.0 | 16.5 | 35.5 |
+| Remaining, in folders not on the lint list | 2443 | 457 | 412.3 | 425.0 | 916.7 |
 
-Totals: 2698 model calls in 101 folders, 139 moved (in adapter files), 2559 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 429.7, 443.0, 955.5.
+Totals: 2697 model calls in 101 folders, 148 moved (in adapter files), 2549 remaining, 458 of them passing a session, 718 remaining in locked files, 106 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 428.3, 441.4, 952.2.
 
-Also: 212 distinct model names in 298 files.
+Also: 212 distinct model names in 299 files.
 
 ## Options
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2559 | 458 | 718 | 28.1 | 429.7 | 443.0 | 955.5 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1841 | 306 | 0 | 0.0 | 306.8 | 316.2 | 682.1 |
+| a. All remaining calls | Every call not yet in an adapter file | 2549 | 458 | 718 | 28.2 | 428.3 | 441.4 | 952.2 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1831 | 306 | 0 | 0.0 | 305.3 | 314.7 | 678.8 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 716 | 0 | 13 | 1.8 | 107.2 | 110.4 | 238.2 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 706 | 0 | 13 | 1.8 | 105.7 | 108.9 | 234.9 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1843 | 458 | 705 | 38.3 | 322.6 | 332.5 | 717.3 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -67,10 +67,10 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 486 | 173.7 to 295.2 | 407.0 to 668.3 |
-| d2. One port per model name across the API, four plain modules | 191 | 68.3 to 116.0 | 160.0 to 262.6 |
-| d3. One port per (folder, model) pair, money module in the band | 486 | 173.7 to 546.8 | 407.0 to 1083.8 |
-| d4. One port per model name across the API, money module in the band | 191 | 68.3 to 214.9 | 160.0 to 425.9 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 484 | 173.0 to 294.0 | 405.4 to 665.5 |
+| d2. One port per model name across the API, four plain modules | 189 | 67.6 to 114.8 | 158.3 to 259.9 |
+| d3. One port per (folder, model) pair, money module in the band | 484 | 173.0 to 544.5 | 405.4 to 1079.3 |
+| d4. One port per model name across the API, money module in the band | 189 | 67.6 to 212.6 | 158.3 to 421.5 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
 
@@ -83,9 +83,9 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | involve | 126 | 14 | 9.0 |
 | user | 122 | 25 | 4.9 |
 | offer | 106 | 25 | 4.2 |
-| support-inbox | 106 | 9 | 11.8 |
 | quest-task-engine | 103 | 18 | 5.7 |
 | brand | 100 | 11 | 9.1 |
+| support-inbox | 96 | 7 | 13.7 |
 
 ## By module folder
 
@@ -99,7 +99,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | involve | 126 | 0 | 126 | 3 | 14 | 12 | no | no | 19.2 | 19.8 | 42.6 |  |
 | quest-task-engine | 110 | 7 | 103 | 66 | 18 | 10 | partly (4) | no | 22.2 | 22.8 | 49.3 |  |
 | offer | 106 | 0 | 106 | 12 | 25 | 6 | no | no | 17.1 | 17.6 | 38.0 |  |
-| support-inbox | 106 | 0 | 106 | 0 | 9 | 6 | no | no | 15.9 | 16.4 | 35.3 |  |
+| support-inbox | 105 | 9 | 96 | 0 | 9 | 7 | no | partly (96 direct calls left) | 14.4 | 14.8 | 31.9 |  |
 | brand | 100 | 0 | 100 | 22 | 11 | 4 | partly (91) | no | 17.2 | 17.7 | 38.3 |  |
 | admin/brand-grouping | 64 | 0 | 64 | 12 | 6 | 3 | no | no | 10.8 | 11.1 | 24.0 |  |
 | quest-provisional-score | 63 | 0 | 63 | 23 | 9 | 7 | no | no | 11.8 | 12.1 | 26.2 |  |
@@ -353,7 +353,7 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | support-inbox | SupportThread | 45 | 0 |
 | support-inbox | SupportMessage | 32 | 0 |
 | support-inbox | User | 10 | 0 |
-| support-inbox | SupportSavedReply | 6 | 0 |
+| support-inbox | SupportSavedReply | 5 | 0 |
 | support-inbox | SupportMemberNote | 4 | 0 |
 | support-inbox | unknown | 4 | 0 |
 | support-inbox | MissionOrder | 3 | 0 |

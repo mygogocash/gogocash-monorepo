@@ -1,0 +1,44 @@
+{
+  "call": {
+    "userId": "64b0000000000000000000a1"
+  },
+  "output": {
+    "ok": true,
+    "value": 0
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "notes": [],
+    "replies": [],
+    "commands": [
+      {
+        "commandName": "delete",
+        "delete": "support_member_notes",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "user_id": {
+                "$oid": "64b0000000000000000000a1"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      }
+    ]
+  }
+}

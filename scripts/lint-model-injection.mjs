@@ -129,6 +129,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'fx',
   // #6400 Part 1
   'problem-report',
+  // #6468 Part 1: member notes and saved replies. The other models in this
+  // folder stay named exceptions until their own parts.
+  'support-inbox',
 ]);
 
 /**
@@ -160,6 +163,132 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6403',
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
+  },
+  {
+    file: 'support-inbox/support-chat-context.service.ts',
+    call: '@InjectModel(MissionOrder.name)',
+    ticket: '#6403',
+    why: "Chat context reads a member's missing-order card. MissionOrder moves behind the layer in #6403.",
+  },
+  {
+    file: 'support-inbox/support-chat-context.service.ts',
+    call: '@InjectModel(Withdraw.name)',
+    ticket: '#6405',
+    why: "Chat context reads a member's withdrawal card. Withdraw moves behind the layer in #6405.",
+  },
+  {
+    file: 'support-inbox/support-chat.service.ts',
+    call: '11000',
+    ticket: '#6468',
+    why: 'Member chat reads a duplicate key when two sends claim the same provider message. A later part of #6468 moves that read into the chat adapter.',
+  },
+  {
+    file: 'support-inbox/support-chat.service.ts',
+    call: '@InjectModel(SupportThread.name)',
+    ticket: '#6468',
+    why: 'Member chat still reads and writes SupportThread. A later part of #6468 moves the thread model behind the layer.',
+  },
+  {
+    file: 'support-inbox/support-chat.service.ts',
+    call: '@InjectModel(SupportMessage.name)',
+    ticket: '#6468',
+    why: 'Member chat still reads and writes SupportMessage. A later part of #6468 moves the message model behind the layer.',
+  },
+  {
+    file: 'support-inbox/support-chat.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'Member chat reads the signed-in member. User moves behind the layer in #6399.',
+  },
+  {
+    file: 'support-inbox/support-inbox-notes.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: "Member notes check the member against the admin's markets in the users query. User moves behind the layer in #6399. Notes and saved replies are already behind SupportInboxNotesPort.",
+  },
+  {
+    file: 'support-inbox/support-inbox.service.ts',
+    call: '@InjectModel(SupportThread.name)',
+    ticket: '#6468',
+    why: 'The inbox still reads and writes SupportThread. A later part of #6468 moves the thread model behind the layer.',
+  },
+  {
+    file: 'support-inbox/support-inbox.service.ts',
+    call: '@InjectModel(SupportMessage.name)',
+    ticket: '#6468',
+    why: 'The inbox still reads and writes SupportMessage. A later part of #6468 moves the message model behind the layer.',
+  },
+  {
+    file: 'support-inbox/support-inbox.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'The inbox reads the member for scope, merge, and erasure. User moves behind the layer in #6399.',
+  },
+  {
+    file: 'support-inbox/support-inbox.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6466',
+    why: "The inbox reads a member's conversions for the chat context cards. Conversion moves behind the layer in #6466.",
+  },
+  {
+    file: 'support-inbox/support-inbox.service.ts',
+    call: '@InjectModel(MissionOrder.name)',
+    ticket: '#6403',
+    why: "The inbox reads a member's missing orders for the chat context cards. MissionOrder moves behind the layer in #6403.",
+  },
+  {
+    file: 'support-inbox/support-inbox.service.ts',
+    call: 'thread.save()',
+    ticket: '#6468',
+    why: 'Linking a LINE thread writes the thread with save(). A later part of #6468 moves that write behind the layer.',
+  },
+  {
+    file: 'support-inbox/support-inbox.service.ts',
+    call: '11000',
+    ticket: '#6468',
+    why: 'Storing an inbound message reads a duplicate key when the provider id was already stored. A later part of #6468 moves that read into the adapter.',
+  },
+  {
+    file: 'support-inbox/support-retention.service.ts',
+    call: '@InjectModel(SupportThread.name)',
+    ticket: '#6468',
+    why: 'Retention still deletes old SupportThread rows. A later part of #6468 moves the thread model behind the layer.',
+  },
+  {
+    file: 'support-inbox/support-retention.service.ts',
+    call: '@InjectModel(SupportMessage.name)',
+    ticket: '#6468',
+    why: 'Retention still deletes old SupportMessage rows. A later part of #6468 moves the message model behind the layer.',
+  },
+  {
+    file: 'support-inbox/support-retention.service.ts',
+    call: '@InjectModel(MissionOrder.name)',
+    ticket: '#6403',
+    why: 'Retention still deletes old missing-order rows. MissionOrder moves behind the layer in #6403.',
+  },
+  {
+    file: 'support-inbox/support-retention.service.ts',
+    call: '@InjectModel(CampaignInboxItem.name)',
+    ticket: '#6403',
+    why: 'Retention still deletes old campaign inbox items. CampaignInboxItem stays until #6403.',
+  },
+  {
+    file: 'support-inbox/support-retention.service.ts',
+    call: '@InjectModel(CampaignInboxCursor.name)',
+    ticket: '#6400',
+    why: 'Retention still deletes old campaign inbox cursors. CampaignInboxCursor stays until #6400.',
+  },
+  {
+    file: 'support-inbox/support-wake-push.ts',
+    call: '@InjectModel(SupportThread.name)',
+    ticket: '#6468',
+    why: 'The wake push still reads the thread it is about. A later part of #6468 moves the thread model behind the layer.',
+  },
+  {
+    file: 'support-inbox/support-wake-push.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
   },
 ]);
 

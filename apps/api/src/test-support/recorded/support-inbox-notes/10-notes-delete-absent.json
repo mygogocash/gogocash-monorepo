@@ -1,0 +1,100 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/customer-inbox/members/64b0000000000000000000a1/notes/64b0000000000000000000ee"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-1mo8s7EBxLt/LQNRlPhF+i7XYvM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Note not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/members/64b0000000000000000000a1/notes/64b0000000000000000000ee"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000a1"
+          }
+        },
+        "find": "users",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000a1"
+          },
+          "anonymized_at": null
+        },
+        "find": "users",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "merged_account_ids": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_member_notes",
+        "deletes": [
+          {
+            "limit": 1,
+            "q": {
+              "_id": {
+                "$oid": "64b0000000000000000000ee"
+              },
+              "user_id": {
+                "$in": [
+                  {
+                    "$oid": "64b0000000000000000000a1"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "ordered": true
+      }
+    ],
+    "warnings": [],
+    "notes": [],
+    "replies": [],
+    "activity": []
+  }
+}
