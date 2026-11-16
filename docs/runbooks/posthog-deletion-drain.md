@@ -329,6 +329,12 @@ A row is never given up on. After an error it is retried with a doubling wait
 - `http_429`: the provider's rate limit. Wait, then run again with a smaller `--max`.
 - `http_5xx`: the provider failed. Run again later.
 - `timeout`: no answer within 5 seconds. Run again.
+- `redirect`: the provider answered with a redirect. The command never follows
+  one, because the key travels in a header and would go to the new address. The
+  row is set to retry like any other error, and nothing about the address is
+  stored or printed. Check that `POSTHOG_HOST` is the provider's real host (a
+  proxy or an old address redirects), then run again. If it repeats, send it to
+  a developer (#6645).
 - `unexpected_answer`: the provider's answer was not the shape the code reads.
   If it repeats, send it to a developer (#6645).
 - `deletion_errors`: the provider accepted the request but reported errors. Send

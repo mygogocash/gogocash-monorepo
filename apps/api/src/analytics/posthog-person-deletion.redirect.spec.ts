@@ -165,4 +165,30 @@ describe('PosthogPersonDeletionService and a redirect from the provider', () => 
     expect(result).toEqual({ claimed: true, outcome: 'asked' });
     expect(port.recordRequest).toHaveBeenCalledTimes(1);
   });
+
+  it('also refuses a 3xx answer that reaches the code through a replaced fetch', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 302,
+      headers: new Headers({ Location: LOCATION }),
+    }) as unknown as typeof fetch;
+    try {
+      port.claimNext.mockResolvedValue(row());
+      const result = await service.advanceOne(NOW, {
+        apiKey: KEY,
+        projectId: 'proj-1',
+      });
+      expect(result).toEqual({
+        claimed: true,
+        outcome: 'error',
+        errorClass: 'redirect',
+      });
+      expect(JSON.stringify(port.markRetry.mock.calls)).not.toContain(
+        'leaked-location',
+      );
+    } finally {
+      global.fetch = original;
+    }
+  });
 });
