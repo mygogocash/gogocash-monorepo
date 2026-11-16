@@ -127,6 +127,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6396 Part 1
   'media',
   'fx',
+  // #6399 Part 1
+  'member-sign-in',
 ]);
 
 /**
