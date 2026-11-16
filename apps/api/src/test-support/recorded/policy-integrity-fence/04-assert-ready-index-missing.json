@@ -1,0 +1,87 @@
+{
+  "call": {
+    "service": "PolicyIntegrityFenceService",
+    "method": "assertReady",
+    "force": true,
+    "index": "offers.policy_category_id_1"
+  },
+  "output": {
+    "ok": false,
+    "name": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "statusCode": 503,
+      "code": "POLICY_CATEGORY_INTEGRITY_NOT_READY",
+      "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+      "reason": "Required exact indexes are incomplete",
+      "missing": [
+        "offers.policy_category_id_1"
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "hello"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "categories"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policies"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_category_sources"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_integrity_states"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_lifecycle_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_asset_registry"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_cleanup"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_write_commands"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

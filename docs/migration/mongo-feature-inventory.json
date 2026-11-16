@@ -33,7 +33,7 @@
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
-    "increment": 111,
+    "increment": 112,
     "find-and-update": 333,
     "upsert": 255,
     "bulk-write": 14,
@@ -2457,64 +2457,64 @@
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 1,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 2,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 3,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 4,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 5,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 6,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 7,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 8,
       "via": "indexes",
       "target": ""
     },
     {
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.assertReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.indexInventories",
       "ordinal": 9,
       "via": "indexes",
       "target": ""
@@ -5491,8 +5491,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.fenceReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.writeEpoch",
       "count": 1
     },
     {
@@ -6295,6 +6295,12 @@
     },
     {
       "kind": "increment",
+      "file": "apps/api/src/analytics/analytics-outbox.mongo.adapter.ts",
+      "enclosing": "MongoAnalyticsOutboxAdapter.parkUntil",
+      "count": 1
+    },
+    {
+      "kind": "increment",
       "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
       "enclosing": "MongoPosthogPersonDeletionAdapter.claimNext",
       "count": 1
@@ -6553,8 +6559,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/policy/policy-integrity-fence.service.ts",
-      "enclosing": "PolicyIntegrityFenceService.fenceReady",
+      "file": "apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts",
+      "enclosing": "MongoPolicyIntegrityFenceAdapter.writeEpoch",
       "count": 1
     },
     {

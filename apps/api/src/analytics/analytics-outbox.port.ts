@@ -113,6 +113,38 @@ export abstract class AnalyticsOutboxPort {
   ): Promise<AnalyticsOutboxWrite>;
 
   /**
+   * Removes the row the caller holds: a delete filtered on the id AND the
+   * lease token. A row held by another consumer (a later claim changed the
+   * token), or already gone, is left alone and the answer is `'lost'`. No other
+   * row is touched. Used when the row's member has asked to be erased: the
+   * payload is that member's data, so the row is deleted, not kept as
+   * `completed` or `quarantined`. A store failure throws.
+   */
+  abstract discard(
+    id: Types.ObjectId,
+    leaseToken: string,
+  ): Promise<AnalyticsOutboxWrite>;
+
+  /**
+   * Hands the row back for a later claim WITHOUT counting the claim: as
+   * `markRetryable` (`status: 'retryable'`, `available_at`, `last_error` and
+   * `error_class` set, token and expiry removed), and `attempts` is brought
+   * back down by 1, the one the claim added. For a hand-back that is not a
+   * failed delivery (the erased-member check could not be made): any number of
+   * them leaves `attempts` where it was, so they never push a healthy row
+   * toward quarantine. Same match and same `'lost'` as `markCompleted`.
+   */
+  abstract parkUntil(
+    id: Types.ObjectId,
+    leaseToken: string,
+    park: {
+      readonly availableAt: Date;
+      readonly message: string;
+      readonly errorClass: string;
+    },
+  ): Promise<AnalyticsOutboxWrite>;
+
+  /**
    * Gives up on the row: `status: 'quarantined'`, `last_error` and
    * `error_class` set, and the token and expiry removed. Same match and same
    * `'lost'` as `markCompleted`.

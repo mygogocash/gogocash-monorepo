@@ -31,9 +31,14 @@ const PosthogVendorReceiptSchema = new MongooseSchema<PosthogVendorReceipt>(
  * guard and the tombstone that stops a replayed `enqueueDeletion` from
  * re-arming a row for an identifier we already asked the vendor to erase.
  *
- * Known gap (tracked in #6645): nothing consults a row yet to stop a delayed
- * analytics-outbox delivery from re-creating a PostHog person profile for an
- * erased member.
+ * A row's existence is what keeps an erased member out of analytics (#6645):
+ * `ErasedMemberRegistry` holds every `distinct_id` here. The outbox consumer and
+ * the profile sync read the row (one point read) for any id the in-memory set
+ * does not hold; the direct capture and identify read memory only. Not covered
+ * on the direct path: before the registry's first load on an instance, within 5
+ * minutes of an erasure on another instance, and past the registry's 50,000
+ * limit. If the erasure's own `enqueueDeletion` fails, no row exists and nothing
+ * is guarded.
  *
  * A row reaches `suppressed` through the drain in one of three ways, and only
  * the first is a proof:

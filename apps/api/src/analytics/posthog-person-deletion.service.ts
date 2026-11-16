@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from './actor-key';
+import { ErasedMemberRegistry } from './erased-member-registry';
 import {
   PosthogPersonDeletionPort,
   type PosthogPersonDeletionRow,
@@ -87,6 +88,7 @@ export type PosthogDeletionErrorClass =
   | 'http_5xx'
   | 'http_429'
   | 'timeout'
+  | 'redirect'
   | 'unexpected_answer'
   | 'deletion_errors'
   | 'store'
@@ -126,6 +128,36 @@ function tagStoreErrors(
   });
 }
 
+/**
+ * What a redirect from the provider is reported as: a fixed message, with no
+ * URL, no `Location` and no key. The calls carry the key in a header, so none
+ * follows a redirect (`redirect: 'error'`).
+ */
+const REDIRECT_REFUSED = 'PostHog answered with a redirect, which is refused';
+
+/**
+ * The error handling for a provider call that carries the key. Each call sends
+ * `redirect: 'error'`, so `fetch` never follows a redirect. The error it raises
+ * for one (a `TypeError` whose cause says `unexpected redirect`) becomes the
+ * one fixed error above; any other error is rethrown as it was.
+ */
+function refuseRedirect(error: unknown): never {
+  const cause = (error as { cause?: unknown } | null)?.cause;
+  // Read the message without `instanceof`: the error may come from another
+  // realm (a test sandbox), where `instanceof Error` is false.
+  const text = String((cause as { message?: unknown } | null)?.message ?? '');
+  if (/redirect/i.test(text)) throw new Error(REDIRECT_REFUSED);
+  throw error;
+}
+
+/** A 3xx answer that reaches the code anyway is a redirect too. */
+function notRedirected(response: Response): Response {
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error(REDIRECT_REFUSED);
+  }
+  return response;
+}
+
 /** The class of an error: never its message, only which kind of error it is. */
 function classifyError(error: unknown): PosthogDeletionErrorClass {
   if (typeof error === 'object' && error !== null && storeErrors.has(error)) {
@@ -143,6 +175,7 @@ function classifyError(error: unknown): PosthogDeletionErrorClass {
     if (status >= 500 && status < 600) return 'http_5xx';
     return 'other';
   }
+  if (message === REDIRECT_REFUSED) return 'redirect';
   if (message.startsWith('unexpected answer from ')) return 'unexpected_answer';
   if (
     /^PostHog persons bulk_delete reported \d+ deletion error/.test(message)
@@ -239,8 +272,21 @@ export type EnqueueDeletionInput = {
  * on the row keep it visible, and it is logged at `error` from the 8th
  * consecutive error and at every 8th after.
  *
- * Known gap, tracked in #6645: nothing consults a row yet to stop a delayed
- * analytics-outbox delivery from re-creating a PostHog person profile.
+ * What stops a late event from re-creating the person (#6645 step 5): every
+ * send path asks `ErasedMemberRegistry`, which holds the `distinct_id` of every
+ * row here. The outbox consumer and the nightly profile sync read the database
+ * (one point read, `isErased`) for any id the in-memory set does not hold, so a
+ * queued event or a sync for an erased member is stopped even when the member
+ * was erased on another instance a moment ago: the consumer discards the row,
+ * the sync skips the member. The direct `capture` and `identify` read memory
+ * only (they are hot, fire-and-forget paths) and drop an id the set holds.
+ * `enqueueDeletion` adds the id to the registry at once on the instance that
+ * erased the member. What remains uncovered on the direct path: before the
+ * registry's first successful load on an instance, a direct capture on another
+ * instance within one refresh interval (5 minutes) of the erasure, and an id
+ * past the registry's limit of 50,000 erased members. And if the erasure's own
+ * `enqueueDeletion` call fails, no row exists and nothing is guarded (the
+ * existing manual-backfill case).
  */
 @Injectable()
 export class PosthogPersonDeletionService {
@@ -249,7 +295,12 @@ export class PosthogPersonDeletionService {
   /** The port as `advance` uses it: its errors are told apart as store errors. */
   private readonly claimStore: PosthogPersonDeletionPort;
 
-  constructor(private readonly deletions: PosthogPersonDeletionPort) {
+  constructor(
+    private readonly deletions: PosthogPersonDeletionPort,
+    // Optional so a hand-built service keeps compiling; the module provides it.
+    // The registry depends on the port only, so there is no provider cycle.
+    @Optional() private readonly erased?: ErasedMemberRegistry,
+  ) {
     this.claimStore = tagStoreErrors(deletions);
   }
 
@@ -268,7 +319,11 @@ export class PosthogPersonDeletionService {
     // Upsert-only-on-insert: a distinct_id that already has a row (any
     // status) is never re-armed to 'pending' by a replayed purge run — the
     // unique index plus this $setOnInsert IS the suppression tombstone.
-    return this.deletions.enqueue({ distinctId, userIdHash, now });
+    const row = await this.deletions.enqueue({ distinctId, userIdHash, now });
+    // The row is stored: this instance stops sending for the member at once,
+    // without waiting for the next refresh.
+    this.erased?.add(distinctId);
+    return row;
   }
 
   /**
@@ -303,8 +358,9 @@ export class PosthogPersonDeletionService {
    * while every log stays clean.
    *
    * Rows are deliberately NOT consumed here (no lease, no `attempts` increment),
-   * so they still drain retroactively once the key is bound. This only makes the
-   * gap visible. Fires at most once per process so a 60s interval cannot spam.
+   * so they stay queued for the drain (run by hand where the key is not stored
+   * on the hosting platform, see docs/runbooks/posthog-deletion-drain.md). This
+   * only makes the gap visible. Fires at most once per process so a 60s interval cannot spam.
    */
   private warnedMissingCredentials = false;
 
@@ -318,7 +374,9 @@ export class PosthogPersonDeletionService {
         `${pending} PostHog person-deletion row(s) are queued but cannot drain: ` +
           'POSTHOG_PERSONAL_API_KEY and/or POSTHOG_PROJECT_ID is unset on this ' +
           'instance. Erased accounts still have a PostHog person until it is bound. ' +
-          'Rows are preserved and will drain once it is.',
+          'Rows are preserved. Where the key is not stored on the hosting ' +
+          'platform, an operator drains them by hand: ' +
+          'docs/runbooks/posthog-deletion-drain.md.',
       );
     } catch {
       // Never let an observability count break the drain path.
@@ -648,15 +706,18 @@ export class PosthogPersonDeletionService {
     call: ProviderCall,
     distinctId: string,
   ): Promise<string[]> {
-    const response = await fetch(
-      this.projectUrl(
-        call,
-        `persons/?distinct_id=${encodeURIComponent(distinctId)}`,
-      ),
-      {
-        headers: { Authorization: `Bearer ${call.apiKey}` },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      },
+    const response = notRedirected(
+      await fetch(
+        this.projectUrl(
+          call,
+          `persons/?distinct_id=${encodeURIComponent(distinctId)}`,
+        ),
+        {
+          headers: { Authorization: `Bearer ${call.apiKey}` },
+          redirect: 'error',
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        },
+      ).catch(refuseRedirect),
     );
     if (!response.ok) {
       // Never include the Authorization header or api key in the error.
@@ -688,9 +749,8 @@ export class PosthogPersonDeletionService {
     call: ProviderCall,
     distinctId: string,
   ): Promise<PosthogVendorReceipt> {
-    const response = await fetch(
-      this.projectUrl(call, 'persons/bulk_delete/'),
-      {
+    const response = notRedirected(
+      await fetch(this.projectUrl(call, 'persons/bulk_delete/'), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${call.apiKey}`,
@@ -700,8 +760,9 @@ export class PosthogPersonDeletionService {
           distinct_ids: [distinctId],
           delete_events: true,
         }),
+        redirect: 'error',
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      },
+      }).catch(refuseRedirect),
     );
     if (!response.ok) {
       throw new Error(
@@ -759,15 +820,18 @@ export class PosthogPersonDeletionService {
     let waiting = false;
     let unseen = false;
     for (const uuid of uuids) {
-      const response = await fetch(
-        this.projectUrl(
-          call,
-          `persons/deletion_status/?person_uuid=${encodeURIComponent(uuid)}`,
-        ),
-        {
-          headers: { Authorization: `Bearer ${call.apiKey}` },
-          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        },
+      const response = notRedirected(
+        await fetch(
+          this.projectUrl(
+            call,
+            `persons/deletion_status/?person_uuid=${encodeURIComponent(uuid)}`,
+          ),
+          {
+            headers: { Authorization: `Bearer ${call.apiKey}` },
+            redirect: 'error',
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+          },
+        ).catch(refuseRedirect),
       );
       if (!response.ok) {
         throw new Error(
