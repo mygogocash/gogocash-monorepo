@@ -48,6 +48,21 @@ depot ci diagnose --org rf185j2sr5 --workflow <workflow_id>
 SKIPPED path-filtered jobs are success-equivalent. FAILURE, ERROR, CANCELLED,
 TIMED_OUT, STARTUP_FAILURE, STALE are not.
 
+## CI did not start
+
+Some pushes start no CI at all. On 16 Nov 2026, #6620, #6628, #6643 and #6647
+each had 0 check runs on their head an hour after the push. Waiting does not
+help, and there is no run to re-run. Check before you wait:
+
+```bash
+gh api "repos/mygogocash/gogocash-monorepo/commits/<sha>/check-runs" --jq .total_count
+```
+
+If it prints `0` a few minutes after the push, push a new head. Either run
+`gh pr update-branch <n>` (GitHub merges `main` into the branch), or push the
+merge of `origin/main` the PR needs anyway (`gogocash-ship-pr` section 4).
+Each time this happened, the new head's CI started.
+
 ## What each workflow is for
 
 | File | When | Role |

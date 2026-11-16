@@ -63,3 +63,20 @@ export function renderAgentsMd(concepts) {
 
   return `${BANNER}\n\n${PREAMBLE}\n\n${rulesBlock}\n\n${sections.join('\n\n')}\n`;
 }
+
+export function agentsMdHeadError(content, limit = 10000) {
+  const headingMatch = /^## Hard rules\r?$/m.exec(content);
+  if (!headingMatch) {
+    return 'AGENTS.md has no "## Hard rules" section';
+  }
+  const afterHeading = headingMatch.index + headingMatch[0].length;
+  const nextSectionMatch = /^## /m.exec(content.slice(afterHeading));
+  const end = nextSectionMatch ? afterHeading + nextSectionMatch.index : content.length;
+  if (end > limit) {
+    return `AGENTS.md: the Hard rules end at character ${end}; keep them within the first ${limit} characters (Grok CLI reads only that much of each file)`;
+  }
+  if (!content.slice(0, limit).includes('docs/agents/lessons/')) {
+    return `AGENTS.md: the lessons pointer is not within the first ${limit} characters`;
+  }
+  return null;
+}
