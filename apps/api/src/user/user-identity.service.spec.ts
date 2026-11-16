@@ -1,6 +1,7 @@
 import { ConflictException, Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoUserIdentityAdapter } from './user-identity.mongo.adapter';
 import { UserIdentityService } from './user-identity.service';
 
 /**
@@ -68,7 +69,9 @@ describe('UserIdentityService', () => {
       },
     );
 
-    const service = new UserIdentityService(model as any);
+    const service = new UserIdentityService(
+      new MongoUserIdentityAdapter(model as never),
+    );
     return { service, model, store };
   }
 
@@ -279,7 +282,10 @@ describe('UserIdentityService', () => {
           throw new Error('partner scan failed');
         }),
       };
-      const service = new UserIdentityService(model, reattributor as never);
+      const service = new UserIdentityService(
+        new MongoUserIdentityAdapter(model as never),
+        reattributor as never,
+      );
       const warn = jest
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);

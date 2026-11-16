@@ -1,0 +1,52 @@
+{
+  "call": {
+    "service": "GoGoPassAccountLifecycleService",
+    "method": "prepareAnonymization",
+    "userId": "639906000000000000000001"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "warnings": [],
+    "identities": [],
+    "memberships": [],
+    "permits": [],
+    "billing": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "user_identities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_enrollment_permits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_billing_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

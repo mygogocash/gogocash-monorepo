@@ -1,0 +1,112 @@
+{
+  "call": {
+    "service": "UserIdentityService",
+    "method": "link",
+    "userId": "639906000000000000000001",
+    "provider": "minipay",
+    "external": "0xABC"
+  },
+  "output": {
+    "result": {
+      "user_id": "639906000000000000000001"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "identities": [
+      {
+        "op": "inserted",
+        "row": {
+          "user_id": {
+            "$oid": "639906000000000000000001"
+          },
+          "provider": "minipay",
+          "external_user_id": "0xabc",
+          "released": false,
+          "verified_by": "siwe",
+          "linked_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "memberships": [],
+    "permits": [],
+    "billing": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "user_identities",
+        "filter": {
+          "provider": "minipay",
+          "external_user_id": "0xabc",
+          "released": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "user_identities",
+        "document": {
+          "user_id": {
+            "$oid": "639906000000000000000001"
+          },
+          "provider": "minipay",
+          "external_user_id": "0xabc",
+          "released": false,
+          "verified_by": "siwe",
+          "linked_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "user_identities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_enrollment_permits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_billing_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

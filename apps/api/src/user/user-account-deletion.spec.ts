@@ -11,6 +11,7 @@ import { UserModule } from './user.module';
 import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
+import { MongoUserIdentityAdapter } from './user-identity.mongo.adapter';
 import { UserIdentityService } from './user-identity.service';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -1881,9 +1882,11 @@ describe('UserService account deletion', () => {
         {
           provide: UserIdentityService,
           // The real service over a fake model, so its filter is what runs.
-          useValue: new UserIdentityService({
-            deleteMany: deleteManyIdentities,
-          } as never),
+          useValue: new UserIdentityService(
+            new MongoUserIdentityAdapter({
+              deleteMany: deleteManyIdentities,
+            } as never),
+          ),
         },
         {
           provide: getModelToken(ReferralVisit.name),

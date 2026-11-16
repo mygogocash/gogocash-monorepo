@@ -1,0 +1,103 @@
+{
+  "call": {
+    "service": "UserIdentityService",
+    "method": "purgeForUser",
+    "userId": "639906000000000000000001"
+  },
+  "output": {
+    "result": {
+      "identities": 2
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "identities": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "639906000000000000000011"
+          },
+          "released": false,
+          "linked_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "metadata": {},
+          "user_id": {
+            "$oid": "639906000000000000000001"
+          },
+          "provider": "minipay",
+          "external_user_id": "0xabc"
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "639906000000000000000013"
+          },
+          "released": false,
+          "linked_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "metadata": {},
+          "user_id": "639906000000000000000001",
+          "provider": "line",
+          "external_user_id": "U-line"
+        }
+      }
+    ],
+    "memberships": [],
+    "permits": [],
+    "billing": [],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "user_identities",
+        "filter": {
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "639906000000000000000001"
+              },
+              "639906000000000000000001"
+            ]
+          }
+        },
+        "limit": 0
+      },
+      {
+        "op": "find",
+        "collection": "user_identities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_enrollment_permits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_billing_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

@@ -64,7 +64,9 @@ import {
   GoGoPassEnrollmentPermit,
   GoGoPassEnrollmentPermitSchema,
 } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
+import { GOGOPASS_ACCOUNT_LIFECYCLE_PORT_PROVIDER } from './gogopass-account-lifecycle.mongo.adapter';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import { USER_IDENTITY_PORT_PROVIDER } from './user-identity.mongo.adapter';
 import { ReferralReconcileCron } from './referral-reconcile.cron';
 import { ReferralReconcileService } from './referral-reconcile.service';
 import { ProductAccessModule } from 'src/product-access/product-access.module';
@@ -217,7 +219,9 @@ import {
     JwtService,
     MyCashbackClaimService,
     MyCashbackLinkingClosedGuard,
+    USER_IDENTITY_PORT_PROVIDER,
     UserIdentityService,
+    GOGOPASS_ACCOUNT_LIFECYCLE_PORT_PROVIDER,
     GoGoPassAccountLifecycleService,
     ReferralReconcileService,
     ReferralReconcileCron,

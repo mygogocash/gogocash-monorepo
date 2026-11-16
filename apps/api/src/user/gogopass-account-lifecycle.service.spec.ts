@@ -1,12 +1,8 @@
-import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
-import {
-  Membership,
-  MembershipSchema,
-} from 'src/admin/membership/schemas/membership.schema';
-import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
-import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
+import { MembershipSchema } from 'src/admin/membership/schemas/membership.schema';
+import { MongoGoGoPassAccountLifecycleAdapter } from './gogopass-account-lifecycle.mongo.adapter';
+import { GoGoPassAccountLifecyclePort } from './gogopass-account-lifecycle.port';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 
 type LedgerRow = Record<string, unknown>;
@@ -52,14 +48,13 @@ describe('GoGoPassAccountLifecycleService', () => {
     const module = await Test.createTestingModule({
       providers: [
         GoGoPassAccountLifecycleService,
-        { provide: getModelToken(Membership.name), useValue: membershipModel },
         {
-          provide: getModelToken(GoGoPassEnrollmentPermit.name),
-          useValue: permitModel,
-        },
-        {
-          provide: getModelToken(GoGoPassBillingEvent.name),
-          useValue: billingLedgerModel,
+          provide: GoGoPassAccountLifecyclePort,
+          useValue: new MongoGoGoPassAccountLifecycleAdapter(
+            membershipModel as never,
+            permitModel as never,
+            billingLedgerModel as never,
+          ),
         },
       ],
     }).compile();
@@ -148,14 +143,13 @@ describe('GoGoPassAccountLifecycleService', () => {
     const module = await Test.createTestingModule({
       providers: [
         GoGoPassAccountLifecycleService,
-        { provide: getModelToken(Membership.name), useValue: membershipModel },
         {
-          provide: getModelToken(GoGoPassEnrollmentPermit.name),
-          useValue: permitModel,
-        },
-        {
-          provide: getModelToken(GoGoPassBillingEvent.name),
-          useValue: billingLedgerModel,
+          provide: GoGoPassAccountLifecyclePort,
+          useValue: new MongoGoGoPassAccountLifecycleAdapter(
+            membershipModel as never,
+            permitModel as never,
+            billingLedgerModel as never,
+          ),
         },
       ],
     }).compile();
@@ -186,14 +180,13 @@ describe('GoGoPassAccountLifecycleService', () => {
     const module = await Test.createTestingModule({
       providers: [
         GoGoPassAccountLifecycleService,
-        { provide: getModelToken(Membership.name), useValue: membershipModel },
         {
-          provide: getModelToken(GoGoPassEnrollmentPermit.name),
-          useValue: permitModel,
-        },
-        {
-          provide: getModelToken(GoGoPassBillingEvent.name),
-          useValue: billingLedgerModel,
+          provide: GoGoPassAccountLifecyclePort,
+          useValue: new MongoGoGoPassAccountLifecycleAdapter(
+            membershipModel as never,
+            permitModel as never,
+            billingLedgerModel as never,
+          ),
         },
       ],
     }).compile();
@@ -230,20 +223,16 @@ describe('GoGoPassAccountLifecycleService', () => {
       providers: [
         GoGoPassAccountLifecycleService,
         {
-          provide: getModelToken(Membership.name),
-          useValue: {
-            updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
-          },
-        },
-        {
-          provide: getModelToken(GoGoPassEnrollmentPermit.name),
-          useValue: {
-            updateMany: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
-          },
-        },
-        {
-          provide: getModelToken(GoGoPassBillingEvent.name),
-          useValue: billingLedgerModel,
+          provide: GoGoPassAccountLifecyclePort,
+          useValue: new MongoGoGoPassAccountLifecycleAdapter(
+            {
+              updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+            } as never,
+            {
+              updateMany: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+            } as never,
+            billingLedgerModel as never,
+          ),
         },
       ],
     }).compile();

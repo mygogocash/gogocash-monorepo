@@ -1,0 +1,53 @@
+{
+  "call": {
+    "service": "UserIdentityService",
+    "method": "link",
+    "provider": "line",
+    "external": "   "
+  },
+  "output": {
+    "threw": "ConflictException",
+    "message": "Cannot link an empty external identity to a user account."
+  },
+  "effects": {
+    "warnings": [],
+    "identities": [],
+    "memberships": [],
+    "permits": [],
+    "billing": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "user_identities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_enrollment_permits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_billing_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}
