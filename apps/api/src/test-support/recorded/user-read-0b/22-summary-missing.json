@@ -1,0 +1,38 @@
+{
+  "output": {
+    "ok": false,
+    "name": "NotFoundException",
+    "status": 404,
+    "response": {
+      "error": "Not Found",
+      "message": "No member with that id.",
+      "statusCode": 404
+    }
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "63990b000000000000000099"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "projection": {
+        "anonymized_at": 1,
+        "createdAt": 1,
+        "deletion_scheduled_for": 1,
+        "disabled": 1,
+        "email_verified": 1,
+        "market": 1,
+        "membership_tier": 1,
+        "merged_into_user_id": 1,
+        "mycashback_linked_ids": 1,
+        "verified_phone_e164": 1,
+        "wallet_frozen": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}

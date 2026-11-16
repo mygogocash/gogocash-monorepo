@@ -1,0 +1,8 @@
+{
+  "output": {
+    "ok": false,
+    "name": "QuestProvisionalScoreQuarantineError",
+    "message": "invalid_user_attribution"
+  },
+  "reads": []
+}

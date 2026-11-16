@@ -15,6 +15,7 @@ import {
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { AdminGoGoPassService } from './admin-gogopass.service';
 import {
   FIXTURE_NOW,
@@ -48,7 +49,7 @@ function setup(edit: (fixture: GoGoPassFixture) => void = () => undefined): {
   const models = goGoPassModels(fixture);
   const service = new AdminGoGoPassService(
     models.memberships as never,
-    models.users as never,
+    new MongoUserReadAdapter(models.users as never),
     models.redemptions as never,
     models.points as never,
   );
