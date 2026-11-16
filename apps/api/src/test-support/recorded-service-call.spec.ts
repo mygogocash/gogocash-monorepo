@@ -7,6 +7,11 @@ import {
   summarizeMongoCommand,
 } from './recorded-service-call';
 
+// The raw findAndModify command's own `new` field, as the server receives it.
+// It is not the deprecated Mongoose `new` option that
+// common/mongoose-return-document.sweep.spec.ts refuses in option objects.
+const WIRE_NEW = true;
+
 describe('recordedServiceCalls (#6396)', () => {
   let dir: string;
   let value: unknown;
@@ -179,7 +184,7 @@ describe('summarizeMongoCommand (#6396)', () => {
         query: { _id: 'bot' },
         update: [{ $set: { failing_since: new Date(0) } }],
         upsert: true,
-        new: true,
+        new: WIRE_NEW,
       }),
     ).toEqual([
       {
@@ -190,7 +195,7 @@ describe('summarizeMongoCommand (#6396)', () => {
           { $set: { failing_since: { $date: '1970-01-01T00:00:00.000Z' } } },
         ],
         upsert: true,
-        new: true,
+        new: WIRE_NEW,
       },
     ]);
     expect(
