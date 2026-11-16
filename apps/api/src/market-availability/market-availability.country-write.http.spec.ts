@@ -19,9 +19,10 @@ import { CountriesService } from '../countries/countries.service';
 import { LegalDocument } from '../legal-documents/schemas/legal-document.schema';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
 import { AdminMarketAvailabilityController } from './admin-market-availability.controller';
+import { MongoMarketAvailabilityAdapter } from './market-availability.mongo.adapter';
+import { MarketAvailabilityPort } from './market-availability.port';
 import { MarketAvailabilityService } from './market-availability.service';
 import { MarketsSummaryService } from './markets-summary.service';
-import { MarketAvailabilityEntry } from './schemas/market-availability.schema';
 
 /*
  * #4922: PATCH /admin/market-availability closes a country to new sign-ups
@@ -161,8 +162,8 @@ async function buildApp(
           ]
         : []),
       {
-        provide: getModelToken(MarketAvailabilityEntry.name),
-        useValue: db.entries,
+        provide: MarketAvailabilityPort,
+        useValue: new MongoMarketAvailabilityAdapter(db.entries as never),
       },
       { provide: getModelToken(FeeRate.name), useValue: db.feeRates },
       {

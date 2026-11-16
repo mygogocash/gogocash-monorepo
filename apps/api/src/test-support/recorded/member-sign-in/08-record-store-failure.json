@@ -1,0 +1,31 @@
+{
+  "call": {
+    "service": "MemberSignInService",
+    "method": "record",
+    "store": "down"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [
+      [
+        "Member sign-in log write failed: MongoServerError"
+      ]
+    ],
+    "errors": [],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "member_sign_in_events",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}
