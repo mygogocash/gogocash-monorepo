@@ -35,11 +35,14 @@ function harness(
     reachableCount?: number;
     claimWins?: boolean;
     indexError?: Error;
+    /** The outbox port's index setup fails (the campaign model's is `indexError`). */
+    outboxIndexError?: Error;
     inboxIndexError?: Error;
     auditDb?: unknown;
   } = {},
 ) {
   const countCalls: Record<string, unknown>[] = [];
+  /** Every batch the service handed the outbox port, as it was given. */
   const enqueued: Record<string, unknown>[] = [];
 
   const stored = {
@@ -93,13 +96,21 @@ function harness(
     ...(options.auditDb ? { db: { db: options.auditDb } } : {}),
   };
 
-  const outboxModel = {
-    create: jest.fn((doc: Record<string, unknown>) => {
-      enqueued.push(doc);
-      return Promise.resolve(doc);
+  // The campaign outbox port (#6400 Part 16). What the adapter sends for each
+  // call (the row's status and attempts, the duplicate-key code, the cancel
+  // filter) is pinned in `campaign-outbox.mongo.adapter.spec.ts` and the shared
+  // contract.
+  const outbox = {
+    enqueueBatch: jest.fn((batch: Record<string, unknown>) => {
+      enqueued.push(batch);
+      return Promise.resolve<'queued' | 'duplicate'>('queued');
     }),
-    createIndexes: jest.fn().mockResolvedValue([]),
-    updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    ensureIndexes: jest.fn(() =>
+      options.outboxIndexError
+        ? Promise.reject(options.outboxIndexError)
+        : Promise.resolve(),
+    ),
+    completeForCampaign: jest.fn().mockResolvedValue(0),
   };
 
   const recipientModel = { createIndexes: jest.fn().mockResolvedValue([]) };
@@ -130,7 +141,7 @@ function harness(
 
   const service = new NotificationCampaignService(
     campaignModel as never,
-    outboxModel as never,
+    outbox as never,
     recipientModel as never,
     userModel as never,
     countries as never,
@@ -141,7 +152,7 @@ function harness(
     service,
     updates,
     campaignModel,
-    outboxModel,
+    outbox,
     userModel,
     countCalls,
     enqueued,
@@ -471,7 +482,7 @@ describe('admin geo scope on writes', () => {
       h.service.cancel(String(CAMPAIGN_ID), REGION_TH_LA, 'VN'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
-    expect(h.outboxModel.updateMany).not.toHaveBeenCalled();
+    expect(h.outbox.completeForCampaign).not.toHaveBeenCalled();
   });
 
   it('refuses an approval of a campaign in a market outside the region', async () => {
@@ -670,7 +681,7 @@ describe('send', () => {
 
     expect(campaign.status).toBe('sending');
     expect(h.enqueued).toHaveLength(1);
-    expect(h.enqueued[0]).toMatchObject({ batch_number: 1, attempts: 0 });
+    expect(h.enqueued[0]).toMatchObject({ batchNumber: 1 });
   });
 
   it('loses the second click to the atomic transition rather than fanning out twice', async () => {
@@ -778,7 +789,7 @@ describe('scheduled send', () => {
     await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
 
     expect(h.enqueued).toHaveLength(1);
-    expect(h.enqueued[0]).toMatchObject({ batch_number: 1 });
+    expect(h.enqueued[0]).toMatchObject({ batchNumber: 1 });
     expect(h.campaignModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'scheduled',
@@ -864,10 +875,47 @@ describe('cancel', () => {
     );
 
     expect(campaign.status).toBe('cancelled');
-    expect(h.outboxModel.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ status: { $in: ['retryable', 'leased'] } }),
-      expect.anything(),
+    expect(h.outbox.completeForCampaign).toHaveBeenCalledTimes(1);
+    expect(h.outbox.completeForCampaign).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      expect.any(Date),
     );
+  });
+
+  it('ends the pending outbox rows at the wall clock of the write, and ignores the count the port answers', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-16T12:34:56.000Z'));
+    try {
+      const h = harness({ campaign: { status: 'sending' } });
+      h.outbox.completeForCampaign.mockResolvedValue(5);
+
+      await expect(
+        h.service.cancel(String(CAMPAIGN_ID), undefined, 'TH'),
+      ).resolves.toMatchObject({ status: 'cancelled' });
+
+      expect(h.outbox.completeForCampaign).toHaveBeenCalledWith(
+        CAMPAIGN_ID,
+        new Date('2026-11-16T12:34:56.000Z'),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not touch the outbox when the campaign could not be cancelled', async () => {
+    const h = harness({ campaign: { status: 'sent' }, claimWins: false });
+    await expect(
+      h.service.cancel(String(CAMPAIGN_ID), undefined, 'TH'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(h.outbox.completeForCampaign).not.toHaveBeenCalled();
+  });
+
+  it('lets a store failure of the outbox write out of the cancel', async () => {
+    const h = harness({ campaign: { status: 'sending' } });
+    const failure = new Error('store down');
+    h.outbox.completeForCampaign.mockRejectedValueOnce(failure);
+    await expect(
+      h.service.cancel(String(CAMPAIGN_ID), undefined, 'TH'),
+    ).rejects.toBe(failure);
   });
 
   it('refuses to cancel a campaign that already finished', async () => {
@@ -881,9 +929,7 @@ describe('cancel', () => {
 describe('enqueueBatch', () => {
   it('treats a duplicate batch key as already-queued, not an error', async () => {
     const h = harness();
-    h.outboxModel.create.mockRejectedValueOnce(
-      Object.assign(new Error('dup'), { code: 11000 }),
-    );
+    h.outbox.enqueueBatch.mockResolvedValueOnce('duplicate');
 
     await expect(
       h.service.enqueueBatch({
@@ -893,6 +939,105 @@ describe('enqueueBatch', () => {
         cursorAfter: 'abc',
       }),
     ).resolves.toBe(false);
+  });
+
+  it('answers true when the port queued the batch, and hands it the key, the batch fields and the wall clock', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-16T12:34:56.000Z'));
+    try {
+      const h = harness();
+      await expect(
+        h.service.enqueueBatch({
+          campaignId: CAMPAIGN_ID,
+          sendToken: 't',
+          batchNumber: 2,
+          cursorAfter: 'abc',
+        }),
+      ).resolves.toBe(true);
+      expect(h.outbox.enqueueBatch).toHaveBeenCalledTimes(1);
+      expect(h.outbox.enqueueBatch).toHaveBeenCalledWith({
+        campaignId: CAMPAIGN_ID,
+        sendToken: 't',
+        batchNumber: 2,
+        cursorAfter: 'abc',
+        idempotencyKey: `${String(CAMPAIGN_ID)}:t:abc`,
+        availableAt: new Date('2026-11-16T12:34:56.000Z'),
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('builds the key of a first batch with "start" in place of the cursor', async () => {
+    const h = harness();
+    await h.service.enqueueBatch({
+      campaignId: CAMPAIGN_ID,
+      sendToken: 't',
+      batchNumber: 1,
+    });
+    expect(h.outbox.enqueueBatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: `${String(CAMPAIGN_ID)}:t:start`,
+        cursorAfter: undefined,
+      }),
+    );
+  });
+
+  it('throws any other failure of the port, and does not answer false for it', async () => {
+    const h = harness();
+    const failure = new Error('store down');
+    h.outbox.enqueueBatch.mockRejectedValueOnce(failure);
+    await expect(
+      h.service.enqueueBatch({
+        campaignId: CAMPAIGN_ID,
+        sendToken: 't',
+        batchNumber: 2,
+      }),
+    ).rejects.toBe(failure);
+  });
+});
+
+describe('ensureIndexes', () => {
+  it('asks the campaign model, the outbox port and the recipient model, all in one go, and caches the result', async () => {
+    const h = harness();
+    await h.service.ensureIndexes();
+    await h.service.ensureIndexes();
+    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts all three together: a failing outbox setup does not stop the other two from being asked', async () => {
+    const failure = new Error('outbox index build failed');
+    const h = harness({ outboxIndexError: failure });
+    await expect(h.service.ensureIndexes()).rejects.toBe(failure);
+    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the cache on a failure, so the next call asks again, and rethrows the failure itself', async () => {
+    const failure = new Error('outbox index build failed');
+    const h = harness();
+    h.outbox.ensureIndexes.mockRejectedValueOnce(failure);
+    await expect(h.service.ensureIndexes()).rejects.toBe(failure);
+    await expect(h.service.ensureIndexes()).resolves.toBeUndefined();
+    expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(2);
+    // And a success is cached again.
+    await h.service.ensureIndexes();
+    expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(2);
+  });
+
+  it('503s a send before any write when the outbox indexes could not be built', async () => {
+    const dto = { expected_recipient_count: 3 };
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+    const h = harness({
+      userCount: 3,
+      outboxIndexError: new Error('index build failed'),
+      campaign: approvedBySecondAdmin(),
+    });
+    await expect(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH'),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(h.enqueued).toHaveLength(0);
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });
 
@@ -1508,7 +1653,7 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
       expect(stamping.map(([filter]) => filter.status.$in)).toEqual([
         ['draft', 'scheduled', 'review_required'],
       ]);
-      expect(h.outboxModel.updateMany).toHaveBeenCalledTimes(1);
+      expect(h.outbox.completeForCampaign).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1754,7 +1899,7 @@ describe('send: pinned to the version the sender saw (#5265)', () => {
     expect(h.campaignModel.createIndexes).not.toHaveBeenCalled();
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
-    expect(h.outboxModel.create).not.toHaveBeenCalled();
+    expect(h.outbox.enqueueBatch).not.toHaveBeenCalled();
     expect(h.enqueued).toHaveLength(0);
   }
 

@@ -152,8 +152,9 @@ import {
     CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER,
     NOTIFICATION_CAMPAIGN_PORT_PROVIDER,
     // The outbox consumer claims and settles its batches through this port
-    // (#6400 Part 15); the model behind it stays registered above for
-    // NotificationCampaignService.
+    // (#6400 Part 15), and NotificationCampaignService sets up its indexes,
+    // enqueues its batches and ends a cancelled campaign's rows through it
+    // (Part 16); the model behind it stays registered above for the adapter.
     CAMPAIGN_OUTBOX_PORT_PROVIDER,
     // Writes inbox items during fan-out and serves every member read of them.
     CampaignUpdatesService,

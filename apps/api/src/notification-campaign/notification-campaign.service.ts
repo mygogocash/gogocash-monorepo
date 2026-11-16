@@ -57,6 +57,7 @@ import {
   campaignUpdateFieldsError,
   hasValidApproval,
 } from './campaign-inbox-rules';
+import { CampaignOutboxPort } from './campaign-outbox.port';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import type {
   SaveNotificationCampaignDto,
@@ -75,10 +76,6 @@ import {
   scopedAdminCampaignMarket,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
-import {
-  CampaignOutbox,
-  CampaignOutboxDocument,
-} from './schemas/campaign-outbox.schema';
 import { CampaignRecipient } from './schemas/campaign-recipient.schema';
 import {
   NotificationCampaignDoc,
@@ -86,9 +83,6 @@ import {
 } from './schemas/notification-campaign.schema';
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-
-/** Mongo's duplicate-key error code. */
-const DUPLICATE_KEY = 11000;
 
 /** Statuses a save or a send may start from. */
 const EDITABLE_STATUSES: readonly NotificationCampaignStatus[] = [
@@ -316,8 +310,9 @@ export class NotificationCampaignService {
   constructor(
     @InjectModel(NotificationCampaignDoc.name)
     private readonly campaignModel: Model<NotificationCampaignDocument>,
-    @InjectModel(CampaignOutbox.name)
-    private readonly outboxModel: Model<CampaignOutboxDocument>,
+    // The batch rows: index setup, the enqueue and the cancel write (#6400
+    // Part 16).
+    private readonly outbox: CampaignOutboxPort,
     @InjectModel(CampaignRecipient.name)
     private readonly recipientModel: Model<CampaignRecipient>,
     @InjectModel(User.name)
@@ -341,7 +336,7 @@ export class NotificationCampaignService {
   async ensureIndexes(): Promise<void> {
     this.indexSetup ??= Promise.all([
       this.campaignModel.createIndexes(),
-      this.outboxModel.createIndexes(),
+      this.outbox.ensureIndexes(),
       this.recipientModel.createIndexes(),
     ]).then(
       () => undefined,
@@ -1039,17 +1034,8 @@ export class NotificationCampaignService {
       );
     }
 
-    await this.outboxModel.updateMany(
-      { campaign_id: campaignId, status: { $in: ['retryable', 'leased'] } },
-      {
-        $set: {
-          status: 'completed',
-          completed_at: new Date(),
-          error_class: 'campaign_cancelled',
-        },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
-    );
+    // The count is not used: a cancel that ends no pending row is still a cancel.
+    await this.outbox.completeForCampaign(campaignId, new Date());
 
     return toContract(cancelled);
   }
@@ -1396,22 +1382,15 @@ export class NotificationCampaignService {
     const key = `${String(args.campaignId)}:${args.sendToken}:${
       args.cursorAfter ?? 'start'
     }`;
-    try {
-      await this.outboxModel.create({
-        campaign_id: args.campaignId,
-        send_token: args.sendToken,
-        batch_number: args.batchNumber,
-        ...(args.cursorAfter ? { cursor_after: args.cursorAfter } : {}),
-        idempotency_key: key,
-        status: 'retryable',
-        attempts: 0,
-        available_at: new Date(),
-      });
-      return true;
-    } catch (error) {
-      if ((error as { code?: number })?.code === DUPLICATE_KEY) return false;
-      throw error;
-    }
+    const answer = await this.outbox.enqueueBatch({
+      campaignId: args.campaignId,
+      sendToken: args.sendToken,
+      batchNumber: args.batchNumber,
+      cursorAfter: args.cursorAfter,
+      idempotencyKey: key,
+      availableAt: new Date(),
+    });
+    return answer === 'queued';
   }
 
   /* ---------------------------------------------------------------------- */

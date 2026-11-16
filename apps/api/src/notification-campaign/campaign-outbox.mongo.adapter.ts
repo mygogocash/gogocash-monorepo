@@ -4,6 +4,7 @@ import type { Model, Types } from 'mongoose';
 
 import {
   CampaignOutboxPort,
+  type CampaignOutboxBatch,
   type CampaignOutboxClaim,
   type CampaignOutboxRow,
   type CampaignOutboxWrite,
@@ -13,11 +14,15 @@ import {
   type CampaignOutboxDocument,
 } from './schemas/campaign-outbox.schema';
 
+/** MongoDB's duplicate-key code, read here as the service read it. */
+const DUPLICATE_KEY = 11000;
+
 /**
  * `CampaignOutboxPort` on MongoDB, the `campaign_outbox` collection. The
  * claim, the writes after it and the retention delete are the ones
- * `CampaignOutboxConsumerService` sent itself before the move, argument for
- * argument. None is awaited through `.exec()`: a Mongoose query is awaited as
+ * `CampaignOutboxConsumerService` sent itself before the move, and the index
+ * setup, the batch insert and the cancel write are the ones
+ * `NotificationCampaignService` sent, argument for argument. None is awaited through `.exec()`: a Mongoose query is awaited as
  * it was. The clock is never read here: every date comes in as an argument.
  */
 @Injectable()
@@ -27,6 +32,53 @@ export class MongoCampaignOutboxAdapter extends CampaignOutboxPort {
     private readonly model: Model<CampaignOutboxDocument>,
   ) {
     super();
+  }
+
+  async ensureIndexes(): Promise<void> {
+    await this.model.createIndexes();
+  }
+
+  async enqueueBatch(
+    batch: CampaignOutboxBatch,
+  ): Promise<'queued' | 'duplicate'> {
+    try {
+      await this.model.create({
+        campaign_id: batch.campaignId,
+        send_token: batch.sendToken,
+        batch_number: batch.batchNumber,
+        ...(batch.cursorAfter ? { cursor_after: batch.cursorAfter } : {}),
+        idempotency_key: batch.idempotencyKey,
+        status: 'retryable',
+        attempts: 0,
+        available_at: batch.availableAt,
+      });
+      return 'queued';
+    } catch (error) {
+      // The service read exactly this code, and nothing else, as "already
+      // queued".
+      if ((error as { code?: number })?.code === DUPLICATE_KEY) {
+        return 'duplicate';
+      }
+      throw error;
+    }
+  }
+
+  async completeForCampaign(
+    campaignId: Types.ObjectId,
+    at: Date,
+  ): Promise<number> {
+    const result = await this.model.updateMany(
+      { campaign_id: campaignId, status: { $in: ['retryable', 'leased'] } },
+      {
+        $set: {
+          status: 'completed',
+          completed_at: at,
+          error_class: 'campaign_cancelled',
+        },
+        $unset: { lease_token: 1, lease_expires_at: 1 },
+      },
+    );
+    return Number(result?.modifiedCount ?? 0);
   }
 
   async claimNext(

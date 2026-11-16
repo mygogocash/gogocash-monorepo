@@ -41,11 +41,13 @@ function harness(options: {
   const sendToken = 'token-1';
   const claimed = new Set(options.alreadyClaimed ?? []);
   const dispatched: string[] = [];
-  /** Every write the service made on its batch row, in order. */
+  /**
+   * Every write the service made on its batch row, in order: the port method
+   * it really called and the arguments it really gave.
+   */
   const outboxWrites: Array<{
     method: 'complete' | 'parkUntil' | 'settle';
-    /** What the port promises the row becomes. */
-    status: 'completed' | 'retryable' | 'quarantined';
+    args: unknown[];
   }> = [];
   const enqueued: Record<string, unknown>[] = [];
   const campaignUpdates: Record<string, unknown>[] = [];
@@ -74,24 +76,25 @@ function harness(options: {
         };
 
   // The campaign outbox port (#6400 Part 15). Its queries are pinned in
-  // `campaign-outbox.mongo.adapter.spec.ts`; `parkUntil` promises `retryable`
-  // and one attempt given back, `complete` promises `completed`.
+  // `campaign-outbox.mongo.adapter.spec.ts`. The fake records the method the
+  // service called and the arguments it was given, and decides nothing about
+  // what the row becomes: `parkUntil` promises `retryable` and one attempt
+  // given back, `complete` promises `completed`, and `settle` is given the
+  // status itself.
   const outbox = {
     claimNext: jest.fn().mockResolvedValue(leasedRow),
-    complete: jest.fn(() => {
-      outboxWrites.push({ method: 'complete', status: 'completed' });
+    complete: jest.fn((...args: unknown[]) => {
+      outboxWrites.push({ method: 'complete', args });
       return Promise.resolve('applied');
     }),
-    parkUntil: jest.fn(() => {
-      outboxWrites.push({ method: 'parkUntil', status: 'retryable' });
+    parkUntil: jest.fn((...args: unknown[]) => {
+      outboxWrites.push({ method: 'parkUntil', args });
       return Promise.resolve('applied');
     }),
-    settle: jest.fn(
-      (_id: unknown, _token: string, status: 'completed' | 'quarantined') => {
-        outboxWrites.push({ method: 'settle', status });
-        return Promise.resolve('applied');
-      },
-    ),
+    settle: jest.fn((...args: unknown[]) => {
+      outboxWrites.push({ method: 'settle', args });
+      return Promise.resolve('applied');
+    }),
     pruneCompleted: jest.fn().mockResolvedValue(0),
   };
 
@@ -258,8 +261,18 @@ function harness(options: {
 
 type Harness = ReturnType<typeof harness>;
 
-const settledStatus = (h: Harness): unknown =>
-  h.outboxWrites[h.outboxWrites.length - 1]?.status;
+/**
+ * The last write the service made on its batch row: the port method it called
+ * and, for `settle`, the status it passed (the third argument). `complete` and
+ * `parkUntil` carry no status argument: the port fixes what they write.
+ */
+const lastWrite = (h: Harness): unknown => {
+  const write = h.outboxWrites[h.outboxWrites.length - 1];
+  if (!write) return undefined;
+  return write.method === 'settle'
+    ? { method: 'settle', status: write.args[2] }
+    : { method: write.method };
+};
 
 describe('CampaignOutboxConsumerService.scheduledDrain', () => {
   afterEach(() => {
@@ -335,7 +348,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     // Parked: retryable again, with the lease's attempt given back.
     expect(h.outboxWrites[0]).toMatchObject({
       method: 'parkUntil',
-      status: 'retryable',
+      args: [h.leasedId, expect.any(String), expect.any(Date)],
     });
   });
 
@@ -506,7 +519,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     await h.service.drainOne();
 
     expect(h.dispatched).toEqual([]);
-    expect(settledStatus(h)).toBe('completed');
+    expect(lastWrite(h)).toEqual({ method: 'settle', status: 'completed' });
     expect(h.campaigns.enqueueBatch).not.toHaveBeenCalled();
   });
 
@@ -524,7 +537,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
 
     expect(h.dispatched).toHaveLength(25);
     expect(h.campaigns.enqueueBatch).not.toHaveBeenCalled();
-    expect(settledStatus(h)).toBe('completed');
+    expect(lastWrite(h)).toEqual({ method: 'settle', status: 'completed' });
   });
 
   it('refuses a batch whose send token belongs to an older attempt', async () => {
@@ -551,7 +564,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     await h.service.drainOne();
 
     expect(h.dispatched).toEqual([]);
-    expect(settledStatus(h)).toBe('quarantined');
+    expect(lastWrite(h)).toEqual({ method: 'settle', status: 'quarantined' });
   });
 
   it('quarantines a campaign with no usable copy instead of pushing an empty message', async () => {
@@ -565,7 +578,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     await h.service.drainOne();
 
     expect(h.dispatched).toEqual([]);
-    expect(settledStatus(h)).toBe('quarantined');
+    expect(lastWrite(h)).toEqual({ method: 'settle', status: 'quarantined' });
   });
 
   it('marks the campaign sent when the audience is exhausted', async () => {
@@ -617,7 +630,7 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     await expect(h.service.drainOne()).resolves.toBe(true);
 
     expect(h.dispatcher.dispatchToUser).toHaveBeenCalledTimes(1);
-    expect(settledStatus(h)).toBe('completed');
+    expect(lastWrite(h)).toEqual({ method: 'complete' });
   });
 });
 
@@ -652,7 +665,7 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
     expect(itemsFor(h, [a, b])).toEqual([a, b]);
     expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
     expect(h.recipientModel.create).toHaveBeenCalledTimes(2);
-    expect(settledStatus(h)).toBe('completed');
+    expect(lastWrite(h)).toEqual({ method: 'complete' });
     expect(
       h.campaignUpdates.some(
         (update) =>
@@ -757,7 +770,7 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
     // Parked: retryable again, with the lease's attempt given back.
     expect(h.outboxWrites[0]).toMatchObject({
       method: 'parkUntil',
-      status: 'retryable',
+      args: [h.leasedId, expect.any(String), expect.any(Date)],
     });
   });
 
@@ -866,7 +879,7 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
     expect(h.updates.deliver).not.toHaveBeenCalled();
     expect(h.outboxWrites[0]).toMatchObject({
       method: 'parkUntil',
-      status: 'retryable',
+      args: [h.leasedId, expect.any(String), expect.any(Date)],
     });
   });
 
@@ -990,7 +1003,14 @@ describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hour
         [h.leasedId, expect.any(String), bangkok('2026-10-19T09:00:00')],
       ]);
       expect(h.outboxWrites).toEqual([
-        { method: 'parkUntil', status: 'retryable' },
+        {
+          method: 'parkUntil',
+          args: [
+            h.leasedId,
+            expect.any(String),
+            bangkok('2026-10-19T09:00:00'),
+          ],
+        },
       ]);
     });
 

@@ -16,7 +16,7 @@ import {
 } from './schemas/campaign-outbox.schema';
 
 /**
- * #6400 Part 15: the campaign outbox port on a REAL MongoDB replica set.
+ * #6400 Parts 15 and 16: the campaign outbox port on a REAL MongoDB replica set.
  * Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -66,7 +66,14 @@ describeLocalMongo(
       port: () => new MongoCampaignOutboxAdapter(outbox),
       reset: async () => {
         await outbox.deleteMany({});
+        // A case that dropped the indexes leaves them back, as in production.
+        await outbox.createIndexes();
       },
+      dropIndexes: async () => {
+        await outbox.collection.dropIndexes();
+      },
+      indexNames: async () =>
+        (await outbox.collection.indexes()).map((index) => String(index.name)),
       seed: async (rows) => {
         const ids = [];
         for (const stored of rows) {

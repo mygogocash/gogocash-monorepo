@@ -7,7 +7,7 @@ import {
 import { CampaignOutboxPort } from './campaign-outbox.port';
 
 /**
- * #6400 Part 15: what the campaign outbox adapter sends, call for call,
+ * #6400 Parts 15 and 16: what the campaign outbox adapter sends, call for call,
  * checked in CI with no database. The real-MongoDB contract is
  * `campaign-outbox.port.contract.mongo.spec.ts`.
  */
@@ -167,11 +167,169 @@ describe('MongoCampaignOutboxAdapter queries', () => {
     await expect(adapterOver(model).pruneCompleted(NOW)).resolves.toBe(0);
   });
 
+  it('ensureIndexes: one createIndexes with no argument, and its failure is let out', async () => {
+    const model = { createIndexes: jest.fn(async () => []) };
+    await expect(adapterOver(model).ensureIndexes()).resolves.toBeUndefined();
+    expect(model.createIndexes).toHaveBeenCalledTimes(1);
+    expect(model.createIndexes).toHaveBeenCalledWith();
+
+    const failure = new Error('index build failed');
+    model.createIndexes.mockRejectedValueOnce(failure as never);
+    await expect(adapterOver(model).ensureIndexes()).rejects.toBe(failure);
+  });
+
+  const BATCH = {
+    campaignId: ID,
+    sendToken: 'send-1',
+    batchNumber: 2,
+    cursorAfter: 'abc123',
+    idempotencyKey: `${String(ID)}:send-1:abc123`,
+    availableAt: NOW,
+  };
+
+  it('enqueueBatch: one create of the row with the fields given, retryable, attempts 0 and the cursor, and answers queued', async () => {
+    const model = { create: jest.fn(async () => ({})) };
+    await expect(adapterOver(model).enqueueBatch(BATCH)).resolves.toBe(
+      'queued',
+    );
+    expect(model.create).toHaveBeenCalledTimes(1);
+    expect((model.create.mock.calls as unknown[][])[0]).toStrictEqual([
+      {
+        campaign_id: ID,
+        send_token: 'send-1',
+        batch_number: 2,
+        cursor_after: 'abc123',
+        idempotency_key: `${String(ID)}:send-1:abc123`,
+        status: 'retryable',
+        attempts: 0,
+        available_at: NOW,
+      },
+    ]);
+  });
+
+  it.each([undefined, ''])(
+    'enqueueBatch with the cursor %p: cursor_after is not a key of the row',
+    async (cursorAfter) => {
+      const model = { create: jest.fn(async () => ({})) };
+      await adapterOver(model).enqueueBatch({ ...BATCH, cursorAfter });
+      const [sent] = (model.create.mock.calls as unknown[][])[0] as [
+        Record<string, unknown>,
+      ];
+      expect(Object.keys(sent)).not.toContain('cursor_after');
+      expect(Object.keys(sent).sort()).toEqual(
+        [
+          'attempts',
+          'available_at',
+          'batch_number',
+          'campaign_id',
+          'idempotency_key',
+          'send_token',
+          'status',
+        ].sort(),
+      );
+    },
+  );
+
+  it('enqueueBatch: a duplicate-key error (code 11000) is answered duplicate', async () => {
+    const model = {
+      create: jest.fn(async () => {
+        throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+      }),
+    };
+    await expect(adapterOver(model).enqueueBatch(BATCH)).resolves.toBe(
+      'duplicate',
+    );
+    expect(model.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a validation error with no code', new Error('invalid')],
+    [
+      'another write error code',
+      Object.assign(new Error('write conflict'), { code: 112 }),
+    ],
+    [
+      'a code 11001 (not the duplicate-key code)',
+      Object.assign(new Error('other'), { code: 11001 }),
+    ],
+    [
+      'a string code "11000"',
+      Object.assign(new Error('string code'), { code: '11000' }),
+    ],
+    [
+      'a network error',
+      Object.assign(new Error('closed'), { code: 'ECONNRESET' }),
+    ],
+  ])('enqueueBatch: %s is thrown, not answered', async (_label, failure) => {
+    const model = {
+      create: jest.fn(async () => {
+        throw failure;
+      }),
+    };
+    await expect(adapterOver(model).enqueueBatch(BATCH)).rejects.toBe(failure);
+  });
+
+  it('enqueueBatch: a thrown value that is not an object is thrown as it is', async () => {
+    const model = {
+      create: jest.fn(async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        throw undefined;
+      }),
+    };
+    await expect(adapterOver(model).enqueueBatch(BATCH)).rejects.toBe(
+      undefined,
+    );
+  });
+
+  it('completeForCampaign: updateMany on the campaign and the retryable and leased statuses, completed with the given time and the class, token and expiry unset, answering the modified count', async () => {
+    const model = {
+      updateMany: jest.fn(async () => ({ matchedCount: 3, modifiedCount: 3 })),
+    };
+    await expect(adapterOver(model).completeForCampaign(ID, NOW)).resolves.toBe(
+      3,
+    );
+    expect(model.updateMany).toHaveBeenCalledTimes(1);
+    expect((model.updateMany.mock.calls as unknown[][])[0]).toStrictEqual([
+      { campaign_id: ID, status: { $in: ['retryable', 'leased'] } },
+      {
+        $set: {
+          status: 'completed',
+          completed_at: NOW,
+          error_class: 'campaign_cancelled',
+        },
+        $unset: { lease_token: 1, lease_expires_at: 1 },
+      },
+    ]);
+  });
+
+  it('completeForCampaign: answers 0 for an answer with no count', async () => {
+    for (const answer of [{ modifiedCount: 0 }, {}, undefined]) {
+      const model = { updateMany: jest.fn(async () => answer) };
+      await expect(
+        adapterOver(model).completeForCampaign(ID, NOW),
+      ).resolves.toBe(0);
+    }
+  });
+
+  it('completeForCampaign: a store failure is let out', async () => {
+    const failure = new Error('store down');
+    const model = {
+      updateMany: jest.fn(async () => {
+        throw failure;
+      }),
+    };
+    await expect(adapterOver(model).completeForCampaign(ID, NOW)).rejects.toBe(
+      failure,
+    );
+  });
+
   it('never reads the clock itself: every date it writes is the one it was given', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
     try {
       const model = {
         updateOne: jest.fn(async () => ({ matchedCount: 1 })),
+        updateMany: jest.fn(async () => ({ modifiedCount: 0 })),
+        create: jest.fn(async () => ({})),
         deleteMany: jest.fn(async () => ({ deletedCount: 0 })),
         findOneAndUpdate: jest.fn(async () => null),
       };
@@ -185,9 +343,13 @@ describe('MongoCampaignOutboxAdapter queries', () => {
       await adapter.parkUntil(ID, 't', EXPIRES);
       await adapter.settle(ID, 't', 'completed', { at: NOW });
       await adapter.pruneCompleted(NOW);
+      await adapter.enqueueBatch(BATCH);
+      await adapter.completeForCampaign(ID, NOW);
       const sent = JSON.stringify([
         model.findOneAndUpdate.mock.calls,
         model.updateOne.mock.calls,
+        model.updateMany.mock.calls,
+        model.create.mock.calls,
         model.deleteMany.mock.calls,
       ]);
       expect(sent).not.toContain('2030');
@@ -208,6 +370,15 @@ describe('MongoCampaignOutboxAdapter queries', () => {
       deleteMany: jest.fn(async () => {
         throw failure;
       }),
+      updateMany: jest.fn(async () => {
+        throw failure;
+      }),
+      create: jest.fn(async () => {
+        throw failure;
+      }),
+      createIndexes: jest.fn(async () => {
+        throw failure;
+      }),
     };
     const adapter = adapterOver(model);
     await expect(
@@ -221,6 +392,9 @@ describe('MongoCampaignOutboxAdapter queries', () => {
       adapter.settle(ID, 't', 'completed', { at: NOW }),
     ).rejects.toBe(failure);
     await expect(adapter.pruneCompleted(NOW)).rejects.toBe(failure);
+    await expect(adapter.ensureIndexes()).rejects.toBe(failure);
+    await expect(adapter.enqueueBatch(BATCH)).rejects.toBe(failure);
+    await expect(adapter.completeForCampaign(ID, NOW)).rejects.toBe(failure);
   });
 
   it('is provided under the port', () => {

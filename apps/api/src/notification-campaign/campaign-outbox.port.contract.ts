@@ -4,17 +4,21 @@ import { Types } from 'mongoose';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type {
+  CampaignOutboxBatch,
   CampaignOutboxPort,
   CampaignOutboxRow,
 } from './campaign-outbox.port';
 
 /**
- * The contract every `CampaignOutboxPort` adapter keeps (#6400 Part 15). The
+ * The contract every `CampaignOutboxPort` adapter keeps (#6400 Parts 15 and 16). The
  * MongoDB adapter runs it now; a Postgres adapter runs the same suite. It pins
  * what the campaign outbox consumer did before the move: which rows one claim
  * may take, in which order, the single-row guarantee under concurrent
  * consumers, and what each write after a claim does, including the answer to a
- * consumer that no longer holds the row. Every token here is synthetic.
+ * consumer that no longer holds the row. Part 16 adds what
+ * `NotificationCampaignService` did: the index setup, the batch enqueue
+ * (a duplicate key is an answer, not an error) and the write that ends a
+ * cancelled campaign's pending rows. Every token here is synthetic.
  */
 export type CampaignOutboxSeed = {
   campaign_id?: Types.ObjectId;
@@ -44,6 +48,10 @@ export interface CampaignOutboxContractHarness {
   stored(): Promise<Array<Record<string, unknown>>>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): CampaignOutboxPort;
+  /** Drops every index but the primary key, outside the port. */
+  dropIndexes(): Promise<void>;
+  /** The names of the collection's indexes, read outside the port. */
+  indexNames(): Promise<string[]>;
 }
 
 const NOW = new Date(Date.UTC(2026, 10, 16, 12, 0, 0));
@@ -70,6 +78,17 @@ function row(overrides: Partial<CampaignOutboxSeed> = {}): CampaignOutboxSeed {
     ...overrides,
   };
 }
+
+const batch = (
+  overrides: Partial<CampaignOutboxBatch> = {},
+): CampaignOutboxBatch => ({
+  campaignId: new Types.ObjectId(),
+  sendToken: 'send-1',
+  batchNumber: 1,
+  idempotencyKey: `contract:batch:${randomUUID()}`,
+  availableAt: MS(0),
+  ...overrides,
+});
 
 const idOf = (r: unknown) => String((r as { _id: Types.ObjectId })._id);
 
@@ -867,6 +886,375 @@ export function describeCampaignOutboxPortContract(
       });
     });
 
+    describe('ensureIndexes (#6400 Part 16)', () => {
+      const DECLARED = [
+        'uniq_campaign_outbox_idempotency_key',
+        'campaign_outbox_dispatch',
+        'campaign_outbox_by_campaign',
+        'campaign_outbox_retention',
+      ];
+
+      it('builds the indexes the schema declares when they are missing, and resolves', async () => {
+        await h.dropIndexes();
+        for (const declared of DECLARED) {
+          expect(await h.indexNames()).not.toContain(declared);
+        }
+        await expect(h.port().ensureIndexes()).resolves.toBeUndefined();
+        expect(await h.indexNames()).toEqual(expect.arrayContaining(DECLARED));
+      });
+
+      it('resolves again when the indexes already exist, and deletes no row', async () => {
+        await h.seed([row({ status: 'retryable' })]);
+        await expect(h.port().ensureIndexes()).resolves.toBeUndefined();
+        await expect(h.port().ensureIndexes()).resolves.toBeUndefined();
+        expect(await h.indexNames()).toEqual(expect.arrayContaining(DECLARED));
+        expect(await h.stored()).toHaveLength(1);
+      });
+
+      it('the unique idempotency key is enforced once the indexes are built', async () => {
+        await h.dropIndexes();
+        await h.port().ensureIndexes();
+        const input = batch();
+        await expect(h.port().enqueueBatch(input)).resolves.toBe('queued');
+        await expect(h.port().enqueueBatch(input)).resolves.toBe('duplicate');
+        expect(await h.stored()).toHaveLength(1);
+      });
+    });
+
+    describe('enqueueBatch (#6400 Part 16)', () => {
+      it('stores one retryable row with attempts 0 and exactly the fields given, and answers queued', async () => {
+        const input = batch({ cursorAfter: 'abc123', batchNumber: 4 });
+        await expect(h.port().enqueueBatch(input)).resolves.toBe('queued');
+        const [stored, ...rest] = await h.stored();
+        expect(rest).toEqual([]);
+        expect(stored).toMatchObject({
+          campaign_id: input.campaignId,
+          send_token: 'send-1',
+          batch_number: 4,
+          cursor_after: 'abc123',
+          idempotency_key: input.idempotencyKey,
+          status: 'retryable',
+          attempts: 0,
+          available_at: input.availableAt,
+          dispatched: 0,
+        });
+        expect(stored.createdAt).toBeInstanceOf(Date);
+        expect(stored.updatedAt).toBeInstanceOf(Date);
+        for (const absent of [
+          'lease_token',
+          'lease_expires_at',
+          'completed_at',
+          'error_class',
+        ]) {
+          expect(stored).not.toHaveProperty(absent);
+        }
+      });
+
+      it('stores cursor_after only when one is given', async () => {
+        await h.port().enqueueBatch(batch({ cursorAfter: 'cafe01' }));
+        await h.port().enqueueBatch(batch({ cursorAfter: undefined }));
+        await h.port().enqueueBatch(batch({ cursorAfter: '' }));
+        const rows = await h.stored();
+        expect(rows).toHaveLength(3);
+        const withCursor = rows.filter((r) => 'cursor_after' in r);
+        expect(withCursor).toHaveLength(1);
+        expect(withCursor[0].cursor_after).toBe('cafe01');
+        for (const without of rows.filter((r) => !('cursor_after' in r))) {
+          expect(without).not.toHaveProperty('cursor_after');
+        }
+      });
+
+      it('answers duplicate for a key that has a row, and leaves that row exactly as it was', async () => {
+        const first = batch({ cursorAfter: 'abc' });
+        await expect(h.port().enqueueBatch(first)).resolves.toBe('queued');
+        const before = await h.stored();
+        await expect(
+          h.port().enqueueBatch(
+            batch({
+              idempotencyKey: first.idempotencyKey,
+              sendToken: 'send-2',
+              batchNumber: 9,
+              cursorAfter: 'other',
+              availableAt: MS(99_000),
+            }),
+          ),
+        ).resolves.toBe('duplicate');
+        expect(await h.stored()).toEqual(before);
+      });
+
+      it('a duplicate is answered, and the row left alone, after the first row was leased, completed or quarantined', async () => {
+        const first = batch({ availableAt: MS(-1) });
+        await h.port().enqueueBatch(first);
+        const claimed = await h.port().claimNext(claimAt(NOW, 'held'));
+        let before = await h.stored();
+        await expect(h.port().enqueueBatch(first)).resolves.toBe('duplicate');
+        expect(await h.stored()).toEqual(before);
+
+        await h
+          .port()
+          .complete(claimed!._id, 'held', { at: MS(5), dispatched: 3 });
+        before = await h.stored();
+        await expect(h.port().enqueueBatch(first)).resolves.toBe('duplicate');
+        expect(await h.stored()).toEqual(before);
+
+        await h.reset();
+        const second = batch({ availableAt: MS(-1) });
+        await h.port().enqueueBatch(second);
+        const again = await h.port().claimNext(claimAt(NOW, 'held-2'));
+        await h.port().settle(again!._id, 'held-2', 'quarantined', {
+          at: MS(6),
+          errorClass: 'attempts_exhausted',
+        });
+        before = await h.stored();
+        await expect(h.port().enqueueBatch(second)).resolves.toBe('duplicate');
+        expect(await h.stored()).toEqual(before);
+        expect(before).toHaveLength(1);
+      });
+
+      it('two different keys for one campaign are two rows', async () => {
+        const campaignId = new Types.ObjectId();
+        await expect(
+          h.port().enqueueBatch(batch({ campaignId })),
+        ).resolves.toBe('queued');
+        await expect(
+          h.port().enqueueBatch(batch({ campaignId, batchNumber: 2 })),
+        ).resolves.toBe('queued');
+        expect(await h.stored()).toHaveLength(2);
+      });
+
+      it('twenty enqueues of one key at the same moment end with one row, one answering queued and nineteen duplicate, and none failing', async () => {
+        for (let round = 0; round < 10; round += 1) {
+          await h.reset();
+          const input = batch();
+          const answers = await Promise.all(
+            Array.from({ length: 20 }, () => h.port().enqueueBatch(input)),
+          );
+          expect(answers.filter((a) => a === 'queued')).toHaveLength(1);
+          expect(answers.filter((a) => a === 'duplicate')).toHaveLength(19);
+          expect(await h.stored()).toHaveLength(1);
+        }
+      });
+
+      it('a row enqueued this way is claimable by claimNext exactly when due, not before', async () => {
+        const input = batch({ availableAt: MS(30_000) });
+        await h.port().enqueueBatch(input);
+        await expect(
+          h.port().claimNext(claimAt(MS(29_999))),
+        ).resolves.toBeNull();
+        const claimed = await h.port().claimNext(claimAt(MS(30_000), 'tok'));
+        expect(claimed).toMatchObject({
+          idempotency_key: input.idempotencyKey,
+          campaign_id: input.campaignId,
+          status: 'leased',
+          lease_token: 'tok',
+          attempts: 1,
+        });
+        expectPlainRow(claimed);
+      });
+
+      it('throws for a row the store refuses as invalid, never answers duplicate for it, and stores nothing', async () => {
+        for (const refused of [
+          batch({ batchNumber: 0 }),
+          batch({ idempotencyKey: undefined as never }),
+          batch({ sendToken: undefined as never }),
+        ]) {
+          const outcome = await h
+            .port()
+            .enqueueBatch(refused)
+            .then(
+              (answer) => ({ answer }),
+              (error: unknown) => ({ error }),
+            );
+          expect(outcome).toHaveProperty('error');
+        }
+        expect(await h.stored()).toEqual([]);
+      });
+    });
+
+    describe('completeForCampaign (#6400 Part 16)', () => {
+      const CANCELLED_AT = MS(7_000);
+
+      it('ends the retryable and leased rows of the campaign, and only those', async () => {
+        const campaign = new Types.ObjectId();
+        const other = new Types.ObjectId();
+        const [
+          retryable,
+          leased,
+          retried,
+          completed,
+          quarantined,
+          otherA,
+          otherB,
+        ] = await h.seed([
+          row({ campaign_id: campaign, status: 'retryable' }),
+          row({
+            campaign_id: campaign,
+            status: 'leased',
+            attempts: 1,
+            lease_token: 'held',
+            lease_expires_at: MS(10_000),
+          }),
+          row({
+            campaign_id: campaign,
+            status: 'retryable',
+            attempts: 3,
+            dispatched: 5,
+            available_at: MS(60_000),
+          }),
+          row({
+            campaign_id: campaign,
+            status: 'completed',
+            completed_at: MS(-5),
+            error_class: 'drained',
+            dispatched: 25,
+          }),
+          row({
+            campaign_id: campaign,
+            status: 'quarantined',
+            completed_at: MS(-6),
+            error_class: 'attempts_exhausted',
+          }),
+          row({ campaign_id: other, status: 'retryable' }),
+          row({
+            campaign_id: other,
+            status: 'leased',
+            lease_token: 'theirs',
+            lease_expires_at: MS(10_000),
+          }),
+        ]);
+        const before = await h.stored();
+        const was = (id: Types.ObjectId) =>
+          before.find((r) => idOf(r) === String(id)) as Record<string, unknown>;
+
+        await expect(
+          h.port().completeForCampaign(campaign, CANCELLED_AT),
+        ).resolves.toBe(3);
+
+        for (const id of [retryable, leased, retried]) {
+          const after = await storedBy(id);
+          expect(after).toMatchObject({
+            status: 'completed',
+            completed_at: CANCELLED_AT,
+            error_class: 'campaign_cancelled',
+            attempts: was(id).attempts,
+            dispatched: was(id).dispatched,
+            available_at: was(id).available_at,
+          });
+          expect(after).not.toHaveProperty('lease_token');
+          expect(after).not.toHaveProperty('lease_expires_at');
+        }
+        for (const id of [completed, quarantined, otherA, otherB]) {
+          const now = await storedBy(id);
+          expect(now.status).toBe(was(id).status);
+          expect(now.completed_at).toEqual(was(id).completed_at);
+          expect(now.error_class).toEqual(was(id).error_class);
+          expect(now.lease_token).toEqual(was(id).lease_token);
+          expect(now.lease_expires_at).toEqual(was(id).lease_expires_at);
+          expect(now.attempts).toEqual(was(id).attempts);
+        }
+        // Nothing of the untouched rows changed at all, `updatedAt` included.
+        for (const id of [completed, quarantined, otherA, otherB]) {
+          expect(await storedBy(id)).toEqual(was(id));
+        }
+        await expect(
+          h.port().completeForCampaign(campaign, CANCELLED_AT),
+        ).resolves.toBe(0);
+      });
+
+      it('answers 0 and changes nothing when the campaign has no pending row, or no row at all', async () => {
+        const campaign = new Types.ObjectId();
+        await h.seed([
+          row({
+            campaign_id: campaign,
+            status: 'completed',
+            completed_at: MS(-5),
+          }),
+          row({ status: 'retryable' }),
+        ]);
+        const before = await h.stored();
+        await expect(h.port().completeForCampaign(campaign, NOW)).resolves.toBe(
+          0,
+        );
+        await expect(
+          h.port().completeForCampaign(new Types.ObjectId(), NOW),
+        ).resolves.toBe(0);
+        expect(await h.stored()).toEqual(before);
+      });
+
+      it('a missing campaign id (undefined or null) changes nothing', async () => {
+        await h.seed([
+          row({ status: 'retryable' }),
+          row({
+            status: 'leased',
+            lease_token: 'held',
+            lease_expires_at: MS(10_000),
+          }),
+        ]);
+        const before = await h.stored();
+        for (const missing of [undefined, null]) {
+          const outcome = await h
+            .port()
+            .completeForCampaign(missing as never, NOW)
+            .then(
+              (count) => count,
+              () => 'refused' as const,
+            );
+          expect(['refused', 0]).toContain(outcome);
+        }
+        expect(await h.stored()).toEqual(before);
+      });
+
+      it('a consumer that held a lease when the campaign was cancelled can no longer complete, park or settle the row', async () => {
+        const campaign = new Types.ObjectId();
+        const lost = [
+          (p: CampaignOutboxPort, id: Types.ObjectId) =>
+            p.complete(id, 'holder', { at: MS(9_000), dispatched: 4 }),
+          (p: CampaignOutboxPort, id: Types.ObjectId) =>
+            p.parkUntil(id, 'holder', MS(99_000)),
+          (p: CampaignOutboxPort, id: Types.ObjectId) =>
+            p.settle(id, 'holder', 'quarantined', {
+              at: MS(9_000),
+              errorClass: 'x',
+            }),
+        ];
+        for (const write of lost) {
+          await h.reset();
+          const [id] = await h.seed([
+            row({ campaign_id: campaign, available_at: MS(-1) }),
+          ]);
+          const claim = await h.port().claimNext(claimAt(NOW, 'holder'));
+          expect(String(claim?._id)).toBe(String(id));
+          await expect(
+            h.port().completeForCampaign(campaign, CANCELLED_AT),
+          ).resolves.toBe(1);
+          const cancelled = await h.stored();
+
+          await expect(write(h.port(), id)).resolves.toBe('lost');
+          expect(await h.stored()).toEqual(cancelled);
+          expect(await storedBy(id)).toMatchObject({
+            status: 'completed',
+            error_class: 'campaign_cancelled',
+            completed_at: CANCELLED_AT,
+          });
+        }
+      });
+
+      it('a row it ended is never claimed again', async () => {
+        const campaign = new Types.ObjectId();
+        await h.seed([
+          row({ campaign_id: campaign, status: 'retryable' }),
+          row({
+            campaign_id: campaign,
+            status: 'leased',
+            lease_token: 'old',
+            lease_expires_at: MS(-1),
+          }),
+        ]);
+        await h.port().completeForCampaign(campaign, NOW);
+        await expect(h.port().claimNext(claimAt(NOW))).resolves.toBeNull();
+      });
+    });
+
     describe('a store failure', () => {
       it('throws from every method and never answers null, lost or 0', async () => {
         const broken = h.brokenPort();
@@ -883,6 +1271,23 @@ export function describeCampaignOutboxPortContract(
           broken.settle(id, 't', 'quarantined', { at: NOW }),
         ).rejects.toThrow();
         await expect(broken.pruneCompleted(NOW)).rejects.toThrow();
+        await expect(broken.ensureIndexes()).rejects.toThrow();
+        await expect(
+          broken.enqueueBatch(batch({ campaignId: id })),
+        ).rejects.toThrow();
+        await expect(broken.completeForCampaign(id, NOW)).rejects.toThrow();
+      });
+
+      it('a store failure on an enqueue is never answered as a duplicate, or queued', async () => {
+        const outcome = await h
+          .brokenPort()
+          .enqueueBatch(batch())
+          .then(
+            (answer) => ({ answer }),
+            (error: unknown) => ({ error }),
+          );
+        expect(outcome).toHaveProperty('error');
+        expect(outcome).not.toHaveProperty('answer');
       });
     });
   });

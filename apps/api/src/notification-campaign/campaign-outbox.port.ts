@@ -3,16 +3,16 @@ import type { Types } from 'mongoose';
 import type { CampaignOutboxStatus } from './schemas/campaign-outbox.schema';
 
 /**
- * The campaign outbox consumer's side of the `campaign_outbox` collection, as
- * a port of the data-access layer (#6400 Part 15). It holds the one row claim
+ * The `campaign_outbox` collection as a port of the data-access layer (#6400
+ * Parts 15 and 16). Part 15 moved the consumer's side: the one row claim
  * `CampaignOutboxConsumerService` makes, the three writes that follow it
- * (complete, park, settle) and the retention delete.
+ * (complete, park, settle) and the retention delete. Part 16 moved the three
+ * writes `NotificationCampaignService` made: the index setup, the enqueue of a
+ * batch row and the write that ends a cancelled campaign's pending rows.
  * `MongoCampaignOutboxAdapter` is the MongoDB side, and every adapter runs
  * `campaign-outbox.port.contract.ts`.
  *
- * Not in this Part: the other writers of the collection stay on the model.
- * They are `NotificationCampaignService`'s `createIndexes`, its `updateMany`
- * and its `create` of a batch row. A later Part moves them behind this port.
+ * Every reader and writer of the collection is behind this port now.
  *
  * A claim on a queue row is not a `LeasePort` lease: the claim fields belong
  * to the row, and each method is one compare-and-set on it.
@@ -58,6 +58,21 @@ export type CampaignOutboxClaim = {
   readonly leaseExpiresAt: Date;
 };
 
+/** One batch row the send path, or the consumer's chain step, enqueues. */
+export type CampaignOutboxBatch = {
+  readonly campaignId: Types.ObjectId;
+  /** The send attempt this batch belongs to. */
+  readonly sendToken: string;
+  /** 1-based batch number within the attempt. */
+  readonly batchNumber: number;
+  /** Stored as `cursor_after` only when it is a non-empty string. */
+  readonly cursorAfter?: string;
+  /** The unique key: the store refuses a second row with it. */
+  readonly idempotencyKey: string;
+  /** When the row first becomes claimable. The caller's clock, not the store's. */
+  readonly availableAt: Date;
+};
+
 /**
  * Whether a write after a claim changed a row. `'lost'` means no row with that
  * id holds that token any more (a later claimer took it, or the row is gone):
@@ -66,6 +81,46 @@ export type CampaignOutboxClaim = {
 export type CampaignOutboxWrite = 'applied' | 'lost';
 
 export abstract class CampaignOutboxPort {
+  /**
+   * Builds the collection's indexes (the unique idempotency key among them)
+   * and resolves when they exist, also when they already did. Rejects when the
+   * store refuses them. Nothing is deleted.
+   */
+  abstract ensureIndexes(): Promise<void>;
+
+  /**
+   * Inserts one batch row: the campaign, send token, batch number,
+   * idempotency key and `available_at` as given, `cursor_after` only when
+   * `cursorAfter` is a non-empty string, `status: 'retryable'`, `attempts: 0`,
+   * `dispatched: 0` and no lease. Answers `'queued'` when it stored the row.
+   * Answers `'duplicate'` when a row, in any status, already holds the
+   * idempotency key: that row stays exactly as it was and nothing is written.
+   * Any other failure throws, and is never answered as `'duplicate'`. Two
+   * calls for one key at once end with one row, one answering `'queued'` and
+   * the other `'duplicate'`. The row is claimable through `claimNext` once
+   * `availableAt` has passed. The clock is never read here.
+   */
+  abstract enqueueBatch(
+    batch: CampaignOutboxBatch,
+  ): Promise<'queued' | 'duplicate'>;
+
+  /**
+   * Ends the pending work of a cancelled campaign: every row of this campaign
+   * whose status is `retryable` or `leased` becomes `completed` with
+   * `completed_at` set to `at`, `error_class: 'campaign_cancelled'` and no
+   * lease token or expiry. `attempts`, `dispatched` and `available_at` stay as
+   * they were. The campaign's `completed` and `quarantined` rows, and every
+   * row of another campaign, are not touched. Answers how many rows changed,
+   * 0 when none matched. A missing campaign id changes nothing. A consumer
+   * that held a lease on a row this ends can no longer complete, park or
+   * settle it (its write answers `'lost'`), because the token is gone. A store
+   * failure throws.
+   */
+  abstract completeForCampaign(
+    campaignId: Types.ObjectId,
+    at: Date,
+  ): Promise<number>;
+
   /**
    * Claims at most one row and returns it as the claim left it (the new
    * status, token, expiry and attempt count), or `null` when no row is
