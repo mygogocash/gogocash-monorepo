@@ -1495,8 +1495,12 @@ describe('#6645 > privacy deletions in the daily report', () => {
   const WAITING_LINES = {
     over14:
       '4 are past 14 days, the limit the operating document sets: "Any row older than 14 days is a PDPA SLA breach".',
-    action:
-      "Run the privacy deletion drain by hand: the analytics provider's key is kept off the hosting platform, so nothing runs it by itself. Send this email to a developer (ticket #6645).",
+    // Rows not yet asked, or with an error: a run today moves them.
+    runNow:
+      "Run the privacy deletion drain now: some rows have not been asked of the analytics provider yet, or ended in an error. The provider's key is kept off the hosting platform, so nothing runs it by itself. Steps: docs/runbooks/posthog-deletion-drain.md. Send this email to a developer (ticket #6645).",
+    // Rows asked and waiting for the provider's weekend batch: a run today adds nothing.
+    afterWeekend:
+      "Rows already asked are waiting for the analytics provider's weekend batch, so a run today gains nothing for them. Run the drain once after the weekend to collect the answer: docs/runbooks/posthog-deletion-drain.md. Send this email to a developer (ticket #6645).",
   };
 
   it('given rows waiting > then every number is in the message, with the line that says to run the drain by hand', async () => {
@@ -1533,9 +1537,12 @@ describe('#6645 > privacy deletions in the daily report', () => {
     expect(rendered.subject).toContain('9 privacy deletion(s) waiting');
     // Rows not yet asked wait on us, not on the provider.
     expect(rendered.subject).not.toContain('analytics provider');
+    // 4 never asked and 2 with errors: run now. At least 3 asked rows
+    // (5 asked, 2 errors at most among them) wait for the provider.
     expect(rendered.closingLines).toEqual([
       WAITING_LINES.over14,
-      WAITING_LINES.action,
+      WAITING_LINES.runNow,
+      WAITING_LINES.afterWeekend,
     ]);
     // Counts only: no member, id, hash or token reaches the report.
     expect(JSON.stringify(input)).not.toMatch(/distinct|hash|token|uuid/i);
@@ -1554,7 +1561,7 @@ describe('#6645 > privacy deletions in the daily report', () => {
     });
     expect(input.vars.privacyDeletionsOver14).toBe('0');
     expect(input.vars.privacyDeletionsOldestDays).toBe('2');
-    expect(rendered.closingLines).toEqual([WAITING_LINES.action]);
+    expect(rendered.closingLines).toEqual([WAITING_LINES.runNow]);
   });
 
   it('given nothing waiting and nothing closed without proof > then it shows one count of zero and the report says nothing needs action', async () => {
@@ -1681,8 +1688,66 @@ describe('#6645 > privacy deletions in the daily report', () => {
     ]);
     expect(rendered.closingLines).toEqual([
       'Waiting with no request date: their age is unknown, so they may already be past 14 days.',
-      WAITING_LINES.action,
+      WAITING_LINES.runNow,
     ]);
+  });
+
+  it('given every waiting row was asked and none has an error > then it says to run once after the weekend and not to run now', async () => {
+    const { rendered } = await render({
+      ...QUIET_DAY,
+      queue: queue({
+        waiting: {
+          count: 3,
+          oldestRequestedAt: new Date(NOW.getTime() - 2 * DAY),
+          asked: 3,
+          notAsked: 0,
+          withErrors: 0,
+        },
+      }),
+    });
+    expect(rendered.closingLines).toEqual([WAITING_LINES.afterWeekend]);
+    expect(rendered.closingLines?.join(' ')).not.toContain('drain now');
+  });
+
+  it('given every waiting row was asked and every one has an error > then it says to run now and not to wait for the weekend', async () => {
+    const { rendered } = await render({
+      ...QUIET_DAY,
+      queue: queue({
+        waiting: {
+          count: 2,
+          oldestRequestedAt: new Date(NOW.getTime() - 2 * DAY),
+          asked: 2,
+          notAsked: 0,
+          withErrors: 2,
+        },
+      }),
+    });
+    expect(rendered.closingLines).toEqual([WAITING_LINES.runNow]);
+    expect(rendered.closingLines?.join(' ')).not.toContain('weekend');
+  });
+
+  it('given rows both not asked and asked without error > then both lines name the runbook file and the 14-day line stays first', async () => {
+    const { rendered } = await render({
+      ...QUIET_DAY,
+      queue: queue({
+        waiting: {
+          count: 6,
+          oldestRequestedAt: new Date(NOW.getTime() - 20 * DAY),
+          olderThan14Days: 4,
+          asked: 4,
+          notAsked: 2,
+          withErrors: 0,
+        },
+      }),
+    });
+    expect(rendered.closingLines).toEqual([
+      WAITING_LINES.over14,
+      WAITING_LINES.runNow,
+      WAITING_LINES.afterWeekend,
+    ]);
+    for (const line of rendered.closingLines?.slice(1) ?? []) {
+      expect(line).toContain('docs/runbooks/posthog-deletion-drain.md');
+    }
   });
 
   it('given the queue cannot be read > then the report still goes out and says the section could not be read', async () => {

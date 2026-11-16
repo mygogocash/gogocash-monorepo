@@ -549,6 +549,9 @@ const SIGN_OFF = [
 ];
 
 /** A caller-supplied count as a number; anything unparseable reads as zero. */
+/** The runbook the daily report names when the privacy deletion drain is due (#6645). */
+const PRIVACY_DRAIN_RUNBOOK = 'docs/runbooks/posthog-deletion-drain.md';
+
 function countOf(value?: string): number {
   const parsed = Number(value?.trim() ?? '');
   return Number.isFinite(parsed) ? parsed : 0;
@@ -1002,9 +1005,25 @@ const dailyOpsReport: OpsAlertEventDefinition = {
           'Waiting with no request date: their age is unknown, so they may already be past 14 days.',
         );
       }
-      out.push(
-        "Run the privacy deletion drain by hand: the analytics provider's key is kept off the hosting platform, so nothing runs it by itself. Send this email to a developer (ticket #6645).",
-      );
+      // A row asked of the provider gains nothing from a run today: the event
+      // deletion runs in the provider's weekend batch. Rows never asked, or
+      // with an error, are moved by a run now. The report holds no count of
+      // asked rows without an error, so it uses the least it can be: asked
+      // rows less all the rows with errors.
+      const waiting = countOf(vars.privacyDeletionsWaiting);
+      const notAsked = countOf(vars.privacyDeletionsNotAsked);
+      const withErrors = countOf(vars.privacyDeletionsWithErrors);
+      const waitingOnProvider = Math.max(0, waiting - notAsked - withErrors);
+      if (notAsked > 0 || withErrors > 0) {
+        out.push(
+          `Run the privacy deletion drain now: some rows have not been asked of the analytics provider yet, or ended in an error. The provider's key is kept off the hosting platform, so nothing runs it by itself. Steps: ${PRIVACY_DRAIN_RUNBOOK}. Send this email to a developer (ticket #6645).`,
+        );
+      }
+      if (waitingOnProvider > 0) {
+        out.push(
+          `Rows already asked are waiting for the analytics provider's weekend batch, so a run today gains nothing for them. Run the drain once after the weekend to collect the answer: ${PRIVACY_DRAIN_RUNBOOK}. Send this email to a developer (ticket #6645).`,
+        );
+      }
     }
     if (countOf(vars.privacyDeletionsFailed) > 0) {
       out.push(
