@@ -1,0 +1,75 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/untagged-orders/settings",
+    "body": {
+      "weekly_threshold": 5,
+      "alert_enabled": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "62",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3e-wtZQ5iL+s3Bdo42tGHoBrpA6mTw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "weekly_threshold": 5,
+      "alert_enabled": false,
+      "source": "stored"
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "untagged_orders.settings_updated",
+        "entity_type": "untagged_order_alert_settings",
+        "entity_id": "singleton",
+        "summary": "Updated untagged-order alert settings",
+        "metadata": {
+          "before": {
+            "weekly_threshold": 3,
+            "alert_enabled": false,
+            "source": "env_fallback"
+          },
+          "after": {
+            "weekly_threshold": 5,
+            "alert_enabled": false,
+            "source": "stored"
+          }
+        }
+      }
+    ],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": "singleton",
+          "alert_enabled": false,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updated_by": "recorder-admin",
+          "weekly_threshold": 5
+        }
+      }
+    ],
+    "partner_order_notices": []
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/_ops-alert-test/heartbeat-beat"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-Ai2R8hgEarLmHKwesT1qcY913ys\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": "recorded-worker",
+          "beat_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "boot_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "owner_token": "00000000-0000-4000-8000-000000000001",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "scheduled_flow_health": [],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": []
+  }
+}

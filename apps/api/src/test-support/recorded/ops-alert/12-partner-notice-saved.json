@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/_ops-alert-test/partner-notice-saved"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-Ai2R8hgEarLmHKwesT1qcY913ys\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": [
+      {
+        "op": "inserted",
+        "row": {
+          "received_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "partner": "involve",
+          "outcome": "saved",
+          "reason": "matched",
+          "conversion_id": "9001",
+          "offer_id": 101,
+          "conversion_status": "pending"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/_ops-alert-test/flow-health-ok"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-Ai2R8hgEarLmHKwesT1qcY913ys\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": "daily_points",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_error": null,
+          "last_ok_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_outcome": "ok",
+          "last_run_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": []
+  }
+}

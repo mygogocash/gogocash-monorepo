@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/_ops-alert-test/flow-health-failed"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "12",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c-NsyIKrDf6fQ7+609QlCVGoC3ovk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": false
+    }
+  },
+  "effects": {
+    "opsalertdeliveries": [],
+    "admin_activity_events": [],
+    "EmailService.sendEmail": [],
+    "offers": [],
+    "affiliate_mint_reservations": [],
+    "scheduler_heartbeats": [],
+    "scheduled_flow_health": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "daily_points",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_error": "recorded flow failure",
+          "last_ok_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_outcome": "failed",
+          "last_run_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "shop_orders_watch_runs": [],
+    "untagged_order_alert_settings": [],
+    "partner_order_notices": []
+  }
+}
