@@ -19,7 +19,7 @@ const claim = (
   chain_id: 42220,
   tx_hash: '0xabc',
   log_index: 0,
-  event_id: '',
+  event_id: 'evt-1',
   token_address: '0xtoken',
   recipient: '0xrecipient',
   amount_minor: '1000',
@@ -91,6 +91,13 @@ export function describePartnerChainClaimPortContract(
         'inserted',
       );
       expect(await h.stored()).toHaveLength(4);
+    });
+
+    it('refuses a claim whose event_id is empty, which the verifier passes today (found by this contract)', async () => {
+      await expect(h.port().insert(claim({ event_id: '' }))).rejects.toThrow(
+        /event_id/,
+      );
+      expect(await h.stored()).toEqual([]);
     });
 
     it('lets the schema refuse a claim with a missing field, as a failure and not as a duplicate', async () => {

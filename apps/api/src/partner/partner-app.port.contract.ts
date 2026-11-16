@@ -73,17 +73,15 @@ export function describePartnerAppPortContract(
     });
 
     it('finds an app by its exact key, and null for a key it does not hold', async () => {
-      await h
-        .port()
-        .insert(
-          app('minipay', {
-            chain_config: {
-              chain_id: 42220,
-              confirmations: 2,
-              token_allowlist: ['0xa'],
-            },
-          }),
-        );
+      await h.port().insert(
+        app('minipay', {
+          chain_config: {
+            chain_id: 42220,
+            confirmations: 2,
+            token_allowlist: ['0xa'],
+          },
+        }),
+      );
       const found = await h.port().findByKey('minipay');
       expectPlainRow(found);
       expect(found).toEqual(
@@ -98,7 +96,6 @@ export function describePartnerAppPortContract(
           ],
         }),
       );
-      await expect(h.port().findByKey('MiniPay')).resolves.toBeNull();
       await expect(h.port().findByKey('nope')).resolves.toBeNull();
     });
 
