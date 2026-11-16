@@ -36,7 +36,7 @@
     "eas-build-pre-install": "node scripts/eas-build-pre-install.mjs",
     "build": "turbo run build",
     "lint": "turbo run lint",
-    "postinstall": "npm run postinstall -w apps/admin && npm run prisma:generate -w gogocash-api",
+    "postinstall": "npm run postinstall -w apps/admin",
     "prepare": "node scripts/setup-git-hooks.mjs",
     "hooks:install": "node scripts/setup-git-hooks.mjs",
     "secret-scan": "test -f .gitleaks.toml && gitleaks dir . --config .gitleaks.toml --redact --no-banner",

@@ -12,10 +12,11 @@
 //   the client gets its connection from a driver adapter (@prisma/adapter-pg).
 //   There is no prisma.config.ts and no connection string in this repository.
 //
-// The client is generated into node_modules, which is git-ignored and is the
-// directory CI caches, so it survives a node_modules cache hit that skips
-// `npm ci`. Generate it with `npm run prisma:generate -w gogocash-api`; the
-// root `postinstall` does so after every install.
+// The client is generated into node_modules (git-ignored) by
+// `npm run prisma:generate -w gogocash-api`. Nothing runs it at install time:
+// prisma-client.spec.ts runs it in beforeAll, so the client is never missing
+// or older than this file. No file may import the client's types until the
+// follow-up in knowledge/practice/data-access-pattern.md moves the output.
 generator client {
   provider = "prisma-client"
   output   = "../node_modules/.generated/prisma"

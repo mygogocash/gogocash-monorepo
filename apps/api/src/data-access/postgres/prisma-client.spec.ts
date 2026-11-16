@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -9,10 +10,40 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 
-// The generated client lives in node_modules (see prisma/schema.prisma). It
-// exists after `npm run prisma:generate -w gogocash-api`, which the root
-// `postinstall` runs.
-import { PrismaClient } from '../../../node_modules/.generated/prisma/client';
+/**
+ * The generated client lives in node_modules/.generated (see
+ * prisma/schema.prisma), which nothing generates at install time. This spec
+ * generates it itself in `beforeAll`, so it never depends on install order, on
+ * a restored node_modules cache, or on a client older than schema.prisma.
+ *
+ * Because the client may not exist when `tsc` runs, no file may import its
+ * TYPES: the spec loads it with a run-time `import()` and types the little it
+ * uses through the local interfaces below (the casts stop at this file).
+ * Revisit when product code first imports the client (follow-up in
+ * knowledge/practice/data-access-pattern.md).
+ */
+interface PrismaTx {
+  $queryRawUnsafe<T>(query: string): Promise<T>;
+}
+interface PrismaClientLike {
+  $queryRaw<T>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T>;
+  $transaction<T>(
+    fn: (tx: PrismaTx) => Promise<T>,
+    options?: { isolationLevel?: string },
+  ): Promise<T>;
+  $disconnect(): Promise<void>;
+}
+type PrismaClientConstructor = new (options: {
+  adapter: unknown;
+}) => PrismaClientLike;
+
+const API_DIR = path.resolve(__dirname, '../../..');
+const GENERATED_DIR = path.join(
+  API_DIR,
+  'node_modules',
+  '.generated',
+  'prisma',
+);
 
 /**
  * #6602 (D6 on #6341): Prisma 7.10.1 enters apps/api with an empty schema.
@@ -65,6 +96,21 @@ if (skipReason !== null) {
   console.warn(`[prisma client postgres spec] skipped: ${skipReason}`);
 }
 
+beforeAll(() => {
+  // The same npm script a developer runs. It downloads no binary (see
+  // prisma/schema-engine-disabled.cjs) and always rewrites the client.
+  // Output is kept and printed only when generation fails.
+  const result = spawnSync('npm', ['run', 'prisma:generate'], {
+    cwd: API_DIR,
+    encoding: 'utf8',
+    timeout: 110_000,
+  });
+  if (result.status !== 0) {
+    console.error(`${result.stdout}\n${result.stderr}\n${result.error ?? ''}`);
+  }
+  expect(result.status).toBe(0);
+}, 120_000);
+
 describe('Prisma 7.10.1 packages', () => {
   it.each(PACKAGES)(`%s is installed at exactly ${PINNED}`, (name) => {
     expect(installedVersion(name)).toBe(PINNED);
@@ -85,10 +131,7 @@ describe('Prisma 7.10.1 packages', () => {
   });
 
   it('has no query engine binary: version 7 compiles queries in WebAssembly', () => {
-    const roots = [
-      installedDir('@prisma/client'),
-      path.join(process.cwd(), 'node_modules', '.generated', 'prisma'),
-    ];
+    const roots = [installedDir('@prisma/client'), GENERATED_DIR];
     const engineFiles = roots
       .flatMap(filesUnder)
       .filter((file) => /query[_-]engine/i.test(path.basename(file)));
@@ -110,7 +153,7 @@ describe('Prisma 7.10.1 packages', () => {
 
 describePostgres('Prisma Client over @prisma/adapter-pg', () => {
   let postgres: TestPostgres;
-  let prisma: PrismaClient;
+  let prisma: PrismaClientLike;
 
   beforeAll(async () => {
     postgres = await startTestPostgres();
@@ -121,7 +164,10 @@ describePostgres('Prisma Client over @prisma/adapter-pg', () => {
     const pool = postgres.newPool(2) as unknown as ConstructorParameters<
       typeof PrismaPg
     >[0];
-    prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+    const generated = (await import(path.join(GENERATED_DIR, 'client.ts'))) as {
+      PrismaClient: PrismaClientConstructor;
+    };
+    prisma = new generated.PrismaClient({ adapter: new PrismaPg(pool) });
   }, 120_000);
 
   afterAll(async () => {
