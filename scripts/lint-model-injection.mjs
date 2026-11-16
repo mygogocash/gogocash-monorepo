@@ -119,6 +119,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'floating-widget',
   // #6395 Part 5: the permit collection only (the Point ledger is an exception below)
   'ads',
+  // throwaway measurement of #6557: the partner program
+  'partner',
 ]);
 
 /**
@@ -150,6 +152,42 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6403',
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
+  },
+  {
+    file: 'partner/partner-ingest.service.ts',
+    call: '@InjectModel(QuestOutbox.name)',
+    ticket: 'measure-6557',
+    why: 'QuestOutbox belongs to quest-task-engine, which is not behind the layer.',
+  },
+  {
+    file: 'partner/partner-ingest.service.ts',
+    call: '11000',
+    ticket: 'measure-6557',
+    why: 'The outbox create reads a concurrent writer duplicate key. The model is QuestOutbox, owned by quest-task-engine.',
+  },
+  {
+    file: 'partner/partner-identity-reattribution.service.ts',
+    call: '@InjectModel(QuestOutbox.name)',
+    ticket: 'measure-6557',
+    why: 'QuestOutbox belongs to quest-task-engine, which is not behind the layer.',
+  },
+  {
+    file: 'partner/partner-identity-reattribution.service.ts',
+    call: '11000',
+    ticket: 'measure-6557',
+    why: 'The outbox create reads a concurrent writer duplicate key. The model is QuestOutbox, owned by quest-task-engine.',
+  },
+  {
+    file: 'partner/partner-registry.service.ts',
+    call: '@InjectModel(PartnerApp.name)',
+    ticket: 'measure-6557',
+    why: 'update is a load, change and save whose __v guard depends on whether actions changed; no call-for-call intent method exists.',
+  },
+  {
+    file: 'partner/partner-registry.service.ts',
+    call: 'doc.save()',
+    ticket: 'measure-6557',
+    why: 'The same save of PartnerRegistryService.update.',
   },
 ]);
 
