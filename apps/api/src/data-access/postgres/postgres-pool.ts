@@ -46,7 +46,9 @@ function labelObject(target: object, label: string): void {
 /**
  * A pg client whose query errors and error events are redacted. The pool
  * builds every client from this class, so a client from pool.connect and the
- * one pool.query uses are both covered.
+ * one pool.query uses are both covered. A query config that carries its own
+ * callback, and a submittable query, are refused: pg would hand the raw
+ * error to that callback or to the query's error event.
  */
 class GuardedClient extends pg.Client {
   constructor(config?: string | pg.ClientConfig) {
@@ -71,10 +73,29 @@ class GuardedClient extends pg.Client {
 const clientQuery = pg.Client.prototype.query as unknown as AnyFunction;
 const clientEmit = pg.Client.prototype.emit as unknown as AnyFunction;
 
+/**
+ * pg reads a callback stored on the config, and it returns a submittable
+ * as the query itself. A wrapper that only replaces a trailing function
+ * never sees either error. Nothing in this API uses those shapes.
+ */
+function refusedQueryShape(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as { submit?: unknown; callback?: unknown };
+  return (
+    typeof record.submit === 'function' || typeof record.callback === 'function'
+  );
+}
+
 replaceMethod(
   GuardedClient.prototype,
   'query',
   function (this: pg.Client, ...args: unknown[]): unknown {
+    if (refusedQueryShape(args[0])) {
+      throw new Error(
+        QUERY_STEP +
+          ': a query with its own callback or a submittable is refused',
+      );
+    }
     const last = args[args.length - 1];
     try {
       if (typeof last === 'function') {
@@ -179,9 +200,10 @@ function guardPool(pool: pg.Pool): pg.Pool {
  * override statement_timeout, ssl and host. The fields below are the
  * driver's own reading of a string that already passed that check.
  *
- * Errors that leave the pool or a client keep their SQLSTATE and drop the
- * user, database, host and password. util.inspect and JSON.stringify show
- * a fixed label.
+ * Errors that leave the pool or a client keep their SQLSTATE, pg's fixed
+ * severity word and the constraint name, and drop the user, database, host,
+ * password and any row value. util.inspect and JSON.stringify show a fixed
+ * label. A query config with its own callback, and a submittable, are refused.
  */
 export function createPostgresPool(
   env: NodeJS.ProcessEnv = process.env,

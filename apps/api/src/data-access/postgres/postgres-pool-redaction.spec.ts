@@ -2,6 +2,8 @@ import { inspect } from 'node:util';
 
 import { Logger } from '@nestjs/common';
 
+import pg from 'pg';
+
 import { createPostgresPool } from './postgres-pool';
 
 const SECRET_USER = 'neon_secret_user_91a7';
@@ -115,6 +117,58 @@ describe('Postgres pool redaction without a server', () => {
       assertNoSecrets(text);
       expect(text).not.toContain(SECRET_PASS);
     } finally {
+      await created.end();
+    }
+  });
+
+  it('refuses a query config callback and a submittable before either can leak', async () => {
+    const created = pool();
+    const Client = (
+      created as unknown as {
+        options: { Client: new (config?: pg.ClientConfig) => pg.Client };
+      }
+    ).options.Client;
+    const client = new Client({
+      host: SECRET_HOST,
+      port: 5432,
+      user: SECRET_USER,
+      password: SECRET_PASS,
+      database: DATABASE,
+    });
+    const refused =
+      'a statement on the database failed: a query with its own callback or a submittable is refused';
+    const refuse = (run: () => unknown): void => {
+      let caught: unknown;
+      try {
+        run();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toBe(refused);
+      assertNoSecrets(printed(caught));
+    };
+    try {
+      let callbackSaw: unknown = 'not called';
+      refuse(() =>
+        client.query({
+          text: `SELECT '${SECRET_USER}'`,
+          callback: (error: unknown) => {
+            callbackSaw = error;
+          },
+        } as pg.QueryConfig),
+      );
+      expect(callbackSaw).toBe('not called');
+
+      const submitted = new pg.Query(`SELECT '${SECRET_USER}'`);
+      const events: unknown[] = [];
+      submitted.on('error', (error: unknown) => {
+        events.push(error);
+      });
+      refuse(() => client.query(submitted as unknown as pg.QueryConfig));
+      expect(events).toEqual([]);
+    } finally {
+      await client.end();
       await created.end();
     }
   });

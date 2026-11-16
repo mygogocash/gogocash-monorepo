@@ -5,6 +5,7 @@ import { inspect } from 'node:util';
 
 import { Logger } from '@nestjs/common';
 
+import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 
 import {
@@ -40,7 +41,10 @@ const DATABASE = 'zz_db_name_rt44';
 const MISSING_DATABASE = 'zz_db_missing_9f3e';
 const BAD_HOST = 'zz-host-not-in-cert.invalid';
 const QUERY_MARKER = 'zzQueryMarker9f3e';
+const EMAIL = 'zz_row_email_9f3e@example.invalid';
 const POOL_LABEL = '[postgres pool]';
+const QUERY_STEP = 'a statement on the database failed';
+const CLIENT_STEP = 'a connection of the database failed';
 const CLIENT_LABEL = '[postgres client]';
 
 function assertNoSecrets(text: string, secrets: readonly string[]): void {
@@ -196,6 +200,9 @@ describeLive('Postgres pool redaction on PostgreSQL 18', () => {
   let restoreTrust: (() => void) | undefined;
   let port = 0;
   let adminPassword = '';
+  let adminUser = '';
+  let adminDatabase = '';
+  let ca: Buffer = Buffer.alloc(0);
   const secrets: string[] = [];
 
   beforeAll(async () => {
@@ -203,12 +210,14 @@ describeLive('Postgres pool redaction on PostgreSQL 18', () => {
       process.env.PG18_BIN ?? '/opt/homebrew/opt/postgresql@18/bin',
     );
     const parsed = new URL(server.url);
-    const certificate = parsed.searchParams.get('sslrootcert');
-    if (certificate === null)
+    const certificatePath = parsed.searchParams.get('sslrootcert');
+    if (certificatePath === null)
       throw new Error('the throwaway server has no certificate');
+    ca = readFileSync(certificatePath);
     adminPassword = decodeURIComponent(parsed.password);
     port = Number(parsed.port);
-    const adminUser = decodeURIComponent(parsed.username);
+    adminUser = decodeURIComponent(parsed.username);
+    adminDatabase = decodeURIComponent(parsed.pathname.slice(1));
     secrets.push(
       USER,
       PASSWORD,
@@ -217,19 +226,20 @@ describeLive('Postgres pool redaction on PostgreSQL 18', () => {
       MISSING_DATABASE,
       BAD_HOST,
       QUERY_MARKER,
+      EMAIL,
       '127.0.0.1',
       adminPassword,
       adminUser,
       server.url,
     );
-    restoreTrust = trustCertificate(readFileSync(certificate));
+    restoreTrust = trustCertificate(ca);
     const admin = new pg.Client({
       host: '127.0.0.1',
       port,
       user: adminUser,
       password: adminPassword,
-      database: decodeURIComponent(parsed.pathname.slice(1)),
-      ssl: { rejectUnauthorized: true, ca: readFileSync(certificate) },
+      database: adminDatabase,
+      ssl: { rejectUnauthorized: true, ca },
     });
     try {
       await admin.connect();
@@ -384,4 +394,235 @@ describeLive('Postgres pool redaction on PostgreSQL 18', () => {
       await pool.end();
     }
   });
+
+  it("a checked-out client's promise query keeps 22P02 and drops the user", async () => {
+    const pool = openPool(fields({}));
+    let client: pg.PoolClient | undefined;
+    try {
+      client = await pool.connect();
+      const connected = client;
+      const result = await capture(() =>
+        connected.query(`SELECT '${USER}'::int`),
+      );
+      const failed = result.error as { message?: string; severity?: string };
+      expect(failed.message).toBe(`${QUERY_STEP}: 22P02 (class 22)`);
+      expect(failed.severity).toBe('ERROR');
+      assertNoSecrets(
+        [errorText(result.error), result.logs].join('\n'),
+        secrets,
+      );
+    } finally {
+      client?.release();
+      await pool.end();
+    }
+  });
+
+  it('a unique violation keeps the constraint name and drops the key value', async () => {
+    const pool = openPool(fields({}));
+    try {
+      await pool.query(
+        `CREATE TABLE zz_pool_email (
+          id integer PRIMARY KEY,
+          email text NOT NULL,
+          CONSTRAINT zz_pool_email_key UNIQUE (email)
+        )`,
+      );
+      await pool.query(
+        'INSERT INTO zz_pool_email (id, email) VALUES ($1, $2)',
+        [1, EMAIL],
+      );
+      const result = await capture(() =>
+        pool.query('INSERT INTO zz_pool_email (id, email) VALUES ($1, $2)', [
+          2,
+          EMAIL,
+        ]),
+      );
+      const failed = result.error as {
+        code?: string;
+        constraint?: string;
+        severity?: string;
+        detail?: string;
+        message?: string;
+      };
+      expect(failed.code).toBe('23505');
+      expect(failed.constraint).toBe('zz_pool_email_key');
+      expect(failed.severity).toBe('ERROR');
+      expect(failed.detail).toBeUndefined();
+      expect(failed.message).toBe(
+        `${QUERY_STEP}: 23505 (class 23), constraint zz_pool_email_key`,
+      );
+      assertNoSecrets(
+        [errorText(result.error), result.logs].join('\n'),
+        secrets,
+      );
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('a client error event and its pending query stay redacted when the backend is terminated', async () => {
+    const pool = openPool(fields({}));
+    const admin = new pg.Client({
+      host: '127.0.0.1',
+      port,
+      user: adminUser,
+      password: adminPassword,
+      database: adminDatabase,
+      ssl: { rejectUnauthorized: true, ca },
+    });
+    let client: pg.PoolClient | undefined;
+    try {
+      await admin.connect();
+      client = await pool.connect();
+      const connected = client;
+      const pidRow = await connected.query('SELECT pg_backend_pid() AS pid');
+      const pid = Number((pidRow.rows[0] as { pid: unknown }).pid);
+      expect(Number.isInteger(pid)).toBe(true);
+      const events: unknown[] = [];
+      connected.on('error', (error: unknown) => {
+        events.push(error);
+      });
+      const pending = connected.query('SELECT pg_sleep(60)');
+      const killed = await admin.query<{ terminated: boolean }>(
+        'SELECT pg_terminate_backend($1) AS terminated',
+        [pid],
+      );
+      expect(killed.rows[0].terminated).toBe(true);
+      const queryError = await pending.then(
+        () => Promise.reject(new Error('the query should have failed')),
+        (error: unknown) => error,
+      );
+      const deadline = Date.now() + 5_000;
+      while (events.length === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(events.length).toBeGreaterThan(0);
+      // pg emits the socket close on the client. That error has no SQLSTATE.
+      // The statement that was in flight receives 57P01. Either way the text
+      // that leaves the client is the fixed redaction, not the driver's.
+      for (const event of events) {
+        const failed = event as {
+          message?: string;
+          severity?: string;
+          code?: string;
+        };
+        expect(failed.message?.startsWith(`${CLIENT_STEP}:`)).toBe(true);
+        expect(failed.message).not.toContain('terminated unexpectedly');
+        expect(failed.message).not.toContain('administrator');
+        if (failed.code === '57P01') {
+          expect(failed.message).toBe(`${CLIENT_STEP}: 57P01 (class 57)`);
+          expect(failed.severity).toBe('FATAL');
+        }
+        assertNoSecrets(errorText(event), secrets);
+      }
+      const failedQuery = queryError as {
+        message?: string;
+        severity?: string;
+        code?: string;
+      };
+      expect(failedQuery.code).toBe('57P01');
+      expect(failedQuery.message).toBe(`${QUERY_STEP}: 57P01 (class 57)`);
+      expect(failedQuery.severity).toBe('FATAL');
+      assertNoSecrets(errorText(queryError), secrets);
+    } finally {
+      try {
+        client?.release(true);
+      } catch {
+        // The terminated connection is already gone.
+      }
+      await admin.end().catch(() => undefined);
+      await pool.end().catch(() => undefined);
+    }
+  }, 20_000);
+
+  it('adapter-pg maps 23505 to the constraint name and 40001 and 40P01 so a retry can read them', async () => {
+    const pool = openPool(fields({}));
+    const factory = new PrismaPg(
+      pool as unknown as ConstructorParameters<typeof PrismaPg>[0],
+    );
+    const adapter = await factory.connect();
+    try {
+      await adapter.executeRaw({
+        sql: `CREATE TABLE zz_adapter_email (
+          id integer PRIMARY KEY,
+          email text NOT NULL,
+          CONSTRAINT zz_adapter_email_key UNIQUE (email)
+        )`,
+        args: [],
+        argTypes: [],
+      });
+      await adapter.executeRaw({
+        sql: `INSERT INTO zz_adapter_email (id, email) VALUES (1, '${EMAIL}')`,
+        args: [],
+        argTypes: [],
+      });
+      const duplicate = await capture(() =>
+        adapter.executeRaw({
+          sql: `INSERT INTO zz_adapter_email (id, email) VALUES (2, '${EMAIL}')`,
+          args: [],
+          argTypes: [],
+        }),
+      );
+      const unique = adapterCause(duplicate.error);
+      expect(unique.kind).toBe('UniqueConstraintViolation');
+      expect(unique.originalCode).toBe('23505');
+      expect(unique.constraint?.index).toBe('zz_adapter_email_key');
+      assertNoSecrets(
+        [errorText(duplicate.error), duplicate.logs].join('\n'),
+        secrets,
+      );
+
+      const serialization = await capture(() =>
+        adapter.executeRaw({
+          sql: `DO $$ BEGIN RAISE EXCEPTION '${QUERY_MARKER}' USING ERRCODE = '40001'; END $$`,
+          args: [],
+          argTypes: [],
+        }),
+      );
+      const conflict = adapterCause(serialization.error);
+      expect(conflict.kind).toBe('TransactionWriteConflict');
+      expect(conflict.originalCode).toBe('40001');
+      assertNoSecrets(
+        [errorText(serialization.error), serialization.logs].join('\n'),
+        secrets,
+      );
+
+      const tx = await adapter.startTransaction();
+      try {
+        const deadlock = await capture(() =>
+          tx.executeRaw({
+            sql: `DO $$ BEGIN RAISE EXCEPTION '${QUERY_MARKER}' USING ERRCODE = '40P01'; END $$`,
+            args: [],
+            argTypes: [],
+          }),
+        );
+        const locked = adapterCause(deadlock.error);
+        expect(locked.kind).toBe('TransactionWriteConflict');
+        expect(locked.originalCode).toBe('40P01');
+        assertNoSecrets(
+          [errorText(deadlock.error), deadlock.logs].join('\n'),
+          secrets,
+        );
+      } finally {
+        await tx.rollback().catch(() => undefined);
+      }
+    } finally {
+      await adapter.dispose();
+      await pool.end().catch(() => undefined);
+    }
+  });
 });
+
+interface AdapterCause {
+  kind?: string;
+  originalCode?: string;
+  originalMessage?: string;
+  constraint?: { index?: string };
+}
+
+function adapterCause(error: unknown): AdapterCause {
+  const value = error as { name?: string; cause?: AdapterCause };
+  expect(value.name).toBe('DriverAdapterError');
+  expect(value.cause).toEqual(expect.any(Object));
+  return value.cause as AdapterCause;
+}
