@@ -6,6 +6,7 @@ import {
 import { Types } from 'mongoose';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { MemberActivityService } from './member-activity.service';
 
 type Doc = Record<string, unknown>;
@@ -500,6 +501,7 @@ function fixtures() {
     billingData as never,
     signInsData as never,
     messagesData as never,
+    new MongoUserReadAdapter(users as never),
   );
   return {
     service,

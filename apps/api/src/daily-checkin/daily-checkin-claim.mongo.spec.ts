@@ -432,11 +432,13 @@ suite('Daily Rewards claim — real Mongo stress', () => {
     });
   });
 
-  describe('first-ever claims racing across Bangkok midnight (known residual)', () => {
-    it('can record Day 1 twice but never grants twice for one day or more than the schedule', async () => {
-      // No earlier row exists to fence on (see fenceOnLastClaim): the D+1
-      // claim may record Day 1 again. Bounded: one row and one Point per
-      // day, each paying its own recorded cycle day.
+  describe('first-ever claims racing across Bangkok midnight', () => {
+    it('never grants twice for one day or more than the schedule', async () => {
+      // These claims are not held open together, so this test only bounds
+      // the outcome: one row and one Point per day, each paying its own
+      // recorded cycle day. That a first claim is fenced (#6610), so Day 1
+      // is no longer recorded twice, is forced and asserted in
+      // daily-checkin-first-claim-race.mongo.spec.ts.
       const members = await Promise.all(
         Array.from({ length: 30 }, () => h.member()),
       );

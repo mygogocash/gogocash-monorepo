@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "80",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"50-tbuzNVM2/2mShD47otx3FHYBurk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [],
+      "next_cursor": "MTc5NDYwMDA2MDAwMDo2NWIzMDAwMDAyMzkwMDAwMDAwMDAwMDA"
+    }
+  },
+  "effects": {
+    "cursors": []
+  }
+}

@@ -21,11 +21,11 @@
     "expression-filter": "An object key `$expr`."
   },
   "counts": {
-    "aggregation": 119,
+    "aggregation": 120,
     "aggregation with $lookup": 44,
     "aggregation with $facet": 13,
     "aggregation with $unionWith": 5,
-    "aggregation built outside the call": 27,
+    "aggregation built outside the call": 28,
     "aggregation the scan could not follow": 0,
     "raw-driver": 245,
     "expiry-index": 33,
@@ -33,9 +33,9 @@
     "collation": 6,
     "free-form-field": 55,
     "populate": 30,
-    "increment": 108,
+    "increment": 109,
     "find-and-update": 333,
-    "upsert": 256,
+    "upsert": 257,
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,
@@ -871,6 +871,28 @@
       "pipeline": "followed"
     },
     {
+      "file": "apps/api/src/notification/notification-delivery.mongo.adapter.ts",
+      "enclosing": "MongoNotificationDeliveryAdapter.outcomeCountsByMessage",
+      "ordinal": 1,
+      "stages": [
+        "$match",
+        "$group"
+      ],
+      "nestedStages": [],
+      "pipeline": "followed"
+    },
+    {
+      "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
+      "enclosing": "MongoNotificationSkipCountAdapter.skipTotalsByMessage",
+      "ordinal": 1,
+      "stages": [
+        "$match",
+        "$group"
+      ],
+      "nestedStages": [],
+      "pipeline": "followed"
+    },
+    {
       "file": "apps/api/src/notification/push-device-index.migration.ts",
       "enclosing": "findPushDeviceTokenConflicts",
       "ordinal": 1,
@@ -882,28 +904,6 @@
       ],
       "nestedStages": [],
       "pipeline": "in call"
-    },
-    {
-      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
-      "enclosing": "AdminEmailCountsService.readSkips",
-      "ordinal": 1,
-      "stages": [
-        "$match",
-        "$group"
-      ],
-      "nestedStages": [],
-      "pipeline": "followed"
-    },
-    {
-      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
-      "enclosing": "AdminEmailCountsService.read",
-      "ordinal": 1,
-      "stages": [
-        "$match",
-        "$group"
-      ],
-      "nestedStages": [],
-      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/notification-campaign/admin-emails.service.ts",
@@ -994,6 +994,17 @@
       ],
       "nestedStages": [],
       "pipeline": "in call"
+    },
+    {
+      "file": "apps/api/src/ops-alert/ops-alert-delivery.mongo.adapter.ts",
+      "enclosing": "MongoOpsAlertDeliveryAdapter.outcomeCountsByAlert",
+      "ordinal": 1,
+      "stages": [
+        "$match",
+        "$group"
+      ],
+      "nestedStages": [],
+      "pipeline": "followed"
     },
     {
       "file": "apps/api/src/ops-alert/ops-daily-report.service.ts",
@@ -2239,6 +2250,13 @@
       "target": "required.collection"
     },
     {
+      "file": "apps/api/src/notification/notification-delivery.mongo.adapter.ts",
+      "enclosing": "MongoNotificationDeliveryAdapter.countIndexReady",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
       "file": "apps/api/src/notification/notification-skip-count-index.migration.ts",
       "enclosing": "migrateNotificationSkipCountIndex",
       "ordinal": 1,
@@ -2249,6 +2267,13 @@
       "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
       "enclosing": "MongoNotificationSkipCountAdapter.uniqueKeyReady",
       "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
+    },
+    {
+      "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
+      "enclosing": "MongoNotificationSkipCountAdapter.uniqueKeyReady",
+      "ordinal": 2,
       "via": "collection kept",
       "target": ""
     },
@@ -2265,27 +2290,6 @@
       "ordinal": 1,
       "via": "collection()",
       "target": "PUSH_DEVICE_TOKEN_INDEX.collection"
-    },
-    {
-      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
-      "enclosing": "AdminEmailCountsService.skipCounterSetUp",
-      "ordinal": 1,
-      "via": "collection kept",
-      "target": ""
-    },
-    {
-      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
-      "enclosing": "AdminEmailCountsService.assertIndexesReady",
-      "ordinal": 1,
-      "via": "collection kept",
-      "target": ""
-    },
-    {
-      "file": "apps/api/src/notification-campaign/admin-email-counts.service.ts",
-      "enclosing": "AdminEmailCountsService.assertIndexesReady",
-      "ordinal": 2,
-      "via": "collection kept",
-      "target": ""
     },
     {
       "file": "apps/api/src/notification-campaign/campaign-outbox-consumer.service.ts",
@@ -2349,6 +2353,13 @@
       "ordinal": 1,
       "via": "collection()",
       "target": "TRACKING_TAP_DROP_COUNTS_COLLECTION"
+    },
+    {
+      "file": "apps/api/src/ops-alert/ops-alert-delivery.mongo.adapter.ts",
+      "enclosing": "MongoOpsAlertDeliveryAdapter.countIndexReady",
+      "ordinal": 1,
+      "via": "collection kept",
+      "target": ""
     },
     {
       "file": "apps/api/src/ops-alert/ops-daily-report.service.ts",
@@ -3969,14 +3980,14 @@
     },
     {
       "kind": "bulk-write",
-      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "enclosing": "CampaignUpdatesService.deliver",
+      "file": "apps/api/src/notification-campaign/campaign-inbox-item.mongo.adapter.ts",
+      "enclosing": "MongoCampaignInboxItemAdapter.deliver",
       "count": 1
     },
     {
       "kind": "bulk-write",
-      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
-      "enclosing": "ExpoReceiptReconcilerService.recordTickets",
+      "file": "apps/api/src/notification/expo-receipt.mongo.adapter.ts",
+      "enclosing": "MongoExpoReceiptAdapter.recordTickets",
       "count": 1
     },
     {
@@ -4677,8 +4688,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/analytics-outbox-consumer.service.ts",
-      "enclosing": "AnalyticsOutboxConsumerService.drainOne",
+      "file": "apps/api/src/analytics/analytics-outbox.mongo.adapter.ts",
+      "enclosing": "MongoAnalyticsOutboxAdapter.claimNext",
       "count": 1
     },
     {
@@ -4689,20 +4700,20 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.enqueueDeletion",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.claimNext",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.processDue",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.enqueue",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.suppress",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.suppress",
       "count": 1
     },
     {
@@ -5187,8 +5198,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
-      "enclosing": "ExpoReceiptReconcilerService.leaseOne",
+      "file": "apps/api/src/notification/expo-receipt.mongo.adapter.ts",
+      "enclosing": "MongoExpoReceiptAdapter.claimNext",
       "count": 1
     },
     {
@@ -5199,14 +5210,20 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/notification/push-device.service.ts",
-      "enclosing": "PushDeviceService.upsertDevice",
-      "count": 2
+      "file": "apps/api/src/notification/push-device.mongo.adapter.ts",
+      "enclosing": "MongoPushDeviceAdapter.updateByToken",
+      "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/notification/push-outbox-consumer.service.ts",
-      "enclosing": "PushOutboxConsumerService.drainOne",
+      "file": "apps/api/src/notification/push-device.mongo.adapter.ts",
+      "enclosing": "MongoPushDeviceAdapter.upsertByToken",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/notification/push-outbox.mongo.adapter.ts",
+      "enclosing": "MongoPushOutboxAdapter.claimNext",
       "count": 1
     },
     {
@@ -6261,14 +6278,14 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/analytics/analytics-outbox-consumer.service.ts",
-      "enclosing": "AnalyticsOutboxConsumerService.drainOne",
+      "file": "apps/api/src/analytics/analytics-outbox.mongo.adapter.ts",
+      "enclosing": "MongoAnalyticsOutboxAdapter.claimNext",
       "count": 1
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.processDue",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.claimNext",
       "count": 1
     },
     {
@@ -6311,6 +6328,12 @@
       "kind": "increment",
       "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
       "enclosing": "CustomerEntitlementService.reconcileInactivePurchaseStartedPermit",
+      "count": 1
+    },
+    {
+      "kind": "increment",
+      "file": "apps/api/src/daily-checkin/daily-checkin.mongo.adapter.ts",
+      "enclosing": "MongoDailyCheckinAdapter.fenceFirstClaim",
       "count": 1
     },
     {
@@ -6375,14 +6398,14 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
-      "enclosing": "ExpoReceiptReconcilerService.leaseOne",
+      "file": "apps/api/src/notification/expo-receipt.mongo.adapter.ts",
+      "enclosing": "MongoExpoReceiptAdapter.claimNext",
       "count": 1
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
-      "enclosing": "ExpoReceiptReconcilerService.scheduledReconcile",
+      "file": "apps/api/src/notification/expo-receipt.mongo.adapter.ts",
+      "enclosing": "MongoExpoReceiptAdapter.releaseUnspent",
       "count": 1
     },
     {
@@ -6393,8 +6416,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/notification/push-outbox-consumer.service.ts",
-      "enclosing": "PushOutboxConsumerService.drainOne",
+      "file": "apps/api/src/notification/push-outbox.mongo.adapter.ts",
+      "enclosing": "MongoPushOutboxAdapter.claimNext",
       "count": 1
     },
     {
@@ -7317,14 +7340,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.enqueueDeletion",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.enqueue",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.suppress",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.suppress",
       "count": 2
     },
     {
@@ -7422,6 +7445,12 @@
       "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
       "enclosing": "CustomerEntitlementService.reserveEnrollment",
       "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/daily-checkin/daily-checkin.mongo.adapter.ts",
+      "enclosing": "MongoDailyCheckinAdapter.fenceFirstClaim",
+      "count": 1
     },
     {
       "kind": "upsert",
@@ -7563,20 +7592,20 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "enclosing": "CampaignUpdatesService.deliver",
-      "count": 2
-    },
-    {
-      "kind": "upsert",
-      "file": "apps/api/src/notification-campaign/campaign-updates.service.ts",
-      "enclosing": "CampaignUpdatesService.write",
+      "file": "apps/api/src/notification-campaign/campaign-inbox-cursor.mongo.adapter.ts",
+      "enclosing": "MongoCampaignInboxCursorAdapter.write",
       "count": 1
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification/expo-receipt-reconciler.service.ts",
-      "enclosing": "ExpoReceiptReconcilerService.recordTickets",
+      "file": "apps/api/src/notification-campaign/campaign-inbox-item.mongo.adapter.ts",
+      "enclosing": "MongoCampaignInboxItemAdapter.deliver",
+      "count": 2
+    },
+    {
+      "kind": "upsert",
+      "file": "apps/api/src/notification/expo-receipt.mongo.adapter.ts",
+      "enclosing": "MongoExpoReceiptAdapter.recordTickets",
       "count": 2
     },
     {
@@ -7593,8 +7622,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification/push-device.service.ts",
-      "enclosing": "PushDeviceService.upsertDevice",
+      "file": "apps/api/src/notification/push-device.mongo.adapter.ts",
+      "enclosing": "MongoPushDeviceAdapter.upsertByToken",
       "count": 1
     },
     {

@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000003/purge",
+    "body": {
+      "request_key": "purge-retired-seed-01",
+      "expected_revision": 2
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "236",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ec-LXbMWA9H4aCmWKR9TpcZ4VHgz2M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "request_key": "purge-retired-seed-01",
+      "operation": "purge",
+      "category_id": "646200000000000000000003",
+      "purged": true,
+      "cleanup_scheduled": 0,
+      "reference_counts": {
+        "offer_policy_category_id": 0,
+        "offer_categories_normalized": 0,
+        "unique_offers": 0
+      }
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

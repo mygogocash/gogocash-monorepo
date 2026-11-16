@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates/not-an-id"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-tkQnRDVEz148Hf45G9FRqqj8Lgs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "This update is not available.",
+      "code": "UPDATE_NOT_FOUND",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/notifications/updates/not-an-id"
+    }
+  },
+  "effects": {
+    "cursors": []
+  }
+}

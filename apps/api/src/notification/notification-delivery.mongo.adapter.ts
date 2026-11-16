@@ -2,8 +2,13 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
+import { memberCountIndexReady } from './email-count-index.migration';
+import { emailCountsPipeline } from './email-count.pipeline';
+
 import {
   NotificationDeliveryPort,
+  type EmailCountGroup,
+  type EmailCountQuery,
   type NotificationDeliveryPageWindow,
   type NotificationDeliveryRow,
 } from './notification-delivery.port';
@@ -46,6 +51,19 @@ export class MongoNotificationDeliveryAdapter extends NotificationDeliveryPort {
       .limit(window.limit)
       .lean();
     return rows as unknown as NotificationDeliveryRow[];
+  }
+
+  async outcomeCountsByMessage(
+    query: EmailCountQuery,
+    options: { maxTimeMS: number },
+  ): Promise<EmailCountGroup[]> {
+    return await this.model
+      .aggregate<EmailCountGroup>(emailCountsPipeline(query))
+      .option({ maxTimeMS: options.maxTimeMS });
+  }
+
+  async countIndexReady(): Promise<boolean> {
+    return memberCountIndexReady(this.model.collection);
   }
 }
 

@@ -41,6 +41,7 @@ import {
   WithdrawFeeCouponRedemptionSchema,
 } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
+import { MongoPushDeviceAdapter } from 'src/notification/push-device.mongo.adapter';
 import { PushDeviceService } from 'src/notification/push-device.service';
 import {
   PushDevice,
@@ -937,7 +938,7 @@ describeWithMongo(
       // account; the closed account itself is refused (review L-D1).
       const devicesService = new PushDeviceService(
         models.users as never,
-        models.pushDevices as never,
+        new MongoPushDeviceAdapter(models.pushDevices as never),
       );
       await expect(
         devicesService.registerDevice(KEPT.toHexString(), {

@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/not-an-id/delete-content",
+    "body": {
+      "request_key": "del-content-bad-id-01",
+      "expected_revision": 1
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-x3+EsK1PpcUXooZbu3bnf6EFYMY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The category id you provided is not valid.",
+      "timestamp": "2026-11-15T05:35:00.000Z",
+      "path": "/policy/category/not-an-id/delete-content"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

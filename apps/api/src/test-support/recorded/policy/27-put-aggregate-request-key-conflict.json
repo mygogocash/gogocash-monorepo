@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy/aggregate",
+    "body": {
+      "request_key": "agg-create-travel-01",
+      "category_name": "Travel Changed",
+      "icon_key": "travel",
+      "policy": "{\"category_id\":\"__new__\",\"banner\":{\"primary_locale\":\"en\",\"translations\":{\"en\":\"Earn up to 8% cashback on every order.\"},\"content_source\":\"custom\"},\"terms\":{\"primary_locale\":\"en\",\"translations\":{\"en\":\"Cashback is tracked within 48 hours.\",\"th\":\"Cashback tracked in TH.\"},\"content_source\":\"custom\"}}"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-ojeht7w5EERJNGmtZjmZYPFDrlE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "request_key was already used for a different policy payload",
+      "timestamp": "2026-11-15T05:28:00.000Z",
+      "path": "/policy/aggregate"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

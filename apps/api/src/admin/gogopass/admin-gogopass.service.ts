@@ -38,7 +38,7 @@ import {
   resolveGoGoPassBenefitMonth,
 } from 'src/customer-billing/gogopass-benefits';
 import { Point } from 'src/point/schemas/point.schema';
-import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { Membership } from '../membership/schemas/membership.schema';
 import {
@@ -137,7 +137,7 @@ export class AdminGoGoPassService {
   constructor(
     @InjectModel(Membership.name)
     private readonly membershipModel: Model<Membership>,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    private readonly users: UserReadPort,
     @InjectModel(GoGoPassBenefitRedemption.name)
     private readonly redemptionModel: Model<GoGoPassBenefitRedemption>,
     @InjectModel(Point.name) private readonly pointModel: Model<Point>,
@@ -266,17 +266,9 @@ export class AdminGoGoPassService {
       throw new BadRequestException({ message: 'User not found' });
     }
     const objectId = new Types.ObjectId(userId.toLowerCase());
-    const user = (await this.userModel
-      .findById(objectId)
-      .select('_id username market anonymized_at')
-      .lean()
-      .maxTimeMS(GOGOPASS_READ_MAX_TIME_MS)
-      .exec()) as {
-      _id: unknown;
-      username?: unknown;
-      market?: unknown;
-      anonymized_at?: unknown;
-    } | null;
+    const user = await this.users.findGoGoPassMemberById(
+      objectId.toHexString(),
+    );
     if (
       !user ||
       (user.anonymized_at !== undefined && user.anonymized_at !== null)

@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000001/delete-content",
+    "body": {
+      "request_key": "del-content-shopping-01",
+      "expected_revision": 3
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "195",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c3-Nnp+rEo5HcCFS+bcn3uuEATiRq4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "request_key was already used for a different policy command",
+      "timestamp": "2026-11-15T05:41:00.000Z",
+      "path": "/policy/category/646200000000000000000001/delete-content"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}
