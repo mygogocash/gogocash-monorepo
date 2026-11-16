@@ -1,0 +1,26 @@
+// Prisma 7 schema for the PostgreSQL side (#6602, D6 on #6341).
+//
+// Datasource and generator only: there are no models yet, and nothing under
+// src/ imports the generated client except its own spec. The SQL tables are
+// still created by the hand-written migrations in
+// src/data-access/postgres/migrations; Prisma Migrate is not used.
+//
+// Prisma 7 facts this file relies on (Context7 /prisma/web, and the installed
+// prisma 7.10.1 CLI):
+// - the `prisma-client` generator needs an explicit `output`;
+// - the datasource has no `url`: the CLI reads one from prisma.config.ts, and
+//   the client gets its connection from a driver adapter (@prisma/adapter-pg).
+//   There is no prisma.config.ts and no connection string in this repository.
+//
+// The client is generated into node_modules, which is git-ignored and is the
+// directory CI caches, so it survives a node_modules cache hit that skips
+// `npm ci`. Generate it with `npm run prisma:generate -w gogocash-api`; the
+// root `postinstall` does so after every install.
+generator client {
+  provider = "prisma-client"
+  output   = "../node_modules/.generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

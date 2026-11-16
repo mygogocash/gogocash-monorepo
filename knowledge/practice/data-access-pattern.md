@@ -27,6 +27,43 @@ the responses every later Part must keep. #6519 hardened the lint and made
 the transaction token's session private, and #6525 made the lint refuse any
 reference outside an adapter.
 
+## The Postgres library is Prisma 7.10.1
+
+The founder decided on 16 Nov 2026 (D6 on #6341) that the PostgreSQL side
+uses Prisma, not Kysely on `pg` (the recommendation in
+[S0.6](../../docs/migration/stage-0-evidence.md), which stays as the record of
+that run). The first step (#6602) is only the dependency:
+
+- **In the PR:** `prisma`, `@prisma/client` and `@prisma/adapter-pg`, each at
+  exactly 7.10.1, in `apps/api`; `apps/api/prisma/schema.prisma` with a
+  generator and a datasource and no models; the `prisma:generate` script, run
+  by the root `postinstall`; and
+  [prisma-client.spec.ts](../../apps/api/src/data-access/postgres/prisma-client.spec.ts),
+  which runs the client over `@prisma/adapter-pg` on the throwaway PostgreSQL 18.
+- **Not in the PR:** an adapter, a Nest provider, a model, a migration, or any
+  `src/` file that imports the client. Tables are still made by the
+  hand-written SQL migrations; Prisma Migrate is not used.
+- **Kysely stays.** The Postgres adapters already written (for example
+  `app-chrome.postgres.adapter.ts`) keep using Kysely and `pg` until each one is
+  rewritten on Prisma, one Part at a time. `kysely` and `pg` stay declared.
+- **Transactions:** go through `$transaction(fn, { isolationLevel })` and
+  nothing else. Prisma sends `SET TRANSACTION ISOLATION LEVEL` inside the
+  transaction, so no session state is left behind, and the spike saw no named
+  prepared statement and no session-level `SET` (leave `statementNameGenerator`
+  unset). The spike ran Prisma on a local server only, never on Neon, so the
+  first adapter PR must run its contract through both the pooled and the direct
+  endpoint before a money path uses the pooled one.
+- **Known from the spike** ([RESULTS.md](../../spikes/neon-library-test/RESULTS.md)):
+  a commit-time 40001 arrives as a bare `DriverAdapterError`, a `Decimal` has no
+  scale (use `toFixed(6)` or `::text`), and Prisma's transaction `timeout` does
+  not bound a wait for a row lock (set `lock_timeout` on the server).
+- **Generating the client:** `npm run prisma:generate -w gogocash-api` writes it
+  to `apps/api/node_modules/.generated/prisma`, which is git-ignored and is
+  cached by CI with `node_modules`. The script downloads no binary: it points the
+  CLI at a stub for the schema engine, which `prisma generate` never runs. Run
+  `npx prisma migrate ...` or `db pull` without the stub and the CLI fetches the
+  real engine. After `npm ci --ignore-scripts`, run the script by hand.
+
 ## Files to copy
 
 Copy `app-open-popup` for a module without a transaction, and

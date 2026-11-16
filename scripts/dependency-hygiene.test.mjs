@@ -204,12 +204,14 @@ test("npm policy > every retained install surface follows the root packageManage
 test("npm policy > dependency install scripts are explicitly reviewed", () => {
   assert.deepEqual(manifest.allowScripts, {
     "@firebase/util": false,
+    "@prisma/engines": false,
     "@scarf/scarf": false,
     "@sentry/cli@2.58.6 || 3.8.0": true,
     "@swc/core@1.16.21": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
     "fsevents@2.3.2 || 2.3.3": true,
+    "prisma": false,
     "protobufjs": false,
     "re2@1.26.1": true,
     "tesseract.js": false,
