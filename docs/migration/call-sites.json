@@ -12,7 +12,7 @@
     "model calls": 2700,
     "model calls that pass a session": 467,
     "injected models": 763,
-    "files that inject models": 253,
+    "files that inject models": 254,
     "raw driver rows": 245,
     "aggregation rows": 120,
     "populate calls": 30
