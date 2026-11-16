@@ -1,4 +1,4 @@
-import mongoose, { type Connection, type Model } from 'mongoose';
+import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import {
   localMongoDatabaseUri,
@@ -74,11 +74,26 @@ describeLocalMongo(
           .collection(model.collection.name)
           .find({}, { projection: { _id: 0, user_id: 1, campaign_id: 1 } })
           .toArray() as never,
+      storedWithTime: () =>
+        connection
+          .collection(model.collection.name)
+          .find(
+            {},
+            {
+              projection: { _id: 0, user_id: 1, campaign_id: 1, created_at: 1 },
+            },
+          )
+          .toArray() as never,
       brokenPort: () => new MongoCampaignInboxItemAdapter(broken as never),
     }));
 
-    it('keeps the campaign_inbox_items collection name and its indexes', async () => {
+    it('keeps the campaign_inbox_items collection name and its indexes, and ensureIndexes builds exactly them again', async () => {
       expect(model.collection.name).toBe('campaign_inbox_items');
+      await model.collection.dropIndexes();
+      expect(await model.collection.indexes()).toHaveLength(1);
+      const adapter = new MongoCampaignInboxItemAdapter(model as never);
+      await adapter.ensureIndexes();
+      await adapter.ensureIndexes();
       const indexes = await model.collection.indexes();
       expect(
         indexes.map(({ name, key, unique }) => ({ name, key, unique })),
@@ -95,6 +110,36 @@ describeLocalMongo(
           unique: undefined,
         },
       ]);
+    });
+
+    it('goes on past a row the server refuses, writes the others, then throws the error as it came (the bulk write is unordered)', async () => {
+      const adapter = new MongoCampaignInboxItemAdapter(model as never);
+      await adapter.ensureIndexes();
+      await model.deleteMany({});
+      const campaign = new Types.ObjectId();
+      const [a, b] = [new Types.ObjectId(), new Types.ObjectId()];
+
+      // An operator where an id belongs, which the type forbids: the server
+      // refuses that one write with code 2, an error that is not a duplicate
+      // key. An ordered bulk write would stop there and never write `b`.
+      const outcome = await adapter
+        .deliver(campaign, [a, { $bad: 1 } as never, b], new Date(0))
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+
+      expect(outcome).toMatchObject({
+        name: 'MongoBulkWriteError',
+        writeErrors: [{ code: 2 }],
+      });
+      const stored = await connection
+        .collection(model.collection.name)
+        .find({}, { projection: { _id: 0, user_id: 1 } })
+        .toArray();
+      expect(stored.map((row) => String(row.user_id)).sort()).toEqual(
+        [String(a), String(b)].sort(),
+      );
     });
   },
 );

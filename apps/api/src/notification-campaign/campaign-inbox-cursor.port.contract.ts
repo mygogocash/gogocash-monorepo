@@ -22,6 +22,8 @@ export interface CampaignInboxCursorContractHarness {
   }): Promise<void>;
   /** The `user_id` of every stored row, read outside the port. */
   storedUsers(): Promise<Types.ObjectId[]>;
+  /** The stored `read_through_at` of one member, or null, read outside the port. */
+  storedReadThrough(user: Types.ObjectId): Promise<Date | null>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): CampaignInboxCursorPort;
 }
@@ -132,8 +134,112 @@ export function describeCampaignInboxCursorPortContract(
       expect(await h.storedUsers()).toHaveLength(2);
     });
 
-    it('throws on a database failure, for a read and for an erasure', async () => {
+    describe('the feed read position (#6400 Part 9)', () => {
+      it('reads { _id, read_through_at } and nothing else, or null for a member with no cursor', async () => {
+        const id = new Types.ObjectId();
+        await h.store({
+          _id: id,
+          user_id: member,
+          read_through_at: at(7),
+          createdAt: at(1),
+          updatedAt: at(8),
+        });
+        await h.store({
+          user_id: other,
+          read_through_at: at(3),
+          createdAt: at(1),
+          updatedAt: at(3),
+        });
+
+        const row = await h.port().findReadThroughForMember(member);
+
+        expectPlainRow(row);
+        expect(row).toEqual({ _id: id, read_through_at: at(7) });
+        await expect(
+          h.port().findReadThroughForMember(new Types.ObjectId()),
+        ).resolves.toBeNull();
+      });
+
+      it('creates the cursor on first use, and touches no other member', async () => {
+        await h.store({
+          user_id: other,
+          read_through_at: at(3),
+          createdAt: at(1),
+          updatedAt: at(3),
+        });
+
+        await h.port().advanceReadThrough(member, at(5));
+
+        expect(await h.storedReadThrough(member)).toEqual(at(5));
+        expect(await h.storedReadThrough(other)).toEqual(at(3));
+        expect(await h.storedUsers()).toHaveLength(2);
+        await expect(
+          h.port().findReadThroughForMember(member),
+        ).resolves.toMatchObject({ read_through_at: at(5) });
+      });
+
+      it('moves forward, and never backwards, and an equal instant changes nothing', async () => {
+        await h.port().advanceReadThrough(member, at(5));
+        await h.port().advanceReadThrough(member, at(9));
+        expect(await h.storedReadThrough(member)).toEqual(at(9));
+
+        await h.port().advanceReadThrough(member, at(2));
+        expect(await h.storedReadThrough(member)).toEqual(at(9));
+
+        await h.port().advanceReadThrough(member, at(9));
+        expect(await h.storedReadThrough(member)).toEqual(at(9));
+        expect(await h.storedUsers()).toEqual([member]);
+      });
+
+      it('ends at the latest instant when advances arrive at once, for a first use and for an existing cursor, and none fails', async () => {
+        for (let round = 0; round < 12; round += 1) {
+          const fresh = new Types.ObjectId();
+          const instants = [at(3), at(9), at(6), at(1), at(9)];
+          const results = await Promise.allSettled(
+            instants.map((instant) =>
+              h.port().advanceReadThrough(fresh, instant),
+            ),
+          );
+          expect(results.map((result) => result.status)).toEqual(
+            instants.map(() => 'fulfilled'),
+          );
+          expect(await h.storedReadThrough(fresh)).toEqual(at(9));
+        }
+
+        await h.port().advanceReadThrough(member, at(2));
+        const later = [at(4), at(12), at(8)];
+        const results = await Promise.allSettled(
+          later.map((instant) => h.port().advanceReadThrough(member, instant)),
+        );
+        expect(results.map((result) => result.status)).toEqual(
+          later.map(() => 'fulfilled'),
+        );
+        expect(await h.storedReadThrough(member)).toEqual(at(12));
+      });
+    });
+
+    it('ensureIndexes is safe to call again and at once, and a cursor stays one per member after it (#6400 Part 9)', async () => {
+      await Promise.all([h.port().ensureIndexes(), h.port().ensureIndexes()]);
+      await h.port().ensureIndexes();
+
+      await Promise.all([
+        h.port().advanceReadThrough(member, at(2)),
+        h.port().advanceReadThrough(member, at(4)),
+      ]);
+
+      expect(await h.storedUsers()).toEqual([member]);
+      expect(await h.storedReadThrough(member)).toEqual(at(4));
+    });
+
+    it('throws on a database failure, for every read and write', async () => {
       await expect(h.brokenPort().findForMember(member)).rejects.toThrow();
+      await expect(
+        h.brokenPort().findReadThroughForMember(member),
+      ).rejects.toThrow();
+      await expect(
+        h.brokenPort().advanceReadThrough(member, at(3)),
+      ).rejects.toThrow();
+      await expect(h.brokenPort().ensureIndexes()).rejects.toThrow();
       await expect(h.brokenPort().deleteForMember(member)).rejects.toThrow();
     });
   });

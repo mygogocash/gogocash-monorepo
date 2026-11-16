@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/updates?limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "465",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1d1-2aqSl8l66WWkYqpriCk4Q4RwqCA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "65b100000010000000000000",
+          "category": "service",
+          "title": "TH title 10",
+          "body": "TH body 10",
+          "cta": null,
+          "sent_at": "2026-11-09T10:00:00.000Z",
+          "expires_at": null,
+          "state": "active",
+          "unread": true
+        },
+        {
+          "id": "65b100000008000000000000",
+          "category": "service",
+          "title": "Only EN",
+          "body": "Only EN body",
+          "cta": null,
+          "sent_at": "2026-11-07T10:00:00.000Z",
+          "expires_at": null,
+          "state": "active",
+          "unread": true
+        }
+      ],
+      "next_cursor": "MTc5NDA0NTYwMDAwMDo2NWIyMDAwMDAwMDgwMDAwMDAwMDAwMDA"
+    }
+  },
+  "effects": {
+    "cursors": []
+  }
+}
