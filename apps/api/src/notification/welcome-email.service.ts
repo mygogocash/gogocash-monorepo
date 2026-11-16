@@ -1,9 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { memberLogRef } from 'src/common/member-log-ref';
-import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import { NotificationService } from './notification.service';
 import { isWelcomeEmailEnabled } from './welcome-email-enabled';
 
@@ -69,7 +68,7 @@ export class WelcomeEmailService {
   private readonly logger = new Logger(WelcomeEmailService.name);
 
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    private readonly users: UserReadPort,
     private readonly notifications: NotificationService,
   ) {}
 
@@ -103,10 +102,7 @@ export class WelcomeEmailService {
     const id = String(userId ?? '').trim();
     if (!isFreshAccountId(id, now)) return;
     try {
-      const member = (await this.userModel
-        .findById(id)
-        .select({ email_verified: 1 })
-        .lean()) as { email_verified?: boolean | null } | null;
+      const member = await this.users.findEmailVerifiedById(id);
       if (member?.email_verified !== true) return;
     } catch (error) {
       this.logger.error(
