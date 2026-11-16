@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000099/purge",
+    "body": {
+      "request_key": "purge-missing-01",
+      "expected_revision": 1
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-jrz+HgtqFmYXGyg+akFqrgJ/4dU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Category not found",
+      "timestamp": "2026-11-15T05:53:00.000Z",
+      "path": "/policy/category/646200000000000000000099/purge"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

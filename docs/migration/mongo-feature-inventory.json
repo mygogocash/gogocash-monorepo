@@ -4700,20 +4700,20 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.enqueueDeletion",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.claimNext",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.processDue",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.enqueue",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.suppress",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.suppress",
       "count": 1
     },
     {
@@ -6278,8 +6278,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.processDue",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.claimNext",
       "count": 1
     },
     {
@@ -7334,14 +7334,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.enqueueDeletion",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.enqueue",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/analytics/posthog-person-deletion.service.ts",
-      "enclosing": "PosthogPersonDeletionService.suppress",
+      "file": "apps/api/src/analytics/posthog-person-deletion.mongo.adapter.ts",
+      "enclosing": "MongoPosthogPersonDeletionAdapter.suppress",
       "count": 2
     },
     {
