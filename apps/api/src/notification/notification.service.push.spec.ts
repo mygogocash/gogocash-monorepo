@@ -12,6 +12,12 @@ import {
   NOTIFICATION_EVENT_KEYS,
   type NotificationEventKey,
 } from './notification-event.catalog';
+import {
+  asDeliveryPort,
+  asPreferencePort,
+  fakeDeliveryPort,
+  fakePreferencePort,
+} from './notification-ports.fake';
 import { NotificationService } from './notification.service';
 import type {
   PushDispatchSummary,
@@ -42,8 +48,8 @@ const SUMMARY: PushDispatchSummary = {
  * Push claim payloads only. Every dispatch also writes an `in_app` row before
  * the outbound channels run, so "did push claim?" has to ask about push.
  */
-function pushClaims(create: jest.Mock): Record<string, unknown>[] {
-  return create.mock.calls
+function pushClaims(claim: jest.Mock): Record<string, unknown>[] {
+  return claim.mock.calls
     .map((call) => call[0] as Record<string, unknown>)
     .filter((payload) => payload?.channel === 'push');
 }
@@ -67,29 +73,19 @@ function buildHarness(
       })),
     }),
   };
-  const deliveryModel = {
-    create: jest.fn(async (doc: { channel?: string }) => {
-      // Scoped to push on purpose. `claimFails` models a push occurrence that
-      // was already claimed; letting it reject the in-app write too would test
-      // a collision that cannot happen (the two use different keys).
-      if (args.claimFails && doc?.channel === 'push') {
-        throw Object.assign(new Error('dup'), { code: 11000 });
-      }
-      return {};
-    }),
-    updateOne: jest.fn().mockResolvedValue({}),
-  };
-  const preferenceModel = {
-    findOne: jest.fn().mockReturnValue({
-      lean: jest
-        .fn()
-        .mockResolvedValue(
-          args.preference === undefined
-            ? { push_enabled: true }
-            : args.preference,
-        ),
-    }),
-  };
+  const deliveries = fakeDeliveryPort();
+  // Scoped to push on purpose. `claimFails` models a push occurrence that
+  // was already claimed; the in-app row is written through another method, so
+  // this cannot reject it (the two use different keys).
+  deliveries.claimOccurrence.mockImplementation(
+    async (claim: { channel?: string }) =>
+      args.claimFails && claim?.channel === 'push' ? 'duplicate' : 'claimed',
+  );
+  const preferences = fakePreferencePort(
+    (args.preference === undefined
+      ? { push_enabled: true }
+      : args.preference) as never,
+  );
 
   const dispatchToUser = jest.fn().mockResolvedValue(args.summary ?? SUMMARY);
   const dispatcher = {
@@ -102,8 +98,8 @@ function buildHarness(
   // assertions.
   const service = new NotificationService(
     userModel as never,
-    preferenceModel as never,
-    deliveryModel as never,
+    asPreferencePort(preferences),
+    asDeliveryPort(deliveries),
     {} as never,
     {} as never,
     args.omitDispatcher ? undefined : dispatcher,
@@ -115,8 +111,8 @@ function buildHarness(
   return {
     service,
     userModel,
-    deliveryModel,
-    preferenceModel,
+    deliveries,
+    preferences,
     dispatchToUser,
   };
 }
@@ -163,7 +159,7 @@ describe('NotificationService push channel', () => {
 
     const result = await h.service.dispatch(input);
 
-    expect(pushClaims(h.deliveryModel.create)).toHaveLength(0);
+    expect(pushClaims(h.deliveries.claimOccurrence)).toHaveLength(0);
     expect(h.dispatchToUser).not.toHaveBeenCalled();
     expect(result.status).toBe('sent');
   });
@@ -176,11 +172,10 @@ describe('NotificationService push channel', () => {
 
     // A push-scoped claim key, distinct from the email claim for the same
     // occurrence, so the two channels cannot fence each other out.
-    expect(pushClaims(h.deliveryModel.create)).toEqual([
+    expect(pushClaims(h.deliveries.claimOccurrence)).toEqual([
       expect.objectContaining({
         channel: 'push',
-        idempotency_key: 'withdrawal.paid:push:wd_1',
-        status: 'claimed',
+        idempotencyKey: 'withdrawal.paid:push:wd_1',
       }),
     ]);
     expect(h.dispatchToUser).toHaveBeenCalledWith(
@@ -199,7 +194,7 @@ describe('NotificationService push channel', () => {
 
     await h.service.dispatch(input);
 
-    expect(pushClaims(h.deliveryModel.create)).toHaveLength(1);
+    expect(pushClaims(h.deliveries.claimOccurrence)).toHaveLength(1);
     expect(h.dispatchToUser).toHaveBeenCalledTimes(1);
   });
 
@@ -211,7 +206,7 @@ describe('NotificationService push channel', () => {
 
     await h.service.dispatch(input);
 
-    expect(pushClaims(h.deliveryModel.create)).toHaveLength(0);
+    expect(pushClaims(h.deliveries.claimOccurrence)).toHaveLength(0);
     expect(h.dispatchToUser).not.toHaveBeenCalled();
   });
 
@@ -221,7 +216,7 @@ describe('NotificationService push channel', () => {
 
     await h.service.dispatch(input);
 
-    expect(pushClaims(h.deliveryModel.create)).toHaveLength(0);
+    expect(pushClaims(h.deliveries.claimOccurrence)).toHaveLength(0);
     expect(h.dispatchToUser).not.toHaveBeenCalled();
   });
 
@@ -319,7 +314,7 @@ describe('NotificationService push channel', () => {
       await h.service.dispatch({ ...input, event: 'account.welcome' });
 
       expect(h.dispatchToUser).not.toHaveBeenCalled();
-      expect(pushClaims(h.deliveryModel.create)).toHaveLength(0);
+      expect(pushClaims(h.deliveries.claimOccurrence)).toHaveLength(0);
     });
   });
 
@@ -332,7 +327,7 @@ describe('NotificationService push channel', () => {
 
     // Claiming while disabled would burn the idempotency key and permanently
     // suppress the push that a later PUSH_ENABLED=1 should have sent.
-    expect(pushClaims(h.deliveryModel.create)).toHaveLength(0);
+    expect(pushClaims(h.deliveries.claimOccurrence)).toHaveLength(0);
     expect(h.dispatchToUser).not.toHaveBeenCalled();
   });
 
@@ -376,10 +371,10 @@ describe('NotificationService push channel', () => {
 
     await h.service.dispatch(input);
 
-    const update = h.deliveryModel.updateOne.mock.calls[0][1] as {
-      $set: { status: string };
+    const settlement = h.deliveries.settleAfterSend.mock.calls[0][1] as {
+      status: string;
     };
-    expect(update.$set.status).not.toBe('sent');
+    expect(settlement.status).not.toBe('sent');
   });
 
   it('never releases the push claim on failure', async () => {
@@ -392,7 +387,7 @@ describe('NotificationService push channel', () => {
 
     // Same rule as email: a duplicate money notification is worse than a
     // missing one, so nothing deletes the claim. Replay is the outbox's job.
-    expect(h.deliveryModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(h.deliveries.settleAfterSend).toHaveBeenCalledTimes(1);
   });
 
   it('given push throws > then the email result is untouched', async () => {
@@ -456,8 +451,9 @@ describe('NotificationService push channel > an erased member (#5862 follow-up A
     }
 
     expect(h.dispatchToUser).not.toHaveBeenCalled();
-    expect(h.deliveryModel.create).not.toHaveBeenCalled();
-    expect(h.preferenceModel.findOne).not.toHaveBeenCalled();
+    expect(h.deliveries.claimOccurrence).not.toHaveBeenCalled();
+    expect(h.deliveries.recordActivity).not.toHaveBeenCalled();
+    expect(h.preferences.findByUser).not.toHaveBeenCalled();
   });
 
   it('given the first member read fails and push then reads an erased account > then no push claim and no push', async () => {
@@ -482,7 +478,7 @@ describe('NotificationService push channel > an erased member (#5862 follow-up A
       errors.mockRestore();
     }
 
-    expect(pushClaims(h.deliveryModel.create)).toHaveLength(0);
+    expect(pushClaims(h.deliveries.claimOccurrence)).toHaveLength(0);
     expect(h.dispatchToUser).not.toHaveBeenCalled();
   });
 

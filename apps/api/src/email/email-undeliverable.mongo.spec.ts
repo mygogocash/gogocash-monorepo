@@ -3,6 +3,8 @@ import { Logger } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 import { Resend } from 'resend';
 
+import { MongoNotificationDeliveryAdapter } from '../notification/notification-delivery.mongo.adapter';
+import { MongoNotificationPreferenceAdapter } from '../notification/notification-preference.mongo.adapter';
 import { NotificationService } from '../notification/notification.service';
 import {
   NotificationDelivery,
@@ -207,8 +209,8 @@ describeLocalMongo(
       sendEmail = jest.fn();
       notifications = new NotificationService(
         users,
-        preferences,
-        deliveries,
+        new MongoNotificationPreferenceAdapter(preferences),
+        new MongoNotificationDeliveryAdapter(deliveries),
         { sendEmail } as never,
         new BrandedEmailRenderer({
           get: () => 'https://logo.test/gogocash-logo.png',
