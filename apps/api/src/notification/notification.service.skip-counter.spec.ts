@@ -1,3 +1,4 @@
+import { MongoNotificationSkipCountAdapter } from 'src/notification/notification-skip-count.mongo.adapter';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -603,14 +604,16 @@ describe('with the real counter: one upsert per skip, on the Bangkok day, and no
   function realCounter() {
     const exec = jest.fn().mockResolvedValue({});
     const updateOne = jest.fn(() => ({ exec }));
-    const counter = new NotificationSkipCounterService({
-      updateOne,
-      collection: {
-        indexes: jest
-          .fn()
-          .mockResolvedValue([{ name: '_id_', key: { _id: 1 } }, UNIQUE]),
-      },
-    } as never);
+    const counter = new NotificationSkipCounterService(
+      new MongoNotificationSkipCountAdapter({
+        updateOne,
+        collection: {
+          indexes: jest
+            .fn()
+            .mockResolvedValue([{ name: '_id_', key: { _id: 1 } }, UNIQUE]),
+        },
+      } as never),
+    );
     return { counter, updateOne };
   }
 

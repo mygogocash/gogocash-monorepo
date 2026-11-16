@@ -2246,8 +2246,8 @@
       "target": "NOTIFICATION_SKIP_COUNT_COLLECTION"
     },
     {
-      "file": "apps/api/src/notification/notification-skip-counter.service.ts",
-      "enclosing": "NotificationSkipCounterService.checkIndex",
+      "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
+      "enclosing": "MongoNotificationSkipCountAdapter.uniqueKeyReady",
       "ordinal": 1,
       "via": "collection kept",
       "target": ""
@@ -5187,8 +5187,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/notification/notification-preference.service.ts",
-      "enclosing": "NotificationPreferenceService.setPreferences",
+      "file": "apps/api/src/notification/notification-preference.mongo.adapter.ts",
+      "enclosing": "MongoNotificationPreferenceAdapter.upsert",
       "count": 1
     },
     {
@@ -6381,8 +6381,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/notification/notification-skip-counter.service.ts",
-      "enclosing": "NotificationSkipCounterService.write",
+      "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
+      "enclosing": "MongoNotificationSkipCountAdapter.increment",
       "count": 1
     },
     {
@@ -7581,14 +7581,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification/notification-preference.service.ts",
-      "enclosing": "NotificationPreferenceService.setPreferences",
+      "file": "apps/api/src/notification/notification-preference.mongo.adapter.ts",
+      "enclosing": "MongoNotificationPreferenceAdapter.upsert",
       "count": 1
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/notification/notification-skip-counter.service.ts",
-      "enclosing": "NotificationSkipCounterService.write",
+      "file": "apps/api/src/notification/notification-skip-count.mongo.adapter.ts",
+      "enclosing": "MongoNotificationSkipCountAdapter.increment",
       "count": 1
     },
     {
