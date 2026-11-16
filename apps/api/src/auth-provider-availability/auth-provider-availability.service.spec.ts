@@ -1,10 +1,13 @@
 import { BadRequestException, ConflictException, Logger } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { IOS_EQUIVALENT_LOGIN_RULE_MESSAGE } from '@gogocash/contracts';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { DuplicateKeyError } from '../data-access/duplicate-key.error';
+import { TRANSACTION_PORT_PROVIDER } from '../data-access/transaction.mongo.adapter';
+import { AUTH_PROVIDER_AVAILABILITY_PORT_PROVIDER } from './auth-provider-availability.mongo.adapter';
 import { AuthProviderAvailabilityService } from './auth-provider-availability.service';
 import { AuthProviderAvailabilityEntry } from './schemas/auth-provider-availability.schema';
 
@@ -162,9 +165,15 @@ describe('AuthProviderAvailabilityService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         AuthProviderAvailabilityService,
+        AUTH_PROVIDER_AVAILABILITY_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         {
           provide: getModelToken(AuthProviderAvailabilityEntry.name),
           useValue: entryModel,
+        },
+        {
+          provide: getConnectionToken(),
+          useValue: { startSession: entryModel.db.startSession },
         },
         { provide: AdminActivityService, useValue: activity },
       ],
@@ -379,7 +388,7 @@ describe('AuthProviderAvailabilityService', () => {
 
     await expect(
       service.applyPatch({ web: { line: false, google: false } }, ACTOR, 'VN'),
-    ).rejects.toThrow(/E11000/);
+    ).rejects.toBeInstanceOf(DuplicateKeyError);
 
     // Byte-identical to the seed: the VN line row that DID apply inside the
     // transaction never reached the collection.
@@ -403,7 +412,7 @@ describe('AuthProviderAvailabilityService', () => {
 
     await expect(
       service.applyPatch({ web: { line: false, google: false } }, ACTOR, 'VN'),
-    ).rejects.toThrow(/E11000/);
+    ).rejects.toBeInstanceOf(DuplicateKeyError);
 
     expect(store.snapshot()).toEqual([
       ...seed,
@@ -466,10 +475,17 @@ describe('AuthProviderAvailabilityService', () => {
    * only affects market overlay writes.
    */
   it('reportMarketIndexReadiness > given indexes() rejects > then it never throws', async () => {
-    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
     entryModel.collection.indexes.mockRejectedValue(new Error('no perms'));
 
     await expect(service.reportMarketIndexReadiness()).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'auth_provider_availability_market_index_check_skipped',
+      ),
+    );
     jest.restoreAllMocks();
   });
 
@@ -608,5 +624,17 @@ describe('AuthProviderAvailabilityService', () => {
    */
   it('getMatrix > given an empty collection > then returns an empty matrix', async () => {
     await expect(service.getMatrix()).resolves.toEqual({});
+  });
+
+  it('getMatrix > given the read fails > then the error reaches the caller', async () => {
+    entryModel.find.mockReturnValue({
+      lean: () => ({
+        exec: async () => {
+          throw new Error('mongo down');
+        },
+      }),
+    });
+
+    await expect(service.getMatrix()).rejects.toThrow('mongo down');
   });
 });

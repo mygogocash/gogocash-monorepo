@@ -317,11 +317,12 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     inTransaction: false,
   },
   'analytics/posthog-person-deletion.service.ts': {
-    hits: { fetch: 2 },
+    hits: { fetch: 3 },
     kind: 'analytics',
-    calls: 'PostHog: asks for a person to be deleted, and reads the status',
+    calls:
+      'PostHog: finds a person, asks for it to be deleted, and reads the status',
     repeatGuard:
-      'claimed first: the request row is leased before the call, and a repeated delete is the same delete',
+      'claimed first: the request row is leased before the call and a lease that still runs is not claimed again, and a repeated delete is the same delete',
     inTransaction: false,
   },
   'analytics/tracing.ts': {

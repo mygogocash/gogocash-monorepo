@@ -1,0 +1,77 @@
+{
+  "call": {
+    "service": "MemberSignInService",
+    "method": "pageForMember",
+    "userId": "665f0c0ffee0000000000001"
+  },
+  "output": {
+    "data": [],
+    "meta": {
+      "total": 0,
+      "page": 1,
+      "limit": 20,
+      "totalPages": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "rows": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "member_sign_in_events",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "665f0c0ffee0000000000001"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "member_sign_in_events",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "at": -1,
+          "_id": -1
+        },
+        "projection": {
+          "at": 1,
+          "action": 1,
+          "auth_method": 1,
+          "ip": 1,
+          "ip_trusted": 1,
+          "platform": 1,
+          "app_version": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "member_sign_in_events",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

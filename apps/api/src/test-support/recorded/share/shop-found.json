@@ -1,0 +1,21 @@
+{
+  "call": {
+    "service": "ShareService",
+    "method": "shopCard",
+    "offerId": "639700000000000000000010"
+  },
+  "output": {
+    "kind": "shop",
+    "id": "639700000000000000000010",
+    "name": "Shopee",
+    "cashback": "7%",
+    "logoUrl": "",
+    "title": "Shopee · up to 7% cashback | GoGoCash",
+    "description": "Shop Shopee through GoGoCash and get up to 7% cashback on your order."
+  },
+  "effects": {
+    "warnings": [],
+    "quests": [],
+    "commands": []
+  }
+}

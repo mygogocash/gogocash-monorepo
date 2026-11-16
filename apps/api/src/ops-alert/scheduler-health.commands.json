@@ -1,0 +1,94 @@
+{
+  "beat": [
+    {
+      "op": "update",
+      "collection": "scheduler_heartbeats",
+      "filter": { "_id": "recorded-worker" },
+      "update": {
+        "$setOnInsert": {
+          "__v": 0,
+          "createdAt": { "$date": "2026-11-16T05:00:00.000Z" }
+        },
+        "$set": {
+          "owner_token": "owner-token",
+          "beat_at": { "$date": "2026-11-16T05:00:00.000Z" },
+          "boot_at": { "$date": "2026-11-16T05:00:00.000Z" },
+          "updatedAt": { "$date": "2026-11-16T05:00:00.000Z" }
+        }
+      },
+      "upsert": true,
+      "multi": false
+    }
+  ],
+  "flowOk": [
+    {
+      "op": "update",
+      "collection": "scheduled_flow_health",
+      "filter": { "_id": "daily_points" },
+      "update": {
+        "$setOnInsert": {
+          "__v": 0,
+          "createdAt": { "$date": "2026-11-16T05:00:00.000Z" }
+        },
+        "$set": {
+          "last_run_at": { "$date": "2026-11-16T05:00:00.000Z" },
+          "last_outcome": "ok",
+          "last_ok_at": { "$date": "2026-11-16T05:00:00.000Z" },
+          "last_error": null,
+          "updatedAt": { "$date": "2026-11-16T05:00:00.000Z" }
+        }
+      },
+      "upsert": true,
+      "multi": false
+    }
+  ],
+  "flowFail": [
+    {
+      "op": "update",
+      "collection": "scheduled_flow_health",
+      "filter": { "_id": "daily_points" },
+      "update": {
+        "$setOnInsert": {
+          "__v": 0,
+          "createdAt": { "$date": "2026-11-16T05:00:00.000Z" }
+        },
+        "$set": {
+          "last_run_at": { "$date": "2026-11-16T05:00:00.000Z" },
+          "last_outcome": "failed",
+          "last_error": "recorded flow failure",
+          "updatedAt": { "$date": "2026-11-16T05:00:00.000Z" }
+        }
+      },
+      "upsert": true,
+      "multi": false
+    }
+  ],
+  "watch": [
+    {
+      "op": "find",
+      "collection": "scheduler_heartbeats",
+      "filter": {},
+      "limit": null,
+      "sort": null,
+      "projection": null
+    }
+  ],
+  "healthy": [
+    {
+      "op": "find",
+      "collection": "scheduler_heartbeats",
+      "filter": {},
+      "limit": null,
+      "sort": null,
+      "projection": null
+    },
+    {
+      "op": "find",
+      "collection": "scheduled_flow_health",
+      "filter": {},
+      "limit": null,
+      "sort": null,
+      "projection": null
+    }
+  ]
+}

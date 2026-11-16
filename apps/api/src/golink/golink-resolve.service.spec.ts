@@ -8,6 +8,7 @@ import {
 } from './golink-preview.service';
 import type { GoLinkOpenGraphPreview } from './golink-preview.util';
 import { GolinkResolveService } from './golink-resolve.service';
+import { MongoGolinkAdapter } from './golink.mongo.adapter';
 
 /*
  * #2587 slice 1 — one resolver, server-side. These pin the decision the
@@ -101,7 +102,7 @@ function build(
     return options.xtraRows?.[0] ?? null;
   });
   const service = new GolinkResolveService(
-    offerModel as never,
+    new MongoGolinkAdapter(offerModel as never),
     {
       findShopCoverage,
       memberRateFeePercent: async () => 30,

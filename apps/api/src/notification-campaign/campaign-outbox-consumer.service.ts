@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 
 import {
   NOTIFICATION_CAMPAIGN_BATCH_SIZE,
-  type NotificationCampaignAudience,
   type NotificationCampaignCopyByLocale,
 } from '@gogocash/contracts';
 import { Injectable, Logger, Optional } from '@nestjs/common';
@@ -17,10 +16,10 @@ import {
   type EmailProviderErrorKind,
 } from 'src/email/email-delivery-error';
 import { EmailService } from 'src/email/email.service';
+import { NotificationDeliveryPort } from 'src/notification/notification-delivery.port';
+import { NotificationPreferencePort } from 'src/notification/notification-preference.port';
 import { PushDispatcherService } from 'src/notification/push-dispatcher.service';
 import { isPushEnabled } from 'src/notification/push-enabled';
-import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
-import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { normalizeUserLocale } from '@gogocash/contracts';
 
@@ -30,6 +29,8 @@ import {
   promoUpdatesConsentMode,
 } from './campaign-inbox-enabled';
 import { updatesFocusPath } from './campaign-inbox-rules';
+import { CampaignOutboxPort } from './campaign-outbox.port';
+import { CampaignRecipientPort } from './campaign-recipient.port';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import {
   buildCampaignAudienceFilter,
@@ -40,26 +41,20 @@ import {
   normalizeCampaignChannels,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
+import {
+  NotificationCampaignPort,
+  type CampaignSendStateRow,
+} from './notification-campaign.port';
 import { NotificationCampaignService } from './notification-campaign.service';
 import {
   promoPushCapKeys,
   promoPushTiming,
   readPromoPushPolicy,
 } from './promo-push-policy';
-import {
-  CampaignOutbox,
-  CampaignOutboxDocument,
-} from './schemas/campaign-outbox.schema';
-import { CampaignRecipient } from './schemas/campaign-recipient.schema';
-import {
-  NotificationCampaignDoc,
-  NotificationCampaignDocument,
-} from './schemas/notification-campaign.schema';
 
 const LEASE_MS = 120_000;
 const BATCHES_PER_TICK = 3;
 const RETENTION_MS = 7 * 24 * 60 * 60_000;
-const DUPLICATE_KEY = 11000;
 
 /**
  * How many recipients are dispatched between two campaign-status re-reads.
@@ -95,20 +90,6 @@ const PROMO_PUSH_CAP_CHANNEL = 'promo_push_cap';
 type PromoPushCap = {
   readonly dailyCap: number;
   readonly now: Date;
-};
-
-type CampaignSendState = {
-  _id: Types.ObjectId;
-  market?: string;
-  status?: string;
-  send_token?: string;
-  copy?: NotificationCampaignCopyByLocale;
-  audience?: NotificationCampaignAudience;
-  channels?: string[];
-  path?: string;
-  category?: string;
-  /** End of a promotion; read only to keep a deferred push from outliving it. */
-  expires_at?: Date | string | null;
 };
 
 /**
@@ -164,23 +145,34 @@ export class CampaignOutboxConsumerService {
   private draining = false;
 
   constructor(
-    @InjectModel(CampaignOutbox.name)
-    private readonly outboxModel: Model<CampaignOutboxDocument>,
-    @InjectModel(NotificationCampaignDoc.name)
-    private readonly campaignModel: Model<NotificationCampaignDocument>,
-    @InjectModel(CampaignRecipient.name)
-    private readonly recipientModel: Model<CampaignRecipient>,
+    /**
+     * The claim, the writes after it and the retention delete of
+     * `campaign_outbox` (#6400 Part 15). The other models stay injected.
+     */
+    private readonly outbox: CampaignOutboxPort,
+    /**
+     * The send-state read, the dispatched-count add and the mark-sent
+     * compare-and-set on `notification_campaigns` (#6400 Part 19).
+     */
+    private readonly campaignData: NotificationCampaignPort,
+    /**
+     * The (campaign, member) claim and the dispatch-result write of
+     * `campaign_recipients` (#6400 Part 17).
+     */
+    private readonly recipients: CampaignRecipientPort,
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
-    @InjectModel(NotificationPreference.name)
-    private readonly preferenceModel: Model<NotificationPreference>,
     /**
-     * Holds the promotional push cap slots. Reused for its unique
-     * `idempotency_key` index, the same fence that keeps email at-most-once,
-     * so the cap needs no collection or index of its own.
+     * The members' channel and in-app marketing choices (#6400 Part 18): the
+     * push and email opt-in reads and the promotional inbox consent read.
      */
-    @InjectModel(NotificationDelivery.name)
-    private readonly deliveryModel: Model<NotificationDelivery>,
+    private readonly preferences: NotificationPreferencePort,
+    /**
+     * Holds the promotional push cap slots (#6400 Part 18). Reused for its
+     * unique `idempotency_key` index, the same fence that keeps email
+     * at-most-once, so the cap needs no collection or index of its own.
+     */
+    private readonly deliveries: NotificationDeliveryPort,
     private readonly dispatcher: PushDispatcherService,
     private readonly campaigns: NotificationCampaignService,
     private readonly updates: CampaignUpdatesService,
@@ -220,26 +212,14 @@ export class CampaignOutboxConsumerService {
   /** Lease and process one batch. Returns false when there was nothing to do. */
   async drainOne(now = new Date()): Promise<boolean> {
     const leaseToken = randomUUID();
-    const leased = await this.outboxModel.findOneAndUpdate(
-      {
-        $or: [
-          { status: 'retryable', available_at: { $lte: now } },
-          // A row whose lease expired: the previous drain died mid-batch. Safe
-          // to re-lease because the recipient claim is per (campaign, member)
-          // and is never released, so the replay re-sends nothing.
-          { status: 'leased', lease_expires_at: { $lte: now } },
-        ],
-      },
-      {
-        $set: {
-          status: 'leased',
-          lease_token: leaseToken,
-          lease_expires_at: new Date(now.getTime() + LEASE_MS),
-        },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after', sort: { available_at: 1 } },
-    );
+    // A row whose lease expired is claimable again: the previous drain died
+    // mid-batch. Safe to re-lease because the recipient claim is per
+    // (campaign, member) and is never released, so the replay re-sends nothing.
+    const leased = await this.outbox.claimNext({
+      leaseToken,
+      now,
+      leaseExpiresAt: new Date(now.getTime() + LEASE_MS),
+    });
     if (!leased) return false;
 
     const attempts = Math.max(1, Number(leased.attempts ?? 1));
@@ -368,10 +348,7 @@ export class CampaignOutboxConsumerService {
     }
 
     if (dispatched > 0) {
-      await this.campaignModel.updateOne(
-        { _id: campaignId },
-        { $inc: { dispatched_count: dispatched } },
-      );
+      await this.campaignData.addDispatched(campaignId, dispatched);
     }
 
     const lastId = String(page[page.length - 1]);
@@ -388,13 +365,10 @@ export class CampaignOutboxConsumerService {
       });
     }
 
-    await this.outboxModel.updateOne(
-      { _id: leased._id, lease_token: leaseToken },
-      {
-        $set: { status: 'completed', completed_at: new Date(), dispatched },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
-    );
+    await this.outbox.complete(leased._id, leaseToken, {
+      at: new Date(),
+      dispatched,
+    });
     return true;
   }
 
@@ -412,7 +386,7 @@ export class CampaignOutboxConsumerService {
    * confirmed number and the walked number the same number.
    */
   private async readPage(
-    campaign: CampaignSendState,
+    campaign: CampaignSendStateRow,
     cursorAfter?: string,
   ): Promise<Types.ObjectId[]> {
     const filter = buildCampaignAudienceFilter(
@@ -561,16 +535,11 @@ export class CampaignOutboxConsumerService {
         dispatched += 1;
 
         try {
-          await this.recipientModel.updateOne(
-            { campaign_id: args.campaignId, user_id: userId },
-            {
-              $set: {
-                dispatch_status: status,
-                ...(pushStatus ? { push_status: pushStatus } : {}),
-                ...(emailErrorKind ? { email_error_kind: emailErrorKind } : {}),
-              },
-            },
-          );
+          await this.recipients.recordDispatch(args.campaignId, userId, {
+            status,
+            pushStatus,
+            emailErrorKind,
+          });
         } catch (error) {
           this.logger.warn(
             `Could not persist dispatch_status for campaign ${String(args.campaignId)} user ${id}: ${
@@ -603,20 +572,14 @@ export class CampaignOutboxConsumerService {
     cap: PromoPushCap,
   ): Promise<string | null> {
     for (const key of promoPushCapKeys(String(userId), cap.now, cap.dailyCap)) {
-      try {
-        await this.deliveryModel.create({
-          user_id: userId,
-          event_key: PROMO_PUSH_CAP_EVENT,
-          channel: PROMO_PUSH_CAP_CHANNEL,
-          idempotency_key: key,
-          status: 'sent',
-          sent_at: cap.now,
-        });
-        return key;
-      } catch (error) {
-        if ((error as { code?: number })?.code === DUPLICATE_KEY) continue;
-        throw error;
-      }
+      const answer = await this.deliveries.claimSlot({
+        userId,
+        eventKey: PROMO_PUSH_CAP_EVENT,
+        channel: PROMO_PUSH_CAP_CHANNEL,
+        idempotencyKey: key,
+        sentAt: cap.now,
+      });
+      if (answer === 'claimed') return key;
     }
     return null;
   }
@@ -624,7 +587,7 @@ export class CampaignOutboxConsumerService {
   /** Give back a slot that bought no push. Best effort: a kept slot only under-sends. */
   private async releasePromoPushSlot(key: string): Promise<void> {
     try {
-      await this.deliveryModel.deleteOne({ idempotency_key: key });
+      await this.deliveries.releaseSlot(key);
     } catch (error) {
       this.logger.warn(
         `Could not release a promotional push cap slot: ${
@@ -641,12 +604,13 @@ export class CampaignOutboxConsumerService {
    * no opt-in). Promotional: `marketing_in_app_enabled === true` in `opt_in`
    * mode (the default); everyone except `=== false` in `opt_out` mode.
    *
-   * Read through the native collection on purpose. The field was written
-   * before the preference schema declared it, and a Mongoose strict query
-   * drops an undeclared path from the filter, which would turn "consented
-   * members" into "all members". It is declared now (members set it through
-   * PATCH `marketingInApp`), but this read stays native so its meaning can
-   * never depend on the schema again.
+   * Read through the native collection on purpose, inside the preference
+   * adapter (`inAppMarketingMemberIds`). The field was written before the
+   * preference schema declared it, and a Mongoose strict query drops an
+   * undeclared path from the filter, which would turn "consented members" into
+   * "all members". It is declared now (members set it through PATCH
+   * `marketingInApp`), but that read stays native so its meaning can never
+   * depend on the schema again.
    */
   private async inboxEligibleIds(
     chunk: readonly Types.ObjectId[],
@@ -656,11 +620,11 @@ export class CampaignOutboxConsumerService {
     if (!promotional) return all;
 
     const optOut = promoUpdatesConsentMode() === 'opt_out';
-    const ids = (await this.preferenceModel.collection.distinct('user_id', {
-      user_id: { $in: [...chunk] },
-      marketing_in_app_enabled: optOut ? false : true,
-    })) as unknown as Types.ObjectId[];
-    const matched = new Set((ids ?? []).map((id) => String(id)));
+    const ids = await this.preferences.inAppMarketingMemberIds(
+      chunk,
+      optOut ? false : true,
+    );
+    const matched = new Set(ids.map((id) => String(id)));
     if (!optOut) return matched;
     return new Set([...all].filter((id) => !matched.has(id)));
   }
@@ -669,11 +633,8 @@ export class CampaignOutboxConsumerService {
     chunk: readonly Types.ObjectId[],
     field: 'push_enabled' | 'email_enabled',
   ): Promise<Set<string>> {
-    const ids = (await this.preferenceModel.distinct('user_id', {
-      user_id: { $in: [...chunk] },
-      [field]: true,
-    })) as unknown as Types.ObjectId[];
-    return new Set((ids ?? []).map((id) => String(id)));
+    const ids = await this.preferences.optedInMemberIds(chunk, field);
+    return new Set(ids.map((id) => String(id)));
   }
 
   private async emailEligibleById(
@@ -770,17 +731,7 @@ export class CampaignOutboxConsumerService {
     leaseToken: string,
     availableAt: Date,
   ): Promise<void> {
-    await this.outboxModel.updateOne(
-      { _id: id, lease_token: leaseToken },
-      {
-        $set: {
-          status: 'retryable',
-          available_at: availableAt,
-        },
-        $inc: { attempts: -1 },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
-    );
+    await this.outbox.parkUntil(id, leaseToken, availableAt);
   }
 
   /**
@@ -792,45 +743,27 @@ export class CampaignOutboxConsumerService {
     userId: Types.ObjectId,
     sendToken: string,
   ): Promise<boolean> {
-    try {
-      await this.recipientModel.create({
-        campaign_id: campaignId,
-        user_id: userId,
-        send_token: sendToken,
-        claimed_at: new Date(),
-      });
-      return true;
-    } catch (error) {
-      if ((error as { code?: number })?.code === DUPLICATE_KEY) return false;
-      throw error;
-    }
+    const answer = await this.recipients.claimMember({
+      campaignId,
+      userId,
+      sendToken,
+      claimedAt: new Date(),
+    });
+    return answer === 'claimed';
   }
 
   private async readSendState(
     campaignId: Types.ObjectId,
-  ): Promise<CampaignSendState> {
-    const row = (await this.campaignModel
-      .findById(campaignId)
-      .select({
-        status: 1,
-        send_token: 1,
-        market: 1,
-        copy: 1,
-        audience: 1,
-        channels: 1,
-        path: 1,
-        category: 1,
-        expires_at: 1,
-      })
-      .lean()) as unknown as CampaignSendState | null;
-    return row ?? ({ _id: campaignId } as CampaignSendState);
+  ): Promise<CampaignSendStateRow> {
+    const row = await this.campaignData.readSendState(campaignId);
+    return row ?? { _id: campaignId };
   }
 
   /**
    * A batch may only send while its campaign is still `sending` under the SAME
    * send token. A token mismatch means this row belongs to an older attempt.
    */
-  private isLive(campaign: CampaignSendState, sendToken: string): boolean {
+  private isLive(campaign: CampaignSendStateRow, sendToken: string): boolean {
     return (
       sendToken.length > 0 &&
       campaign.status === 'sending' &&
@@ -843,29 +776,21 @@ export class CampaignOutboxConsumerService {
     campaignId: Types.ObjectId,
     sendToken: string,
   ): Promise<void> {
-    await this.campaignModel.updateOne(
-      { _id: campaignId, status: 'sending', send_token: sendToken },
-      { $set: { status: 'sent', sent_at: new Date() } },
-    );
+    // The answer is ignored, as the write's result was: a cancelled campaign or
+    // a newer attempt is simply not marked sent.
+    await this.campaignData.finishSending(campaignId, sendToken, new Date());
   }
 
   private async settle(
-    id: unknown,
+    id: Types.ObjectId,
     leaseToken: string,
     status: 'completed' | 'quarantined',
     errorClass?: string,
   ): Promise<void> {
-    await this.outboxModel.updateOne(
-      { _id: id, lease_token: leaseToken },
-      {
-        $set: {
-          status,
-          completed_at: new Date(),
-          ...(errorClass ? { error_class: errorClass } : {}),
-        },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
-    );
+    await this.outbox.settle(id, leaseToken, status, {
+      at: new Date(),
+      errorClass,
+    });
   }
 
   /**
@@ -876,9 +801,6 @@ export class CampaignOutboxConsumerService {
    * needs to decide whether to re-send.
    */
   private async pruneCompleted(): Promise<void> {
-    await this.outboxModel.deleteMany({
-      status: 'completed',
-      completed_at: { $lte: new Date(Date.now() - RETENTION_MS) },
-    });
+    await this.outbox.pruneCompleted(new Date(Date.now() - RETENTION_MS));
   }
 }

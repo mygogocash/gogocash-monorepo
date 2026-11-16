@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/claim-brands?country=VN"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-EFAlOux7Kcr/ZEgGkn2r+oFAbu4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "is_global": true
+                },
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "VN",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "offer_name_display": 1,
+          "offer_name": 1,
+          "disabled": 1,
+          "status": 1,
+          "brand_id": 1
+        }
+      }
+    ],
+    "rate_limit_hits": [],
+    "offers": [],
+    "conversions": []
+  }
+}

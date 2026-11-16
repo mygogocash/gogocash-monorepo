@@ -1,0 +1,47 @@
+{
+  "call": {
+    "service": "CompareService",
+    "method": "rank",
+    "case": "invalid-url"
+  },
+  "output": {
+    "kit_id": "paste",
+    "estimates_visible": true,
+    "items": [
+      {
+        "slot": 0,
+        "status": "invalid_url",
+        "brand_token": null,
+        "shop_id": null,
+        "catalog_offer_id": null,
+        "merchant_id": null,
+        "source": null,
+        "brand_name": null,
+        "mintable": false,
+        "expected_cb_minor": null,
+        "sticker_minor": 100000,
+        "net_pay_minor": null,
+        "max_cap_minor": null,
+        "is_winner": false,
+        "rate_source": "gogocash",
+        "competitor_estimates": [],
+        "canonical_merchant_url": null
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "fees": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

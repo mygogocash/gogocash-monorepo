@@ -1,12 +1,10 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
+import { PartnerOrderNoticePort } from './partner-order-notice.port';
 import { OpsAlertService } from './ops-alert.service';
 import {
   INVOLVE_NOTICE_PARTNER,
-  POSTBACK_AWAITS_PULL_NOTICE_REASON,
   bangkokDayKey,
   isConversionSaveFailureAlertEnabled,
   noticeCode,
@@ -15,7 +13,6 @@ import {
 } from './partner-order-notice';
 import {
   PARTNER_NOTICE_OUTCOMES,
-  PartnerOrderNotice,
   type PartnerNoticeOutcome,
 } from './schemas/partner-order-notice.schema';
 
@@ -69,8 +66,7 @@ export class PartnerOrderNoticeService {
   private readonly logger = new Logger(PartnerOrderNoticeService.name);
 
   constructor(
-    @InjectModel(PartnerOrderNotice.name)
-    private readonly noticeModel: Model<PartnerOrderNotice>,
+    private readonly notices: PartnerOrderNoticePort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
   ) {}
 
@@ -86,7 +82,7 @@ export class PartnerOrderNoticeService {
       if (!PARTNER_NOTICE_OUTCOMES.includes(input.outcome)) return;
 
       try {
-        await this.noticeModel.create({
+        await this.notices.insert({
           received_at: receivedAt,
           partner,
           outcome: input.outcome,
@@ -131,12 +127,7 @@ export class PartnerOrderNoticeService {
   async latestReceivedAt(
     partner: string = INVOLVE_NOTICE_PARTNER,
   ): Promise<Date | null> {
-    const latest = await this.noticeModel
-      .findOne({ partner })
-      .sort({ received_at: -1 })
-      .select({ received_at: 1 })
-      .lean<{ received_at?: Date } | null>();
-    return latest?.received_at instanceof Date ? latest.received_at : null;
+    return this.notices.latestReceivedAt(partner);
   }
 
   /** Notices from `partner` received in `[from, to)`, counted by outcome. */
@@ -145,13 +136,7 @@ export class PartnerOrderNoticeService {
     from: Date,
     to: Date,
   ): Promise<PartnerNoticeTotals> {
-    const rows = await this.noticeModel.aggregate<{
-      _id: unknown;
-      count: number;
-    }>([
-      { $match: { partner, received_at: { $gte: from, $lt: to } } },
-      { $group: { _id: '$outcome', count: { $sum: 1 } } },
-    ]);
+    const rows = await this.notices.outcomeCounts(partner, from, to);
     const counts: Record<PartnerNoticeOutcome, number> = {
       saved: 0,
       held: 0,
@@ -182,27 +167,7 @@ export class PartnerOrderNoticeService {
     from: Date,
     to: Date,
   ): Promise<AwaitingPullNotices> {
-    const rows = await this.noticeModel.aggregate<{
-      _id: unknown;
-      count: number;
-      latest_at: Date;
-    }>([
-      {
-        $match: {
-          partner,
-          received_at: { $gte: from, $lt: to },
-          outcome: 'dropped',
-          reason: POSTBACK_AWAITS_PULL_NOTICE_REASON,
-        },
-      },
-      {
-        $group: {
-          _id: '$conversion_id',
-          count: { $sum: 1 },
-          latest_at: { $max: '$received_at' },
-        },
-      },
-    ]);
+    const rows = await this.notices.awaitingPullGroups(partner, from, to);
     let postbacks = 0;
     const orders: { conversion_id: string; latest_at: Date }[] = [];
     for (const row of rows) {

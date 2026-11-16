@@ -11,6 +11,7 @@ import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  mongoTokenFor,
 } from './transaction.mongo.adapter';
 import type { TransactionToken } from './transaction.port';
 
@@ -295,6 +296,97 @@ describeLocalMongo('MongoTransactionAdapter on a real MongoDB (#6395)', () => {
     } finally {
       await session.endSession();
     }
+  });
+
+  describe('mongoTokenFor joins the caller transaction (#6402)', () => {
+    async function end(session: ClientSession) {
+      if (session.inTransaction()) await session.abortTransaction();
+      await session.endSession();
+    }
+
+    it('commits a write with the caller and aborts one with the caller', async () => {
+      const session = await connection.startSession();
+      try {
+        session.startTransaction();
+        const committed = mongoTokenFor(session);
+        await rows().insertOne(
+          { key: 'bridge-commit' },
+          { session: mongoSessionOf(committed) },
+        );
+        await session.commitTransaction();
+        expect(await rows().countDocuments({ key: 'bridge-commit' })).toBe(1);
+        expect(() => mongoSessionOf(committed)).toThrow(TypeError);
+        expect(() => mongoSessionOf(committed)).toThrow(
+          'not a MongoDB transaction token',
+        );
+
+        session.startTransaction();
+        const aborted = mongoTokenFor(session);
+        await rows().insertOne(
+          { key: 'bridge-abort' },
+          { session: mongoSessionOf(aborted) },
+        );
+        await session.abortTransaction();
+        expect(await rows().countDocuments({ key: 'bridge-abort' })).toBe(0);
+        expect(await rows().countDocuments({ key: 'bridge-commit' })).toBe(1);
+        expect(() => mongoSessionOf(aborted)).toThrow(
+          'not a MongoDB transaction token',
+        );
+        expect(() => mongoSessionOf(committed)).toThrow(
+          'not a MongoDB transaction token',
+        );
+      } finally {
+        await end(session);
+      }
+    });
+
+    it('does not let a token from the previous transaction write the next one', async () => {
+      const session = await connection.startSession();
+      try {
+        session.startTransaction();
+        const first = mongoTokenFor(session);
+        await session.abortTransaction();
+        session.startTransaction();
+        const second = mongoTokenFor(session);
+        expect(() => mongoSessionOf(first)).toThrow(
+          'not a MongoDB transaction token',
+        );
+        await rows().insertOne(
+          { key: 'bridge-second' },
+          { session: mongoSessionOf(second) },
+        );
+        await session.commitTransaction();
+        expect(await rows().countDocuments({ key: 'bridge-second' })).toBe(1);
+        expect(() => mongoSessionOf(second)).toThrow(
+          'not a MongoDB transaction token',
+        );
+      } finally {
+        await end(session);
+      }
+    });
+
+    it('a duplicate through the token leaves the committed row and poisons the token', async () => {
+      await rows().insertOne({ key: 'bridge-dup' });
+      const session = await connection.startSession();
+      try {
+        session.startTransaction();
+        const tx = mongoTokenFor(session);
+        const error = await rows()
+          .insertOne({ key: 'bridge-dup' }, { session: mongoSessionOf(tx) })
+          .then(
+            () => undefined,
+            (caught: unknown) => caught,
+          );
+        expect(isMongoDuplicateKey(error)).toBe(true);
+        const poisoned = duplicateIn(tx, error);
+        expect(() => mongoSessionOf(tx)).toThrow(poisoned);
+        if (session.inTransaction()) await session.abortTransaction();
+        expect(await rows().countDocuments({ key: 'bridge-dup' })).toBe(1);
+        expect(() => mongoSessionOf(tx)).toThrow(poisoned);
+      } finally {
+        await end(session);
+      }
+    });
   });
 
   it('ends the session after a commit and after a throw', async () => {

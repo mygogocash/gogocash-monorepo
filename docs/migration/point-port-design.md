@@ -239,7 +239,7 @@ Change:
 - `apps/api/src/daily-checkin/daily-checkin.service.spec.ts` (1,005 lines) and `daily-checkin/testing/daily-checkin-mongo-harness.ts`: wrap the model stand-ins in the real adapters, with no expectation changed. About 40 lines.
 - `scripts/lint-model-injection.mjs` and its test, only if question 11 is answered yes. About 20 lines.
 
-Regenerated, not written by hand: `docs/migration/call-sites.json`, `call-sites.md`, `stage-1-modules.json`, `stage-1-modules.md`, `tx-sites.json`, `tx-sites.md`, and `mongo-feature-inventory.json` if the scan moves a row.
+Regenerated, not written by hand: `docs/migration/call-sites.rows.jsonl` and `stage-1-modules.rows.jsonl` (with `call-sites.totals.json`, `call-sites.md`, `stage-1-modules.totals.json` and `stage-1-modules.md` by `--totals` only), `tx-sites.json`, `tx-sites.md`, and `mongo-feature-inventory.json` if the scan moves a row.
 
 Estimate, not measured: about 660 hand-written lines (535 new, 128 changed, from my line estimates above), plus the generated files. For scale only, the nearest existing precedents are `floating-widget` (port 46, adapter 65, contract 202, real-MongoDB spec 257 lines) and `ads` (port 155, adapter 184, contract 549, real-MongoDB spec 182, fake spec 61 lines), counted with `wc -l`.
 

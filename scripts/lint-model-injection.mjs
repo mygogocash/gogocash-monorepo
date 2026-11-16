@@ -98,6 +98,17 @@
  * empty in Part 1; each module is added in the Part that moves it, so the
  * check only ever holds what has moved.
  *
+ * An entry is a folder under apps/api/src, or one source file (#6402). A
+ * folder covers that folder only, including the folders inside it, so
+ * `admin/scope` does not cover the rest of `admin` (`admin/discover` is
+ * already one such entry). A single file is scanned on its own; `readdir`
+ * on a file is not how a file entry is read. Listing a folder together with
+ * an entry inside it (`admin` and `admin/scope`, or `admin` and
+ * `admin/admin.service.ts`) is a finding: the folder already covers the
+ * nested entry, and listing `admin` would also cover modules that have not
+ * moved. A listed file that is not on disk is a finding, as a missing
+ * folder is.
+ *
  * Usage:
  *   node scripts/lint-model-injection.mjs              # apps/api/src, the list below
  *   node scripts/lint-model-injection.mjs --root <dir> --module <name> ...  # tests
@@ -111,7 +122,10 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ts = createRequire(import.meta.url)('typescript');
 
-/** Modules (folders under apps/api/src) that are behind the layer. */
+/**
+ * What is behind the layer: a folder under apps/api/src, or one source file.
+ * A nested folder such as `admin/discover` is only that folder.
+ */
 export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6395 Part 3
   'countries',
@@ -127,11 +141,35 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6396 Part 1
   'media',
   'fx',
+  // #6396 Part 2. User reads stay on the named exceptions below (#6399).
+  'product-access',
   // #6400 Part 1
   'problem-report',
   // #6468 Part 1: member notes and saved replies. The other models in this
   // folder stay named exceptions until their own parts.
   'support-inbox',
+  // #6399 Part 1
+  'member-sign-in',
+  // #6396 Part 3
+  'market-availability',
+  'programme-rules',
+  // #6399 Part 3: consent and export. The gather reads stay until Part 4.
+  'pdpa',
+  // #6399 Part 2
+  'play-integrity',
+  // #6397 Part 1
+  'share',
+  'golink',
+  'compare',
+  'shop-links',
+  // #6397 Part 2
+  'saved',
+  // #6396 Part 5
+  'auth-provider-availability',
+  // #6396 Part 4
+  'common/scheduler-lock',
+  // #6401 Part 3. The calls still in this folder are exceptions below.
+  'ops-alert',
 ]);
 
 /**
@@ -290,6 +328,219 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
   },
+  // #6401 Part 5
+  {
+    file: 'ops-alert/untagged-order-alert-settings.service.ts',
+    call: '@InjectModel(UntaggedOrderAlertSettings.name)',
+    ticket: '#6401',
+    why: 'Untagged-order alert settings still use their own model. Part 5 moves them onto their port.',
+  },
+  {
+    file: 'ops-alert/shop-orders-watch-runs.service.ts',
+    call: '@InjectModel(ShopOrdersWatchRun.name)',
+    ticket: '#6401',
+    why: 'Shop-orders watch runs still use their own model. Part 5 moves them onto their port.',
+  },
+  // #6401 Part 6
+  {
+    file: 'ops-alert/failed-taps.reader.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The failed-taps reader still reads offers. Part 6 moves the tap reports onto their port.',
+  },
+  {
+    file: 'ops-alert/shop-orders-watch.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The shop-orders watch still reads conversions. Part 6 moves that read onto the tap-reports port.',
+  },
+  {
+    file: 'ops-alert/shop-orders-watch.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The shop-orders watch still reads offers. Part 6 moves that read onto the tap-reports port.',
+  },
+  {
+    file: 'ops-alert/shop-orders-watch.service.ts',
+    call: 'this.runs.save({ranAt:now,mode,status:result.status,tapReadReason:findings.tapReadReason,windows,programmes:findings.programmes,rows:findings.rows,})',
+    ticket: '#6401',
+    why: 'The watch records the day through ShopOrdersWatchRunsService.save. Part 6 moves that service. The lint treats every .save( as a model write.',
+  },
+  {
+    file: 'ops-alert/taps-vs-conversions-weekly.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The taps-versus-conversions report still reads conversions. Part 6 moves that read onto the tap-reports port.',
+  },
+  {
+    file: 'ops-alert/taps-vs-conversions-weekly.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The taps-versus-conversions report still reads offers. Part 6 moves that read onto the tap-reports port.',
+  },
+  // #6401 Part 7
+  {
+    file: 'ops-alert/offer-pending-review-alert.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The pending-offer sweep still reads and stamps offers. Part 7 moves that sweep onto the alert-sweeps port.',
+  },
+  {
+    file: 'ops-alert/stuck-mint-reservation-alert.service.ts',
+    call: '@InjectModel(Deeplink.name)',
+    ticket: '#6401',
+    why: 'The stuck-mint sweep still reads deeplinks. Part 7 moves that sweep onto the alert-sweeps port.',
+  },
+  {
+    file: 'ops-alert/stuck-mint-reservation-alert.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The stuck-mint sweep still reads offers. Part 7 moves that sweep onto the alert-sweeps port.',
+  },
+  {
+    file: 'ops-alert/untagged-orders-weekly.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The untagged weekly report still reads conversions. Part 7 moves that report onto the alert-sweeps port.',
+  },
+  {
+    file: 'ops-alert/untagged-orders-weekly.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The untagged weekly report still reads offers. Part 7 moves that report onto the alert-sweeps port.',
+  },
+  // #6401 Part 8
+  {
+    file: 'ops-alert/ops-daily-report.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The daily report still reads offers. Part 8 moves that report onto the daily-report port.',
+  },
+  // #6401 Part 9
+  {
+    file: 'ops-alert/overdue-confirmation.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The overdue confirmation digest still reads conversions. Part 9 moves that digest onto the alert-digests port.',
+  },
+  {
+    file: 'ops-alert/overdue-confirmation.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The overdue confirmation digest still reads offers. Part 9 moves that digest onto the alert-digests port.',
+  },
+  {
+    file: 'ops-alert/on-hold-conversion-digest.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The on-hold digest still reads conversions. Part 9 moves that digest onto the alert-digests port.',
+  },
+  {
+    file: 'ops-alert/withdraw-sla-reminder.service.ts',
+    call: '@InjectModel(Withdraw.name)',
+    ticket: '#6401',
+    why: 'The withdrawal SLA reminder still reads withdrawals. Part 9 moves that reminder onto the alert-digests port.',
+  },
+  {
+    file: 'ops-alert/ops-alert-recipients.service.ts',
+    call: '@InjectModel(UserAdmin.name)',
+    ticket: '#6401',
+    why: 'Recipient lookup still reads every admin with the event roles. Part 9 moves that read onto the alert-digests port.',
+  },
+  // #6401 Part 11. These files are founder-locked and this Part does not edit them.
+  {
+    file: 'ops-alert/referral-bonus-pending-digest.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The referral bonus pending digest still reads conversions. Part 11, the locked referral Part, moves it.',
+  },
+  {
+    file: 'ops-alert/referral-debt-report.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The referral debt report still reads conversions. Part 11, the locked referral Part, moves it.',
+  },
+  {
+    file: 'ops-alert/referral-debt-report.service.ts',
+    call: '@InjectModel(FeeRate.name)',
+    ticket: '#6401',
+    why: 'The referral debt report still reads the fee singleton. Part 11, the locked referral Part, moves it.',
+  },
+  {
+    file: 'ops-alert/referral-debt-report.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The referral debt report still reads offers. Part 11, the locked referral Part, moves it.',
+  },
+  {
+    file: 'market-availability/market-availability.service.ts',
+    call: '@InjectModel(FeeRate.name)',
+    ticket: '#6405',
+    why: 'Readiness loads the FeeRate document to resolve a market withdraw fee rule, and the withdraw module moves behind the layer in #6405.',
+  },
+  {
+    file: 'market-availability/market-availability.service.ts',
+    call: '@InjectModel(LegalDocument.name)',
+    ticket: '#6396',
+    why: 'Readiness loads legal documents that name a market, and those documents move in later parts of #6396.',
+  },
+  {
+    file: 'market-availability/markets-summary.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'The markets summary counts members and recent signups on User, and the user module moves behind the layer in #6399.',
+  },
+  {
+    file: 'market-availability/markets-summary.service.ts',
+    call: '@InjectModel(Withdraw.name)',
+    ticket: '#6405',
+    why: 'The markets summary counts pending withdrawals on Withdraw, and the withdraw module moves behind the layer in #6405.',
+  },
+  {
+    file: 'programme-rules/programme-rules.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6463',
+    why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
+  },
+  ...[
+    'User.name',
+    'UserMyCashback.name',
+    'WithdrawMethod.name',
+    'FavoriteOffer.name',
+    'MissionOrder.name',
+    'Point.name',
+    'SocialReward.name',
+    'Deeplink.name',
+    'AffiliateMintReservation.name',
+    'GototrackActivationEvent.name',
+    'GototrackUserSettings.name',
+    'TermsAcceptance.name',
+    'TermsDecision.name',
+    'Membership.name',
+    'GoGoPassEnrollmentPermit.name',
+    'SpendWallet.name',
+    'SpendCategory.name',
+    'SpendTx.name',
+    'CommerceOrder.name',
+    'Withdraw.name',
+  ].map((model) => ({
+    file: 'pdpa/pdpa-gather.service.ts',
+    call: `@InjectModel(${model})`,
+    ticket: '#6399',
+    why: `The data export reads ${model.replace('.name', '')} while it gathers a member's copy. That model belongs to another module. Part 4 of #6399 moves the read; until then this injection stays.`,
+  })),
+  {
+    file: 'product-access/product-access.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'find (the grants list and the country member filter), countDocuments (how many listed members are in the admin countries) and exists (the member must be in those countries) stay on User until the user module moves (#6399).',
+  },
+  {
+    file: 'product-access/product-access-summary.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'The reach summary aggregates User by market until the user module moves (#6399).',
+  },
 ]);
 
 const NAMES = [
@@ -323,6 +574,24 @@ function listFiles(dir) {
     else if (entry.isFile() && SOURCE.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(full);
   }
   return out;
+}
+
+/** A listed entry that names one source file, such as `admin/admin.service.ts`. */
+function isListedFile(mod) {
+  const name = mod.split('/').pop();
+  return SOURCE.test(name) && !name.endsWith('.d.ts');
+}
+
+/** One listed entry is inside another (`admin` covers `admin/scope`). */
+function covers(parent, child) {
+  return child.startsWith(`${parent}/`);
+}
+
+function filesOf(full) {
+  const stat = fs.statSync(full);
+  if (stat.isDirectory()) return listFiles(full);
+  if (stat.isFile() && SOURCE.test(full) && !full.endsWith('.d.ts')) return [full];
+  return [];
 }
 
 function scriptKind(file) {
@@ -755,18 +1024,44 @@ export function parseError(file, source) {
 export function findViolations({ srcRoot, modules, exceptions = [] }) {
   const findings = [];
   const used = new Set();
+  const overlapped = new Set();
+  const seenOverlap = new Set();
+  for (const parent of modules) {
+    const parentPath = path.join(srcRoot, parent);
+    const parentIsFolder = fs.existsSync(parentPath) && fs.statSync(parentPath).isDirectory();
+    for (const child of modules) {
+      if (!covers(parent, child)) continue;
+      const key = `${parent}\0${child}`;
+      if (seenOverlap.has(key)) continue;
+      seenOverlap.add(key);
+      findings.push({
+        file: parent,
+        line: 0,
+        token: `overlaps ${child}`,
+        message: `lists ${parent} together with ${child}, and a folder entry already covers that nested entry`,
+      });
+      // The parent scan already reads the child. Skip the child only when
+      // that scan will run, so a missing child is still a finding.
+      if (parentIsFolder) overlapped.add(child);
+    }
+  }
   for (const mod of modules) {
-    const dir = path.join(srcRoot, mod);
-    if (!fs.existsSync(dir)) {
-      findings.push({ file: mod, line: 0, token: 'missing module folder' });
+    const full = path.join(srcRoot, mod);
+    if (!fs.existsSync(full)) {
+      findings.push({
+        file: mod,
+        line: 0,
+        token: isListedFile(mod) ? 'missing module file' : 'missing module folder',
+      });
       continue;
     }
+    if (overlapped.has(mod)) continue;
     // Name order (code units), not the file system's: an exception's first
     // match must not depend on it.
-    for (const full of listFiles(dir).sort()) {
-      const rel = path.relative(srcRoot, full).split(path.sep).join('/');
+    for (const file of filesOf(full).sort()) {
+      const rel = path.relative(srcRoot, file).split(path.sep).join('/');
       if (ADAPTER.test(rel) || TEST_FILE.test(rel)) continue;
-      const source = fs.readFileSync(full, 'utf8');
+      const source = fs.readFileSync(file, 'utf8');
       const broken = parseError(rel, source);
       if (broken) {
         findings.push({

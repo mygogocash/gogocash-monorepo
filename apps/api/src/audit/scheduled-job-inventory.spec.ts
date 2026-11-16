@@ -137,6 +137,7 @@ admin/missing-orders/missing-order-partner-record.cron.ts#run | Writes only the 
 affiliate/catalogue-daily-run.cron.ts#run | Syncs offers, rates and pauses from the networks; catalogue only.
 affiliate/multi-link-rate-refresh.cron.ts#run | Refreshes shown rates of multi-link brands; catalogue only.
 analytics/analytics-outbox-consumer.service.ts#scheduledDrain | Sends queued analytics events; writes the outbox only.
+analytics/erased-member-registry.ts#refreshOnInterval | Reads the erased-member ids into this process's memory; writes nothing.
 analytics/person-profile-sync.service.ts#nightlyPersonProfileSync | Reads conversions and sends person properties to PostHog.
 analytics/posthog-person-deletion.service.ts#scheduledProcessDue | Deletes erased members from PostHog; touches its own queue only.
 customer-billing/revenuecat-entitlement-refresh.service.ts#refreshOnSchedule | Syncs membership entitlements from RevenueCat; no wallet row.

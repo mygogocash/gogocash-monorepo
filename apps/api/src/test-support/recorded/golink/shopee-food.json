@@ -1,0 +1,20 @@
+{
+  "call": {
+    "service": "GolinkResolveService",
+    "method": "resolve",
+    "url": "https://spf.shopee.co.th/order",
+    "country": "TH"
+  },
+  "output": {
+    "status": "unmatched",
+    "reason": "shopee_food_not_supported",
+    "brand_token": "shopee",
+    "was_short_link": false,
+    "offer": null
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "commands": []
+  }
+}

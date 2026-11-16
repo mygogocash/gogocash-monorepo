@@ -1,0 +1,21 @@
+{
+  "call": {
+    "service": "PlayIntegrityMemberDataService",
+    "method": "gatherForUser",
+    "userId": "not-an-object-id"
+  },
+  "output": {
+    "playIntegrityChallenges": [],
+    "playIntegrityVerdicts": []
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

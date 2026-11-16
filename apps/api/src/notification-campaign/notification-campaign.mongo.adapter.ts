@@ -8,6 +8,8 @@ import {
 } from './campaign-inbox-rules';
 import {
   NotificationCampaignPort,
+  type CampaignSendStateRow,
+  type CampaignSendWrite,
   type NotificationCampaignCopyRow,
 } from './notification-campaign.port';
 import {
@@ -21,7 +23,12 @@ import {
  * itself before the move: a lean `find` on `_id: { $in }` projecting
  * `category` and `copy`. For the feed (#6400 Part 9, from
  * `CampaignUpdatesService`): the same find projecting
- * `MEMBER_CAMPAIGN_FIELDS`.
+ * `MEMBER_CAMPAIGN_FIELDS`. For the send (#6400 Part 19, from
+ * `CampaignOutboxConsumerService`): the send-state `findById`, the
+ * `$inc` of `dispatched_count` and the compare-and-set that marks the
+ * campaign sent, each sent as the consumer sent it. None is awaited through
+ * `.exec()`: a Mongoose query is awaited as it was. The clock is never read
+ * here: the time of `sent_at` comes in as an argument.
  */
 @Injectable()
 export class MongoNotificationCampaignAdapter extends NotificationCampaignPort {
@@ -48,6 +55,44 @@ export class MongoNotificationCampaignAdapter extends NotificationCampaignPort {
       .find({ _id: { $in: ids } })
       .select(MEMBER_CAMPAIGN_FIELDS)
       .lean()) as unknown as MemberCampaignProjection[];
+  }
+
+  async readSendState(
+    id: Types.ObjectId,
+  ): Promise<CampaignSendStateRow | null> {
+    return (await this.campaignModel
+      .findById(id)
+      .select({
+        status: 1,
+        send_token: 1,
+        market: 1,
+        copy: 1,
+        audience: 1,
+        channels: 1,
+        path: 1,
+        category: 1,
+        expires_at: 1,
+      })
+      .lean()) as unknown as CampaignSendStateRow | null;
+  }
+
+  async addDispatched(id: Types.ObjectId, count: number): Promise<void> {
+    await this.campaignModel.updateOne(
+      { _id: id },
+      { $inc: { dispatched_count: count } },
+    );
+  }
+
+  async finishSending(
+    id: Types.ObjectId,
+    sendToken: string,
+    at: Date,
+  ): Promise<CampaignSendWrite> {
+    const result = await this.campaignModel.updateOne(
+      { _id: id, status: 'sending', send_token: sendToken },
+      { $set: { status: 'sent', sent_at: at } },
+    );
+    return result?.matchedCount === 1 ? 'applied' : 'lost';
   }
 }
 

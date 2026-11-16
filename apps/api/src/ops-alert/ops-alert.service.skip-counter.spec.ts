@@ -6,6 +6,7 @@ import {
   SKIP_COUNTER_MAX_TIME_MS,
 } from 'src/notification/notification-skip-counter.service';
 
+import { MongoAlertLedgerAdapter } from './alert-ledger.mongo.adapter';
 import { OpsAlertService } from './ops-alert.service';
 
 /**
@@ -55,7 +56,7 @@ function build(args: Args = {}) {
   };
   const counter = args.counter ?? { record: jest.fn() };
   const service = new OpsAlertService(
-    deliveryModel as never,
+    new MongoAlertLedgerAdapter(deliveryModel as never),
     emailService as never,
     branded as never,
     recipients as never,
@@ -256,7 +257,7 @@ describe('the counter can never change an ops alert or delay it (#5813)', () => 
   it('works with no counter wired at all', async () => {
     const deliveryModel = { create: jest.fn(), updateOne: jest.fn() };
     const service = new OpsAlertService(
-      deliveryModel as never,
+      new MongoAlertLedgerAdapter(deliveryModel as never),
       {} as never,
       {} as never,
       {} as never,
