@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { renderAgentsMd } from './render.mjs';
+import { agentsMdHeadError, renderAgentsMd } from './render.mjs';
 
 const concepts = [
   {
@@ -80,5 +80,31 @@ describe('renderAgentsMd', () => {
     const out = renderAgentsMd(shuffled);
     assert.equal(typeof out, 'string');
     assert.equal(out, renderAgentsMd(concepts));
+  });
+});
+
+describe('agentsMdHeadError', () => {
+  it('returns null when Hard rules and lessons pointer fit within the limit', () => {
+    const content = '# AGENTS.md\n\nSee docs/agents/lessons/.\n\n## Hard rules\n\n- Rule 1\n\n## admin\n\n- Admin\n';
+    assert.equal(agentsMdHeadError(content, 100), null);
+  });
+
+  it('returns an error when Hard rules end past the limit', () => {
+    const content = '# AGENTS.md\n\nSee docs/agents/lessons/.\n\n## Hard rules\n\n- Rule 1 is longer than fifty chars\n\n## admin\n';
+    const err = agentsMdHeadError(content, 50);
+    assert.match(err, /^AGENTS\.md: the Hard rules end at character \d+; keep them within the first 50 characters \(Grok CLI reads only that much of each file\)$/);
+  });
+
+  it('returns an error when the Hard rules heading is missing', () => {
+    const content = '# AGENTS.md\n\nSee docs/agents/lessons/.\n\n## admin\n\n- Admin\n';
+    assert.equal(agentsMdHeadError(content, 100), 'AGENTS.md has no "## Hard rules" section');
+  });
+
+  it('returns an error when the lessons pointer appears only after the limit', () => {
+    const content = '# AGENTS.md\n\n## Hard rules\n\n- Rule\n\n## admin\n\nSee docs/agents/lessons/.\n';
+    assert.equal(
+      agentsMdHeadError(content, 50),
+      'AGENTS.md: the lessons pointer is not within the first 50 characters',
+    );
   });
 });

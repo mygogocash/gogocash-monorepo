@@ -1,0 +1,214 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/home-feed?country=ZZ"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "70",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"46-AaVDGImdUZMk/smfkYPhE+MEV0I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [],
+      "nextCursor": null,
+      "snapshotAt": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/offer/home-feed::edge-unverified",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        1794718740000
+                      ]
+                    }
+                  }
+                }
+              },
+              60
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          1794718740000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    1794718800000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2026-11-15T06:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "is_global": true
+                },
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "ZZ",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "source": {
+            "$ne": "manual"
+          },
+          "offer_id": {
+            "$type": "number",
+            "$gt": 0
+          },
+          "merchant_id": {
+            "$type": "number",
+            "$gt": 0
+          }
+        },
+        "limit": 5000,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "status": 1,
+          "disabled": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1,
+          "is_global": 1,
+          "countries_iso": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "logo_asset": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "banner_asset": 1
+        }
+      }
+    ],
+    "rate_limit_hits": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "/offer/home-feed::edge-unverified",
+          "hits": [
+            1794718800000,
+            1794718800000,
+            1794718800000,
+            1794718800000,
+            1794718800000,
+            1794718800000,
+            1794718800000
+          ],
+          "expiresAt": {
+            "$date": "2026-11-15T06:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [],
+    "conversions": []
+  }
+}

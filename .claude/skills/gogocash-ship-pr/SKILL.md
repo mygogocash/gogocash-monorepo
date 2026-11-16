@@ -167,6 +167,23 @@ The pre-commit hook refuses staged markers, and CI refuses markers in the lines
 a PR adds, which also catches a rebase or a `--no-verify` commit
 (`scripts/check-conflict-markers.mjs`).
 
+**Generated inventories.** When the only conflicts are in
+`docs/migration/call-sites.{json,md}` and `docs/migration/stage-1-modules.{json,md}`,
+never merge them by hand. Take either side, then regenerate them from the
+merged code and check:
+
+```bash
+npm run audit:call-sites -w gogocash-api
+npm run audit:mongo-feature-inventory -w gogocash-api
+npm run audit:transaction-inventory -w gogocash-api
+npm test -w gogocash-api -- --no-cache src/audit
+```
+
+If `MODULES_BEHIND_THE_LAYER` in `scripts/lint-model-injection.mjs` conflicts,
+keep both sides' entries and run `node scripts/lint-model-injection.mjs`.
+Pushing that merge also starts CI on a PR whose own push started none
+(`gogocash-depot-ci`, "CI did not start").
+
 Then check the base once more, mark it ready and merge, bound to the full SHA
 whose gate you polled:
 

@@ -1,0 +1,73 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-category/list"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "74",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4a-LQEIrgWP9poCe5yd9i32NZtJatA\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "6553f22c0000000000000000",
+        "name": "Fashion",
+        "icon_key": "fashion"
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rate_limit_hits": [],
+    "offers": [],
+    "conversions": []
+  }
+}
