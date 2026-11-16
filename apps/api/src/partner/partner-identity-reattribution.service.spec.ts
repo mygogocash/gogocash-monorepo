@@ -2,7 +2,8 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
-import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { MongoQuestOutboxAdapter } from 'src/quest-task-engine/quest-outbox.mongo.adapter';
+import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 
 import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
 import { PartnerRegistryService } from './partner-registry.service';
@@ -162,8 +163,8 @@ async function makeService(input: {
         useValue: input.receiptModel,
       },
       {
-        provide: getModelToken(QuestOutbox.name),
-        useValue: input.outboxModel,
+        provide: QuestOutboxPort,
+        useValue: new MongoQuestOutboxAdapter(input.outboxModel as never),
       },
       {
         provide: PartnerRegistryService,

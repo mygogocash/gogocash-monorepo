@@ -1,0 +1,79 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/recorded/quest-outbox/claim-phone",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "userId": "640300000000000000000001",
+      "phone": "+66812345678"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "98",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"62-OHh/uVI0PFudaPLAGLSrQuJqzYw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "640300000000000000000001",
+      "mobile": "+66812345678",
+      "referred_by": "640300000000000000000002"
+    }
+  },
+  "effects": {
+    "outbox": [],
+    "receipts": [],
+    "users": [],
+    "outboxCommands": [
+      {
+        "update": "quest_outbox",
+        "updates": [
+          {
+            "q": {
+              "source_type": "account_registration",
+              "source_event_id": "account:640300000000000000000001:phone_verified:v1"
+            },
+            "u": {
+              "$set": {
+                "updatedAt": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              },
+              "$setOnInsert": {
+                "source_type": "account_registration",
+                "source_event_id": "account:640300000000000000000001:phone_verified:v1",
+                "aggregate_id": "640300000000000000000001",
+                "event_type": "phone_verified",
+                "transition_version": 2,
+                "occurred_at": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                },
+                "payload": {
+                  "user_id": "640300000000000000000001",
+                  "referrer_id": "640300000000000000000002",
+                  "base_referral_reconciliation_required": true
+                },
+                "status": "pending",
+                "attempts": 0,
+                "available_at": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                },
+                "__v": 0,
+                "createdAt": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            "upsert": true,
+            "multi": false
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}
