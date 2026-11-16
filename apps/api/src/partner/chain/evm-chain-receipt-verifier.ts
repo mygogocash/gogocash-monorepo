@@ -1,12 +1,10 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import {
   Interface,
   JsonRpcProvider,
   isAddress,
   type TransactionReceipt,
 } from 'ethers';
-import { Model } from 'mongoose';
 
 import type {
   CeloActionVerifier,
@@ -14,10 +12,7 @@ import type {
   CeloActionVerifierRejectedResult,
   CeloActionVerifierResult,
 } from './celo-action-verifier';
-import {
-  PartnerChainClaim,
-  PartnerChainClaimDocument,
-} from '../schemas/partner-chain-claim.schema';
+import { PartnerChainClaimPort } from '../partner-chain-claim.port';
 
 /**
  * DI token for the RPC provider factory. Kept as an injection seam so
@@ -109,8 +104,7 @@ export class EvmChainReceiptVerifier implements CeloActionVerifier {
   private readonly factory: CeloRpcProviderFactory;
 
   constructor(
-    @InjectModel(PartnerChainClaim.name)
-    private readonly claimModel: Model<PartnerChainClaimDocument>,
+    private readonly claims: PartnerChainClaimPort,
     @Optional()
     @Inject(CELO_RPC_PROVIDER_FACTORY)
     factory?: CeloRpcProviderFactory | null,
@@ -263,8 +257,9 @@ export class EvmChainReceiptVerifier implements CeloActionVerifier {
     // A duplicate insert here means SOMEONE ELSE (another partner, or
     // this partner via a different event_id) has already claimed this
     // log — the second caller loses to the DB, which is exactly right.
+    let pin: 'inserted' | 'duplicate';
     try {
-      await this.claimModel.create({
+      pin = await this.claims.insert({
         partner_key: input.partner_key,
         chain_id: input.chain_id,
         tx_hash: input.tx_hash.toLowerCase(),
@@ -276,14 +271,6 @@ export class EvmChainReceiptVerifier implements CeloActionVerifier {
         confirmations,
       });
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
-        // Someone got here first. Treat the duplicate as a failed
-        // verification — the first claim wins.
-        return reject('WASH_TRANSFER', {
-          detail:
-            'Chain log already claimed by an earlier partner receipt (duplicate claim).',
-        });
-      }
       // Other Mongo failures shouldn't happen here, but fail-closed
       // rather than accept a claim we can't durably record.
       this.logger.error(
@@ -293,6 +280,14 @@ export class EvmChainReceiptVerifier implements CeloActionVerifier {
       );
       return reject('RPC_UNAVAILABLE', {
         detail: 'Chain claim persistence failed.',
+      });
+    }
+    if (pin === 'duplicate') {
+      // Someone got here first. Treat the duplicate as a failed
+      // verification — the first claim wins.
+      return reject('WASH_TRANSFER', {
+        detail:
+          'Chain log already claimed by an earlier partner receipt (duplicate claim).',
       });
     }
 

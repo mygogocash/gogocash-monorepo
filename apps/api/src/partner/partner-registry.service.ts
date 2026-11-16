@@ -8,6 +8,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import { PartnerAppPort } from './partner-app.port';
 import {
   canonicalizePartnerApp,
   MINIPAY_DRAFT_ACTIONS,
@@ -122,36 +123,37 @@ export class PartnerRegistryService {
   private readonly logger = new Logger(PartnerRegistryService.name);
 
   constructor(
+    private readonly apps: PartnerAppPort,
+    // Only `update` still uses the model: its load, change and save has no
+    // call-for-call intent method (see the note on `update`).
     @InjectModel(PartnerApp.name)
     private readonly partnerModel: Model<PartnerAppDocument>,
   ) {}
 
   async list(): Promise<PartnerAppSummary[]> {
-    const docs = await this.partnerModel.find().sort({ partner_key: 1 }).lean();
-    return docs.map((d) => toSummary(d as unknown as PartnerApp));
+    const docs = await this.apps.list();
+    return docs.map((d) => toSummary(d));
   }
 
   async getByKey(partnerKey: string): Promise<PartnerAppSummary> {
     const key = normalizeKey(partnerKey);
-    const doc = await this.partnerModel.findOne({ partner_key: key }).lean();
+    const doc = await this.apps.findByKey(key);
     if (!doc) {
       throw new NotFoundException(`Partner "${key}" not found.`);
     }
-    return toSummary(doc as unknown as PartnerApp);
+    return toSummary(doc);
   }
 
   async create(dto: CreatePartnerAppDto): Promise<PartnerAppSummary> {
     const canonical = this.canonicalizeCreate(dto);
-    const existing = await this.partnerModel
-      .findOne({ partner_key: canonical.partner_key })
-      .lean();
+    const existing = await this.apps.findByKey(canonical.partner_key);
     if (existing) {
       throw new ConflictException(
         `Partner "${canonical.partner_key}" already exists.`,
       );
     }
     this.assertChainConfigMatchesActions(canonical, dto.chain_config ?? null);
-    const created = await this.partnerModel.create({
+    const created = await this.apps.insert({
       partner_key: canonical.partner_key,
       display_name: dto.display_name.trim() || canonical.partner_key,
       status: canonical.status,
@@ -182,6 +184,11 @@ export class PartnerRegistryService {
     dto: UpdatePartnerAppDto,
   ): Promise<PartnerAppSummary> {
     const key = normalizeKey(partnerKey);
+    // NOT moved behind `PartnerAppPort`: this is a load, change and save whose
+    // `__v` guard depends on the data. Mongoose guards the save with `__v`
+    // only when `actions` (an array) changed, so no single intent method
+    // sends the same command. See the measurement of #6557 for the two
+    // recorded commands.
     const doc = await this.partnerModel.findOne({ partner_key: key });
     if (!doc) {
       throw new NotFoundException(`Partner "${key}" not found.`);
@@ -267,9 +274,7 @@ export class PartnerRegistryService {
     created: boolean;
   }> {
     const partnerKey = MINIPAY_PARTNER_KEY;
-    const existing = await this.partnerModel
-      .findOne({ partner_key: partnerKey })
-      .lean();
+    const existing = await this.apps.findByKey(partnerKey);
 
     const seedRaw = {
       partner_key: partnerKey,
@@ -284,7 +289,7 @@ export class PartnerRegistryService {
     const canonical = canonicalizePartnerApp(seedRaw);
 
     if (!existing) {
-      const created = await this.partnerModel.create({
+      const created = await this.apps.insert({
         partner_key: canonical.partner_key,
         display_name: 'MiniPay',
         status: canonical.status,
@@ -305,33 +310,25 @@ export class PartnerRegistryService {
     }
 
     // Idempotent update — reset the seed-owned fields, keep operator edits.
-    const updated = await this.partnerModel.findOneAndUpdate(
-      { partner_key: partnerKey },
-      {
-        $set: {
-          status: canonical.status,
-          identity: canonical.identity,
-          auth_mode: canonical.auth_mode,
-          actions: canonical.actions,
-          deeplink_key: canonical.deeplink_key,
-        },
-      },
-      { returnDocument: 'after' },
-    );
+    const updated = await this.apps.overwriteSeedFields(partnerKey, {
+      status: canonical.status,
+      identity: canonical.identity,
+      auth_mode: canonical.auth_mode,
+      actions: canonical.actions as PartnerActionDoc[],
+      deeplink_key: canonical.deeplink_key,
+    });
     if (!updated) {
       // Should be unreachable because we just found `existing`, but a
       // concurrent delete could race us — fall back to a re-read rather
       // than throw an obscure Mongoose error.
-      const reread = await this.partnerModel
-        .findOne({ partner_key: partnerKey })
-        .lean();
+      const reread = await this.apps.findByKey(partnerKey);
       if (!reread) {
         throw new NotFoundException(
           `Partner "${partnerKey}" disappeared during seed.`,
         );
       }
       return {
-        partner: toSummary(reread as unknown as PartnerApp),
+        partner: toSummary(reread),
         created: false,
       };
     }

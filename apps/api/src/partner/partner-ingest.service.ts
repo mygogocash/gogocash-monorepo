@@ -16,6 +16,7 @@ import {
 import type { PartnerEventInputDto } from './dto/partner-events.dto';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
+import { PartnerEventReceiptPort } from './partner-event-receipt.port';
 import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
 import {
   buildPartnerActionOutboxDoc,
@@ -30,8 +31,6 @@ import {
 import { PartnerRegistryService } from './partner-registry.service';
 import { evaluatePartnerIngestStatus } from './partner-status-gate';
 import {
-  PartnerEventReceipt,
-  PartnerEventReceiptDocument,
   type PartnerQuarantineReason,
   type PartnerRejectionCode,
 } from './schemas/partner-event-receipt.schema';
@@ -130,8 +129,7 @@ export class PartnerIngestService {
   private readonly logger = new Logger(PartnerIngestService.name);
 
   constructor(
-    @InjectModel(PartnerEventReceipt.name)
-    private readonly receiptModel: Model<PartnerEventReceiptDocument>,
+    private readonly receipts: PartnerEventReceiptPort,
     private readonly registry: PartnerRegistryService,
     private readonly identities: UserIdentityService,
     private readonly circuitBreaker: PartnerCircuitBreakerService,
@@ -256,9 +254,10 @@ export class PartnerIngestService {
     // ---------- Duplicate check via unique index ----------
     // Fast-path read; the unique index below is the real arbiter. This just
     // saves a scrypt-cost identity resolve when the partner is retrying.
-    const alreadySeen = await this.receiptModel
-      .findOne({ partner_key: partner.partner_key, event_id: eventId })
-      .lean();
+    const alreadySeen = await this.receipts.findByEvent(
+      partner.partner_key,
+      eventId,
+    );
     if (alreadySeen) {
       // Identity may have linked after we parked PARTNER_IDENTITY_UNLINKED.
       // Promote on retry so a failed/raced link()-time reattribute cannot
@@ -779,12 +778,10 @@ export class PartnerIngestService {
     const startOfUtcDay = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
-    return this.receiptModel.countDocuments({
-      partner_key: partnerKey.trim().toLowerCase(),
-      credential_env: 'live',
-      outcome: 'accepted',
-      createdAt: { $gte: startOfUtcDay },
-    });
+    return this.receipts.countAcceptedLiveSince(
+      partnerKey.trim().toLowerCase(),
+      startOfUtcDay,
+    );
   }
 
   /**
@@ -824,20 +821,15 @@ export class PartnerIngestService {
       config_revision: input.configRevision,
     };
 
-    try {
-      await this.receiptModel.create(doc);
-    } catch (error) {
-      // Concurrent duplicate: another request has already landed a receipt
-      // for the same (partner_key, event_id). Convert to the deterministic
-      // `duplicate` outcome so the partner sees the same shape whether the
-      // duplicate arrived first or second.
-      if ((error as { code?: number })?.code === 11000) {
-        return {
-          event_id: input.context.event_id,
-          outcome: 'duplicate',
-        };
-      }
-      throw error;
+    // Concurrent duplicate: another request has already landed a receipt
+    // for the same (partner_key, event_id). Convert to the deterministic
+    // `duplicate` outcome so the partner sees the same shape whether the
+    // duplicate arrived first or second.
+    if ((await this.receipts.insert(doc)) === 'duplicate') {
+      return {
+        event_id: input.context.event_id,
+        outcome: 'duplicate',
+      };
     }
 
     const result: PartnerEventOutcomeResult = {

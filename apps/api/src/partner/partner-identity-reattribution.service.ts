@@ -7,6 +7,7 @@ import {
   QuestOutboxDocument,
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 
+import { PartnerEventReceiptPort } from './partner-event-receipt.port';
 import { isPartnerEnabled } from './partner-kill-switch';
 import {
   buildPartnerActionOutboxDoc,
@@ -16,10 +17,6 @@ import {
 import { PARTNER_ACTION_SOURCE_TYPE } from './partner-program.contract';
 import { PartnerRegistryService } from './partner-registry.service';
 import { evaluatePartnerIngestStatus } from './partner-status-gate';
-import {
-  PartnerEventReceipt,
-  PartnerEventReceiptDocument,
-} from './schemas/partner-event-receipt.schema';
 
 /**
  * Re-attribution + promotion of quarantined partner receipts (#1060 Phase 6/8).
@@ -56,8 +53,7 @@ export class PartnerIdentityReattributionService {
   );
 
   constructor(
-    @InjectModel(PartnerEventReceipt.name)
-    private readonly receiptModel: Model<PartnerEventReceiptDocument>,
+    private readonly receipts: PartnerEventReceiptPort,
     private readonly registry: PartnerRegistryService,
     @Optional()
     @InjectModel(QuestOutbox.name)
@@ -86,22 +82,15 @@ export class PartnerIdentityReattributionService {
         : new Types.ObjectId(String(input.userId));
 
     try {
-      const pending = await this.receiptModel
-        .find({
-          identity_provider: provider,
-          external_user_id: external,
-          outcome: 'quarantined',
-          quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
-          user_id: null,
-        })
-        .lean();
+      const pending = await this.receipts.findUnlinkedQuarantined(
+        provider,
+        external,
+      );
 
       let promoted = 0;
       for (const receipt of pending) {
         const ok = await this.promoteIdentityQuarantineReceipt({
-          receipt: receipt as PartnerEventReceiptDocument & {
-            _id: Types.ObjectId;
-          },
+          receipt,
           userId,
         });
         if (ok) promoted += 1;
@@ -214,38 +203,14 @@ export class PartnerIdentityReattributionService {
       }
     }
 
-    const updated = await this.receiptModel.findOneAndUpdate(
-      {
-        _id: receipt._id,
-        outcome: 'quarantined',
-        quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
-        user_id: null,
-      },
-      {
-        $set: {
-          user_id: userId,
-          outcome: 'accepted',
-          quarantine_reason: null,
-        },
-      },
-      { returnDocument: 'after' },
-    );
-    return updated != null;
+    return this.receipts.acceptUnlinked(receipt._id, userId);
   }
 
   private async stampUserIdOnly(
     receiptId: Types.ObjectId,
     userId: Types.ObjectId,
   ): Promise<void> {
-    await this.receiptModel.updateOne(
-      {
-        _id: receiptId,
-        outcome: 'quarantined',
-        quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
-        user_id: null,
-      },
-      { $set: { user_id: userId } },
-    );
+    await this.receipts.stampUnlinkedUser(receiptId, userId);
   }
 
   private async hasPartnerOutboxForEvent(

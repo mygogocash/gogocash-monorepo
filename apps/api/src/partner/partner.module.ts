@@ -18,6 +18,11 @@ import {
 import { CELO_ACTION_VERIFIER } from './chain/celo-action-verifier';
 import { EvmChainReceiptVerifier } from './chain/evm-chain-receipt-verifier';
 import { PartnerAdminController } from './partner.admin.controller';
+import { PARTNER_APP_PORT_PROVIDER } from './partner-app.mongo.adapter';
+import { PARTNER_CHAIN_CLAIM_PORT_PROVIDER } from './partner-chain-claim.mongo.adapter';
+import { PARTNER_CIRCUIT_BREAKER_EVENT_PORT_PROVIDER } from './partner-circuit-breaker-event.mongo.adapter';
+import { PARTNER_CREDENTIAL_PORT_PROVIDER } from './partner-credential.mongo.adapter';
+import { PARTNER_EVENT_RECEIPT_PORT_PROVIDER } from './partner-event-receipt.mongo.adapter';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import { PartnerCredentialGuard } from './partner-credential.guard';
 import { PartnerCredentialService } from './partner-credential.service';
@@ -109,6 +114,11 @@ import {
   ],
   controllers: [PartnerAdminController, PartnerIngestController],
   providers: [
+    PARTNER_APP_PORT_PROVIDER,
+    PARTNER_CREDENTIAL_PORT_PROVIDER,
+    PARTNER_CIRCUIT_BREAKER_EVENT_PORT_PROVIDER,
+    PARTNER_EVENT_RECEIPT_PORT_PROVIDER,
+    PARTNER_CHAIN_CLAIM_PORT_PROVIDER,
     PartnerRegistryService,
     PartnerCredentialService,
     PartnerCredentialGuard,
