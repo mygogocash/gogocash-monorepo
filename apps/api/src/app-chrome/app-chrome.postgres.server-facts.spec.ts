@@ -20,7 +20,9 @@ import { PostgresAppChromeAdapter } from './app-chrome.postgres.adapter';
  * - the database's collation and character type, or its ICU locale, and
  *   whether the default collation is deterministic;
  * - the default transaction isolation;
- * - whether the connection uses TLS, from `pg_stat_ssl` for this backend;
+ * - what TLS the test helper itself enforces, as a fixed line (the server's
+ *   own view in `pg_stat_ssl` is not read, because behind a proxy it does not
+ *   describe this machine's link);
  * - whether the endpoint behaves like a transaction-mode pooler.
  *
  * It never prints the host, the port, the user, the database name, a role
@@ -122,18 +124,12 @@ describeExternal('facts of the PostgreSQL server (#6589 Part 3)', () => {
       }`,
     );
 
-    let tls = 'not readable';
-    try {
-      const ssl = await pool.query(
-        'SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()',
-      );
-      if (ssl.rows.length === 1 && typeof ssl.rows[0].ssl === 'boolean') {
-        tls = ssl.rows[0].ssl ? 'yes' : 'no';
-      }
-    } catch {
-      // The view is not readable for this role.
-    }
-    lines.push(`TLS on the connection: ${tls}`);
+    // The server's own view of the session (`pg_stat_ssl`) is not asked:
+    // behind a managed proxy it describes the proxy's link to the database,
+    // not this machine's link. The helper enforces the client side.
+    lines.push(
+      'TLS from this machine: required and certificate-checked by the test helper (the helper refuses any other connection)',
+    );
 
     // One failed connect must not strand the others: wait for all of them,
     // release the ones that worked, then fail.

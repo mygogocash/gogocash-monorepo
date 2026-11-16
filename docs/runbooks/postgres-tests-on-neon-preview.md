@@ -132,15 +132,18 @@ not finish; see the runbook`. The message lists the schema names that may be
 - Jest prints PASS, FAIL or SKIPPED with counts. A skipped spec prints why.
 - The facts spec prints a block that is safe to paste into a pull request:
   major version, encoding, collation or ICU locale, whether the default
-  collation is deterministic, the default transaction isolation, whether the
-  connection uses TLS, and whether the endpoint looks like a transaction-mode
-  pooler. It also states that keys differing only by case, or only by Unicode
+  collation is deterministic, the default transaction isolation, a fixed line saying what TLS the
+  helper enforces from this machine, and whether the endpoint looks like a
+  transaction-mode pooler. It also states that keys differing only by case, or only by Unicode
   normal form, are distinct under the unique constraint on that server.
 - The pooler line is a heuristic. Six clients ask for their backend process
   number. Fewer backends than clients means a pooler. The numbers are not
   printed.
-- On a pooled endpoint, the TLS line describes the pooler's connection to the
-  database, not yours.
+- The TLS line is fixed text, not a reading from the server: "TLS from this
+  machine: required and certificate-checked by the test helper (the helper
+  refuses any other connection)". The server's own view of a session
+  (`pg_stat_ssl`) is not asked, because behind a managed provider's proxy it
+  describes the proxy's link to the database, not yours.
 
 ## If a run is interrupted
 
