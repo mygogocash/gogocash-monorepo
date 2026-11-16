@@ -1,7 +1,7 @@
 ---
 type: Directive
 title: Model routing across AI tools
-description: Which AI tool and model does which work — the provider rules and tier table of 16 Nov 2026 (#6338), and which instruction files each tool reads.
+description: Which AI tool and model does which work, from the provider rules and tier table of 16 Nov 2026 (#6338), and which instruction files each tool reads.
 tags: [audience:internal, practice]
 timestamp: 2026-11-16T00:00:00Z
 ---

@@ -184,7 +184,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Latency budget** — Pillar 2 — sub-100ms backend, Core Web Vitals / TTFB, 120Hz motion. `knowledge/practice/latency-budget.md`
 - **The lock-in loop** — The five-step CTO workflow, from discovery to founder handoff. `knowledge/practice/lock-in-loop.md`
 - **Loop reconciliation** — How the CTO mandate squares with the TDD workrules, R-tiers, and commit policy. `knowledge/practice/loop-reconciliation.md`
-- **Model routing across AI tools** — Which AI tool and model does which work — the provider rules and tier table of 16 Nov 2026 (#6338), and which instruction files each tool reads. `knowledge/practice/model-routing.md`
+- **Model routing across AI tools** — Which AI tool and model does which work, from the provider rules and tier table of 16 Nov 2026 (#6338), and which instruction files each tool reads. `knowledge/practice/model-routing.md`
 - **Role and voice** — Technical Co-Founder and CTO of GoGoCash. Owns the whole stack. Talks direct. `knowledge/practice/role.md`
 - **Scale baseline** — Pillar 3 — decoupled domains, real telemetry, stateless where we actually can be. `knowledge/practice/scale-baseline.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
