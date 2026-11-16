@@ -3,7 +3,8 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
-import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { MongoQuestOutboxAdapter } from 'src/quest-task-engine/quest-outbox.mongo.adapter';
+import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 import { UserIdentityService } from 'src/user/user-identity.service';
 
 import type { CeloActionVerifier } from './chain/celo-action-verifier';
@@ -263,7 +264,10 @@ async function makeService(
   const providers: Provider[] = [
     PartnerIngestService,
     { provide: getModelToken(PartnerEventReceipt.name), useValue: model },
-    { provide: getModelToken(QuestOutbox.name), useValue: outboxModel },
+    {
+      provide: QuestOutboxPort,
+      useValue: new MongoQuestOutboxAdapter(outboxModel as never),
+    },
     { provide: PartnerRegistryService, useValue: registry },
     { provide: UserIdentityService, useValue: identities },
     { provide: PartnerCircuitBreakerService, useValue: breaker },
@@ -1157,6 +1161,51 @@ describe('PartnerIngestService', () => {
       expect(outboxModel.rows[0]!.source_event_id).toBe(
         'partner:minipay:evt-rev-race:v3',
       );
+    });
+
+    it('given evt-2 already has an outbox row > when evt arrives > then evt is not matched by evt-2 and emits its own outbox row', async () => {
+      const model = new InMemoryReceiptModel();
+      const outboxModel = new InMemoryOutboxModel();
+      outboxModel.rows.push({
+        source_type: 'partner_action',
+        source_event_id: 'partner:minipay:evt-2',
+        aggregate_id: RESOLVED_USER_ID.toHexString(),
+        event_type: 'partner_action_recorded',
+        status: 'pending',
+      });
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+        { outboxModel },
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('accepted');
+      expect(outboxModel.create).toHaveBeenCalledTimes(1);
+      expect(outboxModel.rows).toHaveLength(2);
+      expect(
+        outboxModel.rows.some(
+          (row) => row.source_event_id === 'partner:minipay:evt',
+        ),
+      ).toBe(true);
     });
 
     it('is display-only for a non-rank-bearing action so the quest engine does not route it to the leaderboard namespace', async () => {

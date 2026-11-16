@@ -4,11 +4,10 @@ import mongoose, { Types } from 'mongoose';
 
 import { User } from 'src/user/schemas/user.schema';
 import { NotificationActivityService } from './notification-activity.service';
+import { MongoNotificationDeliveryAdapter } from './notification-delivery.mongo.adapter';
+import { NotificationDeliveryPort } from './notification-delivery.port';
 import { NOTIFICATION_EVENT_CATALOG } from './notification-event.catalog';
-import {
-  NotificationDelivery,
-  NotificationDeliverySchema,
-} from './schemas/notification-delivery.schema';
+import { NotificationDeliverySchema } from './schemas/notification-delivery.schema';
 
 const USER_ID = new Types.ObjectId().toHexString();
 const ROW_ID = new Types.ObjectId();
@@ -86,8 +85,12 @@ async function buildService(
       NotificationActivityService,
       { provide: getModelToken(User.name), useValue: harness.userModel },
       {
-        provide: getModelToken(NotificationDelivery.name),
-        useValue: harness.deliveryModel,
+        // The real adapter over the stub model: the queries asserted below are
+        // the ones the adapter sends.
+        provide: NotificationDeliveryPort,
+        useValue: new MongoNotificationDeliveryAdapter(
+          harness.deliveryModel as never,
+        ),
       },
     ],
   }).compile();

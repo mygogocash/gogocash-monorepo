@@ -9,10 +9,10 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2702,
+    "model calls": 2697,
     "model calls that pass a session": 466,
-    "injected models": 767,
-    "files that inject models": 247,
+    "injected models": 766,
+    "files that inject models": 251,
     "raw driver rows": 245,
     "aggregation rows": 119,
     "populate calls": 30
@@ -20,7 +20,7 @@
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 572,
+      "calls": 570,
       "inTransaction": 117
     },
     {
@@ -45,7 +45,7 @@
     },
     {
       "method": "create",
-      "calls": 167,
+      "calls": 166,
       "inTransaction": 55
     },
     {
@@ -69,14 +69,14 @@
       "inTransaction": 3
     },
     {
-      "method": "exists",
-      "calls": 46,
-      "inTransaction": 1
-    },
-    {
       "method": "findByIdAndUpdate",
       "calls": 46,
       "inTransaction": 12
+    },
+    {
+      "method": "exists",
+      "calls": 44,
+      "inTransaction": 1
     },
     {
       "method": "deleteOne",
@@ -142,12 +142,12 @@
     },
     {
       "module": "user",
-      "calls": 123,
+      "calls": 125,
       "inTransaction": 6
     },
     {
       "module": "quest-task-engine",
-      "calls": 107,
+      "calls": 110,
       "inTransaction": 66
     },
     {
@@ -196,14 +196,14 @@
       "inTransaction": 0
     },
     {
-      "module": "notification",
-      "calls": 46,
-      "inTransaction": 0
-    },
-    {
       "module": "spend",
       "calls": 45,
       "inTransaction": 1
+    },
+    {
+      "module": "notification",
+      "calls": 43,
+      "inTransaction": 0
     },
     {
       "module": "ops-alert",
@@ -237,11 +237,6 @@
     },
     {
       "module": "admin/search",
-      "calls": 28,
-      "inTransaction": 0
-    },
-    {
-      "module": "partner",
       "calls": 28,
       "inTransaction": 0
     },
@@ -281,6 +276,11 @@
       "inTransaction": 10
     },
     {
+      "module": "partner",
+      "calls": 22,
+      "inTransaction": 0
+    },
+    {
       "module": "affiliate",
       "calls": 21,
       "inTransaction": 0
@@ -307,7 +307,7 @@
     },
     {
       "module": "product-access",
-      "calls": 19,
+      "calls": 18,
       "inTransaction": 0
     },
     {

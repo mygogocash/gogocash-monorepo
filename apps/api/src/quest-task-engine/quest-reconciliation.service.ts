@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Connection, Model, Types } from 'mongoose';
@@ -27,10 +27,7 @@ import {
   QuestConversionTransition,
   QuestConversionTransitionDocument,
 } from './schemas/quest-conversion-transition.schema';
-import {
-  QuestOutbox,
-  QuestOutboxDocument,
-} from './schemas/quest-outbox.schema';
+import { QuestOutboxPort, type QuestOutboxWrite } from './quest-outbox.port';
 
 /**
  * One document holds the scheduled scan's lease and where it got to. Transition
@@ -88,8 +85,8 @@ export class QuestReconciliationService {
     private readonly conversionTransitionModel: Model<QuestConversionTransitionDocument>,
     @InjectModel(QuestConversionQuarantine.name)
     private readonly quarantineModel: Model<QuestConversionQuarantineDocument>,
-    @InjectModel(QuestOutbox.name)
-    private readonly outboxModel: Model<QuestOutboxDocument>,
+    @Inject(QuestOutboxPort)
+    private readonly outbox: QuestOutboxPort,
     @InjectModel(Point.name) private readonly pointModel: Model<Point>,
     private readonly lifecycle: QuestConversionLifecycleService,
     private readonly transactions: QuestTaskTransactionService,
@@ -218,17 +215,9 @@ export class QuestReconciliationService {
   async requeueRetryable(limit = 500): Promise<number> {
     if (!this.transactions.enabled) return 0;
     await this.transactions.assertReady();
-    const rows = await this.outboxModel
-      .find({ status: 'retryable' })
-      .sort({ available_at: 1, createdAt: 1 })
-      .limit(limit)
-      .select('_id');
-    if (rows.length === 0) return 0;
-    const result = await this.outboxModel.updateMany(
-      { _id: { $in: rows.map((row) => row._id) }, status: 'retryable' },
-      { $set: { available_at: new Date() } },
-    );
-    return result.modifiedCount;
+    const ids = await this.outbox.findRetryableIds(limit);
+    if (ids.length === 0) return 0;
+    return this.outbox.requeueRetryable(ids);
   }
 
   /**
@@ -340,33 +329,23 @@ export class QuestReconciliationService {
     limit = Number.POSITIVE_INFINITY,
   ): Promise<number> {
     const present = new Set(
-      (
-        await this.outboxModel
-          .find({
-            source_type: sourceType,
-            source_event_id: { $in: page.map((row) => row.source_event_id) },
-          })
-          .select({ source_event_id: 1, _id: 0 })
-          .lean()
-      ).map((row) => row.source_event_id),
+      await this.outbox.findExistingSourceEventIds(
+        sourceType,
+        page.map((row) => row.source_event_id),
+      ),
     );
     let repaired = 0;
     for (const row of page) {
       if (repaired >= limit) break;
       if (present.has(row.source_event_id)) continue;
-      const inserted = await this.outboxModel.updateOne(
-        { source_type: sourceType, source_event_id: row.source_event_id },
-        {
-          $setOnInsert: {
-            ...row.outbox(),
-            status: 'pending',
-            attempts: 0,
-            available_at: new Date(),
-          },
-        },
-        { upsert: true },
-      );
-      repaired += inserted.upsertedCount;
+      const body = row.outbox();
+      const inserted = await this.outbox.upsertIfAbsent({
+        ...(body as QuestOutboxWrite),
+        status: 'pending',
+        attempts: 0,
+        available_at: new Date(),
+      });
+      if (inserted.created) repaired += 1;
     }
     return repaired;
   }

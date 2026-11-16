@@ -1,0 +1,79 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/recorded/quest-outbox/reattribute",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "externalUserId": "known-user"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-wnwfVzQV1s3Vu8Msb+CkgsRwa9c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "promoted": 1
+    }
+  },
+  "effects": {
+    "outbox": [],
+    "receipts": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640300000000000000000042"
+          },
+          "partner_key": "minipay",
+          "credential_env": "live",
+          "event_id": "evt-pre-link",
+          "action_key": "signup",
+          "outcome": "accepted",
+          "quarantine_reason": null,
+          "rejection_code": null,
+          "rejection_message": null,
+          "user_id": {
+            "$oid": "640300000000000000000003"
+          },
+          "identity_provider": "minipay",
+          "external_user_id": "known-user",
+          "occurred_at": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "amount_minor": null,
+          "tx_hash": null,
+          "log_index": null,
+          "chain_id": null,
+          "config_revision": 3,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "outboxCommands": [
+      {
+        "find": "quest_outbox",
+        "filter": {
+          "source_type": "partner_action",
+          "source_event_id": "partner:minipay:evt-pre-link"
+        },
+        "projection": {
+          "_id": 1
+        },
+        "sort": null,
+        "limit": 1
+      }
+    ]
+  }
+}

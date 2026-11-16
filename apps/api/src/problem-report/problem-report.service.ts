@@ -8,8 +8,7 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
@@ -25,7 +24,6 @@ import {
 } from '@gogocash/contracts';
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
-import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
 import { BrandedEmailRenderer } from '../email/branded-email.renderer';
 import { EmailDeliveryError } from '../email/email-delivery-error';
 import { EmailService } from '../email/email.service';
@@ -34,11 +32,7 @@ import type {
   SendProblemReportDto,
   UpdateProblemReportEmailDto,
 } from './dto/problem-report.dto';
-import {
-  PROBLEM_REPORT_SETTINGS_ID,
-  ProblemReportSettings,
-} from './schemas/problem-report-settings.schema';
-import { ProblemReportRecord } from './schemas/problem-report-record.schema';
+import { ProblemReportPort } from './problem-report.port';
 
 /**
  * The refusals the admin branches on. Each is on the client allowlist
@@ -93,10 +87,7 @@ export class ProblemReportService {
   private readonly logger = new Logger(ProblemReportService.name);
 
   constructor(
-    @InjectModel(ProblemReportSettings.name)
-    private readonly settingsModel: Model<ProblemReportSettings>,
-    @InjectModel(ProblemReportRecord.name)
-    private readonly recordModel: Model<ProblemReportRecord>,
+    private readonly port: ProblemReportPort,
     private readonly emailService: EmailService,
     private readonly renderer: BrandedEmailRenderer,
   ) {}
@@ -110,11 +101,7 @@ export class ProblemReportService {
     email: string | null;
     updatedAt: string | null;
   }> {
-    const row = (await this.settingsModel
-      .findById(PROBLEM_REPORT_SETTINGS_ID)
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .lean()
-      .exec()) as SettingsRow | null;
+    const row: SettingsRow | null = await this.port.findSettings();
     const email =
       typeof row?.email === 'string' && isProblemReportEmail(row.email.trim())
         ? row.email.trim()
@@ -151,17 +138,10 @@ export class ProblemReportService {
     }
     const email = trimmed === '' ? null : trimmed;
     const { email: previous } = await this.stored();
-    const saved = (await this.settingsModel
-      .findByIdAndUpdate(
-        PROBLEM_REPORT_SETTINGS_ID,
-        {
-          $set: { email, updated_by: actor.id },
-          $setOnInsert: { _id: PROBLEM_REPORT_SETTINGS_ID },
-        },
-        { upsert: true, returnDocument: 'after' },
-      )
-      .lean()
-      .exec()) as SettingsRow | null;
+    const saved: SettingsRow | null = await this.port.setAddress(
+      email,
+      actor.id,
+    );
     return {
       previous,
       current: { email, updated_at: isoOrNull(saved?.updatedAt) },
@@ -219,13 +199,9 @@ export class ProblemReportService {
       });
     }
 
-    const since = Types.ObjectId.createFromTime(
-      Math.floor((Date.now() - DAY_MS) / 1000),
+    const sentToday = await this.port.countRecordsSince(
+      new Date(Date.now() - DAY_MS),
     );
-    const sentToday = await this.recordModel
-      .countDocuments({ _id: { $gte: since } })
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .exec();
     if (sentToday >= ADMIN_V2_PROBLEM_REPORT_PER_DAY) {
       throw new HttpException(
         {
@@ -241,7 +217,7 @@ export class ProblemReportService {
     // the email certainly did not go out. Never the body, the address or a
     // screenshot: the keys are pinned in problem-report.http.spec.ts.
     const recordId = new Types.ObjectId();
-    await this.recordModel.create({
+    await this.port.insertRecord({
       _id: recordId,
       admin_id: actor.id,
       route,
@@ -298,7 +274,7 @@ export class ProblemReportService {
   /** Deletes only the row this request wrote, by its own id. */
   private async takeBackClaim(recordId: Types.ObjectId): Promise<void> {
     try {
-      await this.recordModel.deleteOne({ _id: recordId });
+      await this.port.deleteRecord(recordId);
     } catch (error) {
       this.logger.warn(
         `problem_report claim not taken back: ${error instanceof Error ? error.name : 'unknown'}`,

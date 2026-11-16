@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/activity?limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "753",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2f1-X95EuHQ5Vljp8q0+yYeJSH3AEJU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 2,
+      "total": 7,
+      "totalPages": 4,
+      "data": [
+        {
+          "id": "639900000000000000000109",
+          "eventKey": "cashback.confirmed",
+          "category": "money",
+          "title": "เงินคืน 9.00 USDT ของคุณได้รับการยืนยันแล้ว",
+          "body": "Lazada ยืนยันคำสั่งซื้อของคุณแล้ว เงินคืน 9.00 USDT จึงได้รับการยืนยัน ยอดนี้ถูกเพิ่มเข้ายอดที่ถอนได้ของคุณแล้ว หากต้องการถอนเงิน เปิดเมนูถอนเงินในแอป GoGoCash",
+          "locale": "th",
+          "occurredAt": "2026-11-08T10:00:00.000Z",
+          "path": "/wallet"
+        }
+      ]
+    }
+  }
+}

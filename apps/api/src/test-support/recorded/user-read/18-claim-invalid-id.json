@@ -1,0 +1,13 @@
+{
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Invalid user",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "reads": []
+}

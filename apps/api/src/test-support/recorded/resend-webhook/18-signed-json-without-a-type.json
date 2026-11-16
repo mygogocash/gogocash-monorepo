@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/resend",
+    "headers": {
+      "content-type": "application/octet-stream",
+      "svix-id": "msg_18",
+      "svix-timestamp": "1794718800",
+      "svix-signature": "v1,g9uiZAW7XFS2EF3Z1h4TWEDOHuvRGnUk84aqyS8xNcw="
+    },
+    "body": "{\"data\":{}}"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-ZVxhABSTARchjXoYgtbWbnhbK08\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unreadable email delivery event.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/webhooks/resend"
+    }
+  },
+  "effects": {
+    "resend_webhook_events": [],
+    "notificationdeliveries": [],
+    "opsalertdeliveries": [],
+    "users": []
+  }
+}

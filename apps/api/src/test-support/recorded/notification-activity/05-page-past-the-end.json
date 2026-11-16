@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/activity?limit=2&page=9"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "55",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"37-Xhza/TshuwHGUOrYTszLxcr1i50\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 9,
+      "limit": 2,
+      "total": 7,
+      "totalPages": 4,
+      "data": []
+    }
+  }
+}
